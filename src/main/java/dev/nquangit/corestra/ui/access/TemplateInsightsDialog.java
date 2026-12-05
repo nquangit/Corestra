@@ -1,16 +1,16 @@
 package dev.nquangit.corestra.ui.access;
 
 import dev.nquangit.corestra.access.auth.AuthProfile;
-import dev.nquangit.corestra.access.data.DataProfile;
 import dev.nquangit.corestra.intel.access.AccessInsight;
 import dev.nquangit.corestra.intel.access.IdentifierOccurrence;
+import dev.nquangit.corestra.ui.component.FormDialogs;
+import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.StyledButton;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JDialog;
-import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
@@ -24,7 +24,7 @@ import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
-import java.awt.GridLayout;
+import java.awt.Rectangle;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -81,18 +81,25 @@ final class TemplateInsightsDialog extends JDialog {
         buttons.add(applyOperation);
         buttons.add(parameterize);
         buttons.add(close);
-        JLabel hint = new JLabel("Scores are explainable heuristics from the request, its captured response and"
+        table.setToolTipText("Scores are explainable heuristics from the request, its captured response and"
                 + " the workspace. Review before applying; nothing is sent.");
-        hint.setBorder(BorderFactory.createEmptyBorder(6, 6, 0, 6));
+        RowActions.on(table)
+                .item("Apply inferred operation", () -> selected().ifPresent(this::applyOperation))
+                .edit("Parameterize identifiers…", () -> selected().ifPresent(this::parameterize))
+                .install();
 
-        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, new JScrollPane(table), new JScrollPane(details));
+        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT,
+                AccessUi.withEmptyHint(table, "No templates to analyze."), new JScrollPane(details));
         split.setResizeWeight(0.55);
         JPanel content = new JPanel(new BorderLayout(6, 6));
-        content.add(hint, BorderLayout.NORTH);
+        content.setBorder(BorderFactory.createEmptyBorder(6, 6, 0, 6));
         content.add(split, BorderLayout.CENTER);
         content.add(buttons, BorderLayout.SOUTH);
         setContentPane(content);
-        setPreferredSize(new Dimension(1100, 640));
+        Rectangle screen = owner == null || owner.getGraphicsConfiguration() == null
+                ? new Rectangle(0, 0, 1280, 720) : owner.getGraphicsConfiguration().getBounds();
+        setPreferredSize(new Dimension(Math.min(1000, screen.width - 60), Math.min(600, screen.height - 80)));
+        setResizable(true);
         reload(null);
         pack();
         setLocationRelativeTo(owner);
@@ -202,34 +209,27 @@ final class TemplateInsightsDialog extends JDialog {
                     "Parameterize Identifiers", JOptionPane.INFORMATION_MESSAGE);
             return;
         }
-        JComboBox<Choice> owner = new JComboBox<>();
-        profiles.forEach(profile -> owner.addItem(new Choice(profile.id(),
-                profile.name() + (profile.role().isBlank() ? "" : " (" + profile.role() + ")"))));
-        JComboBox<Choice> data = new JComboBox<>();
-        data.addItem(new Choice("", "<New Data Profile>"));
-        for (DataProfile profile : controller.dataProfiles()) {
-            data.addItem(new Choice(profile.id(), profile.name()));
-        }
-        JPanel form = new JPanel(new GridLayout(0, 1, 4, 4));
-        form.add(new JLabel("Values that will move into the Data Profile"
-                + " (a key already used there for another value gets a numeric suffix):"));
-        for (IdentifierOccurrence identifier : insight.literalIdentifiers()) {
-            form.add(new JLabel("   {{data." + identifier.name() + "}} = " + identifier.value()));
-        }
-        form.add(new JLabel("Owner of these objects (the actor who captured them):"));
-        form.add(owner);
-        form.add(new JLabel("Store values in:"));
-        form.add(data);
-        int choice = JOptionPane.showConfirmDialog(this, form, "Parameterize Identifiers",
-                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
-        if (choice != JOptionPane.OK_OPTION || owner.getSelectedItem() == null) {
+        JComboBox<AccessUi.Option> owner = AccessUi.combo(AccessUi.options(profiles, AuthProfile::id,
+                profile -> profile.name() + (profile.role().isBlank() ? "" : " (" + profile.role() + ")")), null, "");
+        owner.setToolTipText("The actor who captured these objects");
+        JComboBox<AccessUi.Option> data = AccessUi.combo(AccessUi.dataProfileOptions(controller),
+                "<New Data Profile>", "");
+        JTextArea values = new JTextArea(insight.literalIdentifiers().stream()
+                .map(identifier -> "{{data." + identifier.name() + "}} = " + identifier.value())
+                .collect(Collectors.joining("\n")));
+        values.setEditable(false);
+        values.setToolTipText("A key already used in the Data Profile for another value gets a numeric suffix.");
+        JPanel form = new JPanel(new BorderLayout(6, 6));
+        form.add(new JScrollPane(values), BorderLayout.CENTER);
+        form.add(AccessUi.grid(2, "Owner", owner, "Store in", data), BorderLayout.SOUTH);
+        if (!FormDialogs.showForm(this, form, "Parameterize Identifiers") || AccessUi.id(owner).isBlank()) {
             return;
         }
         try {
             AccessUiController.TemplateParameterization result = controller.parameterizeTemplate(
                     insight.templateId(),
-                    ((Choice) owner.getSelectedItem()).id(),
-                    data.getSelectedItem() == null ? "" : ((Choice) data.getSelectedItem()).id());
+                    AccessUi.id(owner),
+                    AccessUi.id(data));
             onChange.run();
             reload(insight.templateId());
             List<String> lines = new ArrayList<>();
@@ -249,10 +249,4 @@ final class TemplateInsightsDialog extends JDialog {
         JOptionPane.showMessageDialog(this, exception.getMessage(), "Template Insights", JOptionPane.ERROR_MESSAGE);
     }
 
-    private record Choice(String id, String label) {
-        @Override
-        public String toString() {
-            return label;
-        }
-    }
 }

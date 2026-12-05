@@ -165,7 +165,7 @@ class AccessUiControllerTest {
 
         AtomicBoolean navigated = new AtomicBoolean();
         accessTesting.setAuthenticationNavigator(() -> navigated.set(true));
-        findButton(accessTesting, "Manage Authentication…").doClick();
+        findButton(accessTesting, "Authentication…").doClick();
         assertTrue(navigated.get());
     }
 
@@ -212,8 +212,8 @@ class AccessUiControllerTest {
         constructor.setAccessible(true);
         JPanel form = (JPanel) constructor.newInstance(controller, model);
 
-        assertEquals(900, form.getPreferredSize().width);
-        assertEquals(640, form.getPreferredSize().height);
+        assertTrue(form.getPreferredSize().width <= 1100, "form must fit a 1280x720 Burp window");
+        assertTrue(form.getPreferredSize().height <= 560, "form must fit a 1280x720 Burp window");
 
         JTabbedPane tabs = findTabbedPane(form);
         assertEquals(4, tabs.getTabCount());
@@ -329,6 +329,29 @@ class AccessUiControllerTest {
         assertEquals(OperationType.STATE_CHANGING, result.template().operationMetadata().operationType());
         assertThrows(IllegalArgumentException.class,
                 () -> controller.parameterizeTemplate(captured.id(), "auth-owner", ""));
+    }
+
+    @Test
+    void updateTemplateKeepsIdentitySourceAndEnabledButRecomputesPlaceholders() {
+        InMemoryAccessRepository repository = new InMemoryAccessRepository();
+        AccessUiController controller = controller(repository);
+        AccessRequestTemplate saved = controller.saveManualTemplate("Get order",
+                new StoredRequestTemplate("GET", "https", "app.test", 443, "/api/orders/1", List.of(), ""),
+                OperationMetadata.unknown());
+
+        AccessRequestTemplate updated = controller.updateTemplate(saved.id(), "Get order by id",
+                new StoredRequestTemplate("GET", "https", "app.test", 443, "/api/orders/{{data.orderId}}",
+                        List.of(), ""),
+                new OperationMetadata(OperationType.READ_ONLY, false, false, "read"));
+
+        assertEquals(saved.id(), updated.id());
+        assertEquals("Get order by id", updated.name());
+        assertEquals(saved.enabled(), updated.enabled());
+        assertEquals(OperationType.READ_ONLY, updated.operationMetadata().operationType());
+        assertTrue(updated.placeholders().contains(new ScopedVariableRef(VariableScope.DATA, "orderId")));
+        assertEquals(1, controller.templates().size());
+        assertThrows(IllegalArgumentException.class, () -> controller.updateTemplate("missing", "x",
+                saved.baseRequest(), OperationMetadata.unknown()));
     }
 
     @Test

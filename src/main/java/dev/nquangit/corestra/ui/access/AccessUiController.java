@@ -657,6 +657,33 @@ public final class AccessUiController {
     }
 
     /**
+     * Replaces an existing template's name, request and operation metadata, keeping its id, source
+     * flow/step, source hash and enabled state. Placeholders are recomputed from the new request.
+     *
+     * @param id existing template id
+     * @param name display name
+     * @param request stored request template
+     * @param metadata operation metadata
+     * @return updated template
+     */
+    public AccessRequestTemplate updateTemplate(
+            String id,
+            String name,
+            StoredRequestTemplate request,
+            OperationMetadata metadata) {
+        ensureEditable();
+        AccessRequestTemplate original = repository.template(id)
+                .orElseThrow(() -> new IllegalArgumentException("Template not found: " + id));
+        AccessRequestTemplate fresh = templateFactory().fromStoredRequest(name, Objects.requireNonNull(request, "request"),
+                metadata);
+        AccessRequestTemplate updated = new AccessRequestTemplate(
+                original.id(), fresh.name(), fresh.baseRequest(), fresh.placeholders(), fresh.operationMetadata(),
+                original.sourceFlowId(), original.sourceStepId(), original.sourceRequestHash(), original.enabled());
+        repository.saveTemplate(updated);
+        return updated;
+    }
+
+    /**
      * Saves a disabled Access Template from a captured request without modifying any Flowise flow.
      *
      * @param name display name
