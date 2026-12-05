@@ -165,7 +165,7 @@ Mỗi lần Run bắt đầu lại màu cho lượt mới. Chuyển giữa các 
 
 **Flow Log** lưu request thực tế sau render/session injection, response, status và lỗi. Trạng thái “Completed” cho biết lượt thực thi đã kết thúc; cần xem response/HTTP status để kết luận về test case. Continue on error có thể tạo lượt Completed with failed steps. Sau khi một request đã gửi, lỗi ở bước sau không hoàn tác request trước.
 
-Chọn **Flow Log** ở thanh **Request editor / Flow Log** phía trên vùng bên phải để dành toàn bộ chiều cao cho log. Nó không còn nằm dưới vùng Rules nhỏ. Bảng lịch sử ở trên, request/response thực tế ở dưới; kéo divider hoặc thu bảng để tăng chỗ đọc message. **Side by side / Stacked** đổi cách chia hai message viewer khi cửa sổ hẹp. Chuyển lại **Request editor** giữ nguyên nội dung đang sửa.
+Chọn **Flow Log** ở thanh gọn **Editor / Flow Log** phía trên vùng bên phải để dành toàn bộ chiều cao cho log. Nó không còn nằm dưới vùng Rules nhỏ. Bảng lịch sử ở trên, request/response thực tế ở dưới; kéo divider hoặc thu bảng để tăng chỗ đọc message. **Side by side / Stacked** đổi cách chia hai message viewer khi cửa sổ hẹp. Chuyển lại **Editor** giữ nguyên nội dung đang sửa.
 
 Mặc định log chỉ hiển thị flow đang chọn. Bật **All flows (incl. child flows)** để xem các child flow được gọi kèm. Filter tìm theo tên flow, tên request, request line, step ID, HTTP status hoặc lỗi. Dòng chi tiết phía dưới cho xem run/step ID và lỗi đầy đủ, có tooltip. Chọn dòng cũ vẫn giữ dòng đó khi log có thêm dữ liệu.
 

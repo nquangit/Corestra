@@ -68,7 +68,7 @@ Không có Session Expired rule thì lỗi keep-alive **không tự chạy login
 4. **Run Auth Now** vẫn cố ý chạy chính sách xác thực cũ; nó không ưu tiên keep-alive.
 
 Để chọn đường gửi riêng cho request keep-alive/login, mở flow trong Flowise,
-chọn từng request và đổi **Send via** phía trên request/response editor.
+chọn từng request và đổi **Send via** ở cuối thanh **Editor / Flow Log** (hoặc chuột phải step → **Send via**).
 **Use Project settings** là mặc định; **Standard** hoặc **Proxy Pipeline** sẽ
 ưu tiên hơn setting Project. Proxy Pipeline vẫn dùng proxy host/port của Project.
 Không có setting ở cấp flow; muốn đổi cả flow thì cấu hình từng request.

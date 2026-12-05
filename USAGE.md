@@ -95,7 +95,7 @@ Add a step from Burp:
 Choose how an individual request is sent:
 
 1. Select its step in the flow.
-2. Use **Send via** above the request/response editors:
+2. Use **Send via** at the right of the **Editor / Flow Log** strip (or right-click the step → **Send via**):
    - **Use Project settings** (default): follows the current Project sending mode.
    - **Standard**: sends through Montoya, overriding a Project Proxy Pipeline default.
    - **Proxy Pipeline**: sends through the proxy listener configured in Project, overriding a Standard default.
@@ -154,7 +154,7 @@ See [Injection templates and transform syntax](guides/TRANSFORMS.md) for step-by
 
 Keep flows small and purpose-specific. It is usually better to have separate login, refresh, setup, target, post-check, and teardown flows than one large flow that does everything.
 
-Use the **Request editor / Flow Log** switch above the right workspace to browse actual sent requests and received responses at full height. The log has a resizable exchange table, readable request/step labels, side-by-side or stacked viewers, and an **All flows (incl. child flows)** option. It keeps the newest step exchanges in memory, bounded by 1,000 entries and a 32 MiB raw HTTP text budget (estimated at two bytes per character). Older entries are evicted when either limit is reached. A single exchange larger than the payload budget retains its timing/status metadata with a visible “payload omitted” marker; its raw messages are omitted from the log copy only. Actual execution, binary extraction, and persisted capture data are unchanged. The log is searchable, updates its viewers when visible, and is cleared when the extension unloads or when cleared manually.
+Use the compact **Editor / Flow Log** toggle above the right workspace to browse actual sent requests and received responses at full height. The log has a resizable exchange table, readable request/step labels, side-by-side or stacked viewers, and an **All flows (incl. child flows)** option. It keeps the newest step exchanges in memory, bounded by 1,000 entries and a 32 MiB raw HTTP text budget (estimated at two bytes per character). Older entries are evicted when either limit is reached. A single exchange larger than the payload budget retains its timing/status metadata with a visible “payload omitted” marker; its raw messages are omitted from the log copy only. Actual execution, binary extraction, and persisted capture data are unchanged. The log is searchable, updates its viewers when visible, and is cleared when the extension unloads or when cleared manually.
 
 The root **Parameters** tab contains **Wordlists** and the original **Observations** dictionary. Collection defaults to in-scope Proxy traffic; Repeater is opt-in and Scanner/Intruder/Extensions are excluded. Categorized wordlists include parameter/header/cookie names, response fields, path vocabulary, filenames/extensions and short categorical values such as action/type/status. Header names are case-insensitive; parameter names preserve case. Export filtered UTF-8 TXT or a ZIP of separate lists, and **Rescan Proxy History** to reconstruct vocabulary from saved messages without sending requests. All data stays runtime-only, bounded to 20,000 scoped wordlist entries and 5,000 observation entries. Payload heuristics reduce noise but cannot identify every externally proxied scanner request. Optional redacted observation examples stay out of wordlist exports. See [Parameters / Wordlists setup, filtering, export and rescan](guides/WORDLISTS.md).
 
