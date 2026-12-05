@@ -1,6 +1,8 @@
 package dev.nquangit.corestra.ui.session;
 
-import dev.nquangit.corestra.ui.component.WrappedText;
+import dev.nquangit.corestra.ui.component.FormDialogs;
+import dev.nquangit.corestra.ui.component.RowActions;
+import dev.nquangit.corestra.ui.component.StableSidebarSplitPane;
 
 import dev.nquangit.corestra.persistence.ProjectSettingsRepository;
 import dev.nquangit.corestra.access.auth.AuthProfile;
@@ -94,20 +96,19 @@ public final class SessionHandlerPanel extends JPanel {
     private final JComboBox<AuthProfileOption> linkedAuthProfileCombo = new JComboBox<>();
     private final JComboBox<FlowOption> authFlowCombo = new JComboBox<>();
     private final JTextField ttlField = new JTextField();
-    private final JLabel authSourceHint = new JLabel(" ");
     private final JComboBox<AuthRetryPolicy> reloginPolicyCombo = new JComboBox<>(
             new AuthRetryPolicy[]{AuthRetryPolicy.LOGIN_AND_RETRY_ONCE, AuthRetryPolicy.NO_RETRY});
     private final AuthOutcomeRulesTable failureRulesTable = new AuthOutcomeRulesTable("Failure Rules", List.of(), false);
     private final JPanel standaloneReloginSection = new JPanel(new BorderLayout(0, 6));
-    private final JLabel linkedReloginHint = new JLabel(
-            "Live re-login uses the linked Auth Provider's Failure rules and Target retry policy (Authentication tab).");
+    private final JLabel linkedReloginHint = new JLabel("Re-login follows the linked Auth Provider's failure rules.");
     private final JComboBox<SessionScopeMode> scopeModeCombo = new JComboBox<>(SessionScopeMode.values());
-    private final JCheckBox schedulerEnabledCheck = new JCheckBox("Enabled");
+    private final JCheckBox schedulerEnabledCheck = new JCheckBox("Scheduled re-auth");
     private final JTextField schedulerIntervalField = new JTextField();
     private final JCheckBox schedulerStartupCheck = new JCheckBox("Run at startup");
     private final JCheckBox revealStateCheck = new JCheckBox("Reveal values");
     private final SessionScopeTableModel criteriaModel = new SessionScopeTableModel();
     private final JLabel scopeLogicHint = new JLabel();
+    private ProjectSettingsRepository settingsRepository;
     private final DefaultTableModel injectionModel = editableModel(
             "Enabled", "Target", "Selector", "Value Template", "Write Strategy", "Transforms (→)", "Tools");
     private final DefaultTableModel extractionModel = editableModel(
@@ -125,9 +126,6 @@ public final class SessionHandlerPanel extends JPanel {
     private final JButton maintainAuthButton = StyledButton.neutral("Maintain Session Now");
     private final Consumer<SessionProfileChangeEvent> profileChangeListener = this::handleProfileChange;
     private final AtomicBoolean stateRefreshQueued = new AtomicBoolean();
-    private JButton addCriterionButton;
-    private JButton removeCriterionButton;
-    private JButton addScopeRuleButton;
     private boolean refreshing;
     private boolean saving;
     private String loadedProfileId = "";
@@ -146,22 +144,13 @@ public final class SessionHandlerPanel extends JPanel {
     /** Creates Session Handler with project-wide Send with session settings. */
     public SessionHandlerPanel(SessionManager sessionManager, Supplier<List<FlowDefinition>> flowsSupplier,
                                ProjectSettingsRepository settingsRepository) {
-        super(new BorderLayout(10, 10));
+        super(new BorderLayout());
         this.sessionManager = Objects.requireNonNull(sessionManager, "sessionManager");
         this.flowsSupplier = Objects.requireNonNull(flowsSupplier, "flowsSupplier");
-        setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
+        this.settingsRepository = settingsRepository;
+        setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
         installTableEditors();
-        if (settingsRepository != null) {
-            JPanel toolbar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-            JButton choose = StyledButton.neutral("Send with session…");
-            choose.setToolTipText("Configure when live Burp requests ask which existing session to use");
-            choose.addActionListener(event -> SessionSelectionSettingsDialog.open(this, settingsRepository));
-            toolbar.add(choose);
-            toolbar.add(new JLabel("Ask which session to use for matching requests."));
-            add(toolbar, BorderLayout.NORTH);
-        }
-        add(buildProfileSide(), BorderLayout.WEST);
-        add(buildEditor(), BorderLayout.CENTER);
+        add(new StableSidebarSplitPane(buildProfileSide(), buildEditor(), 200), BorderLayout.CENTER);
         wireListeners();
         sessionManager.addProfileChangeListener(profileChangeListener);
         refreshProfiles(SessionProfile.GENERAL_ID);
@@ -216,24 +205,18 @@ public final class SessionHandlerPanel extends JPanel {
             }
         });
 
-        JButton addButton = StyledButton.primary("Add Profile");
-        JButton deleteButton = StyledButton.danger("Delete");
-        addButton.addActionListener(event -> addProfile());
-        deleteButton.addActionListener(event -> deleteSelectedProfile());
+        profileList.setToolTipText("Right-click to add, rename or delete profiles.");
+        RowActions.on(profileList)
+                .add("Add profile", this::addProfile)
+                .edit("Rename", this::focusNameField)
+                .separator()
+                .remove("Delete profile", this::deleteSelectedProfile)
+                .install();
 
-        JPanel buttons = new JPanel();
-        buttons.setLayout(new BoxLayout(buttons, BoxLayout.X_AXIS));
-        buttons.add(addButton);
-        buttons.add(Box.createHorizontalStrut(6));
-        buttons.add(deleteButton);
-        buttons.add(Box.createHorizontalGlue());
-
-        JPanel side = new JPanel(new BorderLayout(0, 8));
-        side.setPreferredSize(new Dimension(240, 500));
-        side.setBorder(BorderFactory.createEmptyBorder(2, 2, 2, 6));
-        side.add(new JLabel("Profiles"), BorderLayout.NORTH);
+        JPanel side = new JPanel(new BorderLayout(0, 4));
+        side.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 4));
+        side.add(new JLabel("Session profiles"), BorderLayout.NORTH);
         side.add(new JScrollPane(profileList), BorderLayout.CENTER);
-        side.add(buttons, BorderLayout.SOUTH);
         return side;
     }
 
@@ -255,29 +238,44 @@ public final class SessionHandlerPanel extends JPanel {
         JPanel actions = new JPanel();
         actions.setLayout(new BoxLayout(actions, BoxLayout.X_AXIS));
         actions.add(runAuthButton);
+        actions.add(Box.createHorizontalStrut(4));
         actions.add(maintainAuthButton);
-        actions.add(Box.createHorizontalStrut(10));
+        actions.add(Box.createHorizontalStrut(8));
         actions.add(statusLabel);
         actions.add(Box.createHorizontalGlue());
+        if (settingsRepository != null) {
+            JButton choose = StyledButton.neutral("Send with session…");
+            choose.setToolTipText("Project-wide: ask which existing session to use for matching live requests.");
+            choose.addActionListener(event -> SessionSelectionSettingsDialog.open(this, settingsRepository));
+            actions.add(choose);
+        }
+        statusLabel.setMinimumSize(new Dimension(0, 0));
 
-        JPanel editor = new JPanel(new BorderLayout(0, 8));
+        JPanel editor = new JPanel(new BorderLayout(0, 4));
+        editor.add(actions, BorderLayout.NORTH);
         editor.add(tabs, BorderLayout.CENTER);
-        editor.add(actions, BorderLayout.SOUTH);
         return editor;
     }
 
     private JPanel buildGeneralTab() {
         JPanel panel = new JPanel(new GridBagLayout());
-        panel.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
-        addLabeled(panel, 0, "Name:", nameField);
-        addLabeled(panel, 1, "Enabled:", enabledCheck);
-        addLabeled(panel, 2, "Authentication:", authSourceCombo);
-        addLabeled(panel, 3, "Shared Auth Profile:", buildLinkedAuthProfileSelector());
-        addLabeled(panel, 4, "Standalone auth flow:", authFlowCombo);
-        addLabeled(panel, 5, "Standalone TTL seconds:", ttlField);
-        addLabeled(panel, 6, "", authSourceHint);
-        addLabeled(panel, 7, "", linkedReloginHint);
-        addReloginSection(panel, 8);
+        panel.setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
+        JPanel nameRow = new JPanel(new BorderLayout(8, 0));
+        nameRow.add(nameField, BorderLayout.CENTER);
+        nameRow.add(enabledCheck, BorderLayout.EAST);
+        addLabeled(panel, 0, "Name:", nameRow);
+        addLabeled(panel, 1, "Authentication:", authSourceCombo);
+        addLabeled(panel, 2, "Auth Profile:", buildLinkedAuthProfileSelector());
+        JPanel flowRow = new JPanel(new BorderLayout(8, 0));
+        flowRow.add(authFlowCombo, BorderLayout.CENTER);
+        JPanel ttlRow = new JPanel(new BorderLayout(4, 0));
+        ttlRow.add(new JLabel("TTL (s):"), BorderLayout.WEST);
+        ttlField.setColumns(6);
+        ttlRow.add(ttlField, BorderLayout.CENTER);
+        flowRow.add(ttlRow, BorderLayout.EAST);
+        addLabeled(panel, 3, "Auth flow:", flowRow);
+        addLabeled(panel, 4, "", linkedReloginHint);
+        addReloginSection(panel, 5);
         return panel;
     }
 
@@ -296,30 +294,15 @@ public final class SessionHandlerPanel extends JPanel {
     }
 
     private JPanel buildScopeTab() {
-        addCriterionButton = StyledButton.primary("Add condition");
-        addScopeRuleButton = StyledButton.primary("Add scope rule");
-        removeCriterionButton = StyledButton.neutral("Remove condition");
-        addScopeRuleButton.setToolTipText("Add another destination or request group; configure its HOST regex before enabling the profile");
-        addScopeRuleButton.addActionListener(event -> changeScopeRows(scopeEditor::addRule));
-        addCriterionButton.setToolTipText("Add a required condition to the group selected on the left");
-        addCriterionButton.addActionListener(event -> changeScopeRows(scopeEditor::addCondition));
-        removeCriterionButton.addActionListener(event -> changeScopeRows(scopeEditor::removeCondition));
-
-        JPanel buttons = rowButtons(addCriterionButton, removeCriterionButton);
-        buttons.add(addScopeRuleButton, 0);
-        buttons.add(Box.createHorizontalStrut(6), 1);
-        JPanel panel = new JPanel(new BorderLayout(0, 8));
-        JPanel top = new JPanel(new BorderLayout(8, 0));
-        top.add(new JLabel("Scope mode:"), BorderLayout.WEST);
-        top.add(scopeModeCombo, BorderLayout.CENTER);
-        panel.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
-        JPanel guidance = new JPanel(new BorderLayout(0, 6));
-        guidance.add(top, BorderLayout.NORTH);
-        guidance.add(scopeLogicHint, BorderLayout.SOUTH);
+        JPanel panel = new JPanel(new BorderLayout(0, 6));
+        JPanel top = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        top.add(new JLabel("Scope mode:"));
+        top.add(scopeModeCombo);
+        top.add(scopeLogicHint);
+        panel.setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
         updateScopeRuleChoices();
-        panel.add(guidance, BorderLayout.NORTH);
+        panel.add(top, BorderLayout.NORTH);
         panel.add(scopeEditor, BorderLayout.CENTER);
-        panel.add(buttons, BorderLayout.SOUTH);
         return panel;
     }
 
@@ -340,50 +323,52 @@ public final class SessionHandlerPanel extends JPanel {
         scopeEditor.refresh();
         String hint;
         if (scopeModeCombo.getSelectedItem() != SessionScopeMode.CUSTOM) {
-            hint = "Uses Burp Target scope. Custom rules below are saved but do not apply in this mode.";
+            hint = "Custom rules below are kept but ignored.";
         } else if (criteriaModel.getRowCount() == 0) {
-            hint = "Custom scope has no conditions: applies to ALL requests.";
+            hint = "No conditions: applies to ALL requests.";
         } else if (criteriaModel.ruleNames().size() > 1) {
-            hint = "All shared conditions must match, plus any one scope rule.";
+            hint = "Shared conditions + any one scope rule.";
         } else {
-            hint = "No scope rules: all shared conditions alone select the profile.";
+            hint = "Shared conditions only.";
         }
         scopeLogicHint.setText(hint);
     }
 
     private JPanel buildRuleTab(JTable table, Runnable addAction, Runnable removeAction) {
-        table.setFillsViewportHeight(true);
-        JButton addButton = StyledButton.primary("Add Rule");
-        JButton removeButton = StyledButton.neutral("Remove");
-        addButton.addActionListener(event -> addAction.run());
-        removeButton.addActionListener(event -> removeAction.run());
-
-        JPanel panel = new JPanel(new BorderLayout(0, 8));
-        panel.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
-        panel.add(new JScrollPane(table), BorderLayout.CENTER);
-        panel.add(rowButtons(addButton, removeButton), BorderLayout.SOUTH);
+        table.putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
+        RowActions.on(table)
+                .add("Add rule", addAction)
+                .item("Duplicate", () -> duplicateSelectedRow(table))
+                .separator()
+                .remove(removeAction)
+                .install();
+        JPanel panel = EmptyTableHint.wrap(table, "No rules. Right-click to add one.");
+        panel.setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
         return panel;
     }
 
     private JPanel buildSchedulerTab() {
-        JPanel panel = new JPanel(new GridBagLayout());
-        panel.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
-        addLabeled(panel, 0, "Scheduler:", schedulerEnabledCheck);
-        addLabeled(panel, 1, "Interval seconds:", schedulerIntervalField);
-        addLabeled(panel, 2, "Startup:", schedulerStartupCheck);
-        var guidance = new WrappedText(
-                "TTL controls when on-demand auth becomes stale; it does not send requests.\n"
-                + "With a linked provider's Keep-alive Flow, Scheduler maintains the existing session.\n"
-                + "Without it, scheduled runs use the existing authentication policy.");
-        guidance.setToolTipText("For keep-alive sessions, use an interval safely below the server timeout.");
-        addLabeled(panel, 3, "How it works:", guidance);
-        addFiller(panel, 4);
+        JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        row.add(schedulerEnabledCheck);
+        row.add(new JLabel("every"));
+        schedulerIntervalField.setColumns(6);
+        row.add(schedulerIntervalField);
+        row.add(new JLabel("seconds"));
+        row.add(schedulerStartupCheck);
+        String tip = "With a linked provider's Keep-alive Flow the scheduler maintains the session;"
+                + " otherwise it re-runs authentication. Keep the interval below the server timeout."
+                + " TTL only marks auth stale and never sends requests.";
+        schedulerEnabledCheck.setToolTipText(tip);
+        schedulerIntervalField.setToolTipText(tip);
+        JPanel panel = new JPanel(new BorderLayout());
+        panel.setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
+        panel.add(row, BorderLayout.NORTH);
         return panel;
     }
 
     private JPanel buildStateTab() {
         stateTable.setFillsViewportHeight(true);
-        JButton clearButton = StyledButton.danger("Clear State");
+        JButton clearButton = StyledButton.danger("Clear state");
         clearButton.addActionListener(event -> clearSelectedState());
         revealStateCheck.addActionListener(event -> loadSelectedProfile());
 
@@ -394,10 +379,10 @@ public final class SessionHandlerPanel extends JPanel {
         controls.add(clearButton);
         controls.add(Box.createHorizontalGlue());
 
-        JPanel panel = new JPanel(new BorderLayout(0, 8));
-        panel.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
-        panel.add(new JScrollPane(stateTable), BorderLayout.CENTER);
-        panel.add(controls, BorderLayout.SOUTH);
+        JPanel panel = new JPanel(new BorderLayout(0, 4));
+        panel.setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
+        panel.add(controls, BorderLayout.NORTH);
+        panel.add(EmptyTableHint.wrap(stateTable,"No stored values yet."), BorderLayout.CENTER);
         return panel;
     }
 
@@ -576,13 +561,6 @@ public final class SessionHandlerPanel extends JPanel {
         if (!customScope && criteriaTable.isEditing()) {
             criteriaTable.getCellEditor().cancelCellEditing();
         }
-        if (addCriterionButton != null) {
-            addCriterionButton.setEnabled(customScope);
-        }
-        if (removeCriterionButton != null) {
-            removeCriterionButton.setEnabled(customScope);
-        }
-        if (addScopeRuleButton != null) addScopeRuleButton.setEnabled(customScope);
         scopeEditor.setCustomEnabled(customScope);
         updateScopeRuleChoices();
         criteriaTable.setToolTipText(customScope ? null : "Criteria are ignored while using Burp Target scope.");
@@ -597,8 +575,10 @@ public final class SessionHandlerPanel extends JPanel {
     private void refreshFlowOptions(String selectedFlowId) {
         authFlowCombo.removeAllItems();
         authFlowCombo.addItem(new FlowOption("", "(none)"));
-        for (FlowDefinition flow : flowsSupplier.get()) {
-            authFlowCombo.addItem(new FlowOption(flow.id(), flow.name()));
+        List<FlowDefinition> flows = flowsSupplier.get();
+        List<String> labels = UniqueLabels.of(flows.stream().map(FlowDefinition::name).toList());
+        for (int i = 0; i < flows.size(); i++) {
+            authFlowCombo.addItem(new FlowOption(flows.get(i).id(), labels.get(i)));
         }
         selectFlowOption(selectedFlowId);
     }
@@ -617,9 +597,12 @@ public final class SessionHandlerPanel extends JPanel {
 
     private void refreshLinkedAuthProfileOptions(String selectedProfileId) {
         linkedAuthProfileCombo.removeAllItems();
-        linkedAuthProfileCombo.addItem(new AuthProfileOption("", "(select an Auth Profile)", ""));
-        for (AuthProfile profile : sessionManager.linkedAuthProfiles()) {
-            linkedAuthProfileCombo.addItem(new AuthProfileOption(profile.id(), profile.name(), profile.role()));
+        linkedAuthProfileCombo.addItem(new AuthProfileOption("", "(select an Auth Profile)"));
+        List<AuthProfile> profiles = sessionManager.linkedAuthProfiles();
+        List<String> labels = UniqueLabels.of(profiles.stream().map(profile -> profile.role() == null
+                || profile.role().isBlank() ? profile.name() : profile.name() + " — " + profile.role()).toList());
+        for (int i = 0; i < profiles.size(); i++) {
+            linkedAuthProfileCombo.addItem(new AuthProfileOption(profiles.get(i).id(), labels.get(i)));
         }
         String id = selectedProfileId == null ? "" : selectedProfileId;
         for (int i = 0; i < linkedAuthProfileCombo.getItemCount(); i++) {
@@ -629,7 +612,7 @@ public final class SessionHandlerPanel extends JPanel {
             }
         }
         if (!id.isBlank()) {
-            linkedAuthProfileCombo.addItem(new AuthProfileOption(id, "Missing Auth Profile", ""));
+            linkedAuthProfileCombo.addItem(new AuthProfileOption(id, "Missing Auth Profile"));
             linkedAuthProfileCombo.setSelectedIndex(linkedAuthProfileCombo.getItemCount() - 1);
         } else {
             linkedAuthProfileCombo.setSelectedIndex(0);
@@ -643,12 +626,10 @@ public final class SessionHandlerPanel extends JPanel {
         ttlField.setEnabled(!linked);
         standaloneReloginSection.setVisible(!linked);
         linkedReloginHint.setVisible(linked);
-        authSourceHint.setText(linked
-                ? "Uses the selected actor's credentials, auth state, provider flows, and injection rules."
-                : "Uses this Session Profile's flow, state, TTL, and injection rules.");
-        authSourceHint.setToolTipText(linked
-                ? "Local Session injection rules remain available as optional traffic-specific overrides."
-                : "Choose Linked Auth Profile to reuse an actor configured under Authentication.");
+        authSourceCombo.setToolTipText(linked
+                ? "Uses the selected actor's credentials, auth state, provider flows and injection rules."
+                        + " Local injection rules stay available as traffic-specific overrides."
+                : "Uses this profile's own flow, state, TTL and injection rules.");
         injectionTable.setToolTipText(linked
                 ? "Provider rules run automatically. Local overrides can use {{auth.key}},"
                         + " {{auth.header.Name}}, or {{auth.cookie.Name}}."
@@ -759,6 +740,12 @@ public final class SessionHandlerPanel extends JPanel {
                 List.of());
         sessionManager.saveProfile(profile);
         refreshProfiles(profile.id());
+    }
+
+    private void focusNameField() {
+        if (!nameField.isEnabled()) return;
+        nameField.requestFocusInWindow();
+        nameField.selectAll();
     }
 
     private void deleteSelectedProfile() {
@@ -1047,16 +1034,13 @@ public final class SessionHandlerPanel extends JPanel {
     }
 
     private void addReloginSection(JPanel panel, int row) {
-        JPanel policyRow = new JPanel(new BorderLayout(8, 0));
-        policyRow.add(new JLabel("On match:"), BorderLayout.WEST);
-        policyRow.add(reloginPolicyCombo, BorderLayout.CENTER);
-        JPanel header = new JPanel(new BorderLayout(0, 4));
-        header.add(new JLabel("Live re-login"), BorderLayout.NORTH);
-        header.add(new WrappedText("Any enabled Failure rule matching a Session Handler response means the session"
-                + " was lost. Leave the table empty to rely on TTL only."), BorderLayout.CENTER);
-        header.add(policyRow, BorderLayout.SOUTH);
+        JPanel header = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        JLabel title = new JLabel("Live re-login on failure match:");
+        title.setToolTipText("Any enabled failure rule matching a Session Handler response means the session was lost."
+                + " Leave the table empty to rely on TTL only.");
+        header.add(title);
+        header.add(reloginPolicyCombo);
         standaloneReloginSection.add(header, BorderLayout.NORTH);
-        failureRulesTable.setPreferredSize(new Dimension(400, 180));
         standaloneReloginSection.add(failureRulesTable, BorderLayout.CENTER);
 
         GridBagConstraints gbc = new GridBagConstraints();
@@ -1067,29 +1051,18 @@ public final class SessionHandlerPanel extends JPanel {
         gbc.weighty = 1;
         gbc.fill = GridBagConstraints.BOTH;
         gbc.anchor = GridBagConstraints.NORTHWEST;
-        gbc.insets = new Insets(10, 0, 0, 0);
+        gbc.insets = new Insets(6, 0, 0, 0);
         panel.add(standaloneReloginSection, gbc);
-        addFiller(panel, row + 1);
     }
 
-    private static void addFiller(JPanel panel, int row) {
-        GridBagConstraints gbc = new GridBagConstraints();
-        gbc.gridx = 0;
-        gbc.gridy = row;
-        gbc.gridwidth = 2;
-        gbc.weighty = 1;
-        gbc.fill = GridBagConstraints.BOTH;
-        panel.add(Box.createVerticalGlue(), gbc);
-    }
-
-    private static JPanel rowButtons(JButton addButton, JButton removeButton) {
-        JPanel buttons = new JPanel();
-        buttons.setLayout(new BoxLayout(buttons, BoxLayout.X_AXIS));
-        buttons.add(addButton);
-        buttons.add(Box.createHorizontalStrut(6));
-        buttons.add(removeButton);
-        buttons.add(Box.createHorizontalGlue());
-        return buttons;
+    private static void duplicateSelectedRow(JTable table) {
+        int row = table.getSelectedRow();
+        if (row < 0) return;
+        DefaultTableModel model = (DefaultTableModel) table.getModel();
+        int source = table.convertRowIndexToModel(row);
+        Object[] values = new Object[model.getColumnCount()];
+        for (int column = 0; column < values.length; column++) values[column] = model.getValueAt(source, column);
+        model.insertRow(source + 1, values);
     }
 
     private static DefaultTableModel editableModel(String... columns) {
@@ -1298,13 +1271,7 @@ public final class SessionHandlerPanel extends JPanel {
             allTools.addActionListener(event -> boxes.forEach(box -> box.setEnabled(!allTools.isSelected())));
             boxes.forEach(box -> box.setEnabled(!allTools.isSelected()));
 
-            int choice = JOptionPane.showConfirmDialog(
-                    parent,
-                    panel,
-                    "Tool Sources",
-                    JOptionPane.OK_CANCEL_OPTION,
-                    JOptionPane.PLAIN_MESSAGE);
-            if (choice == JOptionPane.OK_OPTION) {
+            if (FormDialogs.showForm(parent, panel, "Tool sources")) {
                 if (allTools.isSelected()) {
                     value = "";
                 } else {
@@ -1358,10 +1325,10 @@ public final class SessionHandlerPanel extends JPanel {
         }
     }
 
-    private record FlowOption(String id, String name) {
+    private record FlowOption(String id, String label) {
         @Override
         public String toString() {
-            return id.isBlank() ? name : name + " (" + id + ")";
+            return label;
         }
     }
 
@@ -1380,10 +1347,9 @@ public final class SessionHandlerPanel extends JPanel {
         }
     }
 
-    private record AuthProfileOption(String id, String name, String role) {
+    private record AuthProfileOption(String id, String label) {
         @Override public String toString() {
-            if (id.isBlank()) return name;
-            return role == null || role.isBlank() ? name : name + " — " + role;
+            return label;
         }
     }
 }

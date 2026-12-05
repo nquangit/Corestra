@@ -91,19 +91,19 @@ class SessionHandlerPanelTest {
     void burpTargetScopeDisablesCriteriaEditingAndCustomScopeEnablesIt() throws Exception {
         SessionHandlerPanel panel = panel(new SessionProfileRepository());
         JTable criteria = field(panel, "criteriaTable", JTable.class);
-        JButton addCriterion = field(panel, "addCriterionButton", JButton.class);
-        JButton removeCriterion = field(panel, "removeCriterionButton", JButton.class);
+        SessionScopeTableModel model = field(panel, "criteriaModel", SessionScopeTableModel.class);
+        SessionScopeEditorPanel editor = field(panel, "scopeEditor", SessionScopeEditorPanel.class);
         JComboBox<?> scopeMode = field(panel, "scopeModeCombo", JComboBox.class);
 
         assertFalse(criteria.isEnabled());
-        assertFalse(addCriterion.isEnabled());
-        assertFalse(removeCriterion.isEnabled());
+        runOnEdt(editor::addConditionAction);
+        assertEquals(0, model.getRowCount());
 
         runOnEdt(() -> scopeMode.setSelectedItem(SessionScopeMode.CUSTOM));
 
         assertTrue(criteria.isEnabled());
-        assertTrue(addCriterion.isEnabled());
-        assertTrue(removeCriterion.isEnabled());
+        runOnEdt(editor::addConditionAction);
+        assertEquals(1, model.getRowCount());
     }
 
     @Test
@@ -114,12 +114,10 @@ class SessionHandlerPanelTest {
         var table = field(panel, "criteriaTable", JTable.class);
         var model = field(panel, "criteriaModel", SessionScopeTableModel.class);
         var editor = field(panel, "scopeEditor", SessionScopeEditorPanel.class);
-        var addRule = field(panel, "addScopeRuleButton", JButton.class);
-        var addCriterion = field(panel, "addCriterionButton", JButton.class);
 
         runOnEdt(() -> {
             mode.setSelectedItem(SessionScopeMode.CUSTOM);
-            addRule.doClick();
+            editor.addRuleAction();
         });
         var scope = repository.loadProfiles().getFirst().scope();
         assertFalse(scope.matches(false, "GET", "api.example", "/", List.of(), ""));
@@ -128,11 +126,11 @@ class SessionHandlerPanelTest {
         assertEquals("Rule 1", model.ruleAt(table.convertRowIndexToModel(0)));
         runOnEdt(() -> {
             table.setValueAt("^api\\.example$", 0, 2);
-            addCriterion.doClick();
+            editor.addConditionAction();
             table.setValueAt(SessionCriterionType.HEADER, 1, 0);
             table.setValueAt("X-User", 1, 1);
             table.setValueAt("^Alice$", 1, 2);
-            addRule.doClick();
+            editor.addRuleAction();
             assertEquals("Rule 2", editor.selectedGroup());
             assertEquals(1, table.getRowCount());
             table.setValueAt("^admin\\.example$", 0, 2);
@@ -152,22 +150,20 @@ class SessionHandlerPanelTest {
         var table = field(panel, "criteriaTable", JTable.class);
         var model = field(panel, "criteriaModel", SessionScopeTableModel.class);
         var editor = field(panel, "scopeEditor", SessionScopeEditorPanel.class);
-        var addRule = field(panel, "addScopeRuleButton", JButton.class);
-        var deleteRule = field(editor, "delete", JButton.class);
         runOnEdt(() -> {
             mode.setSelectedItem(SessionScopeMode.CUSTOM);
-            addRule.doClick();
+            editor.addRuleAction();
             table.setValueAt("^api$", 0, 2);
-            addRule.doClick();
+            editor.addRuleAction();
             table.setValueAt("^admin$", 0, 2);
             editor.selectGroup("Rule 1");
-            deleteRule.doClick();
+            editor.removeRuleAction();
             assertEquals(List.of("Common", "Rule 2"), model.ruleNames());
             var scope = repository.loadProfiles().getFirst().scope();
             assertFalse(scope.matches(false, "GET", "api", "/", List.of(), ""));
             assertTrue(scope.matches(false, "GET", "admin", "/", List.of(), ""));
             editor.selectGroup("Rule 2");
-            deleteRule.doClick();
+            editor.removeRuleAction();
             assertEquals(List.of("Common"), model.ruleNames());
             assertEquals(0, table.getRowCount());
             assertEquals(0, model.getRowCount());
@@ -193,13 +189,10 @@ class SessionHandlerPanelTest {
         var mode = field(panel, "scopeModeCombo", JComboBox.class);
         var table = field(panel, "criteriaTable", JTable.class);
         var editor = field(panel, "scopeEditor", SessionScopeEditorPanel.class);
-        var addCondition = field(panel, "addCriterionButton", JButton.class);
-        var addRule = field(panel, "addScopeRuleButton", JButton.class);
-        var deleteRule = field(editor, "delete", JButton.class);
         runOnEdt(() -> {
             mode.setSelectedItem(SessionScopeMode.CUSTOM);
             editor.selectGroup("Common");
-            addCondition.doClick();
+            editor.addConditionAction();
             table.setValueAt(SessionCriterionType.HEADER, 0, 0);
             table.setValueAt("X-User", 0, 1);
             table.setValueAt("^Alice$", 0, 2);
@@ -209,13 +202,13 @@ class SessionHandlerPanelTest {
         assertFalse(sharedOnly.matches(false, "GET", "admin", "/", List.of("X-User: Bob"), ""));
         assertFalse(sharedOnly.matches(false, "GET", "admin", "/", List.of(), ""));
         runOnEdt(() -> {
-            addRule.doClick();
+            editor.addRuleAction();
             table.setValueAt("^api$", 0, 2);
         });
         var restricted = repository.loadProfiles().getFirst().scope();
         assertTrue(restricted.matches(false, "GET", "api", "/", List.of("X-User: Alice"), ""));
         assertFalse(restricted.matches(false, "GET", "admin", "/", List.of("X-User: Alice"), ""));
-        runOnEdt(deleteRule::doClick);
+        runOnEdt(editor::removeRuleAction);
         assertEquals(sharedOnly, repository.loadProfiles().getFirst().scope());
         runOnEdt(panel::refreshProfiles);
         runOnEdt(() -> {
@@ -234,14 +227,11 @@ class SessionHandlerPanelTest {
         var mode = field(panel, "scopeModeCombo", JComboBox.class);
         var table = field(panel, "criteriaTable", JTable.class);
         var editor = field(panel, "scopeEditor", SessionScopeEditorPanel.class);
-        var addRule = field(panel, "addScopeRuleButton", JButton.class);
-        var addCondition = field(panel, "addCriterionButton", JButton.class);
-        var remove = field(panel, "removeCriterionButton", JButton.class);
         runOnEdt(() -> {
             mode.setSelectedItem(SessionScopeMode.CUSTOM);
-            addRule.doClick();
+            editor.addRuleAction();
             table.setValueAt("^api$", 0, 2);
-            addRule.doClick();
+            editor.addRuleAction();
             assertTrue(table.editCellAt(0, 2));
             ((JTextField) table.getEditorComponent()).setText("^admin$");
             editor.selectGroup("Rule 1");
@@ -249,12 +239,12 @@ class SessionHandlerPanelTest {
             assertEquals("^api$", table.getValueAt(0, 2));
             editor.selectGroup("Rule 2");
             assertEquals("^admin$", table.getValueAt(0, 2));
-            addCondition.doClick();
+            editor.addConditionAction();
             table.setValueAt(SessionCriterionType.HEADER, 1, 0);
             table.setValueAt("X-User", 1, 1);
             table.setValueAt("^Alice$", 1, 2);
             table.setRowSelectionInterval(1, 1);
-            remove.doClick();
+            editor.removeConditionAction();
             editor.selectGroup("Rule 1");
             assertEquals(1, table.getRowCount());
             assertEquals("^api$", table.getValueAt(0, 2));
@@ -263,6 +253,32 @@ class SessionHandlerPanelTest {
         assertTrue(scope.matches(false, "GET", "api", "/", List.of(), ""));
         assertTrue(scope.matches(false, "GET", "admin", "/", List.of(), ""));
         assertEquals(1, scope.rules().get(1).criteria().size());
+    }
+
+    @Test
+    void authFlowChoicesShowNamesOnlyAndDisambiguateDuplicates() throws Exception {
+        List<dev.nquangit.corestra.flow.FlowDefinition> flows = List.of(
+                new dev.nquangit.corestra.flow.FlowDefinition("0b6e-uuid-1", "Login", "", true, List.of(), null, null, null),
+                new dev.nquangit.corestra.flow.FlowDefinition("0b6e-uuid-2", "Login", "", true, List.of(), null, null, null));
+        AtomicReference<SessionHandlerPanel> holder = new AtomicReference<>();
+        runOnEdt(() -> holder.set(new SessionHandlerPanel(manager(new SessionProfileRepository()), () -> flows)));
+        JComboBox<?> combo = field(holder.get(), "authFlowCombo", JComboBox.class);
+
+        assertEquals(List.of("(none)", "Login #1", "Login #2"),
+                java.util.stream.IntStream.range(0, combo.getItemCount())
+                        .mapToObj(i -> combo.getItemAt(i).toString()).toList());
+    }
+
+    @Test
+    void ruleTablesUseContextMenuAndKeyboardInsteadOfButtons() throws Exception {
+        SessionHandlerPanel panel = panel(new SessionProfileRepository());
+        JTable injection = field(panel, "injectionTable", JTable.class);
+        JList<?> profiles = field(panel, "profileList", JList.class);
+
+        assertTrue(injection.getActionMap().get("corestra.rowRemove") != null);
+        assertTrue(profiles.getActionMap().get("corestra.rowEdit") != null);
+        assertTrue(profiles.getActionMap().get("corestra.rowRemove") != null);
+        assertEquals(Boolean.TRUE, injection.getClientProperty("terminateEditOnFocusLost"));
     }
 
     @Test

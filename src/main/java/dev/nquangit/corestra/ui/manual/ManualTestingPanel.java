@@ -11,9 +11,13 @@ import dev.nquangit.corestra.flow.execution.*;
 import dev.nquangit.corestra.manual.*;
 import dev.nquangit.corestra.session.*;
 import dev.nquangit.corestra.ui.access.AccessUiController;
+import dev.nquangit.corestra.ui.component.FormDialogs;
+import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.component.StableSidebarSplitPane;
 import dev.nquangit.corestra.ui.flowise.*;
+import dev.nquangit.corestra.ui.session.EmptyTableHint;
+import dev.nquangit.corestra.ui.session.UniqueLabels;
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
 import java.awt.*;
@@ -73,17 +77,22 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         stepLayer.setGlassPane(shield); shield.setVisible(false);
         add(toolbar(), BorderLayout.NORTH);
         JPanel left = new JPanel(new BorderLayout()); left.add(stepLayer, BorderLayout.CENTER);
-        progressLabel.setBorder(BorderFactory.createEmptyBorder(4, 8, 4, 4));
+        progressLabel.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 4));
         progressLabel.setToolTipText("Latest run: green = done, yellow = running/preparing, red = failed, gray = not run/skipped/stopped. HTTP status is shown in row tooltips.");
-        left.add(progressLabel, BorderLayout.NORTH);
-        JPanel stepActions = new JPanel(new FlowLayout(FlowLayout.LEFT, 3, 2));
-        stepActions.add(button("+ Request", this::addRequest)); stepActions.add(button("Duplicate", this::duplicateRequest)); stepActions.add(button("Remove", this::removeRequest)); left.add(stepActions, BorderLayout.SOUTH);
+        JPanel stepHeader = new JPanel(new BorderLayout());
+        stepHeader.add(progressLabel, BorderLayout.CENTER);
+        JPanel stepActions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 2, 1));
+        JButton addStep = button("+", this::addRequest); addStep.setToolTipText("Add request");
+        JButton duplicateStep = button("Duplicate", this::duplicateRequest); duplicateStep.setToolTipText("Duplicate the selected request. Right-click a request to remove it.");
+        stepActions.add(addStep); stepActions.add(duplicateStep); stepHeader.add(stepActions, BorderLayout.EAST);
+        left.add(stepHeader, BorderLayout.NORTH);
         JPanel editors = new JPanel(new BorderLayout());
         JPanel address = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
         address.add(new JLabel("Step")); address.add(name); address.add(new JLabel("Target origin")); address.add(target);
         address.add(new RequestSendModeControl(controller));
-        var saveRequest = button("Save request", () -> { if (commitDisplayed(true)) status("Request saved to the manual flow. No request was sent."); });
-        saveRequest.setToolTipText("Save edits without sending. Switching requests or pressing Run also saves automatically.");
+        var saveRequest = button("Save", () -> { if (commitDisplayed(true)) status("Request saved to the manual flow. No request was sent."); });
+        saveRequest.setToolTipText("Save edits without sending. Switching requests or pressing Run also saves automatically."
+                + " Inline templates: {{token}}, Bearer {{auth.accessToken}}, {{id|urlEncode}}; replace a placeholder with literal data to override it.");
         address.add(saveRequest);
         target.setToolTipText("Actual routing destination, independent of Host. Exact scheme://host:port; no placeholders.");
         editors.add(address, BorderLayout.NORTH);
@@ -92,10 +101,6 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         for (JPanel view : List.of(requestView, responseView)) { view.setMinimumSize(new Dimension(0, 0)); view.setPreferredSize(new Dimension(100, 100)); }
         JSplitPane messages = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, requestView, responseView); messages.setResizeWeight(.5);
         editors.add(messages, BorderLayout.CENTER);
-        JPanel hints = new JPanel(new GridLayout(0, 1));
-        hints.add(new JLabel("Inline: {{token}}, Bearer {{auth.accessToken}}, {{id|urlEncode}}. Replace a placeholder with literal test data to override it."));
-        hints.add(new JLabel("Edits save automatically when switching requests/flows or pressing Run. Save request stores edits without sending."));
-        editors.add(hints, BorderLayout.SOUTH);
         JTabbedPane details = new JTabbedPane();
         details.addTab("Variables", variablePanel());
         JPanel rules = new JPanel(new BorderLayout());
@@ -107,12 +112,11 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
             catch (RuntimeException invalid) { refreshInjectionGate(); error(invalid); }
         });
         ruleControls.add(applyInjectRules);
-        ruleControls.add(new JLabel("Enabled rules run after the editable template when checked."));
         rules.add(ruleControls, BorderLayout.NORTH);
         rules.add(new RuleSummaryPanel(controller, Optional::empty, access, () -> ResponseExtractionDialog.available(response.getResponse())), BorderLayout.CENTER);
         details.addTab("Extract / Inject Rules", rules);
         details.addTab("Conditions & Actions", new ConditionActionPanel(controller));
-        JSplitPane right = new JSplitPane(JSplitPane.VERTICAL_SPLIT, editors, details); right.setResizeWeight(.78); right.setDividerLocation(440); right.setOneTouchExpandable(true);
+        JSplitPane right = new JSplitPane(JSplitPane.VERTICAL_SPLIT, editors, details); right.setResizeWeight(.75); right.setOneTouchExpandable(true);
         JSplitPane split = new StableSidebarSplitPane(left,
                 new FlowEditorLogPanel(right, new FlowLogPanel(controller, log, api)), 270);
         split.setName("manualRequestListSplit");
@@ -133,43 +137,62 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private JPanel toolbar() {
         JPanel all = new JPanel(); all.setLayout(new BoxLayout(all, BoxLayout.Y_AXIS));
         JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
-        drafts.setPreferredSize(new Dimension(245, 26));
-        row.add(new JLabel("Manual flow")); row.add(drafts); row.add(button("Copy from Flowise…", this::chooseSource));
+        drafts.setPreferredSize(new Dimension(220, 26));
         drafts.setToolTipText("Independent editable flow, saved in the Burp project. Runtime variables are kept only in memory.");
-        row.add(button("+ New flow", this::newDraft)); row.add(button("Rename", this::renameDraft)); row.add(button("Delete", this::deleteDraft)); all.add(row);
-        JPanel run = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
-        run.add(button("Run selected", () -> run(0))); run.add(button("Run from here", () -> run(1))); run.add(button("Run all", () -> run(2)));
-        run.add(stop); run.add(button("Reset runtime", this::resetRuntime)); run.add(new JLabel("Session")); run.add(session);
-        run.add(button("Reload", this::reloadSessions)); run.add(new JLabel("Rule tool")); run.add(tool); all.add(run);
-        JPanel permissions = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
-        permissions.add(new JLabel("Extra session origins")); permissions.add(origins);
-        permissions.add(keepVariables);
-        permissions.add(new JLabel("Session injection runs last. Choose ‘No session injection’ when testing auth fields manually.")); all.add(permissions);
+        JPopupMenu flowMenu = new JPopupMenu();
+        flowMenu.add(menuItem("New flow…", this::newDraft)); flowMenu.add(menuItem("Copy from Flowise…", this::chooseSource));
+        flowMenu.addSeparator(); flowMenu.add(menuItem("Rename…", this::renameDraft)); flowMenu.add(menuItem("Delete", this::deleteDraft));
+        JButton flowButton = button("Flow ▾", () -> { });
+        flowButton.addActionListener(e -> { if (!running && !closed) flowMenu.show(flowButton, 0, flowButton.getHeight()); });
+        row.add(new JLabel("Manual flow")); row.add(drafts); row.add(flowButton);
+        row.add(Box.createHorizontalStrut(8));
+        row.add(button("Run selected", () -> run(0))); row.add(button("Run from here", () -> run(1))); row.add(button("Run all", () -> run(2)));
+        row.add(stop); row.add(button("Reset runtime", this::resetRuntime)); all.add(row);
+        JPanel options = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
+        session.setToolTipText("Session injection runs last. Choose ‘No session injection’ when testing auth fields manually.");
+        options.add(new JLabel("Session")); options.add(session); options.add(button("Reload", this::reloadSessions));
+        options.add(new JLabel("Rule tool")); options.add(tool);
+        options.add(new JLabel("Extra origins")); options.add(origins);
+        options.add(keepVariables); all.add(options);
         return all;
     }
 
     private JPanel variablePanel() {
-        JPanel panel = new JPanel(new BorderLayout()); panel.add(new JScrollPane(variableTable), BorderLayout.CENTER);
         variableTable.setAutoResizeMode(JTable.AUTO_RESIZE_LAST_COLUMN); variableTable.getColumnModel().getColumn(0).setPreferredWidth(190);
-        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
-        buttons.add(button("+ Variable", () -> variables.addRow(new String[]{"", ""})));
-        buttons.add(button("Remove", () -> { int row = variableTable.getSelectedRow(); if (row >= 0) variables.removeRow(variableTable.convertRowIndexToModel(row)); }));
-        buttons.add(button("Load Auth / Data…", this::loadProfiles));
-        suggestedVariables.setPreferredSize(new Dimension(210, 26));
-        buttons.add(new JLabel("Available")); buttons.add(suggestedVariables);
-        buttons.add(button("Copy placeholder", () -> {
+        variableTable.putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
+        Runnable copyPlaceholder = () -> {
             int row = variableTable.getSelectedRow();
             String key = row < 0 ? Objects.toString(suggestedVariables.getSelectedItem(), "")
                     : Objects.toString(variables.getValueAt(variableTable.convertRowIndexToModel(row), 0), "").strip();
             if (!key.isEmpty()) Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new java.awt.datatransfer.StringSelection("{{" + key + "}}"), null);
-        }));
+        };
+        RowActions.on(variableTable)
+                .add("Add variable", guarded(() -> variables.addRow(new String[]{"", ""})))
+                .add("Load Auth / Data…", guarded(this::loadProfiles))
+                .item("Copy placeholder", guarded(copyPlaceholder))
+                .separator()
+                .remove(guarded(() -> { int row = variableTable.getSelectedRow(); if (row >= 0) variables.removeRow(variableTable.convertRowIndexToModel(row)); }))
+                .install();
+        JPanel panel = new JPanel(new BorderLayout());
+        panel.add(EmptyTableHint.wrap(variableTable, "No runtime variables. Right-click to add or load Auth / Data."), BorderLayout.CENTER);
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
+        suggestedVariables.setPreferredSize(new Dimension(210, 26));
+        buttons.add(new JLabel("Available")); buttons.add(suggestedVariables);
+        buttons.add(button("Copy placeholder", copyPlaceholder));
         variables.addTableModelListener(e -> updateSuggestions());
         panel.add(buttons, BorderLayout.SOUTH); return panel;
     }
 
     private JButton button(String label, Runnable action) {
         JButton button = StyledButton.neutral(label); idleButtons.add(button);
-        button.addActionListener(e -> { if (running || closed) return; try { action.run(); } catch (RuntimeException ex) { error(ex); } }); return button;
+        button.addActionListener(e -> guarded(action).run()); return button;
+    }
+    private JMenuItem menuItem(String label, Runnable action) {
+        JMenuItem item = new JMenuItem(label); item.addActionListener(e -> guarded(action).run()); return item;
+    }
+    /** Ignores actions while a run is active and reports failures in the status bar. */
+    private Runnable guarded(Runnable action) {
+        return () -> { if (running || closed) return; try { action.run(); } catch (RuntimeException ex) { error(ex); } };
     }
 
     /** Copies a Flowise flow without altering its original definitions, state or native editors. */
@@ -186,7 +209,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     }
 
     private void chooseSource() {
-        FlowItem[] items = source.flows().stream().map(f -> new FlowItem(f.id(), f.name())).toArray(FlowItem[]::new);
+        FlowItem[] items = flowItems(source.flows()).toArray(FlowItem[]::new);
         if (items.length == 0) throw new IllegalArgumentException("No Flowise flow to copy");
         var item = (FlowItem)JOptionPane.showInputDialog(this, "Choose a source flow", "Copy to Manual Testing", JOptionPane.PLAIN_MESSAGE, null, items, items[0]);
         if (item != null) source.flows().stream().filter(f -> f.id().equals(item.id())).findFirst().ifPresent(this::copyFrom);
@@ -221,12 +244,6 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         var clone = new FlowStep(UUID.randomUUID().toString(), s.name() + " (copy)", s.enabled(), s.notes(), s.requestTemplate(), s.extractRules(), s.injectRules(),
                 s.preconditions(), s.errorStrategy(), null, StepTriggerRule.disabled(), s.includeInAggregation(), s.conditionActionRules(), s.sendModeOverride(), s.manualInjectRulesEnabled());
         List<FlowStep> list = new ArrayList<>(f.steps()); list.add(list.indexOf(s) + 1, clone); updateSteps(f, list); controller.setSelectedStep(clone);
-    }
-    private void removeRequest() {
-        var f = controller.activeFlow(); var s = controller.selectedStep(); if (f == null || s == null) return;
-        List<FlowStep> list = f.steps().stream().filter(step -> !step.id().equals(s.id())).toList();
-        // Reject deleting a referenced prerequisite rather than silently changing its meaning.
-        updateSteps(f, list); if (!list.isEmpty()) controller.setSelectedStep(list.getFirst());
     }
     private void updateSteps(FlowDefinition f, List<FlowStep> list) {
         controller.updateFlow(new FlowDefinition(f.id(), f.name(), f.description(), f.enabled(), list, f.rules(), f.aggregation(), f.triggerConfig()));
@@ -331,7 +348,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
                 displayedTemplate = selected.requestTemplate(); name.setText(selected.name()); target.setText(ManualRequestCodec.origin(displayedTemplate));
             } else if (!name.getText().equals(selected.name())) name.setText(selected.name());
             refreshInjectionGate();
-            drafts.removeAllItems(); for (var f : controller.flows()) { var item = new FlowItem(f.id(), f.name()); drafts.addItem(item); if (f.id().equals(nextFlow)) drafts.setSelectedItem(item); }
+            drafts.removeAllItems(); for (var item : flowItems(controller.flows())) { drafts.addItem(item); if (item.id().equals(nextFlow)) drafts.setSelectedItem(item); }
             var ids = controller.flows().stream().map(FlowDefinition::id).toList(); states.keySet().retainAll(ids); resetAt.keySet().retainAll(ids); progressByFlow.keySet().retainAll(ids);
             showProgress();
             showResponse(); updateSuggestions();
@@ -405,7 +422,10 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private void restoreOptions(ManualRunOptions options) {
         int chosen = -1;
         for (int i = 0; i < session.getItemCount(); i++) if (session.getItemAt(i).mode() == options.mode() && session.getItemAt(i).id().equals(options.profileId())) { chosen = i; break; }
-        if (chosen < 0) { session.addItem(new SessionItem(options.mode(), options.profileId(), "Unavailable: " + options.profileId())); chosen = session.getItemCount() - 1; }
+        if (chosen < 0) {
+            String missing = sessions.profiles().stream().filter(p -> p.id().equals(options.profileId())).map(SessionProfile::name).findFirst().orElse("deleted session");
+            session.addItem(new SessionItem(options.mode(), options.profileId(), "Unavailable: " + missing)); chosen = session.getItemCount() - 1;
+        }
         session.setSelectedIndex(chosen); tool.setSelectedItem(options.tool()); origins.setText(String.join(", ", options.additionalOrigins()));
     }
     private void optionsChanged() {
@@ -424,7 +444,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         var auths = new JComboBox<AuthChoice>(); auths.addItem(new AuthChoice(null)); access.authProfiles().stream().filter(AuthProfile::enabled).forEach(a -> auths.addItem(new AuthChoice(a)));
         var datas = new JComboBox<DataChoice>(); datas.addItem(new DataChoice(null)); access.dataProfiles().stream().filter(DataProfile::enabled).forEach(d -> datas.addItem(new DataChoice(d)));
         JPanel form = new JPanel(new GridLayout(0, 2, 6, 6)); form.add(new JLabel("Auth Profile")); form.add(auths); form.add(new JLabel("Data Profile")); form.add(datas);
-        if (JOptionPane.showConfirmDialog(this, form, "Load runtime variables", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return;
+        if (!FormDialogs.showForm(this, form, "Load runtime variables")) return;
         AuthProfile auth = ((AuthChoice)auths.getSelectedItem()).profile(); DataProfile data = ((DataChoice)datas.getSelectedItem()).profile();
         if (auth != null) {
             String id = auth.id(); auth = access.authProfiles().stream().filter(p -> p.id().equals(id) && p.enabled()).findFirst().orElseThrow(() -> new IllegalArgumentException("Selected Auth Profile is missing or disabled"));
@@ -467,6 +487,12 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         progressLabel.setText(progress == null ? "Run progress · not run" : (running ? "Running · " : "Last run · ") + progress.summary());
     }
     private record FlowItem(String id, String label) { @Override public String toString() { return label; } }
+    private static List<FlowItem> flowItems(List<FlowDefinition> flows) {
+        List<String> labels = UniqueLabels.of(flows.stream().map(FlowDefinition::name).toList());
+        List<FlowItem> items = new ArrayList<>();
+        for (int i = 0; i < flows.size(); i++) items.add(new FlowItem(flows.get(i).id(), labels.get(i)));
+        return items;
+    }
     private record SessionItem(ManualRunOptions.Mode mode, String id, String label) { @Override public String toString() { return label; } }
     private record AuthChoice(AuthProfile profile) { @Override public String toString() { return profile == null ? "None" : profile.name(); } }
     private record DataChoice(DataProfile profile) { @Override public String toString() { return profile == null ? "None" : profile.name(); } }

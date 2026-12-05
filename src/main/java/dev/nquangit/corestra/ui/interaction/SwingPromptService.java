@@ -39,7 +39,7 @@ public final class SwingPromptService implements InteractiveInputPrompt, Session
             JTextArea prompt = message(config.prompt().isBlank() ? "Enter a value for " + ruleName : config.prompt());
             form.add(prompt, BorderLayout.NORTH);
             form.add(input, BorderLayout.CENTER);
-            form.add(new JLabel("Value is used for this injection only. Closing this dialog stops execution."), BorderLayout.SOUTH);
+            input.setToolTipText("Used for this injection only. Closing this dialog stops execution.");
             Supplier<Optional<String>> read = () -> {
                 String value;
                 if (input instanceof JPasswordField password) {
@@ -60,9 +60,9 @@ public final class SwingPromptService implements InteractiveInputPrompt, Session
             JPanel form = new JPanel(new BorderLayout(0, 8));
             form.add(message(context.toolTypeName() + " • " + context.method() + " "
                     + context.scheme() + "://" + context.host() + context.path()
-                    + "\nChoose an existing session for this request. No login will be run."), BorderLayout.NORTH);
+                    + "\nChoose an existing session. No login will be run."), BorderLayout.NORTH);
             form.add(choice, BorderLayout.CENTER);
-            form.add(new JLabel("Session validity is checked again before sending. Cancel stops the request."), BorderLayout.SOUTH);
+            choice.setToolTipText("Session validity is checked again before sending. Cancel stops the request.");
             return new Prompt<>(form, choice, () -> Optional.ofNullable((SessionChoice) choice.getSelectedItem())
                     .map(SessionChoice::profileId), "Choose a session.");
         });
