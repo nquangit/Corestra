@@ -2,6 +2,7 @@ package dev.nquangit.corestra.ui.access;
 
 import dev.nquangit.corestra.access.result.AccessEvidence;
 import dev.nquangit.corestra.access.result.AccessTestResult;
+import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.StyledButton;
 
 import javax.swing.BorderFactory;
@@ -23,6 +24,9 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.Map;
 
 final class ResultsPanel extends JPanel implements AccessTabPanel {
     private final AccessUiController controller;
@@ -31,6 +35,9 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
     private final JTextArea request = new JTextArea();
     private final JTextArea response = new JTextArea();
     private final JTextArea postChecks = new JTextArea();
+    private static final DateTimeFormatter FINISHED = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+            .withZone(ZoneId.systemDefault());
+    private Map<String, String> names = Map.of();
 
     ResultsPanel(AccessUiController controller) {
         super(new BorderLayout(8, 8));
@@ -43,8 +50,8 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
         };
         table = new JTable(tableModel);
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        table.setFillsViewportHeight(true);
         table.getColumnModel().removeColumn(table.getColumnModel().getColumn(5));
+        RowActions.on(table).edit("Finding draft…", this::showFindingDraft).install();
         table.getSelectionModel().addListSelectionListener(event -> {
             if (!event.getValueIsAdjusting()) {
                 showEvidence();
@@ -54,7 +61,6 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
         response.setEditable(false);
         postChecks.setEditable(false);
 
-        add(toolbar(), BorderLayout.NORTH);
         JSplitPane evidenceSplit = new JSplitPane(
                 JSplitPane.HORIZONTAL_SPLIT,
                 labelled("Redacted Request", new JScrollPane(request)),
@@ -65,18 +71,11 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
                 evidenceSplit,
                 labelled("Post-checks", new JScrollPane(postChecks)));
         lowerSplit.setResizeWeight(0.7);
-        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, new JScrollPane(table), lowerSplit);
+        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, AccessUi.withEmptyHint(table,
+                "No results yet. Run Matrix rows; double-click a result for its finding draft."), lowerSplit);
         split.setResizeWeight(0.4);
         add(split, BorderLayout.CENTER);
         refreshUi();
-    }
-
-    private JPanel toolbar() {
-        JPanel panel = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 6));
-        javax.swing.JButton draft = StyledButton.primary("Create Finding Draft");
-        draft.addActionListener(event -> showFindingDraft());
-        panel.add(draft);
-        return panel;
     }
 
     private void showFindingDraft() {
@@ -104,13 +103,15 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
     public void refreshUi() {
         String selected = selectedResultId();
         tableModel.setRowCount(0);
+        names = AccessUi.namesById(controller);
         for (AccessTestResult result : controller.results()) {
             tableModel.addRow(new Object[]{
-                    result.testCaseId(),
+                    names.getOrDefault(result.testCaseId(), "(deleted row)"),
                     result.runStatus(),
                     result.verdict(),
-                    result.reason(),
-                    result.finishedAtEpochMillis() == 0 ? "" : Instant.ofEpochMilli(result.finishedAtEpochMillis()),
+                    AccessUi.humanize(result.reason(), names),
+                    result.finishedAtEpochMillis() == 0 ? ""
+                            : FINISHED.format(Instant.ofEpochMilli(result.finishedAtEpochMillis())),
                     result.id()});
         }
         select(selected);
@@ -179,7 +180,7 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
         }
         summary.append("Teardown").append('\n');
         for (dev.nquangit.corestra.access.teardown.TeardownEvidence entry : evidence.teardownEvidence()) {
-            summary.append(entry.flowName().isBlank() ? entry.flowId() : entry.flowName())
+            summary.append(entry.flowName().isBlank() ? AccessUi.name(names, entry.flowId()) : entry.flowName())
                     .append(" - ")
                     .append(entry.success() ? "OK" : "FAILED");
             if (!entry.reason().isBlank()) {
@@ -190,7 +191,7 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
                 summary.append("  ")
                         .append(step.success() ? "PASS" : "FAIL")
                         .append(" ")
-                        .append(step.stepId());
+                        .append(AccessUi.name(names, step.stepId()));
                 if (step.responseStatusCode() > 0) {
                     summary.append(" HTTP ").append(step.responseStatusCode());
                 }
@@ -240,7 +241,7 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
 
     private final class FindingDraftDialog extends JDialog {
         private final String resultId;
-        private final JTextArea markdown = new JTextArea(30, 100);
+        private final JTextArea markdown = new JTextArea(24, 80);
 
         FindingDraftDialog(String resultId, String initialMarkdown) {
             super(javax.swing.SwingUtilities.getWindowAncestor(ResultsPanel.this),

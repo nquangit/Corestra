@@ -1,7 +1,5 @@
 package dev.nquangit.corestra.ui.access;
 
-import dev.nquangit.corestra.access.auth.AuthProfile;
-import dev.nquangit.corestra.access.data.DataProfile;
 import dev.nquangit.corestra.access.flow.AccessFlowTarget;
 import dev.nquangit.corestra.access.flow.FlowMatrixRowsFromFlowRequest;
 import dev.nquangit.corestra.access.flow.FlowMatrixRowsFromFlowResult;
@@ -11,24 +9,25 @@ import dev.nquangit.corestra.access.flow.FlowTargetRunMode;
 import dev.nquangit.corestra.access.matrix.ExpectedResult;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowStep;
+import dev.nquangit.corestra.ui.component.FormDialogs;
+import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.StyledButton;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
+import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
-import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
+import javax.swing.JSplitPane;
 import javax.swing.JTable;
 import javax.swing.JTextArea;
+import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
 import javax.swing.table.DefaultTableModel;
-import javax.swing.table.TableCellEditor;
 import java.awt.BorderLayout;
-import java.awt.Dimension;
 import java.awt.FlowLayout;
-import java.awt.GridLayout;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -54,16 +53,29 @@ final class FlowTargetsPanel extends JPanel implements AccessTabPanel {
             public boolean isCellEditable(int row, int column) {
                 return false;
             }
+
+            @Override
+            public Class<?> getColumnClass(int columnIndex) {
+                return columnIndex == 6 ? Boolean.class : Object.class;
+            }
         };
         this.table = new JTable(tableModel);
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        table.setFillsViewportHeight(true);
         table.getColumnModel().removeColumn(table.getColumnModel().getColumn(7));
+        table.setToolTipText("Flow targets are snapshots: later edits to the source flow do not update them"
+                + " (Stale = Yes).");
         table.getSelectionModel().addListSelectionListener(event -> {
             if (!event.getValueIsAdjusting()) {
                 showPreview();
             }
         });
+        RowActions.on(table)
+                .add("Add flow target…", this::showAddDialog)
+                .edit("Edit…", () -> selectedTarget().ifPresent(this::showEditDialog))
+                .item("Add as Matrix row…", () -> selectedTarget().ifPresent(this::showMatrixDialog))
+                .separator()
+                .remove("Delete", () -> selectedTarget().ifPresent(this::deleteTarget))
+                .install();
         preview.setEditable(false);
         preview.setLineWrap(false);
         add(toolbar(), BorderLayout.NORTH);
@@ -77,52 +89,55 @@ final class FlowTargetsPanel extends JPanel implements AccessTabPanel {
     }
 
     private JPanel toolbar() {
-        JPanel panel = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 6));
-        JButton add = StyledButton.primary("Add Flow Target");
-        JButton createRows = StyledButton.neutral("Create Matrix Rows from Flow");
-        JButton matrix = StyledButton.neutral("Add as Matrix Target");
-        JButton delete = StyledButton.danger("Delete");
-        add.setToolTipText("Snapshot a Flowise flow for Access Testing. No HTTP request is sent.");
-        createRows.setToolTipText("Create disabled Matrix rows for multiple selected steps in a Flowise flow.");
-        matrix.setToolTipText("Create a disabled Matrix row from the selected flow target.");
-        delete.setToolTipText("Delete the selected flow target.");
-        add.addActionListener(event -> showAddDialog());
+        JPanel panel = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 4));
+        JButton createRows = StyledButton.primary("Create Matrix Rows from Flow…");
+        createRows.setToolTipText("Create disabled Matrix rows for several steps of a Flowise flow. No HTTP is sent.");
         createRows.addActionListener(event -> showCreateRowsFromFlowDialog());
-        matrix.addActionListener(event -> selectedTarget().ifPresent(this::showMatrixDialog));
-        delete.addActionListener(event -> selectedTarget().ifPresent(this::deleteTarget));
-        panel.add(add);
         panel.add(createRows);
-        panel.add(matrix);
-        panel.add(delete);
-        panel.add(new JLabel("Flow targets are saved snapshots; source-flow edits do not auto-refresh them."));
         return panel;
     }
 
-    private JPanel content() {
-        JPanel root = new JPanel(new BorderLayout(8, 8));
-        root.add(new JScrollPane(table), BorderLayout.CENTER);
+    private JSplitPane content() {
         JPanel previewPanel = new JPanel(new BorderLayout());
         previewPanel.setBorder(BorderFactory.createTitledBorder("Executed Steps Preview"));
         previewPanel.add(new JScrollPane(preview), BorderLayout.CENTER);
-        root.add(previewPanel, BorderLayout.SOUTH);
-        return root;
+        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT,
+                AccessUi.withEmptyHint(table, "No flow targets. Right-click to snapshot a Flowise flow."),
+                previewPanel);
+        split.setResizeWeight(0.6);
+        return split;
     }
 
     private void refresh() {
+        String selected = selectedTarget().map(AccessFlowTarget::id).orElse("");
         tableModel.setRowCount(0);
+        List<FlowDefinition> flows = AccessUi.safeFlows(controller);
         for (AccessFlowTarget target : controller.flowTargets()) {
             tableModel.addRow(new Object[]{
                     target.name(),
-                    target.sourceFlowName().isBlank() ? target.sourceFlowId() : target.sourceFlowName(),
+                    sourceFlowName(target, flows),
                     stepName(target),
                     target.runMode(),
                     enabledStepsThroughTarget(target),
-                    stale(target) ? "Yes" : "No",
+                    stale(target, flows) ? "Yes" : "No",
                     target.enabled(),
                     target.id()
             });
         }
+        for (int row = 0; row < tableModel.getRowCount(); row++) {
+            if (tableModel.getValueAt(row, 7).equals(selected)) {
+                table.setRowSelectionInterval(row, row);
+            }
+        }
         showPreview();
+    }
+
+    private static String sourceFlowName(AccessFlowTarget target, List<FlowDefinition> flows) {
+        if (!target.sourceFlowName().isBlank()) {
+            return target.sourceFlowName();
+        }
+        return flows.stream().filter(flow -> flow.id().equals(target.sourceFlowId()))
+                .map(FlowDefinition::name).findFirst().orElse(target.flowSnapshot().name());
     }
 
     private Optional<AccessFlowTarget> selectedTarget() {
@@ -142,7 +157,7 @@ final class FlowTargetsPanel extends JPanel implements AccessTabPanel {
 
     private String previewText(AccessFlowTarget target) {
         StringBuilder text = new StringBuilder();
-        if (stale(target)) {
+        if (stale(target, AccessUi.safeFlows(controller))) {
             text.append("Warning: source flow has changed since this snapshot was created.").append('\n');
         }
         text.append("Run mode: ").append(target.runMode()).append('\n');
@@ -166,7 +181,7 @@ final class FlowTargetsPanel extends JPanel implements AccessTabPanel {
     }
 
     private void showAddDialog() {
-        FlowTargetFormPanel form = new FlowTargetFormPanel(controller.flows());
+        FlowTargetFormPanel form = new FlowTargetFormPanel(AccessUi.safeFlows(controller));
         if (form.empty()) {
             JOptionPane.showMessageDialog(this,
                     "Create at least one Flowise flow before adding a flow target.",
@@ -174,13 +189,7 @@ final class FlowTargetsPanel extends JPanel implements AccessTabPanel {
                     JOptionPane.INFORMATION_MESSAGE);
             return;
         }
-        int result = JOptionPane.showConfirmDialog(
-                this,
-                form,
-                "Add Flow Target",
-                JOptionPane.OK_CANCEL_OPTION,
-                JOptionPane.PLAIN_MESSAGE);
-        if (result != JOptionPane.OK_OPTION) {
+        if (!FormDialogs.showForm(this, form, "Add Flow Target")) {
             return;
         }
         try {
@@ -188,6 +197,37 @@ final class FlowTargetsPanel extends JPanel implements AccessTabPanel {
             refresh();
         } catch (RuntimeException exception) {
             JOptionPane.showMessageDialog(this, exception.getMessage(), "Add Flow Target", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private void showEditDialog(AccessFlowTarget target) {
+        JTextField name = new JTextField(target.name(), 24);
+        JComboBox<AccessUi.Option> step = AccessUi.combo(AccessUi.stepOptions(target.flowSnapshot()), null,
+                target.targetStepId());
+        JComboBox<FlowTargetRunMode> runMode = new JComboBox<>(FlowTargetRunMode.values());
+        runMode.setSelectedItem(target.runMode());
+        JCheckBox enabled = new JCheckBox("Enabled", target.enabled());
+        JPanel form = AccessUi.grid(2,
+                "Name", name, "Run mode", runMode,
+                "Target step", step, "", enabled);
+        if (!FormDialogs.showForm(this, form, "Edit Flow Target")) {
+            return;
+        }
+        try {
+            controller.saveFlowTarget(new AccessFlowTarget(
+                    target.id(),
+                    name.getText(),
+                    target.flowSnapshot(),
+                    target.sourceFlowId(),
+                    target.sourceFlowName(),
+                    target.sourceFlowHash(),
+                    AccessUi.id(step),
+                    (FlowTargetRunMode) runMode.getSelectedItem(),
+                    enabled.isSelected(),
+                    target.injectionOverrides()));
+            refresh();
+        } catch (RuntimeException exception) {
+            JOptionPane.showMessageDialog(this, exception.getMessage(), "Edit Flow Target", JOptionPane.ERROR_MESSAGE);
         }
     }
 
@@ -200,13 +240,7 @@ final class FlowTargetsPanel extends JPanel implements AccessTabPanel {
                     JOptionPane.INFORMATION_MESSAGE);
             return;
         }
-        int result = JOptionPane.showConfirmDialog(
-                this,
-                form,
-                "Create Matrix Rows from Flow",
-                JOptionPane.OK_CANCEL_OPTION,
-                JOptionPane.PLAIN_MESSAGE);
-        if (result != JOptionPane.OK_OPTION) {
+        if (!FormDialogs.showForm(this, form, "Create Matrix Rows from Flow")) {
             return;
         }
         try {
@@ -218,7 +252,8 @@ final class FlowTargetsPanel extends JPanel implements AccessTabPanel {
                 message.append('\n').append("Skipped duplicates: ").append(created.duplicateCount());
             }
             if (!created.warnings().isEmpty()) {
-                message.append('\n').append(String.join("\n", created.warnings()));
+                message.append('\n').append(AccessUi.humanize(String.join("\n", created.warnings()),
+                        AccessUi.namesById(controller)));
             }
             JOptionPane.showMessageDialog(this, message.toString(),
                     "Matrix Rows Created", JOptionPane.INFORMATION_MESSAGE);
@@ -229,22 +264,20 @@ final class FlowTargetsPanel extends JPanel implements AccessTabPanel {
     }
 
     private void showMatrixDialog(AccessFlowTarget target) {
-        MatrixTargetPanel form = new MatrixTargetPanel(controller);
-        int result = JOptionPane.showConfirmDialog(
-                this,
-                form,
-                "Add Flow Target as Matrix Row",
-                JOptionPane.OK_CANCEL_OPTION,
-                JOptionPane.PLAIN_MESSAGE);
-        if (result != JOptionPane.OK_OPTION) {
+        JComboBox<AccessUi.Option> auth = AccessUi.combo(AccessUi.authProfileOptions(controller), null, "");
+        JComboBox<AccessUi.Option> data = AccessUi.combo(AccessUi.dataProfileOptions(controller), "", "");
+        JComboBox<ExpectedResult> expected = new JComboBox<>(ExpectedResult.values());
+        expected.setSelectedItem(ExpectedResult.REVIEW);
+        JPanel form = AccessUi.grid(1, "Target auth", auth, "Data profile", data, "Expected", expected);
+        if (!FormDialogs.showForm(this, form, "Add \"" + target.name() + "\" as Matrix Row")) {
             return;
         }
         try {
             controller.addFlowTargetAsMatrixTarget(
                     target,
-                    form.authProfileId(),
-                    form.dataProfileId(),
-                    form.expected());
+                    AccessUi.id(auth),
+                    AccessUi.id(data),
+                    (ExpectedResult) expected.getSelectedItem());
             JOptionPane.showMessageDialog(this,
                     "Created disabled Matrix row for flow target:\n" + target.name(),
                     "Matrix Target Created",
@@ -267,15 +300,15 @@ final class FlowTargetsPanel extends JPanel implements AccessTabPanel {
         }
     }
 
-    private String stepName(AccessFlowTarget target) {
+    private static String stepName(AccessFlowTarget target) {
         return target.flowSnapshot().steps().stream()
                 .filter(step -> step.id().equals(target.targetStepId()))
                 .map(FlowStep::name)
                 .findFirst()
-                .orElse(target.targetStepId());
+                .orElse(AccessUi.MISSING);
     }
 
-    private int enabledStepsThroughTarget(AccessFlowTarget target) {
+    private static int enabledStepsThroughTarget(AccessFlowTarget target) {
         int count = 0;
         for (FlowStep step : target.flowSnapshot().steps()) {
             if (step.enabled()) {
@@ -288,8 +321,8 @@ final class FlowTargetsPanel extends JPanel implements AccessTabPanel {
         return count;
     }
 
-    private boolean stale(AccessFlowTarget target) {
-        return controller.flows().stream()
+    private boolean stale(AccessFlowTarget target, List<FlowDefinition> flows) {
+        return flows.stream()
                 .filter(flow -> flow.id().equals(target.sourceFlowId()))
                 .findFirst()
                 .map(flow -> !hasher.hash(flow).equals(target.sourceFlowHash()))
@@ -301,15 +334,12 @@ final class FlowTargetsPanel extends JPanel implements AccessTabPanel {
         private final JComboBox<StepOption> step = new JComboBox<>();
 
         private FlowTargetFormPanel(List<FlowDefinition> flows) {
-            super(new GridLayout(0, 2, 6, 6));
+            super(new BorderLayout());
             for (FlowDefinition item : flows) {
                 flow.addItem(new FlowOption(item));
             }
             flow.addActionListener(event -> refreshSteps());
-            add(new JLabel("Flow"));
-            add(flow);
-            add(new JLabel("Target Step"));
-            add(step);
+            add(AccessUi.grid(1, "Flow", flow, "Target step", step), BorderLayout.CENTER);
             refreshSteps();
         }
 
@@ -349,8 +379,8 @@ final class FlowTargetsPanel extends JPanel implements AccessTabPanel {
         private static final String[] COLUMNS = {"Use", "Step", "Method", "Path", "Expected", "Run Mode", "Step Id"};
 
         private final JComboBox<FlowOption> flow = new JComboBox<>();
-        private final JComboBox<ComboItem> auth = new JComboBox<>();
-        private final JComboBox<ComboItem> data = new JComboBox<>();
+        private final JComboBox<AccessUi.Option> auth;
+        private final JComboBox<AccessUi.Option> data;
         private final JComboBox<ExpectedResult> defaultExpected = new JComboBox<>(ExpectedResult.values());
         private final JComboBox<FlowTargetRunMode> defaultRunMode = new JComboBox<>(FlowTargetRunMode.values());
         private final DefaultTableModel model = new DefaultTableModel(COLUMNS, 0) {
@@ -368,30 +398,28 @@ final class FlowTargetsPanel extends JPanel implements AccessTabPanel {
 
         private FlowRowsFromFlowPanel(AccessUiController controller) {
             super(new BorderLayout(8, 8));
-            setPreferredSize(new Dimension(900, 600));
-            for (FlowDefinition item : controller.flows()) {
+            for (FlowDefinition item : AccessUi.safeFlows(controller)) {
                 flow.addItem(new FlowOption(item));
             }
-            for (AuthProfile profile : controller.authProfiles()) {
-                auth.addItem(new ComboItem(profile.id(), profile.name()));
-            }
-            data.addItem(new ComboItem("", ""));
-            for (DataProfile profile : controller.dataProfiles()) {
-                data.addItem(new ComboItem(profile.id(), profile.name()));
-            }
+            auth = AccessUi.combo(AccessUi.authProfileOptions(controller), null, "");
+            data = AccessUi.combo(AccessUi.dataProfileOptions(controller), "", "");
             defaultExpected.setSelectedItem(ExpectedResult.REVIEW);
             defaultRunMode.setSelectedItem(FlowTargetRunMode.STOP_AT_STEP);
             flow.addActionListener(event -> refreshSteps());
 
-            table.setFillsViewportHeight(true);
             table.getColumnModel().getColumn(4).setCellEditor(new javax.swing.DefaultCellEditor(
                     new JComboBox<>(ExpectedResult.values())));
             table.getColumnModel().getColumn(5).setCellEditor(new javax.swing.DefaultCellEditor(
                     new JComboBox<>(FlowTargetRunMode.values())));
-            hideColumn(table, 6);
+            table.getColumnModel().removeColumn(table.getColumnModel().getColumn(6));
 
-            add(topPanel(), BorderLayout.NORTH);
-            add(new JScrollPane(table), BorderLayout.CENTER);
+            add(AccessUi.grid(2,
+                    "Flow", flow, "Target auth", auth,
+                    "Data profile", data, "", new JPanel(),
+                    "Default expected", defaultExpected, "Default run mode", defaultRunMode), BorderLayout.NORTH);
+            JScrollPane scroll = new JScrollPane(table);
+            scroll.setPreferredSize(new java.awt.Dimension(640, 220));
+            add(scroll, BorderLayout.CENTER);
             add(buttonPanel(), BorderLayout.SOUTH);
             refreshSteps();
         }
@@ -400,33 +428,19 @@ final class FlowTargetsPanel extends JPanel implements AccessTabPanel {
             return flow.getItemCount() == 0 || auth.getItemCount() == 0;
         }
 
-        private JPanel topPanel() {
-            JPanel top = new JPanel(new GridLayout(0, 2, 6, 6));
-            top.add(new JLabel("Flow"));
-            top.add(flow);
-            top.add(new JLabel("Target Auth"));
-            top.add(auth);
-            top.add(new JLabel("Data Profile"));
-            top.add(data);
-            top.add(new JLabel("Default Expected"));
-            top.add(defaultExpected);
-            top.add(new JLabel("Default Run Mode"));
-            top.add(defaultRunMode);
-            return top;
-        }
-
         private JPanel buttonPanel() {
-            JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 6));
+            JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 4));
             JButton selectAll = StyledButton.neutral("Select All");
             JButton clear = StyledButton.neutral("Clear");
             JButton applyDefaults = StyledButton.neutral("Apply Defaults");
+            applyDefaults.setToolTipText("Set every row's Expected and Run Mode to the defaults above."
+                    + " Rows are created disabled; no HTTP is sent.");
             selectAll.addActionListener(event -> setSelectedForAll(true));
             clear.addActionListener(event -> setSelectedForAll(false));
             applyDefaults.addActionListener(event -> applyDefaults());
             buttons.add(selectAll);
             buttons.add(clear);
             buttons.add(applyDefaults);
-            buttons.add(new JLabel("Rows are created disabled by default; no HTTP is sent."));
             return buttons;
         }
 
@@ -473,12 +487,10 @@ final class FlowTargetsPanel extends JPanel implements AccessTabPanel {
         private FlowMatrixRowsFromFlowRequest toRequest() {
             stopEditing();
             FlowOption flowOption = (FlowOption) flow.getSelectedItem();
-            ComboItem authOption = (ComboItem) auth.getSelectedItem();
-            ComboItem dataOption = (ComboItem) data.getSelectedItem();
             if (flowOption == null) {
                 throw new IllegalArgumentException("Flow is required");
             }
-            if (authOption == null || authOption.id().isBlank()) {
+            if (AccessUi.id(auth).isBlank()) {
                 throw new IllegalArgumentException("Target auth profile is required");
             }
             ArrayList<FlowStepMatrixSelection> selections = new ArrayList<>();
@@ -491,8 +503,8 @@ final class FlowTargetsPanel extends JPanel implements AccessTabPanel {
             }
             return new FlowMatrixRowsFromFlowRequest(
                     flowOption.flow().id(),
-                    authOption.id(),
-                    dataOption == null ? "" : dataOption.id(),
+                    AccessUi.id(auth),
+                    AccessUi.id(data),
                     selections,
                     true);
         }
@@ -522,54 +534,7 @@ final class FlowTargetsPanel extends JPanel implements AccessTabPanel {
         }
 
         private void stopEditing() {
-            TableCellEditor editor = table.getCellEditor();
-            if (editor != null) {
-                editor.stopCellEditing();
-            }
-        }
-
-        private void hideColumn(JTable table, int column) {
-            table.getColumnModel().getColumn(column).setMinWidth(0);
-            table.getColumnModel().getColumn(column).setMaxWidth(0);
-            table.getColumnModel().getColumn(column).setPreferredWidth(0);
-        }
-    }
-
-    private static final class MatrixTargetPanel extends JPanel {
-        private final JComboBox<ComboItem> auth = new JComboBox<>();
-        private final JComboBox<ComboItem> data = new JComboBox<>();
-        private final JComboBox<ExpectedResult> expected = new JComboBox<>(ExpectedResult.values());
-
-        private MatrixTargetPanel(AccessUiController controller) {
-            super(new GridLayout(0, 2, 6, 6));
-            for (AuthProfile profile : controller.authProfiles()) {
-                auth.addItem(new ComboItem(profile.id(), profile.name()));
-            }
-            data.addItem(new ComboItem("", ""));
-            for (DataProfile profile : controller.dataProfiles()) {
-                data.addItem(new ComboItem(profile.id(), profile.name()));
-            }
-            expected.setSelectedItem(ExpectedResult.REVIEW);
-            add(new JLabel("Target Auth"));
-            add(auth);
-            add(new JLabel("Data Profile"));
-            add(data);
-            add(new JLabel("Expected"));
-            add(expected);
-        }
-
-        private String authProfileId() {
-            ComboItem item = (ComboItem) auth.getSelectedItem();
-            return item == null ? "" : item.id();
-        }
-
-        private String dataProfileId() {
-            ComboItem item = (ComboItem) data.getSelectedItem();
-            return item == null ? "" : item.id();
-        }
-
-        private ExpectedResult expected() {
-            return (ExpectedResult) expected.getSelectedItem();
+            FormDialogs.commitEdits(table);
         }
     }
 
@@ -584,13 +549,6 @@ final class FlowTargetsPanel extends JPanel implements AccessTabPanel {
         @Override
         public String toString() {
             return step.name();
-        }
-    }
-
-    private record ComboItem(String id, String label) {
-        @Override
-        public String toString() {
-            return label == null || label.isBlank() ? id : label;
         }
     }
 }

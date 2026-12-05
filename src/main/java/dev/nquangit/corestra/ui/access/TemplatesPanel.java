@@ -1,7 +1,5 @@
 package dev.nquangit.corestra.ui.access;
 
-import dev.nquangit.corestra.access.auth.AuthProfile;
-import dev.nquangit.corestra.access.data.DataProfile;
 import dev.nquangit.corestra.access.importer.ImportError;
 import dev.nquangit.corestra.access.importer.ImportFormat;
 import dev.nquangit.corestra.access.importer.ImportOptions;
@@ -15,7 +13,10 @@ import dev.nquangit.corestra.access.template.OperationMetadata;
 import dev.nquangit.corestra.access.template.OperationType;
 import dev.nquangit.corestra.access.template.TemplateRenderIssue;
 import dev.nquangit.corestra.access.variable.RenderMode;
+import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
+import dev.nquangit.corestra.ui.component.FormDialogs;
+import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.StyledButton;
 
 import javax.swing.BorderFactory;
@@ -23,10 +24,8 @@ import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JFileChooser;
 import javax.swing.JLabel;
-import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
-import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
 import javax.swing.JTabbedPane;
@@ -38,8 +37,6 @@ import javax.swing.table.DefaultTableModel;
 import java.awt.BorderLayout;
 import java.awt.FlowLayout;
 import java.awt.GridLayout;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -49,15 +46,17 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 final class TemplatesPanel extends JPanel implements AccessTabPanel {
+    private static final int ID_COLUMN = 8;
+
     private final AccessUiController controller;
     private final DefaultTableModel tableModel;
     private final JTable table;
     private final JTextArea original = new JTextArea();
     private final JTextArea rendered = new JTextArea();
     private final DefaultTableModel issueModel;
-    private final JComboBox<ComboItem> auth = new JComboBox<>();
-    private final JComboBox<ComboItem> data = new JComboBox<>();
-    private final JCheckBox compatibility = new JCheckBox("Compatibility mode");
+    private final JComboBox<AccessUi.Option> auth = new JComboBox<>();
+    private final JComboBox<AccessUi.Option> data = new JComboBox<>();
+    private final JCheckBox compatibility = new JCheckBox("Compatibility");
     private final KeyValueTablePanel env = new KeyValueTablePanel(java.util.Map.of());
     private final KeyValueTablePanel scenario = new KeyValueTablePanel(java.util.Map.of());
     private final KeyValueTablePanel legacy = new KeyValueTablePanel(java.util.Map.of());
@@ -72,17 +71,30 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
             public boolean isCellEditable(int row, int column) {
                 return false;
             }
+
+            @Override
+            public Class<?> getColumnClass(int columnIndex) {
+                return columnIndex == 7 ? Boolean.class : Object.class;
+            }
         };
         table = new JTable(tableModel);
         table.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
-        table.setFillsViewportHeight(true);
-        table.getColumnModel().removeColumn(table.getColumnModel().getColumn(8));
+        table.getColumnModel().removeColumn(table.getColumnModel().getColumn(ID_COLUMN));
         table.getSelectionModel().addListSelectionListener(event -> {
             if (!event.getValueIsAdjusting()) {
                 showSelectedOriginal();
             }
         });
-        installTemplateContextMenu();
+        RowActions.on(table)
+                .add("Add manual template…", () -> showTemplateDialog(null))
+                .edit("Edit…", () -> selectedTemplate().ifPresent(this::showTemplateDialog))
+                .item("Preview with selected auth/data", this::renderPreview)
+                .item("Enable", () -> setSelectedEnabled(true))
+                .item("Disable", () -> setSelectedEnabled(false))
+                .item("Create owner-vs-others Matrix rows…", this::createOwnerVsOthersRows)
+                .separator()
+                .remove("Delete", this::deleteSelectedTemplates)
+                .install();
 
         issueModel = new DefaultTableModel(new Object[]{"Location", "Placeholder", "Expression", "Type", "Message"}, 0) {
             @Override
@@ -99,81 +111,37 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
     }
 
     private JPanel toolbar() {
-        JPanel panel = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 6));
-        javax.swing.JButton add = StyledButton.primary("Add Manual Template");
-        javax.swing.JButton importTemplates = StyledButton.neutral("Import Templates");
-        javax.swing.JButton delete = StyledButton.danger("Delete");
-        javax.swing.JButton preview = StyledButton.success("Preview");
-        javax.swing.JButton enable = StyledButton.primary("Enable");
-        javax.swing.JButton disable = StyledButton.neutral("Disable");
-        enable.setToolTipText("Enable the selected templates so Generate Matrix uses them");
-        disable.setToolTipText("Disable the selected templates");
-        enable.addActionListener(event -> setSelectedEnabled(true));
-        disable.addActionListener(event -> setSelectedEnabled(false));
-        javax.swing.JButton insights = StyledButton.success("Insights");
+        JPanel panel = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 4));
+        javax.swing.JButton importTemplates = StyledButton.neutral("Import…");
+        importTemplates.setToolTipText("Import templates from an API description; previewed before saving, no HTTP sent.");
+        javax.swing.JButton insights = StyledButton.neutral("Insights…");
         insights.setToolTipText("Rank templates by access-control risk, infer operation types,"
                 + " parameterize object ids and see which matrix strategies are ready");
+        javax.swing.JButton preview = StyledButton.success("Preview");
+        preview.setToolTipText("Render the selected template as the chosen actor and data profile. No HTTP is sent.");
+        compatibility.setToolTipText("Render unresolved variables leniently instead of failing.");
+        auth.setToolTipText("Actor used for the preview");
+        data.setToolTipText("Data profile used for the preview");
         insights.addActionListener(event -> TemplateInsightsDialog.open(this, controller, this::refresh));
-        add.addActionListener(event -> showManualTemplateDialog());
         importTemplates.addActionListener(event -> showImportTemplatesDialog());
-        delete.addActionListener(event -> selectedTemplate().ifPresent(this::deleteTemplate));
         preview.addActionListener(event -> renderPreview());
-        panel.add(add);
         panel.add(importTemplates);
         panel.add(insights);
-        panel.add(enable);
-        panel.add(disable);
-        panel.add(delete);
-        panel.add(preview);
-        panel.add(new JLabel("Auth"));
+        panel.add(new JLabel("  Preview as"));
         panel.add(auth);
         panel.add(new JLabel("Data"));
         panel.add(data);
         panel.add(compatibility);
+        panel.add(preview);
         return panel;
     }
 
-    private void installTemplateContextMenu() {
-        JPopupMenu menu = new JPopupMenu();
-        JMenuItem previewItem = new JMenuItem("Preview with Selected Auth/Data");
-        previewItem.addActionListener(event -> renderPreview());
-        JMenuItem ownerRowsItem = new JMenuItem("Create Owner-vs-Others Matrix Rows");
-        ownerRowsItem.addActionListener(event -> createOwnerVsOthersRows());
-        menu.add(previewItem);
-        menu.add(ownerRowsItem);
-        table.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mousePressed(MouseEvent event) {
-                maybeShow(event);
-            }
-
-            @Override
-            public void mouseReleased(MouseEvent event) {
-                maybeShow(event);
-            }
-
-            private void maybeShow(MouseEvent event) {
-                if (!event.isPopupTrigger()) {
-                    return;
-                }
-                int row = table.rowAtPoint(event.getPoint());
-                if (row >= 0) {
-                    table.setRowSelectionInterval(row, row);
-                }
-                menu.show(event.getComponent(), event.getX(), event.getY());
-            }
-        });
-        table.setComponentPopupMenu(menu);
-    }
-
     private JSplitPane content() {
-        JPanel tablePanel = new JPanel(new BorderLayout());
-        tablePanel.add(new JScrollPane(table), BorderLayout.CENTER);
-
         JTabbedPane previewInputs = new JTabbedPane();
         previewInputs.addTab("Env", env);
         previewInputs.addTab("Scenario", scenario);
         previewInputs.addTab("Legacy", legacy);
+        previewInputs.setToolTipText("Extra variables for the preview");
 
         JSplitPane textSplit = new JSplitPane(
                 JSplitPane.HORIZONTAL_SPLIT,
@@ -186,30 +154,28 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
         issuePanel.add(new JScrollPane(new JTable(issueModel)), BorderLayout.CENTER);
 
         JSplitPane previewSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, textSplit, issuePanel);
-        previewSplit.setResizeWeight(0.72);
+        previewSplit.setResizeWeight(0.75);
 
-        JPanel previewPanel = new JPanel(new BorderLayout(8, 8));
-        previewPanel.add(previewInputs, BorderLayout.NORTH);
-        previewPanel.add(previewSplit, BorderLayout.CENTER);
+        JSplitPane inputsSplit = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, previewInputs, previewSplit);
+        inputsSplit.setResizeWeight(0.22);
 
-        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, tablePanel, previewPanel);
-        split.setResizeWeight(0.38);
+        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT,
+                AccessUi.withEmptyHint(table, "No templates. Right-click to add one, or Import…"), inputsSplit);
+        split.setResizeWeight(0.4);
         return split;
     }
 
-    private void showManualTemplateDialog() {
-        ManualTemplatePanel form = new ManualTemplatePanel();
-        int result = JOptionPane.showConfirmDialog(
-                this,
-                form,
-                "Add Manual Template",
-                JOptionPane.OK_CANCEL_OPTION,
-                JOptionPane.PLAIN_MESSAGE);
-        if (result != JOptionPane.OK_OPTION) {
+    private void showTemplateDialog(AccessRequestTemplate existing) {
+        ManualTemplatePanel form = new ManualTemplatePanel(existing);
+        if (!FormDialogs.showForm(this, form, existing == null ? "Add Manual Template" : "Edit Template")) {
             return;
         }
         try {
-            controller.saveManualTemplate(form.name(), form.request(), form.metadata());
+            if (existing == null) {
+                controller.saveManualTemplate(form.name(), form.request(), form.metadata());
+            } else {
+                controller.updateTemplate(existing.id(), form.name(), form.request(), form.metadata());
+            }
             refresh();
         } catch (RuntimeException exception) {
             JOptionPane.showMessageDialog(this, exception.getMessage(), "Invalid Template", JOptionPane.ERROR_MESSAGE);
@@ -218,13 +184,7 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
 
     private void showImportTemplatesDialog() {
         ImportTemplatesOptionsPanel optionsPanel = new ImportTemplatesOptionsPanel();
-        int optionResult = JOptionPane.showConfirmDialog(
-                this,
-                optionsPanel,
-                "Import Templates",
-                JOptionPane.OK_CANCEL_OPTION,
-                JOptionPane.PLAIN_MESSAGE);
-        if (optionResult != JOptionPane.OK_OPTION) {
+        if (!FormDialogs.showForm(this, optionsPanel, "Import Templates")) {
             return;
         }
         try {
@@ -238,13 +198,7 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
                 return;
             }
             ImportTemplatesPreviewPanel previewPanel = new ImportTemplatesPreviewPanel(result);
-            int previewResult = JOptionPane.showConfirmDialog(
-                    this,
-                    previewPanel,
-                    "Preview Imported Templates",
-                    JOptionPane.OK_CANCEL_OPTION,
-                    JOptionPane.PLAIN_MESSAGE);
-            if (previewResult != JOptionPane.OK_OPTION) {
+            if (!FormDialogs.showForm(this, previewPanel, "Preview Imported Templates")) {
                 return;
             }
             ImportResult saved = controller.saveImportedTemplates(previewPanel.selectedTemplates());
@@ -259,33 +213,43 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
         }
     }
 
-    private void deleteTemplate(AccessRequestTemplate template) {
+    private void deleteSelectedTemplates() {
+        List<AccessRequestTemplate> selected = selectedTemplates();
+        if (selected.isEmpty()) {
+            return;
+        }
+        String message = selected.size() == 1
+                ? "Delete template \"" + selected.getFirst().name() + "\"?"
+                : "Delete " + selected.size() + " templates?";
         int result = JOptionPane.showConfirmDialog(
                 this,
-                "Delete template \"" + template.name() + "\"?",
+                message,
                 "Delete Template",
                 JOptionPane.OK_CANCEL_OPTION,
                 JOptionPane.WARNING_MESSAGE);
         if (result == JOptionPane.OK_OPTION) {
-            controller.deleteTemplate(template.id());
+            try {
+                selected.forEach(template -> controller.deleteTemplate(template.id()));
+            } catch (RuntimeException exception) {
+                JOptionPane.showMessageDialog(this, exception.getMessage(), "Delete Template", JOptionPane.ERROR_MESSAGE);
+            }
             refresh();
         }
     }
 
     private void renderPreview() {
         AccessRequestTemplate template = selectedTemplate().orElse(null);
-        ComboItem authItem = (ComboItem) auth.getSelectedItem();
-        if (template == null || authItem == null || authItem.id().isBlank()) {
-            JOptionPane.showMessageDialog(this, "Select a template and auth profile before previewing.",
+        String authId = AccessUi.id(auth);
+        if (template == null || authId.isBlank()) {
+            JOptionPane.showMessageDialog(this, "Select a template and an actor to preview as.",
                     "Preview", JOptionPane.INFORMATION_MESSAGE);
             return;
         }
-        ComboItem dataItem = (ComboItem) data.getSelectedItem();
         try {
             AccessPreview preview = controller.preview(
                     template.id(),
-                    authItem.id(),
-                    dataItem == null ? "" : dataItem.id(),
+                    authId,
+                    AccessUi.id(data),
                     env.values(),
                     scenario.values(),
                     legacy.values(),
@@ -309,33 +273,13 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
     private void createOwnerVsOthersRows() {
         AccessRequestTemplate template = selectedTemplate().orElse(null);
         if (template == null) {
-            JOptionPane.showMessageDialog(this, "Select a template first.",
-                    "Create Matrix Rows", JOptionPane.INFORMATION_MESSAGE);
             return;
         }
         JComboBox<ExpectedResult> adminExpected = new JComboBox<>(ExpectedResult.values());
         adminExpected.setSelectedItem(ExpectedResult.REVIEW);
-        JPanel form = new JPanel(new BorderLayout(6, 6));
-        JTextArea summary = new JTextArea(
-                "Create disabled owner-vs-others matrix rows for:\n"
-                        + template.name()
-                        + "\n\nNo HTTP request will be sent.");
-        summary.setEditable(false);
-        summary.setLineWrap(true);
-        summary.setWrapStyleWord(true);
-        summary.setOpaque(false);
-        form.add(summary, BorderLayout.NORTH);
-        JPanel choice = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-        choice.add(new JLabel("Admin expected"));
-        choice.add(adminExpected);
-        form.add(choice, BorderLayout.CENTER);
-        int result = JOptionPane.showConfirmDialog(
-                this,
-                form,
-                "Create Owner-vs-Others Rows",
-                JOptionPane.OK_CANCEL_OPTION,
-                JOptionPane.PLAIN_MESSAGE);
-        if (result != JOptionPane.OK_OPTION) {
+        JPanel form = AccessUi.grid(1, "Template", new JLabel(template.name()), "Admin expected", adminExpected);
+        form.setToolTipText("Creates disabled rows; no HTTP request is sent.");
+        if (!FormDialogs.showForm(this, form, "Create Owner-vs-Others Rows")) {
             return;
         }
         try {
@@ -367,18 +311,21 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
     }
 
     private List<String> selectedTemplateIds() {
-        List<String> ids = new java.util.ArrayList<>();
+        List<String> ids = new ArrayList<>();
         for (int row : table.getSelectedRows()) {
-            ids.add((String) tableModel.getValueAt(table.convertRowIndexToModel(row), 8));
+            ids.add((String) tableModel.getValueAt(table.convertRowIndexToModel(row), ID_COLUMN));
         }
         return ids;
+    }
+
+    private List<AccessRequestTemplate> selectedTemplates() {
+        List<String> ids = selectedTemplateIds();
+        return controller.templates().stream().filter(template -> ids.contains(template.id())).toList();
     }
 
     private void setSelectedEnabled(boolean enabled) {
         List<String> ids = selectedTemplateIds();
         if (ids.isEmpty()) {
-            JOptionPane.showMessageDialog(this, "Select one or more templates first.",
-                    enabled ? "Enable Templates" : "Disable Templates", JOptionPane.INFORMATION_MESSAGE);
             return;
         }
         try {
@@ -396,7 +343,7 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
             return java.util.Optional.empty();
         }
         int modelRow = table.convertRowIndexToModel(row);
-        String id = (String) tableModel.getValueAt(modelRow, 8);
+        String id = (String) tableModel.getValueAt(modelRow, ID_COLUMN);
         return controller.templates().stream().filter(template -> template.id().equals(id)).findFirst();
     }
 
@@ -406,38 +353,42 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
     }
 
     private void refresh() {
+        List<String> selected = selectedTemplateIds();
         tableModel.setRowCount(0);
+        List<FlowDefinition> flows = AccessUi.safeFlows(controller);
         for (AccessRequestTemplate template : controller.templates()) {
             StoredRequestTemplate request = template.baseRequest();
+            FlowDefinition flow = flows.stream().filter(item -> item.id().equals(template.sourceFlowId()))
+                    .findFirst().orElse(null);
             tableModel.addRow(new Object[]{
                     template.name(),
                     request.method(),
                     request.host(),
                     request.pathAndQuery(),
-                    template.sourceFlowId(),
-                    template.sourceStepId(),
+                    template.sourceFlowId().isBlank() ? "" : flow == null ? AccessUi.MISSING : flow.name(),
+                    template.sourceStepId().isBlank() ? "" : flow == null ? AccessUi.MISSING
+                            : flow.steps().stream().filter(step -> step.id().equals(template.sourceStepId()))
+                            .map(step -> step.name()).findFirst().orElse(AccessUi.MISSING),
                     template.operationMetadata().operationType(),
                     template.enabled(),
                     template.id()});
         }
-        refreshCombos();
+        for (int row = 0; row < tableModel.getRowCount(); row++) {
+            if (selected.contains(tableModel.getValueAt(row, ID_COLUMN))) {
+                table.addRowSelectionInterval(row, row);
+            }
+        }
+        refillPreviewCombo(auth, AccessUi.authProfileOptions(controller), null);
+        refillPreviewCombo(data, AccessUi.dataProfileOptions(controller), "");
         showSelectedOriginal();
     }
 
-    private void refreshCombos() {
-        String selectedAuth = selectedComboId(auth);
-        String selectedData = selectedComboId(data);
-        auth.removeAllItems();
-        data.removeAllItems();
-        data.addItem(new ComboItem("", ""));
-        for (AuthProfile profile : controller.authProfiles()) {
-            auth.addItem(new ComboItem(profile.id(), profile.name()));
-        }
-        for (DataProfile profile : controller.dataProfiles()) {
-            data.addItem(new ComboItem(profile.id(), profile.name()));
-        }
-        select(auth, selectedAuth);
-        select(data, selectedData);
+    /** Refills a preview chooser; a deleted selection falls back to the default instead of "(missing)". */
+    private static void refillPreviewCombo(JComboBox<AccessUi.Option> combo, List<AccessUi.Option> options,
+                                           String blankLabel) {
+        String current = AccessUi.id(combo);
+        boolean known = options.stream().anyMatch(option -> option.id().equals(current));
+        AccessUi.fill(combo, options, blankLabel, known ? current : "");
     }
 
     private static JPanel labelled(String title, JScrollPane child) {
@@ -445,20 +396,6 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
         panel.setBorder(BorderFactory.createTitledBorder(title));
         panel.add(child, BorderLayout.CENTER);
         return panel;
-    }
-
-    private static String selectedComboId(JComboBox<ComboItem> combo) {
-        ComboItem selected = (ComboItem) combo.getSelectedItem();
-        return selected == null ? "" : selected.id();
-    }
-
-    private static void select(JComboBox<ComboItem> combo, String id) {
-        for (int index = 0; index < combo.getItemCount(); index++) {
-            if (combo.getItemAt(index).id().equals(id)) {
-                combo.setSelectedIndex(index);
-                return;
-            }
-        }
     }
 
     private static String summary(StoredRequestTemplate request) {
@@ -477,65 +414,41 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
         return value.toString();
     }
 
-    private record ComboItem(String id, String label) {
-        @Override
-        public String toString() {
-            return label == null || label.isBlank() ? id : label;
-        }
-    }
-
     private static final class ImportTemplatesOptionsPanel extends JPanel {
         private final JComboBox<ImportFormat> format = new JComboBox<>(ImportFormat.values());
-        private final JTextField filePath = new JTextField();
-        private final JTextField defaultScheme = new JTextField("https");
-        private final JTextField defaultHost = new JTextField("example.test");
-        private final JTextField defaultPort = new JTextField("443");
-        private final JTextField basePathOverride = new JTextField();
+        private final JTextField filePath = new JTextField(28);
+        private final JTextField defaultScheme = new JTextField("https", 6);
+        private final JTextField defaultHost = new JTextField("example.test", 16);
+        private final JTextField defaultPort = new JTextField("443", 5);
+        private final JTextField basePathOverride = new JTextField(16);
         private final JCheckBox disabledByDefault = new JCheckBox("Disabled by default", true);
-        private final JCheckBox pathParams = new JCheckBox("Generate path param placeholders", true);
-        private final JCheckBox queryParams = new JCheckBox("Generate query param placeholders");
-        private final JCheckBox bodyExamples = new JCheckBox("Generate body example placeholders", true);
+        private final JCheckBox pathParams = new JCheckBox("Path param placeholders", true);
+        private final JCheckBox queryParams = new JCheckBox("Query param placeholders");
+        private final JCheckBox bodyExamples = new JCheckBox("Body example placeholders", true);
         private final JCheckBox deprecated = new JCheckBox("Include deprecated operations");
 
         ImportTemplatesOptionsPanel() {
             super(new BorderLayout(8, 8));
-            javax.swing.JButton browse = StyledButton.neutral("Choose File");
+            javax.swing.JButton browse = StyledButton.neutral("Choose…");
             browse.addActionListener(event -> chooseFile());
             JPanel file = new JPanel(new BorderLayout(6, 0));
             file.add(filePath, BorderLayout.CENTER);
             file.add(browse, BorderLayout.EAST);
 
-            JPanel fields = new JPanel(new GridLayout(0, 2, 6, 6));
-            fields.add(new JLabel("Import Format"));
-            fields.add(format);
-            fields.add(new JLabel("File"));
-            fields.add(file);
-            fields.add(new JLabel("Default Scheme"));
-            fields.add(defaultScheme);
-            fields.add(new JLabel("Default Host"));
-            fields.add(defaultHost);
-            fields.add(new JLabel("Default Port"));
-            fields.add(defaultPort);
-            fields.add(new JLabel("Base Path Override"));
-            fields.add(basePathOverride);
-
-            JPanel checks = new JPanel(new GridLayout(0, 1, 4, 2));
+            JPanel checks = new JPanel(new GridLayout(0, 2, 6, 2));
             checks.add(disabledByDefault);
+            checks.add(deprecated);
             checks.add(pathParams);
             checks.add(queryParams);
             checks.add(bodyExamples);
-            checks.add(deprecated);
 
-            JTextArea note = new JTextArea(
-                    "Imported templates are previewed before saving. No HTTP request will be sent.");
-            note.setEditable(false);
-            note.setLineWrap(true);
-            note.setWrapStyleWord(true);
-            note.setOpaque(false);
-
-            add(note, BorderLayout.NORTH);
-            add(fields, BorderLayout.CENTER);
-            add(checks, BorderLayout.SOUTH);
+            add(AccessUi.grid(2,
+                    "Format", format, "Base path", basePathOverride,
+                    null, file,
+                    "Scheme", defaultScheme, "Port", defaultPort,
+                    "Host", defaultHost), BorderLayout.NORTH);
+            add(checks, BorderLayout.CENTER);
+            setToolTipText("Imported templates are previewed before saving. No HTTP request will be sent.");
         }
 
         ImportSource toSource() {
@@ -624,7 +537,9 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
                         diagnosticsSummary(result),
                         template.enabled()});
             }
-            add(new JScrollPane(new JTable(model)), BorderLayout.CENTER);
+            JScrollPane scroll = new JScrollPane(new JTable(model));
+            scroll.setPreferredSize(new java.awt.Dimension(760, 260));
+            add(scroll, BorderLayout.CENTER);
             add(new ImportDiagnosticsPanel(result), BorderLayout.SOUTH);
         }
 
@@ -666,7 +581,7 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
     private static final class ImportDiagnosticsPanel extends JPanel {
         ImportDiagnosticsPanel(ImportResult result) {
             super(new BorderLayout(4, 4));
-            JTextArea diagnostics = new JTextArea(text(result), 6, 72);
+            JTextArea diagnostics = new JTextArea(text(result), 5, 64);
             diagnostics.setEditable(false);
             diagnostics.setLineWrap(true);
             diagnostics.setWrapStyleWord(true);
@@ -698,48 +613,57 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
     }
 
     private static final class ManualTemplatePanel extends JPanel {
-        private final JTextField name = new JTextField("Manual Template");
-        private final JTextField method = new JTextField("GET");
-        private final JTextField scheme = new JTextField("https");
-        private final JTextField host = new JTextField("example.test");
-        private final JTextField port = new JTextField("443");
-        private final JTextField path = new JTextField("/");
-        private final JTextArea headers = new JTextArea(6, 48);
-        private final JTextArea body = new JTextArea(8, 48);
+        private final JTextField name = new JTextField("Manual Template", 20);
+        private final JTextField method = new JTextField("GET", 6);
+        private final JTextField scheme = new JTextField("https", 6);
+        private final JTextField host = new JTextField("example.test", 16);
+        private final JTextField port = new JTextField("443", 5);
+        private final JTextField path = new JTextField("/", 30);
+        private final JTextArea headers = new JTextArea(8, 32);
+        private final JTextArea body = new JTextArea(8, 32);
         private final JComboBox<OperationType> operation = new JComboBox<>(OperationType.values());
         private final JCheckBox stateChanging = new JCheckBox("State changing");
         private final JCheckBox consumable = new JCheckBox("Consumable");
-        private final JTextField description = new JTextField();
+        private final JTextField description = new JTextField(20);
 
-        ManualTemplatePanel() {
+        ManualTemplatePanel(AccessRequestTemplate existing) {
             super(new BorderLayout(8, 8));
-            JPanel fields = new JPanel(new GridLayout(0, 2, 6, 6));
-            fields.add(new JLabel("Name"));
-            fields.add(name);
-            fields.add(new JLabel("Method"));
-            fields.add(method);
-            fields.add(new JLabel("Scheme"));
-            fields.add(scheme);
-            fields.add(new JLabel("Host"));
-            fields.add(host);
-            fields.add(new JLabel("Port"));
-            fields.add(port);
-            fields.add(new JLabel("Path / Query"));
-            fields.add(path);
-            fields.add(new JLabel("Operation Type"));
-            fields.add(operation);
-            fields.add(new JLabel(""));
-            fields.add(stateChanging);
-            fields.add(new JLabel(""));
-            fields.add(consumable);
-            fields.add(new JLabel("Description"));
-            fields.add(description);
+            if (existing != null) {
+                StoredRequestTemplate request = existing.baseRequest();
+                name.setText(existing.name());
+                method.setText(request.method());
+                scheme.setText(request.scheme());
+                host.setText(request.host());
+                port.setText(String.valueOf(request.port()));
+                path.setText(request.pathAndQuery());
+                headers.setText(String.join("\n", request.headerLines()));
+                body.setText(request.body());
+                operation.setSelectedItem(existing.operationMetadata().operationType());
+                stateChanging.setSelected(existing.operationMetadata().stateChanging());
+                consumable.setSelected(existing.operationMetadata().consumable());
+                description.setText(existing.operationMetadata().description());
+            }
+            JPanel flags = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+            flags.add(operation);
+            flags.add(stateChanging);
+            flags.add(consumable);
+            JPanel target = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+            target.add(method);
+            target.add(new JLabel("Scheme"));
+            target.add(scheme);
+            target.add(new JLabel("Host"));
+            target.add(host);
+            target.add(new JLabel("Port"));
+            target.add(port);
 
-            JPanel text = new JPanel(new GridLayout(0, 1, 6, 6));
+            JPanel text = new JPanel(new GridLayout(1, 2, 6, 6));
             text.add(labelledArea("Headers, one per line", headers));
             text.add(labelledArea("Body", body));
 
-            add(fields, BorderLayout.NORTH);
+            add(AccessUi.grid(2,
+                    "Name", name, "Description", description,
+                    "Method", target, "Operation", flags,
+                    "Path / Query", path), BorderLayout.NORTH);
             add(text, BorderLayout.CENTER);
         }
 

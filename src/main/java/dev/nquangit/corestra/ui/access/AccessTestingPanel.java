@@ -5,13 +5,11 @@ import dev.nquangit.corestra.access.validation.AccessValidationReport;
 import dev.nquangit.corestra.access.validation.AccessValidationSeverity;
 import dev.nquangit.corestra.ui.component.StyledButton;
 
-import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
-import javax.swing.JScrollPane;
 import javax.swing.JTabbedPane;
 import javax.swing.JTable;
 import javax.swing.Timer;
@@ -21,6 +19,7 @@ import javax.swing.table.TableRowSorter;
 import java.awt.BorderLayout;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -109,27 +108,21 @@ public final class AccessTestingPanel extends JPanel {
 
     private JPanel toolbar() {
         JPanel panel = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 6));
-        JButton validate = StyledButton.neutral("Validate Access Project");
-        validate.setToolTipText("Check references, placeholders, setup, post-checks, teardown, and export-safety warnings.");
+        JButton validate = StyledButton.neutral("Validate Project");
+        validate.setToolTipText("Check references, placeholders, setup, post-checks, teardown and export safety"
+                + " before dry-runs or live plans. Read-only; never sends HTTP.");
         validate.addActionListener(event -> showValidationReport());
-        JButton guide = StyledButton.neutral("Quick Guide");
-        guide.setToolTipText("Open the Access Testing setup checklist and auth recipes.");
-        guide.addActionListener(event -> selectTab("Guide"));
-        JButton authentication = StyledButton.neutral("Manage Authentication…");
+        JButton authentication = StyledButton.neutral("Authentication…");
         authentication.setToolTipText("Open the shared Auth Providers and Auth Profiles workspace.");
         authentication.addActionListener(event -> authenticationNavigator.run());
-        JLabel hint = new JLabel("Validate before dry-runs or live plans to catch broken references early.");
-        hint.setToolTipText("Validation is read-only and never sends HTTP.");
         panel.add(validate);
-        panel.add(guide);
         panel.add(authentication);
-        panel.add(hint);
         return panel;
     }
 
     private void showValidationReport() {
         AccessValidationReport report = controller.validateAccessWorkspace();
-        ValidationReportPanel panel = new ValidationReportPanel(report);
+        ValidationReportPanel panel = new ValidationReportPanel(report, AccessUi.namesById(controller));
         int messageType = report.hasBlockingErrors() ? JOptionPane.WARNING_MESSAGE : JOptionPane.INFORMATION_MESSAGE;
         JOptionPane.showMessageDialog(this, panel, "Access Project Validation", messageType);
     }
@@ -144,9 +137,9 @@ public final class AccessTestingPanel extends JPanel {
     }
 
     private static final class ValidationReportPanel extends JPanel {
-        private ValidationReportPanel(AccessValidationReport report) {
+        private ValidationReportPanel(AccessValidationReport report, Map<String, String> names) {
             super(new BorderLayout(8, 8));
-            setPreferredSize(new Dimension(980, 420));
+            setPreferredSize(new Dimension(860, 360));
 
             DefaultTableModel model = new DefaultTableModel(
                     new Object[]{"Severity", "Category", "Title", "Object", "Message", "Suggested Fix"},
@@ -160,15 +153,14 @@ public final class AccessTestingPanel extends JPanel {
                 model.addRow(new Object[]{
                         issue.severity().name(),
                         issue.category().name(),
-                        issue.title(),
-                        relatedObject(issue),
-                        issue.message(),
-                        issue.suggestedFix()
+                        AccessUi.humanize(issue.title(), names),
+                        relatedObject(issue, names),
+                        AccessUi.humanize(issue.message(), names),
+                        AccessUi.humanize(issue.suggestedFix(), names)
                 });
             }
 
             JTable table = new JTable(model);
-            table.setFillsViewportHeight(true);
             TableRowSorter<DefaultTableModel> sorter = new TableRowSorter<>(model);
             table.setRowSorter(sorter);
 
@@ -186,27 +178,12 @@ public final class AccessTestingPanel extends JPanel {
             header.add(severityFilter);
             add(header, BorderLayout.NORTH);
 
-            JPanel center = new JPanel(new BorderLayout(6, 6));
-            if (report.issues().isEmpty()) {
-                JLabel empty = new JLabel("No validation issues found in the current Access Testing workspace.");
-                empty.setBorder(BorderFactory.createEmptyBorder(4, 4, 4, 4));
-                center.add(empty, BorderLayout.NORTH);
-            }
-            center.add(new JScrollPane(table), BorderLayout.CENTER);
-            add(center, BorderLayout.CENTER);
+            add(AccessUi.withEmptyHint(table, "No validation issues found."), BorderLayout.CENTER);
         }
 
-        private static String relatedObject(AccessValidationIssue issue) {
-            if (issue.relatedObjectType().isBlank() && issue.relatedObjectId().isBlank()) {
-                return "";
-            }
-            if (issue.relatedObjectType().isBlank()) {
-                return issue.relatedObjectId();
-            }
-            if (issue.relatedObjectId().isBlank()) {
-                return issue.relatedObjectType();
-            }
-            return issue.relatedObjectType() + " " + issue.relatedObjectId();
+        private static String relatedObject(AccessValidationIssue issue, Map<String, String> names) {
+            String name = AccessUi.name(names, issue.relatedObjectId());
+            return (issue.relatedObjectType() + " " + name).strip();
         }
 
         private static RowFilter<DefaultTableModel, Integer> filterFor(String selected) {
