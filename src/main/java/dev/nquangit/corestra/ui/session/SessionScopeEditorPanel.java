@@ -3,6 +3,7 @@ package dev.nquangit.corestra.ui.session;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 
 import dev.nquangit.corestra.session.SessionCriterionType;
+import dev.nquangit.corestra.ui.component.ConditionalCells;
 import dev.nquangit.corestra.ui.component.FormDialogs;
 import dev.nquangit.corestra.ui.component.RowActions;
 
@@ -59,7 +60,8 @@ final class SessionScopeEditorPanel extends JPanel {
         table.removeColumn(table.getColumnModel().getColumn(SessionScopeTableModel.RULE_COLUMN));
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
-        table.getColumnModel().getColumn(1).setHeaderValue("Header name (HEADER only)");
+        table.getColumnModel().getColumn(1).setHeaderValue("Header name");
+        ConditionalCells.install(table, 1, model::usesSelector, null, row -> "Request header whose value the pattern must match");
         table.getColumnModel().getColumn(0).setPreferredWidth(90);
         table.getColumnModel().getColumn(1).setPreferredWidth(160);
         table.getColumnModel().getColumn(2).setPreferredWidth(320);

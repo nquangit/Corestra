@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.session;
 
+import dev.nquangit.corestra.ui.component.ConditionalCells;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 
 import dev.nquangit.corestra.ui.component.UniqueLabels;
@@ -51,6 +52,7 @@ import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
+import javax.swing.table.TableModel;
 import javax.swing.table.TableCellEditor;
 import javax.swing.table.TableColumn;
 import dev.nquangit.corestra.access.auth.AuthRetryPolicy;
@@ -113,11 +115,8 @@ public final class SessionHandlerPanel extends JPanel {
     private final SessionScopeTableModel criteriaModel = new SessionScopeTableModel();
     private final JLabel scopeLogicHint = new JLabel();
     private ProjectSettingsRepository settingsRepository;
-    private final DefaultTableModel injectionModel = editableModel(
-            "Enabled", "Target", "Selector", "Value Template", "Write Strategy", "Transforms (→)", "Tools");
-    private final DefaultTableModel extractionModel = editableModel(
-            "Enabled", "Source", "Extractor", "Selector", "Regex Input", "Group",
-            "Target Key", "Transforms (→)", "Tools");
+    private final DefaultTableModel injectionModel = injectionTableModel();
+    private final DefaultTableModel extractionModel = extractionTableModel();
     private final DefaultTableModel stateModel = nonEditableModel("Key", "Value", "Updated");
     private final JTable criteriaTable = new JTable(criteriaModel);
     private final SessionScopeEditorPanel scopeEditor = new SessionScopeEditorPanel(
@@ -186,6 +185,28 @@ public final class SessionHandlerPanel extends JPanel {
                 .setCellEditor(new DefaultCellEditor(new JComboBox<>(ExtractRule.ExtractorType.selectableValues())));
         extractionTable.getColumnModel().getColumn(4)
                 .setCellEditor(new DefaultCellEditor(new JComboBox<>(ExtractRule.RegexSource.values())));
+        ConditionalCells.install(injectionTable, 2, row -> injectionCellUsed(injectionModel, row, 2), null,
+                row -> switch (enumValue(InjectRule.Target.class, cellText(injectionModel, row, 1), InjectRule.Target.REQUEST_HEADER)) {
+                    case REQUEST_HEADER -> "Header name";
+                    case REQUEST_COOKIE -> "Cookie name";
+                    case REQUEST_QUERY_PARAMETER -> "Query parameter name";
+                    case REQUEST_FORM_FIELD -> "Form field name";
+                    case REQUEST_JSON_PATH -> "JSON path, for example user.token";
+                    default -> "Regex to replace";
+                });
+        ConditionalCells.install(injectionTable, 4, row -> injectionCellUsed(injectionModel, row, 4), null,
+                row -> "What to do when the target already exists");
+        ConditionalCells.install(extractionTable, 3, row -> extractionCellUsed(extractionModel, row, 3), null,
+                row -> switch (enumValue(ExtractRule.ExtractorType.class, cellText(extractionModel, row, 2), ExtractRule.ExtractorType.HEADER)) {
+                    case HEADER -> "Header name";
+                    case COOKIE -> "Cookie name";
+                    case JSON_PATH -> "JSON path, for example data.accessToken";
+                    default -> "Regex; the Group column picks the capture group";
+                });
+        ConditionalCells.install(extractionTable, 4, row -> extractionCellUsed(extractionModel, row, 4), null,
+                row -> "Message part the regex searches");
+        ConditionalCells.install(extractionTable, 5, row -> extractionCellUsed(extractionModel, row, 5), null,
+                row -> "Capture group (0 = whole match)");
         installToolEditor(injectionTable.getColumnModel().getColumn(INJECTION_TOOLS_COLUMN));
         installToolEditor(extractionTable.getColumnModel().getColumn(EXTRACTION_TOOLS_COLUMN));
     }
@@ -1075,15 +1096,74 @@ public final class SessionHandlerPanel extends JPanel {
         model.insertRow(source + 1, values);
     }
 
-    private static DefaultTableModel editableModel(String... columns) {
+    /** Injection rows: raw body targets have no selector; only named targets use the write strategy. */
+    static DefaultTableModel injectionTableModel() {
+        return ruleModel(1, SessionHandlerPanel::injectionCellUsed,
+                "Enabled", "Target", "Selector", "Value Template", "Write Strategy", "Transforms (→)", "Tools");
+    }
+
+    /** Extraction rows: body/status extractors have no selector; Regex Input and Group are REGEX only. */
+    static DefaultTableModel extractionTableModel() {
+        return ruleModel(2, SessionHandlerPanel::extractionCellUsed,
+                "Enabled", "Source", "Extractor", "Selector", "Regex Input", "Group",
+                "Target Key", "Transforms (→)", "Tools");
+    }
+
+    static boolean injectionCellUsed(TableModel model, int row, int column) {
+        InjectRule.Target target = enumValue(InjectRule.Target.class, cellText(model, row, 1), InjectRule.Target.REQUEST_HEADER);
+        return switch (column) {
+            case 2 -> target.usesTargetSelector();
+            case 4 -> target.usesWriteStrategy();
+            default -> true;
+        };
+    }
+
+    static boolean extractionCellUsed(TableModel model, int row, int column) {
+        ExtractRule.ExtractorType type = enumValue(ExtractRule.ExtractorType.class, cellText(model, row, 2),
+                ExtractRule.ExtractorType.HEADER);
+        return switch (column) {
+            case 3 -> type.usesSourceSelector();
+            case 4, 5 -> type == ExtractRule.ExtractorType.REGEX;
+            default -> true;
+        };
+    }
+
+    private interface CellUse {
+        boolean used(TableModel model, int row, int column);
+    }
+
+    /** Editable rule table whose type column ({@code typeColumn}) decides which other cells apply. */
+    private static DefaultTableModel ruleModel(int typeColumn, CellUse use, String... columns) {
         return new DefaultTableModel(columns, 0) {
             @Override
             public Class<?> getColumnClass(int columnIndex) {
-                return columnIndex == 0 && "Enabled".equals(getColumnName(columnIndex))
-                        ? Boolean.class
-                        : String.class;
+                return columnIndex == 0 ? Boolean.class : String.class;
+            }
+
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return use.used(this, row, column);
+            }
+
+            @Override
+            public void setValueAt(Object value, int row, int column) {
+                super.setValueAt(value, row, column);
+                if (column != typeColumn) return;
+                for (int other = 0; other < getColumnCount(); other++) {
+                    if (!use.used(this, row, other) && !cellText(this, row, other).isEmpty()) super.setValueAt("", row, other);
+                }
+                // A row switched to REGEX shows the defaults it will save with.
+                if (typeColumn == 2 && ExtractRule.ExtractorType.REGEX.name().equals(cellText(this, row, 2))) {
+                    if (cellText(this, row, 4).isEmpty()) super.setValueAt(ExtractRule.RegexSource.BODY, row, 4);
+                    if (cellText(this, row, 5).isEmpty()) super.setValueAt(0, row, 5);
+                }
             }
         };
+    }
+
+    private static String cellText(TableModel model, int row, int column) {
+        Object value = model.getValueAt(row, column);
+        return value == null ? "" : value.toString().strip();
     }
 
     private static DefaultTableModel nonEditableModel(String... columns) {

@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.function.BiFunction;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 /**
  * Swing-free conversion between {@link WatchDefinition} and the values shown in the Watch editor.
@@ -268,8 +269,7 @@ public final class WatchEditorModel {
             }
             ExtractRule.ExtractorType checkedType = Objects.requireNonNullElse(type, ExtractRule.ExtractorType.JSON_PATH);
             String checkedSelector = selector == null ? "" : selector.strip();
-            if (checkedSelector.isEmpty() && checkedType != ExtractRule.ExtractorType.BODY_TEXT
-                    && checkedType != ExtractRule.ExtractorType.BODY_RAW) {
+            if (checkedSelector.isEmpty() && checkedType.usesSourceSelector()) {
                 throw new IllegalArgumentException("Request variable #" + position + " (" + name
                         + "): selector is required for " + checkedType + ".");
             }
@@ -291,9 +291,15 @@ public final class WatchEditorModel {
      * @param type   cell class (Boolean, Integer, String or an enum)
      * @param getter reads the cell
      * @param setter returns a copy of the row with the cell changed
+     * @param applies whether the cell means anything for the row (others are greyed and read-only)
      * @param <T>    row type
      */
-    public record Column<T>(String name, Class<?> type, Function<T, Object> getter, BiFunction<T, Object, T> setter) {
+    public record Column<T>(String name, Class<?> type, Function<T, Object> getter, BiFunction<T, Object, T> setter,
+                            Predicate<T> applies) {
+        /** Column used by every row. */
+        public Column(String name, Class<?> type, Function<T, Object> getter, BiFunction<T, Object, T> setter) {
+            this(name, type, getter, setter, row -> true);
+        }
     }
 
     /** Request variable columns. */
@@ -303,40 +309,52 @@ public final class WatchEditorModel {
             new Column<>("Variable", String.class, VariableDraft::variable,
                     (r, v) -> new VariableDraft(r.id(), r.enabled(), text(v), r.type(), r.selector(), r.regexSource(), r.group(), r.original())),
             new Column<>("Type", ExtractRule.ExtractorType.class, VariableDraft::type,
-                    (r, v) -> new VariableDraft(r.id(), r.enabled(), r.variable(), (ExtractRule.ExtractorType) v, r.selector(), r.regexSource(), r.group(), r.original())),
+                    (r, v) -> withType(r, (ExtractRule.ExtractorType) v)),
             new Column<>("Selector / name / regex", String.class, VariableDraft::selector,
-                    (r, v) -> new VariableDraft(r.id(), r.enabled(), r.variable(), r.type(), text(v), r.regexSource(), r.group(), r.original())),
+                    (r, v) -> new VariableDraft(r.id(), r.enabled(), r.variable(), r.type(), text(v), r.regexSource(), r.group(), r.original()),
+                    r -> r.type() == null || r.type().usesSourceSelector()),
             new Column<>("Regex source", ExtractRule.RegexSource.class, VariableDraft::regexSource,
-                    (r, v) -> new VariableDraft(r.id(), r.enabled(), r.variable(), r.type(), r.selector(), (ExtractRule.RegexSource) v, r.group(), r.original())),
+                    (r, v) -> new VariableDraft(r.id(), r.enabled(), r.variable(), r.type(), r.selector(), (ExtractRule.RegexSource) v, r.group(), r.original()),
+                    r -> r.type() == ExtractRule.ExtractorType.REGEX),
             new Column<>("Group", Integer.class, VariableDraft::group,
-                    (r, v) -> new VariableDraft(r.id(), r.enabled(), r.variable(), r.type(), r.selector(), r.regexSource(), (Integer) v, r.original())));
+                    (r, v) -> new VariableDraft(r.id(), r.enabled(), r.variable(), r.type(), r.selector(), r.regexSource(), (Integer) v, r.original()),
+                    r -> r.type() == ExtractRule.ExtractorType.REGEX));
 
     /** Observation columns (number format inline). */
     public static final List<Column<WatchObservation>> OBSERVATION_COLUMNS = List.of(
             new Column<>("Name", String.class, WatchObservation::name,
                     (o, v) -> new WatchObservation(o.id(), text(v), o.source(), o.selector(), o.itemsPath(), o.keyPath(), o.valuePath(), o.valueType(), o.numberFormat())),
             new Column<>("Source", WatchObservation.Source.class, WatchObservation::source,
-                    (o, v) -> new WatchObservation(o.id(), o.name(), (WatchObservation.Source) v, o.selector(), o.itemsPath(), o.keyPath(), o.valuePath(), o.valueType(), o.numberFormat())),
+                    (o, v) -> withSource(o, (WatchObservation.Source) v)),
             new Column<>("Selector / regex", String.class, WatchObservation::selector,
-                    (o, v) -> new WatchObservation(o.id(), o.name(), o.source(), text(v), o.itemsPath(), o.keyPath(), o.valuePath(), o.valueType(), o.numberFormat())),
+                    (o, v) -> new WatchObservation(o.id(), o.name(), o.source(), text(v), o.itemsPath(), o.keyPath(), o.valuePath(), o.valueType(), o.numberFormat()),
+                    o -> !isCollection(o)),
             new Column<>("Items path", String.class, WatchObservation::itemsPath,
-                    (o, v) -> new WatchObservation(o.id(), o.name(), o.source(), o.selector(), text(v), o.keyPath(), o.valuePath(), o.valueType(), o.numberFormat())),
+                    (o, v) -> new WatchObservation(o.id(), o.name(), o.source(), o.selector(), text(v), o.keyPath(), o.valuePath(), o.valueType(), o.numberFormat()),
+                    WatchEditorModel::isCollection),
             new Column<>("Key path", String.class, WatchObservation::keyPath,
-                    (o, v) -> new WatchObservation(o.id(), o.name(), o.source(), o.selector(), o.itemsPath(), text(v), o.valuePath(), o.valueType(), o.numberFormat())),
+                    (o, v) -> new WatchObservation(o.id(), o.name(), o.source(), o.selector(), o.itemsPath(), text(v), o.valuePath(), o.valueType(), o.numberFormat()),
+                    WatchEditorModel::isCollection),
             new Column<>("Value path", String.class, WatchObservation::valuePath,
-                    (o, v) -> new WatchObservation(o.id(), o.name(), o.source(), o.selector(), o.itemsPath(), o.keyPath(), text(v), o.valueType(), o.numberFormat())),
+                    (o, v) -> new WatchObservation(o.id(), o.name(), o.source(), o.selector(), o.itemsPath(), o.keyPath(), text(v), o.valueType(), o.numberFormat()),
+                    WatchEditorModel::isCollection),
             new Column<>("Value type", WatchObservation.ValueType.class, WatchObservation::valueType,
                     (o, v) -> new WatchObservation(o.id(), o.name(), o.source(), o.selector(), o.itemsPath(), o.keyPath(), o.valuePath(), (WatchObservation.ValueType) v, o.numberFormat())),
             new Column<>("Auto number", Boolean.class, o -> o.numberFormat().auto(),
-                    (o, v) -> withFormat(o, f -> new WatchNumberFormat(bool(v), f.decimalSeparator(), f.groupSeparator(), f.minorUnitScale(), f.stripPattern()))),
+                    (o, v) -> withFormat(o, f -> new WatchNumberFormat(bool(v), f.decimalSeparator(), f.groupSeparator(), f.minorUnitScale(), f.stripPattern())),
+                    WatchEditorModel::isNumber),
             new Column<>("Decimal sep", String.class, o -> o.numberFormat().decimalSeparator(),
-                    (o, v) -> withFormat(o, f -> new WatchNumberFormat(f.auto(), rawText(v), f.groupSeparator(), f.minorUnitScale(), f.stripPattern()))),
+                    (o, v) -> withFormat(o, f -> new WatchNumberFormat(f.auto(), rawText(v), f.groupSeparator(), f.minorUnitScale(), f.stripPattern())),
+                    WatchEditorModel::manualSeparators),
             new Column<>("Group sep", String.class, o -> o.numberFormat().groupSeparator(),
-                    (o, v) -> withFormat(o, f -> new WatchNumberFormat(f.auto(), f.decimalSeparator(), rawText(v), f.minorUnitScale(), f.stripPattern()))),
+                    (o, v) -> withFormat(o, f -> new WatchNumberFormat(f.auto(), f.decimalSeparator(), rawText(v), f.minorUnitScale(), f.stripPattern())),
+                    WatchEditorModel::manualSeparators),
             new Column<>("Minor-unit scale", Integer.class, o -> o.numberFormat().minorUnitScale(),
-                    (o, v) -> withFormat(o, f -> new WatchNumberFormat(f.auto(), f.decimalSeparator(), f.groupSeparator(), v == null ? 0 : (Integer) v, f.stripPattern()))),
+                    (o, v) -> withFormat(o, f -> new WatchNumberFormat(f.auto(), f.decimalSeparator(), f.groupSeparator(), v == null ? 0 : (Integer) v, f.stripPattern())),
+                    WatchEditorModel::isNumber),
             new Column<>("Strip regex", String.class, o -> o.numberFormat().stripPattern(),
-                    (o, v) -> withFormat(o, f -> new WatchNumberFormat(f.auto(), f.decimalSeparator(), f.groupSeparator(), f.minorUnitScale(), rawText(v)))));
+                    (o, v) -> withFormat(o, f -> new WatchNumberFormat(f.auto(), f.decimalSeparator(), f.groupSeparator(), f.minorUnitScale(), rawText(v))),
+                    WatchEditorModel::isNumber));
 
     /** Expectation columns. */
     public static final List<Column<WatchExpectation>> EXPECTATION_COLUMNS = List.of(
@@ -345,13 +363,58 @@ public final class WatchEditorModel {
             new Column<>("Key glob", String.class, WatchExpectation::keyPattern,
                     (e, v) -> new WatchExpectation(e.id(), e.enabled(), text(v), e.type(), e.expression(), e.expression2(), e.tolerance())),
             new Column<>("Type", WatchExpectation.Type.class, WatchExpectation::type,
-                    (e, v) -> new WatchExpectation(e.id(), e.enabled(), e.keyPattern(), (WatchExpectation.Type) v, e.expression(), e.expression2(), e.tolerance())),
+                    (e, v) -> withType(e, (WatchExpectation.Type) v)),
             new Column<>("Expression", String.class, WatchExpectation::expression,
-                    (e, v) -> new WatchExpectation(e.id(), e.enabled(), e.keyPattern(), e.type(), text(v), e.expression2(), e.tolerance())),
+                    (e, v) -> new WatchExpectation(e.id(), e.enabled(), e.keyPattern(), e.type(), text(v), e.expression2(), e.tolerance()),
+                    e -> usesExpression(e.type())),
             new Column<>("Expression 2", String.class, WatchExpectation::expression2,
-                    (e, v) -> new WatchExpectation(e.id(), e.enabled(), e.keyPattern(), e.type(), e.expression(), text(v), e.tolerance())),
+                    (e, v) -> new WatchExpectation(e.id(), e.enabled(), e.keyPattern(), e.type(), e.expression(), text(v), e.tolerance()),
+                    e -> e.type() == WatchExpectation.Type.DELTA_BETWEEN),
             new Column<>("Tolerance", String.class, WatchExpectation::tolerance,
-                    (e, v) -> new WatchExpectation(e.id(), e.enabled(), e.keyPattern(), e.type(), e.expression(), e.expression2(), text(v))));
+                    (e, v) -> new WatchExpectation(e.id(), e.enabled(), e.keyPattern(), e.type(), e.expression(), e.expression2(), text(v)),
+                    e -> e.type() == WatchExpectation.Type.DELTA_EQUALS));
+
+    // Type setters clear the fields the new type does not read; re-selecting the same type changes nothing.
+    private static VariableDraft withType(VariableDraft r, ExtractRule.ExtractorType type) {
+        if (type == r.type()) return r;
+        boolean regex = type == ExtractRule.ExtractorType.REGEX;
+        return new VariableDraft(r.id(), r.enabled(), r.variable(), type,
+                type == null || type.usesSourceSelector() ? r.selector() : "",
+                regex ? Objects.requireNonNullElse(r.regexSource(), ExtractRule.RegexSource.BODY) : null,
+                regex ? r.group() : null, r.original());
+    }
+
+    private static WatchObservation withSource(WatchObservation o, WatchObservation.Source source) {
+        if (source == o.source()) return o;
+        boolean collection = source == WatchObservation.Source.JSON_COLLECTION;
+        return new WatchObservation(o.id(), o.name(), source, collection ? "" : o.selector(),
+                collection ? o.itemsPath() : "", collection ? o.keyPath() : "", collection ? o.valuePath() : "",
+                o.valueType(), o.numberFormat());
+    }
+
+    private static WatchExpectation withType(WatchExpectation e, WatchExpectation.Type type) {
+        if (type == e.type()) return e;
+        return new WatchExpectation(e.id(), e.enabled(), e.keyPattern(), type,
+                usesExpression(type) ? e.expression() : "",
+                type == WatchExpectation.Type.DELTA_BETWEEN ? e.expression2() : "",
+                type == WatchExpectation.Type.DELTA_EQUALS ? e.tolerance() : "");
+    }
+
+    private static boolean usesExpression(WatchExpectation.Type type) {
+        return type != WatchExpectation.Type.CHANGED && type != WatchExpectation.Type.UNCHANGED;
+    }
+
+    private static boolean isCollection(WatchObservation o) {
+        return o.source() == WatchObservation.Source.JSON_COLLECTION;
+    }
+
+    private static boolean isNumber(WatchObservation o) {
+        return o.valueType() == WatchObservation.ValueType.NUMBER;
+    }
+
+    private static boolean manualSeparators(WatchObservation o) {
+        return isNumber(o) && !o.numberFormat().auto();
+    }
 
     private static WatchObservation withFormat(WatchObservation o, Function<WatchNumberFormat, WatchNumberFormat> change) {
         return new WatchObservation(o.id(), o.name(), o.source(), o.selector(), o.itemsPath(), o.keyPath(), o.valuePath(),

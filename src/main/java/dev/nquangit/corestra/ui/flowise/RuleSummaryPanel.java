@@ -205,7 +205,7 @@ public final class RuleSummaryPanel extends JPanel {
                             ? rule.regexSource() + " / group "
                                     + (rule.regexGroupIndex() == null ? "legacy" : rule.regexGroupIndex())
                             : "",
-                    rule.sourceSelector(),
+                    rule.extractorType().usesSourceSelector() ? rule.sourceSelector() : "",
                     String.join(" → ", rule.transformChain()),
                     rule.targetVariableName()
             });
@@ -215,13 +215,13 @@ public final class RuleSummaryPanel extends JPanel {
             injectModel.addRow(new Object[]{
                     rule.name(),
                     rule.target(),
-                    rule.targetSelector(),
+                    rule.target().usesTargetSelector() ? rule.targetSelector() : "",
                     rule.valueSourceType() == InjectRule.ValueSourceType.INTERACTIVE
                             ? "Interactive input" : rule.valueSourceType() != InjectRule.ValueSourceType.VARIABLE
                             ? "\"" + rule.staticValue() + "\""
                             : "$" + rule.valueSourceKey(),
                     String.join(" → ", rule.transformChain()),
-                    rule.writeStrategy()
+                    rule.target().usesWriteStrategy() ? rule.writeStrategy() : ""
             });
         }
     }

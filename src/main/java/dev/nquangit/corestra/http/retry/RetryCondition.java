@@ -39,7 +39,7 @@ public record RetryCondition(boolean enabled, int group, RetryConditionSource so
         if (source.needsSelector() && selector.isEmpty()) {
             throw new IllegalArgumentException("Condition on " + source.label() + " needs a header name or JSON path");
         }
-        boolean valueless = operator == StepConditionOperator.EXISTS || operator == StepConditionOperator.NOT_EXISTS;
+        boolean valueless = !operator.needsValue();
         if (enabled && !valueless && value.isBlank()) {
             throw new IllegalArgumentException("Condition " + source.label() + " " + operator + " needs a value");
         }
@@ -50,7 +50,7 @@ public record RetryCondition(boolean enabled, int group, RetryConditionSource so
                 throw new IllegalArgumentException("Invalid regex '" + value + "': " + exception.getDescription());
             }
         }
-        if (enabled && isNumeric(operator)) {
+        if (enabled && operator.isNumeric()) {
             try {
                 Double.parseDouble(value.strip());
             } catch (NumberFormatException exception) {
@@ -104,14 +104,9 @@ public record RetryCondition(boolean enabled, int group, RetryConditionSource so
         return negate ? "NOT (" + text + ")" : text;
     }
 
-    static boolean isNumeric(StepConditionOperator operator) {
-        return operator == StepConditionOperator.NUMERIC_GT || operator == StepConditionOperator.NUMERIC_GTE
-                || operator == StepConditionOperator.NUMERIC_LT || operator == StepConditionOperator.NUMERIC_LTE;
-    }
-
-    private static boolean isTextual(StepConditionOperator operator) {
-        return !isNumeric(operator) && operator != StepConditionOperator.EXISTS
-                && operator != StepConditionOperator.NOT_EXISTS;
+    /** Returns whether the Case flag affects {@code operator}: text and regex comparisons, not numeric or existence. */
+    public static boolean isTextual(StepConditionOperator operator) {
+        return operator.needsValue() && !operator.isNumeric();
     }
 
     private static String quote(String text) {

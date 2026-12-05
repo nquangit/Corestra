@@ -264,7 +264,7 @@ public final class ConditionActionPanel extends JPanel {
         }
     }
 
-    private static final class ConditionTable extends JPanel {
+    static final class ConditionTable extends JPanel {
         private static final String[] COLUMNS = {
                 "Enabled", "Source", "Selector", "Operator", "Value Source", "Expected", "Case", "Negate", "Id"};
 
@@ -276,10 +276,36 @@ public final class ConditionActionPanel extends JPanel {
                     default -> Object.class;
                 };
             }
+
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return applies(row, column);
+            }
+
+            @Override
+            public void setValueAt(Object aValue, int row, int column) {
+                super.setValueAt(aValue, row, column);
+                if (column != 1 && column != 3) return;
+                if (!applies(row, 2) && !text(row, 2, "").isEmpty()) super.setValueAt("", row, 2);
+                if (!applies(row, 4) && getValueAt(row, 4) != ConditionValueSource.STATIC) super.setValueAt(ConditionValueSource.STATIC, row, 4);
+                if (!applies(row, 5) && !text(row, 5, "").isEmpty()) super.setValueAt("", row, 5);
+                if (!applies(row, 6) && bool(row, 6)) super.setValueAt(false, row, 6);
+            }
         };
         private final JTable table = new JTable(model);
 
-        private ConditionTable(List<StepCondition> conditions) {
+        /** Selector only for named lookups; value and Case only where the operator compares (Case not for regex/numbers). */
+        private boolean applies(int row, int column) {
+            StepConditionOperator operator = enumValue(row, 3, StepConditionOperator.class, StepConditionOperator.EQUALS);
+            return switch (column) {
+                case 2 -> enumValue(row, 1, StepConditionSource.class, StepConditionSource.RESPONSE_STATUS).usesSelector();
+                case 4, 5 -> operator.needsValue();
+                case 6 -> operator.needsValue() && !operator.isNumeric() && operator != StepConditionOperator.MATCHES_REGEX;
+                default -> true;
+            };
+        }
+
+        ConditionTable(List<StepCondition> conditions) {
             super(new BorderLayout());
             table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
             table.setFillsViewportHeight(true);
@@ -287,6 +313,24 @@ public final class ConditionActionPanel extends JPanel {
             table.getColumnModel().getColumn(3).setCellEditor(new DefaultCellEditor(new JComboBox<>(StepConditionOperator.values())));
             table.getColumnModel().getColumn(4).setCellEditor(new DefaultCellEditor(new JComboBox<>(ConditionValueSource.values())));
             hideIdColumn(table, 8);
+            ConditionalCells.install(table, 2, row -> applies(row, 2), null,
+                    row -> switch (enumValue(row, 1, StepConditionSource.class, StepConditionSource.RESPONSE_STATUS)) {
+                        case RESPONSE_HEADER, REQUEST_HEADER -> "Header name";
+                        case RESPONSE_FORM_FIELD, REQUEST_FORM_FIELD -> "Form field name";
+                        case VARIABLE -> "Variable name";
+                        default -> "JSON path, for example data.status";
+                    });
+            ConditionalCells.install(table, 4, row -> applies(row, 4), null,
+                    row -> "STATIC compares with Expected as typed; VARIABLE reads the variable named in Expected");
+            ConditionalCells.install(table, 5, row -> applies(row, 5), null,
+                    row -> enumValue(row, 4, ConditionValueSource.class, ConditionValueSource.STATIC) == ConditionValueSource.VARIABLE
+                            ? "Name of the variable holding the expected value" : switch (enumValue(row, 3, StepConditionOperator.class, StepConditionOperator.EQUALS)) {
+                        case IN -> "Comma-separated values, for example 403,429";
+                        case MATCHES_REGEX -> "Regular expression";
+                        case NUMERIC_GT, NUMERIC_GTE, NUMERIC_LT, NUMERIC_LTE -> "Number";
+                        default -> "Text to compare";
+                    });
+            ConditionalCells.install(table, 6, row -> applies(row, 6), null, row -> "Tick to compare case-sensitively");
             setConditions(conditions);
             table.setToolTipText("EXECUTION_FAILURE / EQUALS / true matches failed execution, not HTTP 403/429. "
                     + "FAILURE_TYPE: TIMEOUT, CONNECTION_ERROR, CONNECTION_REFUSED, DNS_ERROR, TLS_ERROR, NO_RESPONSE, "
@@ -321,7 +365,7 @@ public final class ConditionActionPanel extends JPanel {
             }
         }
 
-        private List<StepCondition> conditions() {
+        List<StepCondition> conditions() {
             stopEditing(table);
             List<StepCondition> conditions = new ArrayList<>();
             for (int row = 0; row < model.getRowCount(); row++) {

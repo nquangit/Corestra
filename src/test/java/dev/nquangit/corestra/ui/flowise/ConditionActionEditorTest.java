@@ -43,6 +43,33 @@ class ConditionActionEditorTest {
         });
     }
 
+    @Test void conditionCellsFollowSourceAndOperatorAndTypeChangesClearUnusedValues() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var editor = new ConditionActionPanel.ConditionTable(List.of(new StepCondition("c", "C", true,
+                    StepConditionSource.RESPONSE_HEADER, "X-Error", StepConditionOperator.CONTAINS,
+                    ConditionValueSource.VARIABLE, "expected", true, false)));
+            var table = findTable(editor);
+            for (int column : new int[]{2, 4, 5, 6}) assertTrue(table.isCellEditable(0, column), "column " + column);
+
+            table.setValueAt(StepConditionOperator.MATCHES_REGEX, 0, 3);
+            assertFalse(table.isCellEditable(0, 6), "regex ignores the Case flag");
+            assertEquals(false, table.getValueAt(0, 6));
+
+            table.setValueAt(StepConditionOperator.EXISTS, 0, 3);
+            assertFalse(table.isCellEditable(0, 4));
+            assertFalse(table.isCellEditable(0, 5));
+            assertEquals("", table.getValueAt(0, 5));
+            assertEquals(ConditionValueSource.STATIC, table.getValueAt(0, 4));
+
+            table.setValueAt(StepConditionSource.RESPONSE_BODY, 0, 1);
+            assertFalse(table.isCellEditable(0, 2));
+            assertEquals("", table.getValueAt(0, 2));
+            var saved = editor.conditions().getFirst();
+            assertEquals("", saved.selector());
+            assertEquals(StepConditionOperator.EXISTS, saved.operator());
+        });
+    }
+
     @Test void legacyRetriesShowTheirActualDefaultAndTypeChangesDoNotReuseSleepSecondsAsRetryCount() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             var editor = new ConditionActionPanel.ActionTable(List.of(new StepAction("a", "Sleep", true,

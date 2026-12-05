@@ -38,6 +38,7 @@ import dev.nquangit.corestra.access.runner.PlanValidationIssue;
 import dev.nquangit.corestra.access.variable.RenderMode;
 import dev.nquangit.corestra.access.template.AccessRequestTemplate;
 import dev.nquangit.corestra.flow.FlowDefinition;
+import dev.nquangit.corestra.ui.component.ConditionalCells;
 import dev.nquangit.corestra.ui.component.FormDialogs;
 import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.StyledButton;
@@ -1281,7 +1282,14 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                     "Name", "Enabled", "Template", "Auth Binding", "Auth Profile", "Data Profile", "Scenario", "Assertions"}, 0) {
                 @Override
                 public boolean isCellEditable(int row, int column) {
-                    return true;
+                    return column != AUTH_PROFILE || fixedProfile(row);
+                }
+
+                @Override
+                public void setValueAt(Object value, int row, int column) {
+                    super.setValueAt(value, row, column);
+                    // Only FIXED_PROFILE reads the auth profile; a stale one would be saved but never used.
+                    if (column == 3 && !fixedProfile(row)) super.setValueAt(authProfiles.getFirst(), row, AUTH_PROFILE);
                 }
 
                 @Override
@@ -1296,6 +1304,8 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
             table.getColumnModel().getColumn(AUTH_PROFILE).setCellEditor(optionEditor(authProfiles));
             table.getColumnModel().getColumn(DATA_PROFILE).setCellEditor(optionEditor(dataProfiles));
             table.getColumnModel().getColumn(SCENARIO).setCellEditor(optionEditor(scenarios));
+            ConditionalCells.install(table, AUTH_PROFILE, this::fixedProfile, null,
+                    row -> "Auth profile used by FIXED_PROFILE");
             table.getColumnModel().getColumn(7).setPreferredWidth(220);
             table.getColumnModel().getColumn(7).setHeaderValue("Assertions (TYPE|expr|expected|negate; …)");
             RowActions.on(table)
@@ -1427,6 +1437,10 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
             return value == null || value.toString().isBlank()
                     ? defaultValue
                     : Boolean.parseBoolean(value.toString());
+        }
+
+        private boolean fixedProfile(int row) {
+            return authBindingAt(row, 3) == PostCheckAuthBinding.FIXED_PROFILE;
         }
 
         private PostCheckAuthBinding authBindingAt(int row, int column) {

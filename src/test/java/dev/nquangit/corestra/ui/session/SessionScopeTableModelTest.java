@@ -161,4 +161,16 @@ class SessionScopeTableModelTest {
                 List.of(new SessionScopeRule("Empty", List.of()))));
         assertFalse(model.scope(SessionScopeMode.CUSTOM).matches(false, "GET", "a", "/", List.of(), ""));
     }
+
+    @Test
+    void headerNameIsOnlyEditableForHeaderRowsAndClearedWhenTheTypeChanges() {
+        var model = new SessionScopeTableModel();
+        model.addRow(new Object[]{SessionCriterionType.HEADER, "X-User", "^Alice$", "Common"});
+        assertTrue(model.isCellEditable(0, 1));
+        model.setValueAt(SessionCriterionType.PATH, 0, 0);
+        assertFalse(model.isCellEditable(0, 1));
+        assertEquals("", model.getValueAt(0, 1));
+        assertEquals("^Alice$", model.getValueAt(0, 2));
+        assertTrue(model.scope(SessionScopeMode.CUSTOM).criteria().getFirst().selector().isEmpty());
+    }
 }

@@ -141,11 +141,8 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
         drafts.setPreferredSize(new Dimension(220, 26));
         drafts.setToolTipText("Independent editable flow, saved in the Burp project. Runtime variables are kept only in memory.");
-        JPopupMenu flowMenu = new JPopupMenu();
-        flowMenu.add(menuItem("New flow…", this::newDraft)); flowMenu.add(menuItem("Copy from Flowise…", this::chooseSource));
-        flowMenu.addSeparator(); flowMenu.add(menuItem("Rename…", this::renameDraft)); flowMenu.add(menuItem("Delete", this::deleteDraft));
         JButton flowButton = button("Flow ▾", () -> { });
-        flowButton.addActionListener(e -> { if (!running && !closed) flowMenu.show(flowButton, 0, flowButton.getHeight()); });
+        flowButton.addActionListener(e -> { if (!running && !closed) flowMenu().show(flowButton, 0, flowButton.getHeight()); });
         row.add(new JLabel("Manual flow")); row.add(drafts); row.add(flowButton);
         row.add(Box.createHorizontalStrut(8));
         row.add(button("Run selected", () -> run(0))); row.add(button("Run from here", () -> run(1))); row.add(button("Run all", () -> run(2)));
@@ -188,6 +185,16 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private JButton button(String label, Runnable action) {
         JButton button = StyledButton.neutral(label); idleButtons.add(button);
         button.addActionListener(e -> guarded(action).run()); return button;
+    }
+    /** Built on open so items that cannot apply now (no Flowise flow, no manual flow) are hidden, not greyed. */
+    JPopupMenu flowMenu() {
+        JPopupMenu menu = new JPopupMenu();
+        menu.add(menuItem("New flow…", this::newDraft));
+        if (!source.flows().isEmpty()) menu.add(menuItem("Copy from Flowise…", this::chooseSource));
+        if (controller.activeFlow() != null) {
+            menu.addSeparator(); menu.add(menuItem("Rename…", this::renameDraft)); menu.add(menuItem("Delete", this::deleteDraft));
+        }
+        return menu;
     }
     private JMenuItem menuItem(String label, Runnable action) {
         JMenuItem item = new JMenuItem(label); item.addActionListener(e -> guarded(action).run()); return item;

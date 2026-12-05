@@ -3,6 +3,7 @@ package dev.nquangit.corestra.ui.access;
 import dev.nquangit.corestra.access.auth.AuthFailureRule;
 import dev.nquangit.corestra.access.auth.AuthRuleType;
 import dev.nquangit.corestra.access.auth.AuthSuccessRule;
+import dev.nquangit.corestra.ui.component.ConditionalCells;
 import dev.nquangit.corestra.ui.component.RowActions;
 
 import javax.swing.BorderFactory;
@@ -43,7 +44,17 @@ public final class AuthOutcomeRulesTable extends JPanel {
         model = new DefaultTableModel(new Object[]{"Enabled", "Type", "Expression", "Expected Value", "Id"}, 0) {
             @Override
             public boolean isCellEditable(int row, int column) {
-                return true;
+                return column != 3 || usesExpectedValue(row);
+            }
+
+            @Override
+            public void setValueAt(Object value, int row, int column) {
+                String before = column == 1 ? kind(ruleType(row)) : "";
+                super.setValueAt(value, row, column);
+                if (column != 1 || before.equals(kind(ruleType(row)))) return;
+                // A different kind of rule: the old status code / header name / body text means nothing now.
+                super.setValueAt(ruleType(row) == AuthRuleType.STATUS_CODE ? (success ? "200" : "401") : "", row, 2);
+                super.setValueAt("", row, 3);
             }
 
             @Override
@@ -59,6 +70,15 @@ public final class AuthOutcomeRulesTable extends JPanel {
                         AuthRuleType.BODY_CONTAINS,
                         AuthRuleType.BODY_NOT_CONTAINS})));
         table.getColumnModel().removeColumn(table.getColumnModel().getColumn(ID_COLUMN));
+        ConditionalCells.install(table, 2, row -> true, null, row -> switch (ruleType(row)) {
+            case STATUS_CODE -> "HTTP status code, for example " + (success ? "200" : "401");
+            case HEADER_EXISTS -> "Response header that must be present";
+            case BODY_CONTAINS -> "Text the response body must contain";
+            case BODY_NOT_CONTAINS -> "Text the response body must not contain";
+            default -> "Unsupported type: choose one from the list";
+        });
+        ConditionalCells.install(table, 3, this::usesExpectedValue, null,
+                row -> "Optional: when set, used instead of Expression");
 
         RowActions.on(table).add("Add rule", this::addRow).separator().remove(this::removeSelectedRow).install();
         add(new JScrollPane(table), BorderLayout.CENTER);
@@ -190,6 +210,25 @@ public final class AuthOutcomeRulesTable extends JPanel {
             stopEditing();
             model.removeRow(table.convertRowIndexToModel(row));
         }
+    }
+
+    /** HEADER_EXISTS only reads the header name in Expression. */
+    private boolean usesExpectedValue(int row) {
+        return ruleType(row) != AuthRuleType.HEADER_EXISTS;
+    }
+
+    private AuthRuleType ruleType(int row) {
+        Object value = model.getValueAt(row, 1);
+        if (value instanceof AuthRuleType type) return type;
+        try {
+            return AuthRuleType.valueOf(String.valueOf(value));
+        } catch (IllegalArgumentException ignored) {
+            return AuthRuleType.CUSTOM;
+        }
+    }
+
+    private static String kind(AuthRuleType type) {
+        return type == AuthRuleType.BODY_NOT_CONTAINS ? AuthRuleType.BODY_CONTAINS.name() : type.name();
     }
 
     private String stringAt(int row, int column) {

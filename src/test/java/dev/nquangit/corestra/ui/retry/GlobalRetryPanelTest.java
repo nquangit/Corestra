@@ -75,4 +75,33 @@ class GlobalRetryPanelTest {
             assertEquals(List.of(), offenders);
         }
     }
+
+    @Test
+    void conditionCellsFollowSourceAndOperatorAndUnusedValuesAreCleared() {
+        GlobalRetryPanel.ConditionTableModel model = new GlobalRetryPanel.ConditionTableModel();
+        model.add(new GlobalRetryPanel.ConditionRow(1));
+        model.setValueAt(dev.nquangit.corestra.http.retry.RetryConditionSource.RESPONSE_HEADER, 0, GlobalRetryPanel.ConditionTableModel.SOURCE);
+        model.setValueAt("Retry-After", 0, 3);
+        model.setValueAt(dev.nquangit.corestra.flow.control.StepConditionOperator.CONTAINS, 0, GlobalRetryPanel.ConditionTableModel.OPERATOR);
+        model.setValueAt("x", 0, 5);
+        model.setValueAt(true, 0, 6);
+        assertTrue(model.isCellEditable(0, 3));
+        assertTrue(model.isCellEditable(0, 5));
+        assertTrue(model.isCellEditable(0, 6));
+
+        model.setValueAt(dev.nquangit.corestra.flow.control.StepConditionOperator.EXISTS, 0, GlobalRetryPanel.ConditionTableModel.OPERATOR);
+        assertFalse(model.isCellEditable(0, 5));
+        assertFalse(model.isCellEditable(0, 6));
+        assertEquals("", model.getValueAt(0, 5));
+        assertEquals(false, model.getValueAt(0, 6));
+
+        model.setValueAt(dev.nquangit.corestra.http.retry.RetryConditionSource.STATUS, 0, GlobalRetryPanel.ConditionTableModel.SOURCE);
+        assertFalse(model.isCellEditable(0, 3));
+        assertEquals("", model.getValueAt(0, 3));
+        assertEquals(1, model.conditions().size());
+
+        model.setValueAt(dev.nquangit.corestra.flow.control.StepConditionOperator.NUMERIC_GT, 0, GlobalRetryPanel.ConditionTableModel.OPERATOR);
+        assertTrue(model.isCellEditable(0, 5));
+        assertFalse(model.isCellEditable(0, 6));
+    }
 }

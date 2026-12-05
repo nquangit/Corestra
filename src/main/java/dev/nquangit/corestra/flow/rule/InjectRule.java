@@ -363,7 +363,20 @@ public final class InjectRule {
         /**
          * Replaces the request body with raw text.
          */
-        REQUEST_RAW_BODY_REPLACE
+        REQUEST_RAW_BODY_REPLACE;
+
+        /** Returns whether this target reads the selector (name, JSON path or regex); raw body targets do not. */
+        public boolean usesTargetSelector() {
+            return this != REQUEST_RAW_BODY_APPEND && this != REQUEST_RAW_BODY_REPLACE;
+        }
+
+        /** Returns whether the write strategy applies; regex and raw body targets ignore it. */
+        public boolean usesWriteStrategy() {
+            return switch (this) {
+                case REQUEST_HEADER, REQUEST_COOKIE, REQUEST_QUERY_PARAMETER, REQUEST_FORM_FIELD, REQUEST_JSON_PATH -> true;
+                default -> false;
+            };
+        }
     }
 
     /**
@@ -431,25 +444,12 @@ public final class InjectRule {
     }
 
     private static void validateTargetSelector(Target target, String targetSelector) {
-        if (!requiresTargetSelector(target)) {
+        if (!target.usesTargetSelector()) {
             return;
         }
         if (targetSelector.isEmpty()) {
             throw new IllegalArgumentException("targetSelector must not be blank for target " + target);
         }
-    }
-
-    private static boolean requiresTargetSelector(Target target) {
-        return switch (target) {
-            case REQUEST_HEADER,
-                    REQUEST_COOKIE,
-                    REQUEST_QUERY_PARAMETER,
-                    REQUEST_FORM_FIELD,
-                    REQUEST_JSON_PATH,
-                    REQUEST_REGEX_REPLACEMENT,
-                    REQUEST_FULL_REGEX_REPLACEMENT -> true;
-            case REQUEST_RAW_BODY_APPEND, REQUEST_RAW_BODY_REPLACE -> false;
-        };
     }
 
     private static String normalizeValueSourceKey(ValueSourceType valueSourceType, String valueSourceKey) {

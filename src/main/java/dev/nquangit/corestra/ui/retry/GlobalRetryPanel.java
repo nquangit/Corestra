@@ -11,6 +11,7 @@ import dev.nquangit.corestra.http.retry.RetryRequestContext;
 import dev.nquangit.corestra.http.retry.RetryRule;
 import dev.nquangit.corestra.http.retry.RetryRuleTester;
 import dev.nquangit.corestra.persistence.ProjectSettingsRepository;
+import dev.nquangit.corestra.ui.component.ConditionalCells;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.StableSidebarSplitPane;
@@ -308,6 +309,18 @@ public final class GlobalRetryPanel extends JPanel {
         int[] widths = {40, 55, 170, 140, 130, 260, 45, 40};
         for (int i = 0; i < widths.length; i++) conditionTable.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
         conditionModel.addTableModelListener(event -> refreshExpression());
+        ConditionalCells.install(conditionTable, 3, row -> conditionModel.applies(row, 3), null,
+                row -> conditionModel.rows.get(row).source == RetryConditionSource.RESPONSE_HEADER
+                        ? "Response header name" : "JSON path, for example $.error.code");
+        ConditionalCells.install(conditionTable, 5, row -> conditionModel.applies(row, 5), null,
+                row -> switch (conditionModel.rows.get(row).operator) {
+                    case IN -> "Comma-separated values, for example 429,503";
+                    case MATCHES_REGEX -> "Regular expression";
+                    case NUMERIC_GT, NUMERIC_GTE, NUMERIC_LT, NUMERIC_LTE -> "Number";
+                    default -> "Text to compare";
+                });
+        ConditionalCells.install(conditionTable, 6, row -> conditionModel.applies(row, 6), null,
+                row -> "Tick to compare case-sensitively");
 
         conditionTable.setPreferredScrollableViewportSize(new Dimension(320, 110));
         conditionTable.getTableHeader().setToolTipText("Selector: header name, or JSON path such as $.error.code."
@@ -828,7 +841,18 @@ public final class GlobalRetryPanel extends JPanel {
         @Override public int getRowCount() { return rows.size(); }
         @Override public int getColumnCount() { return columns.length; }
         @Override public String getColumnName(int column) { return columns[column]; }
-        @Override public boolean isCellEditable(int row, int column) { return true; }
+        @Override public boolean isCellEditable(int row, int column) { return applies(row, column); }
+
+        /** Selector only for header / JSON sources; value and Case only where the operator compares one. */
+        boolean applies(int rowIndex, int column) {
+            ConditionRow row = rows.get(rowIndex);
+            return switch (column) {
+                case 3 -> row.source.needsSelector();
+                case 5 -> row.operator.needsValue();
+                case 6 -> RetryCondition.isTextual(row.operator);
+                default -> true;
+            };
+        }
 
         @Override
         public Class<?> getColumnClass(int column) {
@@ -870,6 +894,9 @@ public final class GlobalRetryPanel extends JPanel {
                 case 6 -> row.caseSensitive = Boolean.TRUE.equals(value);
                 default -> row.negate = Boolean.TRUE.equals(value);
             }
+            if (!applies(rowIndex, 3)) row.selector = "";
+            if (!applies(rowIndex, 5)) row.value = "";
+            if (!applies(rowIndex, 6)) row.caseSensitive = false;
             fireTableRowsUpdated(rowIndex, rowIndex);
         }
     }
