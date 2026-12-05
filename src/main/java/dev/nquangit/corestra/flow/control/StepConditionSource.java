@@ -69,5 +69,14 @@ public enum StepConditionSource {
     /**
      * Reads the whole rendered request: request line, headers, blank line and body.
      */
-    REQUEST_FULL_MESSAGE
+    REQUEST_FULL_MESSAGE;
+
+    /** Returns whether this source reads the condition selector (header, JSON path, form field or variable name). */
+    public boolean usesSelector() {
+        return switch (this) {
+            case RESPONSE_HEADER, RESPONSE_JSON_PATH, RESPONSE_FORM_FIELD,
+                    REQUEST_HEADER, REQUEST_JSON_PATH, REQUEST_FORM_FIELD, VARIABLE -> true;
+            default -> false;
+        };
+    }
 }

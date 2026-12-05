@@ -20,6 +20,22 @@ final class SessionScopeTableModel extends DefaultTableModel {
         super(new String[]{"Type", "Selector (header name)", "Regex pattern", "Scope rule"}, 0);
     }
 
+    /** Header name applies to HEADER rows only. */
+    boolean usesSelector(int row) {
+        return SessionCriterionType.HEADER.toString().equals(text(row, 0));
+    }
+
+    @Override
+    public boolean isCellEditable(int row, int column) {
+        return column != 1 || usesSelector(row);
+    }
+
+    @Override
+    public void setValueAt(Object value, int row, int column) {
+        super.setValueAt(value, row, column);
+        if (column == 0 && !usesSelector(row) && !text(row, 1).isEmpty()) super.setValueAt("", row, 1);
+    }
+
     void load(SessionScope scope) {
         setRowCount(0);
         scope.criteria().forEach(criterion -> add(criterion, COMMON));

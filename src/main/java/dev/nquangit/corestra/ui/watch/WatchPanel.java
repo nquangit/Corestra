@@ -4,6 +4,7 @@ import burp.api.montoya.MontoyaApi;
 import burp.api.montoya.http.message.requests.HttpRequest;
 import burp.api.montoya.ui.editor.HttpRequestEditor;
 import dev.nquangit.corestra.flow.rule.ExtractRule;
+import dev.nquangit.corestra.ui.component.ConditionalCells;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.StableSidebarSplitPane;
@@ -403,6 +404,8 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
         table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
         for (int c = 0; c < table.getColumnCount(); c++) {
             table.getColumnModel().getColumn(c).setPreferredWidth(model.getColumnClass(c) == Boolean.class ? 45 : 130);
+            int column = c;
+            ConditionalCells.install(table, c, row -> model.applies(row, column), null);
         }
         table.putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
         table.setPreferredScrollableViewportSize(new Dimension(320, 120));
@@ -979,7 +982,11 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
 
         @Override
         public boolean isCellEditable(int row, int column) {
-            return true;
+            return applies(row, column);
+        }
+
+        boolean applies(int row, int column) {
+            return columns.get(column).applies().test(rows.get(row));
         }
 
         @Override

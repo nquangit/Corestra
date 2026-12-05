@@ -97,6 +97,14 @@ class ManualTestingPanelTest {
             assertEquals("original",source.flows().getFirst().steps().getFirst().requestTemplate().body());
             manual.setSelectedStep(manual.activeFlow().steps().getFirst());assertTrue(edited.get().contains("{{value}}"));assertEquals(first,manual.selectedStep().id());assertEquals(0,sends.get());});
     }
+    @Test void flowMenuHidesItemsThatCannotApplyAndHasNoStraySeparator() throws Exception {
+        SwingUtilities.invokeAndWait(()->{
+            java.util.function.Supplier<List<String>> labels=()->java.util.Arrays.stream(panel.flowMenu().getComponents())
+                    .map(c->c instanceof javax.swing.JMenuItem item?item.getText():"-").toList();
+            if(manual.activeFlow()==null&&source.flows().isEmpty())assertEquals(List.of("New flow…"),labels.get());
+            copy();
+            assertEquals(List.of("New flow…","Copy from Flowise…","-","Rename…","Delete"),labels.get());});
+    }
     @Test void invalidTargetPreventsSwitchAndKeepsUnsavedEditorContent() throws Exception {
         SwingUtilities.invokeAndWait(()->{copy();String first=manual.selectedStep().id();edit("keep-unsaved");field("target",JTextField.class).setText("https://api.test/not-an-origin");
             manual.setSelectedStep(manual.activeFlow().steps().get(1));assertEquals(first,manual.selectedStep().id());assertTrue(edited.get().contains("keep-unsaved"));

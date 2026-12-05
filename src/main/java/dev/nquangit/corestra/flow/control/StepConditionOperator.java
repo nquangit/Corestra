@@ -62,5 +62,15 @@ public enum StepConditionOperator {
     /**
      * Matches when the selected numeric value is less than or equal to the expected value.
      */
-    NUMERIC_LTE
+    NUMERIC_LTE;
+
+    /** Returns whether this operator compares against an expected value (all but EXISTS / NOT_EXISTS). */
+    public boolean needsValue() {
+        return this != EXISTS && this != NOT_EXISTS;
+    }
+
+    /** Returns whether this operator compares numbers. */
+    public boolean isNumeric() {
+        return this == NUMERIC_GT || this == NUMERIC_GTE || this == NUMERIC_LT || this == NUMERIC_LTE;
+    }
 }

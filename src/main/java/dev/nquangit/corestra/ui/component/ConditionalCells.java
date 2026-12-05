@@ -5,9 +5,11 @@ import javax.swing.JTable;
 import javax.swing.UIManager;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.TableCellRenderer;
+import javax.swing.table.TableColumn;
 import java.awt.Color;
 import java.awt.Component;
 import java.util.function.BiFunction;
+import java.util.function.IntFunction;
 import java.util.function.IntPredicate;
 
 /**
@@ -27,18 +29,39 @@ public final class ConditionalCells {
      * Installs the renderer on a view column.
      *
      * @param applies  model row → whether the column is used for that row
-     * @param display  (model row, raw value) → display text; {@code null} keeps the value's toString
+     * @param display  (model row, raw value) → display text; {@code null} keeps the column's normal rendering
      */
     public static void install(JTable table, int viewColumn, IntPredicate applies, BiFunction<Integer, Object, String> display) {
-        TableCellRenderer base = new DefaultTableCellRenderer();
-        table.getColumnModel().getColumn(viewColumn).setCellRenderer((t, value, selected, focus, row, column) -> {
+        install(table, viewColumn, applies, display, null);
+    }
+
+    /**
+     * Installs the renderer on a view column, with a per-row tooltip for cells that apply.
+     *
+     * @param applies  model row → whether the column is used for that row
+     * @param display  (model row, raw value) → display text; {@code null} keeps the column's normal rendering
+     * @param hint     model row → tooltip saying what to enter; {@code null} keeps the table tooltip
+     */
+    public static void install(JTable table, int viewColumn, IntPredicate applies,
+                               BiFunction<Integer, Object, String> display, IntFunction<String> hint) {
+        TableColumn column = table.getColumnModel().getColumn(viewColumn);
+        TableCellRenderer empty = new DefaultTableCellRenderer();
+        TableCellRenderer normal = column.getCellRenderer() != null ? column.getCellRenderer()
+                : display != null ? new DefaultTableCellRenderer()
+                : table.getDefaultRenderer(table.getModel().getColumnClass(column.getModelIndex()));
+        column.setCellRenderer((t, value, selected, focus, row, col) -> {
             int modelRow = t.convertRowIndexToModel(row);
             boolean used = applies.test(modelRow);
-            Object shown = !used ? "" : display == null ? value : display.apply(modelRow, value);
-            Component cell = base.getTableCellRendererComponent(t, shown, selected, focus, row, column);
+            Component cell = used
+                    ? normal.getTableCellRendererComponent(t, display == null ? value : display.apply(modelRow, value),
+                            selected, focus, row, col)
+                    // Empty text cell, also for Boolean columns: an unticked box would read as "off", not "n/a".
+                    : empty.getTableCellRendererComponent(t, "", selected, focus, row, col);
             if (!used && !selected) cell.setBackground(notUsedBackground());
-            else if (!selected) cell.setBackground(t.getBackground());
-            if (cell instanceof JComponent component) component.setToolTipText(used ? null : NOT_USED);
+            else if (!selected && cell instanceof DefaultTableCellRenderer) cell.setBackground(t.getBackground());
+            if (cell instanceof JComponent component) {
+                component.setToolTipText(used ? (hint == null ? null : hint.apply(modelRow)) : NOT_USED);
+            }
             return cell;
         });
     }

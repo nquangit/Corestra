@@ -372,6 +372,14 @@ public final class ExtractRule {
         STATUS_CODE;
 
         /** Returns types offered by rule editors, excluding legacy persistence tokens. */
+        /** Returns whether this extractor reads the source selector (header/cookie name, JSON path or regex). */
+        public boolean usesSourceSelector() {
+            return switch (this) {
+                case HEADER, COOKIE, JSON_PATH, REGEX -> true;
+                case BODY_TEXT, BODY_RAW, BODY_BASE64, STATUS_CODE -> false;
+            };
+        }
+
         public static ExtractorType[] selectableValues() {
             return java.util.Arrays.stream(values()).filter(type -> type != BODY_BASE64)
                     .toArray(ExtractorType[]::new);
@@ -426,7 +434,7 @@ public final class ExtractRule {
     }
 
     private static void validateSourceSelector(ExtractorType extractorType, String sourceSelector) {
-        if (!requiresSourceSelector(extractorType)) {
+        if (!extractorType.usesSourceSelector()) {
             return;
         }
         if (sourceSelector.isEmpty()) {
@@ -434,12 +442,6 @@ public final class ExtractRule {
         }
     }
 
-    private static boolean requiresSourceSelector(ExtractorType extractorType) {
-        return switch (extractorType) {
-            case HEADER, COOKIE, JSON_PATH, REGEX -> true;
-            case BODY_TEXT, BODY_RAW, BODY_BASE64, STATUS_CODE -> false;
-        };
-    }
 
     private static List<String> normalizeStringList(List<String> values) {
         if (values == null) {
