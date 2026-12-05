@@ -1,12 +1,12 @@
 package dev.nquangit.corestra.ui.session;
 
 import dev.nquangit.corestra.session.SessionCriterionType;
-import dev.nquangit.corestra.ui.component.StyledButton;
+import dev.nquangit.corestra.ui.component.FormDialogs;
+import dev.nquangit.corestra.ui.component.RowActions;
 
 import javax.swing.BorderFactory;
 import javax.swing.DefaultListCellRenderer;
 import javax.swing.DefaultListModel;
-import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JList;
@@ -18,16 +18,22 @@ import javax.swing.JTable;
 import javax.swing.JTextArea;
 import javax.swing.ListSelectionModel;
 import javax.swing.RowFilter;
+import javax.swing.UIManager;
 import javax.swing.table.TableRowSorter;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Dimension;
-import java.awt.GridLayout;
 import java.util.List;
 import java.util.function.Consumer;
 
-/** Presents alternative scope rules separately while editing their original condition rows. */
+/**
+ * Presents alternative scope rules separately while editing their original condition rows.
+ * All row actions live in right-click menus on the group list and the condition table.
+ */
 final class SessionScopeEditorPanel extends JPanel {
+    private static final String REGEX_TIP = "Java regex: ^…$ matches the whole value; otherwise it matches anywhere."
+            + " (?!) matches nothing.";
+
     private final SessionScopeTableModel model;
     private final JTable table;
     private final Consumer<Runnable> mutate;
@@ -35,17 +41,13 @@ final class SessionScopeEditorPanel extends JPanel {
     private final JList<String> ruleList = new JList<>(groups);
     private final TableRowSorter<SessionScopeTableModel> sorter;
     private final JLabel heading = new JLabel();
-    private final JLabel logic = new JLabel();
-    private final JTextArea example = new JTextArea(2, 30);
-    private final JTextArea summary = new JTextArea(5, 30);
-    private final JButton rename = StyledButton.neutral("Rename rule");
-    private final JButton delete = StyledButton.neutral("Remove rule");
-    private final JButton move = StyledButton.neutral("Move condition to…");
+    private final JLabel example = new JLabel(" ");
+    private final JTextArea summary = new JTextArea(3, 30);
     private boolean rebuilding;
     private boolean custom;
 
     SessionScopeEditorPanel(SessionScopeTableModel model, JTable table, Consumer<Runnable> mutate) {
-        super(new BorderLayout(0, 8));
+        super(new BorderLayout(0, 6));
         this.model = model;
         this.table = table;
         this.mutate = mutate;
@@ -54,24 +56,24 @@ final class SessionScopeEditorPanel extends JPanel {
         table.setRowSorter(sorter);
         table.removeColumn(table.getColumnModel().getColumn(SessionScopeTableModel.RULE_COLUMN));
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        table.setFillsViewportHeight(true);
+        table.putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
         table.getColumnModel().getColumn(1).setHeaderValue("Header name (HEADER only)");
-        table.getColumnModel().getColumn(0).setPreferredWidth(100);
-        table.getColumnModel().getColumn(1).setPreferredWidth(220);
-        table.getColumnModel().getColumn(2).setPreferredWidth(400);
+        table.getColumnModel().getColumn(0).setPreferredWidth(90);
+        table.getColumnModel().getColumn(1).setPreferredWidth(160);
+        table.getColumnModel().getColumn(2).setPreferredWidth(320);
         ruleList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         ruleList.setCellRenderer(new DefaultListCellRenderer() {
             @Override
             public Component getListCellRendererComponent(JList<?> list, Object value, int index,
                                                           boolean selected, boolean focused) {
                 super.getListCellRendererComponent(list, value, index, selected, focused);
-                String group = value.toString();
-                setText(SessionScopeTableModel.COMMON.equals(group) ? "Shared conditions (all rules)"
-                        : "Rule: " + group);
-                setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
+                setText(groupLabel(value));
+                setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
                 return this;
             }
         });
+        ruleList.setToolTipText("Shared conditions always apply; a request must also match any one scope rule."
+                + " Right-click to add, rename or remove rules.");
         ruleList.addListSelectionListener(event -> {
             if (!event.getValueIsAdjusting() && !rebuilding) {
                 stopEditing();
@@ -79,37 +81,43 @@ final class SessionScopeEditorPanel extends JPanel {
             }
         });
         table.getSelectionModel().addListSelectionListener(event -> updateExample());
-        JPanel left = new JPanel(new BorderLayout(0, 6));
+        RowActions.on(ruleList)
+                .add("Add scope rule", this::addRuleAction)
+                .edit("Rename rule…", this::renameSelectedRule)
+                .separator()
+                .remove("Remove rule", this::removeRuleAction)
+                .install();
+        RowActions.on(table)
+                .add("Add condition", this::addConditionAction)
+                .add("Add scope rule", this::addRuleAction)
+                .item("Move condition to…", this::moveSelectedCondition)
+                .separator()
+                .remove("Remove condition", this::removeConditionAction)
+                .install();
+
+        JPanel left = new JPanel(new BorderLayout(0, 4));
         left.add(new JLabel("Scope groups"), BorderLayout.NORTH);
         left.add(new JScrollPane(ruleList), BorderLayout.CENTER);
-        JPanel actions = new JPanel(new GridLayout(1, 2, 4, 0));
-        actions.add(rename);
-        actions.add(delete);
-        left.add(actions, BorderLayout.SOUTH);
-        JPanel right = new JPanel(new BorderLayout(0, 6));
-        JPanel title = new JPanel(new BorderLayout(0, 4));
-        title.add(heading, BorderLayout.NORTH);
-        title.add(logic, BorderLayout.SOUTH);
-        right.add(title, BorderLayout.NORTH);
-        right.add(new JScrollPane(table), BorderLayout.CENTER);
-        configureReadOnly(example);
-        JPanel help = new JPanel(new BorderLayout(0, 4));
-        help.add(example, BorderLayout.CENTER);
-        help.add(move, BorderLayout.SOUTH);
-        right.add(help, BorderLayout.SOUTH);
+        JPanel right = new JPanel(new BorderLayout(0, 4));
+        right.add(heading, BorderLayout.NORTH);
+        right.add(EmptyTableHint.wrap(table,"No conditions. Right-click to add one."), BorderLayout.CENTER);
+        example.setToolTipText(REGEX_TIP);
+        right.add(example, BorderLayout.SOUTH);
         JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, left, right);
-        split.setResizeWeight(0.28);
-        split.setDividerLocation(260);
-        left.setMinimumSize(new Dimension(250, 120));
-        right.setMinimumSize(new Dimension(300, 120));
+        split.setResizeWeight(0.2);
+        split.setDividerLocation(190);
+        left.setMinimumSize(new Dimension(140, 80));
+        right.setMinimumSize(new Dimension(260, 80));
         add(split, BorderLayout.CENTER);
-        configureReadOnly(summary);
+        summary.setEditable(false);
+        summary.setLineWrap(true);
+        summary.setWrapStyleWord(true);
+        summary.setOpaque(false);
+        summary.setFont(UIManager.getFont("Label.font"));
         JScrollPane summaryScroll = new JScrollPane(summary);
-        summaryScroll.setBorder(BorderFactory.createTitledBorder("Configuration preview — check Saved before enabling"));
+        summaryScroll.setBorder(BorderFactory.createTitledBorder("Preview"));
+        summaryScroll.setToolTipText("Effective scope as saved. Check it before enabling the profile.");
         add(summaryScroll, BorderLayout.SOUTH);
-        rename.addActionListener(event -> renameSelectedRule());
-        delete.addActionListener(event -> mutate.accept(() -> model.removeRule(selectedGroup())));
-        move.addActionListener(event -> moveSelectedCondition());
         refresh();
     }
 
@@ -142,28 +150,48 @@ final class SessionScopeEditorPanel extends JPanel {
         selectGroup(groups.size() > 1 ? groups.get(1) : SessionScopeTableModel.COMMON);
     }
 
-    void addRule() {
+    /** Adds a scope rule (custom scope only) and selects it. */
+    void addRuleAction() {
+        if (custom) mutate.accept(this::addRule);
+    }
+
+    /** Adds a condition to the selected group (custom scope only). */
+    void addConditionAction() {
+        if (custom) mutate.accept(this::addCondition);
+    }
+
+    /** Removes the selected condition (custom scope only). */
+    void removeConditionAction() {
+        if (custom) mutate.accept(this::removeCondition);
+    }
+
+    /** Removes the selected named rule; shared conditions cannot be removed. */
+    void removeRuleAction() {
+        String group = selectedGroup();
+        if (custom && !SessionScopeTableModel.COMMON.equals(group)) mutate.accept(() -> model.removeRule(group));
+    }
+
+    void setCustomEnabled(boolean enabled) {
+        custom = enabled;
+        ruleList.setEnabled(enabled);
+        summary.setEnabled(enabled);
+    }
+
+    private void addRule() {
         int row = model.addRule();
         refresh();
         selectGroup(model.ruleAt(row));
         selectModelRow(row);
     }
 
-    void addCondition() {
+    private void addCondition() {
         model.addCriterion(selectedGroup());
         selectModelRow(model.getRowCount() - 1);
     }
 
-    void removeCondition() {
+    private void removeCondition() {
         int row = table.getSelectedRow();
         if (row >= 0) model.removeCondition(table.convertRowIndexToModel(row));
-    }
-
-    void setCustomEnabled(boolean enabled) {
-        custom = enabled;
-        ruleList.setEnabled(enabled);
-        updateActions();
-        summary.setEnabled(enabled);
     }
 
     private void showSelectedGroup() {
@@ -175,39 +203,28 @@ final class SessionScopeEditorPanel extends JPanel {
             }
         });
         boolean common = SessionScopeTableModel.COMMON.equals(group);
-        heading.setText(common ? "Shared conditions" : "Conditions for rule: " + group);
-        logic.setText(common ? "All shared conditions must match, even without scope rules."
-                : "All conditions below must match the same request.");
-        updateActions();
+        heading.setText(common ? "Shared conditions (all must match)" : "Rule " + group + " (all must match)");
         updateExample();
     }
 
-    private void updateActions() {
-        boolean namedRule = !SessionScopeTableModel.COMMON.equals(selectedGroup());
-        rename.setEnabled(custom && namedRule);
-        delete.setEnabled(custom && namedRule);
-        move.setEnabled(custom && table.getSelectedRow() >= 0);
-    }
-
     private void updateExample() {
-        updateActions();
         int selected = table.getSelectedRow();
         SessionCriterionType type = selected < 0 ? SessionCriterionType.HOST
                 : (SessionCriterionType) table.getValueAt(selected, 0);
-        String hint = switch (type) {
-            case HOST -> "HOST: destination domain/IP, without https://. Example: ^api\\.example\\.test$";
-            case PORT -> "PORT: destination port, not Burp's listener. Example: ^(443|8443)$";
-            case PROTOCOL -> "PROTOCOL: http or https. Example: ^https$";
-            case PATH -> "PATH: excludes the query string. Example: ^/api(?:/|$)";
-            case METHOD -> "METHOD: HTTP method. Example: ^(GET|POST)$";
-            case HEADER -> "HEADER: enter a header name, e.g. X-User, and a value regex, e.g. ^Alice$. The header must exist.";
-            case BODY -> "BODY: request body as text. Example: operation=read";
-        };
-        example.setText(hint + "\nJava regex: ^…$ matches the whole value; otherwise matches anywhere. (?!) matches nothing.");
+        example.setText(switch (type) {
+            case HOST -> "HOST: domain/IP without scheme, e.g. ^api\\.example\\.test$";
+            case PORT -> "PORT: destination port, e.g. ^(443|8443)$";
+            case PROTOCOL -> "PROTOCOL: http or https, e.g. ^https$";
+            case PATH -> "PATH: without query string, e.g. ^/api(?:/|$)";
+            case METHOD -> "METHOD: e.g. ^(GET|POST)$";
+            case HEADER -> "HEADER: header name + value regex, e.g. X-User / ^Alice$ (header must exist)";
+            case BODY -> "BODY: request body text, e.g. operation=read";
+        });
     }
 
     private void renameSelectedRule() {
         String original = selectedGroup();
+        if (!custom || SessionScopeTableModel.COMMON.equals(original)) return;
         String replacement = JOptionPane.showInputDialog(this, "Rule name:", original);
         if (replacement == null) return;
         try {
@@ -223,6 +240,7 @@ final class SessionScopeEditorPanel extends JPanel {
     }
 
     private void moveSelectedCondition() {
+        if (!custom) return;
         stopEditing();
         int viewRow = table.getSelectedRow();
         if (viewRow < 0) return;
@@ -234,8 +252,7 @@ final class SessionScopeEditorPanel extends JPanel {
             public Component getListCellRendererComponent(JList<?> list, Object value, int index,
                                                           boolean selected, boolean focused) {
                 super.getListCellRendererComponent(list, value, index, selected, focused);
-                setText(SessionScopeTableModel.COMMON.equals(value) ? "Shared conditions (all rules)"
-                        : "Rule: " + value);
+                setText(groupLabel(value));
                 return this;
             }
         });
@@ -243,14 +260,20 @@ final class SessionScopeEditorPanel extends JPanel {
             JOptionPane.showMessageDialog(this, "Add a scope rule first, then move the condition into it.");
             return;
         }
-        if (JOptionPane.showConfirmDialog(this, destination, "Move selected condition to rule",
-                JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return;
+        JPanel form = new JPanel(new BorderLayout(6, 0));
+        form.add(new JLabel("Move to:"), BorderLayout.WEST);
+        form.add(destination, BorderLayout.CENTER);
+        if (!FormDialogs.showForm(this, form, "Move condition")) return;
         String target = (String) destination.getSelectedItem();
         mutate.accept(() -> {
             model.moveCondition(modelRow, target);
             refresh();
             selectGroup(target);
         });
+    }
+
+    private static String groupLabel(Object value) {
+        return SessionScopeTableModel.COMMON.equals(value) ? "Shared conditions" : "Rule: " + value;
     }
 
     private void selectModelRow(int row) {
@@ -260,13 +283,5 @@ final class SessionScopeEditorPanel extends JPanel {
 
     private void stopEditing() {
         if (table.isEditing()) table.getCellEditor().stopCellEditing();
-    }
-
-    private static void configureReadOnly(JTextArea area) {
-        area.setEditable(false);
-        area.setLineWrap(true);
-        area.setWrapStyleWord(true);
-        area.setOpaque(false);
-        area.setFont(javax.swing.UIManager.getFont("Label.font"));
     }
 }

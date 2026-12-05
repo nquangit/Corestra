@@ -34,6 +34,12 @@ import static org.junit.jupiter.api.Assertions.*;
 @ResourceLock("MontoyaObjectFactory")
 class ManualTestingPanelTest {
     private MontoyaObjectFactory old;
+    @Test void flowChoicesShowNamesOnlyAndDisambiguateDuplicates() throws Exception {
+        Method items = ManualTestingPanel.class.getDeclaredMethod("flowItems", List.class); items.setAccessible(true);
+        var flows = List.of(new FlowDefinition("uuid-a", "Login", "", true, List.of(), null, null, null),
+                new FlowDefinition("uuid-b", "Login", "", true, List.of(), null, null, null));
+        assertEquals(List.of("Login #1", "Login #2"), ((List<?>) items.invoke(null, flows)).stream().map(Object::toString).toList());
+    }
     private final Map<String,String> saved=new HashMap<>();
     private final AtomicReference<String> edited=new AtomicReference<>("");
     private final AtomicBoolean modified=new AtomicBoolean();
