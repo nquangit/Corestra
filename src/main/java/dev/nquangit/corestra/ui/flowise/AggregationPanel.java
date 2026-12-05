@@ -198,7 +198,7 @@ public final class AggregationPanel extends JPanel {
             DefaultComboBoxModel<StepItem> stepModel = new DefaultComboBoxModel<>();
             stepModel.addElement(new StepItem(null, "Triggered step (relative)", true));
             stepModel.addElement(new StepItem(null, "— none —", false));
-            for (FlowStep s : active.steps()) stepModel.addElement(new StepItem(s.id(), s.name(), false));
+            for (FlowStep s : active.steps()) stepModel.addElement(new StepItem(s.id(), FlowLabels.stepLabel(active, s.id()), false));
             finalStepCombo.setModel(stepModel);
 
             if (plan.useTriggeredStep()) {

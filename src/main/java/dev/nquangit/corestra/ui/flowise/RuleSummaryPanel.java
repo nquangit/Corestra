@@ -10,13 +10,12 @@ import dev.nquangit.corestra.intel.flow.CorrelationApplier;
 import dev.nquangit.corestra.intel.flow.CorrelationSuggestion;
 import dev.nquangit.corestra.intel.flow.ValueCorrelationService;
 
+import dev.nquangit.corestra.ui.component.FormDialogs;
+import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.access.AccessUiController;
 
 import javax.swing.BorderFactory;
-import javax.swing.Box;
-import javax.swing.BoxLayout;
-import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.JList;
 import javax.swing.JOptionPane;
@@ -29,8 +28,6 @@ import javax.swing.SwingConstants;
 import javax.swing.table.DefaultTableModel;
 import java.awt.BorderLayout;
 import java.awt.Dimension;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -40,8 +37,8 @@ import java.util.function.Supplier;
 /**
  * Displays the extract and inject rules for the currently selected {@link FlowStep}.
  *
- * <p>Each rule type is shown in its own table with Add, Edit, and Remove buttons.
- * Double-clicking a row opens the {@link RuleEditorDialog} for that rule. Rules are persisted
+ * <p>Each rule type is shown in its own table; a right-click menu adds, edits and removes rules.
+ * Double-clicking a row (or Enter) opens the {@link RuleEditorDialog} for that rule. Rules are persisted
  * via the {@link FlowWorkspaceController} on every add, edit, or remove action.</p>
  *
  * <p>This class is not thread-safe. All mutations must occur on the Swing Event Dispatch Thread.</p>
@@ -109,29 +106,17 @@ public final class RuleSummaryPanel extends JPanel {
         extractTable = buildTable(extractModel);
         injectTable  = buildTable(injectModel);
 
-        extractTable.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseClicked(MouseEvent e) {
-                if (e.getClickCount() == 2) {
-                    editSelectedExtractRule();
-                }
-            }
-        });
+        RowActions.on(extractTable).add("Add extract rule", this::addExtractRule).edit(this::editSelectedExtractRule)
+                .add("Auto-extract from response…", this::suggestExtractRules)
+                .separator().remove(this::removeSelectedExtractRule).install();
+        RowActions.on(injectTable).add("Add inject rule", this::addInjectRule).edit(this::editSelectedInjectRule)
+                .add("Suggest from earlier steps…", this::suggestInjectRules)
+                .separator().remove(this::removeSelectedInjectRule).install();
 
-        injectTable.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseClicked(MouseEvent e) {
-                if (e.getClickCount() == 2) {
-                    editSelectedInjectRule();
-                }
-            }
-        });
-
-        JPanel extractSection = buildSection("Extract Rules", extractTable,
-                this::addExtractRule, this::editSelectedExtractRule, this::removeSelectedExtractRule, this::suggestExtractRules);
-        JPanel injectSection = buildSection("Inject Rules", injectTable,
-                this::addInjectRule, this::editSelectedInjectRule, this::removeSelectedInjectRule,
-                this::suggestInjectRules);
+        JPanel extractSection = buildSection("Extract Rules", extractTable, this::suggestExtractRules,
+                "No extract rules. Right-click to add, or Auto to pick fields from the response.");
+        JPanel injectSection = buildSection("Inject Rules", injectTable, this::suggestInjectRules,
+                "No inject rules. Right-click to add, or Suggest to correlate earlier steps.");
 
         // Equal preferred widths → resetToPreferredSizes() places divider at available/2.
         // resizeWeight(0.5) keeps it 50/50 when the outer layout redistributes space.
@@ -173,49 +158,26 @@ public final class RuleSummaryPanel extends JPanel {
         return table;
     }
 
-    private static JPanel buildSection(String title, JTable table,
-                                       Runnable onAdd, Runnable onEdit, Runnable onRemove,
-                                       Runnable onSuggest) {
-        JPanel section = new JPanel(new BorderLayout());
+    private static JPanel buildSection(String title, JTable table, Runnable onSuggest, String emptyHint) {
+        JPanel section = new JPanel(new BorderLayout(0, 2));
         section.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
 
         JLabel titleLabel = new JLabel(title, SwingConstants.LEFT);
-        titleLabel.setBorder(BorderFactory.createEmptyBorder(0, 2, 2, 0));
+        titleLabel.setBorder(BorderFactory.createEmptyBorder(0, 2, 0, 0));
+        titleLabel.setToolTipText("Right-click the table to add, edit or remove; double-click or Enter edits; Delete removes");
 
-        StyledButton addBtn = StyledButton.primary("+");
-        addBtn.setToolTipText("Add rule");
-        addBtn.addActionListener(e -> onAdd.run());
+        boolean extract = title.equals("Extract Rules");
+        StyledButton suggestBtn = StyledButton.neutral(extract ? "Auto…" : "Suggest");
+        suggestBtn.setToolTipText(extract ? "Analyze the displayed response and choose fields to extract; no request is sent"
+                : "Suggest extract/inject rules by matching values captured from earlier steps, and by extractor names");
+        suggestBtn.addActionListener(event -> onSuggest.run());
 
-        StyledButton editBtn = StyledButton.neutral("Edit");
-        editBtn.setToolTipText("Edit selected rule");
-        editBtn.addActionListener(e -> onEdit.run());
+        JPanel header = new JPanel(new BorderLayout());
+        header.add(titleLabel, BorderLayout.CENTER);
+        header.add(suggestBtn, BorderLayout.EAST);
 
-        StyledButton removeBtn = StyledButton.danger("−");
-        removeBtn.setToolTipText("Remove selected rule");
-        removeBtn.addActionListener(e -> onRemove.run());
-
-        JPanel buttonBar = new JPanel();
-        buttonBar.setLayout(new BoxLayout(buttonBar, BoxLayout.X_AXIS));
-        buttonBar.setBorder(BorderFactory.createEmptyBorder(2, 0, 0, 0));
-        buttonBar.add(addBtn);
-        buttonBar.add(Box.createHorizontalStrut(4));
-        buttonBar.add(editBtn);
-        buttonBar.add(Box.createHorizontalStrut(4));
-        buttonBar.add(removeBtn);
-        if (onSuggest != null) {
-            buttonBar.add(Box.createHorizontalStrut(4));
-            boolean extract = title.equals("Extract Rules");
-            StyledButton suggestBtn = StyledButton.neutral(extract ? "Auto…" : "Suggest");
-            suggestBtn.setToolTipText(extract ? "Analyze the displayed response and choose fields to extract; no request is sent"
-                    : "Suggest extract/inject rules by matching values captured from earlier steps, and by extractor names");
-            suggestBtn.addActionListener(event -> onSuggest.run());
-            buttonBar.add(suggestBtn);
-        }
-        buttonBar.add(Box.createHorizontalGlue());
-
-        section.add(titleLabel, BorderLayout.NORTH);
-        section.add(new JScrollPane(table), BorderLayout.CENTER);
-        section.add(buttonBar, BorderLayout.SOUTH);
+        section.add(header, BorderLayout.NORTH);
+        section.add(EmptyHint.wrap(table, emptyHint), BorderLayout.CENTER);
         return section;
     }
 
@@ -383,16 +345,15 @@ public final class RuleSummaryPanel extends JPanel {
         }
         list.setSelectedIndices(preselected.stream().mapToInt(Integer::intValue).toArray());
         JPanel content = new JPanel(new BorderLayout(0, 6));
-        content.add(new dev.nquangit.corestra.ui.component.WrappedText(
-                "Matched by value against earlier steps' captured responses and by name. "
-                + "LOW items (values that also appear in an earlier request) are not pre-selected.\n"
-                + "New extractors are added to their producer step.", 820), BorderLayout.NORTH);
+        JLabel hint = new JLabel("Select the correlations to apply. New extractors are added to their producer step.");
+        hint.setToolTipText("Matched by value against earlier steps' captured responses and by name. "
+                + "LOW items (values that also appear in an earlier request) are not pre-selected.");
+        content.add(hint, BorderLayout.NORTH);
         JScrollPane scroll = new JScrollPane(list);
-        scroll.setPreferredSize(new Dimension(820, Math.min(420, 40 + entries.size() * 22)));
+        scroll.setPreferredSize(new Dimension(720, Math.min(360, 40 + entries.size() * 22)));
         content.add(scroll, BorderLayout.CENTER);
-        int choice = JOptionPane.showConfirmDialog(this, content,
-                "Review injection suggestions", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
-        if (choice != JOptionPane.OK_OPTION || list.getSelectedValuesList().isEmpty()) return;
+        if (!FormDialogs.showForm(this, content, "Review injection suggestions")
+                || list.getSelectedValuesList().isEmpty()) return;
 
         // Apply to the flow as it is now: the user may have edited it while the analysis ran.
         FlowDefinition flow = controller.activeFlow();

@@ -11,20 +11,16 @@ import dev.nquangit.corestra.flow.control.StepCondition;
 import dev.nquangit.corestra.flow.control.StepConditionActionRule;
 import dev.nquangit.corestra.flow.control.StepConditionOperator;
 import dev.nquangit.corestra.flow.control.StepConditionSource;
-import dev.nquangit.corestra.ui.component.StyledButton;
-import dev.nquangit.corestra.ui.component.WrappedText;
+import dev.nquangit.corestra.ui.component.FormDialogs;
+import dev.nquangit.corestra.ui.component.RowActions;
 
 import javax.swing.BorderFactory;
-import javax.swing.Box;
-import javax.swing.BoxLayout;
 import javax.swing.DefaultCellEditor;
-import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
-import javax.swing.JScrollPane;
 import javax.swing.JTabbedPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
@@ -49,7 +45,7 @@ import java.util.UUID;
  * Displays and edits post-step condition/action rules for the selected flow step.
  */
 public final class ConditionActionPanel extends JPanel {
-    private static final String[] COLUMNS = {"Enabled", "Name", "Match", "Conditions", "Actions", "Id"};
+    private static final String[] COLUMNS = {"Enabled", "Name", "Match", "Conditions", "Actions"};
 
     private final FlowWorkspaceController controller;
     private final DefaultTableModel model;
@@ -68,39 +64,13 @@ public final class ConditionActionPanel extends JPanel {
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.setFillsViewportHeight(true);
         table.getTableHeader().setReorderingAllowed(false);
-        table.getColumnModel().getColumn(5).setMinWidth(0);
-        table.getColumnModel().getColumn(5).setMaxWidth(0);
-        table.getColumnModel().getColumn(5).setPreferredWidth(0);
+        RowActions.on(table).add("Add rule", this::addRule).edit(this::editRule)
+                .item("Enable / disable", this::toggleRule).separator().remove(this::removeRule).install();
 
-        add(new JScrollPane(table), BorderLayout.CENTER);
-        add(buttonBar(), BorderLayout.SOUTH);
+        add(EmptyHint.wrap(table, "No rules. Right-click to add one; rules run after this step's response."),
+                BorderLayout.CENTER);
         controller.addFlowChangeListener(this::refresh);
         refresh();
-    }
-
-    private JPanel buttonBar() {
-        StyledButton add = StyledButton.primary("+");
-        add.setToolTipText("Add condition/action rule");
-        add.addActionListener(event -> addRule());
-
-        StyledButton edit = StyledButton.neutral("Edit");
-        edit.setToolTipText("Edit selected condition/action rule");
-        edit.addActionListener(event -> editRule());
-
-        StyledButton remove = StyledButton.danger("-");
-        remove.setToolTipText("Remove selected condition/action rule");
-        remove.addActionListener(event -> removeRule());
-
-        JPanel bar = new JPanel();
-        bar.setLayout(new BoxLayout(bar, BoxLayout.X_AXIS));
-        bar.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
-        bar.add(add);
-        bar.add(Box.createHorizontalStrut(4));
-        bar.add(edit);
-        bar.add(Box.createHorizontalStrut(4));
-        bar.add(remove);
-        bar.add(Box.createHorizontalGlue());
-        return bar;
     }
 
     private static DefaultTableModel readOnlyModel() {
@@ -124,8 +94,7 @@ public final class ConditionActionPanel extends JPanel {
                     rule.name(),
                     rule.matchPolicy(),
                     rule.conditions().size(),
-                    rule.actions().size(),
-                    rule.id()});
+                    rule.actions().size()});
         }
     }
 
@@ -147,6 +116,17 @@ public final class ConditionActionPanel extends JPanel {
         StepConditionActionRule existing = step.conditionActionRules().get(row);
         RuleDialog.show(this, existing, controller.flows()).ifPresent(saved ->
                 saveStep(step.withConditionActionRules(replace(step.conditionActionRules(), row, saved))));
+    }
+
+    private void toggleRule() {
+        FlowStep step = controller.selectedStep();
+        int row = table.getSelectedRow();
+        if (step == null || row < 0 || row >= step.conditionActionRules().size()) {
+            return;
+        }
+        StepConditionActionRule rule = step.conditionActionRules().get(row);
+        saveStep(step.withConditionActionRules(replace(step.conditionActionRules(), row, new StepConditionActionRule(
+                rule.id(), rule.name(), !rule.enabled(), rule.matchPolicy(), rule.conditions(), rule.actions()))));
     }
 
     private void removeRule() {
@@ -219,13 +199,8 @@ public final class ConditionActionPanel extends JPanel {
             RuleDialog editor = new RuleDialog(initial, flows);
             JPanel panel = editor.panel();
             while (true) {
-                int choice = JOptionPane.showConfirmDialog(
-                        parent,
-                        panel,
-                        initial == null ? "Add Condition & Actions" : "Edit Condition & Actions",
-                        JOptionPane.OK_CANCEL_OPTION,
-                        JOptionPane.PLAIN_MESSAGE);
-                if (choice != JOptionPane.OK_OPTION) {
+                if (!FormDialogs.showForm(parent, panel,
+                        initial == null ? "Add Condition & Actions" : "Edit Condition & Actions")) {
                     return Optional.empty();
                 }
                 try {
@@ -239,30 +214,22 @@ public final class ConditionActionPanel extends JPanel {
         private JPanel panel() {
             JPanel top = new JPanel(new GridBagLayout());
             top.setBorder(BorderFactory.createEmptyBorder(0, 0, 6, 0));
-            GridBagConstraints label = constraints(0, 0, 0, GridBagConstraints.NONE);
-            GridBagConstraints field = constraints(1, 0, 1, GridBagConstraints.HORIZONTAL);
-            top.add(new JLabel("Name"), label);
-            top.add(name, field);
-            label.gridy++;
-            field.gridy++;
-            top.add(new JLabel("Match"), label);
-            top.add(matchPolicy, field);
-            label.gridy++;
-            field.gridy++;
-            top.add(new JLabel("State"), label);
-            top.add(enabled, field);
+            top.add(new JLabel("Name"), constraints(0, 0, 0, GridBagConstraints.NONE));
+            top.add(name, constraints(1, 0, 1, GridBagConstraints.HORIZONTAL));
+            top.add(new JLabel("Match"), constraints(2, 0, 0, GridBagConstraints.NONE));
+            top.add(matchPolicy, constraints(3, 0, 0, GridBagConstraints.NONE));
+            top.add(enabled, constraints(4, 0, 0, GridBagConstraints.NONE));
+            matchPolicy.setToolTipText("ALL = every enabled condition (AND); ANY = at least one (OR). For HTTP 403 or 429 "
+                    + "use one RESPONSE_STATUS IN 403,429 condition, or two EQUALS conditions with ANY.");
 
             JTabbedPane tabs = new JTabbedPane();
             tabs.addTab("Conditions", conditions);
             tabs.addTab("Actions", actions);
 
             JPanel panel = new JPanel(new BorderLayout());
-            panel.setPreferredSize(new Dimension(860, 560));
+            panel.setPreferredSize(new Dimension(720, 340));
             panel.add(top, BorderLayout.NORTH);
             panel.add(tabs, BorderLayout.CENTER);
-            panel.add(new WrappedText("Match: ALL = every enabled condition (AND); ANY = at least one (OR). "
-                    + "For HTTP 403 or 429, use one RESPONSE_STATUS / IN / STATIC / 403,429 condition, "
-                    + "or two EQUALS conditions with ANY."), BorderLayout.SOUTH);
             return panel;
         }
 
@@ -318,19 +285,11 @@ public final class ConditionActionPanel extends JPanel {
             table.getColumnModel().getColumn(4).setCellEditor(new DefaultCellEditor(new JComboBox<>(ConditionValueSource.values())));
             hideIdColumn(table, 8);
             setConditions(conditions);
-            add(new WrappedText("EXECUTION_FAILURE / EQUALS / true matches failed execution, not HTTP 403/429. "
-                    + "FAILURE_TYPE can match TIMEOUT, CONNECTION_ERROR, CONNECTION_REFUSED, DNS_ERROR, TLS_ERROR, "
-                    + "NO_RESPONSE or TRANSPORT_ERROR (use IN for a list). ERROR_MESSAGE supports text/regex checks. "
-                    + "RESPONSE_STATUS / NOT_EXISTS means no HTTP response. Use Match = ANY for HTTP status OR execution failure. "
-                    + "Input, session binding and cancellation errors remain terminal."), BorderLayout.NORTH);
-            add(new JScrollPane(table), BorderLayout.CENTER);
-            add(buttonBar(), BorderLayout.SOUTH);
-        }
-
-        private JPanel buttonBar() {
-            JButton add = StyledButton.primary("+");
-            add.setToolTipText("Add condition");
-            add.addActionListener(event -> model.addRow(new Object[]{
+            table.setToolTipText("EXECUTION_FAILURE / EQUALS / true matches failed execution, not HTTP 403/429. "
+                    + "FAILURE_TYPE: TIMEOUT, CONNECTION_ERROR, CONNECTION_REFUSED, DNS_ERROR, TLS_ERROR, NO_RESPONSE, "
+                    + "TRANSPORT_ERROR (IN for a list). RESPONSE_STATUS / NOT_EXISTS = no HTTP response. "
+                    + "Input, session binding and cancellation errors remain terminal.");
+            RowActions.on(table).add("Add condition", () -> model.addRow(new Object[]{
                     true,
                     StepConditionSource.RESPONSE_STATUS,
                     "",
@@ -339,20 +298,8 @@ public final class ConditionActionPanel extends JPanel {
                     "200",
                     false,
                     false,
-                    UUID.randomUUID().toString()}));
-
-            JButton remove = StyledButton.danger("-");
-            remove.setToolTipText("Remove selected condition");
-            remove.addActionListener(event -> removeSelected(table, model));
-
-            JPanel bar = new JPanel();
-            bar.setLayout(new BoxLayout(bar, BoxLayout.X_AXIS));
-            bar.setBorder(BorderFactory.createEmptyBorder(4, 0, 0, 0));
-            bar.add(add);
-            bar.add(Box.createHorizontalStrut(4));
-            bar.add(remove);
-            bar.add(Box.createHorizontalGlue());
-            return bar;
+                    UUID.randomUUID().toString()})).separator().remove(() -> removeSelected(table, model)).install();
+            add(EmptyHint.wrap(table, "No conditions. Right-click to add one."), BorderLayout.CENTER);
         }
 
         private void setConditions(List<StepCondition> conditions) {
@@ -460,47 +407,18 @@ public final class ConditionActionPanel extends JPanel {
             table.getColumnModel().getColumn(1).setCellEditor(new DefaultCellEditor(new JComboBox<>(StepActionType.values())));
             hideIdColumn(table, 3);
             setActions(actions);
-            add(new WrappedText("Parameter: Sleep = seconds (0–" + FlowEngine.MAX_SLEEP_SECONDS
+            table.setToolTipText("Parameter: Sleep = seconds (0–" + FlowEngine.MAX_SLEEP_SECONDS
                     + "); Retry = additional attempts (0–" + FlowEngine.MAX_RETRY_LIMIT + ", default "
-                    + FlowEngine.DEFAULT_RETRY_LIMIT + "); Trigger flow = selected flow. "
-                    + "Actions run top to bottom: place Sleep before Retry. Exhausted retries stop the flow."), BorderLayout.NORTH);
-            add(new JScrollPane(table), BorderLayout.CENTER);
-            add(buttonBar(), BorderLayout.SOUTH);
-        }
-
-        private JPanel buttonBar() {
-            JButton add = StyledButton.primary("+");
-            add.setToolTipText("Add action");
-            add.addActionListener(event -> model.addRow(new Object[]{
-                    true,
-                    StepActionType.BREAK_FLOW,
-                    "",
-                    UUID.randomUUID().toString()}));
-
-            JButton remove = StyledButton.danger("-");
-            remove.setToolTipText("Remove selected action");
-            remove.addActionListener(event -> removeSelected(table, model));
-
-            JButton up = StyledButton.neutral("Up");
-            up.setToolTipText("Move selected action up");
-            up.addActionListener(event -> moveSelected(-1));
-
-            JButton down = StyledButton.neutral("Down");
-            down.setToolTipText("Move selected action down");
-            down.addActionListener(event -> moveSelected(1));
-
-            JPanel bar = new JPanel();
-            bar.setLayout(new BoxLayout(bar, BoxLayout.X_AXIS));
-            bar.setBorder(BorderFactory.createEmptyBorder(4, 0, 0, 0));
-            bar.add(add);
-            bar.add(Box.createHorizontalStrut(4));
-            bar.add(remove);
-            bar.add(Box.createHorizontalStrut(8));
-            bar.add(up);
-            bar.add(Box.createHorizontalStrut(4));
-            bar.add(down);
-            bar.add(Box.createHorizontalGlue());
-            return bar;
+                    + FlowEngine.DEFAULT_RETRY_LIMIT + "); Trigger flow = flow to run. "
+                    + "Actions run top to bottom: place Sleep before Retry. Exhausted retries stop the flow.");
+            RowActions.on(table).add("Add action", () -> model.addRow(new Object[]{
+                            true,
+                            StepActionType.BREAK_FLOW,
+                            "",
+                            UUID.randomUUID().toString()}))
+                    .item("Move up", () -> moveSelected(-1)).item("Move down", () -> moveSelected(1))
+                    .separator().remove(() -> removeSelected(table, model)).install();
+            add(EmptyHint.wrap(table, "No actions. Right-click to add one."), BorderLayout.CENTER);
         }
 
         private void setActions(List<StepAction> actions) {
@@ -508,10 +426,17 @@ public final class ConditionActionPanel extends JPanel {
             originalActions.clear();
             for (StepAction action : actions) {
                 originalActions.put(action.id(), action);
+                Object parameter = parameterValue(action);
+                if (action.type() == StepActionType.TRIGGER_FLOW) {
+                    // Show the flow name; a deleted target keeps its id so saving does not retarget it.
+                    String flowId = parameter.toString();
+                    parameter = flowOptions.stream().filter(option -> option.id().equals(flowId)).findFirst()
+                            .orElse(new FlowOption(flowId, flowId.isBlank() ? "" : "(missing flow)"));
+                }
                 model.addRow(new Object[]{
                         action.enabled(),
                         action.type(),
-                        parameterValue(action),
+                        parameter,
                         action.id()});
             }
         }
@@ -587,7 +512,9 @@ public final class ConditionActionPanel extends JPanel {
         public TableCellEditor getCellEditor(int row, int column) {
             if (column == 2 && actionTypeAt(row) == StepActionType.TRIGGER_FLOW) {
                 JComboBox<FlowOption> combo = new JComboBox<>(flowOptions.toArray(FlowOption[]::new));
-                combo.setSelectedItem(flowOptionFor(Objects.toString(getValueAt(row, column), ""), flowOptions));
+                Object current = getValueAt(row, column);
+                combo.setSelectedItem(current instanceof FlowOption option && flowOptions.contains(option)
+                        ? option : flowOptionFor(Objects.toString(current, ""), flowOptions));
                 return new DefaultCellEditor(combo);
             }
             return super.getCellEditor(row, column);
@@ -699,9 +626,7 @@ public final class ConditionActionPanel extends JPanel {
 
     private static List<FlowOption> flowOptions(List<FlowDefinition> flows) {
         List<FlowOption> options = new ArrayList<>();
-        for (FlowDefinition flow : Objects.requireNonNullElse(flows, List.<FlowDefinition>of())) {
-            options.add(new FlowOption(flow.id(), flow.name()));
-        }
+        FlowLabels.flowLabels(flows).forEach((id, label) -> options.add(new FlowOption(id, label)));
         return List.copyOf(options);
     }
 
@@ -717,7 +642,7 @@ public final class ConditionActionPanel extends JPanel {
     private record FlowOption(String id, String name) {
         @Override
         public String toString() {
-            return name == null || name.isBlank() ? id : name + " (" + id + ")";
+            return name;
         }
     }
 }
