@@ -99,7 +99,7 @@ public final class StepListPanel extends JPanel {
         this.accessController = accessController;
         this.presentation = Objects.requireNonNull(presentation, "presentation");
         setMinimumSize(new java.awt.Dimension(160, 0));
-        setPreferredSize(new java.awt.Dimension(presentation == Presentation.FLOWISE ? 320 : 260, 300));
+        setPreferredSize(new java.awt.Dimension(presentation == Presentation.FLOWISE ? FlowWorkspacePanel.SIDEBAR_WIDTH : 260, 300));
 
         listContainer = new JPanel() {
             @Override
@@ -246,11 +246,11 @@ public final class StepListPanel extends JPanel {
         row.setOpaque(true);
         row.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(0, 0, 1, 0, sep),
-                BorderFactory.createEmptyBorder(roomy ? 9 : 6, roomy ? 10 : 8, roomy ? 9 : 6, roomy ? 9 : 7)));
+                BorderFactory.createEmptyBorder(6, roomy ? 10 : 8, 6, roomy ? 9 : 7)));
         Font base = UIManager.getFont("Label.font");
         int height = Math.max(roomy ? 54 : 44, row.getFontMetrics(base == null ? row.getFont() : base).getHeight() * 2 + (roomy ? 20 : 12));
         row.setMinimumSize(new java.awt.Dimension(0, height));
-        row.setPreferredSize(new java.awt.Dimension(roomy ? 320 : 260, height));
+        row.setPreferredSize(new java.awt.Dimension(roomy ? FlowWorkspacePanel.SIDEBAR_WIDTH : 260, height));
         row.setMaximumSize(new java.awt.Dimension(Integer.MAX_VALUE, height));
 
         // ── Enable / disable checkbox ─────────────────────────────────────────
@@ -265,7 +265,9 @@ public final class StepListPanel extends JPanel {
         StoredRequestTemplate tmpl = step.requestTemplate();
         String method = tmpl != null && tmpl.method() != null ? tmpl.method().toUpperCase() : "GET";
         String endpoint = tmpl == null ? "" : tmpl.scheme() + "://" + tmpl.host() + ":" + tmpl.port() + tmpl.pathAndQuery();
-        String tooltip = step.name() + " · " + method + " " + endpoint + (progress == null ? "" : " · " + progressTooltip(progress));
+        String tooltip = step.name() + " · " + method + " " + endpoint
+                + (step.sendModeOverride() == null ? "" : " · Send via " + RequestSendModeControl.label(step.sendModeOverride()))
+                + (progress == null ? "" : " · " + progressTooltip(progress));
         row.setToolTipText(tooltip);
         JLabel badge = buildMethodBadge(method.length() > 10 ? method.substring(0, 9) + "…" : method, dark, base);
         if (roomy) {
@@ -291,25 +293,53 @@ public final class StepListPanel extends JPanel {
         JPanel textBlock = new JPanel(new BorderLayout(0, roomy ? 2 : 1));
         textBlock.setOpaque(false);
         textBlock.setMinimumSize(new java.awt.Dimension(0, 0));
-        if (progress == null) {
+        // Flowise rows also show the last stored response status when no run is in progress.
+        int lastStatus = roomy && progress == null ? lastStatusCode(step.lastResponseRaw()) : 0;
+        if (progress == null && lastStatus == 0) {
             textBlock.add(nameLabel, BorderLayout.NORTH);
         } else {
             JPanel title = new JPanel(new BorderLayout(6, 0));
             title.setOpaque(false);
             title.setMinimumSize(new java.awt.Dimension(0, nameLabel.getPreferredSize().height));
             title.add(nameLabel, BorderLayout.CENTER);
-            title.add(buildHttpStatusBadge(progress, dark, base), BorderLayout.EAST);
+            JLabel status = buildHttpStatusBadge(progress != null ? progress
+                    : new ManualRunProgress.Status(ManualRunProgress.State.COMPLETED, 0, lastStatus, ""), dark, base);
+            if (progress == null) status.setToolTipText("Last stored response: HTTP " + lastStatus);
+            title.add(status, BorderLayout.EAST);
             textBlock.add(title, BorderLayout.NORTH);
         }
         JPanel metadata = new JPanel(new BorderLayout(5, 0)); metadata.setOpaque(false);
-        metadata.add(badge, BorderLayout.WEST);
         if (roomy) {
+            // Line 2: method + host/path; line 3: rule counts and markers.
+            JPanel endpointLine = new JPanel(new BorderLayout(5, 0)); endpointLine.setOpaque(false);
+            endpointLine.setMinimumSize(new java.awt.Dimension(0, 0));
+            JLabel endpointLabel = new JLabel(endpointSummary(tmpl));
+            endpointLabel.setName("flowiseEndpoint");
+            endpointLabel.setToolTipText(method + " " + endpoint);
+            endpointLabel.setMinimumSize(new java.awt.Dimension(0, 0));
+            endpointLabel.setForeground(selected ? (dark ? new Color(0xC2D9F5) : new Color(0x35557A))
+                    : (dark ? new Color(0xA6B0BD) : new Color(0x5B6778)));
+            if (base != null) endpointLabel.setFont(base.deriveFont(base.getSize2D() - 1f));
+            endpointLine.add(badge, BorderLayout.WEST);
+            endpointLine.add(endpointLabel, BorderLayout.CENTER);
+            textBlock.add(endpointLine, BorderLayout.CENTER);
+
             JPanel badges = new JPanel(); badges.setOpaque(false); badges.setLayout(new BoxLayout(badges, BoxLayout.X_AXIS));
-            if (!step.extractRules().isEmpty()) badges.add(buildRuleBadge("E", "Extract", step.extractRules().size(), dark, base));
-            if (!step.injectRules().isEmpty()) { if (badges.getComponentCount() > 0) badges.add(Box.createHorizontalStrut(4)); badges.add(buildRuleBadge("I", "Inject", step.injectRules().size(), dark, base)); }
-            if (!step.conditionActionRules().isEmpty()) { if (badges.getComponentCount() > 0) badges.add(Box.createHorizontalStrut(4)); badges.add(buildRuleBadge("C", "Conditions/actions", step.conditionActionRules().size(), dark, base)); }
+            if (!step.extractRules().isEmpty()) addBadge(badges, buildRuleBadge("E", "Extract", step.extractRules().size(), dark, base));
+            if (!step.injectRules().isEmpty()) addBadge(badges, buildRuleBadge("I", "Inject", step.injectRules().size(), dark, base));
+            if (!step.conditionActionRules().isEmpty()) addBadge(badges, buildRuleBadge("C", "Conditions/actions", step.conditionActionRules().size(), dark, base));
+            String sendMarker = RequestSendModeControl.marker(step.sendModeOverride());
+            if (sendMarker != null) addBadge(badges, buildMarkerBadge(sendMarker,
+                    "Send via " + RequestSendModeControl.label(step.sendModeOverride()) + " (overrides Project settings; right-click to change)", dark, base));
+            if (step.triggerRule().enabled()) addBadge(badges, buildMarkerBadge("Trigger", "Auto trigger rule enabled", dark, base));
+            FlowDefinition active = controller.activeFlow();
+            if (step.includeInAggregation() && active != null && active.aggregation().enabled())
+                addBadge(badges, buildMarkerBadge("Agg", "Included in the flow's response aggregation", dark, base));
+            // Reserve one badge height so every row has the same size with or without badges.
+            badges.add(Box.createVerticalStrut(buildMarkerBadge("E", "", dark, base).getPreferredSize().height));
             metadata.add(badges, BorderLayout.CENTER);
         } else {
+            metadata.add(badge, BorderLayout.WEST);
             List<String> rules = new ArrayList<>();
             if (!step.extractRules().isEmpty()) rules.add("E" + step.extractRules().size());
             if (!step.injectRules().isEmpty()) rules.add("I" + step.injectRules().size());
@@ -383,9 +413,11 @@ public final class StepListPanel extends JPanel {
             int nameHeight = nameLabel.getPreferredSize().height;
             if (base != null) nameHeight = Math.max(row.getFontMetrics(base.deriveFont(Font.BOLD, base.getSize2D() + 1)).getHeight(),
                     row.getFontMetrics(base.deriveFont(Font.PLAIN, base.getSize2D() + 1)).getHeight());
-            int fitHeight = Math.max(height, nameHeight + metadata.getPreferredSize().height + 2 + row.getInsets().top + row.getInsets().bottom);
+            int belowName = textBlock.getPreferredSize().height
+                    - ((BorderLayout) textBlock.getLayout()).getLayoutComponent(BorderLayout.NORTH).getPreferredSize().height;
+            int fitHeight = Math.max(height, nameHeight + belowName + row.getInsets().top + row.getInsets().bottom);
             row.setMinimumSize(new java.awt.Dimension(0, fitHeight));
-            row.setPreferredSize(new java.awt.Dimension(320, fitHeight));
+            row.setPreferredSize(new java.awt.Dimension(FlowWorkspacePanel.SIDEBAR_WIDTH, fitHeight));
             row.setMaximumSize(new java.awt.Dimension(Integer.MAX_VALUE, fitHeight));
         }
         return row;
@@ -606,6 +638,7 @@ public final class StepListPanel extends JPanel {
         menu.add(renameItem);
         menu.add(duplicateItem);
         menu.add(enableItem);
+        menu.add(RequestSendModeControl.menu(controller, step));
         menu.addSeparator();
         if (accessController != null) {
             JMenuItem convertItem = new JMenuItem("Convert Step to Access Template");
@@ -652,6 +685,40 @@ public final class StepListPanel extends JPanel {
         if (base != null) badge.setFont(base.deriveFont(Font.BOLD, base.getSize2D() - 1.5f));
         badge.setMaximumSize(badge.getPreferredSize());
         return badge;
+    }
+
+    /** Host and path/query for the row; default ports are omitted to save width. */
+    static String endpointSummary(StoredRequestTemplate t) {
+        if (t == null) return "";
+        boolean defaultPort = ("https".equalsIgnoreCase(t.scheme()) && t.port() == 443)
+                || ("http".equalsIgnoreCase(t.scheme()) && t.port() == 80);
+        return Objects.toString(t.host(), "") + (defaultPort ? "" : ":" + t.port()) + Objects.toString(t.pathAndQuery(), "");
+    }
+
+    private static final java.util.regex.Pattern STATUS_LINE = java.util.regex.Pattern.compile("^HTTP/\\S+ (\\d{3})");
+
+    /** Status code of a stored Base64 response, decoding only its first bytes; 0 when absent or unreadable. */
+    static int lastStatusCode(String base64Response) {
+        if (base64Response == null || base64Response.length() < 4) return 0;
+        try {
+            byte[] head = java.util.Base64.getDecoder().decode(base64Response.substring(0, Math.min(64, base64Response.length()) & ~3));
+            var matcher = STATUS_LINE.matcher(new String(head, java.nio.charset.StandardCharsets.ISO_8859_1));
+            return matcher.find() ? Integer.parseInt(matcher.group(1)) : 0;
+        } catch (IllegalArgumentException unreadable) {
+            return 0;
+        }
+    }
+
+    private static void addBadge(JPanel badges, JLabel badge) {
+        if (badges.getComponentCount() > 0) badges.add(Box.createHorizontalStrut(4));
+        badges.add(badge);
+    }
+
+    private static JLabel buildMarkerBadge(String text, String tooltip, boolean dark, Font base) {
+        JLabel label = buildRuleBadge("M", tooltip, 0, dark, base);
+        label.setText(text); label.setToolTipText(tooltip); label.setName("flowiseMarkerBadge");
+        label.setMaximumSize(label.getPreferredSize());
+        return label;
     }
 
     private static JLabel buildRuleBadge(String shortName, String name, int count, boolean dark, Font base) {

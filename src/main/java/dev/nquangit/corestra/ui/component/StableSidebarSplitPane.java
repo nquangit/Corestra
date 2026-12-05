@@ -9,6 +9,7 @@ import java.awt.Dimension;
 public final class StableSidebarSplitPane extends JSplitPane {
     private static final int MIN_SIDEBAR_WIDTH = 160;
     private int sidebarWidth;
+    private double maxSidebarRatio = 1;
     private boolean initialized, layingOut;
 
     /** Creates a draggable sidebar whose width stays fixed while extra window space goes to the editor. */
@@ -21,9 +22,18 @@ public final class StableSidebarSplitPane extends JSplitPane {
         super.setDividerLocation(sidebarWidth);
     }
 
+    /** Caps the sidebar at this fraction of the available width, on resize and on drag (default 1 = no cap). */
+    public void setMaxSidebarRatio(double ratio) {
+        maxSidebarRatio = Math.max(0, Math.min(1, ratio)); revalidate();
+    }
+
     /** Remembers explicit divider changes, without recording layout-driven clamping. */
     @Override public void setDividerLocation(int location) {
-        if (initialized && !layingOut && location >= 0) { sidebarWidth = location == 0 ? 0 : Math.max(MIN_SIDEBAR_WIDTH, location); location = sidebarWidth; }
+        if (initialized && !layingOut && location >= 0) {
+            sidebarWidth = location == 0 ? 0 : Math.max(MIN_SIDEBAR_WIDTH, location);
+            if (maxSidebarRatio < 1 && getWidth() > 0) sidebarWidth = Math.min(sidebarWidth, maxWidth());
+            location = sidebarWidth;
+        }
         super.setDividerLocation(location);
     }
 
@@ -32,11 +42,15 @@ public final class StableSidebarSplitPane extends JSplitPane {
         boolean previous = layingOut; layingOut = true;
         try {
             if (initialized && getWidth() > 0) {
-                var insets = getInsets(); int available = Math.max(0, getWidth() - insets.left - insets.right - getDividerSize());
-                int target = insets.left + Math.min(sidebarWidth, available);
+                int target = getInsets().left + Math.min(sidebarWidth, maxWidth());
                 if (getDividerLocation() != target) super.setDividerLocation(target);
             }
             super.doLayout();
         } finally { layingOut = previous; }
+    }
+
+    private int maxWidth() {
+        var insets = getInsets(); int available = Math.max(0, getWidth() - insets.left - insets.right - getDividerSize());
+        return (int) (available * maxSidebarRatio);
     }
 }

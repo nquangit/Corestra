@@ -28,4 +28,23 @@ class StepListPanelActionsTest {
                 copy.errorStrategy(), copy.lastResponseRaw(), copy.triggerRule(), copy.includeInAggregation(),
                 copy.conditionActionRules(), copy.sendModeOverride(), copy.manualInjectRulesEnabled()));
     }
+
+    @Test void endpointSummaryShowsHostAndPathWithoutDefaultPorts() {
+        assertEquals("api.test/login?a=1", StepListPanel.endpointSummary(
+                new StoredRequestTemplate("POST", "https", "api.test", 443, "/login?a=1", List.of(), "")));
+        assertEquals("api.test:8080/", StepListPanel.endpointSummary(
+                new StoredRequestTemplate("GET", "http", "api.test", 8080, "/", List.of(), "")));
+        assertEquals("", StepListPanel.endpointSummary(null));
+    }
+
+    @Test void lastStatusCodeReadsOnlyTheBase64StatusLine() {
+        var b64 = java.util.Base64.getEncoder();
+        assertEquals(302, StepListPanel.lastStatusCode(b64.encodeToString(
+                ("HTTP/1.1 302 Found\r\nLocation: /x\r\n\r\n" + "b".repeat(5000)).getBytes())));
+        assertEquals(200, StepListPanel.lastStatusCode(b64.encodeToString("HTTP/2 200\r\n\r\n".getBytes())));
+        assertEquals(0, StepListPanel.lastStatusCode(null));
+        assertEquals(0, StepListPanel.lastStatusCode(""));
+        assertEquals(0, StepListPanel.lastStatusCode("not base64 !!"));
+        assertEquals(0, StepListPanel.lastStatusCode(b64.encodeToString("garbage".getBytes())));
+    }
 }

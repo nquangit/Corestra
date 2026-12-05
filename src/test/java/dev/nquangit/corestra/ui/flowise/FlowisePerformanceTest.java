@@ -438,7 +438,10 @@ class FlowisePerformanceTest {
         var tabs = new FlowTabsPanel(controller, api(persistence), null, new FlowExecutionLog());
         var field = FlowTabsPanel.class.getDeclaredField("workspace"); field.setAccessible(true);
         var workspace = (FlowWorkspacePanel) field.get(tabs); var split = (JSplitPane) workspace.getComponent(0);
-        split.setSize(1100, 650); split.doLayout(); assertEquals(320, split.getLeftComponent().getWidth());
+        split.setSize(1100, 650); split.doLayout(); assertEquals((1100 - split.getDividerSize()) / 3, split.getLeftComponent().getWidth());
+        split.setSize(1900, 650); split.doLayout(); assertEquals(380, split.getLeftComponent().getWidth());
+        assertEquals(1, count(workspace, "requestSendMode"));
+        assertFalse(stepHeaderPresent(workspace), "step header row (name field) must be gone; rename lives in the step list");
         var flowise = (StepListPanel) split.getLeftComponent(); var compact = new StepListPanel(controller);
         var method = (JLabel) named(flowise, "flowiseMethodBadge"); assertNotNull(method);
         var badges = new ArrayList<JLabel>(); ruleBadges(flowise, badges); assertEquals(3, badges.size());
@@ -460,6 +463,16 @@ class FlowisePerformanceTest {
     if (name.equals(root.getName())) return root;
     if (root instanceof java.awt.Container c) for (var child : c.getComponents()) { var found = named(child, name); if (found != null) return found; }
     return null;
+  }
+  private static int count(java.awt.Component root, String name) {
+    int n = name.equals(root.getName()) ? 1 : 0;
+    if (root instanceof java.awt.Container c) for (var child : c.getComponents()) n += count(child, name);
+    return n;
+  }
+  private static boolean stepHeaderPresent(java.awt.Component root) {
+    if (root instanceof javax.swing.JTextField f && f.getToolTipText() != null && f.getToolTipText().startsWith("Step name")) return true;
+    if (root instanceof java.awt.Container c) for (var child : c.getComponents()) if (stepHeaderPresent(child)) return true;
+    return false;
   }
   private static void ruleBadges(java.awt.Component root, List<JLabel> found) {
     if (root instanceof JLabel l && "flowiseRuleBadge".equals(l.getName())) found.add(l);

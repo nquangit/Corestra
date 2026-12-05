@@ -76,6 +76,25 @@ class FlowWorkspaceControllerTest {
     }
 
     @Test
+    void sendViaMenuChangesOnlyTheClickedStepAndShowsItsCurrentChoice() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            FlowDefinition initial = flow("f1", "Flow", List.of(step("s1", "One"), step("s2", "Two")));
+            controller.addFlow(initial);
+            controller.setActiveFlow(initial);
+            controller.setSelectedStep(initial.steps().getFirst());
+            javax.swing.JMenu menu = RequestSendModeControl.menu(controller, initial.steps().get(1));
+            assertEquals("Send via", menu.getText());
+            assertEquals(3, menu.getItemCount());
+            assertTrue(menu.getItem(0).isSelected());
+            menu.getItem(2).doClick();
+            assertEquals(HttpSendMode.PROXY_PIPELINE, controller.activeFlow().steps().get(1).sendModeOverride());
+            assertNull(controller.activeFlow().steps().getFirst().sendModeOverride());
+            assertEquals("s2", controller.selectedStep().id());
+            assertTrue(RequestSendModeControl.menu(controller, controller.activeFlow().steps().get(1)).getItem(2).isSelected());
+        });
+    }
+
+    @Test
     void routeSelectorSavesOnlySelectedRequestAndRestoresInheritanceWithoutChangingOtherSteps() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             FlowDefinition initial = flow("f1", "Flow", List.of(step("s1", "One"), step("s2", "Two")));

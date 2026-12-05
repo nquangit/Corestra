@@ -23,5 +23,20 @@ class StableSidebarSplitPaneTest {
             split.updateUI(); layout(split, 1000); assertEquals(340, sidebar.getWidth());
         });
     }
+    @Test void maxRatioCapsSidebarOnResizeAndKeepsDragsWithinTheCap() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            JPanel sidebar = new JPanel(), content = new JPanel();
+            var split = new StableSidebarSplitPane(sidebar, content, 380);
+            split.setMaxSidebarRatio(1 / 3.0);
+            layout(split, 1805); assertEquals(380, sidebar.getWidth());
+            layout(split, 905); assertEquals(300, sidebar.getWidth());
+            split.setDividerLocation(700); layout(split, 905); assertEquals(300, sidebar.getWidth());
+            layout(split, 1805); assertEquals(300, sidebar.getWidth());
+            split.setDividerLocation(500); layout(split, 1805); assertEquals(500, sidebar.getWidth());
+            layout(split, 905); assertEquals(300, sidebar.getWidth());
+            layout(split, 1805); assertEquals(500, sidebar.getWidth());
+            layout(split, 305); assertEquals(100, sidebar.getWidth());
+        });
+    }
     private static void layout(JSplitPane split, int width) { split.setSize(width, 600); split.doLayout(); }
 }

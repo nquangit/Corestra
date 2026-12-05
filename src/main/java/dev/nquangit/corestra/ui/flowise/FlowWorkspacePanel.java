@@ -28,7 +28,8 @@ import java.util.Objects;
  *
  * <p>Layout:
  * <ul>
- *   <li><b>Left:</b> {@link StepListPanel} — ordered, drag-and-drop step list with enable/disable.</li>
+ *   <li><b>Left:</b> {@link StepListPanel} — ordered, drag-and-drop step list with enable/disable, rename and Send via; at most a third of the width.</li>
+ *   <li><b>Strip:</b> {@link FlowEditorLogPanel} Editor / Flow Log toggles plus {@link RequestSendModeControl}.</li>
  *   <li><b>Right:</b> vertically split detail area:
  *     <ul>
  *       <li><b>Top:</b> {@link RequestResponsePanel} — Burp-native request/response editors.</li>
@@ -41,9 +42,12 @@ public final class FlowWorkspacePanel extends JPanel {
 
     private static final int MAX_DEFAULT_DETAIL_HEIGHT = 210;
     private static final int MIN_DEFAULT_DETAIL_HEIGHT = 130;
+    static final int SIDEBAR_WIDTH = 380;
+    // The step editor always keeps at least two thirds of the width, even on a 1280px Burp window.
+    static final double MAX_SIDEBAR_RATIO = 1 / 3.0;
     private final JTabbedPane detailTabs;
     private final JSplitPane rightSplit;
-    private final JSplitPane mainSplit;
+    private final StableSidebarSplitPane mainSplit;
     private final FlowEditorLogPanel editorLog;
 
     /**
@@ -105,8 +109,11 @@ public final class FlowWorkspacePanel extends JPanel {
             }
         });
 
-        editorLog = new FlowEditorLogPanel(rightSplit, new FlowLogPanel(controller, executionLog, api));
-        mainSplit = new StableSidebarSplitPane(stepList, editorLog, 320);
+        // Send via shares the Editor/Flow Log strip instead of taking its own row.
+        editorLog = new FlowEditorLogPanel(rightSplit, new FlowLogPanel(controller, executionLog, api),
+                new RequestSendModeControl(controller));
+        mainSplit = new StableSidebarSplitPane(stepList, editorLog, SIDEBAR_WIDTH);
+        mainSplit.setMaxSidebarRatio(MAX_SIDEBAR_RATIO);
         mainSplit.setName("flowRequestListSplit");
 
         add(mainSplit, BorderLayout.CENTER);
