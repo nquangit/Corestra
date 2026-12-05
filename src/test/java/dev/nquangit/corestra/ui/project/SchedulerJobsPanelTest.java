@@ -56,6 +56,15 @@ class SchedulerJobsPanelTest {
         assertFalse(model.isCellEditable(0, 0));
     }
 
+    @Test
+    void neverShowsTheFlowIdWhenTheFlowIsMissing() {
+        SchedulerJobsPanel.JobsTableModel model = new SchedulerJobsPanel.JobsTableModel();
+        model.update(snapshot(), List.of());
+        String flowColumn = model.getValueAt(0, 2).toString();
+        assertFalse(flowColumn.contains("keep"), flowColumn);
+        assertTrue(flowColumn.contains("deleted flow"), flowColumn);
+    }
+
     private static SessionSchedulerSnapshot snapshot() {
         return new SessionSchedulerSnapshot(1000, true, false, 0, 4, 0, List.of(
                 new SessionScheduledJob("binding", "Alice handler", "Alice", "Keep-alive", "keep",

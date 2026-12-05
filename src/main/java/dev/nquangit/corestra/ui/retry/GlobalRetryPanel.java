@@ -11,8 +11,12 @@ import dev.nquangit.corestra.http.retry.RetryRequestContext;
 import dev.nquangit.corestra.http.retry.RetryRule;
 import dev.nquangit.corestra.http.retry.RetryRuleTester;
 import dev.nquangit.corestra.persistence.ProjectSettingsRepository;
+import dev.nquangit.corestra.ui.component.EmptyHint;
+import dev.nquangit.corestra.ui.component.RowActions;
+import dev.nquangit.corestra.ui.component.StableSidebarSplitPane;
 import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.component.UiTheme;
+import dev.nquangit.corestra.ui.component.WrapLayout;
 import dev.nquangit.corestra.ui.component.WrappedText;
 
 import javax.swing.*;
@@ -49,7 +53,8 @@ public final class GlobalRetryPanel extends JPanel {
 
     // Profiles
     private final DefaultListModel<String> profileListModel = new DefaultListModel<>();
-    private final JList<String> profileList = new JList<>(profileListModel);
+    private final JList<String> profileList = EmptyHint.list(profileListModel, "Right-click to add a profile");
+    private final JTabbedPane tabs = new JTabbedPane();
 
     // Profile form
     private final JTextField profileName = new JTextField(24);
@@ -69,10 +74,7 @@ public final class GlobalRetryPanel extends JPanel {
 
     // Rules
     private final RuleTableModel ruleTableModel = new RuleTableModel();
-    private final JTable ruleTable = new JTable(ruleTableModel);
-    private final JComboBox<RetryPresets.Preset> presetCombo =
-            new JComboBox<>(RetryPresets.all().toArray(RetryPresets.Preset[]::new));
-    private final WrappedText presetDescription = new WrappedText(" ", 640);
+    private final JTable ruleTable = EmptyHint.table(ruleTableModel, "Right-click to add a rule");
 
     // Rule form
     private final JTextField ruleName = new JTextField(24);
@@ -82,7 +84,7 @@ public final class GlobalRetryPanel extends JPanel {
     private final JTextField ruleMaxRetries = new JTextField(4);
     private final JComboBox<RetryRule.Highlight> ruleHighlight = new JComboBox<>(RetryRule.Highlight.values());
     private final ConditionTableModel conditionModel = new ConditionTableModel();
-    private final JTable conditionTable = new JTable(conditionModel);
+    private final JTable conditionTable = EmptyHint.table(conditionModel, "Right-click to add a condition");
     private final WrappedText expression = new WrappedText(" ", 640);
     private final JPanel ruleEditor = new JPanel(new BorderLayout(0, 6));
 
@@ -92,7 +94,7 @@ public final class GlobalRetryPanel extends JPanel {
     private final JTextField testHost = new JTextField("example.com", 18);
     private final JTextField testPath = new JTextField("/", 18);
     private final JCheckBox testInScope = new JCheckBox("In Burp scope", true);
-    private final JTextArea testResponse = new JTextArea(12, 60);
+    private final JTextArea testResponse = new JTextArea(8, 40);
     private final WrappedText testResult = new WrappedText(" ", 640);
 
     /**
@@ -113,11 +115,7 @@ public final class GlobalRetryPanel extends JPanel {
         }
         setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
         add(topBar(), BorderLayout.NORTH);
-        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, profilesPanel(), profileTabs());
-        split.setResizeWeight(0.0);
-        split.setDividerLocation(230);
-        split.setBorder(BorderFactory.createEmptyBorder());
-        add(split, BorderLayout.CENTER);
+        add(new StableSidebarSplitPane(profilesPanel(), profileTabs(), 200), BorderLayout.CENTER);
         load(repository.load().retry());
         addHierarchyListener(event -> {
             if ((event.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0 && isShowing()
@@ -153,64 +151,53 @@ public final class GlobalRetryPanel extends JPanel {
             load(RetryConfig.defaults());
             showStatus("Defaults loaded. Press Save to keep them.", false);
         });
-        JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-        row.add(masterEnabled);
-        row.add(Box.createHorizontalStrut(8));
-        row.add(save);
-        row.add(revert);
-        row.add(defaults);
-        row.add(Box.createHorizontalStrut(10));
-        row.add(status);
-        JPanel bar = new JPanel(new BorderLayout(0, 6));
-        bar.add(row, BorderLayout.NORTH);
-        bar.add(new WrappedText("Profiles are tried top to bottom; the first enabled profile that covers a request"
-                + " (tool, scope, host, path, method) handles it. Its rules are tried top to bottom on every response:"
-                + " the first match decides RETRY (wait, resend, check again) or STOP (deliver as-is, e.g. a permanent"
-                + " block). No match means the response is delivered unchanged. Put host-specific profiles and"
-                + " specific rules above general ones.", 900), BorderLayout.CENTER);
+        JPanel bar = new JPanel(new WrapLayout(FlowLayout.LEFT, 6, 0));
+        bar.add(masterEnabled);
+        bar.add(save);
+        bar.add(revert);
+        bar.add(defaults);
+        bar.add(status);
         return bar;
     }
 
     private JPanel profilesPanel() {
         profileList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        profileList.setToolTipText("Tried top to bottom: the first enabled profile covering the request"
+                + " (tool, scope, host, path, method) handles it. Put specific profiles first.");
         profileList.addListSelectionListener(event -> {
             if (!event.getValueIsAdjusting() && !updating) selectProfile(profileList.getSelectedIndex());
         });
-        JButton add = StyledButton.primary("Add");
-        JButton duplicate = StyledButton.neutral("Duplicate");
-        JButton remove = StyledButton.danger("Remove");
-        JButton up = StyledButton.neutral("Up");
-        JButton down = StyledButton.neutral("Down");
-        add.addActionListener(event -> mutateProfiles(() -> {
-            RetryProfile profile = RetryProfile.standard("Profile " + (profiles.size() + 1));
-            profiles.add(profile);
-            return profiles.size() - 1;
-        }));
-        duplicate.addActionListener(event -> mutateProfiles(() -> {
-            if (profileIndex < 0) return profileIndex;
-            RetryProfile source = profiles.get(profileIndex);
-            profiles.add(profileIndex + 1, source.copyNamed(source.name() + " copy"));
-            return profileIndex + 1;
-        }));
-        remove.addActionListener(event -> mutateProfiles(() -> {
-            if (profileIndex < 0) return profileIndex;
-            profiles.remove(profileIndex);
-            return Math.min(profileIndex, profiles.size() - 1);
-        }));
-        up.addActionListener(event -> mutateProfiles(() -> move(profiles, profileIndex, -1)));
-        down.addActionListener(event -> mutateProfiles(() -> move(profiles, profileIndex, 1)));
-        JPanel buttons = new JPanel(new GridLayout(0, 2, 4, 4));
-        buttons.add(add); buttons.add(duplicate); buttons.add(up); buttons.add(down); buttons.add(remove);
-        JPanel panel = new JPanel(new BorderLayout(0, 6));
+        RowActions.on(profileList)
+                .add("Add profile", () -> mutateProfiles(() -> {
+                    profiles.add(RetryProfile.standard("Profile " + (profiles.size() + 1)));
+                    return profiles.size() - 1;
+                }))
+                .edit("Edit scope & limits", () -> {
+                    tabs.setSelectedIndex(1);
+                    profileName.requestFocusInWindow();
+                })
+                .item("Duplicate", () -> mutateProfiles(() -> {
+                    if (profileIndex < 0) return profileIndex;
+                    RetryProfile source = profiles.get(profileIndex);
+                    profiles.add(profileIndex + 1, source.copyNamed(source.name() + " copy"));
+                    return profileIndex + 1;
+                }))
+                .item("Move up", () -> mutateProfiles(() -> move(profiles, profileIndex, -1)))
+                .item("Move down", () -> mutateProfiles(() -> move(profiles, profileIndex, 1)))
+                .separator()
+                .remove(() -> mutateProfiles(() -> {
+                    if (profileIndex < 0) return profileIndex;
+                    profiles.remove(profileIndex);
+                    return Math.min(profileIndex, profiles.size() - 1);
+                }))
+                .install();
+        JPanel panel = new JPanel(new BorderLayout());
         panel.setBorder(BorderFactory.createTitledBorder("Profiles (first match wins)"));
         panel.add(new JScrollPane(profileList), BorderLayout.CENTER);
-        panel.add(buttons, BorderLayout.SOUTH);
-        panel.setMinimumSize(new Dimension(180, 100));
         return panel;
     }
 
     private JTabbedPane profileTabs() {
-        JTabbedPane tabs = new JTabbedPane();
         tabs.addTab("Rules", rulesTab());
         tabs.addTab("Scope & limits", scrolled(scopeTab()));
         tabs.addTab("Test", testTab());
@@ -221,40 +208,32 @@ public final class GlobalRetryPanel extends JPanel {
     }
 
     private JPanel scopeTab() {
-        JPanel toolRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        JPanel toolRow = new JPanel(new WrapLayout(FlowLayout.LEFT, 6, 0));
         tools.values().forEach(toolRow::add);
+        hostPattern.setToolTipText("Regex, full match against the host. Blank = any host.");
+        pathPattern.setToolTipText("Regex, searched in the path. Blank = any path.");
+        methods.setToolTipText("Comma or space list, blank = any. Retrying POST/PUT/DELETE can repeat a side effect.");
+        budget.setToolTipText("The Burp tool's thread waits meanwhile; unloading the extension releases it.");
         Form coverage = new Form();
-        coverage.row("Name:", profileName);
-        coverage.span(profileEnabled);
+        coverage.row("Name:", inline(profileName, profileEnabled));
         coverage.row("Tools:", toolRow);
         coverage.span(scopeOnly);
-        coverage.row("Host regex (full match, blank = any):", hostPattern);
-        coverage.row("Path regex (searched, blank = any):", pathPattern);
-        coverage.row("Methods (blank = any):", methods);
+        coverage.row("Host regex:", hostPattern);
+        coverage.row("Path regex:", pathPattern);
+        coverage.row("Methods:", methods);
         Form limits = new Form();
-        limits.row("Max retries:", maxRetries);
-        limits.row("Base delay (ms):", baseDelay);
-        limits.row("Max delay per wait (ms):", maxDelay);
-        limits.row("Backoff multiplier:", multiplier);
+        limits.row("Max retries:", inline(maxRetries, new JLabel("Max total wait (s):"), budget));
+        limits.row("Base delay (ms):", inline(baseDelay, new JLabel("Max per wait (ms):"), maxDelay,
+                new JLabel("Multiplier:"), multiplier));
         limits.span(retryAfter);
-        limits.row("Max total wait per request (s):", budget);
         limits.span(cooldown);
+        limits.span(new WrappedText("No response at all (timeouts) cannot be retried. Signature blocks, challenges"
+                + " and IP bans repeat on resend: STOP them instead.", 600));
         JPanel page = new JPanel();
         page.setLayout(new BoxLayout(page, BoxLayout.Y_AXIS));
         page.add(left(section("Coverage", coverage.panel)));
-        page.add(Box.createVerticalStrut(8));
-        page.add(left(section("Waiting (used by RETRY rules without their own delay / limit)", limits.panel)));
-        page.add(Box.createVerticalStrut(8));
-        page.add(left(section("Limits", new WrappedText(String.join("\n",
-                "- Requests that get no response at all (timeouts, dropped connections) cannot be retried.",
-                "- Scanner is off by default: retry waits add to measured response time and can cause false positives"
-                        + " in time-based checks.",
-                "- Retrying non-idempotent methods (POST, PUT, DELETE) on 5xx can repeat a side effect; restrict"
-                        + " Methods or use a separate profile for them.",
-                "- Signature blocks, challenge pages and IP bans return the same result on resend: STOP them instead"
-                        + " of retrying.",
-                "- While waiting, the Burp tool's thread is held. Unloading the extension releases every waiting"
-                        + " request."), 760))));
+        page.add(Box.createVerticalStrut(6));
+        page.add(left(section("Waiting (for RETRY rules without their own delay / limit)", limits.panel)));
         return page;
     }
 
@@ -266,49 +245,39 @@ public final class GlobalRetryPanel extends JPanel {
         ruleTable.getSelectionModel().addListSelectionListener(event -> {
             if (!event.getValueIsAdjusting() && !updating) selectRule(ruleTable.getSelectedRow());
         });
-        JButton add = StyledButton.primary("Add rule");
-        JButton addPreset = StyledButton.neutral("Add preset");
-        JButton duplicate = StyledButton.neutral("Duplicate");
-        JButton remove = StyledButton.danger("Remove");
-        JButton up = StyledButton.neutral("Up");
-        JButton down = StyledButton.neutral("Down");
-        add.addActionListener(event -> mutateRules(() -> {
-            rules.add(RetryRule.of("New rule", RetryRule.Action.RETRY, List.of(RetryCondition.of(
-                    RetryConditionSource.STATUS, "", StepConditionOperator.EQUALS, "429"))));
-            return rules.size() - 1;
-        }));
-        addPreset.addActionListener(event -> mutateRules(() -> {
-            RetryPresets.Preset preset = (RetryPresets.Preset) presetCombo.getSelectedItem();
-            if (preset == null) return ruleIndex;
-            int at = ruleIndex < 0 ? rules.size() : ruleIndex + 1;
-            rules.add(at, preset.create());
-            return at;
-        }));
-        duplicate.addActionListener(event -> mutateRules(() -> {
-            if (ruleIndex < 0) return ruleIndex;
-            rules.add(ruleIndex + 1, rules.get(ruleIndex).withNewId());
-            return ruleIndex + 1;
-        }));
-        remove.addActionListener(event -> mutateRules(() -> {
-            if (ruleIndex < 0) return ruleIndex;
-            rules.remove(ruleIndex);
-            return Math.min(ruleIndex, rules.size() - 1);
-        }));
-        up.addActionListener(event -> mutateRules(() -> move(rules, ruleIndex, -1)));
-        down.addActionListener(event -> mutateRules(() -> move(rules, ruleIndex, 1)));
-        presetCombo.addActionListener(event -> showPresetDescription());
-        showPresetDescription();
+        ruleTable.setToolTipText("Tried top to bottom on every response: the first match decides RETRY (wait, resend)"
+                + " or STOP (deliver as-is). No match = delivered unchanged.");
+        ruleTable.setPreferredScrollableViewportSize(new Dimension(320, 110));
+        RowActions.on(ruleTable)
+                .add("Add rule", () -> mutateRules(() -> {
+                    rules.add(RetryRule.of("New rule", RetryRule.Action.RETRY, List.of(RetryCondition.of(
+                            RetryConditionSource.STATUS, "", StepConditionOperator.EQUALS, "429"))));
+                    return rules.size() - 1;
+                }))
+                .edit(ruleName::requestFocusInWindow)
+                .item("Duplicate", () -> mutateRules(() -> {
+                    if (ruleIndex < 0) return ruleIndex;
+                    rules.add(ruleIndex + 1, rules.get(ruleIndex).withNewId());
+                    return ruleIndex + 1;
+                }))
+                .item("Move up", () -> mutateRules(() -> move(rules, ruleIndex, -1)))
+                .item("Move down", () -> mutateRules(() -> move(rules, ruleIndex, 1)))
+                .separator()
+                .remove(() -> mutateRules(() -> {
+                    if (ruleIndex < 0) return ruleIndex;
+                    rules.remove(ruleIndex);
+                    return Math.min(ruleIndex, rules.size() - 1);
+                }))
+                .install();
+        JButton addPreset = StyledButton.neutral("Add preset...");
+        addPreset.setToolTipText("Insert a ready-made rule below the selected one");
+        addPreset.addActionListener(event -> presetMenu().show(addPreset, 0, addPreset.getHeight()));
 
-        JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
-        actions.add(add); actions.add(duplicate); actions.add(remove); actions.add(up); actions.add(down);
-        actions.add(Box.createHorizontalStrut(12));
-        actions.add(presetCombo); actions.add(addPreset);
+        JPanel actions = new JPanel(new WrapLayout(FlowLayout.LEFT, 4, 0));
+        actions.add(addPreset);
         JPanel top = new JPanel(new BorderLayout(0, 4));
         top.add(actions, BorderLayout.NORTH);
-        JScrollPane tableScroll = new JScrollPane(ruleTable);
-        tableScroll.setPreferredSize(new Dimension(600, 150));
-        top.add(tableScroll, BorderLayout.CENTER);
-        top.add(presetDescription, BorderLayout.SOUTH);
+        top.add(new JScrollPane(ruleTable), BorderLayout.CENTER);
 
         buildRuleEditor();
         JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, top, ruleEditor);
@@ -320,12 +289,14 @@ public final class GlobalRetryPanel extends JPanel {
     }
 
     private void buildRuleEditor() {
-        JPanel fields = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
+        ruleDelay.setToolTipText("Fixed wait before each retry in ms. Blank = the profile's backoff.");
+        ruleMaxRetries.setToolTipText("Blank = the profile's max retries.");
+        JPanel fields = new JPanel(new WrapLayout(FlowLayout.LEFT, 6, 2));
         fields.add(new JLabel("Name:")); fields.add(ruleName);
         fields.add(ruleEnabled);
         fields.add(new JLabel("Action:")); fields.add(ruleAction);
-        fields.add(new JLabel("Fixed delay ms (blank = profile):")); fields.add(ruleDelay);
-        fields.add(new JLabel("Max retries (blank = profile):")); fields.add(ruleMaxRetries);
+        fields.add(new JLabel("Delay ms:")); fields.add(ruleDelay);
+        fields.add(new JLabel("Max retries:")); fields.add(ruleMaxRetries);
         fields.add(new JLabel("Highlight:")); fields.add(ruleHighlight);
 
         conditionTable.setRowHeight(Math.max(conditionTable.getRowHeight(), 22));
@@ -338,39 +309,28 @@ public final class GlobalRetryPanel extends JPanel {
         for (int i = 0; i < widths.length; i++) conditionTable.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
         conditionModel.addTableModelListener(event -> refreshExpression());
 
-        JButton addAnd = StyledButton.primary("Add condition (AND)");
-        JButton addOr = StyledButton.neutral("Add OR group");
-        JButton remove = StyledButton.danger("Remove condition");
-        addAnd.addActionListener(event -> {
-            stopConditionEditing();
-            int row = conditionTable.getSelectedRow();
-            int group = row >= 0 ? conditionModel.rows.get(row).group : conditionModel.lastGroup();
-            conditionModel.add(new ConditionRow(group));
-        });
-        addOr.addActionListener(event -> {
-            stopConditionEditing();
-            conditionModel.add(new ConditionRow(Math.min(RetryCondition.MAX_GROUP, conditionModel.lastGroup() + 1)));
-        });
-        remove.addActionListener(event -> {
-            stopConditionEditing();
-            int row = conditionTable.getSelectedRow();
-            if (row >= 0) conditionModel.remove(row);
-        });
-        JPanel conditionActions = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
-        conditionActions.add(addAnd); conditionActions.add(addOr); conditionActions.add(remove);
+        conditionTable.setPreferredScrollableViewportSize(new Dimension(320, 110));
+        conditionTable.getTableHeader().setToolTipText("Selector: header name, or JSON path such as $.error.code."
+                + " IN takes a comma list. Text and regex ignore case unless Case is ticked; Not inverts.");
+        RowActions.on(conditionTable)
+                .add("Add condition (AND)", () -> editConditions(() -> {
+                    int row = conditionTable.getSelectedRow();
+                    int group = row >= 0 ? conditionModel.rows.get(row).group : conditionModel.lastGroup();
+                    conditionModel.add(new ConditionRow(group));
+                }))
+                .add("Add OR group", () -> editConditions(() -> conditionModel.add(
+                        new ConditionRow(Math.min(RetryCondition.MAX_GROUP, conditionModel.lastGroup() + 1)))))
+                .separator()
+                .remove("Remove condition", () -> editConditions(() -> {
+                    int row = conditionTable.getSelectedRow();
+                    if (row >= 0) conditionModel.remove(row);
+                }))
+                .install();
 
         JPanel conditions = new JPanel(new BorderLayout(0, 4));
         conditions.setBorder(BorderFactory.createTitledBorder("Conditions: same group = AND, different groups = OR"));
-        conditions.add(conditionActions, BorderLayout.NORTH);
-        JScrollPane scroll = new JScrollPane(conditionTable);
-        scroll.setPreferredSize(new Dimension(600, 160));
-        conditions.add(scroll, BorderLayout.CENTER);
-        JPanel preview = new JPanel(new BorderLayout(0, 2));
-        preview.add(new WrappedText("Selector: header name for header sources, JSON path (e.g. $.error.code) for json."
-                + " IN takes a comma-separated list. Text comparisons and regex ignore case unless Case is ticked."
-                + " Not inverts a condition.", 900), BorderLayout.NORTH);
-        preview.add(expression, BorderLayout.CENTER);
-        conditions.add(preview, BorderLayout.SOUTH);
+        conditions.add(new JScrollPane(conditionTable), BorderLayout.CENTER);
+        conditions.add(expression, BorderLayout.SOUTH);
 
         ruleEditor.setBorder(BorderFactory.createTitledBorder("Selected rule"));
         ruleEditor.add(fields, BorderLayout.NORTH);
@@ -380,23 +340,21 @@ public final class GlobalRetryPanel extends JPanel {
     private JPanel testTab() {
         testResponse.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
         testResponse.setText("HTTP/1.1 429 Too Many Requests\nRetry-After: 5\nContent-Type: text/plain\n\nslow down");
+        testResponse.setToolTipText("Raw response: status line, headers, blank line, body");
         JButton evaluate = StyledButton.primary("Evaluate");
+        evaluate.setToolTipText("Shows which profile and rule would handle the pasted response, using the current"
+                + " form (saved or not). Nothing is sent.");
         evaluate.addActionListener(event -> runTest());
-        JPanel request = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        JPanel request = new JPanel(new WrapLayout(FlowLayout.LEFT, 6, 2));
         request.add(new JLabel("Tool:")); request.add(testTool);
         request.add(new JLabel("Method:")); request.add(testMethod);
         request.add(new JLabel("Host:")); request.add(testHost);
         request.add(new JLabel("Path:")); request.add(testPath);
         request.add(testInScope);
         request.add(evaluate);
-        JPanel north = new JPanel(new BorderLayout(0, 4));
-        north.add(new WrappedText("Paste a raw response (status line, headers, blank line, body) and describe the request."
-                + " Evaluate shows which profile and rule would handle it using the current form, saved or not."
-                + " Nothing is sent.", 900), BorderLayout.NORTH);
-        north.add(request, BorderLayout.CENTER);
         JPanel panel = new JPanel(new BorderLayout(0, 6));
         panel.setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
-        panel.add(north, BorderLayout.NORTH);
+        panel.add(request, BorderLayout.NORTH);
         panel.add(new JScrollPane(testResponse), BorderLayout.CENTER);
         panel.add(testResult, BorderLayout.SOUTH);
         return panel;
@@ -450,18 +408,37 @@ public final class GlobalRetryPanel extends JPanel {
 
     /** Adds a preset to the selected profile (for tests and the preset button). */
     void addPreset(String name) {
-        for (int i = 0; i < presetCombo.getItemCount(); i++) {
-            if (presetCombo.getItemAt(i).name().equals(name)) {
-                presetCombo.setSelectedIndex(i);
-                mutateRules(() -> {
-                    int at = ruleIndex < 0 ? rules.size() : ruleIndex + 1;
-                    rules.add(at, presetCombo.getItemAt(presetCombo.getSelectedIndex()).create());
-                    return at;
-                });
-                return;
-            }
+        addPreset(RetryPresets.all().stream().filter(preset -> preset.name().equals(name)).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Unknown preset " + name)));
+    }
+
+    private void addPreset(RetryPresets.Preset preset) {
+        mutateRules(() -> {
+            int at = ruleIndex < 0 ? rules.size() : ruleIndex + 1;
+            rules.add(at, preset.create());
+            return at;
+        });
+    }
+
+    private JPopupMenu presetMenu() {
+        JPopupMenu menu = new JPopupMenu();
+        for (RetryPresets.Preset preset : RetryPresets.all()) {
+            JMenuItem item = new JMenuItem(preset.name());
+            item.setToolTipText(preset.description());
+            item.addActionListener(event -> addPreset(preset));
+            menu.add(item);
         }
-        throw new IllegalArgumentException("Unknown preset " + name);
+        return menu;
+    }
+
+    /** Runs a condition-grid change after committing the cell being edited. */
+    private void editConditions(Runnable change) {
+        try {
+            stopConditionEditing();
+            change.run();
+        } catch (IllegalArgumentException exception) {
+            showStatus(message(exception), true);
+        }
     }
 
     private void selectProfile(int index) {
@@ -576,7 +553,7 @@ public final class GlobalRetryPanel extends JPanel {
         profiles.set(profileIndex, updated);
         updating = true;
         try {
-            profileListModel.set(profileIndex, label(updated));
+            profileListModel.set(profileIndex, label(profileIndex, updated));
         } finally {
             updating = false;
         }
@@ -642,7 +619,7 @@ public final class GlobalRetryPanel extends JPanel {
 
     private void refreshProfileList() {
         profileListModel.clear();
-        for (RetryProfile profile : profiles) profileListModel.addElement(label(profile));
+        for (int i = 0; i < profiles.size(); i++) profileListModel.addElement(label(i, profiles.get(i)));
     }
 
     private void refreshExpression() {
@@ -654,12 +631,6 @@ public final class GlobalRetryPanel extends JPanel {
             expression.setText("Incomplete condition: " + message(exception));
         }
         expression.revalidate();
-    }
-
-    private void showPresetDescription() {
-        RetryPresets.Preset preset = (RetryPresets.Preset) presetCombo.getSelectedItem();
-        presetDescription.setText(preset == null ? " " : "Preset: " + preset.description());
-        presetDescription.revalidate();
     }
 
     private void setProfileFormEnabled(boolean enabled) {
@@ -689,8 +660,9 @@ public final class GlobalRetryPanel extends JPanel {
                 : UIManager.getColor("Label.foreground"));
     }
 
-    private static String label(RetryProfile profile) {
-        return (profile.enabled() ? "" : "(off) ") + profile.name();
+    /** Numbered so order (first match wins) is visible and equal names stay distinguishable. */
+    private static String label(int index, RetryProfile profile) {
+        return (index + 1) + ". " + (profile.enabled() ? "" : "(off) ") + profile.name();
     }
 
     private static String message(IllegalArgumentException exception) {
@@ -732,6 +704,16 @@ public final class GlobalRetryPanel extends JPanel {
                 BorderFactory.createEmptyBorder(4, 6, 6, 6)));
         panel.add(body, BorderLayout.CENTER);
         return panel;
+    }
+
+    /** Fields on one line (for example a value and its related limit). */
+    private static JPanel inline(JComponent... parts) {
+        JPanel row = new JPanel(new WrapLayout(FlowLayout.LEFT, 0, 0));
+        for (int i = 0; i < parts.length; i++) {
+            if (i > 0) row.add(Box.createHorizontalStrut(parts[i] instanceof JLabel ? 14 : 6));
+            row.add(parts[i]);
+        }
+        return row;
     }
 
     private static JComponent left(JComponent component) {

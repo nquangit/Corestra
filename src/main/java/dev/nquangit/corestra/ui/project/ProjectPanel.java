@@ -14,14 +14,13 @@ import dev.nquangit.corestra.persistence.ProjectSettings;
 import dev.nquangit.corestra.persistence.ProjectSettingsRepository;
 import dev.nquangit.corestra.session.SessionProfileRepository;
 import dev.nquangit.corestra.session.SessionSchedulerService;
+import dev.nquangit.corestra.ui.component.FormDialogs;
 import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.flowise.FlowWorkspaceController;
 import dev.nquangit.corestra.watch.WatchDefinition;
 import dev.nquangit.corestra.watch.WatchRepository;
 
 import javax.swing.BorderFactory;
-import javax.swing.Box;
-import javax.swing.BoxLayout;
 import javax.swing.ButtonGroup;
 import javax.swing.JFileChooser;
 import javax.swing.JComboBox;
@@ -32,7 +31,6 @@ import javax.swing.JPanel;
 import javax.swing.JRadioButton;
 import javax.swing.JScrollPane;
 import javax.swing.Scrollable;
-import javax.swing.JSeparator;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
@@ -40,9 +38,11 @@ import javax.swing.UIManager;
 import javax.swing.filechooser.FileNameExtensionFilter;
 import java.awt.BorderLayout;
 import java.awt.Dimension;
+import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
+import java.awt.GridLayout;
 import java.awt.Insets;
 import java.awt.Rectangle;
 import java.awt.event.FocusAdapter;
@@ -203,14 +203,10 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
         accessExportModeCombo.addActionListener(event ->
                 accessExportModeCombo.setToolTipText(exportModeDescription(currentAccessExportMode())));
 
-        if (schedulerJobsPanel == null) {
-            add(buildContent(), BorderLayout.NORTH);
-        } else {
-            JScrollPane content = new JScrollPane(buildContent());
-            content.setBorder(BorderFactory.createEmptyBorder());
-            content.getVerticalScrollBar().setUnitIncrement(16);
-            add(content, BorderLayout.CENTER);
-        }
+        JScrollPane content = new JScrollPane(buildContent());
+        content.setBorder(BorderFactory.createEmptyBorder());
+        content.getVerticalScrollBar().setUnitIncrement(16);
+        add(content, BorderLayout.CENTER);
 
         wireListeners();
         refreshAll();
@@ -231,65 +227,48 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
 
     // ── Layout ───────────────────────────────────────────────────────────────
 
+    /**
+     * Compact layout for small screens: details beside settings and import/export on top, the
+     * scheduler monitor taking the remaining height, and the danger zone at the bottom.
+     */
     private JPanel buildContent() {
-        JPanel panel = new ProjectContent();
-        panel.setBorder(BorderFactory.createEmptyBorder(14, 14, 14, 14));
+        JPanel stack = new JPanel(new BorderLayout(0, 4));
+        stack.add(buildSettingsSection(), BorderLayout.NORTH);
+        stack.add(buildTransferSection(), BorderLayout.CENTER);
+        JPanel right = new JPanel(new BorderLayout());
+        right.add(stack, BorderLayout.NORTH);
 
+        JPanel top = new JPanel(new GridBagLayout());
         GridBagConstraints gbc = new GridBagConstraints();
-        gbc.gridx   = 0;
-        gbc.weightx = 1;
-        gbc.fill    = GridBagConstraints.HORIZONTAL;
-        gbc.anchor  = GridBagConstraints.NORTHWEST;
+        gbc.gridy = 0;
+        gbc.fill = GridBagConstraints.BOTH;
+        gbc.anchor = GridBagConstraints.NORTHWEST;
+        gbc.gridx = 0; gbc.weightx = 0.55; gbc.insets = new Insets(0, 0, 0, 8);
+        top.add(buildFormSection(), gbc);
+        gbc.gridx = 1; gbc.weightx = 0.45; gbc.insets = new Insets(0, 0, 0, 0);
+        top.add(right, gbc);
 
-        int row = 0;
-
-        gbc.gridy = row++; gbc.insets = new Insets(0, 0, 4, 0);
-        panel.add(buildFormSection(), gbc);
-
-        gbc.gridy = row++; gbc.insets = new Insets(0, 2, 10, 0);
-        panel.add(timestampsLabel, gbc);
-
-        gbc.gridy = row++; gbc.insets = new Insets(0, 0, 8, 0);
-        panel.add(new JSeparator(), gbc);
-
-        gbc.gridy = row++; gbc.insets = new Insets(0, 2, 8, 0);
-        panel.add(statsLabel, gbc);
-
-        gbc.gridy = row++; gbc.insets = new Insets(0, 0, 10, 0);
-        panel.add(new JSeparator(), gbc);
-
-        gbc.gridy = row++; gbc.insets = new Insets(0, 0, 10, 0);
-        panel.add(buildSettingsSection(), gbc);
-
-        gbc.gridy = row++; gbc.insets = new Insets(0, 0, 10, 0);
-        panel.add(new JSeparator(), gbc);
-
-        if (schedulerJobsPanel != null) {
-            gbc.gridy = row++; gbc.insets = new Insets(0, 0, 10, 0);
-            panel.add(schedulerJobsPanel, gbc);
-        }
-
-        gbc.gridy = row++; gbc.insets = new Insets(0, 0, 10, 0);
-        panel.add(buildTransferSection(), gbc);
-
-        gbc.gridy = row++; gbc.insets = new Insets(0, 0, 10, 0);
-        panel.add(new JSeparator(), gbc);
-
-        gbc.gridy = row; gbc.insets = new Insets(0, 0, 0, 0);
-        panel.add(buildDangerZone(), gbc);
-
+        JPanel panel = new ProjectContent();
+        panel.setBorder(BorderFactory.createEmptyBorder(8, 10, 8, 10));
+        panel.add(top, BorderLayout.NORTH);
+        if (schedulerJobsPanel != null) panel.add(schedulerJobsPanel, BorderLayout.CENTER);
+        panel.add(buildDangerZone(), BorderLayout.SOUTH);
         return panel;
     }
 
+    /** Fills the viewport when there is room and scrolls only when the window is shorter than the content. */
     private static final class ProjectContent extends JPanel implements Scrollable {
-        private ProjectContent() { super(new GridBagLayout()); }
+        private ProjectContent() { super(new BorderLayout(0, 8)); }
         @Override public Dimension getPreferredScrollableViewportSize() { return getPreferredSize(); }
         @Override public int getScrollableUnitIncrement(Rectangle visible, int orientation, int direction) { return 16; }
         @Override public int getScrollableBlockIncrement(Rectangle visible, int orientation, int direction) {
             return Math.max(16, (orientation == javax.swing.SwingConstants.VERTICAL ? visible.height : visible.width) - 16);
         }
         @Override public boolean getScrollableTracksViewportWidth() { return true; }
-        @Override public boolean getScrollableTracksViewportHeight() { return false; }
+        @Override public boolean getScrollableTracksViewportHeight() {
+            return getParent() instanceof javax.swing.JViewport viewport
+                    && viewport.getHeight() >= getMinimumSize().height;
+        }
     }
 
     private JPanel buildFormSection() {
@@ -298,33 +277,39 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
 
         GridBagConstraints lc = new GridBagConstraints();
         lc.anchor = GridBagConstraints.WEST;
-        lc.insets = new Insets(4, 8, 4, 10);
-        lc.gridx  = 0;
+        lc.insets = new Insets(3, 8, 3, 8);
 
         GridBagConstraints fc = new GridBagConstraints();
         fc.fill    = GridBagConstraints.HORIZONTAL;
         fc.weightx = 1;
-        fc.insets  = new Insets(4, 0, 4, 8);
-        fc.gridx   = 1;
+        fc.insets  = new Insets(3, 0, 3, 8);
 
+        noteArea.setRows(2);
         noteArea.setLineWrap(true);
         noteArea.setWrapStyleWord(true);
         noteArea.setFont(nameField.getFont());
 
         lc.gridy = 0; fc.gridy = 0;
-        form.add(new JLabel("Name:"), lc);        form.add(nameField, fc);
+        lc.gridx = 0; form.add(new JLabel("Name:"), lc);
+        fc.gridx = 1; form.add(nameField, fc);
+        lc.gridx = 2; form.add(new JLabel("Owner:"), lc);
+        fc.gridx = 3; form.add(ownerField, fc);
 
-        lc.gridy = 1; fc.gridy = 1;
-        form.add(new JLabel("Owner:"), lc);       form.add(ownerField, fc);
+        lc.gridy = 1; fc.gridy = 1; fc.gridwidth = 3;
+        lc.gridx = 0; form.add(new JLabel("Description:"), lc);
+        fc.gridx = 1; form.add(descField, fc);
 
         lc.gridy = 2; fc.gridy = 2;
-        form.add(new JLabel("Description:"), lc); form.add(descField, fc);
-
-        lc.gridy = 3; fc.gridy = 3;
         lc.anchor = GridBagConstraints.NORTHWEST;
-        form.add(new JLabel("Note:"), lc);
+        lc.gridx = 0; form.add(new JLabel("Note:"), lc);
+        fc.gridx = 1; fc.fill = GridBagConstraints.BOTH; fc.weighty = 1;
         form.add(new JScrollPane(noteArea), fc);
 
+        JPanel info = new JPanel(new GridLayout(0, 1, 0, 2));
+        info.add(timestampsLabel);
+        info.add(statsLabel);
+        fc.gridy = 3; fc.gridx = 1; fc.weighty = 0; fc.fill = GridBagConstraints.HORIZONTAL;
+        form.add(info, fc);
         return form;
     }
 
@@ -332,42 +317,23 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
         ButtonGroup sendModeGroup = new ButtonGroup();
         sendModeGroup.add(standardSendRadio);
         sendModeGroup.add(proxyPipelineRadio);
-
-        JPanel section = new JPanel(new GridBagLayout());
-        section.setBorder(BorderFactory.createTitledBorder("Settings"));
-
-        GridBagConstraints lc = new GridBagConstraints();
-        lc.anchor = GridBagConstraints.WEST;
-        lc.insets = new Insets(3, 6, 3, 10);
-        lc.gridx = 0;
-
-        GridBagConstraints fc = new GridBagConstraints();
-        fc.fill = GridBagConstraints.HORIZONTAL;
-        fc.weightx = 1;
-        fc.insets = new Insets(3, 0, 3, 8);
-        fc.gridx = 1;
-
-        JPanel modeRow = new JPanel();
-        modeRow.setLayout(new BoxLayout(modeRow, BoxLayout.X_AXIS));
-        modeRow.add(standardSendRadio);
-        modeRow.add(Box.createHorizontalStrut(8));
-        modeRow.add(proxyPipelineRadio);
-        modeRow.add(Box.createHorizontalGlue());
-
-        lc.gridy = 0; fc.gridy = 0;
-        section.add(new JLabel("HTTP send mode:"), lc);
-        section.add(modeRow, fc);
-
-        lc.gridy = 1; fc.gridy = 1;
-        section.add(new JLabel("Proxy host:"), lc);
+        proxyHostField.setColumns(12);
+        proxyPortField.setColumns(5);
         proxyHostField.setToolTipText("Listener used by any Proxy Pipeline request, including per-request overrides.");
-        section.add(proxyHostField, fc);
-
-        lc.gridy = 2; fc.gridy = 2;
-        section.add(new JLabel("Proxy port:"), lc);
         proxyPortField.setToolTipText("Listener port used by any Proxy Pipeline request, including per-request overrides.");
-        section.add(proxyPortField, fc);
 
+        JPanel mode = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        mode.add(standardSendRadio);
+        mode.add(proxyPipelineRadio);
+        JPanel proxy = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        proxy.add(new JLabel("Proxy host:"));
+        proxy.add(proxyHostField);
+        proxy.add(new JLabel("Port:"));
+        proxy.add(proxyPortField);
+        JPanel section = new JPanel(new GridLayout(0, 1, 0, 4));
+        section.setBorder(BorderFactory.createTitledBorder("HTTP send mode"));
+        section.add(mode);
+        section.add(proxy);
         return section;
     }
 
@@ -382,50 +348,36 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
         importFlowsBtn.addActionListener(e -> importFlows());
         exportFlowsBtn.addActionListener(e -> exportFlows());
 
-        JPanel row = new JPanel();
-        row.setLayout(new BoxLayout(row, BoxLayout.X_AXIS));
-        row.add(importProjectBtn);
-        row.add(Box.createHorizontalStrut(6));
-        row.add(exportProjectBtn);
-        row.add(Box.createHorizontalStrut(10));
-        row.add(new JLabel("Access export:"));
-        row.add(Box.createHorizontalStrut(4));
-        row.add(accessExportModeCombo);
-        row.add(Box.createHorizontalStrut(16));
-        row.add(importFlowsBtn);
-        row.add(Box.createHorizontalStrut(6));
-        row.add(exportFlowsBtn);
-        row.add(Box.createHorizontalGlue());
-        return row;
+        JPanel project = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        project.add(importProjectBtn);
+        project.add(exportProjectBtn);
+        project.add(new JLabel("Access export:"));
+        project.add(accessExportModeCombo);
+        JPanel flows = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        flows.add(importFlowsBtn);
+        flows.add(exportFlowsBtn);
+        JPanel section = new JPanel(new GridLayout(0, 1, 0, 4));
+        section.setBorder(BorderFactory.createTitledBorder("Import / Export"));
+        section.add(project);
+        section.add(flows);
+        return section;
     }
 
     private JPanel buildDangerZone() {
         StyledButton cleanButton = StyledButton.danger("Clean Burp Project Data");
-        cleanButton.setToolTipText("Delete every project-scoped value stored by Corestra in this Burp project.");
+        cleanButton.setToolTipText("Permanently deletes Corestra flows, Authentication and Access Testing data/evidence,"
+                + " Session Handler profiles/state, watches, metadata and settings from this Burp project.");
         cleanButton.addActionListener(event -> cleanBurpProjectData());
-
-        JLabel description = new JLabel(
-                "Deletes Corestra flows, Authentication and Access Testing data/evidence, Session Handler profiles/state, metadata and settings.");
-        styleSecondary(description);
-
-        JPanel actionRow = new JPanel();
-        actionRow.setLayout(new BoxLayout(actionRow, BoxLayout.X_AXIS));
-        actionRow.add(storageUsageLabel);
-        actionRow.add(Box.createHorizontalGlue());
         StyledButton refreshUsage = StyledButton.neutral("Refresh size");
         refreshUsage.addActionListener(event -> refreshProjectDataUsage());
-        actionRow.add(refreshUsage);
-        actionRow.add(Box.createHorizontalStrut(8));
-        actionRow.add(cleanButton);
 
-        JPanel section = new JPanel();
-        section.setLayout(new BoxLayout(section, BoxLayout.Y_AXIS));
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+        buttons.add(refreshUsage);
+        buttons.add(cleanButton);
+        JPanel section = new JPanel(new BorderLayout(8, 0));
         section.setBorder(BorderFactory.createTitledBorder("Danger Zone"));
-        description.setAlignmentX(LEFT_ALIGNMENT);
-        actionRow.setAlignmentX(LEFT_ALIGNMENT);
-        section.add(description);
-        section.add(Box.createVerticalStrut(8));
-        section.add(actionRow);
+        section.add(storageUsageLabel, BorderLayout.CENTER);
+        section.add(buttons, BorderLayout.EAST);
         return section;
     }
 
@@ -831,21 +783,36 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
     // ── Multi-select dialog ───────────────────────────────────────────────────
 
     private List<FlowDefinition> showFlowSelectDialog(List<FlowDefinition> flows) {
-        String[] names = flows.stream().map(FlowDefinition::name).toArray(String[]::new);
-        JList<String> list = new JList<>(names);
+        JList<String> list = new JList<>(flowLabels(flows).toArray(String[]::new));
         list.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
         list.setSelectionInterval(0, flows.size() - 1);
+        list.setVisibleRowCount(Math.min(12, Math.max(4, flows.size())));
 
-        JScrollPane scroll = new JScrollPane(list);
-        scroll.setPreferredSize(new Dimension(300, 200));
-
-        int result = JOptionPane.showConfirmDialog(this, scroll, "Select Flows to Export",
-                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
-        if (result != JOptionPane.OK_OPTION) return null;
+        if (!FormDialogs.showForm(this, new JScrollPane(list), "Select Flows to Export")) return null;
 
         List<FlowDefinition> selected = new ArrayList<>();
         for (int idx : list.getSelectedIndices()) selected.add(flows.get(idx));
         return selected;
+    }
+
+    /**
+     * Flow names for pickers; equal names get their step count, then a position, never the id.
+     */
+    static List<String> flowLabels(List<FlowDefinition> flows) {
+        Map<String, Long> nameCounts = flows.stream()
+                .collect(Collectors.groupingBy(FlowDefinition::name, Collectors.counting()));
+        List<String> labels = new ArrayList<>();
+        for (FlowDefinition flow : flows) {
+            labels.add(nameCounts.get(flow.name()) > 1 ? flow.name() + " (" + flow.steps().size() + " steps)" : flow.name());
+        }
+        Map<String, Long> labelCounts = labels.stream()
+                .collect(Collectors.groupingBy(label -> label, Collectors.counting()));
+        Map<String, Integer> seen = new java.util.HashMap<>();
+        for (int i = 0; i < labels.size(); i++) {
+            String label = labels.get(i);
+            if (labelCounts.get(label) > 1) labels.set(i, label + " #" + seen.merge(label, 1, Integer::sum));
+        }
+        return labels;
     }
 
     // ── File I/O helpers ──────────────────────────────────────────────────────
