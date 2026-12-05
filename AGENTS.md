@@ -173,6 +173,14 @@ Templates, Flow Targets, Evaluation Profiles, Matrix and Results tabs.
   refreshing step-specific fields.
 - Step drag listeners must exclude interactive children such as enable/disable checkboxes.
 - Prefer restrained colors, clear spacing, and dialogs/collapsible controls for advanced options.
+- Row actions live in right-click menus via `ui.component.RowActions` (double-click/Enter edits,
+  Delete removes); keep only primary workflow buttons (Run, Generate, Import) in toolbars.
+- Form dialogs go through `ui.component.FormDialogs.showForm`; inline-editable tables must commit
+  on focus loss and on OK. Layouts must work in a ~1280x720 Burp window (`WrapLayout` toolbars,
+  `StableSidebarSplitPane`, no large fixed preferred sizes).
+- Never display ids/UUIDs; show names and disambiguate duplicates without the id.
+- Auto Trigger match rules: METHOD, HOST, PATH, HEADER, BODY, QUERY, URL, COOKIE, PARAMETER,
+  CONTENT_TYPE, each with NOT / ignore-case, combined ALL (default) or ANY.
 
 ## Persistence and compatibility
 
