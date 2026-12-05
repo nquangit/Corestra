@@ -105,7 +105,8 @@ public final class ResponseExtractionSuggestionService {
         }
         void add(ExtractorType type, String selector, String suggested) {
             if (values.size() >= MAX_CANDIDATES) { limit(); return; }
-            String base = suggested.replaceAll("[^\\p{L}\\p{N}_.-]", "_");
+            // No dots: shared renderers read {{a.b}} as store "a", key "b" ("Unsupported variable scope").
+            String base = suggested.replaceAll("[^\\p{L}\\p{N}_-]", "_");
             if (base.isBlank()) base = "value";
             String key = base;
             for (int suffix = 2; keys.contains(key); suffix++) key = base + "_" + suffix;

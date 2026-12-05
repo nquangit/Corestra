@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import dev.nquangit.corestra.ui.component.ConditionalCells;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 
 import dev.nquangit.corestra.flow.FlowDefinition;
@@ -408,6 +409,15 @@ public final class ConditionActionPanel extends JPanel {
             table.setFillsViewportHeight(true);
             table.getColumnModel().getColumn(1).setCellEditor(new DefaultCellEditor(new JComboBox<>(StepActionType.values())));
             hideIdColumn(table, 3);
+            ConditionalCells.install(table, 2, this::parametersEditable, (row, value) -> {
+                String text = Objects.toString(value, "").strip();
+                if (text.isEmpty()) return "";
+                return switch (enumValue(row, 1, StepActionType.class, StepActionType.BREAK_FLOW)) {
+                    case SLEEP -> text + " s";
+                    case RETRY_CURRENT_STEP, RETRY_FLOW_FROM_START -> "max " + text + ("1".equals(text) ? " retry" : " retries");
+                    default -> text;
+                };
+            });
             setActions(actions);
             table.setToolTipText("Parameter: Sleep = seconds (0–" + FlowEngine.MAX_SLEEP_SECONDS
                     + "); Retry = additional attempts (0–" + FlowEngine.MAX_RETRY_LIMIT + ", default "

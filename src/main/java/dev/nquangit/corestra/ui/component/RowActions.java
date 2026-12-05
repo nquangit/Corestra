@@ -134,10 +134,10 @@ public final class RowActions {
                 pendingSeparator = menu.getComponentCount() > 0;
                 continue;
             }
+            if (item.needsSelection() && !selected) continue; // hidden, not greyed: users read greyed items as available
             if (pendingSeparator) menu.addSeparator();
             pendingSeparator = false;
             JMenuItem menuItem = new JMenuItem(item.label());
-            menuItem.setEnabled(!item.needsSelection() || selected);
             menuItem.addActionListener(event -> item.action().run());
             menu.add(menuItem);
         }
@@ -150,7 +150,8 @@ public final class RowActions {
         if (row >= 0 && !isSelected.test(row)) select.accept(row);
         if (row < 0 && target instanceof JTable table) table.clearSelection();
         if (row < 0 && target instanceof JList<?> list) list.clearSelection();
-        menu().show(target, event.getX(), event.getY());
+        JPopupMenu menu = menu();
+        if (menu.getComponentCount() > 0) menu.show(target, event.getX(), event.getY());
     }
 
     private boolean inlineEditable(Point point) {

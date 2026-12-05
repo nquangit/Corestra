@@ -51,17 +51,19 @@ class RowActionsTest {
     }
 
     @Test
-    void menuDisablesRowActionsWithoutSelection() {
+    void menuHidesRowActionsWithoutSelection() {
         JTable table = table(false);
         RowActions actions = RowActions.on(table).add("Add", () -> { }).separator()
                 .edit(() -> { }).remove(() -> { });
         actions.install();
 
         JPopupMenu empty = actions.menu();
-        assertTrue(((JMenuItem) empty.getComponent(0)).isEnabled());
-        assertFalse(((JMenuItem) empty.getComponent(2)).isEnabled());
+        assertEquals(1, empty.getComponentCount());
+        assertEquals("Add", ((JMenuItem) empty.getComponent(0)).getText());
 
         table.setRowSelectionInterval(0, 0);
-        assertTrue(((JMenuItem) actions.menu().getComponent(3)).isEnabled());
+        JPopupMenu selected = actions.menu();
+        assertEquals(4, selected.getComponentCount());
+        assertTrue(((JMenuItem) selected.getComponent(3)).isEnabled());
     }
 }

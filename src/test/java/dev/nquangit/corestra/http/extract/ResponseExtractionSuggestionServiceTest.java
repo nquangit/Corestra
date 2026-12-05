@@ -16,6 +16,14 @@ class ResponseExtractionSuggestionServiceTest {
         return new ExtractRule(UUID.randomUUID().toString(), "Existing", true, side, type, selector, key, List.of());
     }
 
+    @Test void suggestedVariableNamesNeverContainDotsSoTheyInjectAsFlatKeys() {
+        var sample = response("{\"data\":{\"token\":\"abc\",\"items\":[\"x\"]}}", "Content-Type: application/json", "X-Request-Id: 7");
+        var names = service.analyze(sample, List.of()).candidates().stream().map(ResponseExtractionSuggestionService.Candidate::variable).toList();
+        assertTrue(names.contains("data_token"), names.toString());
+        assertTrue(names.contains("header_X-Request-Id"), names.toString());
+        assertTrue(names.stream().noneMatch(name -> name.contains(".")), names.toString());
+    }
+
     @Test void setCookiesAreSeparateAndAttributesNeverBecomeCookies() {
         var sample = response("", "Set-Cookie: JSESSIONID=abc=def; Path=/; HttpOnly", "set-cookie: token=first; Secure",
                 "Set-Cookie: token=second; Path=/other", "Set-Cookie: deleted=; Max-Age=0", "X-Trace: one", "X-Trace: two");

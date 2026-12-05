@@ -280,6 +280,11 @@ public final class SessionHandlerPanel extends JPanel {
         addLabeled(panel, 3, "Auth flow:", flowRow);
         addLabeled(panel, 4, "", linkedReloginHint);
         addReloginSection(panel, 5);
+        // Tiny weight: takes the spare height only while the re-login table is hidden, keeping the form top-aligned.
+        GridBagConstraints filler = new GridBagConstraints();
+        filler.gridy = 6;
+        filler.weighty = 1e-6;
+        panel.add(new JPanel(), filler);
         return panel;
     }
 

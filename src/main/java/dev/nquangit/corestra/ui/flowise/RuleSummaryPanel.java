@@ -169,7 +169,7 @@ public final class RuleSummaryPanel extends JPanel {
         titleLabel.setToolTipText("Right-click the table to add, edit or remove; double-click or Enter edits; Delete removes");
 
         boolean extract = title.equals("Extract Rules");
-        StyledButton suggestBtn = StyledButton.neutral(extract ? "Auto…" : "Suggest");
+        StyledButton suggestBtn = StyledButton.neutral(extract ? "Auto extract" : "Suggest");
         suggestBtn.setToolTipText(extract ? "Analyze the displayed response and choose fields to extract; no request is sent"
                 : "Suggest extract/inject rules by matching values captured from earlier steps, and by extractor names");
         suggestBtn.addActionListener(event -> onSuggest.run());

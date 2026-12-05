@@ -494,7 +494,7 @@ public final class ValueCorrelationService {
     }
 
     private static String uniqueName(String base, Set<String> taken) {
-        String cleaned = base.replaceAll("[^A-Za-z0-9_.-]", "_");
+        String cleaned = base.replaceAll("[^A-Za-z0-9_-]", "_"); // dots would read as a variable store
         if (cleaned.isBlank() || cleaned.chars().allMatch(ch -> ch == '_')) {
             cleaned = "value";
         }
