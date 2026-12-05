@@ -140,7 +140,7 @@ class AuthProvidersPanelTest {
     void flowChoicesShowNamesNotIds() throws Exception {
         FlowDefinition first = loginFlow();
         FlowDefinition second = new FlowDefinition("other-id", "Login", "", true, first.steps(), null, null, null);
-        assertEquals(java.util.Map.of("login-flow", "Login", "other-id", "Login (2)"),
+        assertEquals(java.util.Map.of("login-flow", "Login #1", "other-id", "Login #2"),
                 AuthProvidersPanel.flowLabels(List.of(first, second)));
     }
 

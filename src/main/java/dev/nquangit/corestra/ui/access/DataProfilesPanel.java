@@ -1,5 +1,7 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.UniqueLabels;
+
 import dev.nquangit.corestra.access.auth.AuthProfile;
 import dev.nquangit.corestra.access.data.DataProfile;
 import dev.nquangit.corestra.ui.component.FormDialogs;
@@ -128,7 +130,7 @@ final class DataProfilesPanel extends JPanel implements AccessTabPanel {
             enabled.setSelected(initial.enabled());
             owner.addItem(new ComboItem("", "None"));
             List<AuthProfile> profiles = controller.authProfiles();
-            List<String> labels = AccessTables.uniqueLabels(profiles.stream().map(AuthProfile::name).toList());
+            List<String> labels = UniqueLabels.of(profiles.stream().map(AuthProfile::name).toList());
             for (int index = 0; index < profiles.size(); index++) {
                 owner.addItem(new ComboItem(profiles.get(index).id(), labels.get(index)));
             }

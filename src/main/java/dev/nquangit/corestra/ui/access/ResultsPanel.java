@@ -1,5 +1,7 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.EmptyHint;
+
 import dev.nquangit.corestra.access.result.AccessEvidence;
 import dev.nquangit.corestra.access.result.AccessTestResult;
 import dev.nquangit.corestra.ui.component.RowActions;
@@ -71,7 +73,7 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
                 evidenceSplit,
                 labelled("Post-checks", new JScrollPane(postChecks)));
         lowerSplit.setResizeWeight(0.7);
-        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, AccessUi.withEmptyHint(table,
+        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, EmptyHint.wrap(table,
                 "No results yet. Run Matrix rows; double-click a result for its finding draft."), lowerSplit);
         split.setResizeWeight(0.4);
         add(split, BorderLayout.CENTER);

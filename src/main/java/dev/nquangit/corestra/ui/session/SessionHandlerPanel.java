@@ -1,5 +1,9 @@
 package dev.nquangit.corestra.ui.session;
 
+import dev.nquangit.corestra.ui.component.EmptyHint;
+
+import dev.nquangit.corestra.ui.component.UniqueLabels;
+
 import dev.nquangit.corestra.ui.component.FormDialogs;
 import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.StableSidebarSplitPane;
@@ -342,7 +346,8 @@ public final class SessionHandlerPanel extends JPanel {
                 .separator()
                 .remove(removeAction)
                 .install();
-        JPanel panel = EmptyTableHint.wrap(table, "No rules. Right-click to add one.");
+        JPanel panel = new JPanel(new BorderLayout());
+        panel.add(EmptyHint.wrap(table, "No rules. Right-click to add one."), BorderLayout.CENTER);
         panel.setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
         return panel;
     }
@@ -382,7 +387,7 @@ public final class SessionHandlerPanel extends JPanel {
         JPanel panel = new JPanel(new BorderLayout(0, 4));
         panel.setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
         panel.add(controls, BorderLayout.NORTH);
-        panel.add(EmptyTableHint.wrap(stateTable,"No stored values yet."), BorderLayout.CENTER);
+        panel.add(EmptyHint.wrap(stateTable,"No stored values yet."), BorderLayout.CENTER);
         return panel;
     }
 

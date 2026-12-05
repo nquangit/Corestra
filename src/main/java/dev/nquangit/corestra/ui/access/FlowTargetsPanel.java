@@ -1,5 +1,7 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.EmptyHint;
+
 import dev.nquangit.corestra.access.flow.AccessFlowTarget;
 import dev.nquangit.corestra.access.flow.FlowMatrixRowsFromFlowRequest;
 import dev.nquangit.corestra.access.flow.FlowMatrixRowsFromFlowResult;
@@ -102,7 +104,7 @@ final class FlowTargetsPanel extends JPanel implements AccessTabPanel {
         previewPanel.setBorder(BorderFactory.createTitledBorder("Executed Steps Preview"));
         previewPanel.add(new JScrollPane(preview), BorderLayout.CENTER);
         JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT,
-                AccessUi.withEmptyHint(table, "No flow targets. Right-click to snapshot a Flowise flow."),
+                EmptyHint.wrap(table, "No flow targets. Right-click to snapshot a Flowise flow."),
                 previewPanel);
         split.setResizeWeight(0.6);
         return split;

@@ -132,7 +132,7 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   (right-click menu, double-click/Enter = edit, Delete = remove) plus a one-line empty hint.
 - Form dialogs: `ui.component.FormDialogs.showForm` (resizable, screen-bounded, commits cell edits),
   compact multi-field rows; target a ~1280x720 Burp window. Never show UUIDs: show names, and
-  disambiguate duplicates with a position/suffix (`FlowLabels`, `AccessUi`, `UniqueLabels`).
+  disambiguate duplicates with a position/suffix (`ui.component.UniqueLabels`, `EmptyHint` for empty tables; `FlowLabels` for step positions).
 - No HTML in Swing text (`<html>` labels render badly in Burp); use `WrappedText` for multi-line guidance.
 - Use Burp-native editors, `StyledButton.primary/success/danger/neutral`, `UiTheme.pick(light, dark)`.
 - Network work off the EDT (`SwingWorker`); no business logic in Swing listeners.

@@ -1,5 +1,7 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.EmptyHint;
+
 import dev.nquangit.corestra.access.importer.ImportError;
 import dev.nquangit.corestra.access.importer.ImportFormat;
 import dev.nquangit.corestra.access.importer.ImportOptions;
@@ -160,7 +162,7 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
         inputsSplit.setResizeWeight(0.22);
 
         JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT,
-                AccessUi.withEmptyHint(table, "No templates. Right-click to add one, or Import…"), inputsSplit);
+                EmptyHint.wrap(table, "No templates. Right-click to add one, or Import…"), inputsSplit);
         split.setResizeWeight(0.4);
         return split;
     }

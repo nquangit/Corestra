@@ -1,5 +1,7 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.UniqueLabels;
+
 import dev.nquangit.corestra.access.auth.AuthFailureRule;
 import dev.nquangit.corestra.access.auth.AuthFallbackPolicy;
 import dev.nquangit.corestra.access.auth.AuthInjectionLocation;
@@ -188,7 +190,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
     /** Flow id to display name; duplicate names get a position suffix, never the id. */
     static Map<String, String> flowLabels(List<FlowDefinition> flows) {
         List<FlowDefinition> safe = flows == null ? List.of() : flows;
-        List<String> labels = AccessTables.uniqueLabels(safe.stream().map(FlowDefinition::name).toList());
+        List<String> labels = UniqueLabels.of(safe.stream().map(FlowDefinition::name).toList());
         HashMap<String, String> byId = new HashMap<>();
         for (int index = 0; index < safe.size(); index++) {
             byId.put(safe.get(index).id(), labels.get(index));

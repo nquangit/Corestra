@@ -1,5 +1,7 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.EmptyHint;
+
 import dev.nquangit.corestra.access.auth.AuthProfile;
 import dev.nquangit.corestra.access.data.DataProfile;
 import dev.nquangit.corestra.access.dependency.SetupSuggestionResult;
@@ -132,7 +134,7 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                 .install();
 
         add(toolbar(), BorderLayout.NORTH);
-        add(AccessUi.withEmptyHint(table, "No Matrix rows. Use Generate Matrix…, or right-click to add a row."),
+        add(EmptyHint.wrap(table, "No Matrix rows. Use Generate Matrix…, or right-click to add a row."),
                 BorderLayout.CENTER);
         controller.latestPlanSummary().ifPresent(summary -> {
             lastSummaryText = summaryText(summary);
@@ -580,7 +582,7 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                         AccessUi.humanize(issue.message(), names)});
             }
             JTable diagnostics = new JTable(model);
-            JComponent diagnosticsView = AccessUi.withEmptyHint(diagnostics, "No diagnostics.");
+            JComponent diagnosticsView = EmptyHint.wrap(diagnostics, "No diagnostics.");
             diagnosticsView.setPreferredSize(new Dimension(640, 180));
             add(summary, BorderLayout.NORTH);
             add(diagnosticsView, BorderLayout.CENTER);
@@ -1309,7 +1311,7 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                         }
                     })
                     .install();
-            JComponent view = AccessUi.withEmptyHint(table, "No post-checks. Right-click to add one.");
+            JComponent view = EmptyHint.wrap(table, "No post-checks. Right-click to add one.");
             view.setPreferredSize(new Dimension(640, 180));
             add(view, BorderLayout.CENTER);
             setPostChecks(initial);

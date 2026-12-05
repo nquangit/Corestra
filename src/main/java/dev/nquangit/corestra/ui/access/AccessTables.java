@@ -1,5 +1,7 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.EmptyHint;
+
 import javax.swing.DefaultCellEditor;
 import javax.swing.JComboBox;
 import javax.swing.JTable;
@@ -24,17 +26,7 @@ final class AccessTables {
      * commits an in-progress cell edit when focus moves elsewhere.
      */
     static JTable table(TableModel model, String emptyHint) {
-        JTable table = new JTable(model) {
-            @Override
-            protected void paintComponent(Graphics graphics) {
-                super.paintComponent(graphics);
-                if (getRowCount() == 0 && emptyHint != null && !emptyHint.isBlank()) {
-                    Color hint = UIManager.getColor("Label.disabledForeground");
-                    graphics.setColor(hint == null ? Color.GRAY : hint);
-                    graphics.drawString(emptyHint, 10, graphics.getFontMetrics().getAscent() + 10);
-                }
-            }
-        };
+        JTable table = emptyHint == null || emptyHint.isBlank() ? new JTable(model) : EmptyHint.table(model, emptyHint);
         table.setFillsViewportHeight(true);
         table.putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
         return table;
@@ -69,18 +61,5 @@ final class AccessTables {
             return editor.getCellEditorValue();
         }
         return table.getModel().getValueAt(modelRow, modelColumn);
-    }
-
-    /** Makes duplicate names distinguishable: the second "Login" becomes "Login (2)". Order is kept. */
-    static List<String> uniqueLabels(List<String> names) {
-        Map<String, Integer> totals = new HashMap<>();
-        names.forEach(name -> totals.merge(name, 1, Integer::sum));
-        Map<String, Integer> seen = new HashMap<>();
-        ArrayList<String> labels = new ArrayList<>();
-        for (String name : names) {
-            int occurrence = seen.merge(name, 1, Integer::sum);
-            labels.add(totals.get(name) > 1 && occurrence > 1 ? name + " (" + occurrence + ")" : name);
-        }
-        return labels;
     }
 }

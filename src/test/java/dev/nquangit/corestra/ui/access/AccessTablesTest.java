@@ -19,12 +19,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AccessTablesTest {
     @Test
-    void uniqueLabelsSuffixOnlyRepeatedNames() {
-        assertEquals(List.of("Login", "Admin", "Login (2)", "Login (3)"),
-                AccessTables.uniqueLabels(List.of("Login", "Admin", "Login", "Login")));
-    }
-
-    @Test
     void keyValueValuesIncludeTheCellBeingTyped() throws Exception {
         KeyValueTablePanel panel = new KeyValueTablePanel(Map.of("user", "alice"));
         JTable table = table(panel);

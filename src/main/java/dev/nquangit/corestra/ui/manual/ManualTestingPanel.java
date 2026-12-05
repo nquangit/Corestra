@@ -1,5 +1,9 @@
 package dev.nquangit.corestra.ui.manual;
 
+import dev.nquangit.corestra.ui.component.EmptyHint;
+
+import dev.nquangit.corestra.ui.component.UniqueLabels;
+
 import burp.api.montoya.MontoyaApi;
 import burp.api.montoya.http.message.requests.HttpRequest;
 import burp.api.montoya.http.message.responses.HttpResponse;
@@ -16,8 +20,6 @@ import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.component.StableSidebarSplitPane;
 import dev.nquangit.corestra.ui.flowise.*;
-import dev.nquangit.corestra.ui.session.EmptyTableHint;
-import dev.nquangit.corestra.ui.session.UniqueLabels;
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
 import java.awt.*;
@@ -174,7 +176,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
                 .remove(guarded(() -> { int row = variableTable.getSelectedRow(); if (row >= 0) variables.removeRow(variableTable.convertRowIndexToModel(row)); }))
                 .install();
         JPanel panel = new JPanel(new BorderLayout());
-        panel.add(EmptyTableHint.wrap(variableTable, "No runtime variables. Right-click to add or load Auth / Data."), BorderLayout.CENTER);
+        panel.add(EmptyHint.wrap(variableTable, "No runtime variables. Right-click to add or load Auth / Data."), BorderLayout.CENTER);
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
         suggestedVariables.setPreferredSize(new Dimension(210, 26));
         buttons.add(new JLabel("Available")); buttons.add(suggestedVariables);

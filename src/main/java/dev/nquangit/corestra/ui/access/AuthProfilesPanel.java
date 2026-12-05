@@ -1,5 +1,7 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.UniqueLabels;
+
 import dev.nquangit.corestra.access.auth.AuthProfile;
 import dev.nquangit.corestra.access.auth.AuthProvider;
 import dev.nquangit.corestra.ui.component.FormDialogs;
@@ -251,7 +253,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
             if (!hasSelected && selectedProviderId != null && !selectedProviderId.isBlank()) {
                 options.add(new AuthProviderOption(selectedProviderId, "Missing provider"));
             }
-            List<String> labels = AccessTables.uniqueLabels(options.stream().map(AuthProviderOption::label).toList());
+            List<String> labels = UniqueLabels.of(options.stream().map(AuthProviderOption::label).toList());
             for (int index = 0; index < options.size(); index++) {
                 provider.addItem(new AuthProviderOption(options.get(index).id(), labels.get(index)));
             }

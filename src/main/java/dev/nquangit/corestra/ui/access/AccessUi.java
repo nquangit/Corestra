@@ -1,5 +1,7 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.UniqueLabels;
+
 import dev.nquangit.corestra.access.auth.AuthProfile;
 import dev.nquangit.corestra.access.auth.AuthProvider;
 import dev.nquangit.corestra.access.data.DataProfile;
@@ -51,19 +53,12 @@ final class AccessUi {
         }
     }
 
-    /** Builds options labelled by name; repeated names get " (2)", " (3)" suffixes, never the id. */
+    /** Builds options labelled by name; repeated names get " #1", " #2" suffixes, never the id. */
     static <T> List<Option> options(Collection<T> items, Function<T, String> id, Function<T, String> name) {
-        Map<String, Integer> totals = new HashMap<>();
-        for (T item : items) {
-            totals.merge(label(name.apply(item)), 1, Integer::sum);
-        }
-        Map<String, Integer> seen = new HashMap<>();
+        List<T> all = List.copyOf(items);
+        List<String> labels = UniqueLabels.of(all.stream().map(name).toList());
         List<Option> options = new ArrayList<>();
-        for (T item : items) {
-            String label = label(name.apply(item));
-            int index = seen.merge(label, 1, Integer::sum);
-            options.add(new Option(id.apply(item), totals.get(label) > 1 && index > 1 ? label + " (" + index + ")" : label));
-        }
+        for (int i = 0; i < all.size(); i++) options.add(new Option(id.apply(all.get(i)), labels.get(i)));
         return options;
     }
 
@@ -262,30 +257,5 @@ final class AccessUi {
             }
         }
         return panel;
-    }
-
-    /** Wraps a table in a scroll pane that shows a one-line {@code hint} while the table has no rows. */
-    static JComponent withEmptyHint(JTable table, String hint) {
-        JScrollPane scroll = new JScrollPane(table);
-        table.setFillsViewportHeight(true);
-        JLayer<JScrollPane> layer = new JLayer<>(scroll, new LayerUI<>() {
-            @Override
-            public void paint(Graphics graphics, JComponent component) {
-                super.paint(graphics, component);
-                if (table.getRowCount() > 0) {
-                    return;
-                }
-                Graphics2D g = (Graphics2D) graphics.create();
-                g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-                Color color = UIManager.getColor("Label.disabledForeground");
-                g.setColor(color == null ? Color.GRAY : color);
-                g.setFont(table.getFont());
-                int header = table.getTableHeader() == null ? 0 : table.getTableHeader().getHeight();
-                g.drawString(hint, 12, header + 14 + g.getFontMetrics().getAscent());
-                g.dispose();
-            }
-        });
-        table.getModel().addTableModelListener(event -> layer.repaint());
-        return layer;
     }
 }

@@ -1,5 +1,7 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.EmptyHint;
+
 import dev.nquangit.corestra.access.auth.AuthProfile;
 import dev.nquangit.corestra.intel.access.AccessInsight;
 import dev.nquangit.corestra.intel.access.IdentifierOccurrence;
@@ -89,7 +91,7 @@ final class TemplateInsightsDialog extends JDialog {
                 .install();
 
         JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT,
-                AccessUi.withEmptyHint(table, "No templates to analyze."), new JScrollPane(details));
+                EmptyHint.wrap(table, "No templates to analyze."), new JScrollPane(details));
         split.setResizeWeight(0.55);
         JPanel content = new JPanel(new BorderLayout(6, 6));
         content.setBorder(BorderFactory.createEmptyBorder(6, 6, 0, 6));

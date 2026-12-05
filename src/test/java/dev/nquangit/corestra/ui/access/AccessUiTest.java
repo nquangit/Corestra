@@ -18,7 +18,7 @@ class AccessUiTest {
                         new Item("uuid-4", " ")),
                 Item::id, Item::name);
 
-        assertEquals(List.of("Alice", "Bob", "Alice (2)", "(unnamed)"),
+        assertEquals(List.of("Alice #1", "Bob", "Alice #2", "(unnamed)"),
                 options.stream().map(AccessUi.Option::toString).toList());
         assertEquals("uuid-3", options.get(2).id());
     }

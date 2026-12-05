@@ -1,5 +1,7 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.EmptyHint;
+
 import dev.nquangit.corestra.access.validation.AccessValidationIssue;
 import dev.nquangit.corestra.access.validation.AccessValidationReport;
 import dev.nquangit.corestra.access.validation.AccessValidationSeverity;
@@ -178,7 +180,7 @@ public final class AccessTestingPanel extends JPanel {
             header.add(severityFilter);
             add(header, BorderLayout.NORTH);
 
-            add(AccessUi.withEmptyHint(table, "No validation issues found."), BorderLayout.CENTER);
+            add(EmptyHint.wrap(table, "No validation issues found."), BorderLayout.CENTER);
         }
 
         private static String relatedObject(AccessValidationIssue issue, Map<String, String> names) {
