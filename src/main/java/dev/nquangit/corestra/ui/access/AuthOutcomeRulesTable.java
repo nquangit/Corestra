@@ -3,20 +3,16 @@ package dev.nquangit.corestra.ui.access;
 import dev.nquangit.corestra.access.auth.AuthFailureRule;
 import dev.nquangit.corestra.access.auth.AuthRuleType;
 import dev.nquangit.corestra.access.auth.AuthSuccessRule;
-import dev.nquangit.corestra.ui.component.StyledButton;
+import dev.nquangit.corestra.ui.component.RowActions;
 
 import javax.swing.BorderFactory;
-import javax.swing.Box;
 import javax.swing.DefaultCellEditor;
-import javax.swing.JButton;
 import javax.swing.JComboBox;
-import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.table.DefaultTableModel;
 import java.awt.BorderLayout;
-import java.awt.FlowLayout;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -28,7 +24,6 @@ import java.util.UUID;
 public final class AuthOutcomeRulesTable extends JPanel {
     private static final int ID_COLUMN = 4;
 
-    private final String title;
     private final boolean success;
     private final DefaultTableModel model;
     private final JTable table;
@@ -37,13 +32,12 @@ public final class AuthOutcomeRulesTable extends JPanel {
     /**
      * Creates the table.
      *
-     * @param title label shown next to the buttons
+     * @param title rule kind (kept for callers; tabs and borders name the table)
      * @param rules initial {@link AuthSuccessRule}s or {@link AuthFailureRule}s
      * @param success true for success rules (new rows default to 200), false for failure rules
      */
     public AuthOutcomeRulesTable(String title, List<?> rules, boolean success) {
         super(new BorderLayout(6, 6));
-        this.title = title;
         this.success = success;
         setBorder(BorderFactory.createEmptyBorder(8, 0, 0, 0));
         model = new DefaultTableModel(new Object[]{"Enabled", "Type", "Expression", "Expected Value", "Id"}, 0) {
@@ -57,8 +51,7 @@ public final class AuthOutcomeRulesTable extends JPanel {
                 return columnIndex == 0 ? Boolean.class : Object.class;
             }
         };
-        table = new JTable(model);
-        table.setFillsViewportHeight(true);
+        table = AccessTables.table(model, "Right-click to add a rule");
         table.getColumnModel().getColumn(1)
                 .setCellEditor(new DefaultCellEditor(new JComboBox<>(new AuthRuleType[]{
                         AuthRuleType.STATUS_CODE,
@@ -67,8 +60,8 @@ public final class AuthOutcomeRulesTable extends JPanel {
                         AuthRuleType.BODY_NOT_CONTAINS})));
         table.getColumnModel().removeColumn(table.getColumnModel().getColumn(ID_COLUMN));
 
+        RowActions.on(table).add("Add rule", this::addRow).separator().remove(this::removeSelectedRow).install();
         add(new JScrollPane(table), BorderLayout.CENTER);
-        add(buttons(), BorderLayout.SOUTH);
         setRules(rules);
     }
 
@@ -86,12 +79,11 @@ public final class AuthOutcomeRulesTable extends JPanel {
     }
 
     /**
-     * Returns the rows as success rules; blank rows are skipped.
+     * Returns the rows as success rules, including a value still being typed; blank rows are skipped.
      *
      * @return immutable rules
      */
     public List<AuthSuccessRule> successRules() {
-        stopEditing();
         ArrayList<AuthSuccessRule> rules = new ArrayList<>();
         for (int row = 0; row < model.getRowCount(); row++) {
             String expression = stringAt(row, 2);
@@ -111,12 +103,11 @@ public final class AuthOutcomeRulesTable extends JPanel {
     }
 
     /**
-     * Returns the rows as failure rules; blank rows are skipped.
+     * Returns the rows as failure rules, including a value still being typed; blank rows are skipped.
      *
      * @return immutable rules
      */
     public List<AuthFailureRule> failureRules() {
-        stopEditing();
         ArrayList<AuthFailureRule> rules = new ArrayList<>();
         for (int row = 0; row < model.getRowCount(); row++) {
             String expression = stringAt(row, 2);
@@ -174,9 +165,7 @@ public final class AuthOutcomeRulesTable extends JPanel {
 
     /** Commits an in-progress cell edit so the model holds the latest value. */
     public void stopEditing() {
-        if (table.isEditing()) {
-            table.getCellEditor().stopCellEditing();
-        }
+        AccessTables.commit(table);
     }
 
     @Override
@@ -185,39 +174,31 @@ public final class AuthOutcomeRulesTable extends JPanel {
         table.setEnabled(enabled);
     }
 
-    private JPanel buttons() {
-        JPanel panel = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-        JButton add = StyledButton.neutral("Add Row");
-        JButton remove = StyledButton.danger("Remove Row");
-        add.addActionListener(event -> model.addRow(new Object[]{
-                true,
-                AuthRuleType.STATUS_CODE,
-                success ? "200" : "401",
-                "",
-                ""}));
-        remove.addActionListener(event -> removeSelectedRow());
-        panel.add(add);
-        panel.add(remove);
-        panel.add(Box.createHorizontalStrut(6));
-        panel.add(new JLabel(title));
-        return panel;
+    private void addRow() {
+        if (!table.isEnabled()) {
+            return;
+        }
+        stopEditing();
+        model.addRow(new Object[]{true, AuthRuleType.STATUS_CODE, success ? "200" : "401", "", ""});
+        int row = table.convertRowIndexToView(model.getRowCount() - 1);
+        table.setRowSelectionInterval(row, row);
     }
 
     private void removeSelectedRow() {
         int row = table.getSelectedRow();
-        if (row >= 0) {
+        if (row >= 0 && table.isEnabled()) {
             stopEditing();
             model.removeRow(table.convertRowIndexToModel(row));
         }
     }
 
     private String stringAt(int row, int column) {
-        Object value = model.getValueAt(row, column);
+        Object value = AccessTables.liveValue(table, row, column);
         return value == null ? "" : value.toString().strip();
     }
 
     private boolean booleanAt(int row, int column) {
-        Object value = model.getValueAt(row, column);
+        Object value = AccessTables.liveValue(table, row, column);
         return value instanceof Boolean bool ? bool : Boolean.parseBoolean(String.valueOf(value));
     }
 
@@ -238,7 +219,7 @@ public final class AuthOutcomeRulesTable extends JPanel {
     }
 
     private <T extends Enum<T>> T enumAt(int row, int column, Class<T> enumType, T defaultValue) {
-        Object value = model.getValueAt(row, column);
+        Object value = AccessTables.liveValue(table, row, column);
         if (enumType.isInstance(value)) {
             return enumType.cast(value);
         }

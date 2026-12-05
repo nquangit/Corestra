@@ -35,7 +35,7 @@ public final class AuthenticationPanel extends JPanel {
                 "Manage shared actors, roles, credentials, and cached authentication state.");
         tabs.addChangeListener(event -> refreshSelectedTab(tabs));
 
-        statusLabel = new JLabel("Shared by Flowise, Session Handler, and Access Testing.");
+        statusLabel = new JLabel("Authentication editing is locked while an Access Testing plan is running.");
         statusLabel.setBorder(BorderFactory.createEmptyBorder(6, 8, 6, 8));
         add(statusLabel, BorderLayout.NORTH);
         add(tabs, BorderLayout.CENTER);
@@ -63,8 +63,7 @@ public final class AuthenticationPanel extends JPanel {
         boolean locked = controller.isPlanRunning();
         providersPanel.setEditingEnabled(!locked);
         profilesPanel.setEditingEnabled(!locked);
-        statusLabel.setText(locked
-                ? "Authentication editing is locked while an Access Testing plan is running."
-                : "Shared by Flowise, Session Handler, and Access Testing.");
+        // Only shown while it matters: right-click actions are silently ignored during a running plan.
+        statusLabel.setVisible(locked);
     }
 }
