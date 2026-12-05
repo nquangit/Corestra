@@ -27,7 +27,7 @@ import java.util.regex.PatternSyntaxException;
  *
  * <p>An empty {@link #criteria()} list means "match all requests". An empty
  * {@link #allowedToolTypes()} list means "all ordinary tools"; Extensions requires
- * an explicit EXTENSIONS/EXTENDER entry. Each criterion is AND-ed.
+ * an explicit EXTENSIONS/EXTENDER entry. Criteria are AND-ed ({@link MatchMode#ALL}) or OR-ed ({@link MatchMode#ANY}).
  */
 @JsonAutoDetect(fieldVisibility = JsonAutoDetect.Visibility.ANY)
 @JsonIgnoreProperties(ignoreUnknown = true)
@@ -41,6 +41,12 @@ public final class StepTriggerRule {
         FULL_FLOW
     }
 
+    /** How criteria combine: ALL (AND, the default) or ANY (OR). */
+    public enum MatchMode {
+        ALL,
+        ANY
+    }
+
     private final boolean enabled;
     private final List<String> allowedToolTypes;
     private final List<MatchCriterion> criteria;
@@ -49,6 +55,7 @@ public final class StepTriggerRule {
     private final boolean inheritSession;
     private final List<String> sessionOrigins;
     private final TriggerInputBindings inputBindings;
+    private final MatchMode matchMode;
 
     /** Creates a trigger with optional execution-wide session inheritance and exact extra origins. */
     @JsonCreator
@@ -60,7 +67,9 @@ public final class StepTriggerRule {
             @JsonProperty("stopAtStepId") String stopAtStepId,
             @JsonProperty("inheritSession") boolean inheritSession,
             @JsonProperty("sessionOrigins") List<String> sessionOrigins,
-            @JsonProperty("inputBindings") TriggerInputBindings inputBindings) {
+            @JsonProperty("inputBindings") TriggerInputBindings inputBindings,
+            @JsonProperty("matchMode") MatchMode matchMode) {
+        this.matchMode = Objects.requireNonNullElse(matchMode, MatchMode.ALL);
         this.inputBindings = Objects.requireNonNullElseGet(inputBindings, TriggerInputBindings::none);
         this.inheritSession = inheritSession;
         this.sessionOrigins = (sessionOrigins == null ? List.<String>of() : sessionOrigins).stream()
@@ -72,6 +81,12 @@ public final class StepTriggerRule {
         this.scope = scope != null ? scope : ExecutionScope.MATCHED_STEP;
         String rawStopId = stopAtStepId == null ? "" : stopAtStepId.strip();
         this.stopAtStepId = (this.scope == ExecutionScope.STOP_AT_STEP) ? rawStopId : "";
+    }
+
+    /** Creates a trigger whose criteria are all required (match mode ALL). */
+    public StepTriggerRule(boolean enabled, List<String> tools, List<MatchCriterion> criteria, ExecutionScope scope,
+                           String stopAtStepId, boolean inheritSession, List<String> origins, TriggerInputBindings inputs) {
+        this(enabled, tools, criteria, scope, stopAtStepId, inheritSession, origins, inputs, MatchMode.ALL);
     }
 
     /** Creates a trigger without profile inputs, compatible with existing callers. */
@@ -140,6 +155,7 @@ public final class StepTriggerRule {
     public List<MatchCriterion> criteria() { return criteria; }
     public ExecutionScope scope() { return scope; }
     public String stopAtStepId() { return stopAtStepId; }
+    public MatchMode matchMode() { return matchMode; }
 
     // ── Matching ──────────────────────────────────────────────────────────────
 
@@ -161,14 +177,30 @@ public final class StepTriggerRule {
     /**
      * Returns whether this rule matches a complete live request, including its HTTP method.
      * The older overload remains for source compatibility; a METHOD criterion deliberately
-     * does not match when that overload has no method available.
+     * does not match when that overload has no method available. The query is unknown here
+     * (see {@link #matchesRequest(String, String, String, String, String, List, String)}).
      */
     public boolean matchesRequest(String toolTypeName, String method, String host, String path,
                                   List<String> headers, String body) {
+        return matchesRequest(toolTypeName, method, host, path, null, headers, body);
+    }
+
+    /**
+     * Returns whether this rule matches a live request.
+     *
+     * @param query raw query string without {@code ?}; {@code null} means unknown, in which case
+     *              QUERY/URL/PARAMETER criteria count as satisfied (callers without the query only
+     *              use matching as a permissive pre-check)
+     */
+    public boolean matchesRequest(String toolTypeName, String method, String host, String path, String query,
+                                  List<String> headers, String body) {
         if (!isToolAllowed(toolTypeName)) return false;
-        for (MatchCriterion c : criteria)
-            if (!c.matchesRequest(method, host, path, headers, body)) return false;
-        return true;
+        if (criteria.isEmpty()) return true;
+        boolean any = matchMode == MatchMode.ANY;
+        for (MatchCriterion c : criteria) {
+            if (c.matchesRequest(method, host, path, query, headers, body) == any) return any;
+        }
+        return !any;
     }
 
     private boolean isToolAllowed(String typeName) {
@@ -191,18 +223,20 @@ public final class StepTriggerRule {
                 && Objects.equals(allowedToolTypes, that.allowedToolTypes)
                 && Objects.equals(criteria, that.criteria)
                 && scope == that.scope
-                && Objects.equals(stopAtStepId, that.stopAtStepId);
+                && Objects.equals(stopAtStepId, that.stopAtStepId)
+                && matchMode == that.matchMode;
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(enabled, allowedToolTypes, criteria, scope, stopAtStepId, inheritSession, sessionOrigins, inputBindings);
+        return Objects.hash(enabled, allowedToolTypes, criteria, scope, stopAtStepId, inheritSession, sessionOrigins, inputBindings, matchMode);
     }
 
     @Override
     public String toString() {
         return "StepTriggerRule{enabled=" + enabled
                 + ", allowedToolTypes=" + allowedToolTypes
+                + ", matchMode=" + matchMode
                 + ", criteria=" + criteria
                 + ", scope=" + scope
                 + ", stopAtStepId='" + stopAtStepId + "'}";
@@ -228,26 +262,53 @@ public final class StepTriggerRule {
             /** Matches against a specific request header's value. */
             HEADER,
             /** Matches against the full request body text. */
-            BODY
+            BODY,
+            /** Matches the raw query string (without {@code ?}). */
+            QUERY,
+            /** Matches the path plus {@code ?query} when present. */
+            URL,
+            /** Matches the value of the cookie named by the selector (an absent cookie never matches). */
+            COOKIE,
+            /** Matches the value of a query or urlencoded form parameter named by the selector. */
+            PARAMETER,
+            /** Matches the request Content-Type header. */
+            CONTENT_TYPE;
+
+            /** Whether this type reads a named header/cookie/parameter from the selector. */
+            public boolean needsSelector() {
+                return this == HEADER || this == COOKIE || this == PARAMETER;
+            }
         }
 
         private final MatchType type;
-        private final String selector;   // header name for HEADER; empty for others
+        private final String selector;   // header/cookie/parameter name; empty for others
         private final String pattern;    // regex
+        private final boolean negate;
+        private final boolean ignoreCase;
+
+        public MatchCriterion(MatchType type, String selector, String pattern) {
+            this(type, selector, pattern, false, false);
+        }
 
         @JsonCreator
         public MatchCriterion(
                 @JsonProperty("type") MatchType type,
                 @JsonProperty("selector") String selector,
-                @JsonProperty("pattern") String pattern) {
+                @JsonProperty("pattern") String pattern,
+                @JsonProperty("negate") boolean negate,
+                @JsonProperty("ignoreCase") boolean ignoreCase) {
             this.type = Objects.requireNonNullElse(type, MatchType.HOST);
             this.selector = selector == null ? "" : selector.strip();
             this.pattern = pattern == null ? "" : pattern.strip();
+            this.negate = negate;
+            this.ignoreCase = ignoreCase;
         }
 
         public MatchType type()     { return type; }
         public String selector()    { return selector; }
         public String pattern()     { return pattern; }
+        public boolean negate()     { return negate; }
+        public boolean ignoreCase() { return ignoreCase; }
 
         /**
          * Returns {@code true} when this criterion is satisfied by the given request attributes.
@@ -259,15 +320,40 @@ public final class StepTriggerRule {
 
         /** Matches this criterion against a complete request, including its HTTP method. */
         public boolean matchesRequest(String method, String host, String path, List<String> headers, String body) {
+            return matchesRequest(method, host, path, null, headers, body);
+        }
+
+        /**
+         * Matches this criterion against a request. A {@code null} query means unknown: QUERY, URL and
+         * PARAMETER criteria are then satisfied. A METHOD criterion fails when the method is unknown and
+         * an invalid regex never matches, regardless of {@link #negate()}.
+         */
+        public boolean matchesRequest(String method, String host, String path, String query,
+                                      List<String> headers, String body) {
             if (type == MatchType.METHOD && (method == null || method.isBlank())) return false;
+            if (query == null && (type == MatchType.QUERY || type == MatchType.URL || type == MatchType.PARAMETER)) return true;
+            Pattern compiled;
+            try {
+                compiled = pattern.isEmpty() ? null
+                        : Pattern.compile(pattern, ignoreCase ? Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE : 0);
+            } catch (PatternSyntaxException invalid) {
+                return false;
+            }
+            List<String> safeHeaders = headers == null ? List.of() : headers;
             String target = switch (type) {
-                case METHOD -> method;
-                case HOST   -> host;
-                case PATH   -> path;
-                case HEADER -> findHeaderValue(headers, selector);
-                case BODY   -> body;
+                case METHOD       -> method;
+                case HOST         -> host;
+                case PATH         -> path;
+                case HEADER       -> findHeaderValue(safeHeaders, selector);
+                case BODY         -> body;
+                case QUERY        -> query;
+                case URL          -> (path == null ? "" : path) + (query.isEmpty() ? "" : "?" + query);
+                case COOKIE       -> findCookieValue(safeHeaders, selector);
+                case PARAMETER    -> findParameterValue(query, safeHeaders, body, selector);
+                case CONTENT_TYPE -> findHeaderValue(safeHeaders, "Content-Type");
             };
-            return matchesPattern(pattern, target);
+            boolean found = target != null && (compiled == null || compiled.matcher(target).find());
+            return found != negate;
         }
 
         @Override
@@ -275,30 +361,75 @@ public final class StepTriggerRule {
             if (this == o) return true;
             if (!(o instanceof MatchCriterion that)) return false;
             return type == that.type
+                    && negate == that.negate
+                    && ignoreCase == that.ignoreCase
                     && Objects.equals(selector, that.selector)
                     && Objects.equals(pattern, that.pattern);
         }
 
         @Override
-        public int hashCode() { return Objects.hash(type, selector, pattern); }
+        public int hashCode() { return Objects.hash(type, selector, pattern, negate, ignoreCase); }
 
         @Override
         public String toString() {
             return "MatchCriterion{type=" + type
                     + ", selector='" + selector + '\''
-                    + ", pattern='" + pattern + "'}";
+                    + ", pattern='" + pattern + '\''
+                    + ", negate=" + negate + ", ignoreCase=" + ignoreCase + "}";
         }
 
-        // Displayed in the JTable cell
+        /** Short label for the inspected request part, e.g. {@code Header Authorization}. */
         public String displayType() {
             return switch (type) {
-                case METHOD -> "Method";
-                case HOST   -> "Host";
-                case PATH   -> "Path";
-                case HEADER -> "Header: " + selector;
-                case BODY   -> "Body";
+                case METHOD       -> "Method";
+                case HOST         -> "Host";
+                case PATH         -> "Path";
+                case HEADER       -> "Header " + selector;
+                case BODY         -> "Body";
+                case QUERY        -> "Query";
+                case URL          -> "URL";
+                case COOKIE       -> "Cookie " + selector;
+                case PARAMETER    -> "Parameter " + selector;
+                case CONTENT_TYPE -> "Content-Type";
             };
         }
+
+        /** Readable one-line summary, e.g. {@code Method is GET|POST} or {@code NOT Path ~ /admin}. */
+        public String describe() {
+            String not = negate ? "NOT " : "";
+            if (type == MatchType.METHOD) {
+                List<String> methods = methodsFromPattern(pattern);
+                if (!methods.isEmpty()) return not + "Method is " + String.join("|", methods);
+            }
+            if (pattern.isEmpty()) {
+                return not + displayType() + (type.needsSelector() ? " present" : " (any)");
+            }
+            return not + displayType() + " ~ " + pattern + (ignoreCase ? " (ignore case)" : "");
+        }
+    }
+
+    // ── Method pattern helpers ────────────────────────────────────────────────
+
+    private static final Pattern METHOD_PATTERN =
+            Pattern.compile("\\^(?:\\(\\?:([A-Z]+(?:\\|[A-Z]+)*)\\)|([A-Z]+))\\$");
+
+    /** Builds an anchored method regex such as {@code ^(?:GET|POST)$}; empty when no methods are given. */
+    public static String methodPattern(List<String> methods) {
+        List<String> clean = methods == null ? List.of() : methods.stream()
+                .filter(m -> m != null && m.strip().matches("[A-Za-z]+"))
+                .map(m -> m.strip().toUpperCase(java.util.Locale.ROOT)).distinct().toList();
+        return clean.isEmpty() ? "" : "^(?:" + String.join("|", clean) + ")$";
+    }
+
+    /**
+     * Parses a pattern built by {@link #methodPattern} (or a plain {@code ^POST$}) back into its
+     * methods; returns an empty list for any other (custom) regex.
+     */
+    public static List<String> methodsFromPattern(String pattern) {
+        if (pattern == null) return List.of();
+        java.util.regex.Matcher m = METHOD_PATTERN.matcher(pattern.strip());
+        if (!m.matches()) return List.of();
+        return List.of((m.group(1) != null ? m.group(1) : m.group(2)).split("\\|"));
     }
 
     // ── Shared helpers ────────────────────────────────────────────────────────
@@ -322,6 +453,48 @@ public final class StepTriggerRule {
             }
         }
         return "";
+    }
+
+    static String findCookieValue(List<String> headers, String name) {
+        if (name == null || name.isEmpty()) return null;
+        for (String h : headers) {
+            int colon = h.indexOf(':');
+            if (colon < 0 || !h.substring(0, colon).strip().equalsIgnoreCase("Cookie")) continue;
+            for (String pair : h.substring(colon + 1).split(";")) {
+                int eq = pair.indexOf('=');
+                if (eq > 0 && pair.substring(0, eq).strip().equals(name)) return pair.substring(eq + 1).strip();
+            }
+        }
+        return null;
+    }
+
+    static String findParameterValue(String query, List<String> headers, String body, String name) {
+        if (name == null || name.isEmpty()) return null;
+        String value = findEncodedParameter(query, name);
+        if (value == null && body != null && findHeaderValue(headers, "Content-Type")
+                .toLowerCase(java.util.Locale.ROOT).contains("application/x-www-form-urlencoded")) {
+            value = findEncodedParameter(body, name);
+        }
+        return value;
+    }
+
+    private static String findEncodedParameter(String encoded, String name) {
+        if (encoded == null || encoded.isEmpty()) return null;
+        for (String pair : encoded.split("&")) {
+            int eq = pair.indexOf('=');
+            if (decode(eq >= 0 ? pair.substring(0, eq) : pair).equals(name)) {
+                return eq >= 0 ? decode(pair.substring(eq + 1)) : "";
+            }
+        }
+        return null;
+    }
+
+    private static String decode(String value) {
+        try {
+            return java.net.URLDecoder.decode(value, java.nio.charset.StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException malformed) {
+            return value;
+        }
     }
 
     private static List<String> normalizeList(List<String> values) {

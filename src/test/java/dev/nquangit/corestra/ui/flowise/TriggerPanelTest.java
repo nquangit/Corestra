@@ -194,6 +194,75 @@ class TriggerPanelTest {
         });
     }
 
+    @Test void criteriaShowReadableTextEmptyHintAndMatchModeSurvivesCriterionEdits() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            FlowisePerformanceTest.store = new java.util.concurrent.ConcurrentHashMap<>();
+            var controller = new FlowWorkspaceController(new FlowRepository(FlowisePerformanceTest.persistence(), new FlowSerializer(), new PersistenceMigrationService()));
+            var flow = FlowisePerformanceTest.flow("criteria");
+            controller.addFlow(flow); controller.setActiveFlow(flow); controller.setSelectedStep(flow.steps().getFirst());
+            var panel = new TriggerPanel(controller);
+            var table = (JTable) find(panel, "triggerCriteria");
+            var hint = (JLabel) find(panel, "triggerCriteriaHint");
+            assertEquals(0, table.getRowCount());
+            assertTrue(hint.getText().startsWith("No rules: matches every request"));
+
+            var step = controller.selectedStep();
+            var rule = new StepTriggerRule(true, List.of(), List.of(
+                    new StepTriggerRule.MatchCriterion(StepTriggerRule.MatchCriterion.MatchType.METHOD, "", "^(?:GET|POST)$"),
+                    new StepTriggerRule.MatchCriterion(StepTriggerRule.MatchCriterion.MatchType.PATH, "", "/admin", true, false)),
+                    null, "", false, List.of(), null, StepTriggerRule.MatchMode.ANY);
+            var updated = step.withTriggerRule(rule);
+            controller.updateFlow(new FlowDefinition(flow.id(), flow.name(), "", true, List.of(updated), null, null, null));
+            controller.setSelectedStep(updated);
+            assertEquals("Method is GET|POST", table.getValueAt(0, 0));
+            assertEquals("NOT Path ~ /admin", table.getValueAt(1, 0));
+            assertEquals(" ", hint.getText());
+            assertEquals(1, ((JComboBox<?>) find(panel, "triggerMatchMode")).getSelectedIndex());
+
+            findCheckbox(panel, "Enable auto-trigger for this step").doClick();
+            assertEquals(StepTriggerRule.MatchMode.ANY, controller.selectedStep().triggerRule().matchMode(),
+                    "saving other trigger controls keeps the match mode");
+        });
+    }
+
+    @Test void criterionFormValidatesRegexAndBuildsMethodPatterns() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var form = new TriggerPanel.CriterionForm(null);
+            assertEquals(StepTriggerRule.MatchCriterion.MatchType.METHOD, form.type());
+            assertTrue(form.read().isEmpty(), "a method rule needs a method or regex");
+            form.methodBoxes.get("GET").doClick();
+            form.methodBoxes.get("DELETE").doClick();
+            assertEquals("^(?:GET|DELETE)$", form.patternField.getText());
+            assertEquals("^(?:GET|DELETE)$", form.read().orElseThrow().pattern());
+
+            var edit = new TriggerPanel.CriterionForm(new StepTriggerRule.MatchCriterion(
+                    StepTriggerRule.MatchCriterion.MatchType.METHOD, "", "^(?:PUT|PATCH)$", true, false));
+            assertTrue(edit.methodBoxes.get("PUT").isSelected());
+            assertTrue(edit.methodBoxes.get("PATCH").isSelected());
+            assertFalse(edit.methodBoxes.get("GET").isSelected());
+            assertTrue(edit.negateBox.isSelected());
+
+            var cookie = new TriggerPanel.CriterionForm(new StepTriggerRule.MatchCriterion(
+                    StepTriggerRule.MatchCriterion.MatchType.COOKIE, "", "x"));
+            assertTrue(cookie.read().isEmpty(), "cookie name is required");
+            cookie.selectorField.setText("role");
+            cookie.patternField.setText("adm(");
+            assertTrue(cookie.read().isEmpty(), "invalid regex is rejected");
+            cookie.patternField.setText("adm");
+            cookie.ignoreCaseBox.doClick();
+            var built = cookie.read().orElseThrow();
+            assertEquals("role", built.selector());
+            assertTrue(built.ignoreCase());
+        });
+    }
+
+    @Test void stopStepLabelsUseNamesAndPositionsNeverIds() {
+        var base = FlowisePerformanceTest.flow("labels").steps().getFirst();
+        var counts = Map.of("Login", 2L, "Profile", 1L);
+        assertEquals("Login #1", TriggerPanel.stepLabel(base.withName("Login"), 0, counts));
+        assertEquals("Login #3", TriggerPanel.stepLabel(base.withName("Login"), 2, counts));
+        assertEquals("Profile", TriggerPanel.stepLabel(base.withName("Profile"), 1, counts));    }
+
     private static Component find(Component root, String name) {
         if (name.equals(root.getName())) return root;
         if (root instanceof Container container) for (Component child : container.getComponents()) {

@@ -262,6 +262,30 @@ class ExtensionAutoTriggerTest {
         assertFalse(errors.getLast().contains("SENSITIVE_CREDENTIAL"), errors.toString());
     }
 
+    @Test void queryCriterionMatchesTheLiveRequestQueryString() {
+        var errors = new CopyOnWriteArrayList<String>();
+        var sends = new CopyOnWriteArrayList<String>();
+        var extraction = new ExtractionService(); var injection = new InjectionService();
+        var target = step("target").withTriggerRule(new StepTriggerRule(true, List.of("EXTENSIONS"), List.of(
+                new StepTriggerRule.MatchCriterion(StepTriggerRule.MatchCriterion.MatchType.PARAMETER, "debug", "^1$"))));
+        var flow = new FlowDefinition("f", "Flow", "", true, List.of(step("first"), target), null, null, null);
+        handler = new AutoTriggerHttpHandler(() -> List.of(flow), new FlowEngine(extraction, injection, request -> {
+            sends.add(request.path());
+            return response("HTTP/1.1 200 OK\r\n\r\n");
+        }), extraction, injection, null,
+                new TriggerInputService(dev.nquangit.corestra.access.workspace.AccessWorkspace::empty, Clock.systemUTC()),
+                errors::add, origin);
+
+        var other = live(60, request(service("api.test", 443, true), "GET", "/target?debug=0", List.of(), ""), ToolType.EXTENSIONS);
+        assertSame(other, handler.handleHttpRequestToBeSent(other).request());
+        assertTrue(sends.isEmpty());
+
+        var matching = live(61, request(service("api.test", 443, true), "GET", "/target?a=2&debug=1", List.of(), ""), ToolType.EXTENSIONS);
+        assertEquals(RequestAction.CONTINUE, handler.handleHttpRequestToBeSent(matching).action());
+        assertEquals(List.of("/first"), sends);
+        assertTrue(errors.isEmpty(), errors.toString());
+    }
+
     @Test void nativeSessionActionIgnoresOwnSendEvenOnAnotherThread() throws Exception {
         var runs = new AtomicInteger();
         var flow = new FlowDefinition("login", "Login", "", true, List.of(), null, null,

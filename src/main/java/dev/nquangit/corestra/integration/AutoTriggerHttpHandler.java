@@ -207,6 +207,7 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
         String pathAndQuery = req.path() != null ? req.path() : "";
         int qIdx = pathAndQuery.indexOf('?');
         String path = qIdx >= 0 ? pathAndQuery.substring(0, qIdx) : pathAndQuery;
+        String query = qIdx >= 0 ? pathAndQuery.substring(qIdx + 1) : "";
 
         List<String> allHeaders = req.headers().stream()
                 .map(h -> h.name() + ": " + h.value())
@@ -227,7 +228,7 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
                 if (rule.inheritSession() && sessionBindings != null) {
                     matchHeaders = initiatingSession.map(source -> SessionRequestSession.matchHeaders(source.originalTraffic().headers(), allHeaders)).orElse(allHeaders);
                 }
-                if (!rule.matchesRequest(toolTypeName, req.method(), host, path, matchHeaders, body)) continue;
+                if (!rule.matchesRequest(toolTypeName, req.method(), host, path, query, matchHeaders, body)) continue;
 
                 try {
                     HttpRequest modified = processMatch(flow, steps, i, req, allHeaders, body, initiatingSession);

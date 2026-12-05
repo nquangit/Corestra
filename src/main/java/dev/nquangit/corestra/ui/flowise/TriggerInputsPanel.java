@@ -48,9 +48,14 @@ final class TriggerInputsPanel extends JPanel {
         data.setPreferredSize(new Dimension(180, data.getPreferredSize().height));
         auth.setToolTipText("Optional source of credentials.* and unexpired auth.* values. Does not log in or inject a session automatically.");
         data.setToolTipText("Optional source of data.* values. Its owner does not select or change the actor/session.");
-        JPanel selectors = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 0));
-        selectors.add(new JLabel("Auth Profile:")); selectors.add(auth);
-        selectors.add(new JLabel("Data Profile:")); selectors.add(data); selectors.add(analyze); selectors.add(targetRules);
+        // Two short rows instead of one wide row so the panel fits ~1280px screens.
+        JPanel profiles = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 0));
+        profiles.add(new JLabel("Auth Profile:")); profiles.add(auth);
+        profiles.add(new JLabel("Data Profile:")); profiles.add(data);
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 0));
+        actions.add(analyze); actions.add(targetRules);
+        JPanel selectors = new JPanel(new java.awt.GridLayout(2, 1, 0, 3));
+        selectors.add(profiles); selectors.add(actions);
         add(selectors, BorderLayout.NORTH);
         add(status, BorderLayout.CENTER);
         status.setToolTipText("None is valid when required inputs come from earlier extracts. Missing or blank values stop the request; stored request values are never a fallback.");

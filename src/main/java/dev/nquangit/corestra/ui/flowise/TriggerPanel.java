@@ -5,7 +5,8 @@ import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.flow.StepTriggerRule;
 import dev.nquangit.corestra.flow.StepTriggerRule.MatchCriterion;
 import dev.nquangit.corestra.flow.StepTriggerRule.MatchCriterion.MatchType;
-import dev.nquangit.corestra.ui.component.StyledButton;
+import dev.nquangit.corestra.ui.component.FormDialogs;
+import dev.nquangit.corestra.ui.component.RowActions;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -46,7 +47,7 @@ import java.util.stream.IntStream;
  * on change — there is no Apply button. A {@code refreshing} flag prevents listener loops.</p>
  *
  * <p>When no step is selected the panel is disabled and shows a placeholder label.
- * Match rules are displayed in a table; Add, Edit, and Remove buttons manage the list.</p>
+ * Match rules are displayed in a table managed through {@link RowActions} (right-click, double-click, Delete).</p>
  */
 public final class TriggerPanel extends JPanel {
 
@@ -67,10 +68,12 @@ public final class TriggerPanel extends JPanel {
     private final JCheckBox enabledBox = new JCheckBox("Enable auto-trigger for this step");
     private final Map<String, JCheckBox> toolBoxes = new LinkedHashMap<>();
     private final DefaultTableModel criteriaModel = new DefaultTableModel(
-            new String[]{"Type", "Pattern"}, 0) {
+            new String[]{"Match rule"}, 0) {
         @Override public boolean isCellEditable(int r, int c) { return false; }
     };
     private final JTable criteriaTable = new JTable(criteriaModel);
+    private final JComboBox<String> matchModeCombo = new JComboBox<>(new String[]{"All rules must match", "Any rule matches"});
+    private final JLabel criteriaHint = new JLabel(" ");
 
     private boolean refreshing = false;
     private String displayedFlowId;
@@ -111,6 +114,14 @@ public final class TriggerPanel extends JPanel {
         criteriaTable.setFillsViewportHeight(true);
         criteriaTable.getTableHeader().setReorderingAllowed(false);
         criteriaTable.setPreferredScrollableViewportSize(new Dimension(0, 100));
+        criteriaTable.setName("triggerCriteria");
+        criteriaTable.setToolTipText("Right-click to add, edit, duplicate or remove; double-click to edit");
+        RowActions.on(criteriaTable)
+                .add("Add match rule", this::addCriterion)
+                .edit(this::editCriterion)
+                .item("Duplicate", this::duplicateCriterion)
+                .remove(this::removeCriterion)
+                .install();
 
         JScrollPane content = new JScrollPane(buildContent());
         content.setBorder(BorderFactory.createEmptyBorder());
@@ -142,15 +153,16 @@ public final class TriggerPanel extends JPanel {
         p.add(enabledBox);
         p.add(Box.createVerticalStrut(10));
 
-        p.add(dimLabel("Source tools (no selection = no trigger; Extensions requires opt-in):"));
+        JLabel toolsLabel = dimLabel("Source tools:");
+        toolsLabel.setToolTipText("No selection = never triggers; Extensions must be enabled explicitly");
+        p.add(toolsLabel);
         p.add(Box.createVerticalStrut(3));
-        JPanel toolRow = new JPanel();
-        toolRow.setLayout(new BoxLayout(toolRow, BoxLayout.X_AXIS));
+        // Four per row so the tool list wraps instead of forcing a wide panel.
+        JPanel toolRow = new JPanel(new java.awt.GridLayout(0, 4, 6, 0));
         toolRow.setOpaque(false); toolRow.setAlignmentX(LEFT_ALIGNMENT);
         toolRow.setBorder(BorderFactory.createEmptyBorder(0, 10, 0, 0));
-        for (JCheckBox cb : toolBoxes.values()) {
-            toolRow.add(cb); toolRow.add(Box.createHorizontalStrut(6));
-        }
+        for (JCheckBox cb : toolBoxes.values()) toolRow.add(cb);
+        toolRow.setMaximumSize(new Dimension(560, toolRow.getPreferredSize().height));
         p.add(toolRow);
         p.add(Box.createVerticalStrut(10));
 
@@ -173,35 +185,34 @@ public final class TriggerPanel extends JPanel {
         inheritSessionBox.setToolTipText("Pins the initiating Session Profile and tool across all executed steps; session changes stop the run");
         p.add(inheritSessionBox);
         p.add(Box.createVerticalStrut(3));
-        p.add(dimLabel("Additional session origins (comma-separated; empty = initiating origin only):"));
+        p.add(dimLabel("Extra session origins (comma-separated):"));
         sessionOriginsField.setMaximumSize(new Dimension(Integer.MAX_VALUE, sessionOriginsField.getPreferredSize().height));
         sessionOriginsField.setAlignmentX(LEFT_ALIGNMENT);
-        sessionOriginsField.setToolTipText("Exact origins only, e.g. https://api.example.test:443, https://files.example.test:443. Press Enter to save.");
+        sessionOriginsField.setToolTipText("Empty = initiating origin only. Exact origins, e.g. https://api.example.test:443. Press Enter to save.");
         p.add(sessionOriginsField);
         p.add(Box.createVerticalStrut(10));
-        p.add(dimLabel("Match rules (ALL must match; empty list = all requests):"));
+
+        JPanel matchHeader = new JPanel();
+        matchHeader.setLayout(new BoxLayout(matchHeader, BoxLayout.X_AXIS));
+        matchHeader.setOpaque(false); matchHeader.setAlignmentX(LEFT_ALIGNMENT);
+        matchHeader.add(dimLabel("Match rules:"));
+        matchHeader.add(Box.createHorizontalStrut(6));
+        matchModeCombo.setName("triggerMatchMode");
+        matchModeCombo.setMaximumSize(matchModeCombo.getPreferredSize());
+        matchHeader.add(matchModeCombo);
+        matchHeader.add(Box.createHorizontalGlue());
+        p.add(matchHeader);
         p.add(Box.createVerticalStrut(3));
 
         JScrollPane scroll = new JScrollPane(criteriaTable);
         scroll.setAlignmentX(LEFT_ALIGNMENT);
         scroll.setMaximumSize(new Dimension(Integer.MAX_VALUE, 130));
         p.add(scroll);
-        p.add(Box.createVerticalStrut(4));
-
-        StyledButton addBtn    = StyledButton.primary("+ Add");
-        StyledButton editBtn   = StyledButton.neutral("Edit");
-        StyledButton removeBtn = StyledButton.danger("− Remove");
-        addBtn.addActionListener(e -> addCriterion());
-        editBtn.addActionListener(e -> editCriterion());
-        removeBtn.addActionListener(e -> removeCriterion());
-
-        JPanel btnRow = new JPanel();
-        btnRow.setLayout(new BoxLayout(btnRow, BoxLayout.X_AXIS));
-        btnRow.setOpaque(false); btnRow.setAlignmentX(LEFT_ALIGNMENT);
-        btnRow.add(addBtn);
-        btnRow.add(Box.createHorizontalStrut(4)); btnRow.add(editBtn);
-        btnRow.add(Box.createHorizontalStrut(4)); btnRow.add(removeBtn);
-        p.add(btnRow);
+        p.add(Box.createVerticalStrut(2));
+        criteriaHint.setName("triggerCriteriaHint");
+        criteriaHint.setForeground(UIManager.getColor("Label.disabledForeground"));
+        criteriaHint.setAlignmentX(LEFT_ALIGNMENT);
+        p.add(criteriaHint);
 
         return p;
     }
@@ -254,6 +265,7 @@ public final class TriggerPanel extends JPanel {
         scopeSpecificBtn.addActionListener(e -> { scopeStepCombo.setEnabled(true); saveTrigger(); });
         scopeFullBtn.addActionListener(e -> { scopeStepCombo.setEnabled(false); saveTrigger(); });
         scopeStepCombo.addActionListener(e -> saveTrigger());
+        matchModeCombo.addActionListener(e -> saveTrigger());
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -281,6 +293,15 @@ public final class TriggerPanel extends JPanel {
         });
     }
 
+    private void duplicateCriterion() {
+        FlowStep step = controller.selectedStep();
+        int row = criteriaTable.getSelectedRow();
+        if (step == null || row < 0 || row >= step.triggerRule().criteria().size()) return;
+        List<MatchCriterion> updated = new ArrayList<>(step.triggerRule().criteria());
+        updated.add(row + 1, updated.get(row));
+        commitCriteria(step, updated);
+    }
+
     private void removeCriterion() {
         FlowStep step = controller.selectedStep();
         int row = criteriaTable.getSelectedRow();
@@ -294,62 +315,122 @@ public final class TriggerPanel extends JPanel {
         StepTriggerRule rule = step.triggerRule();
         StepTriggerRule updated = new StepTriggerRule(
                 rule.enabled(), rule.allowedToolTypes(), List.copyOf(newCriteria),
-                rule.scope(), rule.stopAtStepId(), rule.inheritSession(), rule.sessionOrigins(), rule.inputBindings());
+                rule.scope(), rule.stopAtStepId(), rule.inheritSession(), rule.sessionOrigins(), rule.inputBindings(),
+                rule.matchMode());
         commitRule(step, updated);
     }
 
     private Optional<MatchCriterion> showCriterionDialog(MatchCriterion existing) {
-        JLabel typeLabel     = new JLabel("Type:");
-        JLabel selectorLabel = new JLabel("Header name:");
-        JLabel patternLabel  = new JLabel("Pattern (regex):");
+        CriterionForm form = new CriterionForm(existing);
+        String title = existing == null ? "Add match rule" : "Edit match rule";
+        while (FormDialogs.showForm(this, form.panel, title)) {
+            Optional<MatchCriterion> result = form.read();
+            if (result.isPresent()) return result;
+        }
+        return Optional.empty();
+    }
 
-        MatchType[] types = {MatchType.HOST, MatchType.PATH, MatchType.METHOD, MatchType.HEADER, MatchType.BODY};
+    /** Criterion editor: method checkboxes for METHOD, a selector only where needed, NOT / ignore case. */
+    static final class CriterionForm {
+        private static final MatchType[] TYPES = {MatchType.METHOD, MatchType.HOST, MatchType.PATH, MatchType.QUERY,
+                MatchType.URL, MatchType.HEADER, MatchType.COOKIE, MatchType.PARAMETER, MatchType.CONTENT_TYPE, MatchType.BODY};
+        private static final String[] TYPE_LABELS = {"Method", "Host", "Path", "Query string", "URL (path + query)",
+                "Header", "Cookie", "Parameter (query or form)", "Content-Type", "Body"};
+        private static final String[] METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"};
 
-        JTextField selectorField = new JTextField(20);
-        JTextField patternField  = new JTextField(20);
+        final JPanel panel = new JPanel(new GridBagLayout());
+        final JComboBox<String> typeCombo = new JComboBox<>(TYPE_LABELS);
+        final JTextField selectorField = new JTextField(22);
+        final JTextField patternField = new JTextField(22);
+        final JCheckBox negateBox = new JCheckBox("NOT (match when this does not match)");
+        final JCheckBox ignoreCaseBox = new JCheckBox("Ignore case");
+        final Map<String, JCheckBox> methodBoxes = new LinkedHashMap<>();
+        private final JLabel selectorLabel = new JLabel("Header name:");
+        private final JLabel patternLabel = new JLabel("Pattern (regex):");
+        private final JLabel methodsLabel = new JLabel("Methods:");
+        private final JPanel methodPanel = new JPanel(new java.awt.GridLayout(0, 4, 4, 0));
+        private final JLabel errorLabel = new JLabel(" ");
 
-        int selectedIdx = 0;
-        if (existing != null) {
-            for (int i = 0; i < types.length; i++) {
-                if (types[i] == existing.type()) { selectedIdx = i; break; }
+        CriterionForm(MatchCriterion existing) {
+            MatchCriterion initial = existing != null ? existing : new MatchCriterion(MatchType.METHOD, "", "");
+            for (int i = 0; i < TYPES.length; i++) if (TYPES[i] == initial.type()) typeCombo.setSelectedIndex(i);
+            selectorField.setText(initial.selector());
+            patternField.setText(initial.pattern());
+            negateBox.setSelected(initial.negate());
+            ignoreCaseBox.setSelected(initial.ignoreCase());
+            List<String> chosen = StepTriggerRule.methodsFromPattern(initial.pattern());
+            for (String method : METHODS) {
+                JCheckBox box = new JCheckBox(method, chosen.contains(method));
+                box.addActionListener(e -> patternField.setText(StepTriggerRule.methodPattern(
+                        methodBoxes.values().stream().filter(JCheckBox::isSelected).map(JCheckBox::getText).toList())));
+                methodBoxes.put(method, box);
+                methodPanel.add(box);
             }
-            selectorField.setText(existing.selector());
-            patternField.setText(existing.pattern());
+            errorLabel.setForeground(new Color(0xDC2626));
+
+            GridBagConstraints lc = new GridBagConstraints();
+            lc.anchor = GridBagConstraints.WEST; lc.insets = new Insets(3, 0, 3, 8); lc.gridx = 0;
+            GridBagConstraints fc = new GridBagConstraints();
+            fc.fill = GridBagConstraints.HORIZONTAL; fc.weightx = 1; fc.insets = new Insets(3, 0, 3, 0); fc.gridx = 1;
+            int row = 0;
+            lc.gridy = fc.gridy = row++; panel.add(new JLabel("Match on:"), lc); panel.add(typeCombo, fc);
+            lc.gridy = fc.gridy = row++; panel.add(methodsLabel, lc); panel.add(methodPanel, fc);
+            lc.gridy = fc.gridy = row++; panel.add(selectorLabel, lc); panel.add(selectorField, fc);
+            lc.gridy = fc.gridy = row++; panel.add(patternLabel, lc); panel.add(patternField, fc);
+            JPanel flags = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 0, 0));
+            flags.add(negateBox); flags.add(Box.createHorizontalStrut(12)); flags.add(ignoreCaseBox);
+            lc.gridy = fc.gridy = row++; panel.add(flags, fc);
+            lc.gridy = fc.gridy = row; panel.add(errorLabel, fc);
+
+            typeCombo.addActionListener(e -> {
+                updateVisibility();
+                java.awt.Window window = javax.swing.SwingUtilities.getWindowAncestor(panel);
+                if (window != null) window.pack();
+            });
+            updateVisibility();
         }
 
-        // Re-implement as JComboBox for simplicity
-        javax.swing.JComboBox<String> typeCombo = new javax.swing.JComboBox<>(
-                new String[]{"Host", "Path", "Method", "Header", "Body"});
-        typeCombo.setSelectedIndex(selectedIdx);
-        typeCombo.addActionListener(e -> {
-            boolean isHeader = types[typeCombo.getSelectedIndex()] == MatchType.HEADER;
-            selectorLabel.setEnabled(isHeader);
-            selectorField.setEnabled(isHeader);
-        });
-        // Trigger initial state
-        boolean isHeader = types[typeCombo.getSelectedIndex()] == MatchType.HEADER;
-        selectorLabel.setEnabled(isHeader);
-        selectorField.setEnabled(isHeader);
+        MatchType type() { return TYPES[typeCombo.getSelectedIndex()]; }
 
-        JPanel form = new JPanel(new GridBagLayout());
-        GridBagConstraints lc = new GridBagConstraints();
-        lc.anchor = GridBagConstraints.WEST; lc.insets = new Insets(3, 0, 3, 8); lc.gridx = 0;
-        GridBagConstraints fc = new GridBagConstraints();
-        fc.fill = GridBagConstraints.HORIZONTAL; fc.weightx = 1;
-        fc.insets = new Insets(3, 0, 3, 0); fc.gridx = 1;
+        private void updateVisibility() {
+            MatchType type = type();
+            boolean method = type == MatchType.METHOD;
+            methodsLabel.setVisible(method);
+            methodPanel.setVisible(method);
+            selectorLabel.setVisible(type.needsSelector());
+            selectorField.setVisible(type.needsSelector());
+            selectorLabel.setText(switch (type) {
+                case COOKIE -> "Cookie name:";
+                case PARAMETER -> "Parameter name:";
+                default -> "Header name:";
+            });
+            patternLabel.setText(method ? "Or custom regex:" : "Pattern (regex):");
+            patternField.setToolTipText(type.needsSelector() ? "Empty = the " + selectorLabel.getText()
+                    .replace(" name:", "").toLowerCase() + " only has to be present" : "Empty = matches anything");
+        }
 
-        lc.gridy = 0; fc.gridy = 0; form.add(typeLabel, lc);     form.add(typeCombo, fc);
-        lc.gridy = 1; fc.gridy = 1; form.add(selectorLabel, lc); form.add(selectorField, fc);
-        lc.gridy = 2; fc.gridy = 2; form.add(patternLabel, lc);  form.add(patternField, fc);
-
-        int result = JOptionPane.showConfirmDialog(this, form,
-                existing == null ? "Add match rule" : "Edit match rule",
-                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
-        if (result != JOptionPane.OK_OPTION) return Optional.empty();
-
-        MatchType type = types[typeCombo.getSelectedIndex()];
-        String selector = type == MatchType.HEADER ? selectorField.getText().strip() : "";
-        return Optional.of(new MatchCriterion(type, selector, patternField.getText().strip()));
+        /** Validates the form; shows the problem inline and returns empty when it is not acceptable. */
+        Optional<MatchCriterion> read() {
+            MatchType type = type();
+            String selector = type.needsSelector() ? selectorField.getText().strip() : "";
+            String pattern = patternField.getText().strip();
+            String error = null;
+            if (type.needsSelector() && selector.isEmpty()) {
+                error = selectorLabel.getText().replace(":", "") + " is required";
+            } else if (type == MatchType.METHOD && pattern.isEmpty()) {
+                error = "Select at least one method or enter a regex";
+            } else {
+                try {
+                    java.util.regex.Pattern.compile(pattern);
+                } catch (java.util.regex.PatternSyntaxException invalid) {
+                    error = "Invalid regex: " + invalid.getDescription()
+                            + (invalid.getIndex() >= 0 ? " near index " + invalid.getIndex() : "");
+                }
+            }
+            errorLabel.setText(error == null ? " " : error);
+            if (error != null) return Optional.empty();
+            return Optional.of(new MatchCriterion(type, selector, pattern, negateBox.isSelected(), ignoreCaseBox.isSelected()));
+        }
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -371,6 +452,8 @@ public final class TriggerPanel extends JPanel {
             inheritSessionBox.setEnabled(hasStep);
             sessionOriginsField.setEnabled(hasStep && inheritSessionBox.isSelected());
             toolBoxes.values().forEach(cb -> cb.setEnabled(hasStep));
+            matchModeCombo.setEnabled(hasStep);
+            criteriaTable.setEnabled(hasStep);
 
             if (!hasStep) {
                 stepNameLabel.setText(active != null
@@ -379,6 +462,7 @@ public final class TriggerPanel extends JPanel {
                 inheritSessionBox.setSelected(false); sessionOriginsField.setText("");
                 toolBoxes.values().forEach(cb -> cb.setSelected(false));
                 criteriaModel.setRowCount(0);
+                criteriaHint.setText(" ");
                 scopeMatchedBtn.setSelected(true);
                 scopeStepCombo.removeAllItems();
                 scopeStepCombo.setEnabled(false);
@@ -414,8 +498,10 @@ public final class TriggerPanel extends JPanel {
                 if (allSteps.get(i).id().equals(step.id())) { matchedIdx = i; break; }
             }
             scopeStepCombo.removeAllItems();
+            Map<String, Long> nameCounts = allSteps.stream().collect(java.util.stream.Collectors.groupingBy(
+                    s -> s.name().strip(), java.util.stream.Collectors.counting()));
             for (int i = matchedIdx; i >= 0 && i < allSteps.size(); i++) {
-                scopeStepCombo.addItem(new ScopeStepEntry(allSteps.get(i).id(), allSteps.get(i).name()));
+                scopeStepCombo.addItem(new ScopeStepEntry(allSteps.get(i).id(), stepLabel(allSteps.get(i), i, nameCounts)));
             }
 
             // Set scope radio and combo from saved rule.
@@ -443,10 +529,13 @@ public final class TriggerPanel extends JPanel {
                     ? "⚠ Stop step is no longer reachable — will fall back to \"Up to this step\""
                     : " ");
 
+            matchModeCombo.setSelectedIndex(rule.matchMode() == StepTriggerRule.MatchMode.ANY ? 1 : 0);
             criteriaModel.setRowCount(0);
             for (MatchCriterion c : rule.criteria()) {
-                criteriaModel.addRow(new Object[]{c.displayType(), c.pattern()});
+                criteriaModel.addRow(new Object[]{c.describe()});
             }
+            criteriaHint.setText(rule.criteria().isEmpty()
+                    ? "No rules: matches every request. Right-click to add." : " ");
         } finally {
             refreshing = false;
         }
@@ -490,7 +579,8 @@ public final class TriggerPanel extends JPanel {
             List<String> origins = java.util.Arrays.stream(sessionOriginsField.getText().split(","))
                     .map(String::strip).filter(value -> !value.isEmpty()).toList();
             updated = new StepTriggerRule(enabledBox.isSelected(), allowedTools, current.criteria(), scope,
-                    stopAtStepId, inheritSessionBox.isSelected(), origins, inputPanel.bindings());
+                    stopAtStepId, inheritSessionBox.isSelected(), origins, inputPanel.bindings(),
+                    matchModeCombo.getSelectedIndex() == 1 ? StepTriggerRule.MatchMode.ANY : StepTriggerRule.MatchMode.ALL);
         } catch (IllegalArgumentException exception) {
             JOptionPane.showMessageDialog(this, exception.getMessage(), "Invalid session origin", JOptionPane.ERROR_MESSAGE);
             return;
@@ -511,6 +601,12 @@ public final class TriggerPanel extends JPanel {
                 active.id(), active.name(), active.description(), active.enabled(),
                 steps, active.rules(), active.aggregation(), active.triggerConfig()));
         controller.setSelectedStep(updated);
+    }
+
+    /** Step name for the stop-at combo; duplicate names get "#position", never the step id. */
+    static String stepLabel(FlowStep step, int index, Map<String, Long> nameCounts) {
+        String name = step.name().strip();
+        return nameCounts.getOrDefault(name, 1L) > 1 ? name + " #" + (index + 1) : name;
     }
 
     private static final class ScopeStepEntry {

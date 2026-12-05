@@ -202,4 +202,125 @@ class StepTriggerRuleTest {
         assertEquals(StepTriggerRule.ExecutionScope.MATCHED_STEP, rule.scope());
         assertTrue(rule.stopAtStepId().isEmpty());
     }
+
+    // ── extended criteria ─────────────────────────────────────────────────────
+
+    private static boolean live(MatchCriterion c, String method, String path, String query, List<String> headers, String body) {
+        return c.matchesRequest(method, "h", path, query, headers, body);
+    }
+
+    @Test
+    void queryAndUrlCriteriaReadTheQueryString() {
+        MatchCriterion query = new MatchCriterion(MatchType.QUERY, "", "debug=1");
+        assertTrue(live(query, "GET", "/a", "x=2&debug=1", List.of(), ""));
+        assertFalse(live(query, "GET", "/a", "x=2", List.of(), ""));
+        MatchCriterion url = new MatchCriterion(MatchType.URL, "", "^/api/users\\?id=\\d+$");
+        assertTrue(live(url, "GET", "/api/users", "id=7", List.of(), ""));
+        assertFalse(live(url, "GET", "/api/users", "", List.of(), ""));
+        assertTrue(live(new MatchCriterion(MatchType.URL, "", "^/plain$"), "GET", "/plain", "", List.of(), ""));
+    }
+
+    @Test
+    void unknownQueryLeavesQueryBasedCriteriaSatisfiedButMethodStillFailsClosed() {
+        assertTrue(new MatchCriterion(MatchType.QUERY, "", "nope").matchesRequest("GET", "h", "/", List.of(), ""));
+        assertTrue(new MatchCriterion(MatchType.PARAMETER, "id", "nope").matches("h", "/", List.of(), ""));
+        assertFalse(new MatchCriterion(MatchType.METHOD, "", ".*", true, false).matches("h", "/", List.of(), ""));
+    }
+
+    @Test
+    void cookieCriterionReadsNamedCookieAndAbsentCookieNeverMatches() {
+        MatchCriterion c = new MatchCriterion(MatchType.COOKIE, "role", "^admin$");
+        List<String> headers = List.of("Cookie: session=abc; role=admin");
+        assertTrue(live(c, "GET", "/", "", headers, ""));
+        assertFalse(live(c, "GET", "/", "", List.of("Cookie: session=abc; role=user"), ""));
+        MatchCriterion present = new MatchCriterion(MatchType.COOKIE, "session", "");
+        assertTrue(live(present, "GET", "/", "", headers, ""));
+        assertFalse(live(present, "GET", "/", "", List.of("Cookie: other=1"), ""));
+        assertFalse(live(present, "GET", "/", "", List.of(), ""));
+    }
+
+    @Test
+    void parameterCriterionReadsQueryThenUrlencodedFormBody() {
+        MatchCriterion c = new MatchCriterion(MatchType.PARAMETER, "user id", "^42$");
+        assertTrue(live(c, "GET", "/", "a=1&user%20id=42", List.of(), ""));
+        List<String> form = List.of("Content-Type: application/x-www-form-urlencoded; charset=UTF-8");
+        assertTrue(live(c, "POST", "/", "", form, "x=1&user+id=42"));
+        assertFalse(live(c, "POST", "/", "", List.of("Content-Type: application/json"), "user+id=42"),
+                "non-form bodies are not parsed as parameters");
+        assertFalse(live(c, "POST", "/", "", form, "x=1"));
+    }
+
+    @Test
+    void contentTypeCriterionReadsContentTypeHeader() {
+        MatchCriterion c = new MatchCriterion(MatchType.CONTENT_TYPE, "", "json");
+        assertTrue(live(c, "POST", "/", "", List.of("content-type: application/json"), "{}"));
+        assertFalse(live(c, "POST", "/", "", List.of("Content-Type: text/plain"), ""));
+    }
+
+    @Test
+    void negateInvertsTheResultButInvalidRegexNeverMatches() {
+        MatchCriterion notAdmin = new MatchCriterion(MatchType.PATH, "", "^/admin", true, false);
+        assertFalse(live(notAdmin, "GET", "/admin/x", "", List.of(), ""));
+        assertTrue(live(notAdmin, "GET", "/home", "", List.of(), ""));
+        assertTrue(live(new MatchCriterion(MatchType.COOKIE, "debug", "", true, false), "GET", "/", "", List.of(), ""),
+                "NOT cookie present matches when the cookie is absent");
+        assertFalse(live(new MatchCriterion(MatchType.PATH, "", "[", true, false), "GET", "/", "", List.of(), ""));
+    }
+
+    @Test
+    void ignoreCaseMakesThePatternCaseInsensitive() {
+        assertFalse(live(new MatchCriterion(MatchType.PATH, "", "/ADMIN"), "GET", "/admin", "", List.of(), ""));
+        assertTrue(live(new MatchCriterion(MatchType.PATH, "", "/ADMIN", false, true), "GET", "/admin", "", List.of(), ""));
+    }
+
+    @Test
+    void anyModeMatchesWhenOneCriterionMatches() {
+        List<MatchCriterion> criteria = List.of(new MatchCriterion(MatchType.PATH, "", "^/a$"),
+                new MatchCriterion(MatchType.PATH, "", "^/b$"));
+        StepTriggerRule all = new StepTriggerRule(true, List.of(), criteria, null, "", false, List.of(), null);
+        StepTriggerRule any = new StepTriggerRule(true, List.of(), criteria, null, "", false, List.of(), null,
+                StepTriggerRule.MatchMode.ANY);
+        assertEquals(StepTriggerRule.MatchMode.ALL, all.matchMode());
+        assertFalse(all.matchesRequest("PROXY", "GET", "h", "/b", "", List.of(), ""));
+        assertTrue(any.matchesRequest("PROXY", "GET", "h", "/b", "", List.of(), ""));
+        assertFalse(any.matchesRequest("PROXY", "GET", "h", "/c", "", List.of(), ""));
+        assertTrue(new StepTriggerRule(true, List.of(), List.of(), null, "", false, List.of(), null,
+                StepTriggerRule.MatchMode.ANY).matchesRequest("PROXY", "GET", "h", "/", "", List.of(), ""),
+                "an empty ANY rule still matches every request");
+    }
+
+    @Test
+    void oldDocumentsLoadWithDefaultsAndNewFieldsRoundTrip() throws Exception {
+        ObjectMapper mapper = new ObjectMapper();
+        String legacy = "{\"enabled\":true,\"allowedToolTypes\":[],\"criteria\":[{\"type\":\"PATH\",\"selector\":\"\",\"pattern\":\"^/a\"}]}";
+        StepTriggerRule old = mapper.readValue(legacy, StepTriggerRule.class);
+        assertEquals(StepTriggerRule.MatchMode.ALL, old.matchMode());
+        assertEquals(new MatchCriterion(MatchType.PATH, "", "^/a"), old.criteria().getFirst());
+        assertFalse(old.criteria().getFirst().negate());
+        assertFalse(old.criteria().getFirst().ignoreCase());
+
+        StepTriggerRule rich = new StepTriggerRule(true, List.of("PROXY"), List.of(
+                new MatchCriterion(MatchType.COOKIE, "role", "admin", true, true),
+                new MatchCriterion(MatchType.CONTENT_TYPE, "", "json")),
+                StepTriggerRule.ExecutionScope.FULL_FLOW, "", false, List.of(), null, StepTriggerRule.MatchMode.ANY);
+        assertEquals(rich, mapper.readValue(mapper.writeValueAsString(rich), StepTriggerRule.class));
+        assertNotEquals(rich.criteria().getFirst(), new MatchCriterion(MatchType.COOKIE, "role", "admin"));
+    }
+
+    @Test
+    void methodPatternBuildsAndParsesBack() {
+        assertEquals("^(?:GET|POST)$", StepTriggerRule.methodPattern(List.of("GET", "post", "GET", "")));
+        assertEquals("", StepTriggerRule.methodPattern(List.of()));
+        assertEquals(List.of("GET", "POST"), StepTriggerRule.methodsFromPattern("^(?:GET|POST)$"));
+        assertEquals(List.of("POST"), StepTriggerRule.methodsFromPattern("^POST$"));
+        assertEquals(List.of("DELETE"), StepTriggerRule.methodsFromPattern("^(?:DELETE)$"));
+        assertTrue(StepTriggerRule.methodsFromPattern("P.*").isEmpty());
+        assertTrue(StepTriggerRule.methodsFromPattern("").isEmpty());
+        MatchCriterion c = new MatchCriterion(MatchType.METHOD, "", StepTriggerRule.methodPattern(List.of("GET", "POST")));
+        assertTrue(live(c, "POST", "/", "", List.of(), ""));
+        assertFalse(live(c, "PUT", "/", "", List.of(), ""));
+        assertEquals("Method is GET|POST", c.describe());
+        assertEquals("NOT Path ~ /admin", new MatchCriterion(MatchType.PATH, "", "/admin", true, false).describe());
+        assertEquals("Cookie role present", new MatchCriterion(MatchType.COOKIE, "role", "").describe());
+    }
 }
