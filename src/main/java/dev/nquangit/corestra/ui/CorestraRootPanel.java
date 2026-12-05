@@ -71,7 +71,8 @@ public final class CorestraRootPanel extends JPanel {
         Objects.requireNonNull(accessTestingPanel, "accessTestingPanel");
         Objects.requireNonNull(api, "api");
 
-        tabs = new JTabbedPane(JTabbedPane.TOP);
+        // Up to nine top-level tabs: scroll instead of stacking rows on small windows.
+        tabs = new JTabbedPane(JTabbedPane.TOP, JTabbedPane.SCROLL_TAB_LAYOUT);
         tabs.addTab("Flowise", flowisePanel);
         tabs.setToolTipTextAt(tabs.getTabCount() - 1, "Build and run reusable multi-step HTTP flows.");
         if (authenticationPanel != null) {

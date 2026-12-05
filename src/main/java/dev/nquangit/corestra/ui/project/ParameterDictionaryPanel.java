@@ -2,7 +2,10 @@ package dev.nquangit.corestra.ui.project;
 
 import burp.api.montoya.MontoyaApi;
 import dev.nquangit.corestra.http.discovery.*;
+import dev.nquangit.corestra.ui.component.EmptyHint;
+import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.StyledButton;
+import dev.nquangit.corestra.ui.component.WrapLayout;
 import javax.swing.*;
 import javax.swing.event.*;
 import javax.swing.table.*;
@@ -25,9 +28,9 @@ public final class ParameterDictionaryPanel extends JPanel implements AutoClosea
     private final JTextField observationFilter = new JTextField(20);
     private final JComboBox<Object> category = new JComboBox<>(), host = new JComboBox<>();
     private final JLabel counts = new JLabel();
-    private final JTextField status = new JTextField("Runtime only. Export TXT/ZIP to keep wordlists; Rescan reads saved Proxy History without sending requests.");
+    private final JTextField status = new JTextField("Runtime only: export TXT/ZIP to keep wordlists. Rescan sends no requests.");
     private final WordModel wordModel = new WordModel();
-    private final JTable wordTable = new JTable(wordModel);
+    private final JTable wordTable = EmptyHint.table(wordModel, "Words appear as Burp traffic is collected");
     private final DefaultTableModel observationModel = new DefaultTableModel(new String[]{"Name", "Location", "Host", "Path", "Count", "Example", "Last seen"}, 0) {
         @Override public boolean isCellEditable(int row, int column) { return false; }
     };
@@ -52,7 +55,7 @@ public final class ParameterDictionaryPanel extends JPanel implements AutoClosea
         category.addItem("All categories"); for (var c : WordlistDictionary.Category.values()) category.addItem(c);
         host.addItem("All hosts");
         JPanel controls = new JPanel(); controls.setLayout(new BoxLayout(controls, BoxLayout.Y_AXIS));
-        JPanel collection = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 3));
+        JPanel collection = new JPanel(new WrapLayout(FlowLayout.LEFT, 6, 3));
         JCheckBox pause = new JCheckBox("Pause live collection", handler.paused()); pause.addActionListener(e -> handler.setPaused(pause.isSelected()));
         JCheckBox scope = new JCheckBox("In-scope only", handler.inScopeOnly()); scope.addActionListener(e -> handler.setInScopeOnly(scope.isSelected()));
         JCheckBox repeater = new JCheckBox("Include Repeater", handler.includeRepeater()); repeater.addActionListener(e -> handler.setIncludeRepeater(repeater.isSelected()));
@@ -61,8 +64,9 @@ public final class ParameterDictionaryPanel extends JPanel implements AutoClosea
         values.setToolTipText("Short action/mode/type/role/status/format values only. Turning off also clears existing Value words.");
         collection.add(pause); collection.add(scope); collection.add(repeater); collection.add(values);
         idleControls.addAll(List.of(scope, repeater, values));
-        collection.add(new JLabel("Scanner / Intruder / Extensions excluded · payload heuristics on")); controls.add(collection);
-        JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 3));
+        collection.setToolTipText("Scanner, Intruder and extension traffic is always excluded; payload heuristics are on.");
+        controls.add(collection);
+        JPanel actions = new JPanel(new WrapLayout(FlowLayout.LEFT, 6, 3));
         rescanButton = button("Rescan Proxy History", this::rescanHistory); actions.add(rescanButton);
         if (rescan == null) { rescanButton.setEnabled(false); rescanButton.setToolTipText("Proxy History source unavailable"); }
         actions.add(cancel); cancel.setEnabled(false); cancel.addActionListener(e -> { cancelled.set(true); status("Cancelling… partial collected words are retained."); });
@@ -72,8 +76,9 @@ public final class ParameterDictionaryPanel extends JPanel implements AutoClosea
 
         JPanel vocabulary = new JPanel(new BorderLayout()); JPanel filters = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 3));
         filters.add(new JLabel("Category")); filters.add(category); filters.add(new JLabel("Host")); filters.add(host); filters.add(new JLabel("Word filter")); filters.add(filter);
-        filters.add(button("Remove selected", this::removeSelected)); vocabulary.add(filters, BorderLayout.NORTH);
+        vocabulary.add(filters, BorderLayout.NORTH);
         wordTable.setAutoCreateRowSorter(true); wordTable.setFillsViewportHeight(true); wordTable.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
+        RowActions.on(wordTable).remove("Remove selected", () -> { if (job == null && !closed) removeSelected(); }).install();
         vocabulary.add(new JScrollPane(wordTable), BorderLayout.CENTER); vocabulary.add(counts, BorderLayout.SOUTH);
         JTable observations = new JTable(observationModel); observations.setAutoCreateRowSorter(true); observations.setFillsViewportHeight(true);
         JPanel inventory = new JPanel(new BorderLayout());

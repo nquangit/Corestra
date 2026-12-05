@@ -27,7 +27,7 @@ class ParameterDictionaryPanelTest {
                 field(panel[0],"category",JComboBox.class).setSelectedItem(QUERY_PARAMETERS);assertEquals(2,table.getRowCount());
                 field(panel[0],"host",JComboBox.class).setSelectedItem("a.test");
                 table.getRowSorter().toggleSortOrder(0);table.getRowSorter().toggleSortOrder(0);assertEquals("name",table.getValueAt(0,0));
-                table.setRowSelectionInterval(0,0);button(panel[0],"Remove selected").doClick();
+                table.setRowSelectionInterval(0,0);table.getActionMap().get("corestra.rowRemove").actionPerformed(null);
                 assertTrue(collector.wordlists().snapshot().stream().noneMatch(e->e.word().equals("name")));
                 assertEquals(2,collector.wordlists().snapshot().stream().filter(e->e.word().equals("id")).count());
                 assertFalse(button(panel[0],"Rescan Proxy History").isEnabled());

@@ -3,7 +3,6 @@ package dev.nquangit.corestra.ui.project;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.session.SessionScheduledJob;
 import dev.nquangit.corestra.session.SessionSchedulerSnapshot;
-import dev.nquangit.corestra.ui.component.WrappedText;
 
 import javax.swing.BorderFactory;
 import javax.swing.JLabel;
@@ -45,11 +44,11 @@ public final class SchedulerJobsPanel extends JPanel implements AutoCloseable {
 
     /** Creates a monitor backed by in-memory snapshots and the workspace's flow names. */
     public SchedulerJobsPanel(Supplier<SessionSchedulerSnapshot> snapshots, Supplier<List<FlowDefinition>> flows) {
-        super(new BorderLayout(0, 8));
+        super(new BorderLayout(0, 4));
         this.snapshots = Objects.requireNonNull(snapshots, "snapshots");
         this.flows = Objects.requireNonNull(flows, "flows");
         setBorder(BorderFactory.createCompoundBorder(BorderFactory.createTitledBorder("Scheduler Jobs"),
-                BorderFactory.createEmptyBorder(6, 8, 8, 8)));
+                BorderFactory.createEmptyBorder(2, 6, 6, 6)));
         table.setAutoCreateRowSorter(true);
         table.setRowHeight(Math.max(24, table.getFont().getSize() + 10));
         table.setFillsViewportHeight(true);
@@ -58,15 +57,11 @@ public final class SchedulerJobsPanel extends JPanel implements AutoCloseable {
         for (int column = 0; column < widths.length; column++) {
             table.getColumnModel().getColumn(column).setPreferredWidth(widths[column]);
         }
-        JScrollPane scroll = new JScrollPane(table);
-        scroll.setPreferredSize(new Dimension(900, 190));
-        var note = new WrappedText(
-                "Runtime only · Timings include waiting for authentication.\n"
-                + "Next run is an estimate; busy workers can delay it.");
-        note.setToolTipText("Last result belongs to this scheduler's last attempt. Manual and traffic-triggered auth can also move the next due time.");
+        table.setPreferredScrollableViewportSize(new Dimension(360, 120));
+        summary.setToolTipText("Runtime only; timings include waiting for authentication. Next run is an estimate:"
+                + " busy workers, manual and traffic-triggered auth can move it.");
         add(summary, BorderLayout.NORTH);
-        add(scroll, BorderLayout.CENTER);
-        add(note, BorderLayout.SOUTH);
+        add(new JScrollPane(table), BorderLayout.CENTER);
         refreshTimer = new Timer(1000, event -> refreshJobs());
         refreshTimer.setCoalesce(true);
         addHierarchyListener(event -> {
@@ -146,7 +141,7 @@ public final class SchedulerJobsPanel extends JPanel implements AutoCloseable {
                 case 0 -> job.profileName();
                 case 1 -> job.actorName();
                 case 2 -> job.flowId().isBlank() ? job.mode()
-                        : job.mode() + ": " + flowNames.getOrDefault(job.flowId(), job.flowId());
+                        : job.mode() + ": " + flowNames.getOrDefault(job.flowId(), "(deleted flow)");
                 case 3 -> status(job.status());
                 case 4 -> job.intervalSeconds() + " s";
                 case 5 -> time(job.lastStartedAtEpochMillis());
