@@ -2,7 +2,8 @@ package dev.nquangit.corestra.ui.access;
 
 import dev.nquangit.corestra.access.auth.AuthProfile;
 import dev.nquangit.corestra.access.data.DataProfile;
-import dev.nquangit.corestra.ui.component.StyledButton;
+import dev.nquangit.corestra.ui.component.FormDialogs;
+import dev.nquangit.corestra.ui.component.RowActions;
 
 import javax.swing.BorderFactory;
 import javax.swing.JCheckBox;
@@ -16,7 +17,7 @@ import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
 import javax.swing.table.DefaultTableModel;
 import java.awt.BorderLayout;
-import java.awt.FlowLayout;
+import java.awt.Dimension;
 import java.awt.GridLayout;
 import java.util.List;
 
@@ -33,49 +34,38 @@ final class DataProfilesPanel extends JPanel implements AccessTabPanel {
             public boolean isCellEditable(int row, int column) {
                 return false;
             }
-        };
-        table = new JTable(tableModel);
-        table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        table.setFillsViewportHeight(true);
-        table.getColumnModel().removeColumn(table.getColumnModel().getColumn(3));
 
-        add(toolbar(), BorderLayout.NORTH);
+            @Override
+            public Class<?> getColumnClass(int column) {
+                return column == 2 ? Boolean.class : Object.class;
+            }
+        };
+        table = AccessTables.table(tableModel, "Right-click to add a data profile");
+        table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        table.getColumnModel().removeColumn(table.getColumnModel().getColumn(3));
+        RowActions.on(table)
+                .add("Add data profile", () -> showEditor(null))
+                .edit(() -> selectedProfile().ifPresent(this::showEditor))
+                .separator()
+                .remove("Delete", () -> selectedProfile().ifPresent(this::deleteProfile))
+                .install();
+
         add(new JScrollPane(table), BorderLayout.CENTER);
         refresh();
-    }
-
-    private JPanel toolbar() {
-        JPanel panel = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 6));
-        javax.swing.JButton add = StyledButton.primary("Add");
-        javax.swing.JButton edit = StyledButton.neutral("Edit");
-        javax.swing.JButton delete = StyledButton.danger("Delete");
-        add.addActionListener(event -> showEditor(null));
-        edit.addActionListener(event -> selectedProfile().ifPresent(this::showEditor));
-        delete.addActionListener(event -> selectedProfile().ifPresent(this::deleteProfile));
-        panel.add(add);
-        panel.add(edit);
-        panel.add(delete);
-        return panel;
     }
 
     private void showEditor(DataProfile existing) {
         DataProfileFormPanel form = new DataProfileFormPanel(controller, existing == null
                 ? null
                 : DataProfileFormModel.from(existing));
-        int result = JOptionPane.showConfirmDialog(
-                this,
-                form,
-                existing == null ? "Add Data Profile" : "Edit Data Profile",
-                JOptionPane.OK_CANCEL_OPTION,
-                JOptionPane.PLAIN_MESSAGE);
-        if (result != JOptionPane.OK_OPTION) {
-            return;
-        }
-        try {
-            controller.saveDataProfile(existing == null ? "" : existing.id(), form.toModel());
-            refresh();
-        } catch (IllegalArgumentException exception) {
-            JOptionPane.showMessageDialog(this, exception.getMessage(), "Invalid Data Profile", JOptionPane.ERROR_MESSAGE);
+        while (FormDialogs.showForm(this, form, existing == null ? "Add Data Profile" : "Edit Data Profile")) {
+            try {
+                controller.saveDataProfile(existing == null ? "" : existing.id(), form.toModel());
+                refresh();
+                return;
+            } catch (IllegalArgumentException exception) {
+                JOptionPane.showMessageDialog(this, exception.getMessage(), "Invalid Data Profile", JOptionPane.ERROR_MESSAGE);
+            }
         }
     }
 
@@ -119,7 +109,8 @@ final class DataProfilesPanel extends JPanel implements AccessTabPanel {
     }
 
     private String ownerName(String id) {
-        return controller.authProfile(id).map(AuthProfile::name).orElse(id);
+        if (id == null || id.isBlank()) return "";
+        return controller.authProfile(id).map(AuthProfile::name).orElse("Missing profile");
     }
 
     private static final class DataProfileFormPanel extends JPanel {
@@ -135,20 +126,26 @@ final class DataProfilesPanel extends JPanel implements AccessTabPanel {
                     : model;
             name.setText(initial.name());
             enabled.setSelected(initial.enabled());
-            owner.addItem(new ComboItem("", ""));
-            for (AuthProfile profile : controller.authProfiles()) {
-                owner.addItem(new ComboItem(profile.id(), profile.name()));
+            owner.addItem(new ComboItem("", "None"));
+            List<AuthProfile> profiles = controller.authProfiles();
+            List<String> labels = AccessTables.uniqueLabels(profiles.stream().map(AuthProfile::name).toList());
+            for (int index = 0; index < profiles.size(); index++) {
+                owner.addItem(new ComboItem(profiles.get(index).id(), labels.get(index)));
             }
-            select(owner, initial.ownerAuthProfileId());
+            String ownerId = initial.ownerAuthProfileId();
+            if (ownerId != null && !ownerId.isBlank() && profiles.stream().noneMatch(profile -> profile.id().equals(ownerId))) {
+                owner.addItem(new ComboItem(ownerId, "Missing profile"));
+            }
+            select(owner, ownerId);
             values = new KeyValueTablePanel(initial.values());
 
-            JPanel fields = new JPanel(new GridLayout(0, 2, 6, 6));
+            JPanel fields = new JPanel(new GridLayout(0, 4, 6, 6));
             fields.add(new JLabel("Name"));
             fields.add(name);
-            fields.add(new JLabel("Owner Auth Profile"));
-            fields.add(owner);
             fields.add(new JLabel(""));
             fields.add(enabled);
+            fields.add(new JLabel("Owner auth profile"));
+            fields.add(owner);
 
             JPanel valuesPanel = new JPanel(new BorderLayout());
             valuesPanel.setBorder(BorderFactory.createTitledBorder("Values"));
@@ -156,6 +153,7 @@ final class DataProfilesPanel extends JPanel implements AccessTabPanel {
 
             add(fields, BorderLayout.NORTH);
             add(valuesPanel, BorderLayout.CENTER);
+            setPreferredSize(new Dimension(640, 400));
         }
 
         DataProfileFormModel toModel() {
@@ -180,7 +178,7 @@ final class DataProfilesPanel extends JPanel implements AccessTabPanel {
     private record ComboItem(String id, String label) {
         @Override
         public String toString() {
-            return label == null || label.isBlank() ? id : label;
+            return label;
         }
     }
 }

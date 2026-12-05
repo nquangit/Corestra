@@ -137,8 +137,8 @@ class AccessUiControllerTest {
         constructor.setAccessible(true);
         JPanel form = (JPanel) constructor.newInstance(List.of(AuthProviderOption.manual()), null);
 
-        assertEquals(820, form.getPreferredSize().width);
-        assertEquals(620, form.getPreferredSize().height);
+        assertEquals(760, form.getPreferredSize().width);
+        assertEquals(460, form.getPreferredSize().height);
 
         JTabbedPane tabs = findTabbedPane(form);
         assertEquals(4, tabs.getTabCount());

@@ -1,10 +1,10 @@
 package dev.nquangit.corestra.ui.access;
 
 import dev.nquangit.corestra.access.evaluate.EvaluationProfile;
-import dev.nquangit.corestra.ui.component.StyledButton;
+import dev.nquangit.corestra.ui.component.FormDialogs;
+import dev.nquangit.corestra.ui.component.RowActions;
 
 import javax.swing.BorderFactory;
-import javax.swing.BoxLayout;
 import javax.swing.JCheckBox;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
@@ -16,6 +16,7 @@ import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
 import javax.swing.table.DefaultTableModel;
 import java.awt.BorderLayout;
+import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.GridLayout;
 
@@ -33,50 +34,39 @@ final class EvaluationProfilesPanel extends JPanel implements AccessTabPanel {
             public boolean isCellEditable(int row, int column) {
                 return false;
             }
-        };
-        this.table = new JTable(tableModel);
-        table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        table.setFillsViewportHeight(true);
-        table.getColumnModel().removeColumn(table.getColumnModel().getColumn(6));
 
-        add(toolbar(), BorderLayout.NORTH);
+            @Override
+            public Class<?> getColumnClass(int column) {
+                return column == 5 ? Boolean.class : column >= 1 && column <= 4 ? Integer.class : Object.class;
+            }
+        };
+        this.table = AccessTables.table(tableModel, "Right-click to add an evaluation profile");
+        table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        table.getColumnModel().removeColumn(table.getColumnModel().getColumn(6));
+        RowActions.on(table)
+                .add("Add evaluation profile", () -> showEditor(null))
+                .edit(() -> selectedProfile().ifPresent(this::showEditor))
+                .separator()
+                .remove("Delete", () -> selectedProfile().ifPresent(this::deleteProfile))
+                .install();
+
         add(new JScrollPane(table), BorderLayout.CENTER);
         refresh();
-    }
-
-    private JPanel toolbar() {
-        JPanel panel = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 6));
-        javax.swing.JButton add = StyledButton.primary("Add");
-        javax.swing.JButton edit = StyledButton.neutral("Edit");
-        javax.swing.JButton delete = StyledButton.danger("Delete");
-        add.addActionListener(event -> showEditor(null));
-        edit.addActionListener(event -> selectedProfile().ifPresent(this::showEditor));
-        delete.addActionListener(event -> selectedProfile().ifPresent(this::deleteProfile));
-        panel.add(add);
-        panel.add(edit);
-        panel.add(delete);
-        return panel;
     }
 
     private void showEditor(EvaluationProfile existing) {
         EvaluationProfileFormPanel form = new EvaluationProfileFormPanel(existing == null
                 ? null
                 : EvaluationProfileFormModel.from(existing));
-        int result = JOptionPane.showConfirmDialog(
-                this,
-                form,
-                existing == null ? "Add Evaluation Profile" : "Edit Evaluation Profile",
-                JOptionPane.OK_CANCEL_OPTION,
-                JOptionPane.PLAIN_MESSAGE);
-        if (result != JOptionPane.OK_OPTION) {
-            return;
-        }
-        try {
-            controller.saveEvaluationProfile(existing == null ? "" : existing.id(), form.toModel());
-            refresh();
-        } catch (IllegalArgumentException exception) {
-            JOptionPane.showMessageDialog(this, exception.getMessage(),
-                    "Invalid Evaluation Profile", JOptionPane.ERROR_MESSAGE);
+        while (FormDialogs.showForm(this, form, existing == null ? "Add Evaluation Profile" : "Edit Evaluation Profile")) {
+            try {
+                controller.saveEvaluationProfile(existing == null ? "" : existing.id(), form.toModel());
+                refresh();
+                return;
+            } catch (IllegalArgumentException exception) {
+                JOptionPane.showMessageDialog(this, exception.getMessage(),
+                        "Invalid Evaluation Profile", JOptionPane.ERROR_MESSAGE);
+            }
         }
     }
 
@@ -143,14 +133,16 @@ final class EvaluationProfilesPanel extends JPanel implements AccessTabPanel {
             sensitiveRules.setText(EvaluationProfileFormModel.sensitiveRulesText(initial.sensitiveFieldRules()));
             maskingRules.setText(EvaluationProfileFormModel.maskingRulesText(initial.maskedFieldRules()));
 
-            JPanel fields = new JPanel(new GridLayout(0, 2, 6, 6));
-            fields.add(new JLabel("Name"));
-            fields.add(name);
-            fields.add(new JLabel(""));
-            fields.add(enabled);
+            JPanel fields = new JPanel(new BorderLayout(6, 0));
+            fields.add(new JLabel("Name"), BorderLayout.WEST);
+            fields.add(name, BorderLayout.CENTER);
+            fields.add(enabled, BorderLayout.EAST);
 
-            JPanel rules = new JPanel();
-            rules.setLayout(new BoxLayout(rules, BoxLayout.Y_AXIS));
+            allowIndicators.setToolTipText("One per line: TYPE|selector|expected value|name");
+            denyIndicators.setToolTipText(allowIndicators.getToolTipText());
+            sensitiveRules.setToolTipText("One per line: $.json.path|name");
+            maskingRules.setToolTipText("One per line: $.json.path|masked value pattern|name");
+            JPanel rules = new JPanel(new GridLayout(2, 2, 6, 6));
             rules.add(labelled("Allow Indicators", allowIndicators));
             rules.add(labelled("Deny Indicators", denyIndicators));
             rules.add(labelled("Sensitive Fields", sensitiveRules));
@@ -158,6 +150,7 @@ final class EvaluationProfilesPanel extends JPanel implements AccessTabPanel {
 
             add(fields, BorderLayout.NORTH);
             add(rules, BorderLayout.CENTER);
+            setPreferredSize(new Dimension(820, 460));
         }
 
         EvaluationProfileFormModel toModel() {
@@ -171,7 +164,7 @@ final class EvaluationProfilesPanel extends JPanel implements AccessTabPanel {
         }
 
         private static JTextArea textArea() {
-            JTextArea area = new JTextArea(4, 56);
+            JTextArea area = new JTextArea(6, 30);
             area.setLineWrap(false);
             return area;
         }

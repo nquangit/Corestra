@@ -15,12 +15,12 @@ final class AuthProviderOption {
     }
 
     static AuthProviderOption manual() {
-        return new AuthProviderOption(AuthProfile.MANUAL_PROVIDER_ID, AuthProfile.MANUAL_PROVIDER_ID);
+        return new AuthProviderOption(AuthProfile.MANUAL_PROVIDER_ID, "Manual");
     }
 
     static AuthProviderOption from(AuthProvider provider) {
         Objects.requireNonNull(provider, "provider");
-        return new AuthProviderOption(provider.id(), provider.name() + " (" + provider.id() + ")");
+        return new AuthProviderOption(provider.id(), provider.name());
     }
 
     String id() {

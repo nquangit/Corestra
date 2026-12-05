@@ -1,6 +1,15 @@
 package dev.nquangit.corestra.ui.access;
 
 import dev.nquangit.corestra.access.auth.AuthFallbackPolicy;
+import dev.nquangit.corestra.access.auth.AuthInjectionLocation;
+import dev.nquangit.corestra.access.auth.AuthInjectionMode;
+import dev.nquangit.corestra.access.auth.AuthInjectionRule;
+import dev.nquangit.corestra.ui.component.FormDialogs;
+import javax.swing.JComboBox;
+import javax.swing.table.DefaultTableModel;
+import javax.swing.table.TableCellEditor;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import dev.nquangit.corestra.access.auth.AuthProvider;
 import dev.nquangit.corestra.access.auth.AuthKeepAliveConfig;
 import dev.nquangit.corestra.access.auth.AuthSuccessRule;
@@ -80,6 +89,59 @@ class AuthProvidersPanelTest {
         assertEquals(1, injectionTable.getModel().getRowCount());
         assertEquals("Authorization", injectionTable.getModel().getValueAt(0, 2));
         assertEquals("Bearer {{auth.accessToken}}", injectionTable.getModel().getValueAt(0, 3));
+    }
+
+    @Test
+    void injectionCellBeingEditedIsSavedAndAnalysisNeverSwapsTheActiveEditor() throws Exception {
+        FlowDefinition login = loginFlow();
+        AuthProviderFormModel model = new AuthProviderFormModel(
+                "Provider", "", true, login.id(), "", "", AuthFallbackPolicy.LOGIN_ONLY,
+                AuthRetryPolicy.NO_RETRY, AuthProvider.DEFAULT_STATE_TTL_SECONDS,
+                List.of(new AuthInjectionRule("rule-1", "Injection", true, AuthInjectionLocation.HEADER,
+                        "Authorization", "Bearer {{auth.accessToken}}", AuthInjectionMode.OVERRIDE)),
+                List.of(), List.of());
+        JPanel form = constructForm(model, List.of(login));
+        JTable injection = descendants(form, JTable.class).stream()
+                .filter(table -> table.getModel().getColumnCount() == 6)
+                .findFirst()
+                .orElseThrow();
+        var toModel = form.getClass().getDeclaredMethod("toModel");
+        toModel.setAccessible(true);
+        AtomicReference<AuthProviderFormModel> whileEditing = new AtomicReference<>();
+        AtomicReference<AuthProviderFormModel> afterCommit = new AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> {
+            try {
+                TableCellEditor valueEditor = injection.getColumnModel().getColumn(3).getCellEditor();
+                assertTrue(injection.editCellAt(0, 3));
+                JComboBox<?> combo = (JComboBox<?>) injection.getEditorComponent();
+                combo.getEditor().setItem("Token {{auth.accessToken}}");
+                // A model change while editing re-runs analysis; it must keep the same, still-active editor.
+                ((DefaultTableModel) injection.getModel()).setValueAt("X-Auth", 0, 2);
+                assertTrue(injection.isEditing());
+                assertSame(valueEditor, injection.getColumnModel().getColumn(3).getCellEditor());
+                assertSame(valueEditor, injection.getCellEditor());
+                whileEditing.set((AuthProviderFormModel) toModel.invoke(form));
+                assertTrue(injection.isEditing(), "reading the form must not end the edit");
+                FormDialogs.commitEdits(form);
+                assertFalse(injection.isEditing());
+                afterCommit.set((AuthProviderFormModel) toModel.invoke(form));
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+        });
+        assertEquals("Token {{auth.accessToken}}", whileEditing.get().injectionRules().getFirst().valueTemplate());
+        assertEquals("X-Auth", whileEditing.get().injectionRules().getFirst().target());
+        assertEquals("Token {{auth.accessToken}}", afterCommit.get().injectionRules().getFirst().valueTemplate());
+        assertEquals("Token {{auth.accessToken}}", injection.getModel().getValueAt(0, 3));
+        assertEquals(Boolean.TRUE, injection.getClientProperty("terminateEditOnFocusLost"));
+    }
+
+    @Test
+    void flowChoicesShowNamesNotIds() throws Exception {
+        FlowDefinition first = loginFlow();
+        FlowDefinition second = new FlowDefinition("other-id", "Login", "", true, first.steps(), null, null, null);
+        assertEquals(java.util.Map.of("login-flow", "Login", "other-id", "Login (2)"),
+                AuthProvidersPanel.flowLabels(List.of(first, second)));
     }
 
     private static JPanel constructForm(AuthProviderFormModel model, List<FlowDefinition> flows) throws Exception {

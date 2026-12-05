@@ -1,14 +1,12 @@
 package dev.nquangit.corestra.ui.access;
 
-import dev.nquangit.corestra.ui.component.StyledButton;
+import dev.nquangit.corestra.ui.component.RowActions;
 
-import javax.swing.JButton;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.table.DefaultTableModel;
 import java.awt.BorderLayout;
-import java.awt.FlowLayout;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -24,14 +22,14 @@ final class KeyValueTablePanel extends JPanel {
                 return true;
             }
         };
-        table = new JTable(tableModel);
-        table.setFillsViewportHeight(true);
+        table = AccessTables.table(tableModel, "Right-click to add a value");
+        RowActions.on(table).add("Add row", this::addRow).separator().remove(this::removeSelectedRow).install();
 
         add(new JScrollPane(table), BorderLayout.CENTER);
-        add(buttons(), BorderLayout.SOUTH);
         setValues(initialValues);
     }
 
+    /** Current rows, including a value still being typed; blank keys are skipped. */
     Map<String, String> values() {
         LinkedHashMap<String, String> values = new LinkedHashMap<>();
         for (int row = 0; row < tableModel.getRowCount(); row++) {
@@ -51,24 +49,24 @@ final class KeyValueTablePanel extends JPanel {
         }
     }
 
-    private JPanel buttons() {
-        JPanel panel = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-        JButton add = StyledButton.neutral("Add Row");
-        JButton remove = StyledButton.danger("Remove Row");
-        add.addActionListener(event -> tableModel.addRow(new Object[]{"", ""}));
-        remove.addActionListener(event -> {
-            int row = table.getSelectedRow();
-            if (row >= 0) {
-                tableModel.removeRow(table.convertRowIndexToModel(row));
-            }
-        });
-        panel.add(add);
-        panel.add(remove);
-        return panel;
+    private void addRow() {
+        AccessTables.commit(table);
+        tableModel.addRow(new Object[]{"", ""});
+        int row = table.convertRowIndexToView(tableModel.getRowCount() - 1);
+        table.setRowSelectionInterval(row, row);
+        table.editCellAt(row, 0);
+    }
+
+    private void removeSelectedRow() {
+        int row = table.getSelectedRow();
+        if (row >= 0) {
+            AccessTables.commit(table);
+            tableModel.removeRow(table.convertRowIndexToModel(row));
+        }
     }
 
     private String valueAt(int row, int column) {
-        Object value = tableModel.getValueAt(row, column);
+        Object value = AccessTables.liveValue(table, row, column);
         return value == null ? "" : value.toString().strip();
     }
 }
