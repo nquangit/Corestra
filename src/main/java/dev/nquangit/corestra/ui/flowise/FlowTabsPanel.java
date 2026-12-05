@@ -296,13 +296,13 @@ public final class FlowTabsPanel extends JTabbedPane {
         panel.add(close);
 
         JPopupMenu menu = buildTabContextMenu(flow);
-        MouseAdapter handler = buildTabHandler(panel, menu);
+        MouseAdapter handler = buildTabHandler(panel, menu, flow);
         installHandler(panel, handler, close);
 
         return panel;
     }
 
-    private MouseAdapter buildTabHandler(JPanel panel, JPopupMenu menu) {
+    private MouseAdapter buildTabHandler(JPanel panel, JPopupMenu menu, FlowDefinition flow) {
         return new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
@@ -310,6 +310,7 @@ public final class FlowTabsPanel extends JTabbedPane {
                 for (int i = 0; i < getTabCount(); i++) {
                     if (getTabComponentAt(i) == panel) { setSelectedIndex(i); break; }
                 }
+                if (e.getClickCount() == 2) renameFlow(flow);
             }
             @Override public void mousePressed(MouseEvent e)  { if (e.isPopupTrigger()) menu.show(e.getComponent(), e.getX(), e.getY()); }
             @Override public void mouseReleased(MouseEvent e) { if (e.isPopupTrigger()) menu.show(e.getComponent(), e.getX(), e.getY()); }
@@ -350,6 +351,13 @@ public final class FlowTabsPanel extends JTabbedPane {
         duplicate.addActionListener(e -> duplicateFlow(flow));
         menu.add(duplicate);
 
+        JMenuItem toggle = new JMenuItem(flow.enabled() ? "Disable" : "Enable");
+        toggle.setToolTipText("Disabled flows are skipped by session handling and auto-trigger");
+        toggle.addActionListener(e -> currentFlow(flow).ifPresent(current -> controller.updateFlow(new FlowDefinition(
+                current.id(), current.name(), current.description(), !current.enabled(),
+                current.steps(), current.rules(), current.aggregation(), current.triggerConfig()))));
+        menu.add(toggle);
+
         if (manualTestingAction != null) {
             JMenuItem manual = new JMenuItem("Copy to Manual Testing");
             manual.addActionListener(e -> controller.flows().stream().filter(f -> f.id().equals(flow.id())).findFirst().ifPresent(manualTestingAction));
@@ -387,7 +395,16 @@ public final class FlowTabsPanel extends JTabbedPane {
         }
         menu.add(colorMenu);
 
+        menu.addSeparator();
+        JMenuItem delete = new JMenuItem("Delete…");
+        delete.addActionListener(e -> deleteFlow(flow));
+        menu.add(delete);
+
         return menu;
+    }
+
+    private java.util.Optional<FlowDefinition> currentFlow(FlowDefinition flow) {
+        return controller.flows().stream().filter(f -> f.id().equals(flow.id())).findFirst();
     }
 
     private static Icon colorSwatch(Color color) {
@@ -446,11 +463,13 @@ public final class FlowTabsPanel extends JTabbedPane {
         controller.setActiveFlow(flow);
     }
 
-    private void renameFlow(FlowDefinition flow) {
+    private void renameFlow(FlowDefinition stale) {
+        FlowDefinition flow = currentFlow(stale).orElse(null);
+        if (flow == null) return;
         String name = (String) JOptionPane.showInputDialog(
                 this, "New name:", "Rename Flow",
                 JOptionPane.PLAIN_MESSAGE, null, null, flow.name());
-        if (name == null || name.isBlank()) return;
+        if (name == null || name.isBlank() || name.strip().equals(flow.name())) return;
         FlowDefinition updated = new FlowDefinition(
                 flow.id(), name.strip(), flow.description(), flow.enabled(),
                 flow.steps(), flow.rules(), flow.aggregation(), flow.triggerConfig());
@@ -499,13 +518,7 @@ public final class FlowTabsPanel extends JTabbedPane {
 
     private void addFlowLastStepAsMatrixTarget(FlowDefinition flow) {
         MatrixTargetPanel form = new MatrixTargetPanel(accessController);
-        int confirm = JOptionPane.showConfirmDialog(
-                this,
-                form,
-                "Add Flow Last Step as Matrix Target",
-                JOptionPane.OK_CANCEL_OPTION,
-                JOptionPane.PLAIN_MESSAGE);
-        if (confirm != JOptionPane.OK_OPTION) {
+        if (!dev.nquangit.corestra.ui.component.FormDialogs.showForm(this, form, "Add Flow Last Step as Matrix Target")) {
             return;
         }
         try {

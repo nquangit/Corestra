@@ -226,8 +226,9 @@ public final class RuleEditorDialog extends JDialog {
         JSpinner regexGroupSpinner = new JSpinner(new SpinnerNumberModel(
                 explicitRegexGroup(existing), 0, 100, 1));
         JTextArea transformsArea = new JTextArea(
-                existing != null ? String.join("\n", existing.transformChain()) : "", 5, 24);
+                existing != null ? String.join("\n", existing.transformChain()) : "", 3, 24);
         transformsArea.setLineWrap(false);
+        transformsArea.setToolTipText("One transform per line, applied top to bottom");
         JLabel regexSourceLabel = new JLabel("Regex input:");
         JLabel regexGroupLabel = new JLabel("Capture group:");
         JLabel regexHelpLabel = new JLabel("Java regex; first match. Group 0 = full match.");
@@ -237,7 +238,7 @@ public final class RuleEditorDialog extends JDialog {
         suggestRegexButton.setToolTipText(selection.isPresent()
                 ? "Build and verify a regex from the text selected in the response editor (or the request editor when the response has no selection). Selections spanning headers and body use FULL_MESSAGE."
                 : "Select a value in the request or response editor before opening this dialog");
-        JTextArea testResultLabel = new JTextArea("", 4, 44);
+        JTextArea testResultLabel = new JTextArea("", 3, 44);
         testResultLabel.setName("extractionPreview");
         testResultLabel.setEditable(false); testResultLabel.setLineWrap(true); testResultLabel.setWrapStyleWord(true);
         AtomicInteger previewVersion = new AtomicInteger();
@@ -302,21 +303,17 @@ public final class RuleEditorDialog extends JDialog {
         });
 
         JPanel form = buildGridForm(new Object[][]{
-                {"Name:", nameField},
-                {"", enabledBox},
-                {"Source side:", sourceSideCombo},
-                {"Extractor type:", extractorTypeCombo},
+                {"Name:", inline(nameField, enabledBox)},
+                {"Source side:", inline(sourceSideCombo, "Type:", extractorTypeCombo)},
                 {"Selector:", selectorField},
                 {"", jsonHelp},
                 {jsonModeLabel, jsonMode},
-                {regexSourceLabel, regexSourceCombo},
-                {regexGroupLabel, regexGroupSpinner},
+                {regexSourceLabel, inline(regexSourceCombo, regexGroupLabel, regexGroupSpinner)},
                 {"", regexHelpLabel},
-                {"", testRegexButton},
-                {"", suggestRegexButton},
+                {"", inline(testRegexButton, suggestRegexButton)},
                 {"Test result:", new JScrollPane(testResultLabel)},
                 {"Target variable:", variableField},
-                {"Transforms (one per line):", new JScrollPane(transformsArea)},
+                {"Transforms:", new JScrollPane(transformsArea)},
                 {"", ValueTransformHelp.controls(transformsArea)},
                 {"", errorLabel}
         });
@@ -490,7 +487,7 @@ public final class RuleEditorDialog extends JDialog {
         JTextField staticValueField = new JTextField(existing != null ? existing.staticValue() : "", 24);
         staticValueField.setName("injectInlineValue");
         JButton insertVariableButton = new JButton("Insert selected variable");
-        JLabel templateHelpLabel = new JLabel("Example: Bearer {{auth.refreshToken}} — placeholders use runtime values.");
+        String templateHelp = "Example: Bearer {{auth.refreshToken}} — placeholders use runtime values.";
         insertVariableButton.addActionListener(event -> {
             String key = selectedVariableKey(sourceKeyCombo);
             if (!key.isBlank() && key.chars().noneMatch(ch -> Character.isWhitespace(ch) || ch == '{' || ch == '}')) {
@@ -512,16 +509,17 @@ public final class RuleEditorDialog extends JDialog {
         timeoutOptions.add(new JLabel("Timeout (s):")); timeoutOptions.add(timeoutSpinner);
         interactiveOptions.add(timeoutOptions, BorderLayout.CENTER);
         JLabel promptLabel = new JLabel("Input prompt:");
-        JLabel interactiveHelp = new JLabel("Ask before this request; cancel or timeout stops execution. Transforms apply below.");
+        promptField.setToolTipText("Asked before this request; cancel or timeout stops execution. Transforms apply to the answer.");
         JTextArea transformsArea = new JTextArea(
-                existing != null ? String.join("\n", existing.transformChain()) : "", 5, 24);
+                existing != null ? String.join("\n", existing.transformChain()) : "", 3, 24);
+        transformsArea.setToolTipText("One transform per line, applied top to bottom");
         JComboBox<InjectRule.WriteStrategy> strategyCombo =
                 new JComboBox<>(InjectRule.WriteStrategy.values());
         JLabel sourceKeyLabel = new JLabel("Variable key:");
         JLabel staticValueLabel = new JLabel("Static value:");
-        JLabel variableHelpLabel = new JLabel(variableOptions.isEmpty()
+        sourceKeyCombo.setToolTipText(variableOptions.isEmpty()
                 ? "No known variables yet; enter a custom runtime key."
-                : "Choose a known key or type a custom key. The flow stores the key, not a profile ID.");
+                : "Choose a known key or type a custom key. The flow stores the key, not a profile.");
         JLabel previewTitle = new JLabel("Preview:");
         JLabel previewLabel = new JLabel(" ");
         JButton saveToProfileButton = new JButton("Save value to profile…");
@@ -543,10 +541,9 @@ public final class RuleEditorDialog extends JDialog {
             boolean isInteractive = sourceTypeCombo.getSelectedItem() == InjectRule.ValueSourceType.INTERACTIVE;
             boolean showVariable = !isStatic && !isInteractive;
             promptLabel.setVisible(isInteractive); promptField.setVisible(isInteractive);
-            interactiveOptions.setVisible(isInteractive); interactiveHelp.setVisible(isInteractive);
+            interactiveOptions.setVisible(isInteractive);
             sourceKeyLabel.setVisible(showVariable);
             sourceKeyCombo.setVisible(showVariable);
-            variableHelpLabel.setVisible(showVariable);
             previewLabel.setVisible(showVariable);
             previewTitle.setVisible(showVariable);
             saveToProfileButton.setVisible(showVariable && accessController != null);
@@ -554,29 +551,21 @@ public final class RuleEditorDialog extends JDialog {
             staticValueLabel.setVisible(isStatic || isTemplate);
             staticValueField.setVisible(isStatic || isTemplate);
             insertVariableButton.setVisible(isTemplate);
-            templateHelpLabel.setVisible(isTemplate);
+            staticValueField.setToolTipText(isTemplate ? templateHelp : null);
         };
         sourceTypeCombo.addActionListener(e -> updateSourceFields.run());
         updateSourceFields.run();
 
         JPanel form = buildGridForm(new Object[][]{
-                {"Name:", nameField},
-                {"", enabledBox},
-                {"Target:", targetCombo},
-                {"Selector:", selectorField},
-                {"Value source:", sourceTypeCombo},
+                {"Name:", inline(nameField, enabledBox)},
+                {"Target:", inline(targetCombo, "Selector:", selectorField)},
+                {"Value source:", inline(sourceTypeCombo, "Write:", strategyCombo)},
                 {sourceKeyLabel, sourceKeyCombo},
-                {"", variableHelpLabel},
-                {previewTitle, previewLabel},
-                {"", saveToProfileButton},
+                {previewTitle, inline(previewLabel, saveToProfileButton)},
                 {promptLabel, promptField},
                 {"", interactiveOptions},
-                {"", interactiveHelp},
-                {staticValueLabel, staticValueField},
-                {"", insertVariableButton},
-                {"", templateHelpLabel},
-                {"Write strategy:", strategyCombo},
-                {"Transforms (one per line):", new JScrollPane(transformsArea)},
+                {staticValueLabel, inline(staticValueField, insertVariableButton)},
+                {"Transforms:", new JScrollPane(transformsArea)},
                 {"", ValueTransformHelp.controls(transformsArea)},
                 {"", errorLabel}
         });
@@ -848,13 +837,8 @@ public final class RuleEditorDialog extends JDialog {
         JPanel content = new JPanel(new BorderLayout(0, 8));
         content.add(fields, BorderLayout.CENTER);
         content.add(effectLabel, BorderLayout.SOUTH);
-        int result = JOptionPane.showConfirmDialog(
-                parent,
-                content,
-                credential ? "Save Credential Value" : "Save Data Value",
-                JOptionPane.OK_CANCEL_OPTION,
-                JOptionPane.PLAIN_MESSAGE);
-        if (result != JOptionPane.OK_OPTION) {
+        if (!dev.nquangit.corestra.ui.component.FormDialogs.showForm(
+                parent, content, credential ? "Save Credential Value" : "Save Data Value")) {
             return;
         }
 
@@ -949,6 +933,30 @@ public final class RuleEditorDialog extends JDialog {
             }
         }
         return panel;
+    }
+
+    /** Lays related small fields out on one row; text fields and scroll panes take the spare width. */
+    private static JPanel inline(Object... parts) {
+        JPanel row = new JPanel(new GridBagLayout());
+        GridBagConstraints c = new GridBagConstraints();
+        c.gridx = 0;
+        c.anchor = GridBagConstraints.WEST;
+        boolean grows = false;
+        for (Object part : parts) {
+            Component component = part instanceof Component given ? given : new JLabel(part.toString());
+            boolean grow = component instanceof JTextField || component instanceof JScrollPane;
+            grows |= grow;
+            c.weightx = grow ? 1 : 0;
+            c.fill = grow ? GridBagConstraints.HORIZONTAL : GridBagConstraints.NONE;
+            c.insets = new Insets(0, c.gridx == 0 ? 0 : 6, 0, 0);
+            row.add(component, c);
+            c.gridx++;
+        }
+        if (!grows) {
+            c.weightx = 1;
+            row.add(Box.createHorizontalGlue(), c);
+        }
+        return row;
     }
 
     private static ExtractRule createExtractRule(

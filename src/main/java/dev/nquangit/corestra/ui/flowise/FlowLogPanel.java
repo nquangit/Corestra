@@ -130,14 +130,14 @@ public final class FlowLogPanel extends JPanel {
         if (!isShowing()) { dirty = true; return; }
         dirty = false;
         var names = new java.util.HashMap<String, String>();
-        controller.flows().forEach(f -> f.steps().forEach(s -> names.put(f.id() + ":" + s.id(), s.name())));
+        controller.flows().forEach(f -> f.steps().forEach(s -> names.put(f.id() + ":" + s.id(), FlowLabels.stepLabel(f, s.id()))));
         boolean namesChanged = !names.equals(stepNames); stepNames = names;
         FlowDefinition active = controller.activeFlow();
         String query = filter.getText().strip().toLowerCase(Locale.ROOT);
         List<FlowExecutionLog.Entry> filtered = new ArrayList<>();
         for (FlowExecutionLog.Entry entry : log.snapshot()) {
             if (!allFlows.isSelected() && active != null && !active.id().equals(entry.flowId())) continue;
-            String searchable = entry.flowName() + " " + stepName(entry) + " " + requestLine(entry) + " " + entry.stepId() + " " + entry.statusCode()
+            String searchable = entry.flowName() + " " + stepName(entry) + " " + requestLine(entry) + " " + entry.statusCode()
                     + " " + entry.errorMessage();
             if (!query.isEmpty() && !searchable.toLowerCase(Locale.ROOT).contains(query)) continue;
             filtered.add(entry);
@@ -170,7 +170,7 @@ public final class FlowLogPanel extends JPanel {
         if (viewersInitialized && entry.equals(displayedEntry)) return;
         displayedEntry = entry;
         viewersInitialized = true;
-        String summary = "Run " + entry.runId() + " | Step " + entry.stepId() + " | " + entry.durationMillis() + " ms"
+        String summary = entry.flowName() + " | " + stepName(entry) + " | " + entry.durationMillis() + " ms"
                 + (entry.errorMessage().isBlank() ? "" : " | " + entry.errorMessage());
         details.setText(summary); details.setCaretPosition(0); details.setToolTipText(summary);
         try {
@@ -198,7 +198,7 @@ public final class FlowLogPanel extends JPanel {
     }
 
     private String stepName(FlowExecutionLog.Entry entry) {
-        return stepNames.getOrDefault(entry.flowId() + ":" + entry.stepId(), entry.stepId());
+        return stepNames.getOrDefault(entry.flowId() + ":" + entry.stepId(), "(deleted step)");
     }
 
     private static String requestLine(FlowExecutionLog.Entry entry) {

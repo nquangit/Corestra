@@ -11,6 +11,8 @@ import dev.nquangit.corestra.access.auth.AuthProfile;
 import dev.nquangit.corestra.access.data.DataProfile;
 import dev.nquangit.corestra.ui.access.AccessUiController;
 
+import dev.nquangit.corestra.ui.component.FormDialogs;
+import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.component.UiTheme;
 
@@ -64,6 +66,7 @@ public final class ExecutionPanel extends JPanel {
     private String selectedAuthProfileId = "";
     private String selectedDataProfileId = "";
     private String customVariablesText = "";
+    private final List<String> rowStepIds = new ArrayList<>();
 
     /**
      * Creates an execution panel wired to the supplied controller.
@@ -101,6 +104,7 @@ public final class ExecutionPanel extends JPanel {
         table.getColumnModel().getColumn(2).setPreferredWidth(45);  // Code
         table.getColumnModel().getColumn(3).setPreferredWidth(95);  // Duration (ms)
         table.getColumnModel().getColumn(4).setPreferredWidth(70);  // Variables
+        RowActions.on(table).edit("Select this step", () -> showStepOfSelectedRow(table)).install();
 
         runButton = StyledButton.success("► Run Flow");
         runButton.setToolTipText("Execute the active flow from first to last enabled step");
@@ -203,10 +207,7 @@ public final class ExecutionPanel extends JPanel {
         custom.add(new JScrollPane(customArea), BorderLayout.CENTER);
         form.add(custom, BorderLayout.CENTER);
 
-        int result = JOptionPane.showConfirmDialog(
-                this, form, "Configure Flowise Run Context",
-                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
-        if (result != JOptionPane.OK_OPTION) {
+        if (!FormDialogs.showForm(this, form, "Configure Flowise Run Context")) {
             return;
         }
         try {
@@ -409,6 +410,7 @@ public final class ExecutionPanel extends JPanel {
     private void refresh() {
         updateButtonState();
         tableModel.setRowCount(0);
+        rowStepIds.clear();
         ExecutionResult result = controller.lastExecutionResult();
         if (result == null) {
             summaryLabel.setText("No execution results yet.");
@@ -431,7 +433,8 @@ public final class ExecutionPanel extends JPanel {
         FlowDefinition active = controller.activeFlow();
         List<StepExecutionRecord> records = result.stepRecords();
         for (StepExecutionRecord record : records) {
-            String stepName = resolveStepName(active, record.stepId());
+            rowStepIds.add(record.stepId());
+            String stepName = FlowLabels.stepLabel(active, record.stepId());
             String status = record.success() ? "OK" : "FAIL";
             long duration = record.completedAtEpochMillis() - record.startedAtEpochMillis();
             tableModel.addRow(new Object[]{
@@ -444,15 +447,11 @@ public final class ExecutionPanel extends JPanel {
         }
     }
 
-    private static String resolveStepName(FlowDefinition flow, String stepId) {
-        if (flow == null) {
-            return stepId;
-        }
-        for (FlowStep step : flow.steps()) {
-            if (step.id().equals(stepId)) {
-                return step.name();
-            }
-        }
-        return stepId;
+    private void showStepOfSelectedRow(JTable table) {
+        int row = table.getSelectedRow();
+        FlowDefinition active = controller.activeFlow();
+        if (active == null || row < 0 || row >= rowStepIds.size()) return;
+        active.steps().stream().filter(step -> step.id().equals(rowStepIds.get(row))).findFirst()
+                .ifPresent(controller::setSelectedStep);
     }
 }

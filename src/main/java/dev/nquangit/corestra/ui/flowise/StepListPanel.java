@@ -514,9 +514,10 @@ public final class StepListPanel extends JPanel {
                         commitDrop(fromId, toIdx);
                         return;
                     }
-                } else {
-                    // Plain click (no drag) — select the step now.
+                } else if (SwingUtilities.isLeftMouseButton(e)) {
+                    // Plain click (no drag) selects; a double-click renames.
                     controller.setSelectedStep(step);
+                    if (e.getClickCount() == 2) SwingUtilities.invokeLater(() -> renameStep(step));
                 }
                 dragging        = false;
                 draggedStepId   = null;
@@ -595,6 +596,17 @@ public final class StepListPanel extends JPanel {
 
     private JPopupMenu buildRowContextMenu(FlowStep step) {
         JPopupMenu menu = new JPopupMenu();
+        JMenuItem renameItem = new JMenuItem("Rename…");
+        renameItem.addActionListener(e -> renameStep(step));
+        JMenuItem duplicateItem = new JMenuItem("Duplicate");
+        duplicateItem.setToolTipText("The copy is added disabled, below this step");
+        duplicateItem.addActionListener(e -> duplicateStep(step));
+        JMenuItem enableItem = new JMenuItem(step.enabled() ? "Disable" : "Enable");
+        enableItem.addActionListener(e -> toggleStepEnabled(step, !step.enabled()));
+        menu.add(renameItem);
+        menu.add(duplicateItem);
+        menu.add(enableItem);
+        menu.addSeparator();
         if (accessController != null) {
             JMenuItem convertItem = new JMenuItem("Convert Step to Access Template");
             convertItem.addActionListener(e -> convertToAccessTemplate(step));
@@ -607,7 +619,7 @@ public final class StepListPanel extends JPanel {
             menu.add(setupItem);
             menu.addSeparator();
         }
-        JMenuItem removeItem = new JMenuItem("Remove Step");
+        JMenuItem removeItem = new JMenuItem("Delete…");
         removeItem.addActionListener(e -> removeStep(step));
         menu.add(removeItem);
         return menu;
@@ -695,6 +707,49 @@ public final class StepListPanel extends JPanel {
                 agg, active.triggerConfig()));
     }
 
+    private void renameStep(FlowStep step) {
+        FlowDefinition active = controller.activeFlow();
+        if (active == null) return;
+        int index = indexOf(active, step.id());
+        if (index < 0) return;
+        FlowStep current = active.steps().get(index);
+        String name = (String) JOptionPane.showInputDialog(this, "Step name:", "Rename Step",
+                JOptionPane.PLAIN_MESSAGE, null, null, current.name());
+        if (name == null || name.isBlank() || name.strip().equals(current.name())) return;
+        replaceStep(active, index, current.withName(name.strip()), false);
+    }
+
+    /** Inserts a disabled copy (new id) right after the step; disabled so a copied auto-trigger cannot double-fire. */
+    private void duplicateStep(FlowStep step) {
+        FlowDefinition active = controller.activeFlow();
+        if (active == null) return;
+        int index = indexOf(active, step.id());
+        if (index < 0) return;
+        FlowStep copy = copyOf(active.steps().get(index), java.util.UUID.randomUUID().toString());
+        replaceStep(active, index + 1, copy, true);
+        controller.setSelectedStep(copy);
+    }
+
+    static FlowStep copyOf(FlowStep s, String newId) {
+        return new FlowStep(newId, s.name() + " (copy)", false, s.notes(), s.requestTemplate(), s.extractRules(),
+                s.injectRules(), s.preconditions(), s.errorStrategy(), s.lastResponseRaw(), s.triggerRule(),
+                s.includeInAggregation(), s.conditionActionRules(), s.sendModeOverride(), s.manualInjectRulesEnabled());
+    }
+
+    private static int indexOf(FlowDefinition flow, String stepId) {
+        for (int i = 0; i < flow.steps().size(); i++) {
+            if (flow.steps().get(i).id().equals(stepId)) return i;
+        }
+        return -1;
+    }
+
+    private void replaceStep(FlowDefinition active, int index, FlowStep step, boolean insert) {
+        List<FlowStep> steps = new ArrayList<>(active.steps());
+        if (insert) steps.add(index, step); else steps.set(index, step);
+        controller.updateFlow(new FlowDefinition(active.id(), active.name(), active.description(), active.enabled(),
+                steps, active.rules(), active.aggregation(), active.triggerConfig()));
+    }
+
     private void convertToAccessTemplate(FlowStep step) {
         FlowDefinition active = controller.activeFlow();
         if (active == null) {
@@ -736,13 +791,8 @@ public final class StepListPanel extends JPanel {
             return;
         }
         MatrixTargetPanel form = new MatrixTargetPanel(accessController);
-        int choice = JOptionPane.showConfirmDialog(
-                this,
-                withSummary(form, "Create a disabled matrix row from this step?", active, step),
-                "Add as Matrix Target",
-                JOptionPane.OK_CANCEL_OPTION,
-                JOptionPane.PLAIN_MESSAGE);
-        if (choice != JOptionPane.OK_OPTION) {
+        if (!dev.nquangit.corestra.ui.component.FormDialogs.showForm(this,
+                withSummary(form, "Create a disabled matrix row from this step?", active, step), "Add as Matrix Target")) {
             return;
         }
         try {
@@ -770,7 +820,7 @@ public final class StepListPanel extends JPanel {
         }
         SetupSuggestionResult suggestion =
                 accessController.suggestSetupFromFlow(active.id(), step.id(), RenderMode.STRICT);
-        JTextArea text = new JTextArea(setupSuggestionText(suggestion));
+        JTextArea text = new JTextArea(setupSuggestionText(suggestion, controller.flows(), active));
         text.setEditable(false);
         text.setLineWrap(true);
         text.setWrapStyleWord(true);
@@ -804,7 +854,9 @@ public final class StepListPanel extends JPanel {
                 + "No HTTP request will be sent. Generated artifacts are disabled by default.";
     }
 
-    private static String setupSuggestionText(SetupSuggestionResult suggestion) {
+    static String setupSuggestionText(SetupSuggestionResult suggestion, List<FlowDefinition> flows, FlowDefinition flow) {
+        String setupFlowId = suggestion.suggestedSetup().setupFlowId();
+        String untilStepId = suggestion.suggestedSetup().untilBeforeStepId();
         StringBuilder text = new StringBuilder();
         text.append("Result: ").append(suggestion.success() ? "RUN_PREFIX can be suggested" : "Manual setup needed")
                 .append('\n');
@@ -813,8 +865,9 @@ public final class StepListPanel extends JPanel {
         }
         text.append('\n').append("Suggested setup: ")
                 .append(suggestion.suggestedSetup().mode()).append('\n')
-                .append("Setup flow: ").append(suggestion.suggestedSetup().setupFlowId()).append('\n')
-                .append("Until before step: ").append(suggestion.suggestedSetup().untilBeforeStepId()).append('\n')
+                .append("Setup flow: ").append(setupFlowId.isBlank() ? "-" : FlowLabels.flowLabel(flows, setupFlowId)).append('\n')
+                .append("Until before step: ").append(untilStepId.isBlank() ? "-"
+                        : FlowLabels.stepLabel(flows, setupFlowId.isBlank() ? flow.id() : setupFlowId, untilStepId)).append('\n')
                 .append("Scenario policy: ").append(suggestion.suggestedSetup().scenarioPolicy()).append('\n');
         text.append('\n').append("Required scenario variables").append('\n');
         if (suggestion.requiredScenarioVariables().isEmpty()) {
@@ -823,7 +876,8 @@ public final class StepListPanel extends JPanel {
             suggestion.requiredScenarioVariables().forEach(ref ->
                     text.append("- ").append(ref.scopedKey())
                             .append(" from ")
-                            .append(suggestion.producerStepIds().getOrDefault(ref, "missing producer"))
+                            .append(suggestion.producerStepIds().containsKey(ref)
+                                    ? FlowLabels.stepLabel(flow, suggestion.producerStepIds().get(ref)) : "missing producer")
                             .append('\n'));
         }
         if (!suggestion.warnings().isEmpty()) {
