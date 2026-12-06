@@ -68,7 +68,8 @@ public final class ConditionActionPanel extends JPanel {
         table.setFillsViewportHeight(true);
         table.getTableHeader().setReorderingAllowed(false);
         RowActions.on(table).add("Add rule", this::addRule).edit(this::editRule)
-                .item("Enable / disable", this::toggleRule).separator().remove(this::removeRule).install();
+                .item("Enable / disable", this::toggleRule).separator().remove(this::removeRule)
+                .clearAll("rules", this::clearAllRules).install();
 
         add(EmptyHint.wrap(table, "No rules. Right-click to add one; rules run after this step's response."),
                 BorderLayout.CENTER);
@@ -139,6 +140,15 @@ public final class ConditionActionPanel extends JPanel {
             return;
         }
         saveStep(step.withConditionActionRules(remove(step.conditionActionRules(), row)));
+    }
+
+    /** Clear all: saves the step with no rules, like removing each one. */
+    void clearAllRules() {
+        FlowStep step = controller.selectedStep();
+        if (step == null || step.conditionActionRules().isEmpty()) {
+            return;
+        }
+        saveStep(step.withConditionActionRules(List.of()));
     }
 
     private void saveStep(FlowStep updatedStep) {
@@ -345,8 +355,13 @@ public final class ConditionActionPanel extends JPanel {
                     "200",
                     false,
                     false,
-                    UUID.randomUUID().toString()})).separator().remove(() -> removeSelected(table, model)).install();
+                    UUID.randomUUID().toString()})).separator().remove(() -> removeSelected(table, model))
+                    .clearAll("conditions", this::clearAll).install();
             add(EmptyHint.wrap(table, "No conditions. Right-click to add one."), BorderLayout.CENTER);
+        }
+
+        void clearAll() {
+            clearRows(table, model);
         }
 
         private void setConditions(List<StepCondition> conditions) {
@@ -473,8 +488,13 @@ public final class ConditionActionPanel extends JPanel {
                             "",
                             UUID.randomUUID().toString()}))
                     .item("Move up", () -> moveSelected(-1)).item("Move down", () -> moveSelected(1))
-                    .separator().remove(() -> removeSelected(table, model)).install();
+                    .separator().remove(() -> removeSelected(table, model))
+                    .clearAll("actions", this::clearAll).install();
             add(EmptyHint.wrap(table, "No actions. Right-click to add one."), BorderLayout.CENTER);
+        }
+
+        void clearAll() {
+            clearRows(table, model);
         }
 
         private void setActions(List<StepAction> actions) {
@@ -595,6 +615,11 @@ public final class ConditionActionPanel extends JPanel {
         if (row >= 0 && row < model.getRowCount()) {
             model.removeRow(row);
         }
+    }
+
+    private static void clearRows(JTable table, DefaultTableModel model) {
+        stopEditing(table);
+        model.setRowCount(0);
     }
 
     private static void stopEditing(JTable table) {

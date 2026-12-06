@@ -15,6 +15,20 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AuthOutcomeRulesTableTest {
     @Test
+    void clearAllRemovesEveryRowAndNotifiesListeners() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var rules = new AuthOutcomeRulesTable("Failure Rules", List.of(
+                    new AuthFailureRule("a", "A", true, AuthRuleType.STATUS_CODE, "401", ""),
+                    new AuthFailureRule("b", "B", true, AuthRuleType.BODY_CONTAINS, "expired", "")), false);
+            int[] changes = {0};
+            rules.addChangeListener(() -> changes[0]++);
+            rules.clearAllRows();
+            assertEquals(List.of(), rules.failureRules());
+            assertTrue(changes[0] > 0, "single-row removes notify listeners; clear all must too");
+        });
+    }
+
+    @Test
     void headerExistsGreysExpectedValueAndChangingTheKindOfRuleClearsStaleValues() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             var rules = new AuthOutcomeRulesTable("Failure Rules", List.of(new AuthFailureRule("f", "F", true,

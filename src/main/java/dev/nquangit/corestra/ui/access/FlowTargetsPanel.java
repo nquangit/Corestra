@@ -12,6 +12,7 @@ import dev.nquangit.corestra.access.matrix.ExpectedResult;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.ui.component.FormDialogs;
+import dev.nquangit.corestra.ui.component.BulkDelete;
 import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.StyledButton;
 
@@ -77,6 +78,7 @@ final class FlowTargetsPanel extends JPanel implements AccessTabPanel {
                 .item("Add as Matrix row…", () -> selectedTarget().ifPresent(this::showMatrixDialog))
                 .separator()
                 .remove("Delete", () -> selectedTarget().ifPresent(this::deleteTarget))
+                .clearAll("flow targets", this::deleteAllTargets)
                 .install();
         preview.setEditable(false);
         preview.setLineWrap(false);
@@ -300,6 +302,13 @@ final class FlowTargetsPanel extends JPanel implements AccessTabPanel {
             controller.deleteFlowTarget(target.id());
             refresh();
         }
+    }
+
+    /** Clear all: deletes every flow target like Delete does, skipping refused ones. */
+    void deleteAllTargets() {
+        BulkDelete.each(this, "Cannot delete Flow Target", controller.flowTargets(), AccessFlowTarget::name,
+                target -> controller.deleteFlowTarget(target.id()));
+        refresh();
     }
 
     private static String stepName(AccessFlowTarget target) {

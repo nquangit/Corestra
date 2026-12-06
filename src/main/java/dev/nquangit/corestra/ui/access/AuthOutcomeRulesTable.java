@@ -80,7 +80,8 @@ public final class AuthOutcomeRulesTable extends JPanel {
         ConditionalCells.install(table, 3, this::usesExpectedValue, null,
                 row -> "Optional: when set, used instead of Expression");
 
-        RowActions.on(table).add("Add rule", this::addRow).separator().remove(this::removeSelectedRow).install();
+        RowActions.on(table).add("Add rule", this::addRow).separator().remove(this::removeSelectedRow)
+                .clearAll("rules", this::clearAllRows).install();
         add(new JScrollPane(table), BorderLayout.CENTER);
         setRules(rules);
     }
@@ -210,6 +211,13 @@ public final class AuthOutcomeRulesTable extends JPanel {
             stopEditing();
             model.removeRow(table.convertRowIndexToModel(row));
         }
+    }
+
+    /** Removes every row like a single remove does; change listeners fire once. */
+    void clearAllRows() {
+        if (!table.isEnabled()) return;
+        stopEditing();
+        model.setRowCount(0);
     }
 
     /** HEADER_EXISTS only reads the header name in Expression. */

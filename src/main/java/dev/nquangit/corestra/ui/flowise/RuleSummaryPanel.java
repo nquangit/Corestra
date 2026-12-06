@@ -110,10 +110,12 @@ public final class RuleSummaryPanel extends JPanel {
 
         RowActions.on(extractTable).add("Add extract rule", this::addExtractRule).edit(this::editSelectedExtractRule)
                 .add("Auto-extract from response…", this::suggestExtractRules)
-                .separator().remove(this::removeSelectedExtractRule).install();
+                .separator().remove(this::removeSelectedExtractRule)
+                .clearAll("extract rules", this::clearAllExtractRules).install();
         RowActions.on(injectTable).add("Add inject rule", this::addInjectRule).edit(this::editSelectedInjectRule)
                 .add("Suggest from earlier steps…", this::suggestInjectRules)
-                .separator().remove(this::removeSelectedInjectRule).install();
+                .separator().remove(this::removeSelectedInjectRule)
+                .clearAll("inject rules", this::clearAllInjectRules).install();
 
         JPanel extractSection = buildSection("Extract Rules", extractTable, this::suggestExtractRules,
                 "No extract rules. Right-click to add, or Auto to pick fields from the response.");
@@ -252,6 +254,12 @@ public final class RuleSummaryPanel extends JPanel {
         });
     }
 
+    void clearAllExtractRules() {
+        FlowStep step = controller.selectedStep();
+        if (step == null || step.extractRules().isEmpty()) return;
+        saveStep(withExtractRules(step, List.of()));
+    }
+
     private void removeSelectedExtractRule() {
         FlowStep step = controller.selectedStep();
         int row = extractTable.getSelectedRow();
@@ -285,6 +293,12 @@ public final class RuleSummaryPanel extends JPanel {
             List<InjectRule> updated = replaceAt(step.injectRules(), row, saved);
             saveStep(withInjectRules(step, updated));
         });
+    }
+
+    void clearAllInjectRules() {
+        FlowStep step = controller.selectedStep();
+        if (step == null || step.injectRules().isEmpty()) return;
+        saveStep(withInjectRules(step, List.of()));
     }
 
     private void removeSelectedInjectRule() {

@@ -23,7 +23,8 @@ final class KeyValueTablePanel extends JPanel {
             }
         };
         table = AccessTables.table(tableModel, "Right-click to add a value");
-        RowActions.on(table).add("Add row", this::addRow).separator().remove(this::removeSelectedRow).install();
+        RowActions.on(table).add("Add row", this::addRow).separator().remove(this::removeSelectedRow)
+                .clearAll("rows", this::clearAllRows).install();
 
         add(new JScrollPane(table), BorderLayout.CENTER);
         setValues(initialValues);
@@ -63,6 +64,11 @@ final class KeyValueTablePanel extends JPanel {
             AccessTables.commit(table);
             tableModel.removeRow(table.convertRowIndexToModel(row));
         }
+    }
+
+    void clearAllRows() {
+        AccessTables.commit(table);
+        tableModel.setRowCount(0);
     }
 
     private String valueAt(int row, int column) {

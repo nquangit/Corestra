@@ -2,6 +2,7 @@ package dev.nquangit.corestra.ui.access;
 
 import dev.nquangit.corestra.access.evaluate.EvaluationProfile;
 import dev.nquangit.corestra.ui.component.FormDialogs;
+import dev.nquangit.corestra.ui.component.BulkDelete;
 import dev.nquangit.corestra.ui.component.RowActions;
 
 import javax.swing.BorderFactory;
@@ -48,6 +49,7 @@ final class EvaluationProfilesPanel extends JPanel implements AccessTabPanel {
                 .edit(() -> selectedProfile().ifPresent(this::showEditor))
                 .separator()
                 .remove("Delete", () -> selectedProfile().ifPresent(this::deleteProfile))
+                .clearAll("evaluation profiles", this::deleteAllProfiles)
                 .install();
 
         add(new JScrollPane(table), BorderLayout.CENTER);
@@ -81,6 +83,13 @@ final class EvaluationProfilesPanel extends JPanel implements AccessTabPanel {
             controller.deleteEvaluationProfile(profile.id());
             refresh();
         }
+    }
+
+    /** Clear all: deletes every profile like Delete does, skipping refused ones. */
+    void deleteAllProfiles() {
+        BulkDelete.each(this, "Cannot delete Evaluation Profile", controller.evaluationProfiles(), EvaluationProfile::name,
+                profile -> controller.deleteEvaluationProfile(profile.id()));
+        refresh();
     }
 
     private java.util.Optional<EvaluationProfile> selectedProfile() {

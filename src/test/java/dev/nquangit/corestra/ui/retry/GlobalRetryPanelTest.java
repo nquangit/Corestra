@@ -21,6 +21,21 @@ import static org.junit.jupiter.api.Assertions.*;
 class GlobalRetryPanelTest {
 
     @Test
+    void clearAllRemovesRulesThenProfilesAndSaves() throws Exception {
+        ProjectSettingsRepository repository = new ProjectSettingsRepository();
+        SwingUtilities.invokeAndWait(() -> {
+            GlobalRetryPanel panel = new GlobalRetryPanel(repository);
+            panel.addPreset("Cloudflare WAF block (stop)");
+            panel.clearAllRules();
+            assertEquals(List.of(), panel.workingProfiles().get(0).rules());
+            panel.clearAllProfiles();
+            assertEquals(List.of(), panel.workingProfiles());
+            assertTrue(panel.save());
+        });
+        assertEquals(List.of(), repository.load().retry().profiles());
+    }
+
+    @Test
     void savingTheLoadedFormKeepsProfilesRulesAndOtherSettings() throws Exception {
         ProjectSettingsRepository repository = new ProjectSettingsRepository();
         RetryProfile cdn = new RetryProfile(null, "CDN host", true, List.of("PROXY", "SCANNER"), false, "cdn\\..*",

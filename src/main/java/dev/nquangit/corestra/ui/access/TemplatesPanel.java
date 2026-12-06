@@ -18,6 +18,7 @@ import dev.nquangit.corestra.access.variable.RenderMode;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
 import dev.nquangit.corestra.ui.component.FormDialogs;
+import dev.nquangit.corestra.ui.component.BulkDelete;
 import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.StyledButton;
 
@@ -96,6 +97,7 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
                 .item("Create owner-vs-others Matrix rows…", this::createOwnerVsOthersRows)
                 .separator()
                 .remove("Delete", this::deleteSelectedTemplates)
+                .clearAll("templates", this::deleteAllTemplates)
                 .install();
 
         issueModel = new DefaultTableModel(new Object[]{"Location", "Placeholder", "Expression", "Type", "Message"}, 0) {
@@ -237,6 +239,13 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
             }
             refresh();
         }
+    }
+
+    /** Clear all: deletes every template like Delete does, skipping refused ones. */
+    void deleteAllTemplates() {
+        BulkDelete.each(this, "Delete Template", controller.templates(), AccessRequestTemplate::name,
+                template -> controller.deleteTemplate(template.id()));
+        refresh();
     }
 
     private void renderPreview() {

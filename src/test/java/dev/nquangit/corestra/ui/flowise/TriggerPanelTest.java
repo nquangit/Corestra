@@ -24,6 +24,23 @@ import static org.junit.jupiter.api.Assertions.*;
 @ResourceLock("MontoyaObjectFactory")
 @ResourceLock("CorestraPromptDialogs")
 class TriggerPanelTest {
+    @Test void clearAllMatchRulesCommitsAnEmptyCriteriaListToTheFlow() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            FlowisePerformanceTest.store = new java.util.concurrent.ConcurrentHashMap<>();
+            var controller = new FlowWorkspaceController(new FlowRepository(FlowisePerformanceTest.persistence(), new FlowSerializer(), new PersistenceMigrationService()));
+            var original = FlowisePerformanceTest.flow("clear");
+            var step = original.steps().getFirst().withTriggerRule(StepTriggerRule.fromTemplate(original.steps().getFirst().requestTemplate()));
+            var flow = new FlowDefinition(original.id(), original.name(), "", true, List.of(step), null, null, null);
+            controller.addFlow(flow); controller.setActiveFlow(flow); controller.setSelectedStep(step);
+            assertEquals(2, step.triggerRule().criteria().size());
+            var panel = new TriggerPanel(controller);
+            panel.clearAllCriteria();
+            assertTrue(controller.selectedStep().triggerRule().criteria().isEmpty());
+            assertTrue(new FlowSerializer().deserialize(new FlowSerializer().serialize(controller.flows())).getFirst()
+                    .steps().getFirst().triggerRule().criteria().isEmpty());
+        });
+    }
+
     @Test void extensionsAreExplicitAndClearingEveryToolDoesNotTurnAllToolsBackOn() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             FlowisePerformanceTest.store = new java.util.concurrent.ConcurrentHashMap<>();

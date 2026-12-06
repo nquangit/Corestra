@@ -78,7 +78,8 @@ public final class ParameterDictionaryPanel extends JPanel implements AutoClosea
         filters.add(new JLabel("Category")); filters.add(category); filters.add(new JLabel("Host")); filters.add(host); filters.add(new JLabel("Word filter")); filters.add(filter);
         vocabulary.add(filters, BorderLayout.NORTH);
         wordTable.setAutoCreateRowSorter(true); wordTable.setFillsViewportHeight(true); wordTable.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
-        RowActions.on(wordTable).remove("Remove selected", () -> { if (job == null && !closed) removeSelected(); }).install();
+        RowActions.on(wordTable).remove("Remove selected", () -> { if (job == null && !closed) removeSelected(); })
+                .clearAll("words", () -> { if (job == null && !closed) removeWords(new HashSet<>(wordModel.rows), "All listed words removed"); }).install();
         vocabulary.add(new JScrollPane(wordTable), BorderLayout.CENTER); vocabulary.add(counts, BorderLayout.SOUTH);
         JTable observations = new JTable(observationModel); observations.setAutoCreateRowSorter(true); observations.setFillsViewportHeight(true);
         JPanel inventory = new JPanel(new BorderLayout());
@@ -153,9 +154,13 @@ public final class ParameterDictionaryPanel extends JPanel implements AutoClosea
     private void removeSelected() {
         Set<WordRow> selected = new HashSet<>(); for (int row : wordTable.getSelectedRows()) selected.add(wordModel.rows.get(wordTable.convertRowIndexToModel(row)));
         if (selected.isEmpty()) return;
+        removeWords(selected, "Selected words removed");
+    }
+
+    private void removeWords(Set<WordRow> selected, String done) {
         String h = selectedHost();
         words.remove(words.snapshot().stream().filter(e -> selected.contains(new WordRow(e.category(), e.word())) && (h.isBlank() || h.equals(e.host()))).toList());
-        refresh(); status("Selected words removed from the current host filter. Future matching traffic/rescan can add them again.");
+        refresh(); status(done + " from the current host filter. Future matching traffic/rescan can add them again.");
     }
 
     private void rescanHistory() {

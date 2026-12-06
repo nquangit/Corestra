@@ -4,6 +4,7 @@ import javax.swing.AbstractAction;
 import javax.swing.JComponent;
 import javax.swing.JList;
 import javax.swing.JMenuItem;
+import javax.swing.JOptionPane;
 import javax.swing.JPopupMenu;
 import javax.swing.JTable;
 import javax.swing.KeyStroke;
@@ -18,6 +19,7 @@ import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.IntConsumer;
+import java.util.function.IntSupplier;
 import java.util.function.IntPredicate;
 
 /**
@@ -28,31 +30,35 @@ import java.util.function.IntPredicate;
  * <pre>RowActions.on(table).add("Add provider", this::add).edit(this::edit).remove(this::remove).install();</pre>
  */
 public final class RowActions {
-    private record Item(String label, Runnable action, boolean needsSelection) { }
+    private record Item(String label, Runnable action, boolean needsSelection, boolean needsRows) {
+        Item(String label, Runnable action, boolean needsSelection) { this(label, action, needsSelection, false); }
+    }
 
     private final JComponent target;
     private final Function<Point, Integer> rowAt;
     private final IntPredicate isSelected;
     private final IntConsumer select;
     private final BooleanSupplier hasSelection;
+    private final IntSupplier rowCount;
     private final List<Item> items = new ArrayList<>();
     private Runnable edit;
     private Runnable remove;
 
     private RowActions(JComponent target, Function<Point, Integer> rowAt, IntPredicate isSelected,
-                       IntConsumer select, BooleanSupplier hasSelection) {
+                       IntConsumer select, BooleanSupplier hasSelection, IntSupplier rowCount) {
         this.target = target;
         this.rowAt = rowAt;
         this.isSelected = isSelected;
         this.select = select;
         this.hasSelection = hasSelection;
+        this.rowCount = rowCount;
     }
 
     /** Starts actions for a table; the table is made to fill its viewport so empty space is clickable. */
     public static RowActions on(JTable table) {
         table.setFillsViewportHeight(true);
         return new RowActions(table, table::rowAtPoint, table::isRowSelected,
-                row -> table.setRowSelectionInterval(row, row), () -> table.getSelectedRow() >= 0);
+                row -> table.setRowSelectionInterval(row, row), () -> table.getSelectedRow() >= 0, table::getRowCount);
     }
 
     /** Starts actions for a list. */
@@ -60,7 +66,7 @@ public final class RowActions {
         return new RowActions(list, point -> {
             int row = list.locationToIndex(point);
             return row >= 0 && list.getCellBounds(row, row).contains(point) ? row : -1;
-        }, list::isSelectedIndex, list::setSelectedIndex, () -> list.getSelectedIndex() >= 0);
+        }, list::isSelectedIndex, list::setSelectedIndex, () -> list.getSelectedIndex() >= 0, () -> list.getModel().getSize());
     }
 
     /** Adds an action that needs no selection (for example "Add provider"). */
@@ -105,6 +111,28 @@ public final class RowActions {
         return this;
     }
 
+    /**
+     * Adds "Clear all…", shown only while there are rows; it asks for confirmation first.
+     *
+     * @param what plural noun for the confirmation, e.g. "rules"
+     */
+    public RowActions clearAll(String what, Runnable action) {
+        items.add(null);
+        items.add(new Item("Clear all…", () -> {
+            int count = rowCount.getAsInt();
+            if (count > 0 && confirmClear.test(count + " " + what)) action.run();
+        }, false, true));
+        return this;
+    }
+
+    /** Asks before clearing; replaceable in tests. */
+    java.util.function.Predicate<String> confirmClear = this::askClear;
+
+    private boolean askClear(String items) {
+        return JOptionPane.showConfirmDialog(target, "Remove all " + items + "? This cannot be undone.", "Clear all",
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.OK_OPTION;
+    }
+
     /** Installs mouse and keyboard bindings on the component. */
     public void install() {
         target.addMouseListener(new MouseAdapter() {
@@ -134,7 +162,7 @@ public final class RowActions {
                 pendingSeparator = menu.getComponentCount() > 0;
                 continue;
             }
-            if (item.needsSelection() && !selected) continue; // hidden, not greyed: users read greyed items as available
+            if (item.needsSelection() && !selected || item.needsRows() && rowCount.getAsInt() == 0) continue; // hidden, not greyed: users read greyed items as available
             if (pendingSeparator) menu.addSeparator();
             pendingSeparator = false;
             JMenuItem menuItem = new JMenuItem(item.label());

@@ -121,6 +121,7 @@ public final class TriggerPanel extends JPanel {
                 .edit(this::editCriterion)
                 .item("Duplicate", this::duplicateCriterion)
                 .remove(this::removeCriterion)
+                .clearAll("match rules", this::clearAllCriteria)
                 .install();
 
         JScrollPane content = new JScrollPane(buildContent());
@@ -309,6 +310,13 @@ public final class TriggerPanel extends JPanel {
         List<MatchCriterion> updated = new ArrayList<>(step.triggerRule().criteria());
         updated.remove(row);
         commitCriteria(step, updated);
+    }
+
+    /** Clear all: commits an empty criteria list, like removing each match rule. */
+    void clearAllCriteria() {
+        FlowStep step = controller.selectedStep();
+        if (step == null || step.triggerRule().criteria().isEmpty()) return;
+        commitCriteria(step, List.of());
     }
 
     private void commitCriteria(FlowStep step, List<MatchCriterion> newCriteria) {

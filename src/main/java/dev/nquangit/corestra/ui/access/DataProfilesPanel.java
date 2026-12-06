@@ -5,6 +5,7 @@ import dev.nquangit.corestra.ui.component.UniqueLabels;
 import dev.nquangit.corestra.access.auth.AuthProfile;
 import dev.nquangit.corestra.access.data.DataProfile;
 import dev.nquangit.corestra.ui.component.FormDialogs;
+import dev.nquangit.corestra.ui.component.BulkDelete;
 import dev.nquangit.corestra.ui.component.RowActions;
 
 import javax.swing.BorderFactory;
@@ -50,6 +51,7 @@ final class DataProfilesPanel extends JPanel implements AccessTabPanel {
                 .edit(() -> selectedProfile().ifPresent(this::showEditor))
                 .separator()
                 .remove("Delete", () -> selectedProfile().ifPresent(this::deleteProfile))
+                .clearAll("data profiles", this::deleteAllProfiles)
                 .install();
 
         add(new JScrollPane(table), BorderLayout.CENTER);
@@ -82,6 +84,13 @@ final class DataProfilesPanel extends JPanel implements AccessTabPanel {
             controller.deleteDataProfile(profile.id());
             refresh();
         }
+    }
+
+    /** Clear all: deletes every profile like Delete does, skipping refused ones. */
+    void deleteAllProfiles() {
+        BulkDelete.each(this, "Cannot delete Data Profile", controller.dataProfiles(), DataProfile::name,
+                profile -> controller.deleteDataProfile(profile.id()));
+        refresh();
     }
 
     private java.util.Optional<DataProfile> selectedProfile() {

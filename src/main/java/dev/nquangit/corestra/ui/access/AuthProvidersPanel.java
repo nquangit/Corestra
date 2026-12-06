@@ -20,6 +20,7 @@ import dev.nquangit.corestra.access.auth.analysis.AuthProviderFlowAnalyzer.AuthP
 import dev.nquangit.corestra.access.auth.analysis.AuthProviderFlowAnalyzer.Severity;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.ui.component.FormDialogs;
+import dev.nquangit.corestra.ui.component.BulkDelete;
 import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.component.UiTheme;
@@ -84,6 +85,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                 .edit(whenEditable(() -> selectedProvider().ifPresent(this::showEditor)))
                 .separator()
                 .remove("Delete", whenEditable(() -> selectedProvider().ifPresent(this::deleteProvider)))
+                .clearAll("auth providers", whenEditable(this::deleteAllProviders))
                 .install();
 
         add(new JScrollPane(table), BorderLayout.CENTER);
@@ -143,6 +145,13 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                         "Cannot delete Auth Provider", JOptionPane.ERROR_MESSAGE);
             }
         }
+    }
+
+    /** Clear all: deletes every provider like Delete does, skipping ones still in use. */
+    void deleteAllProviders() {
+        BulkDelete.each(this, "Cannot delete Auth Provider", controller.authProviders(), AuthProvider::name,
+                provider -> controller.deleteAuthProvider(provider.id()));
+        refresh();
     }
 
     private java.util.Optional<AuthProvider> selectedProvider() {
@@ -652,6 +661,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                     .add("Generate from flow", this::addSuggestedRules)
                     .separator()
                     .remove(this::removeSelectedRow)
+                    .clearAll("injection rules", this::clearAllRows)
                     .install();
 
             add(new JScrollPane(table), BorderLayout.CENTER);
@@ -752,6 +762,11 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                 AccessTables.commit(table);
                 model.removeRow(table.convertRowIndexToModel(row));
             }
+        }
+
+        void clearAllRows() {
+            AccessTables.commit(table);
+            model.setRowCount(0);
         }
 
         private String stringAt(int row, int column) {

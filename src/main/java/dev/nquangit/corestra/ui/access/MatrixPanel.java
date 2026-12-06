@@ -40,6 +40,7 @@ import dev.nquangit.corestra.access.template.AccessRequestTemplate;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.ui.component.ConditionalCells;
 import dev.nquangit.corestra.ui.component.FormDialogs;
+import dev.nquangit.corestra.ui.component.BulkDelete;
 import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.StyledButton;
 
@@ -132,6 +133,7 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                 .item("Run race…", whenIdle(() -> selectedTestCase().ifPresent(this::showRaceDialog)))
                 .separator()
                 .remove("Delete", whenIdle(() -> selectedTestCase().ifPresent(this::deleteTestCase)))
+                .clearAll("Matrix rows", whenIdle(this::deleteAllTestCases))
                 .install();
 
         add(toolbar(), BorderLayout.NORTH);
@@ -624,6 +626,13 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
             controller.deleteTestCase(testCase.id());
             refresh();
         }
+    }
+
+    /** Clear all: deletes every Matrix row like Delete does, skipping refused ones. */
+    void deleteAllTestCases() {
+        BulkDelete.each(this, "Delete Matrix Row", controller.testCases(), AccessTestCase::name,
+                testCase -> controller.deleteTestCase(testCase.id()));
+        refresh();
     }
 
     private java.util.Optional<AccessTestCase> selectedTestCase() {
@@ -1319,6 +1328,10 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                         if (row >= 0) {
                             model.removeRow(table.convertRowIndexToModel(row));
                         }
+                    })
+                    .clearAll("post-checks", () -> {
+                        FormDialogs.commitEdits(table);
+                        model.setRowCount(0);
                     })
                     .install();
             JComponent view = EmptyHint.wrap(table, "No post-checks. Right-click to add one.");

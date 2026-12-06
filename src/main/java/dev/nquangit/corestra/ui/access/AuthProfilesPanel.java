@@ -5,6 +5,7 @@ import dev.nquangit.corestra.ui.component.UniqueLabels;
 import dev.nquangit.corestra.access.auth.AuthProfile;
 import dev.nquangit.corestra.access.auth.AuthProvider;
 import dev.nquangit.corestra.ui.component.FormDialogs;
+import dev.nquangit.corestra.ui.component.BulkDelete;
 import dev.nquangit.corestra.ui.component.RowActions;
 
 import javax.swing.BorderFactory;
@@ -55,6 +56,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
                 .item("Clear auth state", whenEditable(() -> selectedProfile().ifPresent(this::clearState)))
                 .separator()
                 .remove("Delete", whenEditable(() -> selectedProfile().ifPresent(this::deleteProfile)))
+                .clearAll("auth profiles", whenEditable(this::deleteAllProfiles))
                 .install();
 
         add(new JScrollPane(table), BorderLayout.CENTER);
@@ -114,6 +116,13 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
                 showEditError(exception);
             }
         }
+    }
+
+    /** Clear all: deletes every profile like Delete does, skipping refused ones. */
+    void deleteAllProfiles() {
+        BulkDelete.each(this, "Cannot delete Auth Profile", controller.authProfiles(), AuthProfile::name,
+                profile -> controller.deleteAuthProfile(profile.id()));
+        refresh();
     }
 
     private java.util.Optional<AuthProfile> selectedProfile() {

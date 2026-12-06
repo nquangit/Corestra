@@ -6,6 +6,7 @@ import dev.nquangit.corestra.ui.component.EmptyHint;
 import dev.nquangit.corestra.ui.component.UniqueLabels;
 
 import dev.nquangit.corestra.ui.component.FormDialogs;
+import dev.nquangit.corestra.ui.component.BulkDelete;
 import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.StableSidebarSplitPane;
 
@@ -236,6 +237,7 @@ public final class SessionHandlerPanel extends JPanel {
                 .edit("Rename", this::focusNameField)
                 .separator()
                 .remove("Delete profile", this::deleteSelectedProfile)
+                .clearAll("session profiles", this::deleteAllProfiles)
                 .install();
 
         JPanel side = new JPanel(new BorderLayout(0, 4));
@@ -249,8 +251,8 @@ public final class SessionHandlerPanel extends JPanel {
         JTabbedPane tabs = new JTabbedPane();
         tabs.addTab("General", buildGeneralTab());
         tabs.addTab("Scope", buildScopeTab());
-        tabs.addTab("Injection", buildRuleTab(injectionTable, this::addInjectionRule, this::removeSelectedInjectionRule));
-        tabs.addTab("Extraction", buildRuleTab(extractionTable, this::addExtractionRule, this::removeSelectedExtractionRule));
+        tabs.addTab("Injection", buildRuleTab(injectionTable, injectionModel, this::addInjectionRule, this::removeSelectedInjectionRule));
+        tabs.addTab("Extraction", buildRuleTab(extractionTable, extractionModel, this::addExtractionRule, this::removeSelectedExtractionRule));
         tabs.addTab("Scheduler", buildSchedulerTab());
         tabs.addTab("State", buildStateTab());
         tabs.setToolTipTextAt(2, "Optional traffic-specific rules applied after linked Auth Provider injection rules.");
@@ -364,13 +366,17 @@ public final class SessionHandlerPanel extends JPanel {
         scopeLogicHint.setText(hint);
     }
 
-    private JPanel buildRuleTab(JTable table, Runnable addAction, Runnable removeAction) {
+    private JPanel buildRuleTab(JTable table, DefaultTableModel model, Runnable addAction, Runnable removeAction) {
         table.putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
         RowActions.on(table)
                 .add("Add rule", addAction)
                 .item("Duplicate", () -> duplicateSelectedRow(table))
                 .separator()
                 .remove(removeAction)
+                .clearAll("rules", () -> {
+                    stopEditing(table);
+                    model.setRowCount(0);
+                })
                 .install();
         JPanel panel = new JPanel(new BorderLayout());
         panel.add(EmptyHint.wrap(table, "No rules. Right-click to add one."), BorderLayout.CENTER);
@@ -795,6 +801,14 @@ public final class SessionHandlerPanel extends JPanel {
             sessionManager.deleteProfile(profile.id());
             refreshProfiles(SessionProfile.GENERAL_ID);
         }
+    }
+
+    /** Clear all: deletes every profile like Delete profile does; General is kept. */
+    void deleteAllProfiles() {
+        BulkDelete.each(this, "Session Handler",
+                sessionManager.profiles().stream().filter(profile -> !profile.isGeneral()).toList(),
+                SessionProfile::name, profile -> sessionManager.deleteProfile(profile.id()));
+        refreshProfiles(SessionProfile.GENERAL_ID);
     }
 
     private boolean saveCurrentProfileFromUi() {

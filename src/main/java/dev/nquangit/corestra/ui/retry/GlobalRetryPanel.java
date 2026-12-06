@@ -191,6 +191,7 @@ public final class GlobalRetryPanel extends JPanel {
                     profiles.remove(profileIndex);
                     return Math.min(profileIndex, profiles.size() - 1);
                 }))
+                .clearAll("profiles", this::clearAllProfiles)
                 .install();
         JPanel panel = new JPanel(new BorderLayout());
         panel.setBorder(BorderFactory.createTitledBorder("Profiles (first match wins)"));
@@ -269,6 +270,7 @@ public final class GlobalRetryPanel extends JPanel {
                     rules.remove(ruleIndex);
                     return Math.min(ruleIndex, rules.size() - 1);
                 }))
+                .clearAll("rules", this::clearAllRules)
                 .install();
         JButton addPreset = StyledButton.neutral("Add preset...");
         addPreset.setToolTipText("Insert a ready-made rule below the selected one");
@@ -338,6 +340,7 @@ public final class GlobalRetryPanel extends JPanel {
                     int row = conditionTable.getSelectedRow();
                     if (row >= 0) conditionModel.remove(row);
                 }))
+                .clearAll("conditions", this::clearAllConditions)
                 .install();
 
         JPanel conditions = new JPanel(new BorderLayout(0, 4));
@@ -584,6 +587,24 @@ public final class GlobalRetryPanel extends JPanel {
         ruleTableModel.fireTableRowsUpdated(ruleIndex, ruleIndex);
     }
 
+    void clearAllProfiles() {
+        mutateProfiles(() -> {
+            profiles.clear();
+            return -1;
+        });
+    }
+
+    void clearAllRules() {
+        mutateRules(() -> {
+            rules.clear();
+            return -1;
+        });
+    }
+
+    void clearAllConditions() {
+        editConditions(conditionModel::clear);
+    }
+
     private void mutateProfiles(java.util.function.IntSupplier change) {
         if (!tryCommit()) return;
         int target = change.getAsInt();
@@ -819,6 +840,11 @@ public final class GlobalRetryPanel extends JPanel {
 
         void remove(int index) {
             rows.remove(index);
+            fireTableDataChanged();
+        }
+
+        void clear() {
+            rows.clear();
             fireTableDataChanged();
         }
 

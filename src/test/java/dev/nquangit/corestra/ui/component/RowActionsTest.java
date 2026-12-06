@@ -51,6 +51,27 @@ class RowActionsTest {
     }
 
     @Test
+    void clearAllShowsOnlyWithRowsAndRunsOnlyAfterConfirmation() {
+        JTable table = table(false);
+        AtomicInteger clears = new AtomicInteger();
+        java.util.List<String> asked = new java.util.ArrayList<>();
+        RowActions actions = RowActions.on(table).add("Add", () -> { }).clearAll("rules", clears::incrementAndGet);
+        actions.confirmClear = question -> { asked.add(question); return asked.size() > 1; };
+
+        JPopupMenu menu = actions.menu();
+        JMenuItem clear = (JMenuItem) menu.getComponent(menu.getComponentCount() - 1);
+        assertEquals("Clear all…", clear.getText());
+        clear.doClick();
+        assertEquals(0, clears.get());
+        clear.doClick();
+        assertEquals(1, clears.get());
+        assertEquals("2 rules", asked.getFirst());
+
+        ((DefaultTableModel) table.getModel()).setRowCount(0);
+        assertEquals(1, actions.menu().getComponentCount());
+    }
+
+    @Test
     void menuHidesRowActionsWithoutSelection() {
         JTable table = table(false);
         RowActions actions = RowActions.on(table).add("Add", () -> { }).separator()

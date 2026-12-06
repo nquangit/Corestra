@@ -171,6 +171,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
                 .item("Copy placeholder", guarded(copyPlaceholder))
                 .separator()
                 .remove(guarded(() -> { int row = variableTable.getSelectedRow(); if (row >= 0) variables.removeRow(variableTable.convertRowIndexToModel(row)); }))
+                .clearAll("variables", guarded(() -> { FormDialogs.commitEdits(variableTable); variables.setRowCount(0); }))
                 .install();
         JPanel panel = new JPanel(new BorderLayout());
         panel.add(EmptyHint.wrap(variableTable, "No runtime variables. Right-click to add or load Auth / Data."), BorderLayout.CENTER);

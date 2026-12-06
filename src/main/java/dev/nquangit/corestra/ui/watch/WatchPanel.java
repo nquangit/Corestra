@@ -6,6 +6,7 @@ import burp.api.montoya.ui.editor.HttpRequestEditor;
 import dev.nquangit.corestra.flow.rule.ExtractRule;
 import dev.nquangit.corestra.ui.component.ConditionalCells;
 import dev.nquangit.corestra.ui.component.EmptyHint;
+import dev.nquangit.corestra.ui.component.BulkDelete;
 import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.StableSidebarSplitPane;
 import dev.nquangit.corestra.ui.component.StyledButton;
@@ -272,6 +273,7 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
                 .item("Duplicate", this::duplicateWatch)
                 .separator()
                 .remove("Delete", this::deleteWatch)
+                .clearAll("watches", this::deleteAllWatches)
                 .install();
         panel.add(new JScrollPane(watchTable), BorderLayout.CENTER);
         return panel;
@@ -280,11 +282,11 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
     private JComponent editorPanel() {
         editorTabs.addTab("General", generalTab());
         editorTabs.addTab("Probe", probeTab());
-        editorTabs.addTab("Request variables", tableTab(variablesTable, variablesModel, "Add variable",
+        editorTabs.addTab("Request variables", tableTab(variablesTable, variablesModel, "Add variable", "variables",
                 () -> WatchEditorModel.newVariable(UUID.randomUUID().toString()),
                 "Read from the live Repeater request; use as {{name}} in expressions and the probe. "
                         + "JSON_PATH: $.amount | REGEX: amount=(\\d+) | HEADER/COOKIE: name."));
-        editorTabs.addTab("Observations", tableTab(observationsTable, observationsModel, "Add observation",
+        editorTabs.addTab("Observations", tableTab(observationsTable, observationsModel, "Add observation", "observations",
                 () -> WatchEditorModel.newObservation(UUID.randomUUID().toString()),
                 "JSON_SELECTOR/REGEX: one key = name. JSON_COLLECTION: items path ($.accounts) + element key/value dot paths "
                         + "(accountNo, balance.available) → name[key]. REGEX_COLLECTION: regex with (?<key>…) and (?<value>…)."));
@@ -360,7 +362,7 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
     }
 
     private JComponent expectationsTab() {
-        JComponent table = tableTab(expectationsTable, expectationsModel, "Add expectation",
+        JComponent table = tableTab(expectationsTable, expectationsModel, "Add expectation", "expectations",
                 () -> WatchEditorModel.newExpectation(UUID.randomUUID().toString()), null);
         JTextArea help = new JTextArea(WatchEditorModel.EXPRESSION_HELP, 3, 20);
         help.setEditable(false);
@@ -398,7 +400,7 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
     }
 
     /** Inline-editable rows: double-click edits a cell, right-click adds / reorders / removes. */
-    private <T> JComponent tableTab(JTable table, RecordTableModel<T> model, String addLabel,
+    private <T> JComponent tableTab(JTable table, RecordTableModel<T> model, String addLabel, String plural,
                                     java.util.function.Supplier<T> factory, String hint) {
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
@@ -424,6 +426,10 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
                     stopEditing(table);
                     int row = table.getSelectedRow();
                     if (row >= 0) model.remove(row);
+                })
+                .clearAll(plural, () -> {
+                    stopEditing(table);
+                    model.setRows(List.of());
                 })
                 .install();
         return new JScrollPane(table);
@@ -553,6 +559,14 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
         reloadList();
         if (listModel.getRowCount() > 0) watchTable.setRowSelectionInterval(0, 0);
         else showDefinition(null);
+    }
+
+    /** Clear all: deletes every listed watch like Delete does. */
+    void deleteAllWatches() {
+        current = null;
+        BulkDelete.each(this, "Watch", listModel.rows, WatchDefinition::name, watch -> repository.delete(watch.id()));
+        reloadList();
+        showDefinition(null);
     }
 
     private void selectById(String id) {

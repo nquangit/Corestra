@@ -16,6 +16,20 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ConditionActionEditorTest {
+    @Test void clearAllEmptiesActionAndConditionTables() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var actions = new ConditionActionPanel.ActionTable(List.of(
+                    new StepAction("a", "Sleep", true, StepActionType.SLEEP, Map.of("seconds", "1")),
+                    new StepAction("b", "Break", true, StepActionType.BREAK_FLOW, Map.of())), List.of());
+            actions.clearAll();
+            assertEquals(List.of(), actions.actions());
+            assertEquals(0, findTable(actions).getRowCount());
+            var conditions = new ConditionActionPanel.ConditionTable(List.of(status(StepConditionOperator.EQUALS, "429")));
+            conditions.clearAll();
+            assertEquals(List.of(), conditions.conditions());
+        });
+    }
+
     @Test void savedRetryBudgetRemainsEditableAndSurvivesAnUnrelatedEditAndSerialization() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             for (var type : List.of(StepActionType.RETRY_CURRENT_STEP, StepActionType.RETRY_FLOW_FROM_START)) {

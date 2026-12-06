@@ -90,6 +90,7 @@ final class SessionScopeEditorPanel extends JPanel {
                 .edit("Rename rule…", this::renameSelectedRule)
                 .separator()
                 .remove("Remove rule", this::removeRuleAction)
+                .clearAll("scope rules", this::clearRulesAction)
                 .install();
         RowActions.on(table)
                 .add("Add condition", this::addConditionAction)
@@ -97,6 +98,7 @@ final class SessionScopeEditorPanel extends JPanel {
                 .item("Move condition to…", this::moveSelectedCondition)
                 .separator()
                 .remove("Remove condition", this::removeConditionAction)
+                .clearAll("conditions", this::clearConditionsAction)
                 .install();
 
         JPanel left = new JPanel(new BorderLayout(0, 4));
@@ -173,6 +175,21 @@ final class SessionScopeEditorPanel extends JPanel {
     void removeRuleAction() {
         String group = selectedGroup();
         if (custom && !SessionScopeTableModel.COMMON.equals(group)) mutate.accept(() -> model.removeRule(group));
+    }
+
+    /** Clear all: removes every named rule; shared conditions stay, as with Remove rule. */
+    void clearRulesAction() {
+        if (custom) mutate.accept(() -> model.ruleNames().stream()
+                .filter(name -> !SessionScopeTableModel.COMMON.equals(name)).forEach(model::removeRule));
+    }
+
+    /** Clear all: removes every condition shown for the selected group, one by one like Remove condition. */
+    void clearConditionsAction() {
+        if (custom) mutate.accept(() -> {
+            for (int view = table.getRowCount() - 1; view >= 0; view--) {
+                model.removeCondition(table.convertRowIndexToModel(view));
+            }
+        });
     }
 
     void setCustomEnabled(boolean enabled) {
