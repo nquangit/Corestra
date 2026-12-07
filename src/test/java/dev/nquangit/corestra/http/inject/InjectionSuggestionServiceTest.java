@@ -45,6 +45,37 @@ class InjectionSuggestionServiceTest {
         assertEquals(List.of(), new InjectionSuggestionService().suggest(flow(first, current, later), current));
     }
 
+    @Test
+    void suggestsStoredVariablesByKeyNameAndByValue() {
+        FlowStep first = step("first", request("/first"), List.of(extract("token")), List.of());
+        FlowStep login = step("login", new StoredRequestTemplate("POST", "https", "example.test", 443, "/login",
+                List.of("Content-Type: application/json"),
+                "{\"Username\":\"alice\",\"pass\":\"S3cret!\",\"token\":\"old\",\"remember\":true}"),
+                List.of(), List.of());
+        java.util.Map<String, String> stored = new java.util.LinkedHashMap<>();
+        stored.put("credentials.username", "someone-else");
+        stored.put("credentials.password", "S3cret!");
+        stored.put("data.token", "ignored");
+
+        List<InjectionSuggestionService.Suggestion> result =
+                new InjectionSuggestionService().suggest(flow(first, login), login, stored);
+
+        assertEquals(List.of("Username", "pass", "token"),
+                result.stream().map(suggestion -> suggestion.rule().targetSelector()).toList());
+        assertEquals(List.of("credentials.username", "credentials.password", "token"),
+                result.stream().map(suggestion -> suggestion.rule().valueSourceKey()).toList(),
+                "name match, value match, and the earlier extractor wins over data.token");
+    }
+
+    @Test
+    void storedVariablesWorkWithoutEarlierSteps() {
+        FlowStep login = step("login", request("/login?user=bob"), List.of(), List.of());
+        List<InjectionSuggestionService.Suggestion> result = new InjectionSuggestionService()
+                .suggest(flow(login), login, java.util.Map.of("credentials.user", "x"));
+        assertEquals(1, result.size());
+        assertEquals(InjectRule.Target.REQUEST_QUERY_PARAMETER, result.getFirst().rule().target());
+    }
+
     private static ExtractRule extract(String variable) {
         return new ExtractRule(variable, "Extract " + variable, true, ExtractRule.SourceSide.RESPONSE,
                 ExtractRule.ExtractorType.HEADER, "X-" + variable, variable, List.of());
