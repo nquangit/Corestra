@@ -75,6 +75,9 @@ final class FlowTargetsPanel extends JPanel implements AccessTabPanel {
         RowActions.on(table)
                 .add("Add flow target…", this::showAddDialog)
                 .edit("Edit…", () -> selectedTarget().ifPresent(this::showEditDialog))
+                .item("Duplicate", () -> selectedTarget().ifPresent(target -> AccessTables.duplicate(
+                        table, 7, "Flow Target",
+                        () -> controller.duplicateFlowTarget(target.id()).id(), this::refresh)))
                 .item("Add as Matrix row…", () -> selectedTarget().ifPresent(this::showMatrixDialog))
                 .separator()
                 .remove("Delete", () -> selectedTarget().ifPresent(this::deleteTarget))

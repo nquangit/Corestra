@@ -49,6 +49,8 @@ final class DataProfilesPanel extends JPanel implements AccessTabPanel {
         RowActions.on(table)
                 .add("Add data profile", () -> showEditor(null))
                 .edit(() -> selectedProfile().ifPresent(this::showEditor))
+                .item("Duplicate", () -> duplicate(false))
+                .item("Duplicate as blank template", () -> duplicate(true))
                 .separator()
                 .remove("Delete", () -> selectedProfile().ifPresent(this::deleteProfile))
                 .clearAll("data profiles", this::deleteAllProfiles)
@@ -84,6 +86,11 @@ final class DataProfilesPanel extends JPanel implements AccessTabPanel {
             controller.deleteDataProfile(profile.id());
             refresh();
         }
+    }
+
+    private void duplicate(boolean blankValues) {
+        selectedProfile().ifPresent(profile -> AccessTables.duplicate(table, 3, "Data Profile",
+                () -> controller.duplicateDataProfile(profile.id(), blankValues).id(), this::refresh));
     }
 
     /** Clear all: deletes every profile like Delete does, skipping refused ones. */

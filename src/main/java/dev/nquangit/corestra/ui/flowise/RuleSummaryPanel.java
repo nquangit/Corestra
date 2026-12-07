@@ -109,10 +109,12 @@ public final class RuleSummaryPanel extends JPanel {
         injectTable  = buildTable(injectModel);
 
         RowActions.on(extractTable).add("Add extract rule", this::addExtractRule).edit(this::editSelectedExtractRule)
+                .item("Duplicate", () -> duplicateSelected(extractTable, true))
                 .add("Auto-extract from response…", this::suggestExtractRules)
                 .separator().remove(this::removeSelectedExtractRule)
                 .clearAll("extract rules", this::clearAllExtractRules).install();
         RowActions.on(injectTable).add("Add inject rule", this::addInjectRule).edit(this::editSelectedInjectRule)
+                .item("Duplicate", () -> duplicateSelected(injectTable, false))
                 .add("Suggest from earlier steps…", this::suggestInjectRules)
                 .separator().remove(this::removeSelectedInjectRule)
                 .clearAll("inject rules", this::clearAllInjectRules).install();
@@ -258,6 +260,16 @@ public final class RuleSummaryPanel extends JPanel {
         FlowStep step = controller.selectedStep();
         if (step == null || step.extractRules().isEmpty()) return;
         saveStep(withExtractRules(step, List.of()));
+    }
+
+    private void duplicateSelected(JTable table, boolean extract) {
+        FlowStep step = controller.selectedStep();
+        int row = table.getSelectedRow();
+        if (step == null || row < 0 || row >= (extract ? step.extractRules() : step.injectRules()).size()) return;
+        saveStep(extract
+                ? withExtractRules(step, RuleDuplicates.extract(step.extractRules(), row))
+                : withInjectRules(step, RuleDuplicates.inject(step.injectRules(), row)));
+        if (row + 1 < table.getRowCount()) table.setRowSelectionInterval(row + 1, row + 1);
     }
 
     private void removeSelectedExtractRule() {

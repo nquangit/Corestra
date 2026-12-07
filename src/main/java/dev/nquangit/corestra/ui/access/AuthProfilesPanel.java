@@ -53,6 +53,8 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         RowActions.on(table)
                 .add("Add profile", whenEditable(() -> showEditor(null)))
                 .edit(whenEditable(() -> selectedProfile().ifPresent(this::showEditor)))
+                .item("Duplicate", whenEditable(() -> duplicate(false)))
+                .item("Duplicate as blank template", whenEditable(() -> duplicate(true)))
                 .item("Clear auth state", whenEditable(() -> selectedProfile().ifPresent(this::clearState)))
                 .separator()
                 .remove("Delete", whenEditable(() -> selectedProfile().ifPresent(this::deleteProfile)))
@@ -69,6 +71,11 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
                 action.run();
             }
         };
+    }
+
+    private void duplicate(boolean blankValues) {
+        selectedProfile().ifPresent(profile -> AccessTables.duplicate(table, 5, "Auth Profile",
+                () -> controller.duplicateAuthProfile(profile.id(), blankValues).id(), this::refresh));
     }
 
     private void clearState(AuthProfile profile) {

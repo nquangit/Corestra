@@ -47,6 +47,9 @@ final class EvaluationProfilesPanel extends JPanel implements AccessTabPanel {
         RowActions.on(table)
                 .add("Add evaluation profile", () -> showEditor(null))
                 .edit(() -> selectedProfile().ifPresent(this::showEditor))
+                .item("Duplicate", () -> selectedProfile().ifPresent(profile -> AccessTables.duplicate(
+                        table, 6, "Evaluation Profile",
+                        () -> controller.duplicateEvaluationProfile(profile.id()).id(), this::refresh)))
                 .separator()
                 .remove("Delete", () -> selectedProfile().ifPresent(this::deleteProfile))
                 .clearAll("evaluation profiles", this::deleteAllProfiles)

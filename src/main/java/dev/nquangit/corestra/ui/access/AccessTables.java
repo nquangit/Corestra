@@ -4,6 +4,7 @@ import dev.nquangit.corestra.ui.component.EmptyHint;
 
 import javax.swing.DefaultCellEditor;
 import javax.swing.JComboBox;
+import javax.swing.JOptionPane;
 import javax.swing.JTable;
 import javax.swing.UIManager;
 import javax.swing.text.JTextComponent;
@@ -15,6 +16,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 /** Table helpers shared by the Authentication / Access editors: empty hints, safe inline editing, readable labels. */
 final class AccessTables {
@@ -30,6 +32,35 @@ final class AccessTables {
         table.setFillsViewportHeight(true);
         table.putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
         return table;
+    }
+
+    /**
+     * Runs a controller duplicate ({@code duplicate} returns the copy's id), refreshes the table and
+     * selects the copy; a refused copy is reported in a dialog titled {@code what}.
+     */
+    static void duplicate(JTable table, int idColumn, String what, Supplier<String> duplicate, Runnable refresh) {
+        try {
+            String copyId = duplicate.get();
+            refresh.run();
+            selectId(table, idColumn, copyId);
+        } catch (IllegalArgumentException | IllegalStateException exception) {
+            JOptionPane.showMessageDialog(table, exception.getMessage(), "Cannot duplicate " + what,
+                    JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    /** Selects and scrolls to the row whose (possibly hidden) model column {@code idColumn} equals {@code id}. */
+    static void selectId(JTable table, int idColumn, String id) {
+        for (int row = 0; row < table.getModel().getRowCount(); row++) {
+            if (id.equals(table.getModel().getValueAt(row, idColumn))) {
+                int view = table.convertRowIndexToView(row);
+                if (view >= 0) {
+                    table.setRowSelectionInterval(view, view);
+                    table.scrollRectToVisible(table.getCellRect(view, 0, true));
+                }
+                return;
+            }
+        }
     }
 
     /** Commits the active cell edit (cancelling it if the editor rejects the value). Safe to call any time. */

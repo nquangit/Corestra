@@ -88,6 +88,12 @@ public final class InjectRule {
         return interactiveInput;
     }
 
+    /** Returns this rule under a new id, name and enabled flag, preserving every other field. */
+    public InjectRule copyAs(String id, String name, boolean enabled) {
+        return new InjectRule(id, name, enabled, target, targetSelector, valueSourceType, valueSourceKey, staticValue,
+                writeStrategy, transformChain, ruleType, interactiveInput);
+    }
+
     /**
      * Creates an injection rule without an explicit serialized rule type.
      *

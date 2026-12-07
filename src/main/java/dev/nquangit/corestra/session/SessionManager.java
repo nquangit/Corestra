@@ -30,6 +30,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import dev.nquangit.corestra.util.Duplicates;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
@@ -190,6 +191,31 @@ public final class SessionManager {
         SessionProfile saved = repository.saveProfile(profile);
         notifyProfileChanged(new SessionProfileChangeEvent(saved.id(), SessionProfileChangeType.PROFILE_SAVED));
         return saved;
+    }
+
+    /**
+     * Copies a profile right after the source under a new id and a unique "(copy)" name. The copy is
+     * disabled (a live copy would inject into the same traffic), never a system profile, and starts with
+     * empty session state; scope, linked actor, auth, scheduler and rules are kept.
+     *
+     * @param id source profile id
+     * @return saved copy
+     */
+    public SessionProfile duplicateProfile(String id) {
+        List<SessionProfile> profiles = repository.loadProfiles();
+        int index = -1;
+        for (int i = 0; i < profiles.size() && index < 0; i++) {
+            if (profiles.get(i).id().equals(id)) index = i;
+        }
+        if (index < 0) throw new IllegalArgumentException("Session profile not found: " + id);
+        SessionProfile source = profiles.get(index);
+        SessionProfile copy = new SessionProfile(UUID.randomUUID().toString(),
+                Duplicates.copyName(source.name(), profiles.stream().map(SessionProfile::name).toList()),
+                false, false, source.scope(), source.linkedAuthProfileId(), source.authConfig(), source.scheduler(),
+                SessionState.empty(), source.injectionRules(), source.extractionRules());
+        repository.saveProfiles(Duplicates.insertAfter(profiles, index, copy));
+        notifyProfileChanged(new SessionProfileChangeEvent(copy.id(), SessionProfileChangeType.PROFILE_SAVED));
+        return copy;
     }
 
     /**

@@ -235,6 +235,7 @@ public final class SessionHandlerPanel extends JPanel {
         RowActions.on(profileList)
                 .add("Add profile", this::addProfile)
                 .edit("Rename", this::focusNameField)
+                .item("Duplicate", this::duplicateSelectedProfile)
                 .separator()
                 .remove("Delete profile", this::deleteSelectedProfile)
                 .clearAll("session profiles", this::deleteAllProfiles)
@@ -777,6 +778,12 @@ public final class SessionHandlerPanel extends JPanel {
                 List.of());
         sessionManager.saveProfile(profile);
         refreshProfiles(profile.id());
+    }
+
+    private void duplicateSelectedProfile() {
+        SessionProfile profile = profileList.getSelectedValue();
+        if (profile == null || !saveCurrentProfileFromUi()) return; // copy what the editor shows
+        refreshProfiles(sessionManager.duplicateProfile(profile.id()).id());
     }
 
     private void focusNameField() {
