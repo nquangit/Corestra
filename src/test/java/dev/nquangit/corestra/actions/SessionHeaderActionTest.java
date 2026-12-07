@@ -28,6 +28,31 @@ class SessionHeaderActionTest {
         assertEquals(List.of("X-Corestra-User", "Bob"), calls);
     }
 
+    @Test
+    void singleChoiceIsInsertedWithoutAPopupAndOnlyViewersAreReadOnly() {
+        List<Object> calls = new ArrayList<>();
+        List<Object> set = new ArrayList<>();
+        HttpRequest request = request(calls, "Host");
+        var pair = proxy(burp.api.montoya.http.message.HttpRequestResponse.class,
+                (method, args) -> method.equals("request") ? request : null);
+        var editor = proxy(burp.api.montoya.ui.contextmenu.MessageEditorHttpRequestResponse.class, (method, args) -> {
+            if (method.equals("requestResponse")) return pair;
+            if (method.equals("setRequest")) set.add(args[0]);
+            return null;
+        });
+
+        SessionHeaderAction.choose(null, List.of(new SessionHeaderChoice("Ask", "X-User-Selection", "1")), editor);
+
+        assertEquals(List.of("X-User-Selection", "1"), calls);
+        assertEquals(1, set.size());
+        var viewer = proxy(burp.api.montoya.ui.contextmenu.InvocationSource.class, (method, args) ->
+                method.equals("isFrom") && List.of((Object[]) args[0]).contains(
+                        burp.api.montoya.ui.contextmenu.InvocationType.MESSAGE_VIEWER_REQUEST));
+        var hotkeyInRepeater = proxy(burp.api.montoya.ui.contextmenu.InvocationSource.class, (method, args) -> false);
+        org.junit.jupiter.api.Assertions.assertTrue(SessionHeaderAction.readOnly(viewer));
+        org.junit.jupiter.api.Assertions.assertFalse(SessionHeaderAction.readOnly(hotkeyInRepeater));
+    }
+
     private static HttpRequest request(List<Object> calls, String... headerNames) {
         List<HttpHeader> headers = new ArrayList<>();
         for (String name : headerNames) {

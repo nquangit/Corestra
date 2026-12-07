@@ -50,11 +50,11 @@ public final class CorestraHotkeyRegistrar implements AutoCloseable {
         close();
         current = Objects.requireNonNull(hotkeys, "hotkeys");
         // No context: Burp fires these in every supported context (history, editor, organizer, site map, intruder).
-        register(null, "Corestra: add to active Flowise flow", hotkeys.addToFlow(),
-                event -> sendToActive(sender.flowise(), event));
+        register(null, "Corestra: add to Flowise flow", hotkeys.addToFlow(),
+                event -> chooseFlow(sender.flowise(), event));
         if (sender.manual() != null) {
-            register(null, "Corestra: send to active Manual Testing flow", hotkeys.sendToManual(),
-                    event -> sendToActive(sender.manual(), event));
+            register(null, "Corestra: send to Manual Testing flow", hotkeys.sendToManual(),
+                    event -> chooseFlow(sender.manual(), event));
         }
         register(HotKeyContext.HTTP_MESSAGE_EDITOR, "Corestra: add session selection header", hotkeys.sessionHeader(),
                 this::addSessionHeader);
@@ -67,26 +67,30 @@ public final class CorestraHotkeyRegistrar implements AutoCloseable {
         HotKeyHandler onEdt = event -> SwingUtilities.invokeLater(() -> handler.handle(event));
         try {
             HotKey hotKey = HotKey.hotKey(name, combo);
-            registrations.add(context == null ? userInterface.registerHotKeyHandler(hotKey, onEdt)
-                    : userInterface.registerHotKeyHandler(context, hotKey, onEdt));
+            Registration registration = context == null ? userInterface.registerHotKeyHandler(hotKey, onEdt)
+                    : userInterface.registerHotKeyHandler(context, hotKey, onEdt);
+            registrations.add(registration);
+            if (registration == null || !registration.isRegistered()) {
+                log.accept("Corestra: Burp did not register hotkey " + combo + " (" + name + "); it may clash with another shortcut");
+            }
         } catch (RuntimeException exception) {
             log.accept("Corestra: could not register hotkey " + combo + " (" + name + "): " + exception.getMessage());
         }
     }
 
-    private void sendToActive(FlowWorkspaceController target, HotKeyEvent event) {
+    private void chooseFlow(FlowWorkspaceController target, HotKeyEvent event) {
         List<HttpRequestResponse> pairs = FlowSender.collect(event.messageEditorRequestResponse(),
                 event.selectedRequestResponses());
         if (pairs.isEmpty()) {
             Toast.show(anchor(event), "Corestra: select a request first");
             return;
         }
-        sender.sendToActive(target, pairs, anchor(event));
+        sender.choose(target, pairs, anchor(event));
     }
 
     private void addSessionHeader(HotKeyEvent event) {
         var editor = event.messageEditorRequestResponse();
-        if (editor.isEmpty() || !SessionHeaderAction.editable(event)) {
+        if (editor.isEmpty() || SessionHeaderAction.readOnly(event)) {
             Toast.show(anchor(event), "Corestra: focus an editable request editor (e.g. Repeater)");
             return;
         }

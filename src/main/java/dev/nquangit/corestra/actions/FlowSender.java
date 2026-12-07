@@ -50,10 +50,43 @@ public final class FlowSender {
         return manual;
     }
 
-    /** Sends to {@code target}'s active flow, or asks for a new flow name (and activates it) when none is active. */
-    public void sendToActive(FlowWorkspaceController target, List<HttpRequestResponse> pairs, Component anchor) {
+    /**
+     * Lets the user pick the destination: a popup at {@code anchor} listing {@code target}'s flows (active
+     * one first) plus "New ... flow"; without a visible anchor, the same choice in a dialog.
+     */
+    public void choose(FlowWorkspaceController target, List<HttpRequestResponse> pairs, Component anchor) {
+        String title = target == manual ? "Send to Manual Testing" : "Add to Corestra Flow";
+        String newLabel = target == manual ? "New manual flow…" : "New Flowise flow…";
+        List<FlowDefinition> flows = new ArrayList<>(target.flows());
         FlowDefinition active = target.activeFlow();
-        send(target, active == null ? null : active.id(), pairs, anchor);
+        if (active != null && flows.removeIf(flow -> flow.id().equals(active.id()))) {
+            flows.addFirst(active);
+        }
+        javax.swing.JPopupMenu popup = new javax.swing.JPopupMenu(title);
+        List<String> labels = new ArrayList<>();
+        for (FlowDefinition flow : flows) {
+            String label = flow.name() + "  (" + flow.steps().size() + " steps)";
+            labels.add(label);
+            javax.swing.JMenuItem item = new javax.swing.JMenuItem(label);
+            item.addActionListener(e -> send(target, flow.id(), pairs, anchor));
+            popup.add(item);
+        }
+        if (!flows.isEmpty()) {
+            popup.addSeparator();
+        }
+        javax.swing.JMenuItem create = new javax.swing.JMenuItem(newLabel);
+        create.addActionListener(e -> send(target, null, pairs, anchor));
+        popup.add(create);
+        if (SessionHeaderAction.showPopup(popup, anchor)) {
+            return;
+        }
+        labels.add(newLabel);
+        Object picked = JOptionPane.showInputDialog(anchor, "Destination", title, JOptionPane.PLAIN_MESSAGE,
+                null, labels.toArray(), labels.getFirst());
+        int index = picked == null ? -1 : labels.indexOf(picked);
+        if (index >= 0) {
+            send(target, index < flows.size() ? flows.get(index).id() : null, pairs, anchor);
+        }
     }
 
     /** Appends the requests to flow {@code flowId} (a new, prompted one when null) and auto-correlates 2+ steps. */

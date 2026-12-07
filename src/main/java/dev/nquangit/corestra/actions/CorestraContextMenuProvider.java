@@ -113,25 +113,22 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
         // Convenience: also offer "Add to active flow" at the top when one is selected.
         FlowDefinition active = controller.activeFlow();
         if (active != null) {
-            JMenuItem quickItem = new JMenuItem("Add to Active Flow  [" + active.name() + "]"
-                    + CorestraHotkeys.suffix(keys.addToFlow()));
+            JMenuItem quickItem = new JMenuItem("Add to Active Flow  [" + active.name() + "]");
             String activeId = active.id();
             quickItem.addActionListener(e -> sender.send(controller, activeId, pairs, anchor));
             root.add(quickItem);
         }
-        root.add(flowMenu("Add to Corestra Flow", "New Flowise flow…", controller, pairs, anchor,
-                active == null ? keys.addToFlow() : ""));
+        root.add(flowMenu("Add to Corestra Flow", "New Flowise flow…", controller, pairs, anchor, keys.addToFlow()));
         if (manualController != null) {
             FlowDefinition activeManual = manualController.activeFlow();
             if (activeManual != null) {
-                JMenuItem quickManual = new JMenuItem("Send to Active Manual Flow  [" + activeManual.name() + "]"
-                        + CorestraHotkeys.suffix(keys.sendToManual()));
+                JMenuItem quickManual = new JMenuItem("Send to Active Manual Flow  [" + activeManual.name() + "]");
                 String activeId = activeManual.id();
                 quickManual.addActionListener(e -> sender.send(manualController, activeId, pairs, anchor));
                 root.add(quickManual);
             }
             root.add(flowMenu("Send to Manual Testing", "New manual flow…", manualController, pairs, anchor,
-                    activeManual == null ? keys.sendToManual() : ""));
+                    keys.sendToManual()));
         }
         if (sessionHeaders != null && SessionHeaderAction.editable(event)) {
             event.messageEditorRequestResponse().ifPresent(editor -> root.add(sessionHeaderMenu(editor, anchor,
@@ -149,6 +146,13 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
             none.setToolTipText(SessionHeaderAction.NO_CHOICES);
             return none;
         }
+        if (choices.size() == 1) { // a single choice needs no submenu
+            SessionHeaderChoice only = choices.getFirst();
+            JMenuItem item = new JMenuItem("Add session selection header  (" + only.header() + ": " + only.value() + ")"
+                    + CorestraHotkeys.suffix(hotkey));
+            item.addActionListener(e -> SessionHeaderAction.insert(editor, only, anchor));
+            return item;
+        }
         JMenu menu = new JMenu(title);
         for (SessionHeaderChoice choice : choices) {
             JMenuItem item = new JMenuItem(choice.displayText());
@@ -159,8 +163,8 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
     }
 
     private JMenu flowMenu(String title, String newLabel, FlowWorkspaceController target,
-                           List<HttpRequestResponse> pairs, Component anchor, String newHotkey) {
-        JMenu menu = new JMenu(title);
+                           List<HttpRequestResponse> pairs, Component anchor, String hotkey) {
+        JMenu menu = new JMenu(title + CorestraHotkeys.suffix(hotkey));
         for (FlowDefinition flow : target.flows()) {
             JMenuItem item = new JMenuItem(flow.name() + "  (" + flow.steps().size() + " steps)");
             String flowId = flow.id();
@@ -170,8 +174,7 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
         if (menu.getItemCount() > 0) {
             menu.addSeparator();
         }
-        // With no active flow the hotkey prompts for a new flow, so the shortcut belongs here.
-        JMenuItem create = new JMenuItem(newLabel + CorestraHotkeys.suffix(newHotkey));
+        JMenuItem create = new JMenuItem(newLabel);
         create.addActionListener(e -> sender.send(target, null, pairs, anchor));
         menu.add(create);
         return menu;

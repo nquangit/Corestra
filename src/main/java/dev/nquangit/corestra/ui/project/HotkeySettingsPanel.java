@@ -29,9 +29,9 @@ public final class HotkeySettingsPanel extends JPanel {
         Objects.requireNonNull(onApply, "onApply");
         display(initial);
         String tip = "Burp hotkey format, e.g. Ctrl+Alt+F. Leave blank to disable.";
-        add(new JLabel("Hotkeys:  Add to active Flowise flow"));
+        add(new JLabel("Hotkeys:  Add to Flowise flow…"));
         add(withTip(addToFlow, tip));
-        add(new JLabel("Send to active Manual flow"));
+        add(new JLabel("Send to Manual flow…"));
         add(withTip(sendToManual, tip));
         add(new JLabel("Add session header (editor)"));
         add(withTip(sessionHeader, tip));
