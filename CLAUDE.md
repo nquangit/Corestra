@@ -147,6 +147,13 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   Record tables offer Duplicate (`util.Duplicates` for unique "(copy)" names/placement); Auth/Data
   Profiles also "Duplicate as blank template" (keys kept, values cleared, saved disabled).
 - Names (flow tabs, steps) rename inline via `ui.component.InlineEditor` (Enter/focus-out commit, Esc cancel).
+- Table copy: `RowActions.copy` (Ctrl+C, usually the `{{placeholder}}`) / `copyValue` (Ctrl+Shift+C); replaces
+  JTable copy/cut so raw cells (secrets) never reach the clipboard. Feedback via `ui.component.Toast`.
+- Hotkeys (`actions.CorestraHotkeys`/`CorestraHotkeyRegistrar`, user prefs, Project > Extension): Ctrl+Alt+F/M send
+  selection via `actions.FlowSender` (shared with the context menu); Ctrl+Alt+H inserts a session header from
+  `session.SessionHeaderChoices`. New Auth Profiles create a disabled linked Session profile scoped by
+  `X-Corestra-User` (`SessionManager.createLinkedProfile`); the marker is stripped in `RoutingHttpClient` and
+  `CorestraSessionHttpHandler` so it never reaches the target.
 - Form dialogs: `ui.component.FormDialogs.showForm` (resizable, screen-bounded, commits cell edits,
   `autoFit` refits when fields show/hide: height follows content, width only grows),
   compact multi-field rows; target a ~1280x720 Burp window. Never show UUIDs: show names, and
