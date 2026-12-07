@@ -122,6 +122,14 @@ public final class SessionManager {
         return accessRepository == null ? List.of() : accessRepository.authProfiles();
     }
 
+    /** Returns the name of the Auth Provider behind a shared Auth Profile, or empty when unknown or manual. */
+    public String linkedAuthProviderName(String authProfileId) {
+        if (accessRepository == null || authProfileId == null || authProfileId.isBlank()) return "";
+        return accessRepository.authProfile(authProfileId)
+                .flatMap(actor -> accessRepository.authProvider(actor.providerId()))
+                .map(AuthProvider::name).orElse("");
+    }
+
     /** Returns whether this runtime was wired with shared authentication support. */
     public boolean linkedAuthAvailable() {
         return accessRepository != null && authManager != null;
@@ -219,6 +227,49 @@ public final class SessionManager {
         }
         notifyProfileChanged(new SessionProfileChangeEvent(copy.id(), SessionProfileChangeType.PROFILE_SAVED));
         return copy;
+    }
+
+    /** Request header whose value selects the Session Handler profile created for an Auth Profile. */
+    public static final String ACTOR_HEADER = "X-Corestra-User";
+
+    /**
+     * Returns the scope regex created for an Auth Profile name: {@code ^name$} where each regex
+     * metacharacter {@code \ ^ $ . | ? * + ( ) [ ] { }} is preceded by one backslash. Removing the anchors
+     * and every escaping backslash gives back the literal header value.
+     */
+    public static String actorHeaderPattern(String authProfileName) {
+        StringBuilder pattern = new StringBuilder("^");
+        for (char c : authProfileName.strip().toCharArray()) {
+            if ("\\^$.|?*+()[]{}".indexOf(c) >= 0) pattern.append('\\');
+            pattern.append(c);
+        }
+        return pattern.append('$').toString();
+    }
+
+    /**
+     * Creates a disabled Session Handler profile linked to a newly created Auth Profile, scoped to requests
+     * whose {@link #ACTOR_HEADER} equals the Auth Profile name. Does nothing when a profile already links it.
+     *
+     * @return created profile, or empty when one already existed
+     */
+    public Optional<SessionProfile> createLinkedProfile(String authProfileId, String authProfileName) {
+        SessionProfile created;
+        synchronized (repository) {
+            List<SessionProfile> profiles = repository.loadProfiles();
+            if (profiles.stream().anyMatch(p -> p.linkedAuthProfileId().equals(authProfileId.strip()))) {
+                return Optional.empty();
+            }
+            List<String> names = profiles.stream().map(SessionProfile::name).toList();
+            String name = authProfileName.strip();
+            for (int n = 2; names.contains(name); n++) name = authProfileName.strip() + " (" + n + ")";
+            created = repository.saveProfile(new SessionProfile(UUID.randomUUID().toString(), name, false, false,
+                    SessionScope.custom(List.of(new SessionScopeCriterion(SessionCriterionType.HEADER, ACTOR_HEADER,
+                            actorHeaderPattern(authProfileName)))),
+                    authProfileId, SessionAuthConfig.defaults(), SessionSchedulerConfig.disabled(),
+                    SessionState.empty(), List.of(), List.of()));
+        }
+        notifyProfileChanged(new SessionProfileChangeEvent(created.id(), SessionProfileChangeType.PROFILE_SAVED));
+        return Optional.of(created);
     }
 
     /**

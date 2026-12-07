@@ -213,6 +213,44 @@ class SessionManagerTest {
     }
 
     @Test
+    void createLinkedProfileAddsOneDisabledHeaderScopedProfilePerAuthProfile() {
+        SessionProfileRepository repository = new SessionProfileRepository();
+        repository.saveProfile(profile("taken", "Alice", SessionScope.custom(List.of())).withEnabled(false));
+        SessionManager manager = manager(repository);
+        ArrayList<SessionProfileChangeEvent> events = new ArrayList<>();
+        manager.addProfileChangeListener(events::add);
+
+        SessionProfile created = manager.createLinkedProfile("auth-1", "Alice").orElseThrow();
+
+        assertEquals("Alice (2)", created.name());
+        assertFalse(created.enabled());
+        assertEquals("auth-1", created.linkedAuthProfileId());
+        assertEquals(SessionScope.custom(List.of(new SessionScopeCriterion(
+                SessionCriterionType.HEADER, "X-Corestra-User", "^Alice$"))), created.scope());
+        assertTrue(created.injectionRules().isEmpty() && created.extractionRules().isEmpty());
+        assertEquals(SessionProfileChangeType.PROFILE_SAVED, events.getFirst().type());
+        assertTrue(manager.createLinkedProfile("auth-1", "Alice renamed").isEmpty());
+        assertEquals(3, manager.profiles().size());
+
+        SessionProfile enabled = manager.saveProfile(created.withEnabled(true));
+        SessionTrafficContext alice = new SessionTrafficContext("PROXY", true, "GET", "h", "/", List.of("X-Corestra-User: Alice"), "");
+        SessionTrafficContext other = new SessionTrafficContext("PROXY", true, "GET", "h", "/", List.of("X-Corestra-User: Alicex"), "");
+        assertEquals(enabled.id(), manager.selectProfile(alice).profile().orElseThrow().id());
+        assertTrue(manager.selectProfile(other).profile().map(p -> !p.id().equals(enabled.id())).orElse(true));
+    }
+
+    @Test
+    void actorHeaderPatternEscapesRegexMetacharactersAsReversibleLiterals() {
+        String name = "a.b (x)+[y]{z}|q?*^$\\ c";
+        String pattern = SessionManager.actorHeaderPattern(name);
+
+        assertEquals("^a\\.b \\(x\\)\\+\\[y\\]\\{z\\}\\|q\\?\\*\\^\\$\\\\ c$", pattern);
+        assertTrue(java.util.regex.Pattern.compile(pattern).matcher(name).find());
+        assertFalse(java.util.regex.Pattern.compile(pattern).matcher("aXb (x)+[y]{z}|q?*^$\\ c").find());
+        assertEquals(name, pattern.substring(1, pattern.length() - 1).replaceAll("\\\\(.)", "$1"));
+    }
+
+    @Test
     void clearAllProfilesRestoresOnlyFreshGeneralProfile() {
         SessionProfileRepository repository = new SessionProfileRepository();
         repository.saveProfile(profile("custom", "Custom", SessionScope.custom(List.of()))
