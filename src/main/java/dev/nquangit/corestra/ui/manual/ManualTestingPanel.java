@@ -194,6 +194,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         if (!source.flows().isEmpty()) menu.add(menuItem("Copy from Flowise…", this::chooseSource));
         if (controller.activeFlow() != null) {
             menu.addSeparator(); menu.add(menuItem("Rename…", this::renameDraft)); menu.add(menuItem("Delete", this::deleteDraft));
+            menu.add(menuItem("Analyze & apply rules…", () -> dev.nquangit.corestra.ui.flowise.FlowRuleAnalysisAction.run(this, controller, controller.activeFlow())));
         }
         return menu;
     }

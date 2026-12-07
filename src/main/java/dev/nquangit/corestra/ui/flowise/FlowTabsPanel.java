@@ -351,6 +351,10 @@ public final class FlowTabsPanel extends JTabbedPane {
         duplicate.addActionListener(e -> duplicateFlow(flow));
         menu.add(duplicate);
 
+        JMenuItem analyze = new JMenuItem("Analyze & apply rules…");
+        analyze.addActionListener(e -> currentFlow(flow).ifPresent(current -> FlowRuleAnalysisAction.run(this, controller, current)));
+        menu.add(analyze);
+
         JMenuItem toggle = new JMenuItem(flow.enabled() ? "Disable" : "Enable");
         toggle.setToolTipText("Disabled flows are skipped by session handling and auto-trigger");
         toggle.addActionListener(e -> currentFlow(flow).ifPresent(current -> controller.updateFlow(new FlowDefinition(

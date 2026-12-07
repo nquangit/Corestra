@@ -167,6 +167,82 @@ class ValueCorrelationServiceTest {
     }
 
     @Test
+    void responseSourceWinsOverAnEarlierRequestCarryingTheSameValue() {
+        FlowDefinition flow = flow(loginStep(List.of()), ordersStep(List.of()));
+
+        CorrelationSuggestion note = byLocation(service.suggest(flow, flow.steps().get(1)), "JSON note").orElseThrow();
+
+        assertEquals(ExtractRule.SourceSide.RESPONSE, note.newExtractRule().sourceSide());
+    }
+
+    @Test
+    void valuesTypedIntoAnEarlierRequestPropagateToLaterRequests() {
+        FlowStep first = new FlowStep("a", "List", true, "",
+                new StoredRequestTemplate("GET", "https", "app.test", 443,
+                        "/api/tenants/acme-corp-42/items?region=eu%2Fwest-1&page=2",
+                        List.of("Authorization: Bearer s3cretT0kenValue", "X-Api-Key: k3yValue123",
+                                "Cookie: pref=compactView", "Accept: application/json"), ""),
+                List.of(), List.of(), List.of(), FlowStep.StepErrorStrategy.FAIL_FLOW);
+        FlowStep second = new FlowStep("b", "Create", true, "",
+                new StoredRequestTemplate("POST", "https", "app.test", 443, "/api/acme-corp-42/orders",
+                        List.of("Authorization: Bearer s3cretT0kenValue", "X-Api-Key: k3yValue123",
+                                "Cookie: pref=compactView", "Accept: application/json",
+                                "Content-Type: application/x-www-form-urlencoded"),
+                        "region=eu%2Fwest-1&view=compactView"),
+                List.of(), List.of(), List.of(), FlowStep.StepErrorStrategy.FAIL_FLOW);
+        FlowDefinition flow = flow(first, second);
+
+        List<CorrelationSuggestion> suggestions = service.suggest(flow, second);
+
+        for (String location : List.of("Header Authorization", "Header X-Api-Key", "Cookie pref",
+                "Path segment 2", "Form region", "Form view")) {
+            CorrelationSuggestion suggestion = byLocation(suggestions, location).orElseThrow(() -> new AssertionError(location));
+            assertEquals("a", suggestion.producerStepId());
+            assertEquals(ExtractRule.SourceSide.REQUEST, suggestion.newExtractRule().sourceSide(), location);
+        }
+        assertTrue(byLocation(suggestions, "Header Accept").isEmpty());
+
+        // Replay: edit request 1, extract from it at runtime, inject into request 2.
+        FlowDefinition applied = new CorrelationApplier().apply(flow, "b", suggestions);
+        HttpMessageSnapshot editedFirst = new HttpMessageSnapshot(
+                "GET /api/tenants/globex-7/items?region=us%2Feast-2&page=2 HTTP/1.1",
+                List.of("Authorization: Bearer n3wT0kenValue99", "X-Api-Key: n3wKey4567",
+                        "Cookie: pref=wideView", "Accept: application/json"), "");
+        Map<String, String> variables = new LinkedHashMap<>();
+        for (ExtractRule rule : applied.steps().getFirst().extractRules()) {
+            ExtractionResult result = new ExtractionService().extract(rule, editedFirst, null);
+            assertTrue(result.isSuccess(), rule.toString());
+            variables.put(result.targetVariable(), result.value());
+        }
+        StoredRequestTemplate template = applied.steps().get(1).requestTemplate();
+        RequestMutationResult rendered = new InjectionService().applyRequired(applied.steps().get(1).injectRules(),
+                variables, new InjectionService.MutableHttpRequest(
+                        template.method() + " " + template.pathAndQuery() + " HTTP/1.1",
+                        template.headerLines(), template.body()));
+
+        assertEquals("POST /api/globex-7/orders HTTP/1.1", rendered.requestLine());
+        assertTrue(rendered.headers().contains("Authorization: Bearer n3wT0kenValue99"), rendered.headers()::toString);
+        assertTrue(rendered.headers().contains("X-Api-Key: n3wKey4567"), rendered.headers()::toString);
+        assertTrue(rendered.headers().stream().anyMatch(h -> h.contains("pref=wideView")), rendered.headers()::toString);
+        assertTrue(rendered.body().contains("view=wideView"), rendered.body());
+        assertTrue(rendered.body().contains("us%2Feast-2"), rendered.body());
+    }
+
+    @Test
+    void requestValuesSentByEveryRequestOfALongerFlowAreNoise() {
+        FlowStep[] steps = new FlowStep[3];
+        for (int index = 0; index < 3; index++) {
+            steps[index] = new FlowStep("s" + index, "Step " + index, true, "",
+                    new StoredRequestTemplate("GET", "https", "app.test", 443, "/page" + index,
+                            List.of("X-Client-Id: clientAbc123"), ""),
+                    List.of(), List.of(), List.of(), FlowStep.StepErrorStrategy.FAIL_FLOW);
+        }
+        FlowDefinition flow = flow(steps);
+
+        assertTrue(service.suggest(flow, steps[2]).isEmpty());
+    }
+
+    @Test
     void eligibilityFiltersAmbiguousValues() {
         assertFalse(ValueCorrelationService.eligible("12"));
         assertTrue(ValueCorrelationService.eligible("123"));

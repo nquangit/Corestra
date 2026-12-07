@@ -338,7 +338,8 @@ public final class CorestraBootstrap {
             }, api.logging()::logToOutput);
         }
         api.userInterface().registerContextMenuItemsProvider(
-                new CorestraContextMenuProvider(controller, accessUiController));
+                new CorestraContextMenuProvider(controller, accessUiController, manualController,
+                        manualPanel::assertIdle, rootPanel::showManualTesting));
 
         // Session-handling integration: run opted-in prerequisite flows before Burp's request.
         RunFlowAction runFlowAction = new RunFlowAction(flowEngine);
