@@ -187,6 +187,7 @@ public final class RuleEditorDialog extends JDialog {
         });
         setLocationRelativeTo(owner);
         setResizable(true);
+        dev.nquangit.corestra.ui.component.FormDialogs.autoFit(this);
     }
 
     // -------------------------------------------------------------------------

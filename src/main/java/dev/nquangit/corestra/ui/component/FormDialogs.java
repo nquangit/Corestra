@@ -6,6 +6,9 @@ import javax.swing.JDialog;
 import javax.swing.JOptionPane;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
+import javax.swing.JPopupMenu;
+import javax.swing.SwingUtilities;
+import java.awt.AWTEvent;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.Dimension;
@@ -14,6 +17,11 @@ import java.awt.GraphicsEnvironment;
 import java.awt.Insets;
 import java.awt.Rectangle;
 import java.awt.Toolkit;
+import java.awt.Window;
+import java.awt.event.AWTEventListener;
+import java.awt.event.ComponentEvent;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 
 /**
  * OK/Cancel form dialogs that fit small screens: resizable, bounded to the owner's monitor,
@@ -49,11 +57,63 @@ public final class FormDialogs {
             dialog.setSize(Math.min(dialog.getWidth(), screen.width), Math.min(dialog.getHeight(), screen.height));
             dialog.setLocationRelativeTo(parent);
         }
+        autoFit(dialog);
         dialog.setVisible(true);
         dialog.dispose();
         Object value = pane.getValue();
         commitEdits(content);
         return value instanceof Integer option && option == JOptionPane.OK_OPTION;
+    }
+
+    /**
+     * Refits {@code window} whenever a component inside it is shown or hidden (for example rule
+     * fields that appear for one extractor type): the height follows the content, the width only
+     * grows so a user's wider layout is kept, and the window never exceeds or leaves its screen.
+     * The listener is removed when the window closes.
+     */
+    public static void autoFit(Window window) {
+        if (window == null || GraphicsEnvironment.isHeadless()) return;
+        boolean[] pending = {false};
+        AWTEventListener listener = event -> {
+            int id = event.getID();
+            if ((id != ComponentEvent.COMPONENT_SHOWN && id != ComponentEvent.COMPONENT_HIDDEN)
+                    || !(event.getSource() instanceof Component source) || source == window
+                    || !window.isShowing() || !SwingUtilities.isDescendingFrom(source, window)
+                    || SwingUtilities.getAncestorOfClass(JPopupMenu.class, source) != null || pending[0]) {
+                return;
+            }
+            pending[0] = true; // one refit per burst of visibility changes
+            SwingUtilities.invokeLater(() -> {
+                pending[0] = false;
+                fitToContent(window);
+            });
+        };
+        Toolkit.getDefaultToolkit().addAWTEventListener(listener, AWTEvent.COMPONENT_EVENT_MASK);
+        window.addWindowListener(new WindowAdapter() {
+            @Override public void windowClosed(WindowEvent event) {
+                Toolkit.getDefaultToolkit().removeAWTEventListener(listener);
+            }
+        });
+    }
+
+    static void fitToContent(Window window) {
+        if (!window.isShowing()) return;
+        Rectangle screen = usableScreen(window);
+        Dimension preferred = window.getPreferredSize();
+        int width = Math.max(window.getWidth(), preferred.width);
+        int height = preferred.height;
+        if (screen != null) {
+            width = Math.min(width, screen.width);
+            height = Math.min(height, screen.height);
+        }
+        if (width == window.getWidth() && height == window.getHeight()) return;
+        Rectangle bounds = new Rectangle(window.getX(), window.getY(), width, height);
+        if (screen != null) {
+            bounds.x = Math.max(screen.x, Math.min(bounds.x, screen.x + screen.width - width));
+            bounds.y = Math.max(screen.y, Math.min(bounds.y, screen.y + screen.height - height));
+        }
+        window.setBounds(bounds);
+        window.validate();
     }
 
     /** Commits every in-progress table cell edit below {@code root} so models hold the typed values. */
