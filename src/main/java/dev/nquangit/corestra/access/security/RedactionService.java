@@ -51,7 +51,9 @@ public final class RedactionService {
      * @return redacted or original value
      */
     public String redactValue(String key, String value) {
-        return keyMatcher.isSensitive(key) ? replacement : Objects.requireNonNullElse(value, "");
+        // A TOTP seed is a permanent second factor whatever its key is named.
+        return keyMatcher.isSensitive(key) || dev.nquangit.corestra.http.transform.Totp.isUri(value)
+                ? replacement : Objects.requireNonNullElse(value, "");
     }
 
     /**

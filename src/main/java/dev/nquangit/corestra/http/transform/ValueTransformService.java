@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.LongSupplier;
 import java.util.regex.PatternSyntaxException;
 
 /**
@@ -23,10 +24,44 @@ import java.util.regex.PatternSyntaxException;
  * {@code substring:START[:END]}, {@code prefix:TEXT}, {@code suffix:TEXT},
  * {@code stripPrefix:TEXT}, {@code stripSuffix:TEXT}, and
  * {@code replaceRegex:PATTERN=>REPLACEMENT}, {@code hexEncode}, and
- * {@code decodeText[:CHARSET]}. Binary inputs remain bytes until an encoding or decoding
+ * {@code decodeText[:CHARSET]}, and {@code totp[:DIGITS[:PERIOD[:ALGORITHM]]]}. Binary inputs remain bytes until an encoding or decoding
  * operation produces text; the final output must be text for storage in execution variables.</p>
  */
 public final class ValueTransformService {
+    private final LongSupplier clockMillis;
+
+    /** Creates a transform service using the system clock. */
+    public ValueTransformService() {
+        this(System::currentTimeMillis);
+    }
+
+    /** Creates a transform service using the supplied millisecond clock. */
+    public ValueTransformService(LongSupplier clockMillis) {
+        this.clockMillis = Objects.requireNonNull(clockMillis, "clockMillis");
+    }
+
+    /**
+     * Reports the first TOTP transform, which must only run when a value is sent.
+     *
+     * @param transforms transform specifications
+     * @return an extraction-safety error, or empty when no TOTP transform is present
+     */
+    public static Optional<String> sendTimeOnlyError(List<String> transforms) {
+        List<String> chain = transforms == null ? List.of() : transforms;
+        for (int index = 0; index < chain.size(); index++) {
+            String specification = chain.get(index);
+            if (specification == null || specification.isBlank()) continue;
+            String stripped = specification.stripLeading();
+            int separator = stripped.indexOf(':');
+            String operation = separator < 0 ? stripped : stripped.substring(0, separator);
+            if (operation.equalsIgnoreCase("totp")) {
+                return Optional.of("Transform #" + (index + 1)
+                        + " 'totp' generates a time-based one-time code and is only allowed where a value is sent "
+                        + "(inject rules, templates). An extracted variable would store an expired code.");
+            }
+        }
+        return Optional.empty();
+    }
 
     /**
      * Applies transforms in declaration order.
@@ -94,7 +129,9 @@ public final class ValueTransformService {
                 // an intentional prefix/suffix argument (for example "prefix:Bearer ").
                 value = applyOne(value, specification.stripLeading());
             } catch (IllegalArgumentException | IndexOutOfBoundsException exception) {
-                return ValueTransformResult.failure(value.text() == null ? "" : value.text(),
+                // In a chain with totp the intermediate value is the secret: never hand it back.
+                boolean secretInput = sendTimeOnlyError(chain).isPresent();
+                return ValueTransformResult.failure(value.text() == null || secretInput ? "" : value.text(),
                         "Transform #" + (index + 1) + " '" + specification + "' failed: "
                                 + exception.getMessage());
             }
@@ -156,6 +193,7 @@ public final class ValueTransformService {
             case "base64decode" -> new String(Base64.getDecoder().decode(value), StandardCharsets.UTF_8);
             case "base64encode" -> Base64.getEncoder().encodeToString(value.getBytes(StandardCharsets.UTF_8));
             case "hexencode" -> HexFormat.of().formatHex(value.getBytes(StandardCharsets.UTF_8));
+            case "totp" -> totp(value, argument);
             case "substring" -> substring(value, requiredArgument(operation, argument));
             case "prefix" -> requiredArgument(operation, argument) + value;
             case "suffix" -> value + requiredArgument(operation, argument);
@@ -166,6 +204,26 @@ public final class ValueTransformService {
             case "replaceregex" -> replaceRegex(value, requiredArgument(operation, argument));
             default -> throw new IllegalArgumentException("unknown transform");
         };
+    }
+
+    private String totp(String value, String argument) {
+        String[] settings = argument == null ? new String[0] : argument.split(":", -1);
+        if (settings.length > 3) {
+            throw new IllegalArgumentException("expected totp:DIGITS[:PERIOD[:ALGORITHM]]");
+        }
+        Integer digits = optionalInteger(settings, 0, "digits");
+        Integer period = optionalInteger(settings, 1, "period");
+        String algorithm = settings.length < 3 || settings[2].isBlank() ? null : settings[2].strip();
+        return Totp.code(value, digits, period, algorithm, clockMillis.getAsLong());
+    }
+
+    private Integer optionalInteger(String[] settings, int index, String name) {
+        if (settings.length <= index || settings[index].isBlank()) return null;
+        try {
+            return Integer.valueOf(settings[index].strip());
+        } catch (NumberFormatException exception) {
+            throw new IllegalArgumentException("TOTP " + name + " must be an integer", exception);
+        }
     }
 
     private String substring(String value, String argument) {

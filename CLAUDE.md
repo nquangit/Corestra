@@ -98,6 +98,11 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
   the CRLFCRLF separator), RAW_BODY_APPEND, RAW_BODY_REPLACE. Regex replacements: STATIC/TEMPLATE
   use `$1` syntax; VARIABLE/INTERACTIVE values are inserted literally. Neither regex target is
   allowed for session-binding injections.
+- TOTP (`http.transform.Totp`, RFC 6238, Base32 or `otpauth://` URI): `totp[:D[:P[:ALG]]]` transform and
+  `{{totp:key}}` placeholders (InjectValueTemplate, ManualRequestTemplate, access VariableResolver,
+  SessionManager) compute the code at send time. `ValueTransformService.sendTimeOnlyError` keeps `totp`
+  out of every extract chain (ExtractionService + editors). Auth Profile "TOTP" tab = credentials whose
+  value is an otpauth URI; its live preview timer runs only while the tab is visible.
 - Condition sources include `REQUEST_FULL_MESSAGE` / `RESPONSE_FULL_MESSAGE` for regex over the
   whole message.
 

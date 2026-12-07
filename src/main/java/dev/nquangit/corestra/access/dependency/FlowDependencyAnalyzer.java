@@ -4,6 +4,7 @@ import dev.nquangit.corestra.access.template.AccessRequestTemplate;
 import dev.nquangit.corestra.access.variable.RenderMode;
 import dev.nquangit.corestra.access.variable.ScopedVariableRef;
 import dev.nquangit.corestra.access.variable.VariableScope;
+import dev.nquangit.corestra.access.variable.VariableResolver;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
@@ -183,6 +184,9 @@ public final class FlowDependencyAnalyzer {
             return java.util.Optional.empty();
         }
         String trimmed = expression.strip();
+        if (trimmed.startsWith(VariableResolver.TOTP_PREFIX)) {
+            trimmed = trimmed.substring(VariableResolver.TOTP_PREFIX.length());
+        }
         if (!trimmed.contains(".")) {
             if (mode == RenderMode.COMPATIBILITY && isValidKey(trimmed)) {
                 return java.util.Optional.of(new ScopedVariableRef(VariableScope.LEGACY, trimmed));

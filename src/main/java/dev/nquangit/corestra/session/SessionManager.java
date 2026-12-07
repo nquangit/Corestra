@@ -45,7 +45,7 @@ import java.util.regex.Pattern;
  */
 public final class SessionManager {
     private static final Pattern SESSION_OR_AUTH_PLACEHOLDER =
-            Pattern.compile("\\{\\{\\s*(session|auth)\\.([A-Za-z0-9_.-]+)\\s*}}");
+            Pattern.compile("\\{\\{\\s*(totp:)?(session|auth)\\.([A-Za-z0-9_.-]+)\\s*}}");
 
     private final SessionProfileRepository repository;
     private final Supplier<List<FlowDefinition>> flowsSupplier;
@@ -832,13 +832,20 @@ public final class SessionManager {
         Matcher matcher = SESSION_OR_AUTH_PLACEHOLDER.matcher(source);
         StringBuilder rendered = new StringBuilder();
         while (matcher.find()) {
-            if ("auth".equals(matcher.group(1)) && !allowAuthNamespace) {
+            if ("auth".equals(matcher.group(2)) && !allowAuthNamespace) {
                 return Optional.empty();
             }
-            String key = matcher.group(2);
+            String key = matcher.group(3);
             String value = state.values().get(key);
             if (value == null) {
                 return Optional.empty();
+            }
+            if (matcher.group(1) != null) {
+                try {
+                    value = dev.nquangit.corestra.http.transform.Totp.code(value, clock.millis());
+                } catch (IllegalArgumentException invalidSecret) {
+                    return Optional.empty(); // same as a missing key: the rule is skipped, never sent half-rendered
+                }
             }
             matcher.appendReplacement(rendered, Matcher.quoteReplacement(value));
         }

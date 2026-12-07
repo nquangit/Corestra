@@ -922,6 +922,12 @@ public final class SessionHandlerPanel extends JPanel {
     private List<SessionExtractionRule> readExtractionRules() {
         ArrayList<SessionExtractionRule> rules = new ArrayList<>();
         for (int row = 0; row < extractionModel.getRowCount(); row++) {
+            int rowNumber = row + 1;
+            dev.nquangit.corestra.http.transform.ValueTransformService
+                    .sendTimeOnlyError(splitTransforms(rawValueAt(extractionModel, row, 7)))
+                    .ifPresent(error -> {
+                        throw new IllegalArgumentException("Extraction row " + rowNumber + ": " + error);
+                    });
             rules.add(new SessionExtractionRule(
                     UUID.randomUUID().toString(),
                     boolAt(extractionModel, row, 0),

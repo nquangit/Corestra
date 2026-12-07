@@ -141,11 +141,12 @@ class AccessUiControllerTest {
         assertEquals(460, form.getPreferredSize().height);
 
         JTabbedPane tabs = findTabbedPane(form);
-        assertEquals(4, tabs.getTabCount());
+        assertEquals(5, tabs.getTabCount());
         assertEquals("Credentials", tabs.getTitleAt(0));
-        assertEquals("Auth Variables", tabs.getTitleAt(1));
-        assertEquals("Headers", tabs.getTitleAt(2));
-        assertEquals("Cookies", tabs.getTitleAt(3));
+        assertEquals("TOTP", tabs.getTitleAt(1));
+        assertEquals("Auth Variables", tabs.getTitleAt(2));
+        assertEquals("Headers", tabs.getTitleAt(3));
+        assertEquals("Cookies", tabs.getTitleAt(4));
     }
 
     @Test

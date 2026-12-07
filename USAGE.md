@@ -148,7 +148,9 @@ To run a parameterized flow manually, open its **Execution** sub-tab and click *
 
 Run Context is local UI state and does not change the flow definition or Access Matrix. Access Testing rows continue to obtain their actor and data bindings from the row configuration.
 
-Supported value transforms are `trim`, `lowercase`, `uppercase`, `urlDecode`, `urlEncode`, `base64Decode`, `base64Encode`, `substring:START[:END]`, `prefix:TEXT`, `suffix:TEXT`, `stripPrefix:TEXT`, `stripSuffix:TEXT`, and `replaceRegex:PATTERN=>REPLACEMENT`.
+Supported value transforms are `trim`, `lowercase`, `uppercase`, `urlDecode`, `urlEncode`, `base64Decode`, `base64Encode`, `substring:START[:END]`, `prefix:TEXT`, `suffix:TEXT`, `stripPrefix:TEXT`, `stripSuffix:TEXT`, `replaceRegex:PATTERN=>REPLACEMENT`, `hexEncode`, `decodeText[:CHARSET]`, and `totp[:DIGITS[:PERIOD[:ALGORITHM]]]` (inject only; extract rules reject it because a stored code expires).
+
+**TOTP / 2FA codes:** store a Base32 secret or `otpauth://` URI in an Auth Profile's **TOTP** tab (live code preview only while the tab is open), then inject `{{totp:credentials.otp}}` or apply the `totp` transform. Typical 2FA use: the Auth Provider login flow injects `{{totp:credentials.otp}}`. `{{totp:key}}` also works in Manual Testing, Access Testing templates (secret from a Data Profile: `{{totp:data.x}}`) and Session Handler injection (`{{totp:session.x}}`, from session state); Auth Profile credentials are not visible in those last two. Sanitized exports redact otpauth values and OTP-named keys. See [TOTP setup](guides/TOTP.md).
 
 See [Injection templates and transform syntax](guides/TRANSFORMS.md) for step-by-step Bearer setup, examples for every operation, whitespace handling, and error behavior.
 

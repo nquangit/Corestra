@@ -1,5 +1,7 @@
 package dev.nquangit.corestra.access.variable;
 
+import dev.nquangit.corestra.http.transform.Totp;
+
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -9,6 +11,8 @@ import java.util.Optional;
  * Resolves scoped variable expressions against a store and runtime provider.
  */
 public final class VariableResolver {
+    /** Placeholder prefix rendering the current TOTP code of a stored secret, e.g. {@code {{totp:data.otpSecret}}}. */
+    public static final String TOTP_PREFIX = "totp:";
     private final RuntimeValueProvider runtimeValueProvider;
 
     /**
@@ -60,6 +64,9 @@ public final class VariableResolver {
             return unresolved(expression, "", Optional.empty(), VariableErrorType.MALFORMED_PLACEHOLDER,
                     "Placeholder expression must not be blank");
         }
+        if (trimmed.startsWith(TOTP_PREFIX)) {
+            return resolveTotp(expression, trimmed, store, mode, runtimeCache);
+        }
 
         int dotIndex = trimmed.indexOf('.');
         if (dotIndex < 0) {
@@ -85,6 +92,27 @@ public final class VariableResolver {
 
         ScopedVariableRef ref = new ScopedVariableRef(scope.get(), key);
         return resolveRef(expression, trimmed, ref, store, runtimeCache, Optional.empty());
+    }
+
+    /** {@code {{totp:scope.key}}}: resolves the stored secret, then renders its current code (never cached). */
+    private ResolutionResult resolveTotp(String expression, String trimmed, ScopedVariableStore store,
+                                         RenderMode mode, Map<String, String> runtimeCache) {
+        String inner = trimmed.substring(TOTP_PREFIX.length());
+        if (inner.isBlank() || inner.startsWith(TOTP_PREFIX)) {
+            return unresolved(expression, trimmed, Optional.empty(), VariableErrorType.INVALID_KEY,
+                    "TOTP placeholder needs {{totp:scope.key}} naming the stored secret");
+        }
+        ResolutionResult secret = resolveExpression(inner, store, mode, runtimeCache);
+        if (!secret.resolved()) {
+            return secret;
+        }
+        try {
+            String code = Totp.code(secret.value().orElseThrow(), System.currentTimeMillis());
+            return ResolutionResult.resolved(code, secret.ref().orElseThrow(), secret.warning());
+        } catch (IllegalArgumentException exception) {
+            return unresolved(expression, trimmed, secret.ref(), VariableErrorType.INVALID_KEY,
+                    "TOTP secret in '" + inner + "' is invalid: " + exception.getMessage());
+        }
     }
 
     private ResolutionResult resolveAmbiguous(String expression, ScopedVariableStore store, RenderMode mode) {

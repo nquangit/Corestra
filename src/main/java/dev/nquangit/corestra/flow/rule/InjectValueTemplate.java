@@ -1,5 +1,7 @@
 package dev.nquangit.corestra.flow.rule;
 
+import dev.nquangit.corestra.http.transform.Totp;
+
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -7,8 +9,14 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
 
-/** Parses injection templates against the flat variable keys used by Flowise execution. */
+/**
+ * Parses injection templates against the flat variable keys used by Flowise execution.
+ * {@code {{totp:key}}} renders the current TOTP code of the secret stored in {@code key}.
+ */
 public final class InjectValueTemplate {
+    /** Placeholder prefix that turns a stored TOTP secret into its current code at render time. */
+    public static final String TOTP_PREFIX = "totp:";
+
     private InjectValueTemplate() { }
 
     /** Validates a template and returns its distinct variable keys in declaration order. */
@@ -27,23 +35,39 @@ public final class InjectValueTemplate {
                 throw new IllegalArgumentException("context variable '" + key + "' not found");
             }
             return value;
-        });
+        }, true);
     }
 
     /** Renames placeholder keys without touching literal text or other variable names. */
     public static String rename(String template, Map<String, String> renames) {
-        return replace(template, key -> "{{" + renames.getOrDefault(key, key) + "}}");
+        return replace(template, key -> renames.getOrDefault(key, key), false);
     }
 
-    private static String replace(String template, Function<String, String> replacement) {
+    private static String replace(String template, Function<String, String> replacement, boolean resolve) {
         StringBuilder result = new StringBuilder();
         int cursor = 0;
         for (Placeholder placeholder : placeholders(template)) {
             result.append(template, cursor, placeholder.start());
-            result.append(replacement.apply(placeholder.key()));
+            String value = replacement.apply(placeholder.key());
+            if (!resolve) {
+                value = "{{" + (placeholder.totp() ? TOTP_PREFIX : "") + value + "}}";
+            } else if (placeholder.totp()) {
+                value = totpCode(placeholder.key(), value);
+            }
+            result.append(value);
             cursor = placeholder.end();
         }
         return result.append(template, cursor, template.length()).toString();
+    }
+
+    /** Current code for a stored secret; the error names the variable, never the secret. */
+    public static String totpCode(String key, String secret) {
+        try {
+            return Totp.code(secret, System.currentTimeMillis());
+        } catch (IllegalArgumentException exception) {
+            throw new IllegalArgumentException("TOTP secret in '" + key + "' is invalid: " + exception.getMessage(),
+                    exception);
+        }
     }
 
     private static List<Placeholder> placeholders(String template) {
@@ -66,11 +90,18 @@ public final class InjectValueTemplate {
                     || (close + 2 < template.length() && template.charAt(close + 2) == '}')) {
                 throw new IllegalArgumentException("Template needs {{variableKey}}; blank, nested or malformed placeholders are not supported");
             }
-            result.add(new Placeholder(open, close + 2, key));
+            boolean totp = key.startsWith(TOTP_PREFIX);
+            if (totp) {
+                key = key.substring(TOTP_PREFIX.length());
+                if (key.isEmpty()) {
+                    throw new IllegalArgumentException("Template needs {{totp:variableKey}}; the secret's variable key is missing");
+                }
+            }
+            result.add(new Placeholder(open, close + 2, key, totp));
             cursor = close + 2;
         }
         return result;
     }
 
-    private record Placeholder(int start, int end, String key) { }
+    private record Placeholder(int start, int end, String key, boolean totp) { }
 }

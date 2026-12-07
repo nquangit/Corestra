@@ -31,7 +31,13 @@ public final class DefaultSensitiveKeyMatcher implements SensitiveKeyMatcher {
             "deviceid",
             "accountnumber",
             "cardnumber",
-            "nationalid");
+            "nationalid",
+            "otp",
+            "totp",
+            "otpsecret",
+            "totpsecret",
+            "mfasecret",
+            "twofactorsecret");
 
     /**
      * Returns whether a key should be redacted.

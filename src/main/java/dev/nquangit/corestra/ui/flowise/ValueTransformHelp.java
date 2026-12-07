@@ -33,6 +33,9 @@ final class ValueTransformHelp {
             prefix:TEXT / suffix:TEXT          Add literal text before / after value
             stripPrefix:TEXT / stripSuffix:TEXT Remove only if present (case-sensitive)
             replaceRegex:PATTERN=>REPLACEMENT  Java regex, all matches; $1 = group 1
+            totp[:DIGITS[:PERIOD[:ALGORITHM]]] Base32 or otpauth:// secret → current code
+                                              Inject rules only (an extracted code expires);
+                                              e.g. totp, totp:8, totp::60, totp:6:30:SHA256
 
             Bearer example: prefix:Bearer followed by ONE space.
             Use “Add Bearer prefix” to insert it with the space preserved.

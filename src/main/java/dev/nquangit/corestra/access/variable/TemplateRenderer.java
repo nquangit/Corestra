@@ -173,6 +173,9 @@ public final class TemplateRenderer {
 
     private Optional<ScopedVariableRef> refForExpression(String expression, RenderMode mode) {
         String trimmed = expression.trim();
+        if (trimmed.startsWith(VariableResolver.TOTP_PREFIX)) {
+            trimmed = trimmed.substring(VariableResolver.TOTP_PREFIX.length());
+        }
         if (trimmed.indexOf('.') < 0) {
             if (mode == RenderMode.COMPATIBILITY && ScopedVariableRef.isValidKey(trimmed)) {
                 return Optional.of(new ScopedVariableRef(VariableScope.LEGACY, trimmed));

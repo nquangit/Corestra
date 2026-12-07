@@ -457,4 +457,16 @@ class SessionManagerTest {
                     });
         }
     }
+
+    @Test
+    void sessionTemplatesRenderTotpCodesFromStoredSecretsAtTheManagerClock() {
+        SessionManager manager = manager(new SessionProfileRepository());
+        String uri = "otpauth://totp/x?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&digits=8";
+        SessionState state = new SessionState(Map.of("otp", uri, "token", "t"), 0L, 0L, 0L);
+
+        // Clock is fixed at 1000 ms: RFC 6238 SHA1 counter 0 → 84755224.
+        assertEquals(java.util.Optional.of("t:84755224"),
+                manager.renderSessionTemplate("{{session.token}}:{{totp:session.otp}}", state));
+        assertEquals(java.util.Optional.empty(), manager.renderSessionTemplate("{{totp:session.token}}", state));
+    }
 }

@@ -50,6 +50,11 @@ public final class ExtractionService {
             HttpMessageSnapshot responseSnapshot) {
 
         Objects.requireNonNull(rule, "rule");
+        // Rules saved before the UI guard (or imported) may still carry totp; refuse instead of storing a stale code.
+        var sendTimeOnly = ValueTransformService.sendTimeOnlyError(rule.transformChain());
+        if (sendTimeOnly.isPresent()) {
+            return ExtractionResult.failure(rule.targetVariableName(), sendTimeOnly.get());
+        }
 
         HttpMessageSnapshot snapshot = resolveSnapshot(rule, requestSnapshot, responseSnapshot);
         if (snapshot == null) {

@@ -410,6 +410,8 @@ public final class RuleEditorDialog extends JDialog {
             }
 
             List<String> transforms = transformLines(transformsArea.getText());
+            Optional<String> sendTimeOnly = ValueTransformService.sendTimeOnlyError(transforms);
+            if (sendTimeOnly.isPresent()) { errorLabel.setText(sendTimeOnly.get()); return; }
             if (type == ExtractRule.ExtractorType.JSON_PATH) {
                 Optional<String> syntaxError = JsonBodyExtractor.validateSelector(selector);
                 if (syntaxError.isPresent()) { errorLabel.setText(syntaxError.get()); return; }

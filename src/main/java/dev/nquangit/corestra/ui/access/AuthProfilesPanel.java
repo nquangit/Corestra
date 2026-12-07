@@ -181,12 +181,34 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         return expiresAt <= System.currentTimeMillis() ? "Expired " + timestamp : "Valid until " + timestamp;
     }
 
+    /** Partitions stored credentials: true → TOTP (otpauth URI values), false → plain values. */
+    static java.util.Map<Boolean, java.util.Map<String, String>> splitTotp(java.util.Map<String, String> credentials) {
+        java.util.Map<Boolean, java.util.Map<String, String>> split = java.util.Map.of(
+                true, new java.util.LinkedHashMap<>(), false, new java.util.LinkedHashMap<>());
+        credentials.forEach((key, value) -> split.get(
+                dev.nquangit.corestra.http.transform.Totp.isUri(value)).put(key, value));
+        return split;
+    }
+
+    /** Joins both credential tabs; a key may live in only one of them. */
+    static java.util.Map<String, String> mergeCredentials(java.util.Map<String, String> plain,
+                                                          java.util.Map<String, String> totp) {
+        java.util.LinkedHashMap<String, String> merged = new java.util.LinkedHashMap<>(plain);
+        totp.forEach((key, value) -> {
+            if (merged.putIfAbsent(key, value) != null) {
+                throw new IllegalArgumentException("Credential '" + key + "' is defined in both Credentials and TOTP");
+            }
+        });
+        return merged;
+    }
+
     private static final class AuthProfileFormPanel extends JPanel {
         private final JTextField name = new JTextField();
         private final JTextField role = new JTextField();
         private final JComboBox<AuthProviderOption> provider = new JComboBox<>();
         private final JCheckBox enabled = new JCheckBox("Enabled", true);
         private final KeyValueTablePanel credentials;
+        private final TotpCredentialsPanel totpCredentials;
         private final KeyValueTablePanel variables;
         private final KeyValueTablePanel headers;
         private final KeyValueTablePanel cookies;
@@ -202,7 +224,9 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
             role.setText(initial.role());
             enabled.setSelected(initial.enabled());
             configureProviderOptions(providerOptions, initial.providerId());
-            credentials = new KeyValueTablePanel(initial.credentials());
+            java.util.Map<Boolean, java.util.Map<String, String>> split = splitTotp(initial.credentials());
+            credentials = new KeyValueTablePanel(split.get(false));
+            totpCredentials = new TotpCredentialsPanel(split.get(true));
             variables = new KeyValueTablePanel(initial.variables());
             headers = new KeyValueTablePanel(initial.headers());
             cookies = new KeyValueTablePanel(initial.cookies());
@@ -230,7 +254,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
                     role.getText(),
                     selectedProviderId(),
                     enabled.isSelected(),
-                    credentials.values(),
+                    mergeCredentials(credentials.values(), totpCredentials.values()),
                     variables.values(),
                     headers.values(),
                     cookies.values(),
@@ -246,8 +270,12 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
             cookies.setBorder(BorderFactory.createEmptyBorder(8, 0, 0, 0));
             tabs.addTab("Credentials", credentials);
             tabs.setToolTipTextAt(0, "Per-user login inputs. Auth flows can read them as credentials.username, credentials.password, and similar keys.");
+            totpCredentials.setBorder(BorderFactory.createEmptyBorder(8, 0, 0, 0));
+            tabs.addTab("TOTP", totpCredentials);
+            tabs.setToolTipTextAt(1, "Time-based one-time password secrets; live codes are shown only while this tab is open.");
+            tabs.addChangeListener(event -> totpCredentials.setLive(tabs.getSelectedComponent() == totpCredentials));
             tabs.addTab("Auth Variables", variables);
-            tabs.setToolTipTextAt(1, "Cached/extracted auth state such as accessToken, refreshToken, csrfToken, or sessionId.");
+            tabs.setToolTipTextAt(2, "Cached/extracted auth state such as accessToken, refreshToken, csrfToken, or sessionId.");
             tabs.addTab("Headers", headers);
             tabs.addTab("Cookies", cookies);
             return tabs;

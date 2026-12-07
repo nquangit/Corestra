@@ -122,4 +122,14 @@ class RedactionServiceTest {
         assertTrue(redacted.contains("\"accessToken\":\"<redacted>\""));
         assertTrue(redacted.contains("\"displayName\":\"Alice\""));
     }
+
+    @Test
+    void redactsTotpSeedsWhateverTheKeyIsNamed() {
+        RedactionService service = new RedactionService();
+
+        assertEquals("<redacted>", service.redactValue("mfa", "otpauth://totp/x?secret=GEZDGNBVGY3TQOJQ"));
+        assertEquals("<redacted>", service.redactValue("otp_secret", "GEZDGNBVGY3TQOJQ"));
+        assertEquals("<redacted>", service.redactValue("totp", "GEZDGNBVGY3TQOJQ"));
+        assertEquals("alice", service.redactValue("username", "alice"));
+    }
 }

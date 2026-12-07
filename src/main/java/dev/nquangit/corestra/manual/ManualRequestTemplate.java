@@ -3,6 +3,7 @@ package dev.nquangit.corestra.manual;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
+import dev.nquangit.corestra.flow.rule.InjectValueTemplate;
 import dev.nquangit.corestra.http.transform.ValueTransformService;
 import java.util.*;
 
@@ -31,10 +32,13 @@ public final class ManualRequestTemplate {
             String expression = text.substring(cursor + 2, end);
             String[] parts = expression.split("\\|", -1);
             String key = parts[0].strip();
+            boolean totp = key.startsWith(InjectValueTemplate.TOTP_PREFIX);
+            if (totp) key = key.substring(InjectValueTemplate.TOTP_PREFIX.length());
             if (key.isBlank() || key.chars().anyMatch(c -> Character.isWhitespace(c) || c == '{' || c == '}'))
                 throw new IllegalArgumentException("Invalid manual template variable");
             String value = variables.get(key);
             if (value == null) throw new IllegalArgumentException("Missing manual variable: " + key);
+            if (totp) value = InjectValueTemplate.totpCode(key, value);
             for (int i = 1; i < parts.length; i++) {
                 String transform = parts[i].stripLeading();
                 if (!transform.contains(":")) transform = transform.strip();

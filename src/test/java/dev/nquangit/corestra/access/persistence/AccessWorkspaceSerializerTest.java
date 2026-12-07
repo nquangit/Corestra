@@ -203,6 +203,8 @@ class AccessWorkspaceSerializerTest {
         assertEquals("Bearer {{auth.accessToken}}", authProvider.injectionRules().getFirst().valueTemplate());
         assertEquals(AuthFallbackPolicy.REFRESH_THEN_LOGIN, authProvider.fallbackPolicy());
         assertEquals(REDACTED, authProfile.credentials().get("password"));
+        assertEquals(REDACTED, authProfile.credentials().get("mfa"));
+        assertFalse(json.contains("JBSWY3DPEHPK3PXP"));
         assertEquals("alice", authProfile.credentials().get("username"));
         assertEquals(REDACTED, authProfile.state().variables().get("accessToken"));
         assertEquals(REDACTED, authProfile.state().variables().get("refreshToken"));
@@ -448,7 +450,7 @@ class AccessWorkspaceSerializerTest {
                 "Owner",
                 "admin",
                 "manual",
-                Map.of("username", "alice", "password", "password-secret"),
+                Map.of("username", "alice", "password", "password-secret", "mfa", "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP"),
                 state,
                 true);
         DataProfile dataProfile = DataProfile.enabled(

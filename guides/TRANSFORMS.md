@@ -35,7 +35,7 @@ Khi chạy thủ công, chọn actor ở **Execution > Run Context…**; profile
 
 Template hỗ trợ nhiều placeholder, ví dụ `{{credentials.username}}:{{data.accountId}}`, và biến không có scope nếu extractor đã tạo đúng key đó, ví dụ `{{token}}`. Key phân biệt hoa/thường. Khoảng trắng bao quanh key trong `{{ auth.refreshToken }}` được bỏ qua; khoảng trắng trong key không hợp lệ.
 
-Không có hàm hay biểu thức trong placeholder. Template không render đệ quy: nếu giá trị biến chứa `{{other}}`, chuỗi đó được giữ nguyên. Muốn đưa dấu `{{...}}` ra nguyên văn, dùng `STATIC`.
+Không có hàm hay biểu thức trong placeholder, trừ `{{totp:key}}` sinh mã TOTP từ secret trong `key` (xem [TOTP](TOTP.md)). Template không render đệ quy: nếu giá trị biến chứa `{{other}}`, chuỗi đó được giữ nguyên. Muốn đưa dấu `{{...}}` ra nguyên văn, dùng `STATIC`.
 
 Placeholder trống, thiếu dấu đóng, dấu đóng dư hoặc lồng nhau bị từ chối khi lưu/import. Nếu thiếu bất kỳ biến nào lúc chạy, cả rule bị bỏ qua, target được giữ nguyên và log có diagnostic nêu key bị thiếu. Quy tắc này không tự hủy toàn bộ flow; hãy kiểm tra Run Context và log nếu header chưa được thay.
 
@@ -84,6 +84,7 @@ Tên operation không phân biệt hoa/thường. Các đối số là văn bả
 | `stripPrefix:TEXT` | Bỏ một prefix nếu khớp đúng | `stripPrefix:id-` trên `id-123` → `123` |
 | `stripSuffix:TEXT` | Bỏ một suffix nếu khớp đúng | `stripSuffix:-ok` trên `123-ok` → `123` |
 | `replaceRegex:PATTERN=>REPLACEMENT` | Java regex, thay mọi match | `replaceRegex:user-(\d+)=>id:$1` trên `user-123` → `id:123` |
+| `totp[:DIGITS[:PERIOD[:ALGORITHM]]]` | Secret Base32 hoặc `otpauth://` URI → mã TOTP hiện tại. **Chỉ dùng ở Inject Rule**; Extract Rule từ chối | `totp`, `totp:8`, `totp::60`, `totp:6:30:SHA256` → `287082` |
 
 `stripPrefix`/`stripSuffix` phân biệt hoa/thường; không khớp thì giữ nguyên. Substring trên text dùng vị trí ký tự UTF-16 của Java; trên raw body dùng vị trí byte. END có thể bỏ trống (`substring:2:`); index âm, START > END hoặc END vượt độ dài là lỗi.
 

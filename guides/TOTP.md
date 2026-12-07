@@ -1,0 +1,54 @@
+# TOTP (mã 2FA theo thời gian)
+
+Corestra sinh mã TOTP (RFC 6238) ngay lúc gửi request, từ secret lưu trong Auth Profile hoặc bất kỳ biến nào. Không gọi dịch vụ ngoài.
+
+## 1. Lưu secret
+
+Trong **Authentication > Auth Profiles**, mở profile → tab **TOTP** → chuột phải **Add TOTP secret**:
+
+| Cột | Giá trị |
+| --- | --- |
+| Key | ví dụ `otp` |
+| Secret | Base32 (`JBSW Y3DP EHPK 3PXP`, không phân biệt hoa/thường, bỏ qua khoảng trắng/`-`/`=`) hoặc nguyên URI `otpauth://totp/...?secret=...&digits=8&period=30&algorithm=SHA256` từ QR code |
+| Current code | Mã hiện tại + số giây còn lại; chỉ tính khi tab đang mở |
+
+Khi lưu, secret mới/sửa được chuẩn hoá thành URI `otpauth://` và nằm trong credentials của profile (`credentials.otp`). Secret sai định dạng bị từ chối ngay khi lưu; giá trị cũ không bị sửa thì được giữ nguyên. Export đã sanitize luôn redact mọi giá trị `otpauth://` và các key như `otp`, `totp`, `otpSecret`, `mfaSecret` (cả trong Data Profile).
+
+Mặc định: 6 chữ số, chu kỳ 30 giây, SHA1. Hỗ trợ 6–8 chữ số, SHA1/SHA256/SHA512. `otpauth://hotp` (theo counter) không được hỗ trợ.
+
+## 2. Dùng mã: ba cách tương đương
+
+**a. Placeholder `{{totp:key}}`** (gọn nhất), trong Inject Rule kiểu `TEMPLATE`:
+
+```text
+Value template: {{totp:credentials.otp}}
+```
+
+`{{totp:key}}` đọc secret từ biến mà nơi đó nhìn thấy:
+
+| Nơi dùng | Secret lấy từ | Ví dụ |
+| --- | --- | --- |
+| Auth Provider login/refresh flow (Flowise) | tab TOTP / Credentials của Auth Profile | `{{totp:credentials.otp}}` |
+| Flowise / Manual Testing | biến runtime, Run Context, Auth Profile được chọn | `{{totp:credentials.otp}}`, `{{totp:otp}}` |
+| Access Testing template | Data Profile hoặc env (không phải credentials) | `{{totp:data.otpSecret}}` |
+| Session Handler injection | giá trị trong session state | `{{totp:session.otp}}` |
+
+Trường hợp 2FA thường gặp là bước login: đặt inject rule `{{totp:credentials.otp}}` trong login flow của Auth Provider. Secret trong tab TOTP **không** hiện ra ở scope `auth.*` của Access Testing hay Session Handler. Watch chưa hỗ trợ `{{totp:...}}`.
+
+**b. Transform `totp`** trên Inject Rule:
+
+```text
+Value source: VARIABLE
+Variable key: credentials.otp
+Transforms:   totp
+```
+
+Ghi đè tham số: `totp:8` (8 chữ số), `totp::60` (chu kỳ 60 s), `totp:6:30:SHA256`. Ô trống giữ giá trị từ URI/mặc định. Manual Testing: `{{otp|totp}}`.
+
+**c. Profile TOTP** (mục 1) chỉ là nơi lưu và xem trước; request luôn dùng a hoặc b.
+
+## 3. Giới hạn cố ý
+
+- **Không dùng `totp` trong Extract Rule** (Flowise lẫn Session Handler): biến extract được lưu lại, mã sẽ hết hạn trước khi dùng. Editor từ chối lưu; rule cũ/import có `totp` sẽ báo lỗi lúc chạy.
+- Mã được tính tại thời điểm render request. Đồng hồ máy chạy Burp lệch với server thì mã sai: người dùng tự đồng bộ giờ hệ thống.
+- Log/diagnostic chỉ nêu tên biến, không bao giờ in secret.
