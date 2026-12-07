@@ -17,7 +17,9 @@ import burp.api.montoya.http.message.responses.HttpResponse;
 import dev.nquangit.corestra.http.extract.RegexSuggestionService;
 import dev.nquangit.corestra.http.transform.ValueTransformService;
 import dev.nquangit.corestra.ui.access.AccessUiController;
+import dev.nquangit.corestra.ui.component.JsonPathCompletion;
 import dev.nquangit.corestra.ui.component.WrappedText;
+import dev.nquangit.corestra.intel.RawHttpMessages;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -185,6 +187,7 @@ public final class RuleEditorDialog extends JDialog {
         });
         setLocationRelativeTo(owner);
         setResizable(true);
+        dev.nquangit.corestra.ui.component.FormDialogs.autoFit(this);
     }
 
     // -------------------------------------------------------------------------
@@ -301,6 +304,16 @@ public final class RuleEditorDialog extends JDialog {
             @Override public void removeUpdate(DocumentEvent event) { invalidatePreview.run(); }
             @Override public void changedUpdate(DocumentEvent event) { invalidatePreview.run(); }
         });
+
+        JsonPathCompletion.install(selectorField, () -> {
+            if (sourceSideCombo.getSelectedItem() == ExtractRule.SourceSide.REQUEST) {
+                return step.requestTemplate().body();
+            }
+            return response.get().map(HttpResponse::bodyToString).orElseGet(() ->
+                    RawHttpMessages.responseFromBase64(step.lastResponseRaw())
+                            .map(HttpMessageSnapshot::body).orElse(null));
+        }, () -> extractorTypeCombo.getSelectedItem() == ExtractRule.ExtractorType.JSON_PATH
+                ? JsonPathCompletion.Dialect.EXTRACT : null);
 
         JPanel form = buildGridForm(new Object[][]{
                 {"Name:", inline(nameField, enabledBox)},
@@ -557,6 +570,10 @@ public final class RuleEditorDialog extends JDialog {
         };
         sourceTypeCombo.addActionListener(e -> updateSourceFields.run());
         updateSourceFields.run();
+
+        JsonPathCompletion.install(selectorField, () -> step.requestTemplate().body(),
+                () -> targetCombo.getSelectedItem() == InjectRule.Target.REQUEST_JSON_PATH
+                        ? JsonPathCompletion.Dialect.INJECT : null);
 
         JPanel form = buildGridForm(new Object[][]{
                 {"Name:", inline(nameField, enabledBox)},

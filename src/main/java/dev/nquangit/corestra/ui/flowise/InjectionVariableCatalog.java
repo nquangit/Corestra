@@ -51,6 +51,13 @@ final class InjectionVariableCatalog {
         return List.copyOf(options.values());
     }
 
+    /** Stored (profile) variable keys and their values, without step extractors. */
+    Map<String, String> storedValues() {
+        Map<String, String> values = new LinkedHashMap<>();
+        options(null, null).forEach(option -> values.put(option.key(), option.previewValue()));
+        return values;
+    }
+
     private static void addPreviousExtractors(
             Map<String, VariableOption> options,
             FlowDefinition flow,

@@ -13,6 +13,25 @@ public final class ResponseExtractionSuggestionService {
     /** Maximum response body size analyzed as JSON, in Java characters. */
     public static final int MAX_JSON_CHARS = 1_048_576;
     private static final ObjectMapper JSON = new ObjectMapper();
+    /** Transport, cache, CDN and browser-policy headers: almost never a value a later request needs. */
+    private static final Set<String> NOISE_HEADERS = Set.of(
+            "date", "server", "connection", "keep-alive", "content-length", "content-encoding", "content-type",
+            "transfer-encoding", "cache-control", "expires", "pragma", "age", "last-modified", "vary",
+            "accept-ranges", "alt-svc", "via", "strict-transport-security", "x-content-type-options",
+            "x-frame-options", "x-xss-protection", "content-security-policy",
+            "content-security-policy-report-only", "referrer-policy", "permissions-policy", "feature-policy",
+            "report-to", "reporting-endpoints", "nel", "expect-ct", "server-timing", "timing-allow-origin",
+            "x-powered-by", "x-aspnet-version", "x-aspnetmvc-version", "x-served-by", "x-timer",
+            "x-dns-prefetch-control", "x-download-options", "x-permitted-cross-domain-policies", "x-robots-tag");
+    private static final List<String> NOISE_PREFIXES = List.of(
+            "cf-", "x-cache", "x-amz-cf-", "x-azure-", "x-akamai-", "x-fastly-", "x-varnish", "cross-origin-",
+            "access-control-");
+
+    /** True for headers auto extract hides; users can still write a HEADER rule for them by hand. */
+    static boolean isNoiseHeader(String name) {
+        String lower = name.strip().toLowerCase(Locale.ROOT);
+        return NOISE_HEADERS.contains(lower) || NOISE_PREFIXES.stream().anyMatch(lower::startsWith);
+    }
 
     /** An extraction that has been checked against the sample with the real runtime extractor. */
     public record Candidate(ExtractorType type, String selector, String variable, String preview) {
@@ -34,6 +53,7 @@ public final class ResponseExtractionSuggestionService {
     public Analysis analyze(HttpMessageSnapshot response, List<ExtractRule> existing) {
         Objects.requireNonNull(response, "response");
         Collector collector = new Collector(response, existing);
+        Set<String> hidden = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
         for (String line : response.headers()) {
             int colon = line.indexOf(':');
             if (colon <= 0) continue;
@@ -42,8 +62,11 @@ public final class ResponseExtractionSuggestionService {
                 String pair = line.substring(colon + 1).strip().split(";", 2)[0];
                 int equals = pair.indexOf('=');
                 if (equals > 0) collector.add(ExtractorType.COOKIE, pair.substring(0, equals).strip(), pair.substring(0, equals).strip());
-            } else collector.add(ExtractorType.HEADER, name, "header." + name);
+            } else if (isNoiseHeader(name)) hidden.add(name);
+            else collector.add(ExtractorType.HEADER, name, "header." + name);
         }
+        if (!hidden.isEmpty()) collector.notes.add("Hidden " + hidden.size() + " cache/CDN/policy header(s): "
+                + String.join(", ", hidden) + ". Add a HEADER rule by hand if one is needed.");
         collector.add(ExtractorType.STATUS_CODE, "", "statusCode");
         String body = response.body();
         String trimmed = body.stripLeading();

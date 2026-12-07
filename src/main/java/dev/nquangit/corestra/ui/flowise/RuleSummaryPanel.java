@@ -314,11 +314,13 @@ public final class RuleSummaryPanel extends JPanel {
         FlowDefinition flow = controller.activeFlow();
         FlowStep step = controller.selectedStep();
         if (flow == null || step == null) return;
+        // Read profiles on the EDT; the worker only sees this immutable copy.
+        java.util.Map<String, String> stored = new InjectionVariableCatalog(accessController).storedValues();
         // Analysis parses captured responses of every earlier step; keep it off the EDT.
         new javax.swing.SwingWorker<List<SuggestionEntry>, Void>() {
             @Override
             protected List<SuggestionEntry> doInBackground() {
-                return suggestionEntries(flow, step);
+                return suggestionEntries(flow, step, stored);
             }
 
             @Override
@@ -341,7 +343,8 @@ public final class RuleSummaryPanel extends JPanel {
             JOptionPane.showMessageDialog(this,
                     "No new correlations were found. Suggestions need an earlier enabled step whose captured "
                             + "response (or extractor) produces a value that this request sends literally, "
-                            + "or a request field named like an earlier extractor variable.",
+                            + "or a request field named like an earlier extractor variable or a stored "
+                            + "credentials/auth/data key (or holding its stored value).",
                     "Injection suggestions", JOptionPane.INFORMATION_MESSAGE);
             return;
         }
@@ -407,12 +410,22 @@ public final class RuleSummaryPanel extends JPanel {
      * target the same request slot, so no slot is injected twice.
      */
     static List<SuggestionEntry> suggestionEntries(FlowDefinition flow, FlowStep step) {
+        return suggestionEntries(flow, step, java.util.Map.of());
+    }
+
+    static List<SuggestionEntry> suggestionEntries(FlowDefinition flow, FlowStep step,
+                                                   java.util.Map<String, String> storedValues) {
         List<SuggestionEntry> entries = new ArrayList<>();
         java.util.Set<String> slots = new java.util.HashSet<>();
-        for (InjectionSuggestionService.Suggestion suggestion : new InjectionSuggestionService().suggest(flow, step)) {
-            slots.add(slot(suggestion.rule()));
-            entries.add(new SuggestionEntry("[NAME] " + suggestion.displayLabel(),
-                    "Request field name equals an earlier extractor variable", true, suggestion, null));
+        for (InjectionSuggestionService.Suggestion suggestion
+                : new InjectionSuggestionService().suggest(flow, step, storedValues)) {
+            if (!slots.add(slot(suggestion.rule()))) continue;
+            boolean stored = storedValues.containsKey(suggestion.rule().valueSourceKey());
+            entries.add(new SuggestionEntry((stored ? "[STORED] " : "[NAME] ") + suggestion.displayLabel(),
+                    stored ? "Request field " + (suggestion.sourceRuleName().startsWith("value") ? "value equals" : "name equals the last segment of")
+                            + " stored variable {{" + suggestion.rule().valueSourceKey() + "}}"
+                            : "Request field name equals an earlier extractor variable",
+                    true, suggestion, null));
         }
         for (CorrelationSuggestion suggestion : new ValueCorrelationService().suggest(flow, step)) {
             if (!slots.add(slot(suggestion.injectRule()))) continue;

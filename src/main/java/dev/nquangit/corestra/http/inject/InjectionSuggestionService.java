@@ -20,7 +20,10 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
-/** Suggests variable injection rules from extractor names produced by earlier flow steps. */
+/**
+ * Suggests variable injection rules from extractor names produced by earlier flow steps and from
+ * stored values (credentials, auth state, data profiles) whose key or value matches a request field.
+ */
 public final class InjectionSuggestionService {
     private final ObjectMapper mapper = new ObjectMapper();
 
@@ -33,10 +36,31 @@ public final class InjectionSuggestionService {
      * @return ordered suggestions
      */
     public List<Suggestion> suggest(FlowDefinition flow, FlowStep currentStep) {
+        return suggest(flow, currentStep, Map.of());
+    }
+
+    /**
+     * Same as {@link #suggest(FlowDefinition, FlowStep)}, also matching stored variables.
+     *
+     * @param storedValues full variable key (for example {@code credentials.Username}) to its stored
+     *                     value; a request field matches when its name equals the key's last segment
+     *                     (case-insensitive) or its literal value equals the stored value. Earlier
+     *                     extractors win over stored keys with the same name.
+     */
+    public List<Suggestion> suggest(FlowDefinition flow, FlowStep currentStep, Map<String, String> storedValues) {
         Objects.requireNonNull(flow, "flow");
         Objects.requireNonNull(currentStep, "currentStep");
         Map<String, VariableSource> variables = earlierVariables(flow, currentStep);
+        Map<String, VariableSource> byValue = new LinkedHashMap<>();
+        storedValues.forEach((key, value) -> {
+            int dot = key.lastIndexOf('.');
+            String store = dot < 0 ? "Stored" : key.substring(0, dot);
+            variables.putIfAbsent(key.substring(dot + 1).toLowerCase(Locale.ROOT),
+                    new VariableSource(key, store, "name match"));
+            if (valueMatchable(value)) byValue.putIfAbsent(value, new VariableSource(key, store, "value match"));
+        });
         if (variables.isEmpty()) return List.of();
+        Matcher matcher = new Matcher(variables, byValue);
 
         List<Suggestion> suggestions = new ArrayList<>();
         StoredRequestTemplate request = currentStep.requestTemplate();
@@ -52,24 +76,24 @@ public final class InjectionSuggestionService {
                     int equals = pair.indexOf('=');
                     if (equals > 0) {
                         String cookieName = pair.substring(0, equals).strip();
-                        addIfVariable(suggestions, variables, cookieName,
+                        matcher.add(suggestions, cookieName, pair.substring(equals + 1).strip(),
                                 InjectRule.Target.REQUEST_COOKIE, cookieName);
                     }
                 }
             } else {
-                addIfVariable(suggestions, variables, name, InjectRule.Target.REQUEST_HEADER, name);
+                matcher.add(suggestions, name, value, InjectRule.Target.REQUEST_HEADER, name);
             }
         }
 
         int queryStart = request.pathAndQuery().indexOf('?');
         if (queryStart >= 0) {
-            addPairs(suggestions, variables, request.pathAndQuery().substring(queryStart + 1),
+            addPairs(suggestions, matcher, request.pathAndQuery().substring(queryStart + 1),
                     InjectRule.Target.REQUEST_QUERY_PARAMETER);
         }
         if (contentType.contains("application/x-www-form-urlencoded")) {
-            addPairs(suggestions, variables, request.body(), InjectRule.Target.REQUEST_FORM_FIELD);
+            addPairs(suggestions, matcher, request.body(), InjectRule.Target.REQUEST_FORM_FIELD);
         } else if (contentType.contains("json") || looksLikeJson(request.body())) {
-            addJsonPaths(suggestions, variables, request.body());
+            addJsonPaths(suggestions, matcher, request.body());
         }
 
         Set<String> existing = new LinkedHashSet<>();
@@ -102,50 +126,69 @@ public final class InjectionSuggestionService {
                 }
             }
         }
-        return found ? result : Map.of();
+        if (!found) result.clear();
+        return result;
     }
 
-    private static void addPairs(List<Suggestion> suggestions, Map<String, VariableSource> variables,
+    private static void addPairs(List<Suggestion> suggestions, Matcher matcher,
                                  String encodedPairs, InjectRule.Target target) {
         if (encodedPairs == null || encodedPairs.isBlank()) return;
         for (String pair : encodedPairs.split("&")) {
             int equals = pair.indexOf('=');
             String rawName = equals < 0 ? pair : pair.substring(0, equals);
-            String name;
-            try {
-                name = URLDecoder.decode(rawName, StandardCharsets.UTF_8);
-            } catch (IllegalArgumentException exception) {
-                name = rawName;
-            }
-            addIfVariable(suggestions, variables, name, target, name);
+            String name = decode(rawName);
+            matcher.add(suggestions, name, equals < 0 ? "" : decode(pair.substring(equals + 1)), target, name);
         }
     }
 
-    private void addJsonPaths(List<Suggestion> suggestions, Map<String, VariableSource> variables, String body) {
+    private static String decode(String raw) {
+        try {
+            return URLDecoder.decode(raw, StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException exception) {
+            return raw;
+        }
+    }
+
+    private void addJsonPaths(List<Suggestion> suggestions, Matcher matcher, String body) {
         try {
             JsonNode root = mapper.readTree(body);
-            if (root != null && root.isObject()) walkJsonObject(suggestions, variables, root, "", 0);
+            if (root != null && root.isObject()) walkJsonObject(suggestions, matcher, root, "", 0);
         } catch (Exception ignored) {
             // Invalid JSON cannot produce a safe structured suggestion.
         }
     }
 
-    private void walkJsonObject(List<Suggestion> suggestions, Map<String, VariableSource> variables,
+    private void walkJsonObject(List<Suggestion> suggestions, Matcher matcher,
                                 JsonNode node, String prefix, int depth) {
         if (depth > 16 || !node.isObject()) return;
         node.fields().forEachRemaining(entry -> {
             String path = prefix.isEmpty() ? entry.getKey() : prefix + "." + entry.getKey();
-            addIfVariable(suggestions, variables, entry.getKey(), InjectRule.Target.REQUEST_JSON_PATH, path);
-            if (entry.getValue().isObject()) {
-                walkJsonObject(suggestions, variables, entry.getValue(), path, depth + 1);
+            JsonNode value = entry.getValue();
+            matcher.add(suggestions, entry.getKey(), value.isValueNode() ? value.asText() : "",
+                    InjectRule.Target.REQUEST_JSON_PATH, path);
+            if (value.isObject()) {
+                walkJsonObject(suggestions, matcher, value, path, depth + 1);
             }
         });
     }
 
-    private static void addIfVariable(List<Suggestion> suggestions, Map<String, VariableSource> variables,
-                                      String candidateName, InjectRule.Target target, String selector) {
-        VariableSource source = variables.get(candidateName.toLowerCase(Locale.ROOT));
-        if (source == null) return;
+    /** Short or boolean-like values match too many unrelated fields to be useful. */
+    private static boolean valueMatchable(String value) {
+        if (value == null || value.strip().length() < 3) return false;
+        return !Set.of("true", "false", "null").contains(value.strip().toLowerCase(Locale.ROOT));
+    }
+
+    private record Matcher(Map<String, VariableSource> byName, Map<String, VariableSource> byValue) {
+        void add(List<Suggestion> suggestions, String candidateName, String literalValue,
+                 InjectRule.Target target, String selector) {
+            VariableSource source = byName.get(candidateName.toLowerCase(Locale.ROOT));
+            if (source == null && valueMatchable(literalValue)) source = byValue.get(literalValue);
+            if (source != null) addRule(suggestions, source, target, selector);
+        }
+    }
+
+    private static void addRule(List<Suggestion> suggestions, VariableSource source,
+                                InjectRule.Target target, String selector) {
         InjectRule rule = new InjectRule(UUID.randomUUID().toString(),
                 "Inject " + source.variableName() + " into " + selector, true, target, selector,
                 InjectRule.ValueSourceType.VARIABLE, source.variableName(), "",
