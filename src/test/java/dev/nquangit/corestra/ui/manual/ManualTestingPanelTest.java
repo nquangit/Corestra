@@ -47,6 +47,8 @@ class ManualTestingPanelTest {
     private final AtomicReference<java.util.function.Function<HttpRequest, HttpResponse>> responder = new AtomicReference<>(r -> ManualTestMessages.response("{\"token\":\"value\"}"));
     private FlowWorkspaceController source,manual;
     private ManualTestingPanel panel;
+    private final InMemoryAccessRepository accessRepo=new InMemoryAccessRepository();
+    private java.util.function.Supplier<ManualTestingPanel> newPanel;
     private FlowRepository manualRepo;
     @BeforeEach void setup() throws Exception {
         old=ObjectFactoryLocator.FACTORY;ObjectFactoryLocator.FACTORY=factory();
@@ -78,8 +80,10 @@ class ManualTestingPanelTest {
                     });}
                 default->value(m.getReturnType());
             });
-            MontoyaApi api=proxy(MontoyaApi.class,(p,m,a)->m.getName().equals("userInterface")?ui:null);
-            panel=new ManualTestingPanel(manual,source,new ManualTestRunner(engine,transport),manager,new AccessUiController(new InMemoryAccessRepository()),log,api);
+            MontoyaApi api=proxy(MontoyaApi.class,(p,m,a)->switch(m.getName()){case "userInterface"->ui;case "persistence"->persistence;default->null;});
+            var accessUi=new AccessUiController(accessRepo);
+            newPanel=()->new ManualTestingPanel(manual,source,new ManualTestRunner(engine,transport),manager,accessUi,log,api);
+            panel=newPanel.get();
         });
     }
     @AfterEach void cleanup() throws Exception {SwingUtilities.invokeAndWait(()->{if(panel!=null)panel.close();});ObjectFactoryLocator.FACTORY=old;}
@@ -152,7 +156,9 @@ class ManualTestingPanelTest {
             manual.setSelectedStep(manual.activeFlow().steps().get(1)); assertTrue(gate.isSelected());
             manual.setSelectedStep(manual.activeFlow().steps().getFirst()); assertFalse(gate.isSelected());
             try {
-                Method duplicate = ManualTestingPanel.class.getDeclaredMethod("duplicateRequest"); duplicate.setAccessible(true); duplicate.invoke(panel);
+                // Duplicate now lives only in the shared step list's right-click menu.
+                var steps = field("steps", dev.nquangit.corestra.ui.flowise.StepListPanel.class);
+                Method duplicate = steps.getClass().getDeclaredMethod("duplicateStep", FlowStep.class); duplicate.setAccessible(true); duplicate.invoke(steps, manual.selectedStep());
             } catch (Exception e) { throw new AssertionError(e); }
             assertFalse(gate.isSelected()); assertFalse(manual.selectedStep().manualInjectRulesEnabled());
             assertEquals(rules, manual.selectedStep().injectRules());
@@ -191,6 +197,43 @@ class ManualTestingPanelTest {
             assertEquals(2, sends.get());
         } finally { release.countDown(); }
     }
+
+    @Test void profileSelectorsReplaceProfileValuesKeepUserRowsAndAreRememberedPerFlow() throws Exception {
+        accessRepo.saveAuthProfile(new dev.nquangit.corestra.access.auth.AuthProfile("a1","Alice","","manual",Map.of("username","alice"),null,true));
+        accessRepo.saveAuthProfile(new dev.nquangit.corestra.access.auth.AuthProfile("a2","Bob","","manual",Map.of("username","bob"),null,true));
+        accessRepo.saveDataProfile(dev.nquangit.corestra.access.data.DataProfile.enabled("d1","Alice data","a1",Map.of("id","7")));
+        SwingUtilities.invokeAndWait(()->{
+            copy(); var first=manual.activeFlow(); var vars=field("variables",DefaultTableModel.class); vars.addRow(new String[]{"mine","x"});
+            JComboBox<?> auth=field("authProfile",JComboBox.class), data=field("dataProfile",JComboBox.class);
+            assertEquals(List.of("None","Alice","Bob"),labels(auth)); assertEquals(List.of("None"),labels(data));
+            choose(auth,"Alice"); assertEquals(List.of("None","Alice data"),labels(data)); choose(data,"Alice data");
+            assertEquals(Map.of("mine","x","credentials.username","alice","data.id","7"),table());
+            choose(auth,"Bob");
+            assertEquals("None",data.getSelectedItem().toString());
+            assertEquals(Map.of("mine","x","credentials.username","bob"),table());
+            panel.copyFrom(source.flows().getFirst()); assertEquals("None",auth.getSelectedItem().toString()); assertEquals(Map.of(),table());
+            manual.setActiveFlow(first); assertEquals("Bob",auth.getSelectedItem().toString()); assertEquals("bob",table().get("credentials.username"));
+            // Restart: a new panel over the same project data restores the selection and reloads its values.
+            panel.close(); panel=newPanel.get(); manual.setActiveFlow(null); manual.setActiveFlow(first);
+            assertEquals("Bob",field("authProfile",JComboBox.class).getSelectedItem().toString());
+            assertEquals(Map.of("credentials.username","bob"),table());
+            accessRepo.deleteAuthProfile("a2"); manual.setActiveFlow(null); manual.setActiveFlow(first);
+            assertEquals("(missing) deleted Auth Profile",field("authProfile",JComboBox.class).getSelectedItem().toString());
+            assertTrue(saved.values().stream().noneMatch(v->v.contains("bob")));
+            assertEquals(0,sends.get());
+        });
+    }
+    @Test void toolbarIsOneRowThatFitsA1280WideBurpWindow() throws Exception {
+        SwingUtilities.invokeAndWait(()->{
+            var north=(JPanel)((java.awt.BorderLayout)panel.getLayout()).getLayoutComponent(java.awt.BorderLayout.NORTH);
+            var options=field("optionsRow",JPanel.class); assertFalse(options.isVisible());
+            assertTrue(north.getComponent(0).getPreferredSize().width<=1240, "toolbar width "+north.getComponent(0).getPreferredSize().width);
+            options.setVisible(true); assertTrue(options.getPreferredSize().width<=1240);
+        });
+    }
+    private static List<String> labels(JComboBox<?> combo){List<String> out=new ArrayList<>();for(int i=0;i<combo.getItemCount();i++)out.add(combo.getItemAt(i).toString());return out;}
+    private static void choose(JComboBox<?> combo,String label){for(int i=0;i<combo.getItemCount();i++)if(combo.getItemAt(i).toString().equals(label)){combo.setSelectedIndex(i);return;}fail("No choice "+label);}
+    private Map<String,String> table(){var vars=field("variables",DefaultTableModel.class);Map<String,String> out=new HashMap<>();for(int i=0;i<vars.getRowCount();i++)out.put((String)vars.getValueAt(i,0),(String)vars.getValueAt(i,1));return out;}
 
     private void installRetainedRules() {
         var active = new dev.nquangit.corestra.flow.rule.InjectRule("active", "Active", true,
