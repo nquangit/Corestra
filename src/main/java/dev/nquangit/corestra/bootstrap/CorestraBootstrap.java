@@ -329,7 +329,27 @@ public final class CorestraBootstrap {
         javax.swing.JCheckBox updateToggle = new javax.swing.JCheckBox(
                 "Check for Corestra updates on startup (one request to github.com)", checkUpdates);
         updateToggle.addActionListener(e -> api.persistence().preferences().setBoolean(updatePref, updateToggle.isSelected()));
-        projectPanel.installExtensionSetting(updateToggle);
+        // Hotkeys + context menu share one send path; hotkeys live in Burp preferences (all projects).
+        var flowSender = new dev.nquangit.corestra.actions.FlowSender(controller, manualController,
+                manualPanel::assertIdle, rootPanel::showManualTesting);
+        java.util.function.Supplier<java.util.List<dev.nquangit.corestra.session.SessionHeaderChoice>> sessionHeaders =
+                () -> dev.nquangit.corestra.session.SessionHeaderChoices.from(
+                        settingsRepo.load().sessionSelection(), sessionManager.profiles());
+        var hotkeys = new dev.nquangit.corestra.actions.CorestraHotkeyRegistrar(api.userInterface(), flowSender,
+                sessionHeaders, api.logging()::logToError);
+        hotkeys.apply(dev.nquangit.corestra.actions.CorestraHotkeys.load(api.persistence().preferences()));
+        registry.registerCloseable(hotkeys);
+        javax.swing.JPanel extensionSettings = new javax.swing.JPanel();
+        extensionSettings.setLayout(new javax.swing.BoxLayout(extensionSettings, javax.swing.BoxLayout.Y_AXIS));
+        updateToggle.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
+        extensionSettings.add(updateToggle);
+        var hotkeyPanel = new dev.nquangit.corestra.ui.project.HotkeySettingsPanel(hotkeys.current(), updated -> {
+            updated.save(api.persistence().preferences());
+            hotkeys.apply(updated);
+        });
+        hotkeyPanel.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
+        extensionSettings.add(hotkeyPanel);
+        projectPanel.installExtensionSetting(extensionSettings);
         if (checkUpdates) {
             dev.nquangit.corestra.update.UpdateChecker.checkAsync(update -> {
                 api.logging().logToOutput("Corestra " + update.latest() + " is available: " + update.url());
@@ -338,8 +358,8 @@ public final class CorestraBootstrap {
             }, api.logging()::logToOutput);
         }
         api.userInterface().registerContextMenuItemsProvider(
-                new CorestraContextMenuProvider(controller, accessUiController, manualController,
-                        manualPanel::assertIdle, rootPanel::showManualTesting));
+                new CorestraContextMenuProvider(controller, accessUiController, flowSender, hotkeys::current,
+                        sessionHeaders));
 
         // Session-handling integration: run opted-in prerequisite flows before Burp's request.
         RunFlowAction runFlowAction = new RunFlowAction(flowEngine);

@@ -3,22 +3,22 @@ package dev.nquangit.corestra.actions;
 import burp.api.montoya.http.message.HttpRequestResponse;
 import burp.api.montoya.ui.contextmenu.ContextMenuEvent;
 import burp.api.montoya.ui.contextmenu.ContextMenuItemsProvider;
+import burp.api.montoya.ui.contextmenu.MessageEditorHttpRequestResponse;
 import dev.nquangit.corestra.access.template.AccessRequestTemplate;
 import dev.nquangit.corestra.access.template.OperationMetadata;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
+import dev.nquangit.corestra.session.SessionHeaderChoice;
 import dev.nquangit.corestra.ui.access.AccessUiController;
-import dev.nquangit.corestra.ui.flowise.FlowRuleAnalysisAction;
 import dev.nquangit.corestra.ui.flowise.FlowWorkspaceController;
 
 import javax.swing.JMenu;
 import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import java.awt.Component;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
+import java.util.function.Supplier;
 
 /**
  * Provides Corestra items in Burp's right-click context menus throughout the suite.
@@ -28,7 +28,8 @@ import java.util.UUID;
  * a <b>Send to Manual Testing</b> submenu (one entry per manual flow plus "New manual flow…").
  * Every selected request becomes a step via {@link CaptureRequestIntoFlowAction#capture}; when two
  * or more are sent at once their values are correlated and the matching rules applied
- * ({@link FlowRuleAnalysisAction#autoApply}).</p>
+ * ({@link dev.nquangit.corestra.ui.flowise.FlowRuleAnalysisAction#autoApply}). The same sends are
+ * bound to hotkeys by {@link CorestraHotkeyRegistrar}; both go through {@link FlowSender}.</p>
  *
  * <p>Register via {@code api.userInterface().registerContextMenuItemsProvider(provider)}
  * during extension bootstrap.</p>
@@ -38,8 +39,9 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
     private final FlowWorkspaceController controller;
     private final AccessUiController accessController;
     private final FlowWorkspaceController manualController;
-    private final Runnable manualGuard;
-    private final Runnable showManualTesting;
+    private final FlowSender sender;
+    private final Supplier<CorestraHotkeys> hotkeys;
+    private final Supplier<List<SessionHeaderChoice>> sessionHeaders;
 
     /**
      * Creates the context menu provider.
@@ -59,26 +61,27 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
      * @throws NullPointerException if {@code controller} is {@code null}
      */
     public CorestraContextMenuProvider(FlowWorkspaceController controller, AccessUiController accessController) {
-        this(controller, accessController, null, null, null);
+        this(controller, accessController, new FlowSender(controller, null, null, null), null, null);
     }
 
     /**
-     * Creates the context menu provider with Access Testing and Manual Testing actions.
+     * Creates the context menu provider with Access Testing, Manual Testing and session-header actions.
      *
      * @param controller the Flowise workspace controller
      * @param accessController optional Access Testing controller
-     * @param manualController optional Manual Testing workspace; enables "Send to Manual Testing"
-     * @param manualGuard optional check run before changing manual flows (throws when Manual Testing is busy)
-     * @param showManualTesting optional callback that brings the Manual Testing tab to front
+     * @param sender shared send logic; its Manual Testing workspace enables "Send to Manual Testing"
+     * @param hotkeys optional current hotkeys, shown next to the matching items
+     * @param sessionHeaders optional session-selection header choices for editable message editors
      */
     public CorestraContextMenuProvider(FlowWorkspaceController controller, AccessUiController accessController,
-                                       FlowWorkspaceController manualController, Runnable manualGuard,
-                                       Runnable showManualTesting) {
+                                       FlowSender sender, Supplier<CorestraHotkeys> hotkeys,
+                                       Supplier<List<SessionHeaderChoice>> sessionHeaders) {
         this.controller = Objects.requireNonNull(controller, "controller");
         this.accessController = accessController;
-        this.manualController = manualController;
-        this.manualGuard = manualGuard == null ? () -> { } : manualGuard;
-        this.showManualTesting = showManualTesting == null ? () -> { } : showManualTesting;
+        this.sender = Objects.requireNonNull(sender, "sender");
+        this.manualController = sender.manual();
+        this.hotkeys = hotkeys == null ? () -> new CorestraHotkeys("", "", "") : hotkeys;
+        this.sessionHeaders = sessionHeaders;
     }
 
     /**
@@ -97,6 +100,8 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
         }
 
         JMenu root = new JMenu("Corestra");
+        Component anchor = event.inputEvent() == null ? null : event.inputEvent().getComponent();
+        CorestraHotkeys keys = hotkeys.get();
 
         if (accessController != null) {
             JMenuItem addToTemplates = new JMenuItem("Add to Access Templates");
@@ -108,76 +113,68 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
         // Convenience: also offer "Add to active flow" at the top when one is selected.
         FlowDefinition active = controller.activeFlow();
         if (active != null) {
-            JMenuItem quickItem = new JMenuItem("Add to Active Flow  [" + active.name() + "]");
+            JMenuItem quickItem = new JMenuItem("Add to Active Flow  [" + active.name() + "]"
+                    + CorestraHotkeys.suffix(keys.addToFlow()));
             String activeId = active.id();
-            quickItem.addActionListener(e -> send(controller, activeId, pairs, "Flowise flow", () -> { }));
+            quickItem.addActionListener(e -> sender.send(controller, activeId, pairs, anchor));
             root.add(quickItem);
         }
-        root.add(flowMenu("Add to Corestra Flow", "New Flowise flow…", "Flowise flow", controller, pairs,
-                () -> { }));
+        root.add(flowMenu("Add to Corestra Flow", "New Flowise flow…", controller, pairs, anchor,
+                active == null ? keys.addToFlow() : ""));
         if (manualController != null) {
-            root.add(flowMenu("Send to Manual Testing", "New manual flow…", "Manual flow", manualController, pairs,
-                    showManualTesting));
+            FlowDefinition activeManual = manualController.activeFlow();
+            if (activeManual != null) {
+                JMenuItem quickManual = new JMenuItem("Send to Active Manual Flow  [" + activeManual.name() + "]"
+                        + CorestraHotkeys.suffix(keys.sendToManual()));
+                String activeId = activeManual.id();
+                quickManual.addActionListener(e -> sender.send(manualController, activeId, pairs, anchor));
+                root.add(quickManual);
+            }
+            root.add(flowMenu("Send to Manual Testing", "New manual flow…", manualController, pairs, anchor,
+                    activeManual == null ? keys.sendToManual() : ""));
+        }
+        if (sessionHeaders != null && SessionHeaderAction.editable(event)) {
+            event.messageEditorRequestResponse().ifPresent(editor -> root.add(sessionHeaderMenu(editor, anchor,
+                    keys.sessionHeader())));
         }
         return List.of(root);
     }
 
-    private JMenu flowMenu(String title, String newLabel, String kind, FlowWorkspaceController target,
-                           List<HttpRequestResponse> pairs, Runnable afterSend) {
+    private JMenuItem sessionHeaderMenu(MessageEditorHttpRequestResponse editor, Component anchor, String hotkey) {
+        List<SessionHeaderChoice> choices = sessionHeaders.get();
+        String title = "Add session selection header" + CorestraHotkeys.suffix(hotkey);
+        if (choices.isEmpty()) {
+            JMenuItem none = new JMenuItem(title + "  (none configured)");
+            none.setEnabled(false);
+            none.setToolTipText(SessionHeaderAction.NO_CHOICES);
+            return none;
+        }
+        JMenu menu = new JMenu(title);
+        for (SessionHeaderChoice choice : choices) {
+            JMenuItem item = new JMenuItem(choice.displayText());
+            item.addActionListener(e -> SessionHeaderAction.insert(editor, choice, anchor));
+            menu.add(item);
+        }
+        return menu;
+    }
+
+    private JMenu flowMenu(String title, String newLabel, FlowWorkspaceController target,
+                           List<HttpRequestResponse> pairs, Component anchor, String newHotkey) {
         JMenu menu = new JMenu(title);
         for (FlowDefinition flow : target.flows()) {
             JMenuItem item = new JMenuItem(flow.name() + "  (" + flow.steps().size() + " steps)");
             String flowId = flow.id();
-            item.addActionListener(e -> send(target, flowId, pairs, kind, afterSend));
+            item.addActionListener(e -> sender.send(target, flowId, pairs, anchor));
             menu.add(item);
         }
         if (menu.getItemCount() > 0) {
             menu.addSeparator();
         }
-        JMenuItem create = new JMenuItem(newLabel);
-        create.addActionListener(e -> send(target, null, pairs, kind, afterSend));
+        // With no active flow the hotkey prompts for a new flow, so the shortcut belongs here.
+        JMenuItem create = new JMenuItem(newLabel + CorestraHotkeys.suffix(newHotkey));
+        create.addActionListener(e -> sender.send(target, null, pairs, anchor));
         menu.add(create);
         return menu;
-    }
-
-    /** Appends the requests to a flow (a new one when {@code flowId} is null) and auto-correlates 2+ steps. */
-    private void send(FlowWorkspaceController target, String flowId, List<HttpRequestResponse> pairs, String kind,
-                      Runnable afterSend) {
-        try {
-            if (target == manualController) {
-                manualGuard.run();
-            }
-            String id = flowId;
-            if (id == null) {
-                String name = (String) JOptionPane.showInputDialog(null, kind + " name", "New " + kind.toLowerCase(),
-                        JOptionPane.PLAIN_MESSAGE, null, null, CaptureRequestIntoFlowAction.defaultName(pairs.getFirst().request()));
-                if (name == null || name.isBlank()) {
-                    return;
-                }
-                FlowDefinition flow = new FlowDefinition(UUID.randomUUID().toString(), name.strip(), "", true,
-                        List.of(), null, null, null);
-                target.addFlow(flow);
-                id = flow.id();
-            }
-            List<String> stepIds = captureAll(target, id, pairs);
-            afterSend.run();
-            if (stepIds.size() >= 2) {
-                // Manual Testing shows applied inject rules as {{placeholders}} in the editor, so edits stay visible.
-                FlowRuleAnalysisAction.autoApply(null, target, id, stepIds, target == manualController
-                        ? new dev.nquangit.corestra.manual.ManualFlowImporter()::inlineChangedInjectRules : (before, after) -> after);
-            }
-        } catch (RuntimeException exception) {
-            JOptionPane.showMessageDialog(null, exception.getMessage(), "Corestra", JOptionPane.ERROR_MESSAGE);
-        }
-    }
-
-    static List<String> captureAll(FlowWorkspaceController target, String flowId, List<HttpRequestResponse> pairs) {
-        CaptureRequestIntoFlowAction capture = new CaptureRequestIntoFlowAction(target);
-        List<String> stepIds = new ArrayList<>();
-        for (HttpRequestResponse pair : pairs) {
-            stepIds.add(capture.capture(flowId, pair));
-        }
-        return stepIds;
     }
 
     private void addToAccessTemplates(List<HttpRequestResponse> pairs) {
@@ -204,25 +201,6 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
     // -------------------------------------------------------------------------
 
     static List<HttpRequestResponse> collectRequestResponses(ContextMenuEvent event) {
-        List<HttpRequestResponse> result = new ArrayList<>();
-
-        // Single request/response from a message editor (Repeater, Proxy intercept, etc.)
-        event.messageEditorRequestResponse().ifPresent(editor -> {
-            HttpRequestResponse rr = editor.requestResponse();
-            if (rr != null && rr.request() != null) {
-                result.add(rr);
-            }
-        });
-
-        // Multi-selection (Proxy history, Logger, etc.)
-        if (result.isEmpty()) {
-            for (HttpRequestResponse rr : event.selectedRequestResponses()) {
-                if (rr.request() != null) {
-                    result.add(rr);
-                }
-            }
-        }
-
-        return result;
+        return FlowSender.collect(event.messageEditorRequestResponse(), event.selectedRequestResponses());
     }
 }
