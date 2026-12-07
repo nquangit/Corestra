@@ -18,7 +18,13 @@ Corestra stores project-scoped data in Burp project persistence. Use a dedicated
 
 ## 2. Build and Install
 
-Build the extension:
+Prebuilt: download `Corestra.jar` from the latest GitHub release (same file name in every release):
+https://github.com/nquangit/Corestra/releases/latest/download/Corestra.jar
+
+On load, Corestra sends one request to the GitHub releases API and shows a banner above its tabs when a
+newer release exists (the installed version is printed in Extensions > Output). No other update traffic is sent.
+
+Or build the extension:
 
 ```bash
 mvn -q package

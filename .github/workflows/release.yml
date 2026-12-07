@@ -1,4 +1,4 @@
-name: Draft release
+name: Release
 
 on:
   push:
@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   release:
-    name: Build and create draft release
+    name: Build and publish release
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -41,6 +41,7 @@ jobs:
             exit 1
           fi
 
+          # The tag is the source of truth; it is baked into the JAR for the startup update check.
           mvn --batch-mode --no-transfer-progress \
             org.codehaus.mojo:versions-maven-plugin:2.19.1:set \
             -DnewVersion="${tag#v}" \
@@ -49,19 +50,27 @@ jobs:
       - name: Build and run tests
         run: mvn --batch-mode --no-transfer-progress clean verify
 
-      - name: Generate checksums
-        working-directory: target
-        run: sha256sum corestra-*.jar > SHA256SUMS.txt
+      - name: Validate shaded JAR
+        run: python3 .github/scripts/check_jar.py
 
-      - name: Create draft release
+      # Stable asset name across releases, so .../releases/latest/download/Corestra.jar always works.
+      - name: Stage release asset
+        run: |
+          mkdir -p dist
+          cp target/corestra-*-all.jar dist/Corestra.jar
+          cd dist && sha256sum Corestra.jar > SHA256SUMS.txt
+
+      - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           token: ${{ github.token }}
           tag_name: ${{ github.ref_name }}
           name: Corestra ${{ github.ref_name }}
-          draft: true
+          # Published, not draft: the extension's update check reads /releases/latest, which ignores drafts.
+          draft: false
+          make_latest: true
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: |
-            target/corestra-*.jar
-            target/SHA256SUMS.txt
+            dist/Corestra.jar
+            dist/SHA256SUMS.txt

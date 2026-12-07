@@ -322,6 +322,12 @@ public final class CorestraBootstrap {
 
         promptOwner.set(rootPanel);
         api.userInterface().registerSuiteTab("Corestra", rootPanel);
+        api.logging().logToOutput("Corestra " + dev.nquangit.corestra.update.UpdateChecker.currentVersion());
+        dev.nquangit.corestra.update.UpdateChecker.checkAsync(update -> {
+            api.logging().logToOutput("Corestra " + update.latest() + " is available: " + update.url());
+            javax.swing.SwingUtilities.invokeLater(
+                    () -> rootPanel.showUpdateNotice(update.current(), update.latest(), update.url()));
+        }, api.logging()::logToOutput);
         api.userInterface().registerContextMenuItemsProvider(
                 new CorestraContextMenuProvider(controller, accessUiController));
 

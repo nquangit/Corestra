@@ -148,4 +148,26 @@ public final class CorestraRootPanel extends JPanel {
     /** Navigates to the explicitly installed manual workspace. */
     public void showManualTesting() { if (manualTesting != null) tabs.setSelectedComponent(manualTesting); }
 
+    /** Shows a dismissible one-line banner above the tabs announcing a newer release. Call on the EDT. */
+    public void showUpdateNotice(String current, String latest, String url) {
+        JPanel banner = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 8, 4));
+        banner.add(new javax.swing.JLabel("Corestra " + latest + " is available (installed: " + current
+                + "). Download Corestra.jar from " + url));
+        if (java.awt.Desktop.isDesktopSupported()
+                && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.BROWSE)) {
+            javax.swing.JButton open = dev.nquangit.corestra.ui.component.StyledButton.primary("Open release page");
+            open.addActionListener(e -> {
+                try { java.awt.Desktop.getDesktop().browse(java.net.URI.create(url)); }
+                catch (Exception ignored) { /* URL is still shown in the label */ }
+            });
+            banner.add(open);
+        }
+        javax.swing.JButton dismiss = dev.nquangit.corestra.ui.component.StyledButton.neutral("Dismiss");
+        dismiss.addActionListener(e -> { remove(banner); revalidate(); repaint(); });
+        banner.add(dismiss);
+        add(banner, BorderLayout.NORTH);
+        UiPolish.apply(banner);
+        revalidate();
+        repaint();
+    }
 }
