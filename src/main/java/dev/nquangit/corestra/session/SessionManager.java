@@ -252,6 +252,18 @@ public final class SessionManager {
      *
      * @return created profile, or empty when one already existed
      */
+    /**
+     * Header value for an actor name: diacritics folded to ASCII (Burp sends header bytes as Latin-1, so
+     * "Quản trị" would not round-trip) and any remaining non-printable-ASCII character replaced by '-'.
+     */
+    public static String actorHeaderValue(String name) {
+        String folded = java.text.Normalizer.normalize(name.strip().replace('đ', 'd').replace('Đ', 'D'), java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{M}+", "");
+        StringBuilder out = new StringBuilder();
+        folded.chars().forEach(c -> out.append(c >= 0x20 && c < 0x7f ? (char) c : '-'));
+        return out.toString();
+    }
+
     public Optional<SessionProfile> createLinkedProfile(String authProfileId, String authProfileName) {
         SessionProfile created;
         synchronized (repository) {
@@ -264,7 +276,7 @@ public final class SessionManager {
             for (int n = 2; names.contains(name); n++) name = authProfileName.strip() + " (" + n + ")";
             created = repository.saveProfile(new SessionProfile(UUID.randomUUID().toString(), name, false, false,
                     SessionScope.custom(List.of(new SessionScopeCriterion(SessionCriterionType.HEADER, ACTOR_HEADER,
-                            actorHeaderPattern(authProfileName)))),
+                            actorHeaderPattern(actorHeaderValue(name))))),
                     authProfileId, SessionAuthConfig.defaults(), SessionSchedulerConfig.disabled(),
                     SessionState.empty(), List.of(), List.of()));
         }

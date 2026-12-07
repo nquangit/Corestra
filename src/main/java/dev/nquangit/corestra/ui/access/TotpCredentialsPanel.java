@@ -69,6 +69,7 @@ final class TotpCredentialsPanel extends JPanel {
                 copySelectedCode();
             }
         });
+        table.getActionMap().put("cut", table.getActionMap().get("copy")); // Ctrl+X / Shift+Delete too
         this.initialValues = initialValues == null ? Map.of() : Map.copyOf(initialValues);
         this.initialValues.forEach((key, value) -> tableModel.addRow(new Object[]{key, value, ""}));
         copyButton.setToolTipText("Copy the selected row's current code (Ctrl+C); the secret is never copied");

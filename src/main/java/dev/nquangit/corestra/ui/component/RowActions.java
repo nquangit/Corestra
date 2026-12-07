@@ -194,7 +194,7 @@ public final class RowActions {
         target.getActionMap().put(name, new AbstractAction() {
             @Override
             public void actionPerformed(ActionEvent event) {
-                if (hasSelection.getAsBoolean()) action.run();
+                if (target.isEnabled() && hasSelection.getAsBoolean()) action.run();
             }
         });
     }

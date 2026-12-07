@@ -123,15 +123,15 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                 return RequestToBeSentAction.drop();
             }
             if (closed) {
-                return RequestToBeSentAction.continueWith(requestToBeSent);
+                return RequestToBeSentAction.continueWith(withoutActorHeader(requestToBeSent));
             }
             if ((origin != null && origin.owns(requestToBeSent)) || SessionGuard.isActive() || AutoTriggerHttpHandler.hasProxyPipelineMarker(requestToBeSent)) {
-                return RequestToBeSentAction.continueWith(requestToBeSent);
+                return RequestToBeSentAction.continueWith(withoutActorHeader(requestToBeSent));
             }
             SessionTrafficContext context = requestContext(requestToBeSent);
             if (requestToBeSent.toolSource().toolType() == ToolType.EXTENSIONS
                     && (origin == null || !captureSession.test(context))) {
-                return RequestToBeSentAction.continueWith(requestToBeSent);
+                return RequestToBeSentAction.continueWith(withoutActorHeader(requestToBeSent));
             }
             SessionSelectionConfig choiceConfig = sessionSelector == null ? null : sessionSelector.configuration();
             choosingSession = choiceConfig != null && choiceConfig.matches(context);
@@ -141,19 +141,20 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                 if (closed) throw new InteractionAbortedException("Extension unloaded while selecting a session");
             } else {
                 SessionProfileSelection selection = sessionManager.selectProfile(context);
-                if (selection.profile().isEmpty()) return RequestToBeSentAction.continueWith(requestToBeSent);
+                if (selection.profile().isEmpty()) return RequestToBeSentAction.continueWith(withoutActorHeader(requestToBeSent));
                 plan = sessionManager.prepareInjectionRules(selection.profile().orElseThrow(), context);
             }
             List<InjectRule> rules = plan.rules();
             if (rules.isEmpty()) {
-                rememberGeneration(requestToBeSent.messageId(), plan, context, requestToBeSent);
-                return RequestToBeSentAction.continueWith(requestToBeSent);
+                HttpRequest stripped = withoutActorHeader(requestToBeSent);
+                rememberGeneration(requestToBeSent.messageId(), plan, context, stripped);
+                return RequestToBeSentAction.continueWith(stripped);
             }
 
             MutableHttpRequest mutable = new MutableHttpRequest(
                     requestToBeSent.method() + " " + requestPath(requestToBeSent) + " "
                             + requestVersion(requestToBeSent),
-                    choosingSession ? selectionHeaders(requestToBeSent, choiceConfig.stripHeader()) : headerLines(requestToBeSent),
+                    selectionHeaders(requestToBeSent, choosingSession ? choiceConfig.stripHeader() : ""),
                     requestToBeSent.bodyToString());
             RequestMutationResult mutated = choosingSession
                     ? injectionService.applyRequired(rules, java.util.Map.of(), mutable)
@@ -170,14 +171,21 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                 reportStopped("Selected session could not be applied; request stopped");
                 return RequestToBeSentAction.drop();
             }
-            return RequestToBeSentAction.continueWith(requestToBeSent);
+            try { return RequestToBeSentAction.continueWith(withoutActorHeader(requestToBeSent)); }
+            catch (RuntimeException stillFailing) { return RequestToBeSentAction.continueWith(requestToBeSent); }
         }
     }
 
+    /** Header lines minus the selection header and Corestra's own actor marker, which must never reach the target. */
     private static List<String> selectionHeaders(HttpRequest request, String stripHeader) {
         return request.headers().stream()
                 .filter(header -> stripHeader.isBlank() || !header.name().equalsIgnoreCase(stripHeader))
+                .filter(header -> !header.name().equalsIgnoreCase(SessionManager.ACTOR_HEADER))
                 .map(header -> header.name() + ": " + header.value()).toList();
+    }
+
+    private static HttpRequest withoutActorHeader(HttpRequest request) {
+        return request.hasHeader(SessionManager.ACTOR_HEADER) ? request.withRemovedHeader(SessionManager.ACTOR_HEADER) : request;
     }
 
     private void reportStopped(String message) {

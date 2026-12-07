@@ -51,7 +51,8 @@ public final class SessionHeaderChoices {
 
     private static void addCriteria(List<SessionHeaderChoice> out, String label, List<SessionScopeCriterion> criteria) {
         for (SessionScopeCriterion criterion : criteria) {
-            if (criterion.type() != SessionCriterionType.HEADER || criterion.validationError().isPresent()) {
+            if (criterion.type() != SessionCriterionType.HEADER || criterion.validationError().isPresent()
+                    || !criterion.selector().matches("[!#$%&'*+.^_`|~0-9A-Za-z-]+")) {
                 continue;
             }
             literal(criterion.pattern()).ifPresent(value -> out.add(new SessionHeaderChoice(

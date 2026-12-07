@@ -226,15 +226,15 @@ class SessionManagerTest {
         assertFalse(created.enabled());
         assertEquals("auth-1", created.linkedAuthProfileId());
         assertEquals(SessionScope.custom(List.of(new SessionScopeCriterion(
-                SessionCriterionType.HEADER, "X-Corestra-User", "^Alice$"))), created.scope());
+                SessionCriterionType.HEADER, "X-Corestra-User", "^Alice \\(2\\)$"))), created.scope());
         assertTrue(created.injectionRules().isEmpty() && created.extractionRules().isEmpty());
         assertEquals(SessionProfileChangeType.PROFILE_SAVED, events.getFirst().type());
         assertTrue(manager.createLinkedProfile("auth-1", "Alice renamed").isEmpty());
         assertEquals(3, manager.profiles().size());
 
         SessionProfile enabled = manager.saveProfile(created.withEnabled(true));
-        SessionTrafficContext alice = new SessionTrafficContext("PROXY", true, "GET", "h", "/", List.of("X-Corestra-User: Alice"), "");
-        SessionTrafficContext other = new SessionTrafficContext("PROXY", true, "GET", "h", "/", List.of("X-Corestra-User: Alicex"), "");
+        SessionTrafficContext alice = new SessionTrafficContext("PROXY", true, "GET", "h", "/", List.of("X-Corestra-User: Alice (2)"), "");
+        SessionTrafficContext other = new SessionTrafficContext("PROXY", true, "GET", "h", "/", List.of("X-Corestra-User: Alice"), "");
         assertEquals(enabled.id(), manager.selectProfile(alice).profile().orElseThrow().id());
         assertTrue(manager.selectProfile(other).profile().map(p -> !p.id().equals(enabled.id())).orElse(true));
     }
@@ -248,6 +248,12 @@ class SessionManagerTest {
         assertTrue(java.util.regex.Pattern.compile(pattern).matcher(name).find());
         assertFalse(java.util.regex.Pattern.compile(pattern).matcher("aXb (x)+[y]{z}|q?*^$\\ c").find());
         assertEquals(name, pattern.substring(1, pattern.length() - 1).replaceAll("\\\\(.)", "$1"));
+    }
+
+    @Test
+    void actorHeaderValueFoldsVietnameseToAsciiSoBurpCanSendIt() {
+        assertEquals("Quan tri vien Do", SessionManager.actorHeaderValue(" Quản trị viên Đỗ "));
+        assertEquals("a-b", SessionManager.actorHeaderValue("a中b"));
     }
 
     @Test
