@@ -172,6 +172,25 @@ class AccessUiControllerDuplicateTest {
                 List.of(), ""), List.of(), List.of(), List.of(), FlowStep.StepErrorStrategy.FAIL_FLOW);
     }
 
+    @Test
+    void createdListenerFiresForNewActorsButNotForEditsOrStateUpdates() {
+        List<String> created = new ArrayList<>();
+        controller.setAuthProfileCreatedListener(profile -> {
+            created.add(profile.name());
+            throw new IllegalStateException("listener failures must not fail the save");
+        });
+        AuthProfile alice = controller.saveAuthProfile("",
+                new AuthProfileFormModel("Alice", "", true, Map.of(), Map.of(), Map.of()));
+        controller.saveAuthProfile(alice.id(),
+                new AuthProfileFormModel("Alice", "admin", true, Map.of(), Map.of(), Map.of()));
+        controller.clearAuthProfileState(alice.id());
+        controller.duplicateAuthProfile(alice.id(), true);
+        AuthProfile bob = controller.saveCredentialValue("", "Bob", "", "", "credentials.username", "bob");
+        controller.saveCredentialValue(bob.id(), "", "", "", "credentials.password", "x");
+
+        assertEquals(List.of("Alice", "Alice (copy)", "Bob"), created);
+    }
+
     private static AccessUiController controller(InMemoryAccessRepository repository) {
         AtomicInteger ids = new AtomicInteger();
         AccessIdGenerator idGenerator = prefix -> prefix + "-" + ids.incrementAndGet();

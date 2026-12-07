@@ -262,6 +262,10 @@ public final class CorestraBootstrap {
         AuthenticationPanel authenticationPanel = new AuthenticationPanel(accessUiController);
         FlowisePanel flowisePanel = new FlowisePanel(controller, api, accessUiController, executionLog);
         SessionHandlerPanel sessionHandlerPanel = new SessionHandlerPanel(sessionManager, flowRepository::loadAll, settingsRepo);
+        // Every new actor gets a disabled Session Handler profile selected by its X-Corestra-User header.
+        accessUiController.setAuthProfileCreatedListener(profile -> sessionManager
+                .createLinkedProfile(profile.id(), profile.name())
+                .ifPresent(created -> javax.swing.SwingUtilities.invokeLater(sessionHandlerPanel::refreshProfiles)));
         FlowRepository manualRepository = new FlowRepository(api.persistence(), serializer, migration,
                 dev.nquangit.corestra.config.CorestraSettingsKeys.MANUAL_FLOWS_DOCUMENT);
         var manualTransport = new dev.nquangit.corestra.manual.ManualSessionHttpClient(routingHttpClient, sessionManager,

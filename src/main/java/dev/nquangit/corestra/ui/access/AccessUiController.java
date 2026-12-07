@@ -104,6 +104,7 @@ public final class AccessUiController {
     private final Supplier<List<FlowDefinition>> flowSupplier;
     private final Consumer<FlowDefinition> flowUpdater;
     private final FlowTargetHasher flowTargetHasher = new FlowTargetHasher();
+    private volatile Consumer<AuthProfile> authProfileCreatedListener = ignored -> { };
 
     /**
      * Creates an access UI controller with default rendering services.
@@ -491,8 +492,26 @@ public final class AccessUiController {
         Objects.requireNonNull(form, "form");
         String id = normalizeExistingOrNew(existingId, "auth");
         AuthProfile profile = form.toAuthProfile(id);
+        boolean created = repository.authProfile(id).isEmpty();
         repository.saveAuthProfile(profile);
+        if (created) notifyAuthProfileCreated(profile);
         return profile;
+    }
+
+    /**
+     * Sets the callback run after the user creates a new Auth Profile (form, Flowise credential editor,
+     * duplicate or blank template). Imports, edits and runtime state updates do not trigger it.
+     */
+    public void setAuthProfileCreatedListener(Consumer<AuthProfile> listener) {
+        authProfileCreatedListener = Objects.requireNonNull(listener, "listener");
+    }
+
+    private void notifyAuthProfileCreated(AuthProfile profile) {
+        try {
+            authProfileCreatedListener.accept(profile);
+        } catch (RuntimeException ignored) {
+            // The Auth Profile is already saved; a failing follow-up must not report the save as failed.
+        }
     }
 
     /**
@@ -528,6 +547,7 @@ public final class AccessUiController {
                         current.id(), current.name(), current.role(), current.providerId(), credentials,
                         current.state(), current.enabled());
         repository.saveAuthProfile(saved);
+        if (current == null) notifyAuthProfileCreated(saved);
         return saved;
     }
 
@@ -1298,6 +1318,7 @@ public final class AccessUiController {
                 : new AuthProfile(idGenerator.newId("auth"), name, p.role(), p.providerId(), p.credentials(),
                         AuthProfile.MANUAL_PROVIDER_ID.equals(p.providerId()) ? p.state() : AuthState.empty(), false);
         repository.insertAuthProfileAfter(p.id(), copy);
+        notifyAuthProfileCreated(copy);
         return copy;
     }
 

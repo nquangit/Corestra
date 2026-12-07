@@ -141,7 +141,7 @@ public final class RowActions {
 
             @Override
             public void mouseClicked(MouseEvent event) {
-                if (edit == null || event.getClickCount() != 2 || !SwingUtilities.isLeftMouseButton(event)) return;
+                if (edit == null || !target.isEnabled() || event.getClickCount() != 2 || !SwingUtilities.isLeftMouseButton(event)) return;
                 int row = rowAt.apply(event.getPoint());
                 if (row < 0 || inlineEditable(event.getPoint())) return;
                 select.accept(row);
@@ -173,7 +173,7 @@ public final class RowActions {
     }
 
     private void maybePopup(MouseEvent event) {
-        if (!event.isPopupTrigger() || items.isEmpty()) return;
+        if (!event.isPopupTrigger() || items.isEmpty() || !target.isEnabled()) return; // disabled = read-only
         int row = rowAt.apply(event.getPoint());
         if (row >= 0 && !isSelected.test(row)) select.accept(row);
         if (row < 0 && target instanceof JTable table) table.clearSelection();

@@ -8,6 +8,7 @@ import dev.nquangit.corestra.ui.component.UniqueLabels;
 import dev.nquangit.corestra.ui.component.FormDialogs;
 import dev.nquangit.corestra.ui.component.BulkDelete;
 import dev.nquangit.corestra.ui.component.RowActions;
+import dev.nquangit.corestra.ui.component.WrappedText;
 import dev.nquangit.corestra.ui.component.StableSidebarSplitPane;
 
 import dev.nquangit.corestra.persistence.ProjectSettingsRepository;
@@ -93,6 +94,11 @@ public final class SessionHandlerPanel extends JPanel {
     private static final DateTimeFormatter STATE_UPDATED_FORMATTER =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss z");
 
+    private static final String INJECTION_TAB_TIP =
+            "Optional traffic-specific rules applied after linked Auth Provider injection rules.";
+    private static final String EXTRACTION_TAB_TIP =
+            "Can update standalone state or the linked actor's auth variables from live traffic.";
+
     private final SessionManager sessionManager;
     private final Supplier<List<FlowDefinition>> flowsSupplier;
     private final DefaultListModel<SessionProfile> profileListModel = new DefaultListModel<>();
@@ -125,6 +131,11 @@ public final class SessionHandlerPanel extends JPanel {
     private final JTable injectionTable = new JTable(injectionModel);
     private final JTable extractionTable = new JTable(extractionModel);
     private final JTable stateTable = new JTable(stateModel);
+    private final JTabbedPane editorTabs = new JTabbedPane();
+    private final WrappedText injectionLockNote = new WrappedText("");
+    private final WrappedText extractionLockNote = new WrappedText("");
+    private JPanel injectionTab;
+    private JPanel extractionTab;
     private final JLabel statusLabel = new JLabel(" ");
     private final JButton runAuthButton = StyledButton.success("Run Auth Now");
     private final JButton maintainAuthButton = StyledButton.neutral("Maintain Session Now");
@@ -249,15 +260,19 @@ public final class SessionHandlerPanel extends JPanel {
     }
 
     private JPanel buildEditor() {
-        JTabbedPane tabs = new JTabbedPane();
+        JTabbedPane tabs = editorTabs;
+        injectionTab = buildRuleTab(injectionTable, injectionModel, this::addInjectionRule,
+                this::removeSelectedInjectionRule, injectionLockNote);
+        extractionTab = buildRuleTab(extractionTable, extractionModel, this::addExtractionRule,
+                this::removeSelectedExtractionRule, extractionLockNote);
         tabs.addTab("General", buildGeneralTab());
         tabs.addTab("Scope", buildScopeTab());
-        tabs.addTab("Injection", buildRuleTab(injectionTable, injectionModel, this::addInjectionRule, this::removeSelectedInjectionRule));
-        tabs.addTab("Extraction", buildRuleTab(extractionTable, extractionModel, this::addExtractionRule, this::removeSelectedExtractionRule));
+        tabs.addTab("Injection", injectionTab);
+        tabs.addTab("Extraction", extractionTab);
         tabs.addTab("Scheduler", buildSchedulerTab());
         tabs.addTab("State", buildStateTab());
-        tabs.setToolTipTextAt(2, "Optional traffic-specific rules applied after linked Auth Provider injection rules.");
-        tabs.setToolTipTextAt(3, "Can update standalone state or the linked actor's auth variables from live traffic.");
+        tabs.setToolTipTextAt(2, INJECTION_TAB_TIP);
+        tabs.setToolTipTextAt(3, EXTRACTION_TAB_TIP);
 
         runAuthButton.addActionListener(event -> runSelectedAuthFlow(false));
         maintainAuthButton.addActionListener(event -> runSelectedAuthFlow(true));
@@ -367,7 +382,8 @@ public final class SessionHandlerPanel extends JPanel {
         scopeLogicHint.setText(hint);
     }
 
-    private JPanel buildRuleTab(JTable table, DefaultTableModel model, Runnable addAction, Runnable removeAction) {
+    private JPanel buildRuleTab(JTable table, DefaultTableModel model, Runnable addAction, Runnable removeAction,
+                                WrappedText lockNote) {
         table.putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
         RowActions.on(table)
                 .add("Add rule", addAction)
@@ -379,10 +395,68 @@ public final class SessionHandlerPanel extends JPanel {
                     model.setRowCount(0);
                 })
                 .install();
-        JPanel panel = new JPanel(new BorderLayout());
+        JPanel panel = new JPanel(new BorderLayout(0, 6));
         panel.add(EmptyHint.wrap(table, "No rules. Right-click to add one."), BorderLayout.CENTER);
         panel.setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
+        JButton removeLocal = StyledButton.danger("Remove local rules");
+        removeLocal.addActionListener(event -> {
+            if (JOptionPane.showConfirmDialog(this, "Remove every local rule in this tab? This cannot be undone.",
+                    "Remove local rules", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE)
+                    == JOptionPane.OK_OPTION) {
+                removeLocalRules(table, model);
+            }
+        });
+        JPanel lockRow = new JPanel(new BorderLayout(8, 0));
+        lockRow.add(lockNote, BorderLayout.CENTER);
+        lockRow.add(removeLocal, BorderLayout.EAST);
+        lockRow.setVisible(false);
+        panel.add(lockRow, BorderLayout.NORTH);
         return panel;
+    }
+
+    private void removeLocalRules(JTable table, DefaultTableModel model) {
+        stopEditing(table);
+        model.setRowCount(0);
+        updateRuleTabs();
+    }
+
+    /**
+     * Linked profiles take injection/extraction from the Auth Provider, so their rule tabs are hidden. Local
+     * rules saved earlier still run at runtime, so a non-empty tab stays visible read-only until removed.
+     */
+    private void updateRuleTabs() {
+        boolean linked = authSourceCombo.getSelectedItem() == AuthSourceMode.LINKED_AUTH_PROFILE;
+        String note = linked ? linkedRulesNote() : "";
+        updateRuleTab(injectionTab, "Injection", 2, INJECTION_TAB_TIP,
+                injectionTable, injectionModel, injectionLockNote, linked, note);
+        updateRuleTab(extractionTab, "Extraction", editorTabs.indexOfComponent(injectionTab) < 0 ? 2 : 3,
+                EXTRACTION_TAB_TIP, extractionTable, extractionModel, extractionLockNote, linked, note);
+    }
+
+    private void updateRuleTab(JPanel tab, String title, int index, String tip, JTable table, DefaultTableModel model,
+                               WrappedText lockNote, boolean linked, String note) {
+        if (tab == null) return;
+        boolean locked = linked && model.getRowCount() > 0;
+        if (locked) stopEditing(table);
+        table.setEnabled(!locked);
+        lockNote.setText(note + " These local rules still apply on top; they are read-only here.");
+        lockNote.getParent().setVisible(locked);
+        int at = editorTabs.indexOfComponent(tab);
+        if (linked && !locked) {
+            if (at >= 0) editorTabs.removeTabAt(at);
+        } else if (at < 0) {
+            editorTabs.insertTab(title, null, tab, tip, Math.min(index, editorTabs.getTabCount()));
+        }
+    }
+
+    private String linkedRulesNote() {
+        AuthProfileOption option = (AuthProfileOption) linkedAuthProfileCombo.getSelectedItem();
+        String id = option == null ? "" : option.id();
+        String actor = sessionManager.linkedAuthProfiles().stream().filter(profile -> profile.id().equals(id))
+                .map(AuthProfile::name).findFirst().orElse("(missing)");
+        String provider = sessionManager.linkedAuthProviderName(id);
+        return "Injection and extraction come from "
+                + (provider.isBlank() ? "" : "Auth Provider '" + provider + "' / ") + "Auth Profile '" + actor + "'.";
     }
 
     private JPanel buildSchedulerTab() {
@@ -458,7 +532,10 @@ public final class SessionHandlerPanel extends JPanel {
             updateAuthSourceControls();
             saveCurrentProfileAfterStoppingEditors();
         });
-        linkedAuthProfileCombo.addActionListener(event -> saveCurrentProfileAfterStoppingEditors());
+        linkedAuthProfileCombo.addActionListener(event -> {
+            updateRuleTabs();
+            saveCurrentProfileAfterStoppingEditors();
+        });
         authFlowCombo.addActionListener(event -> saveCurrentProfileAfterStoppingEditors());
         scopeModeCombo.addActionListener(event -> {
             updateCriteriaEditingState();
@@ -672,6 +749,7 @@ public final class SessionHandlerPanel extends JPanel {
                 ? "Provider rules run automatically. Local overrides can use {{auth.key}},"
                         + " {{auth.header.Name}}, or {{auth.cookie.Name}}."
                 : "Use {{session.key}} from standalone Session state or an enabled extractor.");
+        updateRuleTabs();
     }
 
     private void loadSelectedProfile() {
