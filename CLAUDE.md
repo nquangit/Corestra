@@ -109,6 +109,12 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
 ## Intelligence (`intel`)
 
 Deterministic, explainable heuristics only — no LLM, never sends traffic, reads captured data.
+- `http.inject.InjectionSuggestionService.suggest(flow, step, storedValues)` also matches stored
+  `credentials.*`/`auth.*`/`data.*` keys (last segment = field name, or equal value); RuleSummaryPanel
+  reads them on the EDT via `InjectionVariableCatalog.storedValues()`.
+- `ui.component.JsonPathCompletion.install(field, body, dialect)` autocompletes JSON selectors from a
+  sample body (Flowise extract/inject rule editor). Auto extract hides noise headers
+  (`ResponseExtractionSuggestionService.isNoiseHeader`).
 - `intel.flow.ValueCorrelationService` matches values from earlier steps' `lastResponseRaw` /
   existing extractors against a later request (header incl. `Bearer` prefix, cookie, query, form,
   JSON leaf, path segment) and proposes extract+inject pairs; new extractors are re-verified with
@@ -135,7 +141,8 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   `installOnTree(c, ma, excluded)`.
 - Record tables/lists: no Add/Edit/Remove button bars. Use `ui.component.RowActions`
   (right-click menu, double-click/Enter = edit, Delete = remove) plus a one-line empty hint.
-- Form dialogs: `ui.component.FormDialogs.showForm` (resizable, screen-bounded, commits cell edits),
+- Form dialogs: `ui.component.FormDialogs.showForm` (resizable, screen-bounded, commits cell edits,
+  `autoFit` refits when fields show/hide: height follows content, width only grows),
   compact multi-field rows; target a ~1280x720 Burp window. Never show UUIDs: show names, and
   disambiguate duplicates with a position/suffix (`ui.component.UniqueLabels`, `EmptyHint` for empty tables; `FlowLabels` for step positions).
 - No HTML in Swing text (`<html>` labels render badly in Burp); use `WrappedText` for multi-line guidance.
