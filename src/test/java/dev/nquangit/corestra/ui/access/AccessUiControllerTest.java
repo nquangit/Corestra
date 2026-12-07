@@ -155,12 +155,8 @@ class AccessUiControllerTest {
         AuthenticationPanel authentication = new AuthenticationPanel(controller);
         AccessTestingPanel accessTesting = new AccessTestingPanel(controller);
 
-        // Providers above profiles in one view, each full width under its titled header.
-        javax.swing.JSplitPane split = (javax.swing.JSplitPane) authentication.getComponent(1);
-        assertEquals(javax.swing.JSplitPane.VERTICAL_SPLIT, split.getOrientation());
-        assertEquals(List.of("Auth Providers", "Auth Profiles"), List.of(
-                ((javax.swing.border.TitledBorder) ((JPanel) split.getTopComponent()).getBorder()).getTitle(),
-                ((javax.swing.border.TitledBorder) ((JPanel) split.getBottomComponent()).getBorder()).getTitle()));
+        JTabbedPane authenticationTabs = findTabbedPane(authentication);
+        assertEquals(List.of("Auth Providers", "Auth Profiles"), tabTitles(authenticationTabs));
 
         JTabbedPane accessTabs = findTabbedPane(accessTesting);
         assertEquals(List.of(
