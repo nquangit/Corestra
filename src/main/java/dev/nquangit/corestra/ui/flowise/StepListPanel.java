@@ -13,6 +13,7 @@ import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
 import dev.nquangit.corestra.ui.access.AccessUiController;
+import dev.nquangit.corestra.ui.component.InlineEditor;
 import dev.nquangit.corestra.ui.component.UiTheme;
 import dev.nquangit.corestra.manual.ManualRunProgress;
 
@@ -74,6 +75,9 @@ public final class StepListPanel extends JPanel {
     private String  draggedStepId   = null;
     private int     dropTargetIndex = -1;
     private int     dropIndicatorY  = -1;
+    // Name label of each rendered row, so Rename can edit it in place.
+    private final Map<String, JLabel> nameLabels = new java.util.HashMap<>();
+    private InlineEditor renameEditor;
 
     /** Chooses roomier Flowise rows or the existing compact manual-testing layout. */
     public enum Presentation { COMPACT, FLOWISE }
@@ -190,7 +194,8 @@ public final class StepListPanel extends JPanel {
         renderedDark = dark;
         renderedBackground = listBg;
         renderedStatuses = executionStatuses;
-        listContainer.removeAll();
+        listContainer.removeAll(); // an in-progress rename commits when its row is removed
+        nameLabels.clear();
         listContainer.setBackground(listBg);
 
         for (int i = 0; i < steps.size(); i++) {
@@ -289,6 +294,7 @@ public final class StepListPanel extends JPanel {
         nameLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
 
         nameLabel.setToolTipText(tooltip);
+        nameLabels.put(step.id(), nameLabel);
         nameLabel.setMinimumSize(new java.awt.Dimension(0, nameLabel.getPreferredSize().height));
         JPanel textBlock = new JPanel(new BorderLayout(0, roomy ? 2 : 1));
         textBlock.setOpaque(false);
@@ -548,7 +554,8 @@ public final class StepListPanel extends JPanel {
                     }
                 } else if (SwingUtilities.isLeftMouseButton(e)) {
                     // Plain click (no drag) selects; a double-click renames.
-                    controller.setSelectedStep(step);
+                    // Latest version: a rename committed by this click may have replaced the captured step.
+                    controller.setSelectedStep(latest(step));
                     if (e.getClickCount() == 2) SwingUtilities.invokeLater(() -> renameStep(step));
                 }
                 dragging        = false;
@@ -629,7 +636,7 @@ public final class StepListPanel extends JPanel {
     private JPopupMenu buildRowContextMenu(FlowStep step) {
         JPopupMenu menu = new JPopupMenu();
         JMenuItem renameItem = new JMenuItem("Rename…");
-        renameItem.addActionListener(e -> renameStep(step));
+        renameItem.addActionListener(e -> SwingUtilities.invokeLater(() -> renameStep(step)));
         JMenuItem duplicateItem = new JMenuItem("Duplicate");
         duplicateItem.setToolTipText("The copy is added disabled, below this step");
         duplicateItem.addActionListener(e -> duplicateStep(step));
@@ -774,16 +781,27 @@ public final class StepListPanel extends JPanel {
                 agg, active.triggerConfig()));
     }
 
-    private void renameStep(FlowStep step) {
+    /** Edits the step name in place; the edit targets this flow/step by id even if the list changes meanwhile. */
+    void renameStep(FlowStep step) {
+        if (renameEditor != null) renameEditor.commit();
         FlowDefinition active = controller.activeFlow();
-        if (active == null) return;
-        int index = indexOf(active, step.id());
-        if (index < 0) return;
-        FlowStep current = active.steps().get(index);
-        String name = (String) JOptionPane.showInputDialog(this, "Step name:", "Rename Step",
-                JOptionPane.PLAIN_MESSAGE, null, null, current.name());
-        if (name == null || name.isBlank() || name.strip().equals(current.name())) return;
-        replaceStep(active, index, current.withName(name.strip()), false);
+        JLabel label = nameLabels.get(step.id());
+        if (active == null || label == null || label.getParent() == null || indexOf(active, step.id()) < 0) return;
+        String flowId = active.id();
+        renameEditor = InlineEditor.start(label, name -> renameStep(flowId, step.id(), name));
+    }
+
+    private void renameStep(String flowId, String stepId, String name) {
+        controller.flows().stream().filter(f -> f.id().equals(flowId)).findFirst().ifPresent(flow -> {
+            int index = indexOf(flow, stepId);
+            if (index >= 0) replaceStep(flow, index, flow.steps().get(index).withName(name), false);
+        });
+    }
+
+    private FlowStep latest(FlowStep step) {
+        FlowDefinition active = controller.activeFlow();
+        int index = active == null ? -1 : indexOf(active, step.id());
+        return index < 0 ? step : active.steps().get(index);
     }
 
     /** Inserts a disabled copy (new id) right after the step; disabled so a copied auto-trigger cannot double-fire. */

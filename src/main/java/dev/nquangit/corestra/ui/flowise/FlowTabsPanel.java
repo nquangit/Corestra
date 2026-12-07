@@ -11,6 +11,7 @@ import dev.nquangit.corestra.flow.FlowRuleSet;
 import dev.nquangit.corestra.flow.FlowTriggerConfig;
 import dev.nquangit.corestra.flow.execution.FlowExecutionLog;
 import dev.nquangit.corestra.ui.access.AccessUiController;
+import dev.nquangit.corestra.ui.component.InlineEditor;
 import dev.nquangit.corestra.ui.component.UiTheme;
 
 import javax.swing.BorderFactory;
@@ -95,6 +96,7 @@ public final class FlowTabsPanel extends JTabbedPane {
     private List<FlowDefinition> renderedFlows = List.of();
     private boolean refreshing = false;
     private java.util.function.Consumer<FlowDefinition> manualTestingAction;
+    private InlineEditor renameEditor;
 
     public FlowTabsPanel(FlowWorkspaceController controller, MontoyaApi api) {
         this(controller, api, null, new FlowExecutionLog());
@@ -307,10 +309,10 @@ public final class FlowTabsPanel extends JTabbedPane {
             @Override
             public void mouseClicked(MouseEvent e) {
                 if (!SwingUtilities.isLeftMouseButton(e) || refreshing) return;
-                for (int i = 0; i < getTabCount(); i++) {
-                    if (getTabComponentAt(i) == panel) { setSelectedIndex(i); break; }
-                }
-                if (e.getClickCount() == 2) renameFlow(flow);
+                // By id: a rename committed by this click rebuilds the tabs and detaches this panel.
+                int i = indexOfFlow(renderedFlows, flow.id());
+                if (i >= 0) setSelectedIndex(i);
+                if (e.getClickCount() == 2) SwingUtilities.invokeLater(() -> renameFlow(flow));
             }
             @Override public void mousePressed(MouseEvent e)  { if (e.isPopupTrigger()) menu.show(e.getComponent(), e.getX(), e.getY()); }
             @Override public void mouseReleased(MouseEvent e) { if (e.isPopupTrigger()) menu.show(e.getComponent(), e.getX(), e.getY()); }
@@ -344,7 +346,7 @@ public final class FlowTabsPanel extends JTabbedPane {
         JPopupMenu menu = new JPopupMenu();
 
         JMenuItem rename = new JMenuItem("Rename…");
-        rename.addActionListener(e -> renameFlow(flow));
+        rename.addActionListener(e -> SwingUtilities.invokeLater(() -> renameFlow(flow)));
         menu.add(rename);
 
         JMenuItem duplicate = new JMenuItem("Duplicate");
@@ -463,17 +465,15 @@ public final class FlowTabsPanel extends JTabbedPane {
         controller.setActiveFlow(flow);
     }
 
-    private void renameFlow(FlowDefinition stale) {
-        FlowDefinition flow = currentFlow(stale).orElse(null);
-        if (flow == null) return;
-        String name = (String) JOptionPane.showInputDialog(
-                this, "New name:", "Rename Flow",
-                JOptionPane.PLAIN_MESSAGE, null, null, flow.name());
-        if (name == null || name.isBlank() || name.strip().equals(flow.name())) return;
-        FlowDefinition updated = new FlowDefinition(
-                flow.id(), name.strip(), flow.description(), flow.enabled(),
-                flow.steps(), flow.rules(), flow.aggregation(), flow.triggerConfig());
-        controller.updateFlow(updated);
+    /** Edits the tab title in place (Burp Repeater style); an in-progress edit commits if the tabs are rebuilt. */
+    void renameFlow(FlowDefinition stale) {
+        if (renameEditor != null) renameEditor.commit();
+        int idx = indexOfFlow(renderedFlows, stale.id());
+        if (idx < 0 || !(getTabComponentAt(idx) instanceof Container tab) || tab.getComponentCount() == 0
+                || !(tab.getComponent(0) instanceof JLabel label)) return;
+        renameEditor = InlineEditor.start(label, name -> currentFlow(stale).ifPresent(flow -> controller.updateFlow(
+                new FlowDefinition(flow.id(), name, flow.description(), flow.enabled(),
+                        flow.steps(), flow.rules(), flow.aggregation(), flow.triggerConfig()))));
     }
 
     private void duplicateFlow(FlowDefinition flow) {
