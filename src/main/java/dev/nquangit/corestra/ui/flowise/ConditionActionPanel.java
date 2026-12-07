@@ -68,6 +68,7 @@ public final class ConditionActionPanel extends JPanel {
         table.setFillsViewportHeight(true);
         table.getTableHeader().setReorderingAllowed(false);
         RowActions.on(table).add("Add rule", this::addRule).edit(this::editRule)
+                .item("Duplicate", this::duplicateRule)
                 .item("Enable / disable", this::toggleRule).separator().remove(this::removeRule)
                 .clearAll("rules", this::clearAllRules).install();
 
@@ -131,6 +132,16 @@ public final class ConditionActionPanel extends JPanel {
         StepConditionActionRule rule = step.conditionActionRules().get(row);
         saveStep(step.withConditionActionRules(replace(step.conditionActionRules(), row, new StepConditionActionRule(
                 rule.id(), rule.name(), !rule.enabled(), rule.matchPolicy(), rule.conditions(), rule.actions()))));
+    }
+
+    private void duplicateRule() {
+        FlowStep step = controller.selectedStep();
+        int row = table.getSelectedRow();
+        if (step == null || row < 0 || row >= step.conditionActionRules().size()) {
+            return;
+        }
+        saveStep(step.withConditionActionRules(RuleDuplicates.conditionAction(step.conditionActionRules(), row)));
+        if (row + 1 < table.getRowCount()) table.setRowSelectionInterval(row + 1, row + 1);
     }
 
     private void removeRule() {

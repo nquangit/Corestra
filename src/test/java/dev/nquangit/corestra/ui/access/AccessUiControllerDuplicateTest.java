@@ -1,0 +1,184 @@
+package dev.nquangit.corestra.ui.access;
+
+import dev.nquangit.corestra.access.auth.AuthFallbackPolicy;
+import dev.nquangit.corestra.access.auth.AuthKeepAliveConfig;
+import dev.nquangit.corestra.access.auth.AuthProfile;
+import dev.nquangit.corestra.access.auth.AuthProvider;
+import dev.nquangit.corestra.access.auth.AuthRetryPolicy;
+import dev.nquangit.corestra.access.auth.AuthState;
+import dev.nquangit.corestra.access.data.DataProfile;
+import dev.nquangit.corestra.access.evaluate.EvaluationProfile;
+import dev.nquangit.corestra.access.flow.AccessFlowTarget;
+import dev.nquangit.corestra.access.flow.FlowTargetRunMode;
+import dev.nquangit.corestra.access.id.AccessIdGenerator;
+import dev.nquangit.corestra.access.persistence.AccessWorkspaceDocument;
+import dev.nquangit.corestra.access.repository.InMemoryAccessRepository;
+import dev.nquangit.corestra.access.template.AccessRequestTemplate;
+import dev.nquangit.corestra.access.template.AccessRequestTemplateRenderer;
+import dev.nquangit.corestra.access.template.AccessScopedVariableStoreFactory;
+import dev.nquangit.corestra.access.template.OperationMetadata;
+import dev.nquangit.corestra.access.variable.TemplateRenderer;
+import dev.nquangit.corestra.access.variable.VariableResolver;
+import dev.nquangit.corestra.flow.AggregationPlan;
+import dev.nquangit.corestra.flow.FlowDefinition;
+import dev.nquangit.corestra.flow.FlowRuleSet;
+import dev.nquangit.corestra.flow.FlowStep;
+import dev.nquangit.corestra.flow.FlowTriggerConfig;
+import dev.nquangit.corestra.flow.StoredRequestTemplate;
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+class AccessUiControllerDuplicateTest {
+    private final List<AccessWorkspaceDocument> persisted = new ArrayList<>();
+    private final InMemoryAccessRepository repository =
+            new InMemoryAccessRepository(AccessWorkspaceDocument.empty(), persisted::add);
+    private final AccessUiController controller = controller(repository);
+
+    @Test
+    void authProfileDuplicateKeepsEveryValueUnderNewIdAndUniqueNameRightAfterSource() {
+        AuthState state = new AuthState(Map.of("accessToken", "t"), Map.of("X-A", "1"), Map.of("S", "c"), 5L, 7L);
+        AuthProfile source = new AuthProfile("auth-a", "Alice", "user", "prov-1",
+                Map.of("username", "alice", "otp", "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP"), state, true);
+        repository.saveAuthProfile(source);
+        repository.saveAuthProfile(AuthProfile.manual("auth-b", "Bob", ""));
+
+        AuthProfile copy = controller.duplicateAuthProfile("auth-a", false);
+        AuthProfile second = controller.duplicateAuthProfile("auth-a", false);
+
+        assertNotEquals(source.id(), copy.id());
+        assertNotEquals(copy.id(), second.id());
+        assertEquals("Alice (copy)", copy.name());
+        assertEquals("Alice (copy 2)", second.name());
+        assertEquals(new AuthProfile(copy.id(), copy.name(), "user", "prov-1", source.credentials(), state, true), copy);
+        assertEquals(List.of("auth-a", second.id(), copy.id(), "auth-b"),
+                controller.authProfiles().stream().map(AuthProfile::id).toList());
+        assertEquals(source, repository.authProfile("auth-a").orElseThrow());
+        assertFalse(persisted.isEmpty());
+    }
+
+    @Test
+    void authProfileBlankTemplateKeepsKeysProviderAndRoleButClearsValuesAndRuntimeState() {
+        LinkedHashMap<String, String> credentials = new LinkedHashMap<>();
+        credentials.put("username", "alice");
+        credentials.put("password", "s3cret");
+        credentials.put("otp", "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP");
+        repository.saveAuthProfile(new AuthProfile("auth-a", "Alice", "user", "prov-1", credentials,
+                new AuthState(Map.of("accessToken", "t"), Map.of(), Map.of(), 5L, 7L), true));
+
+        AuthProfile copy = controller.duplicateAuthProfile("auth-a", true);
+
+        assertEquals("Alice (copy)", copy.name());
+        assertEquals("user", copy.role());
+        assertEquals("prov-1", copy.providerId());
+        assertEquals(Map.of("username", "", "password", "", "otp", ""), copy.credentials());
+        assertEquals(AuthState.empty(), copy.state());
+        assertFalse(copy.enabled(), "blank actors stay out of matrix generation until filled in");
+        // The blank copy round-trips through the editor form model and saves unchanged.
+        AuthProfile resaved = controller.saveAuthProfile(copy.id(), AuthProfileFormModel.from(copy));
+        assertEquals(copy.credentials(), resaved.credentials());
+    }
+
+    @Test
+    void manualAuthProfileBlankTemplateKeepsHeaderCookieAndVariableNames() {
+        repository.saveAuthProfile(new AuthProfile("auth-m", "Manual", "", AuthProfile.MANUAL_PROVIDER_ID, Map.of(),
+                new AuthState(Map.of("token", "t"), Map.of("Authorization", "Bearer t"), Map.of("SID", "x"), 9L, 9L),
+                true));
+
+        AuthProfile copy = controller.duplicateAuthProfile("auth-m", true);
+
+        assertEquals(Map.of("token", ""), copy.state().variables());
+        assertEquals(Map.of("Authorization", ""), copy.state().headers());
+        assertEquals(Map.of("SID", ""), copy.state().cookies());
+        assertEquals(0L, copy.state().expiresAtEpochMillis());
+        assertEquals(0L, copy.state().lastUpdatedAtEpochMillis());
+    }
+
+    @Test
+    void dataProfileDuplicateKeepsOrClearsValuesAndKeepsOwner() {
+        repository.saveDataProfile(new DataProfile("data-a", "Alice data", "auth-a",
+                Map.of("accountId", "123", "cardId", "9"), true));
+
+        DataProfile full = controller.duplicateDataProfile("data-a", false);
+        DataProfile blank = controller.duplicateDataProfile("data-a", true);
+
+        assertEquals(new DataProfile(full.id(), "Alice data (copy)", "auth-a",
+                Map.of("accountId", "123", "cardId", "9"), true), full);
+        assertEquals(new DataProfile(blank.id(), "Alice data (copy 2)", "auth-a",
+                Map.of("accountId", "", "cardId", ""), false), blank);
+        assertEquals(List.of("data-a", blank.id(), full.id()),
+                controller.dataProfiles().stream().map(DataProfile::id).toList());
+    }
+
+    @Test
+    void providerEvaluationTemplateAndFlowTargetDuplicatesPreserveEveryOtherField() {
+        AuthProvider provider = new AuthProvider("prov-1", "SSO", "desc", true, "login", "refresh", "validate",
+                List.of(), List.of(), List.of(), AuthFallbackPolicy.MANUAL_ONLY, AuthRetryPolicy.NO_RETRY,
+                600L, AuthKeepAliveConfig.disabled());
+        repository.saveAuthProvider(provider);
+        AuthProvider providerCopy = controller.duplicateAuthProvider("prov-1");
+        assertNotEquals("prov-1", providerCopy.id());
+        assertEquals(new AuthProvider(providerCopy.id(), "SSO (copy)", "desc", true, "login", "refresh", "validate",
+                List.of(), List.of(), List.of(), AuthFallbackPolicy.MANUAL_ONLY, AuthRetryPolicy.NO_RETRY,
+                600L, AuthKeepAliveConfig.disabled()), providerCopy);
+
+        EvaluationProfile evaluation = new EvaluationProfile("eval-1", "Strict", false, List.of(), List.of(),
+                List.of(), List.of());
+        repository.saveEvaluationProfile(evaluation);
+        EvaluationProfile evalCopy = controller.duplicateEvaluationProfile("eval-1");
+        assertEquals(new EvaluationProfile(evalCopy.id(), "Strict (copy)", false, List.of(), List.of(), List.of(),
+                List.of()), evalCopy);
+        assertNotEquals("eval-1", evalCopy.id());
+
+        AccessRequestTemplate template = controller.saveManualTemplate("Get order",
+                new StoredRequestTemplate("GET", "https", "app.test", 443, "/api/orders/{{data.orderId}}",
+                        List.of("Accept: */*"), ""),
+                OperationMetadata.unknown());
+        AccessRequestTemplate templateCopy = controller.duplicateTemplate(template.id());
+        assertEquals(new AccessRequestTemplate(templateCopy.id(), "Get order (copy)", template.baseRequest(),
+                template.placeholders(), template.operationMetadata(), template.sourceFlowId(),
+                template.sourceStepId(), template.sourceRequestHash(), template.enabled()), templateCopy);
+        assertNotEquals(template.id(), templateCopy.id());
+
+        FlowDefinition flow = new FlowDefinition("flow-1", "Checkout", "", true, List.of(step("step-1")),
+                FlowRuleSet.empty(), AggregationPlan.disabled(), FlowTriggerConfig.none());
+        AccessFlowTarget target = new AccessFlowTarget("ft-1", "Target", flow, "flow-1", "Checkout", "hash",
+                "step-1", FlowTargetRunMode.FULL_FLOW_EVALUATE_STEP, true, List.of());
+        repository.saveFlowTarget(target);
+        AccessFlowTarget targetCopy = controller.duplicateFlowTarget("ft-1");
+        assertEquals(new AccessFlowTarget(targetCopy.id(), "Target (copy)", flow, "flow-1", "Checkout", "hash",
+                "step-1", FlowTargetRunMode.FULL_FLOW_EVALUATE_STEP, true, List.of()), targetCopy);
+        assertNotEquals("ft-1", targetCopy.id());
+    }
+
+    @Test
+    void duplicatingUnknownRecordIsRejected() {
+        assertThrows(IllegalArgumentException.class, () -> controller.duplicateAuthProfile("missing", true));
+        assertThrows(IllegalArgumentException.class, () -> controller.duplicateDataProfile("missing", false));
+    }
+
+    private static FlowStep step(String id) {
+        return new FlowStep(id, id, true, "", new StoredRequestTemplate("GET", "https", "example.test", 443, "/",
+                List.of(), ""), List.of(), List.of(), List.of(), FlowStep.StepErrorStrategy.FAIL_FLOW);
+    }
+
+    private static AccessUiController controller(InMemoryAccessRepository repository) {
+        AtomicInteger ids = new AtomicInteger();
+        AccessIdGenerator idGenerator = prefix -> prefix + "-" + ids.incrementAndGet();
+        return new AccessUiController(
+                repository,
+                idGenerator,
+                new AccessRequestTemplateRenderer(new TemplateRenderer(new VariableResolver(key -> Optional.empty()))),
+                new AccessScopedVariableStoreFactory());
+    }
+}

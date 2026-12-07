@@ -27,6 +27,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SessionManagerTest {
@@ -181,6 +182,34 @@ class SessionManagerTest {
         assertEquals(SessionProfile.GENERAL_ID, events.getFirst().profileId());
         assertEquals(SessionProfileChangeType.STATE_CLEARED, events.getFirst().type());
         assertTrue(repository.profile(SessionProfile.GENERAL_ID).orElseThrow().state().values().isEmpty());
+    }
+
+    @Test
+    void duplicateProfileInsertsDisabledStatelessCopyRightAfterSource() {
+        SessionProfileRepository repository = new SessionProfileRepository();
+        SessionProfile custom = profile("custom", "Custom", SessionScope.custom(List.of()))
+                .withState(new SessionState(Map.of("token", "secret"), 1L, 9_000L, 1L));
+        repository.saveProfile(custom);
+        repository.saveProfile(profile("other", "Other", SessionScope.custom(List.of())));
+        SessionManager manager = manager(repository);
+        ArrayList<SessionProfileChangeEvent> events = new ArrayList<>();
+        manager.addProfileChangeListener(events::add);
+
+        SessionProfile copy = manager.duplicateProfile("custom");
+        SessionProfile second = manager.duplicateProfile("custom");
+        SessionProfile generalCopy = manager.duplicateProfile(SessionProfile.GENERAL_ID);
+
+        assertEquals("Custom (copy)", copy.name());
+        assertEquals("Custom (copy 2)", second.name());
+        assertNotEquals(copy.id(), second.id());
+        assertEquals(new SessionProfile(copy.id(), "Custom (copy)", false, false, custom.scope(),
+                custom.linkedAuthProfileId(), custom.authConfig(), custom.scheduler(), SessionState.empty(),
+                custom.injectionRules(), custom.extractionRules()), copy);
+        assertFalse(generalCopy.systemProfile());
+        assertEquals(List.of(SessionProfile.GENERAL_ID, generalCopy.id(), "custom", second.id(), copy.id(), "other"),
+                manager.profiles().stream().map(SessionProfile::id).toList());
+        assertEquals(SessionProfileChangeType.PROFILE_SAVED, events.getFirst().type());
+        assertEquals(custom, repository.profile("custom").orElseThrow());
     }
 
     @Test

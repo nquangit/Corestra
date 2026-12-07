@@ -91,6 +91,9 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
         RowActions.on(table)
                 .add("Add manual template…", () -> showTemplateDialog(null))
                 .edit("Edit…", () -> selectedTemplate().ifPresent(this::showTemplateDialog))
+                .item("Duplicate", () -> selectedTemplate().ifPresent(template -> AccessTables.duplicate(
+                        table, ID_COLUMN, "Template",
+                        () -> controller.duplicateTemplate(template.id()).id(), this::refresh)))
                 .item("Preview with selected auth/data", this::renderPreview)
                 .item("Enable", () -> setSelectedEnabled(true))
                 .item("Disable", () -> setSelectedEnabled(false))

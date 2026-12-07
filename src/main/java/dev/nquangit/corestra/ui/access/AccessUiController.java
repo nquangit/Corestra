@@ -74,6 +74,7 @@ import dev.nquangit.corestra.access.workspace.AccessWorkspace;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
+import dev.nquangit.corestra.util.Duplicates;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -1256,8 +1257,106 @@ public final class AccessUiController {
                 original.targetStepId(),
                 RunStatus.PENDING,
                 0L);
-        repository.saveTestCase(duplicated);
+        repository.insertTestCaseAfter(original.id(), duplicated);
         return duplicated;
+    }
+
+    /** Copies a provider under a new id and a unique "(copy)" name, right after the source. */
+    public AuthProvider duplicateAuthProvider(String id) {
+        ensureEditable();
+        AuthProvider p = repository.authProvider(id)
+                .orElseThrow(() -> new IllegalArgumentException("Auth provider not found: " + id));
+        AuthProvider copy = new AuthProvider(idGenerator.newId("provider"),
+                Duplicates.copyName(p.name(), repository.authProviders().stream().map(AuthProvider::name).toList()),
+                p.description(), p.enabled(), p.loginFlowId(), p.refreshFlowId(), p.validateFlowId(),
+                p.injectionRules(), p.successRules(), p.failureRules(), p.fallbackPolicy(), p.targetRetryPolicy(),
+                p.stateTtlSeconds(), p.keepAlive());
+        repository.insertAuthProviderAfter(p.id(), copy);
+        return copy;
+    }
+
+    /**
+     * Copies an auth profile right after the source. With {@code blankValues} the copy is a template for a
+     * new actor: same provider, role and credential keys, every value empty, no cached auth state, and
+     * disabled until the user fills it in (so matrix generation and plan runs skip it meanwhile).
+     */
+    public AuthProfile duplicateAuthProfile(String id, boolean blankValues) {
+        ensureEditable();
+        AuthProfile p = repository.authProfile(id)
+                .orElseThrow(() -> new IllegalArgumentException("Auth profile not found: " + id));
+        String name = Duplicates.copyName(p.name(), repository.authProfiles().stream().map(AuthProfile::name).toList());
+        AuthProfile copy = blankValues
+                ? new AuthProfile(idGenerator.newId("auth"), name, p.role(), p.providerId(), blank(p.credentials()),
+                        AuthProfile.MANUAL_PROVIDER_ID.equals(p.providerId())
+                                // manual profiles keep their header/cookie/variable names as user data
+                                ? new AuthState(blank(p.state().variables()), blank(p.state().headers()),
+                                        blank(p.state().cookies()), 0L, 0L)
+                                : AuthState.empty(),
+                        false)
+                : new AuthProfile(idGenerator.newId("auth"), name, p.role(), p.providerId(), p.credentials(),
+                        p.state(), p.enabled());
+        repository.insertAuthProfileAfter(p.id(), copy);
+        return copy;
+    }
+
+    /**
+     * Copies a data profile right after the source. With {@code blankValues} the keys and owner are kept,
+     * every value is empty and the copy is disabled until filled in.
+     */
+    public DataProfile duplicateDataProfile(String id, boolean blankValues) {
+        ensureEditable();
+        DataProfile p = repository.dataProfile(id)
+                .orElseThrow(() -> new IllegalArgumentException("Data profile not found: " + id));
+        DataProfile copy = new DataProfile(idGenerator.newId("data"),
+                Duplicates.copyName(p.name(), repository.dataProfiles().stream().map(DataProfile::name).toList()),
+                p.ownerAuthProfileId(), blankValues ? blank(p.values()) : p.values(), !blankValues && p.enabled());
+        repository.insertDataProfileAfter(p.id(), copy);
+        return copy;
+    }
+
+    /** Copies an evaluation profile under a new id and a unique "(copy)" name, right after the source. */
+    public EvaluationProfile duplicateEvaluationProfile(String id) {
+        ensureEditable();
+        EvaluationProfile p = repository.evaluationProfile(id)
+                .orElseThrow(() -> new IllegalArgumentException("Evaluation profile not found: " + id));
+        EvaluationProfile copy = new EvaluationProfile(idGenerator.newId("eval"),
+                Duplicates.copyName(p.name(),
+                        repository.evaluationProfiles().stream().map(EvaluationProfile::name).toList()),
+                p.enabled(), p.allowIndicators(), p.denyIndicators(), p.sensitiveFieldRules(), p.maskedFieldRules());
+        repository.insertEvaluationProfileAfter(p.id(), copy);
+        return copy;
+    }
+
+    /** Copies an access template under a new id and a unique "(copy)" name, right after the source. */
+    public AccessRequestTemplate duplicateTemplate(String id) {
+        ensureEditable();
+        AccessRequestTemplate t = repository.template(id)
+                .orElseThrow(() -> new IllegalArgumentException("Template not found: " + id));
+        AccessRequestTemplate copy = new AccessRequestTemplate(idGenerator.newId("tmpl"),
+                Duplicates.copyName(t.name(), repository.templates().stream().map(AccessRequestTemplate::name).toList()),
+                t.baseRequest(), t.placeholders(), t.operationMetadata(), t.sourceFlowId(), t.sourceStepId(),
+                t.sourceRequestHash(), t.enabled());
+        repository.insertTemplateAfter(t.id(), copy);
+        return copy;
+    }
+
+    /** Copies a flow target under a new id and a unique "(copy)" name, right after the source. */
+    public AccessFlowTarget duplicateFlowTarget(String id) {
+        ensureEditable();
+        AccessFlowTarget t = repository.flowTarget(id)
+                .orElseThrow(() -> new IllegalArgumentException("Flow target not found: " + id));
+        AccessFlowTarget copy = new AccessFlowTarget(idGenerator.newId("flowtarget"),
+                Duplicates.copyName(t.name(), repository.flowTargets().stream().map(AccessFlowTarget::name).toList()),
+                t.flowSnapshot(), t.sourceFlowId(), t.sourceFlowName(), t.sourceFlowHash(), t.targetStepId(),
+                t.runMode(), t.enabled(), t.injectionOverrides());
+        repository.insertFlowTargetAfter(t.id(), copy);
+        return copy;
+    }
+
+    private static Map<String, String> blank(Map<String, String> values) {
+        LinkedHashMap<String, String> blanked = new LinkedHashMap<>();
+        values.keySet().forEach(key -> blanked.put(key, ""));
+        return blanked;
     }
 
     /**

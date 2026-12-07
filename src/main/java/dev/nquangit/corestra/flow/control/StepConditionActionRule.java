@@ -47,6 +47,17 @@ public final class StepConditionActionRule {
     }
 
     /**
+     * Returns this rule under a new id, name and enabled flag; actions get fresh ids too because the engine
+     * keys per-action state (retry counts) by action id. Everything else is preserved.
+     */
+    public StepConditionActionRule copyAs(String id, String name, boolean enabled) {
+        return new StepConditionActionRule(id, name, enabled, matchPolicy, conditions, actions.stream()
+                .map(action -> new StepAction(java.util.UUID.randomUUID().toString(), action.name(),
+                        action.enabled(), action.type(), action.parameters()))
+                .toList());
+    }
+
+    /**
      * Returns the stable rule identifier.
      *
      * @return the stable rule identifier

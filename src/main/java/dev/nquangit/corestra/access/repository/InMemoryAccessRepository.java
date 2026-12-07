@@ -675,6 +675,60 @@ public final class InMemoryAccessRepository {
         reportDrafts.remove(normalizedId);
     }
 
+    /** Saves {@code provider} directly after {@code afterId} (at the end when that id is unknown). */
+    public synchronized void insertAuthProviderAfter(String afterId, AuthProvider provider) {
+        putAfter(authProviders, afterId, provider.id(), provider);
+    }
+
+    /** Saves {@code profile} directly after {@code afterId} (at the end when that id is unknown). */
+    public synchronized void insertAuthProfileAfter(String afterId, AuthProfile profile) {
+        putAfter(authProfiles, afterId, profile.id(), profile);
+    }
+
+    /** Saves {@code profile} directly after {@code afterId} (at the end when that id is unknown). */
+    public synchronized void insertDataProfileAfter(String afterId, DataProfile profile) {
+        putAfter(dataProfiles, afterId, profile.id(), profile);
+    }
+
+    /** Saves {@code profile} directly after {@code afterId} (at the end when that id is unknown). */
+    public synchronized void insertEvaluationProfileAfter(String afterId, EvaluationProfile profile) {
+        putAfter(evaluationProfiles, afterId, profile.id(), profile);
+    }
+
+    /** Saves {@code template} directly after {@code afterId} (at the end when that id is unknown). */
+    public synchronized void insertTemplateAfter(String afterId, AccessRequestTemplate template) {
+        putAfter(templates, afterId, template.id(), template);
+    }
+
+    /** Saves {@code flowTarget} directly after {@code afterId} (at the end when that id is unknown). */
+    public synchronized void insertFlowTargetAfter(String afterId, AccessFlowTarget flowTarget) {
+        putAfter(flowTargets, afterId, flowTarget.id(), flowTarget);
+    }
+
+    /** Saves {@code testCase} directly after {@code afterId} (at the end when that id is unknown). */
+    public synchronized void insertTestCaseAfter(String afterId, AccessTestCase testCase) {
+        putAfter(testCases, afterId, testCase.id(), testCase);
+    }
+
+    private <V> void putAfter(LinkedHashMap<String, V> map, String afterId, String id, V value) {
+        Objects.requireNonNull(value, "value");
+        String anchor = normalizeId(afterId);
+        LinkedHashMap<String, V> ordered = new LinkedHashMap<>();
+        map.forEach((key, existing) -> {
+            if (key.equals(id)) {
+                return;
+            }
+            ordered.put(key, existing);
+            if (key.equals(anchor)) {
+                ordered.put(id, value);
+            }
+        });
+        ordered.putIfAbsent(id, value);
+        map.clear();
+        map.putAll(ordered);
+        persistProjectState();
+    }
+
     private void persistProjectState() {
         projectPersistenceSink.accept(snapshotDocument());
     }

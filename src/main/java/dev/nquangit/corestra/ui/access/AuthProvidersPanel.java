@@ -83,6 +83,9 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
         RowActions.on(table)
                 .add("Add provider", whenEditable(() -> showEditor(null)))
                 .edit(whenEditable(() -> selectedProvider().ifPresent(this::showEditor)))
+                .item("Duplicate", whenEditable(() -> selectedProvider().ifPresent(provider -> AccessTables.duplicate(
+                        table, 9, "Auth Provider",
+                        () -> controller.duplicateAuthProvider(provider.id()).id(), this::refresh))))
                 .separator()
                 .remove("Delete", whenEditable(() -> selectedProvider().ifPresent(this::deleteProvider)))
                 .clearAll("auth providers", whenEditable(this::deleteAllProviders))

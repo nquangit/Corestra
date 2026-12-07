@@ -123,10 +123,8 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
         RowActions.on(table)
                 .add("Add row…", whenIdle(() -> showEditor(null)))
                 .edit("Edit…", whenIdle(() -> selectedTestCase().ifPresent(this::showEditor)))
-                .item("Duplicate", whenIdle(() -> selectedTestCase().ifPresent(testCase -> {
-                    controller.duplicateTestCase(testCase.id());
-                    refresh();
-                })))
+                .item("Duplicate", whenIdle(() -> selectedTestCase().ifPresent(testCase -> AccessTables.duplicate(
+                        table, 7, "Matrix row", () -> controller.duplicateTestCase(testCase.id()).id(), this::refresh))))
                 .item("Suggest setup from flow…", whenIdle(() -> selectedTestCase().ifPresent(this::showSuggestSetupDialog)))
                 .separator()
                 .item("Run", whenIdle(() -> selectedTestCase().ifPresent(this::runSelected)))

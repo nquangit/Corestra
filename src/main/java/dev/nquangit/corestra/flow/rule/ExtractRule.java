@@ -98,6 +98,12 @@ public final class ExtractRule {
                 transformChain, regexSource, regexGroupIndex, ruleType, mode);
     }
 
+    /** Returns this rule under a new id, name and enabled flag, preserving every other field. */
+    public ExtractRule copyAs(String id, String name, boolean enabled) {
+        return new ExtractRule(id, name, enabled, sourceSide, extractorType, sourceSelector, targetVariableName,
+                transformChain, regexSource, regexGroupIndex, ruleType, jsonResultMode);
+    }
+
     /**
      * Creates an extraction rule without an explicit serialized rule type.
      *
