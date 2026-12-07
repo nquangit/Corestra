@@ -118,13 +118,15 @@ Không tự encode giá trị nhập tay. Bạn quyết định chỗ nào dùng
 ### Sử dụng bảng Variables
 
 - **+ Variable / Remove**: thêm/xoá key và value; value có thể rỗng.
-- **Load Auth / Data…**: nạp `credentials.*`, `auth.*`, `auth.header.*`, `auth.cookie.*`, `data.*` từ profile đang bật. Đây là nạp giá trị đang có, không tự login. Data Profile có owner phải đi cùng đúng Auth Profile. Những key trùng được thay bằng giá trị nạp.
+- **Auth profile / Data profile** (đầu tab Variables): chọn profile đang bật để nạp `credentials.*`, `auth.*`, `auth.header.*`, `auth.cookie.*`, `data.*`. Đây là nạp giá trị đang có, không tự login. Danh sách Data profile chỉ gồm profile không có owner hoặc thuộc Auth profile đang chọn; đổi Auth profile sẽ bỏ Data profile không còn khớp. Đổi profile thay các key do profile cũ nạp, giữ các row bạn tự thêm; key trùng được thay bằng giá trị nạp. Lựa chọn được nhớ riêng cho từng manual flow trong Burp project (chỉ lưu ID profile, không lưu giá trị) và nạp lại sau Reset runtime. Profile đã xoá/tắt hiện `(missing)`/`(disabled)` thay vì tự đổi sang profile khác.
 - **Available**: gợi ý các key trong bảng và extractor của các bước bật trước request đang chọn.
 - **Copy placeholder**: copy key đang chọn trong bảng; nếu chưa chọn row, dùng key ở Available. Dán vào editor tại vị trí muốn thử.
 
 Kết quả extract tự cập nhật Variables sau mỗi lần chạy. Bạn có thể sửa nó trước lần chạy tiếp theo. Biến runtime của mỗi manual flow được giữ riêng; muốn bắt đầu một biến thể độc lập, copy thành manual flow khác.
 
 ## 4. Các cách chạy
+
+Các nút chạy là icon trên toolbar (rê chuột để xem tooltip): ▶ Run selected, |▶ Run from here, ▶▶ Run all, ■ Stop (đỏ), ↻ Reset runtime. **Rule tool**, **Extra origins** và **Keep variables when changing session** nằm trong **Options ▾**. Rename/Duplicate/Delete request nằm ở menu chuột phải trong danh sách request.
 
 | Nút | Hành vi |
 | --- | --- |
