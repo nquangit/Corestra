@@ -323,11 +323,20 @@ public final class CorestraBootstrap {
         promptOwner.set(rootPanel);
         api.userInterface().registerSuiteTab("Corestra", rootPanel);
         api.logging().logToOutput("Corestra " + dev.nquangit.corestra.update.UpdateChecker.currentVersion());
-        dev.nquangit.corestra.update.UpdateChecker.checkAsync(update -> {
-            api.logging().logToOutput("Corestra " + update.latest() + " is available: " + update.url());
-            javax.swing.SwingUtilities.invokeLater(
-                    () -> rootPanel.showUpdateNotice(update.current(), update.latest(), update.url()));
-        }, api.logging()::logToOutput);
+        // Burp user preferences (not project data): off by default, shared by every project.
+        String updatePref = dev.nquangit.corestra.update.UpdateChecker.ENABLED_PREFERENCE;
+        boolean checkUpdates = Boolean.TRUE.equals(api.persistence().preferences().getBoolean(updatePref));
+        javax.swing.JCheckBox updateToggle = new javax.swing.JCheckBox(
+                "Check for Corestra updates on startup (one request to api.github.com)", checkUpdates);
+        updateToggle.addActionListener(e -> api.persistence().preferences().setBoolean(updatePref, updateToggle.isSelected()));
+        projectPanel.installExtensionSetting(updateToggle);
+        if (checkUpdates) {
+            dev.nquangit.corestra.update.UpdateChecker.checkAsync(update -> {
+                api.logging().logToOutput("Corestra " + update.latest() + " is available: " + update.url());
+                javax.swing.SwingUtilities.invokeLater(
+                        () -> rootPanel.showUpdateNotice(update.current(), update.latest(), update.url()));
+            }, api.logging()::logToOutput);
+        }
         api.userInterface().registerContextMenuItemsProvider(
                 new CorestraContextMenuProvider(controller, accessUiController));
 

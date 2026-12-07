@@ -231,10 +231,13 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
      * Compact layout for small screens: details beside settings and import/export on top, the
      * scheduler monitor taking the remaining height, and the danger zone at the bottom.
      */
+    private final JPanel extensionSlot = new JPanel(new BorderLayout());
+
     private JPanel buildContent() {
         JPanel stack = new JPanel(new BorderLayout(0, 4));
         stack.add(buildSettingsSection(), BorderLayout.NORTH);
         stack.add(buildTransferSection(), BorderLayout.CENTER);
+        stack.add(extensionSlot, BorderLayout.SOUTH);
         JPanel right = new JPanel(new BorderLayout());
         right.add(stack, BorderLayout.NORTH);
 
@@ -595,6 +598,15 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
     private WatchRepository watchRepository;
 
     /** Includes Watch definitions in project import/export and project-data cleanup. */
+    /** Adds a section for settings stored in Burp (all projects), not in project data. */
+    public void installExtensionSetting(javax.swing.JComponent setting) {
+        JPanel section = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        section.setBorder(BorderFactory.createTitledBorder("Extension (saved in Burp, all projects)"));
+        section.add(Objects.requireNonNull(setting, "setting"));
+        extensionSlot.add(section, BorderLayout.CENTER);
+        extensionSlot.revalidate();
+    }
+
     public void configureWatches(WatchRepository repository) {
         watchRepository = Objects.requireNonNull(repository, "repository");
     }

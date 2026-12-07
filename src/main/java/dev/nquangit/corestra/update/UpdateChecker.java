@@ -20,6 +20,8 @@ import java.util.function.Consumer;
 public final class UpdateChecker {
     public static final String LATEST_RELEASE_API = "https://api.github.com/repos/nquangit/Corestra/releases/latest";
     public static final String RELEASES_PAGE = "https://github.com/nquangit/Corestra/releases/latest";
+    /** Burp user-preference key (global, not per project); absent = disabled. */
+    public static final String ENABLED_PREFERENCE = "corestra.updateCheck.enabled";
 
     /** A release newer than the running build. */
     public record Update(String current, String latest, String url) { }
