@@ -804,8 +804,13 @@ public final class StepListPanel extends JPanel {
         return index < 0 ? step : active.steps().get(index);
     }
 
-    /** Inserts a disabled copy (new id) right after the step; disabled so a copied auto-trigger cannot double-fire. */
+    /** Hook run before duplicating; returning false aborts (Manual Testing saves its editor first). */
+    public void setBeforeDuplicate(java.util.function.BooleanSupplier hook) { beforeDuplicate = java.util.Objects.requireNonNull(hook); }
+    private java.util.function.BooleanSupplier beforeDuplicate = () -> true;
+
+    /** Inserts a copy (new id) right after the step; disabled when it carries an enabled auto-trigger, so it cannot double-fire. */
     private void duplicateStep(FlowStep step) {
+        if (!beforeDuplicate.getAsBoolean()) return;
         FlowDefinition active = controller.activeFlow();
         if (active == null) return;
         int index = indexOf(active, step.id());
@@ -816,7 +821,7 @@ public final class StepListPanel extends JPanel {
     }
 
     static FlowStep copyOf(FlowStep s, String newId) {
-        return new FlowStep(newId, s.name() + " (copy)", false, s.notes(), s.requestTemplate(), s.extractRules(),
+        return new FlowStep(newId, s.name() + " (copy)", s.enabled() && !s.triggerRule().enabled(), s.notes(), s.requestTemplate(), s.extractRules(),
                 s.injectRules(), s.preconditions(), s.errorStrategy(), s.lastResponseRaw(), s.triggerRule(),
                 s.includeInAggregation(), s.conditionActionRules(), s.sendModeOverride(), s.manualInjectRulesEnabled());
     }

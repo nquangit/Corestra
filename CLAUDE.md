@@ -119,6 +119,9 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   existing extractors against a later request (header incl. `Bearer` prefix, cookie, query, form,
   JSON leaf, path segment) and proposes extract+inject pairs; new extractors are re-verified with
   `ExtractionService`. `CorrelationApplier` applies them immutably. Used by Flowise "Suggest".
+  Earlier steps' *requests* are also sources (REQUEST-side extractors; response sources win).
+  `intel.flow.FlowRuleAutoApplier` (analyze → Plan with conflicts; apply) drives multi-request capture
+  auto-apply and `ui.flowise.FlowRuleAnalysisAction` ("Analyze & apply rules…", confirms conflicts).
 - `intel.access`: `ObjectIdentifierDetector`, `OperationClassifier`, `AccessInsightService`
   (score + strategy readiness), `TemplateParameterizer` (literal ids → `{{data.*}}`). Used by
   Access Testing > Templates > Insights.
@@ -141,6 +144,9 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   `installOnTree(c, ma, excluded)`.
 - Record tables/lists: no Add/Edit/Remove button bars. Use `ui.component.RowActions`
   (right-click menu, double-click/Enter = edit, Delete = remove) plus a one-line empty hint.
+  Record tables offer Duplicate (`util.Duplicates` for unique "(copy)" names/placement); Auth/Data
+  Profiles also "Duplicate as blank template" (keys kept, values cleared, saved disabled).
+- Names (flow tabs, steps) rename inline via `ui.component.InlineEditor` (Enter/focus-out commit, Esc cancel).
 - Form dialogs: `ui.component.FormDialogs.showForm` (resizable, screen-bounded, commits cell edits,
   `autoFit` refits when fields show/hide: height follows content, width only grows),
   compact multi-field rows; target a ~1280x720 Burp window. Never show UUIDs: show names, and

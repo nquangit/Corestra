@@ -157,6 +157,11 @@ public final class ValueCorrelationService {
                 continue;
             }
             SuggestionConfidence confidence = confidence(match.value(), source.echoed());
+            // A request-sent word with no digit (route segment, "graphql", client name) is a constant, not state.
+            if (newRule != null && newRule.sourceSide() == ExtractRule.SourceSide.REQUEST
+                    && match.value().chars().noneMatch(Character::isDigit)) {
+                confidence = SuggestionConfidence.LOW;
+            }
             suggestions.add(new CorrelationSuggestion(
                     source.step().id(),
                     source.step().name(),

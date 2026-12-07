@@ -46,7 +46,7 @@ class AccessUiControllerDuplicateTest {
     private final AccessUiController controller = controller(repository);
 
     @Test
-    void authProfileDuplicateKeepsEveryValueUnderNewIdAndUniqueNameRightAfterSource() {
+    void authProfileDuplicateKeepsCredentialsDropsProviderTokensAndStartsDisabled() {
         AuthState state = new AuthState(Map.of("accessToken", "t"), Map.of("X-A", "1"), Map.of("S", "c"), 5L, 7L);
         AuthProfile source = new AuthProfile("auth-a", "Alice", "user", "prov-1",
                 Map.of("username", "alice", "otp", "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP"), state, true);
@@ -60,7 +60,7 @@ class AccessUiControllerDuplicateTest {
         assertNotEquals(copy.id(), second.id());
         assertEquals("Alice (copy)", copy.name());
         assertEquals("Alice (copy 2)", second.name());
-        assertEquals(new AuthProfile(copy.id(), copy.name(), "user", "prov-1", source.credentials(), state, true), copy);
+        assertEquals(new AuthProfile(copy.id(), copy.name(), "user", "prov-1", source.credentials(), AuthState.empty(), false), copy);
         assertEquals(List.of("auth-a", second.id(), copy.id(), "auth-b"),
                 controller.authProfiles().stream().map(AuthProfile::id).toList());
         assertEquals(source, repository.authProfile("auth-a").orElseThrow());
@@ -105,7 +105,7 @@ class AccessUiControllerDuplicateTest {
     }
 
     @Test
-    void dataProfileDuplicateKeepsOrClearsValuesAndKeepsOwner() {
+    void dataProfileDuplicateKeepsOrClearsValuesAndOwner() {
         repository.saveDataProfile(new DataProfile("data-a", "Alice data", "auth-a",
                 Map.of("accountId", "123", "cardId", "9"), true));
 
@@ -114,7 +114,7 @@ class AccessUiControllerDuplicateTest {
 
         assertEquals(new DataProfile(full.id(), "Alice data (copy)", "auth-a",
                 Map.of("accountId", "123", "cardId", "9"), true), full);
-        assertEquals(new DataProfile(blank.id(), "Alice data (copy 2)", "auth-a",
+        assertEquals(new DataProfile(blank.id(), "Alice data (copy 2)", "",
                 Map.of("accountId", "", "cardId", ""), false), blank);
         assertEquals(List.of("data-a", blank.id(), full.id()),
                 controller.dataProfiles().stream().map(DataProfile::id).toList());

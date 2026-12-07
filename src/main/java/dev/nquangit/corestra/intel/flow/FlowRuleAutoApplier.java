@@ -108,6 +108,10 @@ public final class FlowRuleAutoApplier {
                     continue;
                 }
                 ExtractRule extractor = suggestion.newExtractRule();
+                if (extractor == null && producer(current, suggestion.variableName()) == null) {
+                    skipped++; // reused variable whose extractor was skipped or removed since analysis
+                    continue;
+                }
                 if (extractor != null && !chosenVariables.contains(key(extractor))) {
                     ExtractRule producing = producer(current, extractor.targetVariableName());
                     if (producing != null && sameExtractor(producing, extractor)) {

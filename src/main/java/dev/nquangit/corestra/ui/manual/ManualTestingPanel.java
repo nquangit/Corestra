@@ -78,6 +78,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         request = api.userInterface().createHttpRequestEditor(); response = api.userInterface().createHttpResponseEditor(EditorOptions.READ_ONLY);
         profileSelections = new ManualProfileSelections(api.persistence().extensionData());
         steps = new StepListPanel(controller);
+        steps.setBeforeDuplicate(() -> commitDisplayed(true)); // the copy must include unsaved editor text
         stepLayer = new JLayer<>(steps);
         JPanel shield = new JPanel(); shield.setOpaque(false);
         shield.addMouseListener(new java.awt.event.MouseAdapter() {});
@@ -237,7 +238,8 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         if (!source.flows().isEmpty()) menu.add(menuItem("Copy from Flowise…", this::chooseSource));
         if (controller.activeFlow() != null) {
             menu.addSeparator(); menu.add(menuItem("Rename…", this::renameDraft)); menu.add(menuItem("Delete", this::deleteDraft));
-            menu.add(menuItem("Analyze & apply rules…", () -> dev.nquangit.corestra.ui.flowise.FlowRuleAnalysisAction.run(this, controller, controller.activeFlow())));
+            menu.add(menuItem("Analyze & apply rules…", () -> { if (commitDisplayed(true)) dev.nquangit.corestra.ui.flowise.FlowRuleAnalysisAction.run(this, controller,
+                    controller.activeFlow(), new ManualFlowImporter()::inlineChangedInjectRules); }));
         }
         return menu;
     }

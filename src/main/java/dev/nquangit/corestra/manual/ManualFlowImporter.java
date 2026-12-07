@@ -58,6 +58,15 @@ public final class ManualFlowImporter {
                 });
     }
 
+    /** Turns inject rules changed between {@code before} and {@code after} into visible {{placeholders}}, like copy does. */
+    public FlowDefinition inlineChangedInjectRules(FlowDefinition before, FlowDefinition after) {
+        Map<String, FlowStep> old = new HashMap<>(); before.steps().forEach(s -> old.put(s.id(), s));
+        List<String> ignored = new ArrayList<>();
+        List<FlowStep> steps = after.steps().stream().map(s -> old.containsKey(s.id()) && old.get(s.id()).injectRules().equals(s.injectRules())
+                ? s : convert(s, ignored)).toList();
+        return new FlowDefinition(after.id(), after.name(), after.description(), after.enabled(), steps, after.rules(), after.aggregation(), after.triggerConfig());
+    }
+
     private FlowStep convert(FlowStep step, List<String> notices) {
         StoredRequestTemplate t = step.requestTemplate();
         var mutable = new InjectionService.MutableHttpRequest(t.method() + " " + t.pathAndQuery() + " HTTP/1.1", t.headerLines(), t.body());

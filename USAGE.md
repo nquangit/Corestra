@@ -97,8 +97,14 @@ Create a flow:
 Add a step from Burp:
 
 1. Capture or select a request in Proxy history, Repeater, Logger, or another supported request view.
-2. Use the Corestra context-menu action to add it to a flow.
+2. Right-click → **Corestra** → **Add to Active Flow**, **Add to Corestra Flow** > a flow or **New Flowise flow…**, or **Send to Manual Testing** > a manual flow or **New manual flow…** (a name prompt defaults to `METHOD /path`).
 3. Review the stored request in Flowise.
+
+Select several requests (Proxy history, Logger) to add them in one go: each becomes a step, then Corestra correlates the new steps against all earlier steps and applies the safe extract/inject pairs automatically. A summary dialog reports how many rules were applied and how many were skipped (conflicts with existing rules, low-confidence matches). Review them in **Extract / Inject Rules**. In Manual Testing, applied inject rules are written into the request as visible `{{variable}}` placeholders (like Copy to Manual Testing), so overwriting a placeholder with a literal still works; regex/path rules that cannot be inlined stay in Rules.
+
+For steps you added one at a time, right-click the flow tab (or **Flow ▾** in Manual Testing) → **Analyze & apply rules…**. If existing rules would be overwritten or duplicated, Corestra lists each conflict and asks: **Apply new only (skip conflicts)**, **Apply all (overwrite)** or **Cancel**. Correlation covers values from earlier responses and values sent in an earlier *request* (headers incl. `Bearer`, cookies, query, form, JSON, path segments) that reappear later; request-side sources become `REQUEST` extractors, so editing request 1 propagates. Response sources win over request sources; noise (Host, User-Agent, Content-Length, short values, values present in every request) is ignored.
+
+Rename a flow tab or a step inline: double-click the name (or right-click → **Rename…**), type, then Enter or click elsewhere to save; Esc cancels. Record tables offer **Duplicate** in their right-click menu (the copy lands below the source with a unique `(copy)` name); A duplicated Auth Profile drops cached provider tokens and starts disabled; a duplicated Flowise/Manual step stays enabled unless it carries an enabled Auto Trigger. Auth and Data Profiles also offer **Duplicate as blank template**, which keeps every key and setting but clears all values (a Data Profile template also clears its owner) and is saved disabled until you fill it in. Request-sent words without digits (route segments, client names) are only suggested at low confidence and never auto-applied.
 
 Choose how an individual request is sent:
 

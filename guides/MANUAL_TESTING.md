@@ -8,12 +8,12 @@ Bản sao có ID riêng, không sửa flow gốc và không được dùng làm 
 
 ## 1. Bắt đầu từ flow có sẵn
 
-1. Trong **Flowise**, nháy chuột phải vào **tab của flow → Copy to Manual Testing**. Menu dùng đúng flow vừa nháy phải, kể cả đó không phải tab đang chọn. Hoặc vào **Manual Testing → Copy from Flowise…**.
+1. Trong **Flowise**, nháy chuột phải vào **tab của flow → Copy to Manual Testing**. Menu dùng đúng flow vừa nháy phải, kể cả đó không phải tab đang chọn. Hoặc vào **Manual Testing → Copy from Flowise…**. Từ Proxy/Repeater/Logger, nháy chuột phải → **Corestra → Send to Manual Testing** → chọn manual flow có sẵn hoặc **New manual flow…** (hỏi tên, mặc định `METHOD /path`). Chọn nhiều request cùng lúc thì mỗi request thành một bước và Corestra tự phân tích, áp extract/inject rule an toàn (kể cả giá trị từ request trước dùng lại ở request sau); xem lại trong **Extract / Inject Rules**. Với bước thêm từng cái một, dùng **Flow ▾ → Analyze & apply rules…**: nếu rule mới có thể đè/trùng rule đang có, Corestra liệt kê và hỏi xác nhận.
 2. Chọn flow trong dropdown **Manual flow**. Khi mở flow, request đầu tiên được chọn. **+ New flow** tạo flow thử tay từ đầu.
-3. Danh sách bên trái cho chọn request, bật/tắt và đổi thứ tự như Flowise. Các nút dưới danh sách cho thêm, duplicate hoặc xoá request.
-4. Trên editor, sửa tên bước và **Target origin**, ví dụ `https://api.example.test:443`. Target là nơi kết nối thực tế; sửa `Host:` trong message không tự đổi target.
+3. Danh sách bên trái cho chọn request, bật/tắt và đổi thứ tự như Flowise. Nút **+** thêm request; Rename/Duplicate/Delete ở menu chuột phải. Đổi tên trực tiếp: nháy đúp vào tên bước, gõ, Enter hoặc bấm ra ngoài để lưu, Esc để huỷ (tab flow trong Flowise cũng vậy).
+4. Trên editor, sửa **Target origin**, ví dụ `https://api.example.test:443`. Target là nơi kết nối thực tế; sửa `Host:` trong message không tự đổi target.
 5. Sửa method, path, headers và body ngay trong editor request. Response bên phải là kết quả nhận được, chỉ đọc.
-6. **Save request** lưu method/path/headers/body, tên bước và target đang sửa vào manual flow, **không gửi request**. Chuyển request/manual flow hoặc nhấn Run cũng tự lưu. Nếu request/target không hợp lệ, việc chuyển bị chặn để giữ nội dung chưa lưu.
+6. **Save request** lưu method/path/headers/body và target đang sửa vào manual flow, **không gửi request**. Chuyển request/manual flow hoặc nhấn Run cũng tự lưu. Nếu request/target không hợp lệ, việc chuyển bị chặn để giữ nội dung chưa lưu.
 
 Danh sách request dùng item hai dòng: tên request và method/số rule/trạng thái. Không hiển thị thêm dòng host/path; hover item hoặc method để xem endpoint đầy đủ. Tên bạn đã đặt được giữ nguyên; tên dài hiển thị dấu `…`. Kéo trực tiếp trên item hoặc tên để đổi thứ tự, không cần biểu tượng kéo riêng. Checkbox bật/tắt và menu chuột phải vẫn dùng như trước.
 

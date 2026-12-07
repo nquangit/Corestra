@@ -243,6 +243,23 @@ class ValueCorrelationServiceTest {
     }
 
     @Test
+    void requestSentWordsWithoutDigitsAreLowConfidenceConstants() {
+        FlowStep first = new FlowStep("a", "A", true, "",
+                new StoredRequestTemplate("GET", "https", "app.test", 443, "/graphql/orders/4821", List.of(), ""),
+                List.of(), List.of(), List.of(), FlowStep.StepErrorStrategy.FAIL_FLOW);
+        FlowStep second = new FlowStep("b", "B", true, "",
+                new StoredRequestTemplate("GET", "https", "app.test", 443, "/graphql/orders/4821/items", List.of(), ""),
+                List.of(), List.of(), List.of(), FlowStep.StepErrorStrategy.FAIL_FLOW);
+
+        List<CorrelationSuggestion> suggestions = service.suggest(flow(first, second), second);
+
+        assertTrue(suggestions.stream().filter(s -> !s.valuePreview().contains("4821"))
+                .allMatch(s -> s.confidence() == SuggestionConfidence.LOW), suggestions::toString);
+        assertTrue(suggestions.stream().anyMatch(s -> s.valuePreview().contains("4821")
+                && s.confidence() != SuggestionConfidence.LOW), suggestions::toString);
+    }
+
+    @Test
     void eligibilityFiltersAmbiguousValues() {
         assertFalse(ValueCorrelationService.eligible("12"));
         assertTrue(ValueCorrelationService.eligible("123"));

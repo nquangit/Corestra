@@ -783,7 +783,8 @@ public final class SessionHandlerPanel extends JPanel {
     private void duplicateSelectedProfile() {
         SessionProfile profile = profileList.getSelectedValue();
         if (profile == null || !saveCurrentProfileFromUi()) return; // copy what the editor shows
-        refreshProfiles(sessionManager.duplicateProfile(profile.id()).id());
+        try { refreshProfiles(sessionManager.duplicateProfile(profile.id()).id()); }
+        catch (IllegalArgumentException e) { JOptionPane.showMessageDialog(this, e.getMessage(), "Duplicate session profile", JOptionPane.ERROR_MESSAGE); }
     }
 
     private void focusNameField() {

@@ -10,7 +10,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 class StepListPanelActionsTest {
-    @Test void duplicateKeepsEveryFieldButGetsANewIdNameAndStartsDisabled() {
+    @Test void duplicateKeepsEveryFieldButGetsANewIdNameAndKeepsEnabledWithoutTrigger() {
         var original = new FlowStep("s1", "Login", true, "notes",
                 new StoredRequestTemplate("POST", "https", "api.test", 443, "/login", List.of("X: 1"), "a=b"),
                 List.of(new ExtractRule("e", "Token", true, ExtractRule.SourceSide.RESPONSE, ExtractRule.ExtractorType.HEADER,
@@ -22,8 +22,11 @@ class StepListPanelActionsTest {
 
         assertEquals("s2", copy.id());
         assertEquals("Login (copy)", copy.name());
-        assertFalse(copy.enabled());
-        assertEquals(original.withName("Login (copy)").withEnabled(false), new FlowStep("s1", copy.name(), copy.enabled(),
+        assertEquals(original.enabled(), copy.enabled(), "no auto-trigger, so the copy keeps its enabled flag");
+        FlowStep triggered = original.withTriggerRule(new dev.nquangit.corestra.flow.StepTriggerRule(true, List.of("PROXY"),
+                List.of(), null, "", false, List.of()));
+        assertFalse(StepListPanel.copyOf(triggered, "s3").enabled(), "a copied auto-trigger must not double-fire");
+        assertEquals(original.withName("Login (copy)"), new FlowStep("s1", copy.name(), copy.enabled(),
                 copy.notes(), copy.requestTemplate(), copy.extractRules(), copy.injectRules(), copy.preconditions(),
                 copy.errorStrategy(), copy.lastResponseRaw(), copy.triggerRule(), copy.includeInAggregation(),
                 copy.conditionActionRules(), copy.sendModeOverride(), copy.manualInjectRulesEnabled()));

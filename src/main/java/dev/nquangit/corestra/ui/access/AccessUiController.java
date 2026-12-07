@@ -1293,15 +1293,17 @@ public final class AccessUiController {
                                         blank(p.state().cookies()), 0L, 0L)
                                 : AuthState.empty(),
                         false)
+                // provider tokens stay with the source (manual profiles' state is user data and is kept);
+                // disabled so the same account isn't a second matrix actor
                 : new AuthProfile(idGenerator.newId("auth"), name, p.role(), p.providerId(), p.credentials(),
-                        p.state(), p.enabled());
+                        AuthProfile.MANUAL_PROVIDER_ID.equals(p.providerId()) ? p.state() : AuthState.empty(), false);
         repository.insertAuthProfileAfter(p.id(), copy);
         return copy;
     }
 
     /**
-     * Copies a data profile right after the source. With {@code blankValues} the keys and owner are kept,
-     * every value is empty and the copy is disabled until filled in.
+     * Copies a data profile right after the source. With {@code blankValues} the keys are kept, every value
+     * is empty, the owner is cleared (a template is for another actor) and the copy is disabled until filled in.
      */
     public DataProfile duplicateDataProfile(String id, boolean blankValues) {
         ensureEditable();
@@ -1309,7 +1311,7 @@ public final class AccessUiController {
                 .orElseThrow(() -> new IllegalArgumentException("Data profile not found: " + id));
         DataProfile copy = new DataProfile(idGenerator.newId("data"),
                 Duplicates.copyName(p.name(), repository.dataProfiles().stream().map(DataProfile::name).toList()),
-                p.ownerAuthProfileId(), blankValues ? blank(p.values()) : p.values(), !blankValues && p.enabled());
+                blankValues ? "" : p.ownerAuthProfileId(), blankValues ? blank(p.values()) : p.values(), !blankValues && p.enabled());
         repository.insertDataProfileAfter(p.id(), copy);
         return copy;
     }

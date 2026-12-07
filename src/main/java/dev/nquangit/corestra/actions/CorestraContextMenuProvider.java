@@ -162,7 +162,9 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
             List<String> stepIds = captureAll(target, id, pairs);
             afterSend.run();
             if (stepIds.size() >= 2) {
-                FlowRuleAnalysisAction.autoApply(null, target, id, stepIds);
+                // Manual Testing shows applied inject rules as {{placeholders}} in the editor, so edits stay visible.
+                FlowRuleAnalysisAction.autoApply(null, target, id, stepIds, target == manualController
+                        ? new dev.nquangit.corestra.manual.ManualFlowImporter()::inlineChangedInjectRules : (before, after) -> after);
             }
         } catch (RuntimeException exception) {
             JOptionPane.showMessageDialog(null, exception.getMessage(), "Corestra", JOptionPane.ERROR_MESSAGE);

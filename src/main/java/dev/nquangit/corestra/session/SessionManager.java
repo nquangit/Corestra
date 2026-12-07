@@ -202,6 +202,8 @@ public final class SessionManager {
      * @return saved copy
      */
     public SessionProfile duplicateProfile(String id) {
+        SessionProfile copy;
+        synchronized (repository) { // load+save as one step so a concurrent token refresh is not overwritten
         List<SessionProfile> profiles = repository.loadProfiles();
         int index = -1;
         for (int i = 0; i < profiles.size() && index < 0; i++) {
@@ -209,11 +211,12 @@ public final class SessionManager {
         }
         if (index < 0) throw new IllegalArgumentException("Session profile not found: " + id);
         SessionProfile source = profiles.get(index);
-        SessionProfile copy = new SessionProfile(UUID.randomUUID().toString(),
+        copy = new SessionProfile(UUID.randomUUID().toString(),
                 Duplicates.copyName(source.name(), profiles.stream().map(SessionProfile::name).toList()),
                 false, false, source.scope(), source.linkedAuthProfileId(), source.authConfig(), source.scheduler(),
                 SessionState.empty(), source.injectionRules(), source.extractionRules());
         repository.saveProfiles(Duplicates.insertAfter(profiles, index, copy));
+        }
         notifyProfileChanged(new SessionProfileChangeEvent(copy.id(), SessionProfileChangeType.PROFILE_SAVED));
         return copy;
     }
