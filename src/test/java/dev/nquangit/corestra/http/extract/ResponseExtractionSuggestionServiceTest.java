@@ -96,4 +96,15 @@ class ResponseExtractionSuggestionServiceTest {
         assertFalse(extractor.extract(body,"pointer:/missing","out").isSuccess());
         assertFalse(extractor.extract("", "data", "out").isSuccess());
     }
+    @Test void hidesCacheCdnAndPolicyHeadersButKeepsAppHeaders() {
+        var analysis = new ResponseExtractionSuggestionService().analyze(response("",
+                "Cache-Control: no-store", "CF-RAY: 8a1b2c", "cf-cache-status: HIT", "Server: cloudflare",
+                "Strict-Transport-Security: max-age=1", "Access-Control-Allow-Origin: *",
+                "X-Request-Id: req-123", "X-CSRF-Token: abc", "ETag: \"v1\""), List.of());
+        var selectors = analysis.candidates().stream()
+                .filter(c -> c.type() == dev.nquangit.corestra.flow.rule.ExtractRule.ExtractorType.HEADER)
+                .map(ResponseExtractionSuggestionService.Candidate::selector).toList();
+        assertEquals(List.of("X-Request-Id", "X-CSRF-Token", "ETag"), selectors);
+        assertTrue(analysis.notes().stream().anyMatch(n -> n.startsWith("Hidden 6 ")), analysis.notes().toString());
+    }
 }
