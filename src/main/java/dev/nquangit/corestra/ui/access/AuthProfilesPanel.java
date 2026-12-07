@@ -232,11 +232,11 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
             enabled.setSelected(initial.enabled());
             configureProviderOptions(providerOptions, initial.providerId());
             java.util.Map<Boolean, java.util.Map<String, String>> split = splitTotp(initial.credentials());
-            credentials = new KeyValueTablePanel(split.get(false));
+            credentials = new KeyValueTablePanel(split.get(false), "credentials.");
             totpCredentials = new TotpCredentialsPanel(split.get(true));
-            variables = new KeyValueTablePanel(initial.variables());
-            headers = new KeyValueTablePanel(initial.headers());
-            cookies = new KeyValueTablePanel(initial.cookies());
+            variables = new KeyValueTablePanel(initial.variables(), "auth.");
+            headers = new KeyValueTablePanel(initial.headers(), "auth.header.");
+            cookies = new KeyValueTablePanel(initial.cookies(), "auth.cookie.");
             expiresAtEpochMillis = initial.expiresAtEpochMillis();
             lastUpdatedAtEpochMillis = initial.lastUpdatedAtEpochMillis();
 

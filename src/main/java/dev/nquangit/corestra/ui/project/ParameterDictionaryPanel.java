@@ -78,7 +78,8 @@ public final class ParameterDictionaryPanel extends JPanel implements AutoClosea
         filters.add(new JLabel("Category")); filters.add(category); filters.add(new JLabel("Host")); filters.add(host); filters.add(new JLabel("Word filter")); filters.add(filter);
         vocabulary.add(filters, BorderLayout.NORTH);
         wordTable.setAutoCreateRowSorter(true); wordTable.setFillsViewportHeight(true); wordTable.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
-        RowActions.on(wordTable).remove("Remove selected", () -> { if (job == null && !closed) removeSelected(); })
+        RowActions.on(wordTable).copy("Copy word", row -> wordModel.rows.get(row).word())
+                .remove("Remove selected", () -> { if (job == null && !closed) removeSelected(); })
                 .clearAll("words", () -> { if (job == null && !closed) removeWords(new HashSet<>(wordModel.rows), "All listed words removed"); }).install();
         vocabulary.add(new JScrollPane(wordTable), BorderLayout.CENTER); vocabulary.add(counts, BorderLayout.SOUTH);
         JTable observations = new JTable(observationModel); observations.setAutoCreateRowSorter(true); observations.setFillsViewportHeight(true);

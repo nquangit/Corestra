@@ -60,9 +60,9 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
     private final JComboBox<AccessUi.Option> auth = new JComboBox<>();
     private final JComboBox<AccessUi.Option> data = new JComboBox<>();
     private final JCheckBox compatibility = new JCheckBox("Compatibility");
-    private final KeyValueTablePanel env = new KeyValueTablePanel(java.util.Map.of());
-    private final KeyValueTablePanel scenario = new KeyValueTablePanel(java.util.Map.of());
-    private final KeyValueTablePanel legacy = new KeyValueTablePanel(java.util.Map.of());
+    private final KeyValueTablePanel env = new KeyValueTablePanel(java.util.Map.of(), "env.");
+    private final KeyValueTablePanel scenario = new KeyValueTablePanel(java.util.Map.of(), "scenario.");
+    private final KeyValueTablePanel legacy = new KeyValueTablePanel(java.util.Map.of(), "legacy.");
 
     TemplatesPanel(AccessUiController controller) {
         super(new BorderLayout(8, 8));

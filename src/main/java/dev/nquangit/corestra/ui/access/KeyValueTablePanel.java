@@ -14,7 +14,11 @@ final class KeyValueTablePanel extends JPanel {
     private final DefaultTableModel tableModel;
     private final JTable table;
 
-    KeyValueTablePanel(Map<String, String> initialValues) {
+    /**
+     * @param placeholderPrefix scope prefix of the keys in templates, e.g. {@code "credentials."}: Ctrl+C copies
+     *                          {@code {{prefix+key}}}, Ctrl+Shift+C the value
+     */
+    KeyValueTablePanel(Map<String, String> initialValues, String placeholderPrefix) {
         super(new BorderLayout(6, 6));
         tableModel = new DefaultTableModel(new Object[]{"Key", "Value"}, 0) {
             @Override
@@ -23,7 +27,10 @@ final class KeyValueTablePanel extends JPanel {
             }
         };
         table = AccessTables.table(tableModel, "Right-click to add a value");
-        RowActions.on(table).add("Add row", this::addRow).separator().remove(this::removeSelectedRow)
+        RowActions.on(table).add("Add row", this::addRow)
+                .copy("Copy placeholder", row -> valueAt(row, 0).isBlank() ? null : "{{" + placeholderPrefix + valueAt(row, 0) + "}}")
+                .copyValue("Copy value", row -> valueAt(row, 1))
+                .separator().remove(this::removeSelectedRow)
                 .clearAll("rows", this::clearAllRows).install();
 
         add(new JScrollPane(table), BorderLayout.CENTER);

@@ -286,6 +286,8 @@ Recommended scopes:
 
 Prefer explicit scoped placeholders. They make test rows easier to debug and avoid ambiguous substitutions.
 
+To get a placeholder without typing it, select a row and press **Ctrl+C** (Cmd+C on macOS); **Ctrl+Shift+C** copies the row's value. This works in Auth Profile credentials (`{{credentials.key}}`), state variables/headers/cookies (`{{auth.key}}`, `{{auth.header.key}}`, `{{auth.cookie.key}}`), TOTP (Ctrl+C = current code, Ctrl+Shift+C = `{{totp:credentials.key}}`), Data Profile values (`{{data.key}}`), the template preview Env/Scenario/Legacy tables, Manual Testing Variables (`{{key}}`), and Flowise extract rules (Ctrl+C = `{{targetVariable}}`, Ctrl+Shift+C = selector). Both commands are also in the right-click menu. While a cell is being edited, Ctrl+C copies the editor's selected text instead.
+
 ## 7. Authentication: Auth Providers
 
 Open **Corestra > Authentication > Auth Providers**.

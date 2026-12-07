@@ -173,6 +173,9 @@ Templates, Flow Targets, Evaluation Profiles, Matrix and Results tabs.
   refreshing step-specific fields.
 - Step drag listeners must exclude interactive children such as enable/disable checkboxes.
 - Prefer restrained colors, clear spacing, and dialogs/collapsible controls for advanced options.
+- Copy shortcuts on rows: `RowActions.copy(label, row -> text)` binds Ctrl/Cmd+C (replacing the table's raw-cell
+  copy and cut), `copyValue` binds Ctrl/Cmd+Shift+C, `copyReported` adds per-row feedback; rows are model indexes,
+  feedback is a `Toast`, and `clipboard(sink)` injects a fake clipboard for headless tests.
 - Row actions live in right-click menus via `ui.component.RowActions` (double-click/Enter edits,
   Delete removes); keep only primary workflow buttons (Run, Generate, Import) in toolbars.
 - Form dialogs go through `ui.component.FormDialogs.showForm`; inline-editable tables must commit

@@ -114,6 +114,17 @@ class ManualTestingPanelTest {
             manual.setSelectedStep(manual.activeFlow().steps().get(1));assertEquals(first,manual.selectedStep().id());assertTrue(edited.get().contains("keep-unsaved"));
             assertEquals("original",manualRepo.loadAll().getFirst().steps().getFirst().requestTemplate().body());});
     }
+    @Test void variableRowsCopyPlaceholderWithCtrlCAndValueWithCtrlShiftC() throws Exception {
+        SwingUtilities.invokeAndWait(()->{copy();List<String> clip=new ArrayList<>();panel.clipboard=clip::add;
+            field("variables",DefaultTableModel.class).addRow(new String[]{"token","s3cret"});
+            JTable table=field("variableTable",JTable.class);table.setRowSelectionInterval(0,0);
+            table.getActionMap().get("copy").actionPerformed(new java.awt.event.ActionEvent(table,0,"copy"));
+            Object name=table.getInputMap(JComponent.WHEN_FOCUSED).get(KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_C,
+                    java.awt.event.InputEvent.CTRL_DOWN_MASK|java.awt.event.InputEvent.SHIFT_DOWN_MASK));
+            table.getActionMap().get(name).actionPerformed(new java.awt.event.ActionEvent(table,0,"copyValue"));
+            assertEquals(List.of("{{token}}","s3cret"),clip);});
+    }
+
     @Test void draftVariablesStaySeparateAreNotPersistedAndEditorsStayBounded() throws Exception {
         SwingUtilities.invokeAndWait(()->{copy();var first=manual.activeFlow();field("variables",DefaultTableModel.class).addRow(new String[]{"runtime","private-runtime-secret"});
             panel.copyFrom(source.flows().getFirst());var second=manual.activeFlow();assertEquals(0,field("variables",DefaultTableModel.class).getRowCount());

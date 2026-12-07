@@ -119,8 +119,8 @@ Không tự encode giá trị nhập tay. Bạn quyết định chỗ nào dùng
 
 - **+ Variable / Remove**: thêm/xoá key và value; value có thể rỗng.
 - **Auth profile / Data profile** (đầu tab Variables): chọn profile đang bật để nạp `credentials.*`, `auth.*`, `auth.header.*`, `auth.cookie.*`, `data.*`. Đây là nạp giá trị đang có, không tự login. Danh sách Data profile chỉ gồm profile không có owner hoặc thuộc Auth profile đang chọn; đổi Auth profile sẽ bỏ Data profile không còn khớp. Đổi profile thay các key do profile cũ nạp, giữ các row bạn tự thêm; key trùng được thay bằng giá trị nạp. Lựa chọn được nhớ riêng cho từng manual flow trong Burp project (chỉ lưu ID profile, không lưu giá trị) và nạp lại sau Reset runtime. Profile đã xoá/tắt hiện `(missing)`/`(disabled)` thay vì tự đổi sang profile khác.
-- **Available**: gợi ý các key trong bảng và extractor của các bước bật trước request đang chọn.
-- **Copy placeholder**: copy key đang chọn trong bảng; nếu chưa chọn row, dùng key ở Available. Dán vào editor tại vị trí muốn thử.
+- **Copy nhanh**: chọn một (hoặc nhiều) row rồi **Ctrl+C** copy placeholder `{{key}}`, **Ctrl+Shift+C** copy value (macOS: Cmd). Hai lệnh này cũng có trong menu chuột phải (**Copy placeholder** / **Copy value**). Khi đang sửa một ô, Ctrl+C copy phần chữ đang bôi đen trong ô như bình thường. Dán placeholder vào editor tại vị trí muốn thử.
+- Biến do extractor của các bước bật trước request đang chọn tạo ra nhưng chưa có row được liệt kê ở dòng **Earlier steps extract** dưới bảng; gõ thẳng `{{tên}}` vào request hoặc thêm row cùng key để đặt giá trị thử.
 
 Kết quả extract tự cập nhật Variables sau mỗi lần chạy. Bạn có thể sửa nó trước lần chạy tiếp theo. Biến runtime của mỗi manual flow được giữ riêng; muốn bắt đầu một biến thể độc lập, copy thành manual flow khác.
 

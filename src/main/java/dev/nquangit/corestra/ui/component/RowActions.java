@@ -9,14 +9,23 @@ import javax.swing.JPopupMenu;
 import javax.swing.JTable;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
+import java.awt.GraphicsEnvironment;
 import java.awt.Point;
+import java.awt.Toolkit;
+import java.awt.datatransfer.StringSelection;
+import java.awt.event.InputEvent;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import javax.swing.text.JTextComponent;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import java.util.function.IntFunction;
+import java.util.function.Supplier;
 import java.util.function.Function;
 import java.util.function.IntConsumer;
 import java.util.function.IntSupplier;
@@ -25,13 +34,17 @@ import java.util.function.IntPredicate;
 /**
  * Row-level actions for tables and lists, replacing Add/Edit/Remove button bars:
  * right-click opens a context menu (rows are selected first), double-click or Enter runs Edit,
- * Delete runs Remove. Right-clicking empty space still offers actions that need no selection.
+ * Delete runs Remove, Ctrl+C / Ctrl+Shift+C run the copy actions. Right-clicking empty space still offers actions that need no selection.
  *
  * <pre>RowActions.on(table).add("Add provider", this::add).edit(this::edit).remove(this::remove).install();</pre>
  */
 public final class RowActions {
-    private record Item(String label, Runnable action, boolean needsSelection, boolean needsRows) {
-        Item(String label, Runnable action, boolean needsSelection) { this(label, action, needsSelection, false); }
+    private record Item(String label, Runnable action, boolean needsSelection, boolean needsRows, KeyStroke accelerator) {
+        Item(String label, Runnable action, boolean needsSelection) { this(label, action, needsSelection, false, null); }
+    }
+
+    /** Text to put on the clipboard for one row, and the feedback shown after copying it. */
+    public record Copied(String text, String feedback) {
     }
 
     private final JComponent target;
@@ -40,25 +53,33 @@ public final class RowActions {
     private final IntConsumer select;
     private final BooleanSupplier hasSelection;
     private final IntSupplier rowCount;
+    private final Supplier<int[]> selectedModelRows;
     private final List<Item> items = new ArrayList<>();
     private Runnable edit;
     private Runnable remove;
+    private Runnable copy;
+    private Runnable copyValue;
+    private Consumer<String> clipboard = RowActions::systemClipboard;
+    private String lastCopyFeedback = "";
 
     private RowActions(JComponent target, Function<Point, Integer> rowAt, IntPredicate isSelected,
-                       IntConsumer select, BooleanSupplier hasSelection, IntSupplier rowCount) {
+                       IntConsumer select, BooleanSupplier hasSelection, IntSupplier rowCount,
+                       Supplier<int[]> selectedModelRows) {
         this.target = target;
         this.rowAt = rowAt;
         this.isSelected = isSelected;
         this.select = select;
         this.hasSelection = hasSelection;
         this.rowCount = rowCount;
+        this.selectedModelRows = selectedModelRows;
     }
 
     /** Starts actions for a table; the table is made to fill its viewport so empty space is clickable. */
     public static RowActions on(JTable table) {
         table.setFillsViewportHeight(true);
         return new RowActions(table, table::rowAtPoint, table::isRowSelected,
-                row -> table.setRowSelectionInterval(row, row), () -> table.getSelectedRow() >= 0, table::getRowCount);
+                row -> table.setRowSelectionInterval(row, row), () -> table.getSelectedRow() >= 0, table::getRowCount,
+                () -> Arrays.stream(table.getSelectedRows()).map(table::convertRowIndexToModel).toArray());
     }
 
     /** Starts actions for a list. */
@@ -66,7 +87,8 @@ public final class RowActions {
         return new RowActions(list, point -> {
             int row = list.locationToIndex(point);
             return row >= 0 && list.getCellBounds(row, row).contains(point) ? row : -1;
-        }, list::isSelectedIndex, list::setSelectedIndex, () -> list.getSelectedIndex() >= 0, () -> list.getModel().getSize());
+        }, list::isSelectedIndex, list::setSelectedIndex, () -> list.getSelectedIndex() >= 0, () -> list.getModel().getSize(),
+                list::getSelectedIndices);
     }
 
     /** Adds an action that needs no selection (for example "Add provider"). */
@@ -112,6 +134,45 @@ public final class RowActions {
     }
 
     /**
+     * Adds a copy action bound to Ctrl+C (Cmd+C on macOS), replacing the component's default copy of raw cells
+     * (and cut, which would export the same cells). {@code text} maps a selected model row to its text, typically
+     * a {@code {{placeholder}}}; rows mapping to null or blank are skipped and multiple rows are joined by lines.
+     */
+    public RowActions copy(String label, IntFunction<String> text) {
+        return copyReported(label, false, row -> new Copied(text.apply(row), null));
+    }
+
+    /**
+     * Adds a second copy action bound to Ctrl+Shift+C (Cmd+Shift+C), usually the row's value. The feedback never
+     * echoes the copied text, since values may be secrets.
+     */
+    public RowActions copyValue(String label, IntFunction<String> text) {
+        return copyReported(label, true, row -> new Copied(text.apply(row), "Copied value"));
+    }
+
+    /**
+     * Like {@link #copy} (or {@link #copyValue} when {@code value}) with per-row feedback: {@link Copied#feedback()}
+     * replaces the default message; a null text copies nothing but still shows the feedback.
+     */
+    public RowActions copyReported(String label, boolean value, IntFunction<Copied> rowCopy) {
+        Runnable action = () -> copySelection(rowCopy, value);
+        if (value) copyValue = action; else copy = action;
+        items.add(new Item(label, action, true, false, value ? COPY_VALUE_KEY : COPY_KEY));
+        return this;
+    }
+
+    /** Replaces the system clipboard, for headless tests. */
+    public RowActions clipboard(Consumer<String> clipboard) {
+        this.clipboard = clipboard;
+        return this;
+    }
+
+    /** Feedback of the last copy (also shown as a toast). */
+    public String lastCopyFeedback() {
+        return lastCopyFeedback;
+    }
+
+    /**
      * Adds "Clear all…", shown only while there are rows; it asks for confirmation first.
      *
      * @param what plural noun for the confirmation, e.g. "rules"
@@ -121,7 +182,7 @@ public final class RowActions {
         items.add(new Item("Clear all…", () -> {
             int count = rowCount.getAsInt();
             if (count > 0 && confirmClear.test(count + " " + what)) action.run();
-        }, false, true));
+        }, false, true, null));
         return this;
     }
 
@@ -150,6 +211,16 @@ public final class RowActions {
         });
         if (edit != null) bindKey(KeyEvent.VK_ENTER, "corestra.rowEdit", edit);
         if (remove != null) bindKey(KeyEvent.VK_DELETE, "corestra.rowRemove", remove);
+        if (copy != null) {
+            // The look and feel maps Ctrl+C / Cmd+C / COPY to "copy" and Ctrl+X / Shift+Delete / CUT to "cut";
+            // replacing both keeps raw (possibly secret) cells off the clipboard.
+            target.getActionMap().put("copy", editorAware(copy, "copy"));
+            target.getActionMap().put("cut", editorAware(copy, "cut"));
+        }
+        if (copyValue != null) {
+            target.getInputMap(JComponent.WHEN_FOCUSED).put(COPY_VALUE_KEY, "corestra.rowCopyValue");
+            target.getActionMap().put("corestra.rowCopyValue", editorAware(copyValue, null));
+        }
     }
 
     /** Builds the context menu as it would appear with the current selection. */
@@ -166,6 +237,7 @@ public final class RowActions {
             if (pendingSeparator) menu.addSeparator();
             pendingSeparator = false;
             JMenuItem menuItem = new JMenuItem(item.label());
+            if (item.accelerator() != null) menuItem.setAccelerator(item.accelerator()); // display only; the binding lives on the target
             menuItem.addActionListener(event -> item.action().run());
             menu.add(menuItem);
         }
@@ -188,6 +260,64 @@ public final class RowActions {
         int column = table.columnAtPoint(point);
         return row >= 0 && column >= 0 && table.isCellEditable(row, column);
     }
+
+    private void copySelection(IntFunction<Copied> rowCopy, boolean value) {
+        List<String> texts = new ArrayList<>();
+        String feedback = null;
+        for (int row : selectedModelRows.get()) {
+            Copied copied = rowCopy.apply(row);
+            if (copied == null) continue;
+            if (copied.text() != null && !copied.text().isBlank()) texts.add(copied.text());
+            if (feedback == null) feedback = copied.feedback();
+        }
+        if (texts.isEmpty()) {
+            report(feedback == null || feedback.startsWith("Copied") ? "Nothing to copy" : feedback);
+            return;
+        }
+        String joined = String.join("\n", texts);
+        try {
+            clipboard.accept(joined);
+        } catch (IllegalStateException busy) {
+            report("Clipboard is busy, try again");
+            return;
+        }
+        if (texts.size() > 1) feedback = "Copied " + texts.size() + (value ? " values" : " lines");
+        else if (feedback == null) feedback = "Copied " + (joined.length() > 60 ? joined.substring(0, 57) + "…" : joined);
+        report(feedback);
+    }
+
+    private void report(String feedback) {
+        lastCopyFeedback = feedback;
+        Toast.show(target, feedback);
+    }
+
+    /** While a cell is being edited, the editor's own copy/cut wins so selected text can be copied. */
+    private AbstractAction editorAware(Runnable action, String editorAction) {
+        return new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent event) {
+                if (!target.isEnabled()) return;
+                if (target instanceof JTable table && table.isEditing()) {
+                    if (editorAction != null && table.getEditorComponent() instanceof JTextComponent editor) {
+                        if ("cut".equals(editorAction)) editor.cut(); else editor.copy();
+                    }
+                    return;
+                }
+                if (hasSelection.getAsBoolean()) action.run();
+            }
+        };
+    }
+
+    private static void systemClipboard(String text) {
+        Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(text), null);
+    }
+
+    private static int menuShortcutMask() {
+        return GraphicsEnvironment.isHeadless() ? InputEvent.CTRL_DOWN_MASK : Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
+    }
+
+    static final KeyStroke COPY_KEY = KeyStroke.getKeyStroke(KeyEvent.VK_C, menuShortcutMask());
+    static final KeyStroke COPY_VALUE_KEY = KeyStroke.getKeyStroke(KeyEvent.VK_C, menuShortcutMask() | InputEvent.SHIFT_DOWN_MASK);
 
     private void bindKey(int key, String name, Runnable action) {
         target.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(key, 0), name);

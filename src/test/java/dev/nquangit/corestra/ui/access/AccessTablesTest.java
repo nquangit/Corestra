@@ -20,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class AccessTablesTest {
     @Test
     void keyValueValuesIncludeTheCellBeingTyped() throws Exception {
-        KeyValueTablePanel panel = new KeyValueTablePanel(Map.of("user", "alice"));
+        KeyValueTablePanel panel = new KeyValueTablePanel(Map.of("user", "alice"), "credentials.");
         JTable table = table(panel);
         AtomicReference<Map<String, String>> values = new AtomicReference<>();
         SwingUtilities.invokeAndWait(() -> {

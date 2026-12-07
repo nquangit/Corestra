@@ -155,7 +155,7 @@ final class DataProfilesPanel extends JPanel implements AccessTabPanel {
                 owner.addItem(new ComboItem(ownerId, "Missing profile"));
             }
             select(owner, ownerId);
-            values = new KeyValueTablePanel(initial.values());
+            values = new KeyValueTablePanel(initial.values(), "data.");
 
             JPanel fields = new JPanel(new GridLayout(0, 4, 6, 6));
             fields.add(new JLabel("Name"));

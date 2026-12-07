@@ -109,6 +109,8 @@ public final class RuleSummaryPanel extends JPanel {
         injectTable  = buildTable(injectModel);
 
         RowActions.on(extractTable).add("Add extract rule", this::addExtractRule).edit(this::editSelectedExtractRule)
+                .copy("Copy placeholder", row -> cellText(extractModel, row, 6).isBlank() ? null : "{{" + cellText(extractModel, row, 6) + "}}")
+                .copyValue("Copy selector", row -> cellText(extractModel, row, 4))
                 .item("Duplicate", () -> duplicateSelected(extractTable, true))
                 .add("Auto-extract from response…", this::suggestExtractRules)
                 .separator().remove(this::removeSelectedExtractRule)
@@ -145,6 +147,10 @@ public final class RuleSummaryPanel extends JPanel {
     // -------------------------------------------------------------------------
     // Internal builders
     // -------------------------------------------------------------------------
+
+    private static String cellText(DefaultTableModel model, int row, int column) {
+        return java.util.Objects.toString(model.getValueAt(row, column), "").strip();
+    }
 
     private static DefaultTableModel readOnlyModel(String[] columns) {
         return new DefaultTableModel(columns, 0) {

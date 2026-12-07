@@ -18,6 +18,7 @@ import dev.nquangit.corestra.ui.access.AccessUiController;
 import dev.nquangit.corestra.ui.component.FormDialogs;
 import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.StyledButton;
+import dev.nquangit.corestra.ui.component.WrappedText;
 import dev.nquangit.corestra.ui.component.StableSidebarSplitPane;
 import dev.nquangit.corestra.ui.flowise.*;
 import javax.swing.*;
@@ -40,7 +41,11 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private final HttpResponseEditor response;
     private final JComboBox<FlowItem> drafts = new JComboBox<>();
     private final JComboBox<SessionItem> session = new JComboBox<>();
-    private final JComboBox<String> suggestedVariables = new JComboBox<>();
+    /** Variables extracted by earlier steps that have no row yet; shown so their placeholders stay discoverable. */
+    private final WrappedText earlierVariables = new WrappedText("");
+    /** System clipboard; replaced in headless tests. */
+    java.util.function.Consumer<String> clipboard = text -> Toolkit.getDefaultToolkit().getSystemClipboard()
+            .setContents(new java.awt.datatransfer.StringSelection(text), null);
     private final JComboBox<String> tool = new JComboBox<>(new String[]{"REPEATER", "PROXY", "SCANNER", "INTRUDER"});
     private final JTextField origins = new JTextField(18), target = new JTextField(30);
     private final JComboBox<ProfileChoice> authProfile = new JComboBox<>(), dataProfile = new JComboBox<>();
@@ -198,15 +203,12 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private JPanel variablePanel() {
         variableTable.setAutoResizeMode(JTable.AUTO_RESIZE_LAST_COLUMN); variableTable.getColumnModel().getColumn(0).setPreferredWidth(190);
         variableTable.putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
-        Runnable copyPlaceholder = () -> {
-            int row = variableTable.getSelectedRow();
-            String key = row < 0 ? Objects.toString(suggestedVariables.getSelectedItem(), "")
-                    : Objects.toString(variables.getValueAt(variableTable.convertRowIndexToModel(row), 0), "").strip();
-            if (!key.isEmpty()) Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new java.awt.datatransfer.StringSelection("{{" + key + "}}"), null);
-        };
+        variableTable.setToolTipText("Ctrl+C copies the selected row's {{placeholder}}, Ctrl+Shift+C its value");
         RowActions.on(variableTable)
                 .add("Add variable", guarded(() -> variables.addRow(new String[]{"", ""})))
-                .item("Copy placeholder", guarded(copyPlaceholder))
+                .copy("Copy placeholder", row -> { String key = Objects.toString(variables.getValueAt(row, 0), "").strip(); return key.isEmpty() ? null : "{{" + key + "}}"; })
+                .copyValue("Copy value", row -> Objects.toString(variables.getValueAt(row, 1), ""))
+                .clipboard(text -> clipboard.accept(text))
                 .separator()
                 .remove(guarded(() -> { int row = variableTable.getSelectedRow(); if (row >= 0) variables.removeRow(variableTable.convertRowIndexToModel(row)); }))
                 .clearAll("variables", guarded(() -> { FormDialogs.commitEdits(variableTable); variables.setRowCount(0); }))
@@ -219,12 +221,9 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         profiles.add(new JLabel("Auth profile")); profiles.add(authProfile); profiles.add(new JLabel("Data profile")); profiles.add(dataProfile);
         panel.add(profiles, BorderLayout.NORTH);
         panel.add(EmptyHint.wrap(variableTable, "No runtime variables. Choose an Auth / Data profile above, or right-click to add one."), BorderLayout.CENTER);
-        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
-        suggestedVariables.setPreferredSize(new Dimension(210, 26));
-        buttons.add(new JLabel("Available")); buttons.add(suggestedVariables);
-        buttons.add(button("Copy placeholder", copyPlaceholder));
         variables.addTableModelListener(e -> updateSuggestions());
-        panel.add(buttons, BorderLayout.SOUTH); return panel;
+        earlierVariables.setVisible(false);
+        panel.add(earlierVariables, BorderLayout.SOUTH); return panel;
     }
 
     private JButton button(String label, Runnable action) {
@@ -412,10 +411,9 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         finally { refreshing = false; }
     }
     private void updateSuggestions() {
+        var rows = new HashSet<String>();
+        for (int i = 0; i < variables.getRowCount(); i++) rows.add(Objects.toString(variables.getValueAt(i, 0), "").strip());
         var keys = new TreeSet<String>();
-        for (int i = 0; i < variables.getRowCount(); i++) {
-            String key = Objects.toString(variables.getValueAt(i, 0), "").strip(); if (!key.isBlank()) keys.add(key);
-        }
         var flow = controller.activeFlow(); var selected = controller.selectedStep();
         if (flow != null && selected != null) {
             for (var step : flow.steps()) {
@@ -423,8 +421,10 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
                 if (step.enabled()) step.extractRules().stream().filter(r -> r.enabled()).forEach(r -> keys.add(r.targetVariableName()));
             }
         }
-        String old = Objects.toString(suggestedVariables.getSelectedItem(), "");
-        suggestedVariables.removeAllItems(); keys.forEach(suggestedVariables::addItem); if (keys.contains(old)) suggestedVariables.setSelectedItem(old);
+        keys.removeAll(rows);
+        earlierVariables.setText("Earlier steps extract: " + String.join(", ", keys.stream().map(k -> "{{" + k + "}}").toList())
+                + ". Select a row: Ctrl+C copies its placeholder, Ctrl+Shift+C its value.");
+        earlierVariables.setVisible(!keys.isEmpty());
     }
 
     private void toggleInjectRules() {

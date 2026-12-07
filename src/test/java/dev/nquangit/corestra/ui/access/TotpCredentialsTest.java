@@ -72,7 +72,7 @@ class TotpCredentialsTest {
         List<String> clipboard = new ArrayList<>();
         TotpCredentialsPanel panel = new TotpCredentialsPanel(Map.of("otp", URI), clipboard::add);
         JTable table = findTable(panel);
-        panel.copySelectedCode();
+        table.getActionMap().get("copy").actionPerformed(new ActionEvent(table, 0, "copy"));
         assertTrue(clipboard.isEmpty(), "nothing selected, nothing copied");
 
         table.setRowSelectionInterval(0, 0);
@@ -83,6 +83,12 @@ class TotpCredentialsTest {
         assertTrue(List.of(Totp.code(URI, before), Totp.code(URI, after)).contains(clipboard.get(0)), clipboard.toString());
         assertFalse(clipboard.get(0).contains("GEZDGNBV"));
         assertTrue(panel.copyStatusText().startsWith("Copied"), panel.copyStatusText());
+
+        Object copyValue = table.getInputMap(javax.swing.JComponent.WHEN_FOCUSED).get(
+                javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_C,
+                        java.awt.event.InputEvent.CTRL_DOWN_MASK | java.awt.event.InputEvent.SHIFT_DOWN_MASK));
+        table.getActionMap().get(copyValue).actionPerformed(new ActionEvent(table, 0, "copyValue")); // Ctrl+Shift+C
+        assertEquals("{{totp:credentials.otp}}", clipboard.getLast());
     }
 
     private static JTable findTable(Container container) {

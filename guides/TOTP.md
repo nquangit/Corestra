@@ -12,7 +12,7 @@ Trong **Authentication > Auth Profiles**, mở profile → tab **TOTP** → chu�
 | Secret | Base32 (`JBSW Y3DP EHPK 3PXP`, không phân biệt hoa/thường, bỏ qua khoảng trắng/`-`/`=`) hoặc nguyên URI `otpauth://totp/...?secret=...&digits=8&period=30&algorithm=SHA256` từ QR code |
 | Current code | Mã hiện tại + số giây còn lại; chỉ tính khi tab đang mở |
 
-Copy nhanh mã để nhập tay: chọn dòng rồi bấm **Copy code**, chuột phải **Copy code**, hoặc **Ctrl+C**. Mã được tính lại đúng lúc copy (không bao giờ copy secret); nếu chỉ còn ≤3 giây, mã vẫn được copy kèm cảnh báo số giây còn lại.
+Copy nhanh: chọn dòng rồi **Ctrl+C** (hoặc chuột phải **Copy code**) để copy mã hiện tại; **Ctrl+Shift+C** (chuột phải **Copy placeholder**) copy `{{totp:credentials.<key>}}`. Trên macOS dùng Cmd. Mã được tính lại đúng lúc copy (không bao giờ copy secret); thông báo nhỏ cạnh con trỏ cho biết còn bao nhiêu giây, và nếu chỉ còn ≤3 giây thì mã vẫn được copy kèm cảnh báo.
 
 Khi lưu, secret mới/sửa được chuẩn hoá thành URI `otpauth://` và nằm trong credentials của profile (`credentials.otp`). Secret sai định dạng bị từ chối ngay khi lưu; giá trị cũ không bị sửa thì được giữ nguyên. Export đã sanitize luôn redact mọi giá trị `otpauth://` và các key như `otp`, `totp`, `otpSecret`, `mfaSecret` (cả trong Data Profile).
 
