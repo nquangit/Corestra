@@ -1,16 +1,19 @@
 package dev.nquangit.corestra.ui.access;
 
 import javax.swing.BorderFactory;
+import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
-import javax.swing.JTabbedPane;
+import javax.swing.JSplitPane;
 import javax.swing.Timer;
 import java.awt.BorderLayout;
 import java.util.Objects;
 
 /**
  * Root workspace for authentication providers and actor profiles shared by Flowise,
- * Session Handler, and Access Testing.
+ * Session Handler, and Access Testing. Both lists are usually short, so they share one view:
+ * providers above, profiles below, each at full width (the providers table has nine columns,
+ * which a left/right split would squeeze in a 1280-px Burp window).
  */
 public final class AuthenticationPanel extends JPanel {
     private final AccessUiController controller;
@@ -26,19 +29,19 @@ public final class AuthenticationPanel extends JPanel {
         providersPanel = new AuthProvidersPanel(controller);
         profilesPanel = new AuthProfilesPanel(controller);
 
-        JTabbedPane tabs = new JTabbedPane(JTabbedPane.TOP);
-        tabs.addTab("Auth Providers", providersPanel);
-        tabs.setToolTipTextAt(0,
-                "Configure shared login, refresh, validation, injection, and retry behavior.");
-        tabs.addTab("Auth Profiles", profilesPanel);
-        tabs.setToolTipTextAt(1,
-                "Manage shared actors, roles, credentials, and cached authentication state.");
-        tabs.addChangeListener(event -> refreshSelectedTab(tabs));
+        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT,
+                section(providersPanel, "Auth Providers",
+                        "Configure shared login, refresh, validation, injection, and retry behavior."),
+                section(profilesPanel, "Auth Profiles",
+                        "Manage shared actors, roles, credentials, and cached authentication state."));
+        split.setResizeWeight(0.5);
+        split.setContinuousLayout(true);
+        split.setBorder(BorderFactory.createEmptyBorder());
 
         statusLabel = new JLabel("Authentication editing is locked while an Access Testing plan is running.");
         statusLabel.setBorder(BorderFactory.createEmptyBorder(6, 8, 6, 8));
         add(statusLabel, BorderLayout.NORTH);
-        add(tabs, BorderLayout.CENTER);
+        add(split, BorderLayout.CENTER);
 
         lockTimer = new Timer(500, event -> updateLockState());
         lockTimer.start();
@@ -52,11 +55,10 @@ public final class AuthenticationPanel extends JPanel {
         updateLockState();
     }
 
-    private void refreshSelectedTab(JTabbedPane tabs) {
-        if (tabs.getSelectedComponent() instanceof AccessTabPanel panel) {
-            panel.refreshUi();
-        }
-        updateLockState();
+    private static JComponent section(JComponent panel, String title, String tooltip) {
+        panel.setBorder(BorderFactory.createTitledBorder(title));
+        panel.setToolTipText(tooltip);
+        return panel;
     }
 
     private void updateLockState() {

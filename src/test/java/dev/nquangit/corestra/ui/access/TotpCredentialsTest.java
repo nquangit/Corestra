@@ -1,11 +1,19 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.http.transform.Totp;
 import org.junit.jupiter.api.Test;
 
+import javax.swing.JTable;
+import java.awt.Component;
+import java.awt.Container;
+import java.awt.event.ActionEvent;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -45,5 +53,43 @@ class TotpCredentialsTest {
         String invalid = TotpCredentialsPanel.codeLabel("otpauth://totp/x?secret=bad!", 0L);
         assertTrue(invalid.startsWith("Invalid: "), invalid);
         assertFalse(invalid.contains("bad!"), invalid);
+    }
+
+    @Test
+    void codeCopyWarnsNearExpiryAndNeverCarriesTheSecret() {
+        TotpCredentialsPanel.CodeCopy late = TotpCredentialsPanel.codeCopy(URI, 59_000L);
+        assertEquals("287082", late.code());
+        assertEquals("Copied, but it expires in 1s", late.feedback());
+        assertEquals("Copied (30s left)", TotpCredentialsPanel.codeCopy(URI, 60_000L).feedback());
+        assertNull(TotpCredentialsPanel.codeCopy(" ", 0L).code());
+        TotpCredentialsPanel.CodeCopy invalid = TotpCredentialsPanel.codeCopy("otpauth://totp/x?secret=bad!", 0L);
+        assertNull(invalid.code());
+        assertFalse(invalid.feedback().contains("bad!"), invalid.feedback());
+    }
+
+    @Test
+    void copyActionsPutTheCurrentCodeNotTheSecretOnTheClipboard() {
+        List<String> clipboard = new ArrayList<>();
+        TotpCredentialsPanel panel = new TotpCredentialsPanel(Map.of("otp", URI), clipboard::add);
+        JTable table = findTable(panel);
+        panel.copySelectedCode();
+        assertTrue(clipboard.isEmpty(), "nothing selected, nothing copied");
+
+        table.setRowSelectionInterval(0, 0);
+        long before = System.currentTimeMillis();
+        table.getActionMap().get("copy").actionPerformed(new ActionEvent(table, 0, "copy")); // Ctrl+C
+        long after = System.currentTimeMillis();
+        assertEquals(1, clipboard.size());
+        assertTrue(List.of(Totp.code(URI, before), Totp.code(URI, after)).contains(clipboard.get(0)), clipboard.toString());
+        assertFalse(clipboard.get(0).contains("GEZDGNBV"));
+        assertTrue(panel.copyStatusText().startsWith("Copied"), panel.copyStatusText());
+    }
+
+    private static JTable findTable(Container container) {
+        for (Component child : container.getComponents()) {
+            if (child instanceof JTable table) return table;
+            if (child instanceof Container nested && findTable(nested) instanceof JTable table) return table;
+        }
+        return null;
     }
 }

@@ -2,17 +2,26 @@ package dev.nquangit.corestra.ui.access;
 
 import dev.nquangit.corestra.http.transform.Totp;
 import dev.nquangit.corestra.ui.component.RowActions;
+import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.component.WrappedText;
 
+import javax.swing.AbstractAction;
+import javax.swing.JButton;
+import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.Timer;
 import javax.swing.table.DefaultTableModel;
 import java.awt.BorderLayout;
+import java.awt.FlowLayout;
+import java.awt.Toolkit;
+import java.awt.datatransfer.StringSelection;
+import java.awt.event.ActionEvent;
 import java.awt.event.HierarchyEvent;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.Consumer;
 
 /**
  * TOTP credentials of an Auth Profile: key → Base32 secret or otpauth URI, stored in the
@@ -28,10 +37,21 @@ final class TotpCredentialsPanel extends JPanel {
     private final JTable table;
     private final Timer ticker = new Timer(1000, event -> tick());
     private final Map<String, String> initialValues;
+    private final Consumer<String> clipboard;
+    private final JButton copyButton = StyledButton.neutral("Copy code");
+    private final JLabel copyStatus = new JLabel(" ");
+    private final Timer copyStatusReset = new Timer(1500, event -> copyStatus.setText(" "));
     private boolean live;
 
     TotpCredentialsPanel(Map<String, String> initialValues) {
+        this(initialValues, text -> Toolkit.getDefaultToolkit().getSystemClipboard()
+                .setContents(new StringSelection(text), null));
+    }
+
+    /** {@code clipboard} receives copied codes; tests pass a sink because headless has no system clipboard. */
+    TotpCredentialsPanel(Map<String, String> initialValues, Consumer<String> clipboard) {
         super(new BorderLayout(6, 6));
+        this.clipboard = clipboard;
         tableModel = new DefaultTableModel(new Object[]{"Key", "Secret (Base32 or otpauth:// URI)", "Current code"}, 0) {
             @Override
             public boolean isCellEditable(int row, int column) {
@@ -39,10 +59,27 @@ final class TotpCredentialsPanel extends JPanel {
             }
         };
         table = AccessTables.table(tableModel, "Right-click to add a TOTP secret");
-        RowActions.on(table).add("Add TOTP secret", this::addRow).separator().remove(this::removeSelectedRow)
+        RowActions.on(table).add("Add TOTP secret", this::addRow).item("Copy code", this::copySelectedCode)
+                .separator().remove(this::removeSelectedRow)
                 .clearAll("TOTP secrets", this::clearAllRows).install();
+        // Ctrl+C on a row copies its current code; JTable's default copy would put the secret on the clipboard.
+        table.getActionMap().put("copy", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent event) {
+                copySelectedCode();
+            }
+        });
         this.initialValues = initialValues == null ? Map.of() : Map.copyOf(initialValues);
         this.initialValues.forEach((key, value) -> tableModel.addRow(new Object[]{key, value, ""}));
+        copyButton.setToolTipText("Copy the selected row's current code (Ctrl+C); the secret is never copied");
+        copyButton.addActionListener(event -> copySelectedCode());
+        copyButton.setEnabled(false);
+        table.getSelectionModel().addListSelectionListener(event -> copyButton.setEnabled(table.getSelectedRow() >= 0));
+        copyStatusReset.setRepeats(false);
+        JPanel copyBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        copyBar.add(copyButton);
+        copyBar.add(copyStatus);
+        add(copyBar, BorderLayout.NORTH);
         add(new JScrollPane(table), BorderLayout.CENTER);
         add(new WrappedText("Use {{totp:credentials.<key>}} in auth flow templates, or the totp transform on an "
                 + "inject rule that reads credentials.<key>. Codes are generated at send time; this preview "
@@ -100,6 +137,44 @@ final class TotpCredentialsPanel extends JPanel {
         } catch (IllegalArgumentException exception) {
             return "Invalid: " + exception.getMessage();
         }
+    }
+
+    /** Code to put on the clipboard (null when there is none) and the feedback shown after copying. */
+    record CodeCopy(String code, String feedback) {
+    }
+
+    /** Computes the code at copy time; a code about to roll over (3 s or less) is still copied, with a warning. */
+    static CodeCopy codeCopy(String secret, long epochMillis) {
+        if (secret == null || secret.isBlank()) {
+            return new CodeCopy(null, "No secret on this row");
+        }
+        try {
+            String code = Totp.code(secret, epochMillis);
+            int remaining = Totp.secondsRemaining(secret, epochMillis);
+            return new CodeCopy(code, remaining <= 3
+                    ? "Copied, but it expires in " + remaining + "s"
+                    : "Copied (" + remaining + "s left)");
+        } catch (IllegalArgumentException exception) {
+            return new CodeCopy(null, "Cannot copy: " + exception.getMessage());
+        }
+    }
+
+    /** Copies the selected row's code, computed now (never the secret or a stale preview). */
+    void copySelectedCode() {
+        int row = table.getSelectedRow();
+        if (row < 0) {
+            return;
+        }
+        CodeCopy copy = codeCopy(text(table.convertRowIndexToModel(row), SECRET), System.currentTimeMillis());
+        if (copy.code() != null) {
+            clipboard.accept(copy.code());
+        }
+        copyStatus.setText(copy.feedback());
+        copyStatusReset.restart();
+    }
+
+    String copyStatusText() {
+        return copyStatus.getText();
     }
 
     private void updateTimer() {
