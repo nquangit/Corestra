@@ -4,6 +4,7 @@ import burp.api.montoya.http.message.HttpRequestResponse;
 import burp.api.montoya.ui.contextmenu.MessageEditorHttpRequestResponse;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.manual.ManualFlowImporter;
+import dev.nquangit.corestra.ui.component.ChooserPopup;
 import dev.nquangit.corestra.ui.component.Toast;
 import dev.nquangit.corestra.ui.flowise.FlowRuleAnalysisAction;
 import dev.nquangit.corestra.ui.flowise.FlowWorkspaceController;
@@ -62,31 +63,26 @@ public final class FlowSender {
         if (active != null && flows.removeIf(flow -> flow.id().equals(active.id()))) {
             flows.addFirst(active);
         }
-        javax.swing.JPopupMenu popup = new javax.swing.JPopupMenu(title);
-        List<String> labels = new ArrayList<>();
+        List<ChooserPopup.Option> options = new ArrayList<>();
         for (FlowDefinition flow : flows) {
-            String label = flow.name() + "  (" + flow.steps().size() + " steps)";
-            labels.add(label);
-            javax.swing.JMenuItem item = new javax.swing.JMenuItem(label);
-            item.addActionListener(e -> send(target, flow.id(), pairs, anchor));
-            popup.add(item);
+            boolean current = active != null && flow.id().equals(active.id());
+            options.add(new ChooserPopup.Option(flow.name(),
+                    flow.steps().size() + (flow.steps().size() == 1 ? " step" : " steps") + (current ? " \u00b7 open" : ""),
+                    current, false, () -> send(target, flow.id(), pairs, anchor)));
         }
-        if (!flows.isEmpty()) {
-            popup.addSeparator();
-        }
-        javax.swing.JMenuItem create = new javax.swing.JMenuItem(newLabel);
-        create.addActionListener(e -> send(target, null, pairs, anchor));
-        popup.add(create);
-        if (SessionHeaderAction.showPopup(popup, anchor)) {
+        options.add(new ChooserPopup.Option(newLabel, "", false, true, () -> send(target, null, pairs, anchor)));
+        String subtitle = pairs.size() == 1 ? describe(pairs.getFirst()) : pairs.size() + " requests";
+        if (ChooserPopup.show(anchor, title, subtitle, options)) {
             return;
         }
-        labels.add(newLabel);
         Object picked = JOptionPane.showInputDialog(anchor, "Destination", title, JOptionPane.PLAIN_MESSAGE,
-                null, labels.toArray(), labels.getFirst());
-        int index = picked == null ? -1 : labels.indexOf(picked);
-        if (index >= 0) {
-            send(target, index < flows.size() ? flows.get(index).id() : null, pairs, anchor);
-        }
+                null, options.stream().map(ChooserPopup.Option::label).toArray(), options.getFirst().label());
+        options.stream().filter(o -> o.label().equals(picked)).findFirst().ifPresent(o -> o.onPick().run());
+    }
+
+    private static String describe(HttpRequestResponse pair) {
+        String text = CaptureRequestIntoFlowAction.defaultName(pair.request());
+        return text.length() > 70 ? text.substring(0, 69) + "\u2026" : text;
     }
 
     /** Appends the requests to flow {@code flowId} (a new, prompted one when null) and auto-correlates 2+ steps. */

@@ -33,9 +33,9 @@ public record CorestraHotkeys(String addToFlow, String sendToManual, String sess
         }
     }
 
-    /** Ctrl+Alt+F (Flowise), Ctrl+Alt+M (Manual Testing), Ctrl+Alt+H (session Header). */
+    /** Ctrl+Alt+F (Flowise), Ctrl+Alt+J (Manual Testing; Ctrl+Alt+M is often taken by other Windows apps), Ctrl+Alt+H (session Header). */
     public static CorestraHotkeys defaults() {
-        return new CorestraHotkeys("Ctrl+Alt+F", "Ctrl+Alt+M", "Ctrl+Alt+H");
+        return new CorestraHotkeys("Ctrl+Alt+F", "Ctrl+Alt+J", "Ctrl+Alt+H");
     }
 
     /** Loads hotkeys from Burp preferences; missing values use defaults, a corrupt set falls back to defaults. */

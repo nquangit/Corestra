@@ -6,12 +6,9 @@ import burp.api.montoya.ui.contextmenu.InvocationSource;
 import burp.api.montoya.ui.contextmenu.InvocationType;
 import burp.api.montoya.ui.contextmenu.MessageEditorHttpRequestResponse;
 import dev.nquangit.corestra.session.SessionHeaderChoice;
+import dev.nquangit.corestra.ui.component.ChooserPopup;
 import dev.nquangit.corestra.ui.component.Toast;
 
-import javax.swing.JMenuItem;
-import javax.swing.JPopupMenu;
-import javax.swing.MenuElement;
-import javax.swing.MenuSelectionManager;
 import java.awt.Component;
 import java.util.List;
 
@@ -67,25 +64,8 @@ public final class SessionHeaderAction {
             insert(editor, choices.getFirst(), anchor);
             return;
         }
-        JPopupMenu popup = new JPopupMenu("Add session selection header");
-        for (SessionHeaderChoice choice : choices) {
-            JMenuItem item = new JMenuItem(choice.displayText());
-            item.addActionListener(e -> insert(editor, choice, anchor));
-            popup.add(item);
-        }
-        showPopup(popup, anchor);
-    }
-
-    /** Shows {@code popup} inside the visible part of {@code anchor} with its first item selected; false if it can't. */
-    static boolean showPopup(JPopupMenu popup, Component anchor) {
-        if (anchor == null || !anchor.isShowing() || popup.getComponentCount() == 0) {
-            return false;
-        }
-        // Scrolled editors are larger than their viewport: open inside the visible part.
-        java.awt.Rectangle visible = anchor instanceof javax.swing.JComponent component
-                ? component.getVisibleRect() : new java.awt.Rectangle();
-        popup.show(anchor, visible.x + 24, visible.y + 24);
-        MenuSelectionManager.defaultManager().setSelectedPath(new MenuElement[]{popup, (MenuElement) popup.getComponent(0)});
-        return true;
+        ChooserPopup.show(anchor, "Add session selection header", "Inserted into this request",
+                choices.stream().map(choice -> new ChooserPopup.Option(choice.label(),
+                        choice.header() + ": " + choice.value(), false, false, () -> insert(editor, choice, anchor))).toList());
     }
 }
