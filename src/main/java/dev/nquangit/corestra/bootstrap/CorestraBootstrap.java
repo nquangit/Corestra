@@ -327,7 +327,7 @@ public final class CorestraBootstrap {
         String updatePref = dev.nquangit.corestra.update.UpdateChecker.ENABLED_PREFERENCE;
         boolean checkUpdates = Boolean.TRUE.equals(api.persistence().preferences().getBoolean(updatePref));
         javax.swing.JCheckBox updateToggle = new javax.swing.JCheckBox(
-                "Check for Corestra updates on startup (one request to api.github.com)", checkUpdates);
+                "Check for Corestra updates on startup (one request to github.com)", checkUpdates);
         updateToggle.addActionListener(e -> api.persistence().preferences().setBoolean(updatePref, updateToggle.isSelected()));
         projectPanel.installExtensionSetting(updateToggle);
         if (checkUpdates) {

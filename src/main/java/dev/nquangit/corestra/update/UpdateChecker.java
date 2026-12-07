@@ -1,7 +1,5 @@
 package dev.nquangit.corestra.update;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.io.InputStream;
 import java.net.URI;
@@ -14,11 +12,10 @@ import java.util.Properties;
 import java.util.function.Consumer;
 
 /**
- * Startup update check: one GET to the GitHub "latest release" API, off the EDT, never retried.
+ * Startup update check: one HEAD to the GitHub latest-release page, off the EDT, never retried.
  * Uses the JDK client (not Montoya) so Corestra's own live-traffic handlers never see it.
  */
 public final class UpdateChecker {
-    public static final String LATEST_RELEASE_API = "https://api.github.com/repos/nquangit/Corestra/releases/latest";
     public static final String RELEASES_PAGE = "https://github.com/nquangit/Corestra/releases/latest";
     /** Burp user-preference key (global, not per project); absent = disabled. */
     public static final String ENABLED_PREFERENCE = "corestra.updateCheck.enabled";
@@ -46,25 +43,24 @@ public final class UpdateChecker {
         String current = currentVersion();
         Thread worker = new Thread(() -> {
             try {
+                // HEAD on the web page, not api.github.com: the API allows only 60 unauthenticated calls/hour per IP
+                // (shared VPN/office IPs hit 403). The page answers 302 -> .../releases/tag/vX.Y.Z.
                 HttpClient client = HttpClient.newBuilder()
                         .connectTimeout(Duration.ofSeconds(5))
-                        .followRedirects(HttpClient.Redirect.NORMAL)
+                        .followRedirects(HttpClient.Redirect.NEVER)
                         .build();
-                HttpRequest request = HttpRequest.newBuilder(URI.create(LATEST_RELEASE_API))
+                HttpRequest request = HttpRequest.newBuilder(URI.create(RELEASES_PAGE))
                         .timeout(Duration.ofSeconds(10))
-                        .header("Accept", "application/vnd.github+json")
                         .header("User-Agent", "Corestra-update-check")
-                        .GET().build();
-                HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
-                if (response.statusCode() != 200) {
-                    // 404 = no published release yet; not worth reporting.
-                    if (response.statusCode() != 404) onError.accept("Update check: HTTP " + response.statusCode());
+                        .method("HEAD", HttpRequest.BodyPublishers.noBody()).build();
+                HttpResponse<Void> response = client.send(request, HttpResponse.BodyHandlers.discarding());
+                Optional<String> tag = response.headers().firstValue("Location").flatMap(UpdateChecker::tagFromLocation);
+                if (tag.isEmpty()) {
+                    onError.accept("Update check: no release found (HTTP " + response.statusCode() + ")");
                     return;
                 }
-                JsonNode json = new ObjectMapper().readTree(response.body());
-                String tag = json.path("tag_name").asText("");
-                String url = json.path("html_url").asText(RELEASES_PAGE);
-                if (isNewer(tag, current)) onUpdate.accept(new Update(current, stripV(tag), url));
+                String url = RELEASES_PAGE.replace("/latest", "/tag/" + tag.get());
+                if (isNewer(tag.get(), current)) onUpdate.accept(new Update(current, stripV(tag.get()), url));
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             } catch (Exception e) {
@@ -73,6 +69,15 @@ public final class UpdateChecker {
         }, "corestra-update-check");
         worker.setDaemon(true);
         worker.start();
+    }
+
+    /** Tag from a {@code .../releases/tag/<tag>} redirect target; empty for anything else. */
+    static Optional<String> tagFromLocation(String location) {
+        if (location == null) return Optional.empty();
+        int at = location.indexOf("/releases/tag/");
+        if (at < 0) return Optional.empty();
+        String tag = location.substring(at + "/releases/tag/".length()).split("[?#/]", 2)[0];
+        return tag.isBlank() ? Optional.empty() : Optional.of(tag);
     }
 
     /** True when {@code latest} has a higher MAJOR.MINOR.PATCH than {@code current}; qualifiers like -SNAPSHOT are ignored. */

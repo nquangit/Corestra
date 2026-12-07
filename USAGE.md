@@ -23,7 +23,7 @@ https://github.com/nquangit/Corestra/releases/latest/download/Corestra.jar
 
 Update check is off by default. Enable it in **Project > Extension > Check for Corestra updates on startup**
 (saved in Burp's user settings, so it applies to every project, never in project data). When enabled, each load
-sends one request to the GitHub releases API and shows a banner above the Corestra tabs if a newer release exists.
+sends one HEAD request to the GitHub latest-release page (no API, no rate limit) and shows a banner above the Corestra tabs if a newer release exists.
 The installed version is always printed in Extensions > Output.
 
 Or build the extension:

@@ -26,6 +26,16 @@ class UpdateCheckerTest {
     }
 
     @Test
+    void readsTagFromLatestReleaseRedirect() {
+        assertEquals("v0.1.1", UpdateChecker.tagFromLocation(
+                "https://github.com/nquangit/Corestra/releases/tag/v0.1.1").orElseThrow());
+        assertEquals("v1.2.3", UpdateChecker.tagFromLocation("/nquangit/Corestra/releases/tag/v1.2.3?x=1").orElseThrow());
+        // No releases: GitHub redirects to the releases list instead.
+        assertTrue(UpdateChecker.tagFromLocation("https://github.com/nquangit/Corestra/releases").isEmpty());
+        assertTrue(UpdateChecker.tagFromLocation(null).isEmpty());
+    }
+
+    @Test
     void buildFiltersProjectVersionIntoResource() {
         // Maven test runs use filtered resources, so the placeholder must be gone.
         String v = UpdateChecker.currentVersion();
