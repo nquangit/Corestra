@@ -9,6 +9,7 @@ import dev.nquangit.corestra.flow.rule.ExtractRule;
 import dev.nquangit.corestra.flow.rule.ExtractRule.ExtractorType;
 import dev.nquangit.corestra.flow.rule.InjectRule;
 import dev.nquangit.corestra.flow.rule.InjectRule.Target;
+import dev.nquangit.corestra.flow.rule.RuleType;
 import dev.nquangit.corestra.http.extract.ExtractionResult;
 import dev.nquangit.corestra.http.extract.ExtractionService;
 import dev.nquangit.corestra.http.extract.HttpMessageSnapshot;
@@ -27,6 +28,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -35,8 +37,10 @@ import java.util.regex.Pattern;
  *
  * <p>Unlike name-based suggestions, this finds {@code Authorization: Bearer <token>} for an
  * {@code access_token} JSON field, CSRF tokens echoed into form fields, cookies, and identifiers
- * returned by one step and reused in a later step's path, query or JSON body. Analysis is offline:
- * it only reads each step's captured {@code lastResponseRaw} and request template.</p>
+ * returned by one step and reused in a later step's path, query or JSON body. Values typed into an
+ * earlier step's request and repeated in a later request are proposed as request-side extractors,
+ * so editing the first request propagates; response sources win when both match. Analysis is
+ * offline: it only reads each step's captured {@code lastResponseRaw} and request template.</p>
  */
 public final class ValueCorrelationService {
     private static final int MAX_VALUES_PER_STEP = 2_000;
@@ -46,6 +50,7 @@ public final class ValueCorrelationService {
     private static final Pattern UUID_SHAPE = Pattern.compile(
             "(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
     private static final Pattern PATH_SAFE = Pattern.compile("[A-Za-z0-9._-]+");
+    private static final Pattern SCHEME_CREDENTIAL = Pattern.compile("([A-Za-z][A-Za-z0-9_-]*) +(\\S+)");
     private static final Set<String> COMMON_VALUES = Set.of(
             "true", "false", "null", "none", "ok", "success", "error", "failed", "active", "enabled",
             "disabled", "pending", "user", "admin", "default", "bearer", "json", "application/json");
@@ -80,6 +85,9 @@ public final class ValueCorrelationService {
 
         Map<String, ValueSource> existing = new LinkedHashMap<>();
         Map<String, ValueSource> candidates = new LinkedHashMap<>();
+        Map<String, ValueSource> requestCandidates = new LinkedHashMap<>();
+        List<String> allRequests = flow.steps().stream().filter(FlowStep::enabled)
+                .map(step -> requestText(step.requestTemplate())).toList();
         Set<String> takenVariables = new HashSet<>();
         flow.steps().forEach(step -> step.extractRules()
                 .forEach(rule -> takenVariables.add(rule.targetVariableName().toLowerCase(Locale.ROOT))));
@@ -95,7 +103,7 @@ public final class ValueCorrelationService {
                 ExtractionResult result = extraction.extract(rule, request, response);
                 if (result.isSuccess() && eligible(result.value())) {
                     existing.put(result.value(), new ValueSource(step, rule.targetVariableName(), null,
-                            echoed(result.value(), requestsSoFar), response));
+                            echoed(result.value(), requestsSoFar), null));
                 }
             }
             if (response != null) {
@@ -107,7 +115,17 @@ public final class ValueCorrelationService {
                             echoed(value.value(), requestsSoFar), response));
                 }
             }
+            for (ResponseValue value : requestSourceValues(step.requestTemplate(), request)) {
+                // A value sent by every request of a 3+ step flow (host, client id) is environment, not flow state.
+                if (allRequests.size() >= 3 && allRequests.stream().allMatch(text -> text.contains(value.value()))) {
+                    continue;
+                }
+                // The first request that sent the value is its origin.
+                requestCandidates.putIfAbsent(value.value(),
+                        new ValueSource(step, value.suggestedName(), value.rule(), false, request));
+            }
         }
+        List<Map<String, ValueSource>> sources = List.of(existing, candidates, requestCandidates);
 
         Set<String> alreadyInjected = new HashSet<>();
         targetStep.injectRules().forEach(rule -> alreadyInjected.add(slot(rule.target(), rule.targetSelector())));
@@ -115,7 +133,7 @@ public final class ValueCorrelationService {
         List<CorrelationSuggestion> suggestions = new ArrayList<>();
         Set<String> emitted = new HashSet<>();
         for (RequestValue location : requestValues(targetStep.requestTemplate())) {
-            Match match = match(location, existing, candidates);
+            Match match = match(location, sources);
             if (match == null) {
                 continue;
             }
@@ -131,7 +149,7 @@ public final class ValueCorrelationService {
                     : allocatedNames.computeIfAbsent(match.value(),
                     ignored -> uniqueName(source.variable(), takenVariables));
             ExtractRule newRule = source.newRule() == null ? null : withVariable(source.newRule(), variable);
-            if (newRule != null && !extractsExactly(newRule, source.response(), match.value())) {
+            if (newRule != null && !extractsExactly(newRule, source.snapshot(), match.value())) {
                 continue; // only propose extractors that reproduce the value with the runtime extractor
             }
             InjectRule inject = location.injectRule(match.value(), variable);
@@ -226,6 +244,73 @@ public final class ValueCorrelationService {
         }
     }
 
+    /**
+     * Values an earlier request sends, each with a request-side extractor verified to reproduce it
+     * from that request (same enumeration as the injection targets).
+     */
+    private List<ResponseValue> requestSourceValues(StoredRequestTemplate template, HttpMessageSnapshot request) {
+        List<ResponseValue> values = new ArrayList<>();
+        for (RequestValue location : requestValues(template)) {
+            String value = location.value();
+            String name = location.name();
+            ExtractRule rule;
+            String variable = name;
+            if (location.kind() == RequestKind.HEADER) {
+                Matcher credential = SCHEME_CREDENTIAL.matcher(value);
+                variable = headerVariable(name);
+                if (credential.matches()) { // "Bearer <token>": carry only the credential
+                    value = credential.group(2);
+                    rule = requestRegex("(?im)^" + Pattern.quote(name) + ":[ \\t]*" + Pattern.quote(credential.group(1))
+                            + "[ \\t]+(\\S+)", ExtractRule.RegexSource.HEADERS, List.of());
+                } else {
+                    rule = requestRule(ExtractorType.HEADER, name);
+                }
+            } else if (location.kind() == RequestKind.PATH) {
+                variable = name.isEmpty() ? "pathValue" : camel(new String[]{name, "id"});
+                rule = requestRegex("^\\S+ /(?:[^/?# ]*/){" + location.segmentIndex() + "}([^/?# ]+)",
+                        ExtractRule.RegexSource.HEADERS, List.of());
+            } else {
+                rule = switch (location.target()) {
+                    case REQUEST_COOKIE -> requestRule(ExtractorType.COOKIE, name);
+                    case REQUEST_JSON_PATH -> requestRule(ExtractorType.JSON_PATH, name);
+                    case REQUEST_QUERY_PARAMETER -> requestRegex("^\\S+ [^ ?]*\\?(?:[^ #]*&)?" + Pattern.quote(name)
+                            + "=([^&# ]*)", ExtractRule.RegexSource.HEADERS, List.of());
+                    case REQUEST_FORM_FIELD -> requestRegex("(?:^|&)" + Pattern.quote(name) + "=([^&]*)",
+                            ExtractRule.RegexSource.BODY, List.of());
+                    default -> null;
+                };
+                if (location.target() == Target.REQUEST_JSON_PATH) {
+                    variable = jsonVariable(List.of(name.replaceAll("\\[\\d+]", "").split("\\.")));
+                }
+            }
+            if (rule == null || !eligible(value)) {
+                continue;
+            }
+            if (!extractsExactly(rule, request, value)) {
+                if (rule.extractorType() != ExtractorType.REGEX) {
+                    continue;
+                }
+                // Query and form values are percent-encoded on the wire.
+                rule = requestRegex(rule.sourceSelector(), rule.regexSource(), List.of("urldecode"));
+                if (!extractsExactly(rule, request, value)) {
+                    continue;
+                }
+            }
+            values.add(new ResponseValue(value, variable, rule));
+        }
+        return values;
+    }
+
+    private static ExtractRule requestRule(ExtractorType type, String selector) {
+        return new ExtractRule(UUID.randomUUID().toString(), "Extract value", true,
+                ExtractRule.SourceSide.REQUEST, type, selector, "value", List.of());
+    }
+
+    private static ExtractRule requestRegex(String pattern, ExtractRule.RegexSource source, List<String> transforms) {
+        return new ExtractRule(UUID.randomUUID().toString(), "Extract value", true, ExtractRule.SourceSide.REQUEST,
+                ExtractorType.REGEX, pattern, "value", transforms, source, 1, RuleType.EXTRACT);
+    }
+
     // ------------------------------------------------------------------ consumers
 
     private List<RequestValue> requestValues(StoredRequestTemplate request) {
@@ -237,7 +322,7 @@ public final class ValueCorrelationService {
             String[] segments = path.substring(1).split("/", -1);
             for (int index = 0; index < segments.length; index++) {
                 if (!segments[index].isEmpty()) {
-                    values.add(RequestValue.pathSegment(index, segments[index]));
+                    values.add(RequestValue.pathSegment(index, segments[index], index == 0 ? "" : segments[index - 1]));
                 }
             }
         }
@@ -317,14 +402,14 @@ public final class ValueCorrelationService {
         }
     }
 
-    private Match match(RequestValue location, Map<String, ValueSource> existing, Map<String, ValueSource> candidates) {
+    private Match match(RequestValue location, List<Map<String, ValueSource>> ordered) {
         if (location.kind() == RequestKind.HEADER) {
-            Match exact = lookup(location.value(), existing, candidates);
+            Match exact = lookup(location.value(), ordered);
             if (exact != null) {
                 return exact;
             }
             Match best = null;
-            for (Map<String, ValueSource> sources : List.of(existing, candidates)) {
+            for (Map<String, ValueSource> sources : ordered) {
                 for (Map.Entry<String, ValueSource> entry : sources.entrySet()) {
                     String value = entry.getKey();
                     if (value.length() >= 8 && containsAsToken(location.value(), value)
@@ -338,18 +423,20 @@ public final class ValueCorrelationService {
             }
             return null;
         }
-        return lookup(location.value(), existing, candidates);
+        return lookup(location.value(), ordered);
     }
 
-    private static Match lookup(String value, Map<String, ValueSource> existing, Map<String, ValueSource> candidates) {
+    private static Match lookup(String value, List<Map<String, ValueSource>> ordered) {
         if (!eligible(value)) {
             return null;
         }
-        ValueSource source = existing.get(value);
-        if (source == null) {
-            source = candidates.get(value);
+        for (Map<String, ValueSource> sources : ordered) {
+            ValueSource source = sources.get(value);
+            if (source != null) {
+                return new Match(value, source);
+            }
         }
-        return source == null ? null : new Match(value, source);
+        return null;
     }
 
     // ------------------------------------------------------------------ helpers
@@ -399,6 +486,8 @@ public final class ValueCorrelationService {
     private static String reason(ValueSource source, String value) {
         String origin = source.newRule() == null
                 ? "extractor {{" + source.variable() + "}} of step '" + source.step().name() + "' yields this value"
+                : source.newRule().sourceSide() == ExtractRule.SourceSide.REQUEST
+                ? "request of step '" + source.step().name() + "' sends this value; editing it there propagates here"
                 : "captured response of step '" + source.step().name() + "' contains this value";
         if (source.echoed()) {
             return origin + "; the value also appears in an earlier request, so it may be a fixed input";
@@ -406,11 +495,12 @@ public final class ValueCorrelationService {
         return origin + " (" + value.length() + " chars)";
     }
 
-    private boolean extractsExactly(ExtractRule rule, HttpMessageSnapshot response, String expected) {
-        if (response == null) {
+    private boolean extractsExactly(ExtractRule rule, HttpMessageSnapshot snapshot, String expected) {
+        if (snapshot == null) {
             return false;
         }
-        ExtractionResult result = extraction.extract(rule, null, response);
+        boolean request = rule.sourceSide() == ExtractRule.SourceSide.REQUEST;
+        ExtractionResult result = extraction.extract(rule, request ? snapshot : null, request ? null : snapshot);
         return result.isSuccess() && expected.equals(result.value());
     }
 
@@ -489,8 +579,8 @@ public final class ValueCorrelationService {
 
     private static ExtractRule withVariable(ExtractRule template, String variable) {
         return new ExtractRule(template.id(), "Extract " + variable + " (suggested)", true,
-                ExtractRule.SourceSide.RESPONSE, template.extractorType(), template.sourceSelector(), variable,
-                List.of());
+                template.sourceSide(), template.extractorType(), template.sourceSelector(), variable,
+                template.transformChain(), template.regexSource(), template.regexGroupIndex(), RuleType.EXTRACT);
     }
 
     private static String uniqueName(String base, Set<String> taken) {
@@ -552,8 +642,9 @@ public final class ValueCorrelationService {
 
     // ------------------------------------------------------------------ records
 
+    /** {@code snapshot} is the message {@code newRule} reads (request or response side). */
     private record ValueSource(FlowStep step, String variable, ExtractRule newRule, boolean echoed,
-                               HttpMessageSnapshot response) {
+                               HttpMessageSnapshot snapshot) {
     }
 
     private record ResponseValue(String value, String suggestedName, ExtractRule rule) {
@@ -574,8 +665,8 @@ public final class ValueCorrelationService {
             return new RequestValue(RequestKind.HEADER, Target.REQUEST_HEADER, name, value, -1, "Header " + name);
         }
 
-        static RequestValue pathSegment(int index, String value) {
-            return new RequestValue(RequestKind.PATH, Target.REQUEST_FULL_REGEX_REPLACEMENT, "", value, index,
+        static RequestValue pathSegment(int index, String value, String previousSegment) {
+            return new RequestValue(RequestKind.PATH, Target.REQUEST_FULL_REGEX_REPLACEMENT, previousSegment, value, index,
                     "Path segment " + (index + 1));
         }
 

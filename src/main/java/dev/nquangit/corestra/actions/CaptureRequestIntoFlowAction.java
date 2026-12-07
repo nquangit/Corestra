@@ -45,17 +45,18 @@ public final class CaptureRequestIntoFlowAction {
      *
      * @param targetFlowId    the id of the flow to append the step to
      * @param requestResponse the Montoya request/response pair to capture
+     * @return id of the new step
      * @throws IllegalArgumentException if no flow with {@code targetFlowId} exists in the controller
      * @throws NullPointerException     if either argument is {@code null}
      */
-    public void capture(String targetFlowId, HttpRequestResponse requestResponse) {
+    public String capture(String targetFlowId, HttpRequestResponse requestResponse) {
         Objects.requireNonNull(targetFlowId, "targetFlowId");
         Objects.requireNonNull(requestResponse, "requestResponse");
 
         HttpRequest request = requestResponse.request();
         FlowDefinition target = findFlow(targetFlowId);
         StoredRequestTemplate template = toTemplate(request);
-        String stepName = request.method() + " " + truncatePath(request.path());
+        String stepName = defaultName(request);
 
         // Encode the response for persistence so it survives an extension reload.
         HttpResponse resp = requestResponse.response();
@@ -92,6 +93,7 @@ public final class CaptureRequestIntoFlowAction {
         controller.setCapturedResponse(newStep.id(), resp);
         controller.setActiveFlow(updated);
         controller.setSelectedStep(newStep);
+        return newStep.id();
     }
 
     // -------------------------------------------------------------------------
@@ -146,6 +148,11 @@ public final class CaptureRequestIntoFlowAction {
                 pathAndQuery,
                 headers,
                 request.bodyToString());
+    }
+
+    /** "METHOD /path" label for a captured request (path truncated); also the default new-flow name. */
+    static String defaultName(HttpRequest request) {
+        return request.method() + " " + truncatePath(request.path());
     }
 
     private static String truncatePath(String path) {

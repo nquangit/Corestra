@@ -107,7 +107,7 @@ class ManualTestingPanelTest {
                     .map(c->c instanceof javax.swing.JMenuItem item?item.getText():"-").toList();
             if(manual.activeFlow()==null&&source.flows().isEmpty())assertEquals(List.of("New flow…"),labels.get());
             copy();
-            assertEquals(List.of("New flow…","Copy from Flowise…","-","Rename…","Delete"),labels.get());});
+            assertEquals(List.of("New flow…","Copy from Flowise…","-","Rename…","Delete","Analyze & apply rules…"),labels.get());});
     }
     @Test void invalidTargetPreventsSwitchAndKeepsUnsavedEditorContent() throws Exception {
         SwingUtilities.invokeAndWait(()->{copy();String first=manual.selectedStep().id();edit("keep-unsaved");field("target",JTextField.class).setText("https://api.test/not-an-origin");

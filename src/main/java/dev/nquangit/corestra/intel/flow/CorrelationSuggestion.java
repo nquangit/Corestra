@@ -59,7 +59,8 @@ public record CorrelationSuggestion(
     public String displayLabel() {
         String source = reusesExistingExtractor()
                 ? "existing {{" + variableName + "}}"
-                : "new " + newExtractRule.extractorType() + " " + newExtractRule.sourceSelector() + " → {{" + variableName + "}}";
+                : "new " + (newExtractRule.sourceSide() == ExtractRule.SourceSide.REQUEST ? "request " : "")
+                + newExtractRule.extractorType() + " " + newExtractRule.sourceSelector() + " → {{" + variableName + "}}";
         return "[" + confidence + "] " + location + "  ←  " + producerStepName + ": " + source
                 + "  (" + valuePreview + ")";
     }
