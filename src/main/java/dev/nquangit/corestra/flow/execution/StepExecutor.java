@@ -98,7 +98,11 @@ public class StepExecutor {
         // 1. Build MutableHttpRequest from template
         StoredRequestTemplate template = step.requestTemplate();
         if ("true".equals(context.metadata().get(dev.nquangit.corestra.manual.ManualRequestTemplate.ENABLED))) {
-            try { template = dev.nquangit.corestra.manual.ManualRequestTemplate.render(template, variables); }
+            try {
+                StoredRequestTemplate unrendered = template;
+                template = dev.nquangit.corestra.http.transform.TotpClockSkew.forHost(unrendered.host(),
+                        () -> dev.nquangit.corestra.manual.ManualRequestTemplate.render(unrendered, variables));
+            }
             catch (IllegalArgumentException exception) { return injectionFailure(step, startedAt, exception.getMessage()); }
         }
         String requestLine = template.method() + " " + template.pathAndQuery() + " HTTP/1.1";

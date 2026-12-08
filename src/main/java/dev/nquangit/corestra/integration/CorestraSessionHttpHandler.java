@@ -116,6 +116,12 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
      */
     @Override
     public RequestToBeSentAction handleHttpRequestToBeSent(HttpRequestToBeSent requestToBeSent) {
+        // Session templates and rules may render send-time TOTP codes: use this target's clock skew.
+        String host = requestToBeSent.httpService() == null ? null : requestToBeSent.httpService().host();
+        return dev.nquangit.corestra.http.transform.TotpClockSkew.forHost(host, () -> handleRequest(requestToBeSent));
+    }
+
+    private RequestToBeSentAction handleRequest(HttpRequestToBeSent requestToBeSent) {
         boolean choosingSession = false;
         try {
             takeGeneration(requestToBeSent.messageId());
