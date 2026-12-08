@@ -12,6 +12,7 @@ import dev.nquangit.corestra.access.auth.AuthRetryPolicy;
 import dev.nquangit.corestra.access.auth.AuthState;
 import dev.nquangit.corestra.access.repository.InMemoryAccessRepository;
 import dev.nquangit.corestra.access.variable.RenderMode;
+import dev.nquangit.corestra.http.transform.JwtExpiry;
 
 import java.time.Clock;
 import java.util.ArrayList;
@@ -538,6 +539,13 @@ public final class AuthManager {
         Map<String, String> extracted = AuthState.normalizeVariables(runResult.extractedVariables());
         variables.putAll(extracted);
         long expiresAt = resolvedExpiresAt(extracted, provider.stateTtlSeconds());
+        // TTL 0 means "authenticate every target" here, so a JWT must never turn it into reuse.
+        if (JwtExpiry.enabled() && expiresAt > 0L) {
+            var templates = provider.injectionRules().stream().filter(rule -> rule.enabled())
+                    .map(rule -> rule.valueTemplate()).toList();
+            expiresAt = JwtExpiry.combine(expiresAt, JwtExpiry.refreshAt(
+                    JwtExpiry.referencedValues(variables, templates), clock.millis()));
+        }
         AuthState updatedState = new AuthState(
                 variables,
                 oldState.headers(),

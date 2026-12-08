@@ -115,6 +115,10 @@ public final class CorestraBootstrap {
         boolean freshCodes = storedFreshCodes == null || storedFreshCodes;
         dev.nquangit.corestra.http.transform.TotpReplayGuard.setEnabled(freshCodes);
         dev.nquangit.corestra.http.transform.TotpReplayGuard.setNotice(api.logging()::logToOutput);
+        String jwtExpiryPref = "corestra.jwt.expiryPlanning";
+        Boolean storedJwtExpiry = api.persistence().preferences().getBoolean(jwtExpiryPref);
+        boolean jwtExpiry = storedJwtExpiry == null || storedJwtExpiry;
+        dev.nquangit.corestra.http.transform.JwtExpiry.setEnabled(jwtExpiry);
         TransformGroups.install(() -> settingsRepo.load().transformGroups(),
                 groups -> settingsRepo.save(settingsRepo.load().withTransformGroups(groups)));
         var trafficOrigin = new CorestraTrafficOrigin();
@@ -170,6 +174,7 @@ public final class CorestraBootstrap {
         ServiceRegistry registry = new ServiceRegistry(api, flowRepository, flowEngine);
         registry.registerCloseable(TransformGroups::reset);
         registry.registerCloseable(dev.nquangit.corestra.http.transform.TotpReplayGuard::reset);
+        registry.registerCloseable(dev.nquangit.corestra.http.transform.JwtExpiry::reset);
         registry.registerCloseable(globalRetryHandler);
         registry.registerCloseable(trafficOrigin);
 
@@ -360,6 +365,14 @@ public final class CorestraBootstrap {
             api.persistence().preferences().setBoolean(freshCodesPref, selected);
             dev.nquangit.corestra.http.transform.TotpReplayGuard.setEnabled(selected);
         });
+        javax.swing.JCheckBox jwtExpiryToggle = new javax.swing.JCheckBox(
+                "Re-authenticate shortly before an extracted JWT expires (exp claim; never later than the configured TTL)",
+                jwtExpiry);
+        jwtExpiryToggle.addActionListener(e -> {
+            boolean selected = jwtExpiryToggle.isSelected();
+            api.persistence().preferences().setBoolean(jwtExpiryPref, selected);
+            dev.nquangit.corestra.http.transform.JwtExpiry.setEnabled(selected);
+        });
         // Hotkeys + context menu share one send path; hotkeys live in Burp preferences (all projects).
         var flowSender = new dev.nquangit.corestra.actions.FlowSender(controller, manualController,
                 manualPanel::assertIdle, rootPanel::showManualTesting);
@@ -377,6 +390,8 @@ public final class CorestraBootstrap {
         extensionSettings.add(updateToggle);
         freshCodesToggle.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
         extensionSettings.add(freshCodesToggle);
+        jwtExpiryToggle.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
+        extensionSettings.add(jwtExpiryToggle);
         var hotkeyPanel = new dev.nquangit.corestra.ui.project.HotkeySettingsPanel(hotkeys.current(), updated -> {
             updated.save(api.persistence().preferences());
             hotkeys.apply(updated);

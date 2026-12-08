@@ -117,6 +117,9 @@ Thứ tự expiry:
 1. `expiresAt` được hiểu là Unix epoch milliseconds.
 2. `expiresIn` hoặc `expires_in` được hiểu là số giây tính từ lúc auth flow hoàn tất.
 3. Nếu không có các biến trên, Corestra dùng Auth State TTL của provider.
+4. Nếu flow extract được JWT (giá trị thô hoặc `Bearer <jwt>`) có claim `exp`, Corestra coi state hết hạn sớm hơn `exp` một chút: 30 giây, hoặc 20% thời gian còn lại với token ngắn; `iat` dùng để bù khi đồng hồ server chạy nhanh. Chỉ tính JWT nằm trong biến mà một injection rule đang bật sử dụng (ví dụ `Bearer {{auth.accessToken}}`); id_token hay CSRF JWT được extract kèm bị bỏ qua. JWT chỉ **rút ngắn** thời hạn ở bước 1–3, không kéo dài; TTL `0` vẫn nghĩa là auth cho mọi target. Token còn dưới 10 giây (đã hết hạn, lệch giờ, server trả lại token cũ) bị bỏ qua nên không gây vòng lặp login. Tắt ở **Project > Extension** ("Re-authenticate shortly before an extracted JWT expires").
+
+Không dùng `jwtClaim:exp` để extract vào `expiresAt`: `exp` tính bằng giây còn `expiresAt` là mili giây. Bước 4 đã tự đọc `exp`.
 
 ## 5. Tạo đúng profile cho từng user/role
 

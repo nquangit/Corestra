@@ -460,7 +460,7 @@ public final class ValueTransformService {
         }
     }
 
-    private static byte[] decodeBase64Url(String value) {
+    static byte[] decodeBase64Url(String value) {
         String encoded = value.strip();
         int remainder = encoded.length() % 4;
         if (remainder == 1) throw new IllegalArgumentException("invalid Base64URL value");
@@ -468,7 +468,7 @@ public final class ValueTransformService {
         return Base64.getUrlDecoder().decode(encoded);
     }
 
-    private static String jwtPart(String value, int index) {
+    static String jwtPart(String value, int index) {
         try {
             String token = value.strip();
             String[] parts = token.split("\\.", -1);

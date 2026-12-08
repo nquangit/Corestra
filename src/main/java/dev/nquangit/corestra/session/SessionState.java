@@ -123,14 +123,27 @@ public final class SessionState {
      * @return updated state
      */
     public SessionState withAuthenticatedValues(Map<String, String> updates, long nowEpochMillis, long ttlSeconds) {
+        long expiresAt = ttlSeconds <= 0L ? 0L : nowEpochMillis + (ttlSeconds * 1000L);
+        return withAuthenticatedValuesExpiringAt(updates, nowEpochMillis, expiresAt);
+    }
+
+    /**
+     * Returns a copy updated by a successful auth flow with an absolute expiry.
+     *
+     * @param updates auth-flow values keyed without prefix
+     * @param nowEpochMillis auth timestamp
+     * @param expiresAtEpochMillis absolute expiration timestamp, or 0 for no expiry
+     * @return updated state
+     */
+    public SessionState withAuthenticatedValuesExpiringAt(
+            Map<String, String> updates, long nowEpochMillis, long expiresAtEpochMillis) {
         LinkedHashMap<String, String> merged = new LinkedHashMap<>(values);
         copyValues(updates).forEach((key, value) -> {
             if (!value.isEmpty()) {
                 merged.put(key, value);
             }
         });
-        long expiresAt = ttlSeconds <= 0L ? 0L : nowEpochMillis + (ttlSeconds * 1000L);
-        return new SessionState(merged, nowEpochMillis, expiresAt, nowEpochMillis);
+        return new SessionState(merged, nowEpochMillis, Math.max(0L, expiresAtEpochMillis), nowEpochMillis);
     }
 
     /**

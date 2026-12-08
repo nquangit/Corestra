@@ -13,14 +13,19 @@ import dev.nquangit.corestra.flow.rule.InjectRule;
 import dev.nquangit.corestra.http.extract.ExtractionService;
 import dev.nquangit.corestra.http.extract.HttpMessageSnapshot;
 import dev.nquangit.corestra.http.inject.InjectionService;
+import dev.nquangit.corestra.http.transform.JwtExpiry;
 import dev.nquangit.corestra.integration.HttpClient;
+import dev.nquangit.corestra.integration.ManualTestMessages;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -31,6 +36,11 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SessionManagerTest {
+
+    @AfterEach
+    void resetJwtExpiry() {
+        JwtExpiry.reset();
+    }
 
     @Test
     void selectsMultiHostProfileOnlyWithTheRequiredPortProtocolAndUserHeader() {
@@ -367,6 +377,41 @@ class SessionManagerTest {
     }
 
     @Test
+    void standaloneAuthUsesJwtExpiryWhenTtlIsUnlimited() {
+        JwtExpiry.setEnabled(true);
+        SessionProfileRepository repository = new SessionProfileRepository();
+        SessionManager manager = standaloneAuthManager(repository, 0L, jwt("{\"exp\":121}"));
+
+        manager.forceAuthenticate("standalone");
+
+        assertEquals(97_000L, repository.profile("standalone").orElseThrow()
+                .state().expiresAtEpochMillis());
+    }
+
+    @Test
+    void standaloneAuthKeepsShorterConfiguredTtl() {
+        JwtExpiry.setEnabled(true);
+        SessionProfileRepository repository = new SessionProfileRepository();
+        SessionManager manager = standaloneAuthManager(repository, 30L, jwt("{\"exp\":121}"));
+
+        manager.forceAuthenticate("standalone");
+
+        assertEquals(31_000L, repository.profile("standalone").orElseThrow()
+                .state().expiresAtEpochMillis());
+    }
+
+    @Test
+    void standaloneAuthKeepsUnlimitedExpiryWhenJwtPlanningIsDisabled() {
+        SessionProfileRepository repository = new SessionProfileRepository();
+        SessionManager manager = standaloneAuthManager(repository, 0L, jwt("{\"exp\":121}"));
+
+        manager.forceAuthenticate("standalone");
+
+        assertEquals(0L, repository.profile("standalone").orElseThrow()
+                .state().expiresAtEpochMillis());
+    }
+
+    @Test
     void staleResponseMergesIntoLatestStateWithoutUndoingProfileEdits() {
         SessionProfileRepository repository = new SessionProfileRepository();
         SessionProfile stale = generalWithHeaderExtraction();
@@ -470,6 +515,59 @@ class SessionManagerTest {
                 flowEngine,
                 extractionService,
                 Clock.fixed(Instant.ofEpochMilli(1000L), ZoneOffset.UTC));
+    }
+
+    @Test
+    void standaloneAuthIgnoresJwtThatNoInjectionRuleUses() {
+        JwtExpiry.setEnabled(true);
+        SessionProfileRepository repository = new SessionProfileRepository();
+        SessionManager manager = standaloneAuthManager(repository, 0L, jwt("{\"exp\":121}"), "csrf");
+
+        manager.forceAuthenticate("standalone");
+
+        assertEquals(0L, repository.profile("standalone").orElseThrow()
+                .state().expiresAtEpochMillis());
+    }
+
+    private static SessionManager standaloneAuthManager(
+            SessionProfileRepository repository, long ttlSeconds, String token) {
+        return standaloneAuthManager(repository, ttlSeconds, token, "accessToken");
+    }
+
+    private static SessionManager standaloneAuthManager(
+            SessionProfileRepository repository, long ttlSeconds, String token, String injectedKey) {
+        String flowId = "auth-flow";
+        repository.saveProfile(new SessionProfile(
+                "standalone", "Standalone", true, false, SessionScope.custom(List.of()),
+                new SessionAuthConfig(flowId, ttlSeconds, List.of()), SessionSchedulerConfig.disabled(),
+                SessionState.empty(), List.of(new SessionInjectionRule("inject-1", true,
+                        InjectRule.Target.REQUEST_HEADER, "Authorization", "Bearer {{session." + injectedKey + "}}",
+                        InjectRule.WriteStrategy.OVERWRITE, List.of("REPEATER"))), List.of()));
+        ExtractRule extractToken = new ExtractRule(
+                "token", "Token", true, ExtractRule.SourceSide.RESPONSE,
+                ExtractRule.ExtractorType.JSON_PATH, "accessToken", "session.accessToken", List.of());
+        FlowStep step = new FlowStep(
+                "login", "Login", true, "",
+                new StoredRequestTemplate("POST", "https", "example.com", 443,
+                        "/login", List.of("Host: example.com"), ""),
+                List.of(extractToken), List.of(), List.of(), StepErrorStrategy.FAIL_FLOW);
+        FlowDefinition flow = new FlowDefinition(
+                flowId, "Auth", "", true, List.of(step), null, null, null);
+        ExtractionService extractionService = new ExtractionService();
+        FlowEngine flowEngine = TestFlowEngineFactory.withHttpClient(request ->
+                ManualTestMessages.response("{\"accessToken\":\"" + token + "\"}"));
+        return new SessionManager(
+                repository, () -> List.of(flow), flowEngine, extractionService,
+                Clock.fixed(Instant.ofEpochMilli(1_000L), ZoneOffset.UTC));
+    }
+
+    private static String jwt(String payload) {
+        return encode("{\"alg\":\"HS256\",\"typ\":\"JWT\"}") + "." + encode(payload) + ".sig";
+    }
+
+    private static String encode(String value) {
+        return Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(value.getBytes(StandardCharsets.UTF_8));
     }
 
     private static SessionProfile profile(String id, String name, SessionScope scope) {
