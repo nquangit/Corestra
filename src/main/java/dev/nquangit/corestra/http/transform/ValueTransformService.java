@@ -45,7 +45,7 @@ import java.util.zip.InflaterInputStream;
  * {@code urlDecode}, {@code urlEncode}, {@code base64Decode}, {@code base64Encode},
  * {@code base64UrlDecode}, {@code base64UrlEncode}, {@code htmlDecode}, {@code htmlEncode},
  * {@code jsonEscape}, {@code jsonUnescape}, {@code unicodeUnescape}, {@code gunzip},
- * {@code inflate[:raw]},
+ * {@code inflate[:raw]}, {@code qrDecode[:all]},
  * {@code substring:START[:END]}, {@code prefix:TEXT}, {@code suffix:TEXT},
  * {@code stripPrefix:TEXT}, {@code stripSuffix:TEXT}, and
  * {@code replaceRegex:PATTERN=>REPLACEMENT}, {@code hexEncode}, and
@@ -206,6 +206,7 @@ public final class ValueTransformService {
                 if (operation.equals("substring") || isDecompress(operation)) continue;
                 if (operation.equals("base64encode") || operation.equals("base64urlencode")
                         || operation.equals("hexencode") || operation.equals("decodetext")
+                        || operation.equals("qrdecode")
                         || operation.equals("hmac") || operation.equals("hmacbase64")
                         || isChecksum(operation)) {
                     state = PipelineState.TEXT;
@@ -317,7 +318,8 @@ public final class ValueTransformService {
             }
             return new PipelineValue(applyOne(value.text(), specification), null, false);
         }
-        if (value.lenient() && !isDecompress(operation)) {
+        // base64Decode → qrDecode keeps the image bytes instead of a lossy UTF-8 string
+        if (value.lenient() && !isDecompress(operation) && !operation.equals("qrdecode")) {
             return applyOne(new PipelineValue(new String(value.bytes(), StandardCharsets.UTF_8), null, false), specification);
         }
         return switch (operation) {
@@ -332,6 +334,7 @@ public final class ValueTransformService {
             case "md5", "sha1", "sha256", "sha512", "crc32" ->
                     new PipelineValue(checksum(value.bytes(), operation), null, false);
             case "decodetext" -> new PipelineValue(decodeText(value.bytes(), argument(specification)), null, false);
+            case "qrdecode" -> new PipelineValue(qrDecode(value.bytes(), argument(specification)), null, false);
             case "substring" -> {
                 Slice slice = slice(value.bytes().length, requiredArgument(operation, argument(specification)));
                 yield new PipelineValue(null, Arrays.copyOfRange(value.bytes(), slice.start(), slice.end()), false);
@@ -419,6 +422,7 @@ public final class ValueTransformService {
             case "base64decode" -> new String(Base64.getDecoder().decode(value), StandardCharsets.UTF_8);
             case "base64encode" -> Base64.getEncoder().encodeToString(value.getBytes(StandardCharsets.UTF_8));
             case "base64urldecode" -> new String(decodeBase64Url(value), StandardCharsets.UTF_8);
+            case "qrdecode" -> qrDecode(QrCodes.imageBytes(value), argument);
             case "base64urlencode" -> Base64.getUrlEncoder().withoutPadding()
                     .encodeToString(value.getBytes(StandardCharsets.UTF_8));
             case "htmldecode" -> htmlDecode(value);
@@ -591,6 +595,12 @@ public final class ValueTransformService {
         long now = TotpClockSkew.correct(clockMillis.getAsLong());
         long sendTime = guardTotp ? TotpReplayGuard.sendTime(value, now) : now;
         return Totp.code(value, digits, period, algorithm, sendTime);
+    }
+
+    private String qrDecode(byte[] image, String argument) {
+        if (argument == null) return QrCodes.decode(image, false).getFirst();
+        if (argument.equalsIgnoreCase("all")) return String.join("\n", QrCodes.decode(image, true));
+        throw new IllegalArgumentException("expected qrDecode or qrDecode:all");
     }
 
     private Integer optionalInteger(String[] settings, int index, String name) {

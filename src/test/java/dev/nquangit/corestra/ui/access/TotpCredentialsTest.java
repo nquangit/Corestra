@@ -1,9 +1,22 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.http.transform.QrCodesTest;
 import dev.nquangit.corestra.http.transform.Totp;
 import org.junit.jupiter.api.Test;
 
+import javax.imageio.ImageIO;
 import javax.swing.JTable;
+import javax.swing.SwingUtilities;
+import java.awt.Graphics;
+import java.awt.Image;
+import java.awt.image.BufferedImage;
+import java.awt.image.ImageObserver;
+import java.awt.image.ImageProducer;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.event.ActionEvent;
@@ -89,6 +102,183 @@ class TotpCredentialsTest {
                         java.awt.event.InputEvent.CTRL_DOWN_MASK | java.awt.event.InputEvent.SHIFT_DOWN_MASK));
         table.getActionMap().get(copyValue).actionPerformed(new ActionEvent(table, 0, "copyValue")); // Ctrl+Shift+C
         assertEquals("{{totp:credentials.otp}}", clipboard.getLast());
+    }
+
+    @Test
+    void inspectorDescribesSettingsAndLabelsWithoutShowingTheSecret() {
+        String secret = "GEZDGNBVGY3TQOJQ";
+        List<String> inspected = List.of(
+                TotpCredentialsPanel.inspect("otpauth://totp/Label:alice%40x?secret=" + secret
+                        + "&issuer=ACME&digits=8&period=45&algorithm=SHA256"),
+                TotpCredentialsPanel.inspect("otpauth://totp/ACME Co:alice?secret=" + secret),
+                TotpCredentialsPanel.inspect("otpauth://totp/alice?secret=" + secret),
+                TotpCredentialsPanel.inspect(secret));
+
+        assertEquals("Issuer: ACME · Account: alice@x · 8 digits · 45s · SHA256", inspected.get(0));
+        assertEquals("Issuer: ACME Co · Account: alice · 6 digits · 30s · SHA1", inspected.get(1));
+        assertEquals("Issuer: (none) · Account: alice · 6 digits · 30s · SHA1", inspected.get(2));
+        assertEquals("Base32 secret: 6 digits, 30s period, SHA1", inspected.get(3));
+        inspected.forEach(value -> assertFalse(value.contains(secret), value));
+
+        String invalid = TotpCredentialsPanel.inspect("otpauth://totp/alice?secret=SENSITIVE!");
+        assertTrue(invalid.startsWith("Invalid: "), invalid);
+        assertFalse(invalid.contains("SENSITIVE!"), invalid);
+        assertEquals("", TotpCredentialsPanel.inspect(" "));
+    }
+
+    @Test
+    void inspectorTracksSelectionAndModelChanges() {
+        TotpCredentialsPanel panel = testPanel(Map.of("otp", URI), new ArrayList<>());
+        JTable table = findTable(panel);
+        assertEquals("", panel.inspectorText());
+
+        table.setRowSelectionInterval(0, 0);
+        assertTrue(panel.inspectorText().startsWith("Issuer: (none) · Account: Corestra"), panel.inspectorText());
+        table.getModel().setValueAt("GEZDGNBVGY3TQOJQ", 0, 1);
+        assertEquals("Base32 secret: 6 digits, 30s period, SHA1", panel.inspectorText());
+    }
+
+    @Test
+    void inspectorTruncatesLongLabelsFromHostileQrCodes() {
+        String inspected = TotpCredentialsPanel.inspect("otpauth://totp/" + "I".repeat(500) + ":" + "a".repeat(500)
+                + "?secret=GEZDGNBVGY3TQOJQ");
+        assertTrue(inspected.length() < 200, inspected);
+        assertTrue(inspected.contains("…"), inspected);
+    }
+
+    @Test
+    void validQrTextAddsASelectedRowUsingAUniqueIssuerKey() {
+        String uri = "otpauth://totp/ACME Co:alice?secret=GEZDGNBVGY3TQOJQ&issuer=ACME Co";
+        TotpCredentialsPanel panel = testPanel(Map.of("acme_co", URI), new ArrayList<>());
+
+        panel.applyDecoded(uri);
+
+        assertEquals(uri, panel.secretAt(1));
+        assertEquals(Map.of("acme_co", URI, "acme_co_2", uri), panel.values());
+        assertEquals(1, findTable(panel).getSelectedRow());
+    }
+
+    @Test
+    void bareBase32QrTextIsAValidSecretAndSavesCanonically() {
+        List<String> shown = new ArrayList<>();
+        TotpCredentialsPanel panel = testPanel(Map.of("otp", URI), shown);
+        findTable(panel).setRowSelectionInterval(0, 0);
+
+        panel.applyDecoded("JBSWY3DPEHPK3PXP");
+
+        assertTrue(shown.isEmpty(), "a Base32 secret is a TOTP secret: " + shown);
+        assertEquals(Map.of("otp", "otpauth://totp/Corestra?secret=JBSWY3DPEHPK3PXP"), panel.values());
+    }
+
+    @Test
+    void nonTotpQrTextIsShownButNeverStoredSoTheProfileStaysSaveable() {
+        String payment = "bitcoin:bc1qexample?amount=0.01";
+        List<String> shown = new ArrayList<>();
+        TotpCredentialsPanel panel = testPanel(Map.of("otp", URI), shown);
+        findTable(panel).setRowSelectionInterval(0, 0);
+
+        panel.applyDecoded(payment);
+
+        assertEquals(List.of(payment), shown);
+        assertEquals(URI, panel.secretAt(0));
+        assertEquals(Map.of("otp", URI), panel.values());
+        assertEquals("QR text is not a TOTP secret; not stored", panel.importStatusText());
+
+        TotpCredentialsPanel empty = testPanel(Map.of(), new ArrayList<>());
+        empty.applyDecoded(payment);
+        assertEquals(0, findTable(empty).getRowCount());
+    }
+
+    @Test
+    void pastedQrGoesToTheRowSelectedWhenPastingEvenIfTheSelectionMovesDuringDecode() throws Exception {
+        String uri = "otpauth://totp/New:bob?secret=JBSWY3DPEHPK3PXP";
+        String other = "otpauth://totp/Other?secret=GEZDGNBVGY3TQOJQ";
+        CountDownLatch release = new CountDownLatch(1);
+        Supplier<Image> clipboard = () -> {
+            try {
+                release.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+            }
+            return qrImage(uri);
+        };
+        TotpCredentialsPanel panel = new TotpCredentialsPanel(
+                new java.util.TreeMap<>(Map.of("a", URI, "b", other)), ignored -> { }, clipboard, ignored -> { });
+        JTable table = findTable(panel);
+        int rowA = panel.secretAt(0).equals(URI) ? 0 : 1;
+        table.setRowSelectionInterval(rowA, rowA);
+
+        panel.pasteQrImage();
+        table.setRowSelectionInterval(1 - rowA, 1 - rowA);
+        release.countDown();
+
+        awaitStatus(panel);
+        assertEquals("QR imported", panel.importStatusText());
+        assertEquals(uri, panel.secretAt(rowA));
+        assertEquals(other, panel.secretAt(1 - rowA));
+    }
+
+    @Test
+    void pasteWithoutAnImageOrWithAnOversizedImageChangesNothing() throws Exception {
+        TotpCredentialsPanel none = new TotpCredentialsPanel(Map.of(), ignored -> { }, () -> null, ignored -> { });
+        none.pasteQrImage();
+        awaitStatus(none);
+        assertEquals("Clipboard has no image", none.importStatusText());
+        assertEquals(0, findTable(none).getRowCount());
+
+        TotpCredentialsPanel huge = new TotpCredentialsPanel(Map.of(), ignored -> { },
+                () -> new BufferedImage(4000, 4000, BufferedImage.TYPE_BYTE_BINARY), ignored -> { });
+        huge.pasteQrImage();
+        awaitStatus(huge);
+        assertTrue(huge.importStatusText().startsWith("QR import failed: image exceeds"), huge.importStatusText());
+        assertEquals(0, findTable(huge).getRowCount());
+    }
+
+    @Test
+    void nonBufferedClipboardImagesAreSizeCheckedBeforeCopying() {
+        Image declaredHuge = new Image() {
+            @Override public int getWidth(ImageObserver observer) { return 100_000; }
+            @Override public int getHeight(ImageObserver observer) { return 100_000; }
+            @Override public ImageProducer getSource() { throw new UnsupportedOperationException(); }
+            @Override public Graphics getGraphics() { throw new UnsupportedOperationException(); }
+            @Override public Object getProperty(String name, ImageObserver observer) { return null; }
+        };
+        var error = assertThrows(IllegalArgumentException.class, () -> TotpCredentialsPanel.buffered(declaredHuge));
+        assertTrue(error.getMessage().startsWith("image exceeds"), error.getMessage());
+    }
+
+    @Test
+    void importedFilesAreDecodedAndUnreadableFilesReportedWithoutPaths() throws Exception {
+        Path file = Files.createTempFile("corestra-qr", ".png");
+        try {
+            Files.write(file, QrCodesTest.qrPng("from file"));
+            assertEquals("from file", TotpCredentialsPanel.decodeFile(file));
+        } finally {
+            Files.deleteIfExists(file);
+        }
+        var missing = assertThrows(IllegalArgumentException.class, () -> TotpCredentialsPanel.decodeFile(file));
+        assertEquals("could not read image file", missing.getMessage());
+    }
+
+    private static void awaitStatus(TotpCredentialsPanel panel) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (panel.importStatusText() == null && System.nanoTime() < deadline) {
+            SwingUtilities.invokeAndWait(() -> { });
+            Thread.sleep(10);
+        }
+        SwingUtilities.invokeAndWait(() -> { });
+    }
+
+    private static Image qrImage(String text) {
+        try {
+            return ImageIO.read(new java.io.ByteArrayInputStream(QrCodesTest.qrPng(text)));
+        } catch (java.io.IOException exception) {
+            throw new IllegalStateException(exception);
+        }
+    }
+
+    private static TotpCredentialsPanel testPanel(Map<String, String> values, List<String> shownNonTotp) {
+        return new TotpCredentialsPanel(values, ignored -> { }, () -> null, shownNonTotp::add);
     }
 
     private static JTable findTable(Container container) {
