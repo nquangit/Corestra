@@ -88,6 +88,26 @@ public final class Totp {
                 algorithm == null ? DEFAULT_ALGORITHM : algorithm);
     }
 
+    /** Largest accepted manual clock offset, in seconds (one hour either way). */
+    public static final int MAX_CLOCK_OFFSET_SECONDS = 3_600;
+    private static volatile long clockOffsetMillis;
+
+    /**
+     * Sets the process-wide offset added to the system clock for every TOTP code, for a target
+     * whose clock is wrong. TOTP uses Unix time (UTC), so time zones never need correcting.
+     */
+    public static void setClockOffsetSeconds(int seconds) {
+        if (Math.abs(seconds) > MAX_CLOCK_OFFSET_SECONDS) {
+            throw new IllegalArgumentException("TOTP clock offset must be within ±" + MAX_CLOCK_OFFSET_SECONDS + " s");
+        }
+        clockOffsetMillis = seconds * 1_000L;
+    }
+
+    /** Returns the configured clock offset in milliseconds (0 by default). */
+    public static long clockOffsetMillis() {
+        return clockOffsetMillis;
+    }
+
     /** Generates a code for the supplied time using parsed settings. */
     public static String code(String secretOrUri, long epochMillis) {
         return code(secretOrUri, null, null, null, epochMillis);
@@ -100,7 +120,7 @@ public final class Totp {
         int effectiveDigits = validateDigits(digits == null ? parsed.digits() : digits);
         int effectivePeriod = validatePeriod(periodSeconds == null ? parsed.periodSeconds() : periodSeconds);
         String effectiveAlgorithm = validateAlgorithm(algorithm == null ? parsed.algorithm() : algorithm);
-        long counter = Math.floorDiv(epochMillis, effectivePeriod * 1_000L);
+        long counter = Math.floorDiv(epochMillis + clockOffsetMillis, effectivePeriod * 1_000L);
 
         try {
             Mac mac = Mac.getInstance("Hmac" + effectiveAlgorithm);
@@ -127,7 +147,7 @@ public final class Totp {
     public static int secondsRemaining(String secretOrUri, long epochMillis) {
         int period = parse(secretOrUri).periodSeconds();
         long periodMillis = period * 1_000L;
-        long remainingMillis = periodMillis - Math.floorMod(epochMillis, periodMillis);
+        long remainingMillis = periodMillis - Math.floorMod(epochMillis + clockOffsetMillis, periodMillis);
         return (int) ((remainingMillis + 999L) / 1_000L);
     }
 

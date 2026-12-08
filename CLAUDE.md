@@ -103,6 +103,7 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
   SessionManager) compute the code at send time. `ValueTransformService.sendTimeOnlyError` keeps `totp`
   out of every extract chain (ExtractionService + editors). Auth Profile "TOTP" tab = credentials whose
   value is an otpauth URI; its live preview timer runs only while the tab is visible.
+- `Totp.setClockOffsetSeconds` (pref `corestra.totp.clockOffsetSeconds`, ±3600 s, default 0) shifts every TOTP code and the replay guard's windows (manual; no automatic skew detection).
 - `http.transform.TotpReplayGuard` (process-wide, enabled by bootstrap from preference `corestra.totp.freshCodes`, default on): every send-time TOTP
   (`{{totp:}}` renderers, `totp` transform) reserves its time-step per secret and waits for the next step if already used; race runs,
   Access preview/validation and the transform tester use non-guarded paths (`VariableResolver(provider,false)`, `ValueTransformService.preview()`).

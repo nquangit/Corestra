@@ -26,6 +26,29 @@ class TotpReplayGuardTest {
     @AfterEach
     void tearDown() {
         TotpReplayGuard.reset();
+        Totp.setClockOffsetSeconds(0);
+    }
+
+    @Test
+    void clockOffsetShiftsCodesAndWindowsTogether() {
+        String atServerTime = Totp.code(SECRET, 60_250L);
+        Totp.setClockOffsetSeconds(2);
+        TotpReplayGuard.setEnabled(true);
+
+        assertEquals(57_500L, TotpReplayGuard.sendTime(SECRET, 57_500L));
+        long second = TotpReplayGuard.sendTime(SECRET, 57_500L);
+
+        assertEquals(58_250L, second); // server window starts at local 58 s
+        assertEquals(List.of(750L), sleeps);
+        assertEquals(atServerTime, Totp.code(SECRET, second));
+        assertEquals(30, Totp.secondsRemaining(SECRET, 58_000L));
+    }
+
+    @Test
+    void clockOffsetIsBounded() {
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> Totp.setClockOffsetSeconds(Totp.MAX_CLOCK_OFFSET_SECONDS + 1));
+        assertDoesNotThrow(() -> Totp.setClockOffsetSeconds(-Totp.MAX_CLOCK_OFFSET_SECONDS));
     }
 
     @Test

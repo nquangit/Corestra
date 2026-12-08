@@ -42,9 +42,10 @@ public final class TotpReplayGuard {
         if (parsed == null) return nowMillis;
         Usage usage = USAGE.computeIfAbsent(parsed.key(), ignored -> new Usage());
         synchronized (usage) {
-            long step = Math.floorDiv(nowMillis, parsed.periodMillis());
+            long offset = Totp.clockOffsetMillis();
+            long step = Math.floorDiv(nowMillis + offset, parsed.periodMillis());
             long target = usage.last == null ? step : Math.max(step, usage.last + 1);
-            long boundary = target * parsed.periodMillis();
+            long boundary = target * parsed.periodMillis() - offset; // local time of the step start
             long wait = boundary - nowMillis;
             if (wait > 0) {
                 long waitSeconds = Math.floorDiv(wait + 999L, 1_000L);
@@ -71,7 +72,7 @@ public final class TotpReplayGuard {
         if (parsed == null) return;
         Usage usage = USAGE.computeIfAbsent(parsed.key(), ignored -> new Usage());
         synchronized (usage) {
-            long step = Math.floorDiv(nowMillis, parsed.periodMillis());
+            long step = Math.floorDiv(nowMillis + Totp.clockOffsetMillis(), parsed.periodMillis());
             usage.last = usage.last == null ? step : Math.max(step, usage.last);
         }
     }
