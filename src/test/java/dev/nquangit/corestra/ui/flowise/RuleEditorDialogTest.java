@@ -7,6 +7,8 @@ import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.flow.FlowTriggerConfig;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
 import dev.nquangit.corestra.flow.rule.ExtractRule;
+import dev.nquangit.corestra.flow.rule.InjectRule;
+import dev.nquangit.corestra.ui.component.AwsSigV4Form;
 import org.junit.jupiter.api.Test;
 
 import javax.swing.JComboBox;
@@ -46,6 +48,38 @@ class RuleEditorDialogTest {
                     saved.get().interactiveInput());
             assertEquals(List.of("trim"), saved.get().transformChain());
             assertEquals("", saved.get().staticValue());
+        });
+    }
+
+    @Test
+    void sigV4TargetUsesTheDedicatedFormAndSavesAConfigBlock() throws Exception {
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            String config = "accessKey={{credentials.awsAccessKey}}\n"
+                    + "secretKey={{credentials.awsSecretKey}}\n"
+                    + "region=us-east-1\nservice=s3\nsignedHeaders=all\npayload=unsigned\ncontentSha256=true";
+            var rule = new InjectRule("sig", "Sign request", true,
+                    InjectRule.Target.REQUEST_AWS_SIGV4, "", InjectRule.ValueSourceType.TEMPLATE, "", config,
+                    InjectRule.WriteStrategy.OVERWRITE, List.of(), null, null);
+            var saved = new java.util.concurrent.atomic.AtomicReference<InjectRule>();
+
+            var form = RuleEditorDialog.buildInjectForm(null, step("s", "Signed", true, List.of()),
+                    rule, null, saved::set);
+
+            assertTrue(named(form, "awsSigV4Form", AwsSigV4Form.class).isVisible());
+            assertFalse(named(form, "injectSelector", javax.swing.JTextField.class).isVisible());
+            assertFalse(named(form, "injectSourceType", javax.swing.JComboBox.class).isVisible());
+            assertEquals("{{credentials.awsSecretKey}}",
+                    named(form, "awsSecretKey", javax.swing.JTextField.class).getText());
+
+            button(form, "OK").doClick();
+
+            assertEquals(InjectRule.Target.REQUEST_AWS_SIGV4, saved.get().target());
+            assertEquals(InjectRule.ValueSourceType.TEMPLATE, saved.get().valueSourceType());
+            assertEquals(InjectRule.WriteStrategy.OVERWRITE, saved.get().writeStrategy());
+            assertEquals("", saved.get().targetSelector());
+            assertEquals("", saved.get().valueSourceKey());
+            assertEquals(List.of(), saved.get().transformChain());
+            assertEquals(config, saved.get().staticValue());
         });
     }
 

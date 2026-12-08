@@ -20,6 +20,19 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 
 class SessionProfileRepositoryTest {
     @Test
+    void awsSigV4InjectionRuleSurvivesReload() {
+        var persistence = new FakePersistence();
+        String config = "accessKey={{credentials.ak}}\nsecretKey={{credentials.sk}}\nregion=us-east-1\nservice=execute-api";
+        var rule = new SessionInjectionRule("sig", true, dev.nquangit.corestra.flow.rule.InjectRule.Target.REQUEST_AWS_SIGV4,
+                "", config, dev.nquangit.corestra.flow.rule.InjectRule.WriteStrategy.OVERWRITE, List.of());
+        var profile = new SessionProfile("aws", "AWS", true, false, SessionScope.burpTargetScope(),
+                SessionAuthConfig.defaults(), SessionSchedulerConfig.disabled(), SessionState.empty(), List.of(rule), List.of());
+        new SessionProfileRepository(persistence.persistence()).saveProfile(profile);
+        var loaded = new SessionProfileRepository(persistence.persistence()).profile("aws").orElseThrow();
+        assertEquals(List.of(rule), loaded.injectionRules());
+    }
+
+    @Test
     void sharedOnlyScopePersistsAndMatchesWithoutAlternatives() {
         var persistence = new FakePersistence();
         var scope = new SessionScope(SessionScopeMode.CUSTOM,

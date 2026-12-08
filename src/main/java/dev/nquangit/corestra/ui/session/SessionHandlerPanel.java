@@ -1,6 +1,7 @@
 package dev.nquangit.corestra.ui.session;
 
 import dev.nquangit.corestra.ui.component.ConditionalCells;
+import dev.nquangit.corestra.ui.component.AwsSigV4Form;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 
 import dev.nquangit.corestra.ui.component.UniqueLabels;
@@ -188,9 +189,12 @@ public final class SessionHandlerPanel extends JPanel {
                 .setCellEditor(new DefaultCellEditor(new JComboBox<>(InjectRule.WriteStrategy.values())));
         injectionTable.getColumnModel().getColumn(INJECTION_VALUE_COLUMN)
                 .setCellEditor(new SessionVariableTemplateCellEditor(
+                        injectionModel,
                         extractionModel,
                         this::selectedInjectionVariableTemplates,
                         this::selectedInjectionVariableNamespace));
+        injectionTable.getColumnModel().getColumn(INJECTION_VALUE_COLUMN)
+                .setCellRenderer(new InjectionValueCellRenderer());
         extractionTable.getColumnModel().getColumn(1)
                 .setCellEditor(new DefaultCellEditor(new JComboBox<>(ExtractRule.SourceSide.values())));
         extractionTable.getColumnModel().getColumn(2)
@@ -1220,6 +1224,7 @@ public final class SessionHandlerPanel extends JPanel {
         return switch (column) {
             case 2 -> target.usesTargetSelector();
             case 4 -> target.usesWriteStrategy();
+            case 5 -> target != InjectRule.Target.REQUEST_AWS_SIGV4;
             default -> true;
         };
     }
@@ -1425,6 +1430,27 @@ public final class SessionHandlerPanel extends JPanel {
         }
     }
 
+    private static final class InjectionValueCellRenderer extends DefaultTableCellRenderer {
+        @Override
+        public Component getTableCellRendererComponent(
+                JTable table,
+                Object value,
+                boolean isSelected,
+                boolean hasFocus,
+                int row,
+                int column) {
+            Component component = super.getTableCellRendererComponent(
+                    table, value, isSelected, hasFocus, row, column);
+            int modelRow = table.convertRowIndexToModel(row);
+            InjectRule.Target target = enumValue(InjectRule.Target.class,
+                    cellText(table.getModel(), modelRow, 1), InjectRule.Target.REQUEST_HEADER);
+            if (target == InjectRule.Target.REQUEST_AWS_SIGV4) {
+                setText(AwsSigV4Form.displaySummary(value == null ? "" : value.toString()));
+            }
+            return component;
+        }
+    }
+
     private static final class ToolSourceCellEditor extends AbstractCellEditor implements TableCellEditor {
         private final Component parent;
         private final JButton button = new JButton();
@@ -1484,15 +1510,20 @@ public final class SessionHandlerPanel extends JPanel {
 
     private static final class SessionVariableTemplateCellEditor extends AbstractCellEditor
             implements TableCellEditor {
+        private final DefaultTableModel injectionModel;
         private final DefaultTableModel extractionModel;
         private final Supplier<List<String>> additionalTemplatesSupplier;
         private final Supplier<String> extractionNamespaceSupplier;
         private JComboBox<String> combo;
+        private boolean awsSigV4;
+        private String value = "";
 
         private SessionVariableTemplateCellEditor(
+                DefaultTableModel injectionModel,
                 DefaultTableModel extractionModel,
                 Supplier<List<String>> additionalTemplatesSupplier,
                 Supplier<String> extractionNamespaceSupplier) {
+            this.injectionModel = injectionModel;
             this.extractionModel = extractionModel;
             this.additionalTemplatesSupplier = additionalTemplatesSupplier;
             this.extractionNamespaceSupplier = extractionNamespaceSupplier;
@@ -1500,6 +1531,7 @@ public final class SessionHandlerPanel extends JPanel {
 
         @Override
         public Object getCellEditorValue() {
+            if (awsSigV4) return value;
             Object value = combo == null ? "" : combo.getEditor().getItem();
             return value == null ? "" : value.toString();
         }
@@ -1511,6 +1543,20 @@ public final class SessionHandlerPanel extends JPanel {
                 boolean isSelected,
                 int row,
                 int column) {
+            int modelRow = table.convertRowIndexToModel(row);
+            awsSigV4 = enumValue(InjectRule.Target.class,
+                    cellText(injectionModel, modelRow, 1), InjectRule.Target.REQUEST_HEADER)
+                    == InjectRule.Target.REQUEST_AWS_SIGV4;
+            if (awsSigV4) {
+                combo = null;
+                this.value = value == null ? "" : value.toString();
+                JButton button = new JButton(AwsSigV4Form.displaySummary(this.value));
+                SwingUtilities.invokeLater(() -> AwsSigV4Form.edit(table, this.value).ifPresentOrElse(updated -> {
+                    this.value = updated;
+                    fireEditingStopped();
+                }, this::fireEditingCanceled));
+                return button;
+            }
             combo = new JComboBox<>(availableSessionVariableTemplates(
                     extractionModel,
                     additionalTemplatesSupplier.get(),

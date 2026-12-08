@@ -89,6 +89,13 @@ public final class StoredRequestTemplate {
         return port;
     }
 
+    /** Returns the Host header value sent for this template: the host, plus the port when it is not the scheme default. */
+    public String authority() {
+        boolean defaultPort = ("https".equalsIgnoreCase(scheme) && port == 443)
+                || ("http".equalsIgnoreCase(scheme) && port == 80);
+        return defaultPort ? host : host + ":" + port;
+    }
+
     /**
      * Returns the request path and query string.
      *

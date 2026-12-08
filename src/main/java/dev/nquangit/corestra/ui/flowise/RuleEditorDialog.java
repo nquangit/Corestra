@@ -17,6 +17,7 @@ import burp.api.montoya.http.message.responses.HttpResponse;
 import dev.nquangit.corestra.http.extract.RegexSuggestionService;
 import dev.nquangit.corestra.http.transform.ValueTransformService;
 import dev.nquangit.corestra.ui.access.AccessUiController;
+import dev.nquangit.corestra.ui.component.AwsSigV4Form;
 import dev.nquangit.corestra.ui.component.JsonPathCompletion;
 import dev.nquangit.corestra.ui.component.WrappedText;
 import dev.nquangit.corestra.intel.RawHttpMessages;
@@ -470,7 +471,11 @@ public final class RuleEditorDialog extends JDialog {
         JTextField nameField = new JTextField(existing != null ? existing.name() : "New Inject Rule", 24);
         JCheckBox enabledBox = new JCheckBox("Enabled", existing == null || existing.enabled());
         JComboBox<InjectRule.Target> targetCombo = new JComboBox<>(InjectRule.Target.values());
+        targetCombo.setName("injectTarget");
         JTextField selectorField = new JTextField(existing != null ? existing.targetSelector() : "", 24);
+        selectorField.setName("injectSelector");
+        JLabel selectorLabel = new JLabel("Selector:");
+        selectorLabel.setLabelFor(selectorField);
         JComboBox<InjectRule.ValueSourceType> sourceTypeCombo =
                 new JComboBox<>(InjectRule.ValueSourceType.values());
         sourceTypeCombo.setName("injectSourceType");
@@ -528,6 +533,8 @@ public final class RuleEditorDialog extends JDialog {
         JTextArea transformsArea = new JTextArea(
                 existing != null ? String.join("\n", existing.transformChain()) : "", 3, 24);
         transformsArea.setToolTipText("One transform per line, applied top to bottom");
+        JScrollPane transformsScroll = new JScrollPane(transformsArea);
+        JPanel transformControls = ValueTransformHelp.controls(transformsArea);
         JComboBox<InjectRule.WriteStrategy> strategyCombo =
                 new JComboBox<>(InjectRule.WriteStrategy.values());
         JLabel sourceKeyLabel = new JLabel("Variable key:");
@@ -543,6 +550,17 @@ public final class RuleEditorDialog extends JDialog {
         saveToProfileButton.setEnabled(false);
         JLabel errorLabel = new JLabel(" ");
         errorLabel.setName("injectValidationError");
+        AwsSigV4Form sigV4Form = new AwsSigV4Form(existing != null
+                && existing.target() == InjectRule.Target.REQUEST_AWS_SIGV4 ? existing.staticValue() : "");
+        sigV4Form.setName("awsSigV4Form");
+        JPanel previewRow = inline(previewLabel, saveToProfileButton);
+        JPanel staticValueRow = inline(staticValueField, insertVariableButton);
+        JLabel interactiveOptionsSpacer = new JLabel();
+        JLabel transformControlsSpacer = new JLabel();
+        JLabel sigV4Spacer = new JLabel();
+        interactiveOptionsSpacer.setVisible(false);
+        transformControlsSpacer.setVisible(false);
+        sigV4Spacer.setVisible(false);
 
         if (existing != null) {
             targetCombo.setSelectedItem(existing.target());
@@ -551,21 +569,24 @@ public final class RuleEditorDialog extends JDialog {
         }
 
         Runnable updateSourceFields = () -> {
+            boolean isAwsSigV4 = targetCombo.getSelectedItem() == InjectRule.Target.REQUEST_AWS_SIGV4;
             boolean isStatic = sourceTypeCombo.getSelectedItem() == InjectRule.ValueSourceType.STATIC;
             boolean isTemplate = sourceTypeCombo.getSelectedItem() == InjectRule.ValueSourceType.TEMPLATE;
             boolean isInteractive = sourceTypeCombo.getSelectedItem() == InjectRule.ValueSourceType.INTERACTIVE;
             boolean showVariable = !isStatic && !isInteractive;
-            promptLabel.setVisible(isInteractive); promptField.setVisible(isInteractive);
-            interactiveOptions.setVisible(isInteractive);
-            sourceKeyLabel.setVisible(showVariable);
-            sourceKeyCombo.setVisible(showVariable);
-            previewLabel.setVisible(showVariable);
-            previewTitle.setVisible(showVariable);
-            saveToProfileButton.setVisible(showVariable && accessController != null);
+            promptLabel.setVisible(!isAwsSigV4 && isInteractive); promptField.setVisible(!isAwsSigV4 && isInteractive);
+            interactiveOptions.setVisible(!isAwsSigV4 && isInteractive);
+            sourceKeyLabel.setVisible(!isAwsSigV4 && showVariable);
+            sourceKeyCombo.setVisible(!isAwsSigV4 && showVariable);
+            previewTitle.setVisible(!isAwsSigV4 && showVariable);
+            previewLabel.setVisible(!isAwsSigV4 && showVariable);
+            previewRow.setVisible(!isAwsSigV4 && showVariable);
+            saveToProfileButton.setVisible(!isAwsSigV4 && showVariable && accessController != null);
             staticValueLabel.setText(isTemplate ? "Value template:" : "Static value:");
-            staticValueLabel.setVisible(isStatic || isTemplate);
-            staticValueField.setVisible(isStatic || isTemplate);
-            insertVariableButton.setVisible(isTemplate);
+            staticValueLabel.setVisible(!isAwsSigV4 && (isStatic || isTemplate));
+            staticValueField.setVisible(!isAwsSigV4 && (isStatic || isTemplate));
+            staticValueRow.setVisible(!isAwsSigV4 && (isStatic || isTemplate));
+            insertVariableButton.setVisible(!isAwsSigV4 && isTemplate);
             staticValueField.setToolTipText(isTemplate ? templateHelp : null);
         };
         sourceTypeCombo.addActionListener(e -> updateSourceFields.run());
@@ -575,19 +596,42 @@ public final class RuleEditorDialog extends JDialog {
                 () -> targetCombo.getSelectedItem() == InjectRule.Target.REQUEST_JSON_PATH
                         ? JsonPathCompletion.Dialect.INJECT : null);
 
+        JLabel valueSourceLabel = new JLabel("Value source:");
+        JLabel writeLabel = new JLabel("Write:");
+        JPanel valueSourceRow = inline(sourceTypeCombo, writeLabel, strategyCombo);
+        JLabel transformsLabel = new JLabel("Transforms:");
         JPanel form = buildGridForm(new Object[][]{
                 {"Name:", inline(nameField, enabledBox)},
-                {"Target:", inline(targetCombo, "Selector:", selectorField)},
-                {"Value source:", inline(sourceTypeCombo, "Write:", strategyCombo)},
+                {"Target:", inline(targetCombo, selectorLabel, selectorField)},
+                {valueSourceLabel, valueSourceRow},
                 {sourceKeyLabel, sourceKeyCombo},
-                {previewTitle, inline(previewLabel, saveToProfileButton)},
+                {previewTitle, previewRow},
                 {promptLabel, promptField},
-                {"", interactiveOptions},
-                {staticValueLabel, inline(staticValueField, insertVariableButton)},
-                {"Transforms:", new JScrollPane(transformsArea)},
-                {"", ValueTransformHelp.controls(transformsArea)},
+                {interactiveOptionsSpacer, interactiveOptions},
+                {staticValueLabel, staticValueRow},
+                {transformsLabel, transformsScroll},
+                {transformControlsSpacer, transformControls},
+                {sigV4Spacer, sigV4Form},
                 {"", errorLabel}
         });
+
+        Runnable updateTargetFields = () -> {
+            boolean isAwsSigV4 = targetCombo.getSelectedItem() == InjectRule.Target.REQUEST_AWS_SIGV4;
+            selectorLabel.setVisible(!isAwsSigV4);
+            selectorField.setVisible(!isAwsSigV4);
+            valueSourceLabel.setVisible(!isAwsSigV4);
+            sourceTypeCombo.setVisible(!isAwsSigV4);
+            writeLabel.setVisible(!isAwsSigV4);
+            strategyCombo.setVisible(!isAwsSigV4);
+            valueSourceRow.setVisible(!isAwsSigV4);
+            transformsLabel.setVisible(!isAwsSigV4);
+            transformsScroll.setVisible(!isAwsSigV4);
+            transformControls.setVisible(!isAwsSigV4);
+            sigV4Form.setVisible(isAwsSigV4);
+            updateSourceFields.run();
+        };
+        targetCombo.addActionListener(event -> updateTargetFields.run());
+        updateTargetFields.run();
 
         JPanel wrapper = new JPanel(new BorderLayout());
         wrapper.setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 12));
@@ -637,9 +681,23 @@ public final class RuleEditorDialog extends JDialog {
             String selector = selectorField.getText().strip();
             InjectRule.ValueSourceType srcType = (InjectRule.ValueSourceType) sourceTypeCombo.getSelectedItem();
 
-            boolean needsSelector = target != InjectRule.Target.REQUEST_RAW_BODY_APPEND
-                    && target != InjectRule.Target.REQUEST_RAW_BODY_REPLACE;
-            if (needsSelector && selector.isEmpty()) {
+            if (target == InjectRule.Target.REQUEST_AWS_SIGV4) {
+                String sigV4Error = sigV4Form.validationError();
+                if (sigV4Error != null) {
+                    errorLabel.setText(sigV4Error);
+                    return;
+                }
+                String id = existing != null ? existing.id() : UUID.randomUUID().toString();
+                InjectRule saved = new InjectRule(id, name, enabledBox.isSelected(), target, "",
+                        InjectRule.ValueSourceType.TEMPLATE, "", sigV4Form.configText(),
+                        InjectRule.WriteStrategy.OVERWRITE, List.of(),
+                        existing == null ? null : existing.ruleType(), null);
+                onSave.accept(saved);
+                closeDialog(okButton);
+                return;
+            }
+
+            if (target.usesTargetSelector() && selector.isEmpty()) {
                 errorLabel.setText("Selector required for " + target + ".");
                 return;
             }

@@ -88,6 +88,35 @@ class SessionHandlerPanelTest {
     }
 
     @Test
+    void sigV4RowsDoNotUseSelectorsWriteStrategiesOrTransforms() {
+        var model = SessionHandlerPanel.injectionTableModel();
+        model.addRow(new Object[]{true, InjectRule.Target.REQUEST_AWS_SIGV4, "", "", "", "", ""});
+
+        assertFalse(SessionHandlerPanel.injectionCellUsed(model, 0, 2));
+        assertFalse(SessionHandlerPanel.injectionCellUsed(model, 0, 4));
+        assertFalse(SessionHandlerPanel.injectionCellUsed(model, 0, 5));
+        assertTrue(SessionHandlerPanel.injectionCellUsed(model, 0, 3));
+    }
+
+    @Test
+    void sigV4ValueRendererNeverDisplaysTheStoredSecret() throws Exception {
+        SessionHandlerPanel panel = panel(new SessionProfileRepository());
+        JTable table = field(panel, "injectionTable", JTable.class);
+        javax.swing.table.DefaultTableModel model = field(panel, "injectionModel",
+                javax.swing.table.DefaultTableModel.class);
+        runOnEdt(() -> model.addRow(new Object[]{true, InjectRule.Target.REQUEST_AWS_SIGV4, "",
+                "accessKey=AKIA\nsecretKey=never-display\nregion=us-east-1\nservice=s3",
+                InjectRule.WriteStrategy.OVERWRITE, "", ""}));
+
+        AtomicReference<Component> rendered = new AtomicReference<>();
+        runOnEdt(() -> rendered.set(table.getCellRenderer(0, 3).getTableCellRendererComponent(
+                table, table.getValueAt(0, 3), false, false, 0, 3)));
+
+        assertEquals("AWS SigV4 us-east-1/s3", ((JLabel) rendered.get()).getText());
+        assertFalse(((JLabel) rendered.get()).getText().contains("never-display"));
+    }
+
+    @Test
     void burpTargetScopeDisablesCriteriaEditingAndCustomScopeEnablesIt() throws Exception {
         SessionHandlerPanel panel = panel(new SessionProfileRepository());
         JTable criteria = field(panel, "criteriaTable", JTable.class);
