@@ -62,6 +62,29 @@ public final class ManualRequestTemplate {
         return result.toString();
     }
 
+    /**
+     * Distinct variable keys the path, headers and body reference, in order: {@code {{key|transform}}} gives
+     * {@code key}, {@code {{totp:key}}} gives {@code key}; escaped, malformed, runtime and PKCE placeholders are skipped.
+     */
+    public static List<String> variableKeys(StoredRequestTemplate t) {
+        LinkedHashSet<String> keys = new LinkedHashSet<>();
+        List<String> texts = new ArrayList<>(); texts.add(t.pathAndQuery()); texts.addAll(t.headerLines()); texts.add(t.body());
+        for (String text : texts) {
+            for (int cursor = 0; cursor < text.length();) {
+                if (text.startsWith("\\{{", cursor)) { cursor += 3; continue; }
+                if (!text.startsWith("{{", cursor)) { cursor++; continue; }
+                int end = text.indexOf("}}", cursor + 2);
+                if (end < 0) break;
+                String key = text.substring(cursor + 2, end).split("\\|", -1)[0].strip();
+                if (key.startsWith(InjectValueTemplate.TOTP_PREFIX)) key = key.substring(InjectValueTemplate.TOTP_PREFIX.length());
+                if (!key.isBlank() && key.chars().noneMatch(c -> Character.isWhitespace(c) || c == '{' || c == '}')
+                        && !DynamicValues.isRuntimeKey(key) && !dev.nquangit.corestra.http.transform.PkceValues.isPkceKey(key)) keys.add(key);
+                cursor = end + 2;
+            }
+        }
+        return List.copyOf(keys);
+    }
+
     /** Escapes literal opening braces so copied captured data cannot become executable placeholders. */
     public static String literal(String value) { return value.replace("{{", "\\{{"); }
 
