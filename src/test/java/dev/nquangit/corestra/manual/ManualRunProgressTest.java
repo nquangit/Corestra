@@ -19,6 +19,19 @@ class ManualRunProgressTest {
     private static StepExecutionProgress event(String flow, String step, StepExecutionProgress.Phase phase, int attempt, int code) {
         return new StepExecutionProgress("run", flow, flow, step, step, phase, attempt, code, "");
     }
+    @Test void overallPicksTheMostSevereScheduledState() {
+        var progress = new ManualRunProgress(flow(), 0, 2, false);
+        assertEquals(NOT_RUN, progress.overall());
+        progress.accept(event("parent", "one", Phase.STARTED, 1, 0)); assertEquals(RUNNING, progress.overall());
+        progress.accept(event("parent", "one", Phase.COMPLETED, 1, 200)); assertEquals(NOT_RUN, progress.overall());
+        progress.accept(event("parent", "two", Phase.STARTED, 1, 0)); progress.accept(event("parent", "two", Phase.COMPLETED, 1, 200));
+        assertEquals(COMPLETED, progress.overall()); // the disabled step is not scheduled
+        var failed = new ManualRunProgress(flow(), 0, 2, false);
+        failed.accept(event("parent", "one", Phase.STARTED, 1, 0)); failed.accept(event("parent", "one", Phase.FAILED, 1, 500));
+        failed.accept(event("parent", "two", Phase.STARTED, 1, 0)); assertEquals(FAILED, failed.overall());
+        var stopped = new ManualRunProgress(flow(), 0, 2, false);
+        stopped.accept(event("parent", "one", Phase.STARTED, 1, 0)); stopped.finish(true); assertEquals(STOPPED, stopped.overall());
+    }
     @Test void progressResetsForEachRunAndCountsRetriesAsOneRequest() {
         var progress = new ManualRunProgress(flow(), 0, 2, false);
         assertEquals(NOT_RUN, progress.snapshot().get("one").state()); assertEquals(SKIPPED, progress.snapshot().get("off").state());
