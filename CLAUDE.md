@@ -175,7 +175,8 @@ stored documents are quarantined — don't overwrite valid user data with defaul
 ## References
 
 - `AGENTS.md` — detailed workspace guide (more current than `docs/`).
-- `USAGE.md`, `guides/*.md` — user documentation (guides are in Vietnamese).
+- `USAGE.md`, `guides/*.md` — user documentation (guides are in Vietnamese). Published to the GitHub
+  wiki with `.github/scripts/sync_wiki.py <wiki checkout>` (Home/_Sidebar live only in the wiki).
 - `BUG_REVIEW.md`, `PERFORMANCE_REVIEW.md` — past review reports.
 - `docs/` is git-ignored (local only): `architecture.md`, `research/montoya-reference.md`,
   `plans/`, `superpowers/`, `burp-suite-montoya-javadoc/` — historical, may be stale.
