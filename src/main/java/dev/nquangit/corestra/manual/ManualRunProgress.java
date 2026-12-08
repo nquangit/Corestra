@@ -61,6 +61,12 @@ public final class ManualRunProgress {
     }
     /** Returns immutable display state without retaining any HTTP payloads. */
     public Map<String, Status> snapshot() { return Map.copyOf(states); }
+    /** One state for the whole run (most severe first), used by the Flows list dot. */
+    public State overall() {
+        var scheduledStates = scheduled.stream().map(id -> states.get(id).state()).toList();
+        for (State severe : List.of(State.FAILED, State.RUNNING, State.STOPPED)) if (scheduledStates.contains(severe)) return severe;
+        return !scheduledStates.isEmpty() && scheduledStates.stream().allMatch(s -> s == State.COMPLETED) ? State.COMPLETED : State.NOT_RUN;
+    }
     /** Returns completed request count against scheduled requests; retries do not inflate the count. */
     public String summary() {
         long done = scheduled.stream().filter(id -> states.get(id).state() == State.COMPLETED).count();

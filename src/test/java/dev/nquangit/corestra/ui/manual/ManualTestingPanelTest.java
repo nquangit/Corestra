@@ -107,7 +107,30 @@ class ManualTestingPanelTest {
                     .map(c->c instanceof javax.swing.JMenuItem item?item.getText():"-").toList();
             if(manual.activeFlow()==null&&source.flows().isEmpty())assertEquals(List.of("New flow…"),labels.get());
             copy();
-            assertEquals(List.of("New flow…","Copy from Flowise…","-","Rename…","Delete","Analyze & apply rules…"),labels.get());});
+            assertEquals(List.of("New flow…","Copy from Flowise…"),labels.get());});
+    }
+    @Test void flowsPaneFollowsActiveFlowAndSwitchesOnRowSelection() throws Exception {
+        SwingUtilities.invokeAndWait(()->{
+            copy(); var first=manual.activeFlow(); var second=new FlowDefinition("second","Second","",true,first.steps(),null,null,null);
+            manual.addFlow(second); manual.setActiveFlow(second);
+            var list=field("flowList",ManualFlowListPanel.class).table();
+            assertEquals(2,list.getRowCount()); assertEquals(1,list.getSelectedRow());
+            list.setRowSelectionInterval(0,0);
+            assertEquals(first.id(),manual.activeFlow().id());
+            assertEquals(List.of(true,false),panel.quickSwitchOptions().stream().filter(o->!o.action()).map(dev.nquangit.corestra.ui.component.ChooserPopup.Option::current).toList());
+        });
+    }
+    @Test void duplicateCopiesSavedEditsAndProfileSelectionUnderUniqueNameAfterOriginal() throws Exception {
+        SwingUtilities.invokeAndWait(()->{
+            copy(); var original=manual.activeFlow(); edit("dup-body");
+            manual.addFlow(new FlowDefinition("other","Other","",true,List.of(),null,null,null));
+            panel.duplicateDraft(original);
+            var flows=manual.flows(); assertEquals(3,flows.size());
+            var copy=flows.get(1); assertEquals(original.name()+" (copy)",copy.name()); assertNotEquals(original.id(),copy.id());
+            assertEquals(copy.id(),manual.activeFlow().id());
+            assertEquals("dup-body",copy.steps().getFirst().requestTemplate().body());
+            assertEquals(0,sends.get());
+        });
     }
     @Test void invalidTargetPreventsSwitchAndKeepsUnsavedEditorContent() throws Exception {
         SwingUtilities.invokeAndWait(()->{copy();String first=manual.selectedStep().id();edit("keep-unsaved");field("target",JTextField.class).setText("https://api.test/not-an-origin");
