@@ -12,10 +12,10 @@ import java.util.regex.Pattern;
 /** Renders session-owned placeholders in request text. */
 public final class RequestTemplateRenderer {
     /** Placeholder namespaces owned by this renderer. */
-    public static final List<String> NAMESPACES = List.of("auth", "session", "credentials", "data");
+    public static final List<String> NAMESPACES = List.of("auth", "session", "credentials", "data", "runtime");
 
     private static final Pattern PLACEHOLDER = Pattern.compile(
-            "\\{\\{\\s*(totp:)?((?:auth|session|credentials|data)\\.[A-Za-z0-9_.-]+)\\s*\\}\\}");
+            "\\{\\{\\s*(totp:)?((?:auth|session|credentials|data|runtime)\\.[A-Za-z0-9_.-]+)\\s*\\}\\}");
 
     private RequestTemplateRenderer() { }
 

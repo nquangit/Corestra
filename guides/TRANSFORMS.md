@@ -35,7 +35,7 @@ Khi chạy thủ công, chọn actor ở **Execution > Run Context…**; profile
 
 Template hỗ trợ nhiều placeholder, ví dụ `{{credentials.username}}:{{data.accountId}}`, và biến không có scope nếu extractor đã tạo đúng key đó, ví dụ `{{token}}`. Key phân biệt hoa/thường. Khoảng trắng bao quanh key trong `{{ auth.refreshToken }}` được bỏ qua; khoảng trắng trong key không hợp lệ.
 
-Không có hàm hay biểu thức trong placeholder, trừ `{{totp:key}}` sinh mã TOTP từ secret trong `key` (xem [TOTP](TOTP.md)). Template không render đệ quy: nếu giá trị biến chứa `{{other}}`, chuỗi đó được giữ nguyên. Muốn đưa dấu `{{...}}` ra nguyên văn, dùng `STATIC`.
+Không có hàm hay biểu thức trong placeholder, trừ `{{totp:key}}` sinh mã TOTP từ secret trong `key` (xem [TOTP](TOTP.md)) và các giá trị động `{{runtime.*}}` (mục 6). Template không render đệ quy: nếu giá trị biến chứa `{{other}}`, chuỗi đó được giữ nguyên. Muốn đưa dấu `{{...}}` ra nguyên văn, dùng `STATIC`.
 
 Placeholder trống, thiếu dấu đóng, dấu đóng dư hoặc lồng nhau bị từ chối khi lưu/import. Nếu thiếu bất kỳ biến nào lúc chạy, cả rule bị bỏ qua, target được giữ nguyên và log có diagnostic nêu key bị thiếu. Quy tắc này không tự hủy toàn bộ flow; hãy kiểm tra Run Context và log nếu header chưa được thay.
 
@@ -85,6 +85,8 @@ Tên operation không phân biệt hoa/thường. Các đối số là văn bả
 | `stripSuffix:TEXT` | Bỏ một suffix nếu khớp đúng | `stripSuffix:-ok` trên `123-ok` → `123` |
 | `replaceRegex:PATTERN=>REPLACEMENT` | Java regex, thay mọi match | `replaceRegex:user-(\d+)=>id:$1` trên `user-123` → `id:123` |
 | `totp[:DIGITS[:PERIOD[:ALGORITHM]]]` | Secret Base32 hoặc `otpauth://` URI → mã TOTP hiện tại. **Chỉ dùng ở Inject Rule**; Extract Rule từ chối | `totp`, `totp:8`, `totp::60`, `totp:6:30:SHA256` → `287082` |
+| `md5`, `sha1`, `sha256`, `sha512`, `crc32` | Checksum của raw bytes hoặc text UTF-8 → hex chữ thường | `sha256` trên `abc` → `ba7816bf…15ad`; `crc32` trên `abc` → `352441c2` |
+| `group:NAME` | Chạy transform group `NAME` của project (mục 6) | `group:jwt-payload` |
 
 `stripPrefix`/`stripSuffix` phân biệt hoa/thường; không khớp thì giữ nguyên. Substring trên text dùng vị trí ký tự UTF-16 của Java; trên raw body dùng vị trí byte. END có thể bỏ trống (`substring:2:`); index âm, START > END hoặc END vượt độ dài là lỗi.
 
@@ -104,6 +106,37 @@ Trong cả Extract Rule và Inject Rule, nhấn **Syntax & test…**:
 4. Xem **Transformed output**, độ dài kết quả hoặc lỗi cụ thể.
 
 Tester chỉ dùng mẫu bạn nhập, không gửi HTTP request và không đăng nhập. Khi test inject dùng TEMPLATE, sample là giá trị **sau render**, ví dụ `Bearer abc123`.
+
+## 6. Transform group và giá trị động
+
+### Transform group
+
+Một chuỗi transform dùng lặp lại ở nhiều rule (ví dụ `stripPrefix:Bearer ` → `base64Decode` → `replaceRegex:...`) có thể lưu một lần cho cả project:
+
+1. Trong rule editor, viết các dòng transform như bình thường.
+2. Nhấn **Groups ▾ > Save these lines as group…**, đặt tên (chữ, số, `.`, `_`, `-`).
+3. Các dòng được gom thành group; rule hiện tại chỉ còn một dòng `group:NAME`.
+4. Ở rule khác: **Groups ▾ > Insert group**, hoặc gõ `group:NAME`. Dùng được cả trong ô Transforms của Session Handler và trong Manual Testing (`{{key|group:NAME}}`).
+
+Sửa group thì mọi rule dùng nó đổi theo. Quản lý ở **Groups ▾ > Manage groups…** hoặc **Project > Transform groups…** (chuột phải: tạo, sửa kèm tester, nhân bản, copy reference, xóa). Group có thể gọi group khác (tối đa 5 tầng, không cho vòng lặp). Group không tồn tại làm rule lỗi, thông báo có tên group. `totp` nằm trong group vẫn bị Extract Rule từ chối.
+
+Group lưu trong Burp project và đi kèm **Export Project**, không đi kèm export từng flow. Rule tham chiếu group theo tên, nên đổi tên hoặc xóa group sẽ làm các tham chiếu cũ lỗi.
+
+### Giá trị động `{{runtime.*}}`
+
+Sinh ra đúng lúc gửi request. Dùng được trong Inject template của Flowise, request của Manual Testing, template Access Testing, và request Repeater gửi qua session.
+
+| Placeholder | Giá trị |
+| --- | --- |
+| `{{runtime.uuid}}` | UUID v4 ngẫu nhiên |
+| `{{runtime.timestamp}}` / `{{runtime.epoch}}` | Epoch mili giây / giây |
+| `{{runtime.isoTime}}` | Thời gian UTC dạng ISO-8601 |
+| `{{runtime.nonce}}` | 16 byte ngẫu nhiên, Base64URL |
+| `{{runtime.randomAlnum}}`, `{{runtime.randomAlnum.N}}` | N chữ/số ngẫu nhiên (mặc định 16) |
+| `{{runtime.randomHex.N}}`, `{{runtime.randomDigits.N}}` | N ký tự hex / chữ số (N ≤ 256) |
+| `{{runtime.randomInt.MIN.MAX}}` | Số nguyên trong khoảng MIN..MAX |
+
+Cùng một placeholder lặp lại trong một request nhận cùng một giá trị (UUID ở header và body khớp nhau). Cần giá trị khác nhau thì thêm nhãn: `{{runtime.uuid.a}}`, `{{runtime.uuid.b}}`. Ví dụ email không trùng cho setup flow: `user+{{runtime.randomAlnum.6}}@example.test`. Trong Repeater, **Ctrl+Alt+V** liệt kê sẵn các giá trị này.
 
 Nếu một transform lỗi (unknown operation, regex/Base64 sai, substring vượt giới hạn…), toàn bộ extract/inject rule bị bỏ qua với diagnostic chỉ rõ operation và vị trí. Giá trị trung gian không được inject/lưu vào biến. Một chain đúng cú pháp vẫn có thể lỗi với dữ liệu runtime có độ dài hoặc định dạng khác mẫu.
 

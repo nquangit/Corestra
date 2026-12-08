@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
 import dev.nquangit.corestra.flow.rule.InjectValueTemplate;
 import dev.nquangit.corestra.http.transform.ValueTransformService;
+import dev.nquangit.corestra.http.transform.DynamicValues;
 import java.util.*;
 
 /** Strict, single-pass inline templates used exclusively by the Manual Testing workspace. */
@@ -13,16 +14,22 @@ public final class ManualRequestTemplate {
     public static final String ENABLED = "corestra.manual.templates";
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final ValueTransformService TRANSFORMS = new ValueTransformService();
+    private static final DynamicValues DYNAMIC_VALUES = new DynamicValues();
     private ManualRequestTemplate() { }
 
     /** Renders path, headers and body; the explicit service destination is never variable-controlled. */
     public static StoredRequestTemplate render(StoredRequestTemplate t, Map<String, String> variables) {
-        return new StoredRequestTemplate(t.method(), t.scheme(), t.host(), t.port(), render(t.pathAndQuery(), variables),
-                t.headerLines().stream().map(line -> render(line, variables)).toList(), render(t.body(), variables));
+        Map<String, String> values = DYNAMIC_VALUES.overlay(variables);
+        return new StoredRequestTemplate(t.method(), t.scheme(), t.host(), t.port(), renderText(t.pathAndQuery(), values),
+                t.headerLines().stream().map(line -> renderText(line, values)).toList(), renderText(t.body(), values));
     }
 
     /** Resolves {{key|transform}} once. Missing keys fail; deliberately empty values are allowed. */
     public static String render(String text, Map<String, String> variables) {
+        return renderText(text, DYNAMIC_VALUES.overlay(variables));
+    }
+
+    private static String renderText(String text, Map<String, String> variables) {
         StringBuilder result = new StringBuilder();
         for (int cursor = 0; cursor < text.length();) {
             if (text.startsWith("\\{{", cursor)) { result.append("{{"); cursor += 3; continue; }

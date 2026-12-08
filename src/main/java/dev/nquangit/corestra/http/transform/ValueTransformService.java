@@ -6,15 +6,20 @@ import java.nio.charset.StandardCharsets;
 import java.nio.charset.Charset;
 import java.nio.charset.CharacterCodingException;
 import java.nio.ByteBuffer;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.LongSupplier;
 import java.util.regex.PatternSyntaxException;
+import java.util.zip.CRC32;
 
 /**
  * Applies ordered, persisted transforms to text or raw bytes. Conversion to text is explicit.
@@ -24,7 +29,8 @@ import java.util.regex.PatternSyntaxException;
  * {@code substring:START[:END]}, {@code prefix:TEXT}, {@code suffix:TEXT},
  * {@code stripPrefix:TEXT}, {@code stripSuffix:TEXT}, and
  * {@code replaceRegex:PATTERN=>REPLACEMENT}, {@code hexEncode}, and
- * {@code decodeText[:CHARSET]}, and {@code totp[:DIGITS[:PERIOD[:ALGORITHM]]]}. Binary inputs remain bytes until an encoding or decoding
+ * {@code decodeText[:CHARSET]}, {@code md5}, {@code sha1}, {@code sha256}, {@code sha512},
+ * {@code crc32}, {@code group:NAME}, and {@code totp[:DIGITS[:PERIOD[:ALGORITHM]]]}. Binary inputs remain bytes until an encoding or decoding
  * operation produces text; the final output must be text for storage in execution variables.</p>
  */
 public final class ValueTransformService {
@@ -47,11 +53,29 @@ public final class ValueTransformService {
      * @return an extraction-safety error, or empty when no TOTP transform is present
      */
     public static Optional<String> sendTimeOnlyError(List<String> transforms) {
-        List<String> chain = transforms == null ? List.of() : transforms;
+        return sendTimeOnlyError(transforms == null ? List.of() : transforms, new LinkedHashSet<>());
+    }
+
+    private static Optional<String> sendTimeOnlyError(List<String> chain, Set<String> activeGroups) {
         for (int index = 0; index < chain.size(); index++) {
             String specification = chain.get(index);
             if (specification == null || specification.isBlank()) continue;
             String stripped = specification.stripLeading();
+            if (TransformGroups.isReference(stripped)) {
+                String name = TransformGroups.referenceName(stripped);
+                String key = name.toLowerCase(Locale.ROOT);
+                if (activeGroups.contains(key)) continue;
+                Optional<TransformGroup> group = TransformGroups.find(name);
+                if (group.isEmpty()) continue;
+                Set<String> nestedGroups = new LinkedHashSet<>(activeGroups);
+                nestedGroups.add(key);
+                Optional<String> nested = sendTimeOnlyError(group.orElseThrow().transforms(), nestedGroups);
+                if (nested.isPresent()) {
+                    return Optional.of("Transform #" + (index + 1) + " '" + specification
+                            + "' contains " + nested.orElseThrow());
+                }
+                continue;
+            }
             int separator = stripped.indexOf(':');
             String operation = separator < 0 ? stripped : stripped.substring(0, separator);
             if (operation.equalsIgnoreCase("totp")) {
@@ -97,28 +121,72 @@ public final class ValueTransformService {
      */
     public Optional<String> validateBytesChain(List<String> transforms) {
         List<String> chain = transforms == null ? List.of() : transforms;
-        boolean raw = true;
-        for (int index = 0; index < chain.size(); index++) {
-            String specification = chain.get(index);
-            if (specification == null || specification.isBlank()) continue;
-            String operation = operation(specification.stripLeading()).toLowerCase(Locale.ROOT);
-            if (raw) {
-                if (operation.equals("substring")) continue;
-                if (operation.equals("base64encode") || operation.equals("hexencode") || operation.equals("decodetext")) {
-                    raw = false;
-                } else {
-                    return Optional.of("Transform #" + (index + 1) + ": " + rawTypeError(operation));
-                }
-            } else if (operation.equals("decodetext")) {
-                return Optional.of("Transform #" + (index + 1) + ": decodeText requires raw bytes; current value is text");
-            }
+        boolean raw;
+        try {
+            raw = validateBytesSequence(chain, true, 0, new LinkedHashSet<>());
+        } catch (ChainValidationFailure failure) {
+            return Optional.of(failure.getMessage());
         }
         return raw ? Optional.of(rawResultError()) : Optional.empty();
     }
 
+    private boolean validateBytesSequence(List<String> chain, boolean raw, int depth, Set<String> activeGroups) {
+        for (int index = 0; index < chain.size(); index++) {
+            String specification = chain.get(index);
+            if (specification == null || specification.isBlank()) continue;
+            String stripped = specification.stripLeading();
+            if (TransformGroups.isReference(stripped)) {
+                String name = TransformGroups.referenceName(stripped);
+                try {
+                    TransformGroup group = group(name, depth, activeGroups);
+                    Set<String> nestedGroups = nestedGroups(activeGroups, name);
+                    raw = validateBytesSequence(group.transforms(), raw, depth + 1, nestedGroups);
+                } catch (ChainValidationFailure failure) {
+                    throw new ChainValidationFailure("Transform #" + (index + 1) + " '" + specification
+                            + "': " + failure.getMessage());
+                } catch (IllegalArgumentException failure) {
+                    throw new ChainValidationFailure("Transform #" + (index + 1) + " '" + specification
+                            + "': " + failure.getMessage());
+                }
+                continue;
+            }
+            String operation = operation(stripped).toLowerCase(Locale.ROOT);
+            if (raw) {
+                if (operation.equals("substring")) continue;
+                if (operation.equals("base64encode") || operation.equals("hexencode")
+                        || operation.equals("decodetext") || isChecksum(operation)) {
+                    raw = false;
+                } else {
+                    throw new ChainValidationFailure("Transform #" + (index + 1) + ": " + rawTypeError(operation));
+                }
+            } else if (operation.equals("decodetext")) {
+                throw new ChainValidationFailure("Transform #" + (index + 1)
+                        + ": decodeText requires raw bytes; current value is text");
+            }
+        }
+        return raw;
+    }
+
     private ValueTransformResult applyChain(PipelineValue input, List<String> transforms) {
-        PipelineValue value = input;
         List<String> chain = transforms == null ? List.of() : transforms;
+        PipelineValue value;
+        try {
+            value = applySequence(input, chain, 0, new LinkedHashSet<>());
+        } catch (TransformFailure failure) {
+            boolean secretInput = sendTimeOnlyError(chain).isPresent();
+            PipelineValue partial = failure.value();
+            return ValueTransformResult.failure(partial.text() == null || secretInput ? "" : partial.text(),
+                    failure.getMessage());
+        }
+        if (value.bytes() != null) {
+            return ValueTransformResult.failure("", rawResultError());
+        }
+        return ValueTransformResult.success(value.text());
+    }
+
+    private PipelineValue applySequence(PipelineValue input, List<String> chain, int depth,
+                                        Set<String> activeGroups) {
+        PipelineValue value = input;
         for (int index = 0; index < chain.size(); index++) {
             String specification = chain.get(index);
             if (specification == null || specification.isBlank()) {
@@ -127,19 +195,41 @@ public final class ValueTransformService {
             try {
                 // Leading whitespace is formatting noise, while trailing whitespace may be
                 // an intentional prefix/suffix argument (for example "prefix:Bearer ").
-                value = applyOne(value, specification.stripLeading());
+                String stripped = specification.stripLeading();
+                if (TransformGroups.isReference(stripped)) {
+                    String name = TransformGroups.referenceName(stripped);
+                    TransformGroup group = group(name, depth, activeGroups);
+                    value = applySequence(value, group.transforms(), depth + 1, nestedGroups(activeGroups, name));
+                } else {
+                    value = applyOne(value, stripped);
+                }
+            } catch (TransformFailure failure) {
+                throw new TransformFailure(failure.value(), "Transform #" + (index + 1) + " '" + specification
+                        + "' failed: " + failure.getMessage());
             } catch (IllegalArgumentException | IndexOutOfBoundsException exception) {
-                // In a chain with totp the intermediate value is the secret: never hand it back.
-                boolean secretInput = sendTimeOnlyError(chain).isPresent();
-                return ValueTransformResult.failure(value.text() == null || secretInput ? "" : value.text(),
-                        "Transform #" + (index + 1) + " '" + specification + "' failed: "
-                                + exception.getMessage());
+                throw new TransformFailure(value, "Transform #" + (index + 1) + " '" + specification
+                        + "' failed: " + exception.getMessage());
             }
         }
-        if (value.bytes() != null) {
-            return ValueTransformResult.failure("", rawResultError());
+        return value;
+    }
+
+    private TransformGroup group(String name, int depth, Set<String> activeGroups) {
+        if (depth >= 5) {
+            throw new IllegalArgumentException("transform group nesting depth exceeds 5");
         }
-        return ValueTransformResult.success(value.text());
+        String key = name.toLowerCase(Locale.ROOT);
+        if (activeGroups.contains(key)) {
+            throw new IllegalArgumentException("transform group cycle detected at '" + name + "'");
+        }
+        return TransformGroups.find(name)
+                .orElseThrow(() -> new IllegalArgumentException("unknown transform group '" + name + "'"));
+    }
+
+    private Set<String> nestedGroups(Set<String> activeGroups, String name) {
+        Set<String> nested = new LinkedHashSet<>(activeGroups);
+        nested.add(name.toLowerCase(Locale.ROOT));
+        return nested;
     }
 
     private PipelineValue applyOne(PipelineValue value, String specification) {
@@ -153,6 +243,8 @@ public final class ValueTransformService {
         return switch (operation) {
             case "base64encode" -> new PipelineValue(Base64.getEncoder().encodeToString(value.bytes()), null);
             case "hexencode" -> new PipelineValue(HexFormat.of().formatHex(value.bytes()), null);
+            case "md5", "sha1", "sha256", "sha512", "crc32" ->
+                    new PipelineValue(checksum(value.bytes(), operation), null);
             case "decodetext" -> new PipelineValue(decodeText(value.bytes(), argument(specification)), null);
             case "substring" -> {
                 Slice slice = slice(value.bytes().length, requiredArgument(operation, argument(specification)));
@@ -193,6 +285,8 @@ public final class ValueTransformService {
             case "base64decode" -> new String(Base64.getDecoder().decode(value), StandardCharsets.UTF_8);
             case "base64encode" -> Base64.getEncoder().encodeToString(value.getBytes(StandardCharsets.UTF_8));
             case "hexencode" -> HexFormat.of().formatHex(value.getBytes(StandardCharsets.UTF_8));
+            case "md5", "sha1", "sha256", "sha512", "crc32" ->
+                    checksum(value.getBytes(StandardCharsets.UTF_8), operation);
             case "totp" -> totp(value, argument);
             case "substring" -> substring(value, requiredArgument(operation, argument));
             case "prefix" -> requiredArgument(operation, argument) + value;
@@ -275,6 +369,31 @@ public final class ValueTransformService {
         return argument;
     }
 
+    private static boolean isChecksum(String operation) {
+        return operation.equals("md5") || operation.equals("sha1") || operation.equals("sha256")
+                || operation.equals("sha512") || operation.equals("crc32");
+    }
+
+    private static String checksum(byte[] value, String operation) {
+        if (operation.equals("crc32")) {
+            CRC32 crc = new CRC32();
+            crc.update(value);
+            return "%08x".formatted(crc.getValue());
+        }
+        String algorithm = switch (operation) {
+            case "md5" -> "MD5";
+            case "sha1" -> "SHA-1";
+            case "sha256" -> "SHA-256";
+            case "sha512" -> "SHA-512";
+            default -> throw new IllegalArgumentException("unknown checksum");
+        };
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance(algorithm).digest(value));
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException(algorithm + " is unavailable", impossible);
+        }
+    }
+
     private String operation(String specification) {
         int separator = specification.indexOf(':');
         return separator < 0 ? specification : specification.substring(0, separator);
@@ -287,4 +406,17 @@ public final class ValueTransformService {
 
     private record PipelineValue(String text, byte[] bytes) { }
     private record Slice(int start, int end) { }
+    private static final class TransformFailure extends RuntimeException {
+        private final PipelineValue value;
+
+        private TransformFailure(PipelineValue value, String message) {
+            super(message);
+            this.value = value;
+        }
+
+        private PipelineValue value() { return value; }
+    }
+    private static final class ChainValidationFailure extends RuntimeException {
+        private ChainValidationFailure(String message) { super(message); }
+    }
 }

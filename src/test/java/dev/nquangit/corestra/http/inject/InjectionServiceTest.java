@@ -54,6 +54,21 @@ class InjectionServiceTest {
         assertEquals(List.of("X-Value: {{token}}"), result.headers());
     }
 
+    @Test
+    void runtimeValueIsSharedByTemplateAndVariableRulesForOneRequest() {
+        InjectRule template = rule("template", Target.REQUEST_HEADER, "X-Template", ValueSourceType.TEMPLATE,
+                "", "{{runtime.uuid}}", WriteStrategy.OVERWRITE);
+        InjectRule variable = variableRule("variable", Target.REQUEST_HEADER, "X-Variable",
+                "runtime.uuid", WriteStrategy.OVERWRITE);
+
+        RequestMutationResult result = service.applyRequired(List.of(template, variable), Map.of(),
+                request("GET / HTTP/1.1", List.of(), ""));
+
+        String generated = result.headers().get(0).substring("X-Template: ".length());
+        assertTrue(generated.matches("[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"));
+        assertEquals("X-Variable: " + generated, result.headers().get(1));
+    }
+
     // -----------------------------------------------------------------------
     // Helpers
     // -----------------------------------------------------------------------

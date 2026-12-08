@@ -23,6 +23,15 @@ class ManualTemplatesTest {
         assertEquals("Bearer abc",ManualRequestTemplate.render("{{token|prefix:Bearer }}",Map.of("token","abc")));
         assertEquals("abc",ManualRequestTemplate.render("{{token|trim|substring:0:3}}",Map.of("token"," abcdef ")));
     }
+    @Test void sharesOneRuntimeValueAcrossPathHeadersAndBody() {
+        var template = new StoredRequestTemplate("POST", "https", "api.test", 443, "/{{runtime.uuid}}",
+                List.of("X-Request: {{runtime.uuid}}"), "{{runtime.uuid}}");
+        var rendered = ManualRequestTemplate.render(template, Map.of());
+        String generated = rendered.pathAndQuery().substring(1);
+        assertEquals("X-Request: " + generated, rendered.headerLines().getFirst());
+        assertEquals(generated, rendered.body());
+        assertTrue(ManualRequestTemplate.render("{{runtime.randomHex.8}}", Map.of()).matches("[0-9a-f]{8}"));
+    }
     @Test void unresolvedOrInvalidPlaceholdersAndTransformsFailWithoutEchoingInputValues() {
         for(String template:List.of("{{missing}}","{{}}","{{x","{{x|unknown}}","{{x|}}","{{a b}}"))
             assertThrows(IllegalArgumentException.class,()->ManualRequestTemplate.render(template,Map.of("x","secret")),template);

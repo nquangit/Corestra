@@ -5,6 +5,7 @@ import dev.nquangit.corestra.flow.rule.InjectValueTemplate;
 import dev.nquangit.corestra.flow.rule.InjectRule.WriteStrategy;
 import dev.nquangit.corestra.http.transform.ValueTransformResult;
 import dev.nquangit.corestra.http.transform.ValueTransformService;
+import dev.nquangit.corestra.http.transform.DynamicValues;
 
 import dev.nquangit.corestra.interaction.InteractiveInputPrompt;
 import dev.nquangit.corestra.interaction.InteractionAbortedException;
@@ -44,6 +45,7 @@ public final class InjectionService {
     private final QueryParameterInjector queryParameterInjector = new QueryParameterInjector();
     private final ValueTransformService transformService;
     private final InteractiveInputPrompt inputPrompt;
+    private final DynamicValues dynamicValues = new DynamicValues();
 
     /**
      * Creates an {@code InjectionService} with default injector instances.
@@ -98,6 +100,7 @@ public final class InjectionService {
         Objects.requireNonNull(rules, "rules");
         Objects.requireNonNull(context, "context");
         Objects.requireNonNull(request, "request");
+        context = dynamicValues.overlay(context);
 
         List<String> headers = new ArrayList<>(request.headers());
         String body = request.body();

@@ -5,6 +5,8 @@ import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.util.Objects;
+import java.util.List;
+import dev.nquangit.corestra.http.transform.TransformGroup;
 import dev.nquangit.corestra.http.retry.LegacyGlobalRetryPolicy;
 import dev.nquangit.corestra.http.retry.RetryConfig;
 import dev.nquangit.corestra.session.SessionSelectionConfig;
@@ -29,6 +31,7 @@ public final class ProjectSettings {
     private final int proxyPort;
     private final SessionSelectionConfig sessionSelection;
     private final RetryConfig retry;
+    private final List<TransformGroup> transformGroups;
 
     /**
      * Creates project settings.
@@ -41,7 +44,7 @@ public final class ProjectSettings {
      */
     public ProjectSettings(HttpSendMode sendMode, String proxyHost, int proxyPort,
                            SessionSelectionConfig sessionSelection, RetryConfig retry) {
-        this(sendMode, proxyHost, proxyPort, sessionSelection, retry, null);
+        this(sendMode, proxyHost, proxyPort, sessionSelection, retry, List.of(), null);
     }
 
     /**
@@ -55,18 +58,21 @@ public final class ProjectSettings {
             @JsonProperty("proxyPort") int proxyPort,
             @JsonProperty("sessionSelection") SessionSelectionConfig sessionSelection,
             @JsonProperty("retry") RetryConfig retry,
+            @JsonProperty("transformGroups") List<TransformGroup> transformGroups,
             @JsonProperty("globalRetry") LegacyGlobalRetryPolicy legacyRetry) {
-        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, legacyRetry);
+        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, legacyRetry);
     }
 
     private ProjectSettings(HttpSendMode sendMode, String proxyHost, int proxyPort,
                             SessionSelectionConfig sessionSelection, RetryConfig retry,
+                            List<TransformGroup> transformGroups,
                             LegacyGlobalRetryPolicy legacyRetry) {
         this.sendMode = sendMode == null ? HttpSendMode.STANDARD : sendMode;
         this.proxyHost = normalizeHost(proxyHost);
         this.proxyPort = normalizePort(proxyPort);
         this.sessionSelection = Objects.requireNonNullElseGet(sessionSelection, SessionSelectionConfig::disabled);
         this.retry = retry != null ? retry : legacyRetry != null ? legacyRetry.toConfig() : RetryConfig.defaults();
+        this.transformGroups = transformGroups == null ? List.of() : List.copyOf(transformGroups);
     }
 
     /** Creates settings compatible with projects saved before the global retry policy existed. */
@@ -85,7 +91,7 @@ public final class ProjectSettings {
 
     /** Returns a copy with updated interactive selection conditions. */
     public ProjectSettings withSessionSelection(SessionSelectionConfig config) {
-        return new ProjectSettings(sendMode, proxyHost, proxyPort, config, retry);
+        return new ProjectSettings(sendMode, proxyHost, proxyPort, config, retry, transformGroups, null);
     }
 
     /** Returns the project-wide live-traffic retry profiles. */
@@ -93,7 +99,15 @@ public final class ProjectSettings {
 
     /** Returns a copy with updated live-traffic retry profiles. */
     public ProjectSettings withRetry(RetryConfig config) {
-        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, config);
+        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, config, transformGroups, null);
+    }
+
+    /** Returns project-scoped reusable transform groups. */
+    public List<TransformGroup> transformGroups() { return transformGroups; }
+
+    /** Returns a copy with replacement project-scoped transform groups. */
+    public ProjectSettings withTransformGroups(List<TransformGroup> groups) {
+        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, groups, null);
     }
 
     /**
@@ -139,7 +153,7 @@ public final class ProjectSettings {
      * @return updated settings
      */
     public ProjectSettings withSendMode(HttpSendMode sendMode) {
-        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry);
+        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, null);
     }
 
     /**
@@ -149,7 +163,7 @@ public final class ProjectSettings {
      * @return updated settings
      */
     public ProjectSettings withProxyHost(String proxyHost) {
-        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry);
+        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, null);
     }
 
     /**
@@ -159,7 +173,7 @@ public final class ProjectSettings {
      * @return updated settings
      */
     public ProjectSettings withProxyPort(int proxyPort) {
-        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry);
+        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, null);
     }
 
     @Override
@@ -174,12 +188,13 @@ public final class ProjectSettings {
                 && sendMode == that.sendMode
                 && Objects.equals(proxyHost, that.proxyHost)
                 && Objects.equals(sessionSelection, that.sessionSelection)
-                && Objects.equals(retry, that.retry);
+                && Objects.equals(retry, that.retry)
+                && Objects.equals(transformGroups, that.transformGroups);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(sendMode, proxyHost, proxyPort, sessionSelection, retry);
+        return Objects.hash(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups);
     }
 
     @Override
