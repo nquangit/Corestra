@@ -9,6 +9,8 @@ import java.awt.BorderLayout;
 import java.awt.event.ActionEvent;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -72,14 +74,19 @@ class InlineEditorTest {
     @Test void removingTheEditorFromTheUiCommitsTheTypedText() throws Exception {
         JPanel root = new JPanel();
         root.add(parent);
-        InlineEditor editor = InlineEditor.start(label, commits::add);
-        editor.field().setText("Typed");
-
-        root.remove(parent); // e.g. the row is rebuilt while editing
-        assertTrue(commits.isEmpty(), "commit is deferred out of remove()");
-        SwingUtilities.invokeAndWait(() -> { });
+        AtomicReference<InlineEditor> editor = new AtomicReference<>();
+        AtomicBoolean committedInsideRemove = new AtomicBoolean();
+        // On the EDT, like real UI code: the deferred commit cannot run before this block returns.
+        SwingUtilities.invokeAndWait(() -> {
+            editor.set(InlineEditor.start(label, commits::add));
+            editor.get().field().setText("Typed");
+            root.remove(parent); // e.g. the row is rebuilt while editing
+            committedInsideRemove.set(!commits.isEmpty());
+        });
+        assertFalse(committedInsideRemove.get(), "commit is deferred out of remove()");
+        SwingUtilities.invokeAndWait(() -> { }); // drain the deferred commit
 
         assertEquals(List.of("Typed"), commits);
-        assertFalse(editor.isActive());
+        assertFalse(editor.get().isActive());
     }
 }
