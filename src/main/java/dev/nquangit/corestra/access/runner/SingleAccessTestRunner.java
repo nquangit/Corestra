@@ -992,7 +992,8 @@ public final class SingleAccessTestRunner {
         InjectionService.MutableHttpRequest mutableRequest = new InjectionService.MutableHttpRequest(
                 template.method() + " " + template.pathAndQuery() + " HTTP/1.1",
                 template.headerLines(),
-                template.body());
+                template.body(),
+                template.authority());
         RequestMutationResult mutation = injectionService.apply(step.injectRules(), context, mutableRequest);
         warnings.addAll(mutation.diagnostics().stream()
                 .map(message -> "Flow step '" + step.name() + "': " + message)

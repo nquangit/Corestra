@@ -9,6 +9,7 @@ import dev.nquangit.corestra.flow.rule.InjectRule;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -107,6 +108,28 @@ public final class FlowExportSanitizer {
         return excludeSecrets ? removeReplacement(inlineRedacted) : inlineRedacted;
     }
 
+    /**
+     * Sanitizes an inject rule's configured value. An AWS SigV4 config keeps its region, service and
+     * policy lines and redacts only its credential values; other targets redact the whole literal value.
+     */
+    public String sanitizeInjectValue(InjectRule.Target target, String selector, String value, boolean excludeSecrets) {
+        if (target != InjectRule.Target.REQUEST_AWS_SIGV4) {
+            return sanitizeConfiguredValue(selector, value, excludeSecrets, true);
+        }
+        StringBuilder sanitized = new StringBuilder();
+        for (String line : Objects.requireNonNullElse(value, "").split("\\R", -1)) {
+            int equals = line.indexOf('=');
+            String key = equals < 0 ? "" : line.substring(0, equals).strip();
+            boolean plain = line.isBlank() || line.strip().startsWith("#")
+                    || Set.of("region", "service", "signedHeaders", "payload", "contentSha256").contains(key);
+            if (!sanitized.isEmpty()) sanitized.append('\n');
+            sanitized.append(plain ? line : equals < 0
+                    ? sanitizeConfiguredValue("secret", line, excludeSecrets, true)
+                    : key + "=" + sanitizeConfiguredValue(key, line.substring(equals + 1).strip(), excludeSecrets, true));
+        }
+        return sanitized.toString();
+    }
+
     private FlowStep sanitizeStep(FlowStep step, boolean excludeSecrets) {
         return new FlowStep(
                 step.id(),
@@ -127,8 +150,7 @@ public final class FlowExportSanitizer {
     private InjectRule sanitizeInjectRule(InjectRule rule, boolean excludeSecrets) {
         String staticValue = rule.staticValue();
         if (rule.valueSourceType() != InjectRule.ValueSourceType.VARIABLE) {
-            staticValue = sanitizeConfiguredValue(
-                    rule.targetSelector(), staticValue, excludeSecrets, true);
+            staticValue = sanitizeInjectValue(rule.target(), rule.targetSelector(), staticValue, excludeSecrets);
         }
         return new InjectRule(
                 rule.id(), rule.name(), rule.enabled(), rule.target(), rule.targetSelector(),

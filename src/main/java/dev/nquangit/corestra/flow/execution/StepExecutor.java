@@ -109,7 +109,8 @@ public class StepExecutor {
         MutableHttpRequest mutableRequest = new MutableHttpRequest(
                 requestLine,
                 template.headerLines(),
-                template.body());
+                template.body(),
+                template.authority());
 
         // 2. Apply inject rules
         RequestMutationResult mutationResult;
@@ -231,10 +232,7 @@ public class StepExecutor {
         // must be explicitly added here as the first header before the stored header lines.
         StringBuilder rawBuilder = new StringBuilder();
         rawBuilder.append(requestLine).append("\r\n");
-        String hostValue = template.host();
-        boolean defaultPort = ("https".equalsIgnoreCase(template.scheme()) && template.port() == 443)
-                || ("http".equalsIgnoreCase(template.scheme()) && template.port() == 80);
-        if (!defaultPort) hostValue += ":" + template.port();
+        String hostValue = template.authority();
         if (headers.stream().noneMatch(h -> h.regionMatches(true, 0, "Host:", 0, 5)))
             rawBuilder.append("Host: ").append(hostValue).append("\r\n");
         boolean hadContentLength = false;

@@ -373,11 +373,18 @@ public final class InjectRule {
         /**
          * Replaces the request body with raw text.
          */
-        REQUEST_RAW_BODY_REPLACE;
+        REQUEST_RAW_BODY_REPLACE,
 
-        /** Returns whether this target reads the selector (name, JSON path or regex); raw body targets do not. */
+        /**
+         * Signs the final request with AWS Signature Version 4. The value is an
+         * {@code AwsSigV4Config} {@code key=value} block; {@code InjectionService} applies these rules
+         * after every other rule of the same call.
+         */
+        REQUEST_AWS_SIGV4;
+
+        /** Returns whether this target reads the selector (name, JSON path or regex); raw body and signing targets do not. */
         public boolean usesTargetSelector() {
-            return this != REQUEST_RAW_BODY_APPEND && this != REQUEST_RAW_BODY_REPLACE;
+            return this != REQUEST_RAW_BODY_APPEND && this != REQUEST_RAW_BODY_REPLACE && this != REQUEST_AWS_SIGV4;
         }
 
         /** Returns whether the write strategy applies; regex and raw body targets ignore it. */

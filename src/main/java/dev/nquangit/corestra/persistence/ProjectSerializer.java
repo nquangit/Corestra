@@ -272,8 +272,8 @@ public final class ProjectSerializer {
             SessionInjectionRule rule, boolean excludeSecrets) {
         return new SessionInjectionRule(
                 rule.id(), rule.enabled(), rule.target(), rule.targetSelector(),
-                flowExportSanitizer.sanitizeConfiguredValue(
-                        rule.targetSelector(), rule.valueTemplate(), excludeSecrets, true),
+                flowExportSanitizer.sanitizeInjectValue(
+                        rule.target(), rule.targetSelector(), rule.valueTemplate(), excludeSecrets),
                 rule.writeStrategy(), rule.allowedToolTypes(),
                 rule.transformChain());
     }

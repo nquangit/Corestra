@@ -12,6 +12,8 @@ import dev.nquangit.corestra.interaction.InteractionAbortedException;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.util.stream.Stream;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -33,6 +35,9 @@ import java.util.regex.Pattern;
  *   <li>Accumulates per-rule diagnostic messages.</li>
  * </ol>
  *
+ * <p>{@link InjectRule.Target#REQUEST_AWS_SIGV4} rules always run after every other enabled rule of
+ * the same call, whatever their position in the list, so the signature covers the final request.
+ *
  * <p>Rules that reference a missing context variable are skipped with a diagnostic entry.
  * Failures within individual injectors are recorded in diagnostics without stopping
  * the processing of subsequent rules.
@@ -46,6 +51,7 @@ public final class InjectionService {
     private final ValueTransformService transformService;
     private final InteractiveInputPrompt inputPrompt;
     private final DynamicValues dynamicValues = new DynamicValues();
+    private final Clock clock;
 
     /**
      * Creates an {@code InjectionService} with default injector instances.
@@ -56,6 +62,12 @@ public final class InjectionService {
 
     /** Creates injectors with an operator-input boundary; ordinary rules never invoke it. */
     public InjectionService(InteractiveInputPrompt inputPrompt) {
+        this(inputPrompt, Clock.systemUTC());
+    }
+
+    /** Creates injectors with an operator-input boundary and the clock used for AWS SigV4 dates. */
+    public InjectionService(InteractiveInputPrompt inputPrompt, Clock clock) {
+        this.clock = Objects.requireNonNull(clock, "clock");
         this.inputPrompt = Objects.requireNonNull(inputPrompt, "inputPrompt");
         this.headerInjector = new HeaderInjector();
         this.cookieInjector = new CookieInjector();
@@ -128,7 +140,11 @@ public final class InjectionService {
         String requestLine = request.requestLine();
         List<String> diagnostics = new ArrayList<>();
 
-        for (InjectRule rule : rules) {
+        // Signing is deferred to a second pass so it sees every mutation made by the other rules.
+        List<InjectRule> ordered = Stream.concat(
+                rules.stream().filter(rule -> rule.target() != InjectRule.Target.REQUEST_AWS_SIGV4),
+                rules.stream().filter(rule -> rule.target() == InjectRule.Target.REQUEST_AWS_SIGV4)).toList();
+        for (InjectRule rule : ordered) {
             if (!rule.enabled()) {
                 continue;
             }
@@ -241,6 +257,23 @@ public final class InjectionService {
                     case REQUEST_RAW_BODY_REPLACE -> {
                         body = value;
                         diagnostics.add("Rule '" + rule.name() + "': replaced raw body content");
+                    }
+                    case REQUEST_AWS_SIGV4 -> {
+                        AwsSigV4Signer.Result signed;
+                        try {
+                            signed = new AwsSigV4Signer(clock).sign(requestLine, headers, body,
+                                    request.defaultAuthority(), AwsSigV4Config.parse(value));
+                        } catch (IllegalArgumentException failure) {
+                            // Parser and signer messages never contain the config text or secrets.
+                            String message = "Rule '" + rule.name() + "': AWS SigV4 signing skipped — " + failure.getMessage();
+                            if (mandatory) throw new IllegalArgumentException(message);
+                            diagnostics.add(message);
+                            continue;
+                        }
+                        headers = signed.headers();
+                        String authorization = signed.authorization();
+                        diagnostics.add("Rule '" + rule.name() + "': signed with "
+                                + authorization.substring(0, authorization.indexOf(", Signature=")));
                     }
                 }
             } catch (InteractionAbortedException exception) {
@@ -456,11 +489,14 @@ public final class InjectionService {
      * <p>The {@code requestLine} carries the HTTP request line
      * (e.g. {@code "GET /path?q=1 HTTP/1.1"}). The {@code headers} list holds header lines
      * in {@code "Name: Value"} format. The {@code body} carries the raw request body.
+     * {@code defaultAuthority} ({@code host[:port]}) is the Host that will be sent when the headers
+     * hold none, as for stored templates; only AWS SigV4 signing reads it.
      */
     public record MutableHttpRequest(
             String requestLine,
             List<String> headers,
-            String body) {
+            String body,
+            String defaultAuthority) {
 
         /**
          * Creates a {@code MutableHttpRequest}.
@@ -474,6 +510,12 @@ public final class InjectionService {
             Objects.requireNonNull(headers, "headers");
             Objects.requireNonNull(body, "body");
             headers = List.copyOf(headers);
+            defaultAuthority = Objects.requireNonNullElse(defaultAuthority, "");
+        }
+
+        /** Creates a request whose Host, if any, is among its headers. */
+        public MutableHttpRequest(String requestLine, List<String> headers, String body) {
+            this(requestLine, headers, body, "");
         }
     }
 }

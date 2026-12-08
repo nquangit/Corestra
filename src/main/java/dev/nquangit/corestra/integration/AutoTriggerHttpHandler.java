@@ -440,6 +440,7 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
 
         HttpRequest modified = HttpRequestMutationAdapter.apply(req, mutated);
         if (rule.inheritSession()) {
+            // Runs after the step's AWS SigV4 rule: a binding that rewrites a signed header breaks that signature.
             modified = sessionBindings.apply(ctx, modified);
             if (closed.get()) throw new SessionBindingException("Extension unloaded during trigger execution");
             requestSnapshot = HttpMessageSnapshots.request(modified, matchedStep.extractRules());

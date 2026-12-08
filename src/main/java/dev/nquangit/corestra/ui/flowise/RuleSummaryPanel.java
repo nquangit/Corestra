@@ -226,7 +226,9 @@ public final class RuleSummaryPanel extends JPanel {
                     rule.name(),
                     rule.target(),
                     rule.target().usesTargetSelector() ? rule.targetSelector() : "",
-                    rule.valueSourceType() == InjectRule.ValueSourceType.INTERACTIVE
+                    rule.target() == InjectRule.Target.REQUEST_AWS_SIGV4 // config may hold a literal secret
+                            ? dev.nquangit.corestra.ui.component.AwsSigV4Form.displaySummary(rule.staticValue())
+                            : rule.valueSourceType() == InjectRule.ValueSourceType.INTERACTIVE
                             ? "Interactive input" : rule.valueSourceType() != InjectRule.ValueSourceType.VARIABLE
                             ? "\"" + rule.staticValue() + "\""
                             : "$" + rule.valueSourceKey(),

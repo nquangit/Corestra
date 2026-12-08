@@ -50,7 +50,8 @@ class RuleFieldUsageTest {
                 InjectRule.Target.REQUEST_JSON_PATH);
         for (InjectRule.Target target : InjectRule.Target.values()) {
             boolean rawBody = target == InjectRule.Target.REQUEST_RAW_BODY_APPEND
-                    || target == InjectRule.Target.REQUEST_RAW_BODY_REPLACE;
+                    || target == InjectRule.Target.REQUEST_RAW_BODY_REPLACE
+                    || target == InjectRule.Target.REQUEST_AWS_SIGV4;
             assertEquals(!rawBody, target.usesTargetSelector(), target.name());
             assertEquals(named.contains(target), target.usesWriteStrategy(), target.name());
         }
