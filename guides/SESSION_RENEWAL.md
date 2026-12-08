@@ -4,41 +4,25 @@ Session Handler làm mới authentication và inject những field đã được
 không tự tái tạo trang, form hoặc transaction context của ứng dụng sau một lần login.
 Một request có cookie mới vẫn có thể chứa hidden field thuộc phiên trước.
 
-## Đối chiếu evidence ngày 2026-10-02
+## Dấu hiệu nhận biết
 
-Đã kiểm tra offline 14 request/response trong `tmp/evidence.xml`. File được export
-theo thứ tự mới nhất trước; bảng dưới trình bày các mốc theo thứ tự thời gian.
-Không sao chép credential, token, cookie value hoặc dữ liệu tài khoản vào tài liệu này.
+- Login lại thành công (cookie/token mới, trang đã đăng nhập), nhưng request action ngay sau
+  đó vẫn bị 302 về trang login hoặc trang lỗi.
+- Request action mang cookie mới nhưng hidden field (page ID, processor ID, session ID trong
+  body hoặc Referer) vẫn lấy từ form được mở **trước** khi renew.
+- Có cả POST 200 trả trang login/captcha lẫn POST 200 trả trang đã đăng nhập: HTTP 200 riêng
+  lẻ không chứng minh login thành công.
 
-| Thời điểm GMT+07:00 | Request/response | Nhận xét |
-| --- | --- | --- |
-| 13:36:08 | GET trang chức năng, HTTP 200 | Response chứa form với `dse_pageId=5`, `dse_processorState=tattoanPage` và một `dse_processorId`. Form thuộc session trước renew. |
-| 13:36:32–13:36:33 | Một chuỗi login trước đó | POST trả 200 nhưng HTML vẫn là trang login/captcha, không có cookie `token` mới. HTTP 200 riêng lẻ không chứng minh login thành công. |
-| 13:36:34–13:36:35 | Chuỗi login tiếp theo | POST trả 200, HTML `ACB Online`, có cookie `token` mới và các link điều hướng mang `dse_pageId=2`. |
-| 13:36:36 | POST action đang chờ, HTTP 302 | `JSESSIONID` khớp session của chuỗi login thành công; `token` khớp cookie trong response login; `dse_sessionId` trong body khớp session mới. Nhưng page ID, processor state và processor ID vẫn lấy từ form lúc 13:36:08. |
-| 13:36:37–13:36:39 | GET theo redirect, tiếp tục HTTP 302 | Các request luân phiên giữa endpoint mở login và trang chưa login. Request tiếp tục mang cặp cookie auth đã inject; các response mở login có cấp `JSESSIONID` khác. |
-
-`dse_processorId` trong POST action xuất hiện đúng một lần trong response trang chức
-năng lúc 13:36:08, và không xuất hiện trong response login thành công lúc 13:36:35.
-Referer của action cũng còn chứa session ID của trang trước renew.
-
-Đây là bằng chứng request đang trộn authentication mới với form context cũ. Việc
-backend kiểm tra processor ID theo session/page, hay một điều kiện khác, cần kiểm
-chứng thêm; evidence không chứa code hoặc log phía server. Cookie `TS*` cũng khác
-giữa hai chuỗi, nhưng hiện không có bằng chứng đủ để quy lỗi cho chúng và người dùng
-xác nhận chúng không cần được quản lý trong cấu hình này.
+Khi đó request đang trộn authentication mới với form context cũ.
 
 ## Kiểm chứng giả thuyết form context
 
 1. Sau khi renew xong, mở lại trang chức năng bằng cùng session mới.
-2. Lấy toàn bộ hidden field từ form vừa trả về, gồm `dse_sessionId`, `dse_pageId`,
-   `dse_processorState`, `dse_processorId` và các field khác ứng dụng yêu cầu.
+2. Lấy toàn bộ hidden field từ form vừa trả về, ví dụ `sessionId`, `pageId`,
+   `processorState`, `processorId` và các field khác ứng dụng yêu cầu.
 3. Dùng request kiểm tra phù hợp với các field mới và cùng cặp cookie của session đó.
 4. Đối chiếu với request giữ processor ID cũ nhưng dùng cookie mới. Nếu trường hợp
    context mới chạy được, đó là bằng chứng mạnh hơn về ràng buộc form với session.
-
-Tài liệu này chưa chứng minh bước 3 thành công trên server thực. Không thực hiện
-request mạng nào trong quá trình đọc evidence.
 
 ## Cấu hình flow cho ứng dụng có form context
 
@@ -66,7 +50,7 @@ Với **Proxy/Scanner**, có thể dùng auto-trigger trên step action:
    operation dùng chung một endpoint nên chỉ match path là chưa đủ.
 5. Kiểm tra các request setup thực sự dùng session mới và bắt đầu điều hướng từ
    context hiện tại. Request GET đã capture từ trang cũ có thể chứa page ID cũ;
-   chỉ thay `dse_sessionId` trong URL vẫn chưa đủ.
+   chỉ thay session ID trong URL vẫn chưa đủ.
 
 Trong **Auto Trigger Flow**, có thể chọn **Auth Profile** để cung cấp credentials
 và các biến `auth.*` hiện có cho prerequisite. Chọn profile không tự login, không
@@ -80,7 +64,7 @@ khi chạy sẽ dừng trước khi gửi bước cần nó. Xem
 ## Tiêu chí login thành công
 
 Cấu hình Auth Provider dựa vào response nghiệp vụ, không chỉ `STATUS_CODE=200`.
-Evidence này có cả POST 200 trả trang captcha/login và POST 200 trả trang đã đăng nhập.
+Một số ứng dụng trả POST 200 cho cả trang captcha/login lẫn trang đã đăng nhập.
 Chọn success/failure rule dựa trên dấu hiệu ổn định của trang đã login, hoặc một
 validate flow phù hợp, để tránh đánh dấu phiên chưa đăng nhập là fresh.
 
