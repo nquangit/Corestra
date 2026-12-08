@@ -33,6 +33,13 @@ public final class ManualTestRunner {
     public Outcome run(FlowDefinition flow, int first, int last, boolean singleStep, Map<String, String> variables,
                        State previous, ManualRunOptions options, AtomicBoolean cancelled,
                        java.util.function.Consumer<StepExecutionProgress> progress) {
+        return run(UUID.randomUUID().toString(), flow, first, last, singleStep, variables, previous, options, cancelled, progress);
+    }
+
+    /** Same, with a caller-chosen run id (lanes map Flow Log entries back to their actor by it). */
+    public Outcome run(String runId, FlowDefinition flow, int first, int last, boolean singleStep, Map<String, String> variables,
+                       State previous, ManualRunOptions options, AtomicBoolean cancelled,
+                       java.util.function.Consumer<StepExecutionProgress> progress) {
         if (cancelled.get() || Thread.currentThread().isInterrupted()) throw new dev.nquangit.corestra.session.SessionBindingException("Manual run cancelled");
         if (first < 0 || last >= flow.steps().size() || first > last) throw new IllegalArgumentException("Select a valid request range");
         if (!flow.enabled()) throw new IllegalArgumentException("Manual draft is disabled");
@@ -60,7 +67,7 @@ public final class ManualTestRunner {
         var runnable = new FlowDefinition(flow.id(), flow.name(), flow.description(), true, steps, flow.rules(), AggregationPlan.disabled(), FlowTriggerConfig.none());
         boolean same = options.equals(previous.options());
         Map<String, String> metadata = Map.of(ManualRequestTemplate.ENABLED, "true", FlowInputValidator.REQUIRE_INPUTS, "true");
-        var context = new ExecutionContext(UUID.randomUUID().toString(), flow.id(), metadata, variables, "",
+        var context = new ExecutionContext(Objects.requireNonNull(runId), flow.id(), metadata, variables, "",
                 same ? previous.history() : Map.of(), System.currentTimeMillis(), 0);
         try (var active = transport.begin(context.runId(), options, same ? previous.binding() : Map.of(), cancelled)) {
             if (cancelled.get()) throw new dev.nquangit.corestra.session.SessionBindingException("Manual run cancelled");

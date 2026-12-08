@@ -59,7 +59,10 @@ everything and registers tabs, context menus, the session-handling action and HT
   (send mode from `ProjectSettings`, overridable per step).
 - **Three `FlowEngine` instances**: main (session-aware), `accessFlowEngine` (uses
   `ActorIsolatedHttpClient` so project sessions never overwrite the tested actor), and the Manual
-  Testing engine (own repository document).
+  Testing engine (own repository document). Manual actor lanes: `manual.ManualLaneRunner` runs one range per
+  lane through `ManualTestRunner.run(runId, …)` (whole range per lane, sequential or parallel); `ManualLane`/
+  `ManualLaneStore` (key `corestra.manual.lanes`) persist lanes per flow; `ManualLane.validate` forbids two lanes
+  on one session (same FIXED profile, or >1 SCOPED/ASK).
 - `SessionManager` is late-bound through an `AtomicReference` to break the engine ↔ session cycle.
 - Three independent automatic paths on live traffic — keep them separate:
   `CorestraSessionHandlingAction` (Burp session rules), `CorestraSessionHttpHandler`

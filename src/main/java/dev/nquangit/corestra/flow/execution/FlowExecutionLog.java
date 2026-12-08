@@ -47,7 +47,8 @@ public final class FlowExecutionLog {
     /** Adds all step records from one completed flow run. */
     public void record(ExecutionResult result) {
         Objects.requireNonNull(result, "result");
-        String runId = UUID.randomUUID().toString();
+        // The engine run id lets Manual Testing lanes find their own entries.
+        String runId = result.finalContext().map(ExecutionContext::runId).orElseGet(() -> UUID.randomUUID().toString());
         synchronized (entries) {
             if (result.stepRecords().isEmpty()) {
                 entries.addFirst(new Entry(runId, result.flowId(), result.flowName(), "", result.success(),
