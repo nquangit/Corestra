@@ -13,6 +13,7 @@ import dev.nquangit.corestra.session.SessionTargeting;
 import dev.nquangit.corestra.ui.component.ChooserPopup;
 import dev.nquangit.corestra.ui.component.Toast;
 
+import javax.swing.text.JTextComponent;
 import java.awt.Component;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -119,20 +120,52 @@ public final class InsertVariableAction {
         return result;
     }
 
-    /** Writes {@code placeholder} over the editor's selection, or at its caret. */
-    public static void insert(MessageEditorHttpRequestResponse editor, String placeholder, Component anchor) {
-        if (editor.selectionContext() == MessageEditorHttpRequestResponse.SelectionContext.RESPONSE) {
+    /**
+     * Where a pick is written, captured when the picker opens (the picker then takes focus).
+     *
+     * @param editor the Burp editor event
+     * @param text Burp's editor text component when the event came from one, else null
+     * @param start selection start (caret when nothing is selected), in {@code text}'s characters or else raw bytes
+     * @param end selection end (exclusive)
+     */
+    public record Target(MessageEditorHttpRequestResponse editor, JTextComponent text, int start, int end) {
+    }
+
+    /**
+     * Captures the selection now. Burp's offsets index the raw request bytes, but the user selects in the text
+     * the editor shows (Pretty view reformats bodies, multi-byte UTF-8 is one character), so the visible text
+     * component is used whenever the event came from one.
+     */
+    public static Target target(MessageEditorHttpRequestResponse editor, Component anchor) {
+        if (anchor instanceof JTextComponent text && text.isEditable()) {
+            return new Target(editor, text, text.getSelectionStart(), text.getSelectionEnd());
+        }
+        int caret = editor.caretPosition();
+        Range range = editor.selectionOffsets().orElse(null);
+        return new Target(editor, null, range == null ? caret : range.startIndexInclusive(),
+                range == null ? caret : range.endIndexExclusive());
+    }
+
+    /** Writes {@code placeholder} over the captured selection, or at the captured caret. */
+    public static void insert(Target target, String placeholder, Component anchor) {
+        if (target.editor().selectionContext() == MessageEditorHttpRequestResponse.SelectionContext.RESPONSE) {
             Toast.show(anchor, "Corestra: put the caret in the request, not the response");
             return;
         }
-        HttpRequest request = editor.requestResponse().request();
-        int caret = editor.caretPosition();
-        Range range = editor.selectionOffsets().orElse(null);
-        int start = range == null ? caret : range.startIndexInclusive();
-        int end = range == null ? caret : range.endIndexExclusive();
-        byte[] updated = splice(request.toByteArray().getBytes(), start, end, placeholder);
+        if (target.text() != null) {
+            JTextComponent text = target.text();
+            int length = text.getDocument().getLength();
+            int start = Math.max(0, Math.min(target.start(), length));
+            text.select(start, Math.max(start, Math.min(target.end(), length)));
+            text.replaceSelection(placeholder); // same path as typing, so Burp keeps its message in sync
+            text.requestFocusInWindow();
+            Toast.show(anchor, "Corestra: inserted " + placeholder);
+            return;
+        }
+        HttpRequest request = target.editor().requestResponse().request();
+        byte[] updated = splice(request.toByteArray().getBytes(), target.start(), target.end(), placeholder);
         try {
-            editor.setRequest(HttpRequest.httpRequest(request.httpService(), ByteArray.byteArray(updated)));
+            target.editor().setRequest(HttpRequest.httpRequest(request.httpService(), ByteArray.byteArray(updated)));
         } catch (RuntimeException readOnly) {
             Toast.show(anchor, "Corestra: this editor is read-only");
             return;
@@ -144,6 +177,7 @@ public final class InsertVariableAction {
     public static void choose(Component anchor, List<SessionProfile> profiles,
                               Function<SessionProfile, Map<String, String>> values,
                               MessageEditorHttpRequestResponse editor) {
+        Target target = target(editor, anchor);
         Offer offer = offer(profiles, editor.requestResponse().request(), values, System.currentTimeMillis());
         if (offer.variables().isEmpty()) {
             Toast.show(anchor, NONE);
@@ -151,6 +185,6 @@ public final class InsertVariableAction {
         }
         ChooserPopup.show(anchor, TITLE, offer.subtitle(), offer.variables().stream()
                 .map(v -> new ChooserPopup.Option(v.placeholder(), v.detail(), false, false,
-                        () -> insert(editor, v.placeholder(), anchor))).toList());
+                        () -> insert(target, v.placeholder(), anchor))).toList());
     }
 }

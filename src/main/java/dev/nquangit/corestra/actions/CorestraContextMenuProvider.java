@@ -184,6 +184,7 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
             none.setToolTipText(InsertVariableAction.NONE);
             return none;
         }
+        InsertVariableAction.Target target = InsertVariableAction.target(editor, anchor); // before the menu takes focus
         JMenu menu = new JMenu(title);
         JMenuItem info = new JMenuItem(offer.subtitle());
         info.setEnabled(false);
@@ -191,7 +192,7 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
         menu.addSeparator();
         for (InsertVariableAction.Variable variable : offer.variables()) {
             JMenuItem item = new JMenuItem(variable.placeholder() + "  —  " + variable.detail());
-            item.addActionListener(e -> InsertVariableAction.insert(editor, variable.placeholder(), anchor));
+            item.addActionListener(e -> InsertVariableAction.insert(target, variable.placeholder(), anchor));
             menu.add(item);
         }
         return menu;

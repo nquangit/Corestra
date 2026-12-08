@@ -1,7 +1,11 @@
 package dev.nquangit.corestra.actions;
 
 import dev.nquangit.corestra.http.transform.Totp;
+import burp.api.montoya.ui.contextmenu.MessageEditorHttpRequestResponse;
 import org.junit.jupiter.api.Test;
+
+import javax.swing.JTextArea;
+import java.lang.reflect.Proxy;
 
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
@@ -42,6 +46,42 @@ class InsertVariableActionTest {
         assertEquals("a b", InsertVariableAction.preview("session.x", "a\n b"));
         assertEquals("(empty)", InsertVariableAction.preview("session.x", ""));
         assertTrue(InsertVariableAction.preview("session.x", "y".repeat(60)).endsWith("…"));
+    }
+
+    @Test
+    void writesIntoTheVisibleEditorTextOverTheSelectionCapturedWhenInvoked() {
+        // Pretty view: the editor shows reformatted JSON (and "ư" is one character but two UTF-8 bytes),
+        // so the visible offsets don't match the raw request bytes.
+        JTextArea area = new JTextArea("POST /a HTTP/1.1\n\n{\n  \"name\": \"Hưng\",\n  \"id\": \"42\"\n}");
+        int start = area.getText().indexOf("42");
+        area.select(start, start + 2);
+        InsertVariableAction.Target target = InsertVariableAction.target(requestEditor(), area);
+        area.select(0, 0); // the picker took focus; the live selection no longer matters
+
+        InsertVariableAction.insert(target, "{{auth.id}}", area);
+
+        assertEquals("POST /a HTTP/1.1\n\n{\n  \"name\": \"Hưng\",\n  \"id\": \"{{auth.id}}\"\n}", area.getText());
+    }
+
+    @Test
+    void insertsAtTheCapturedCaretWithoutSelection() {
+        JTextArea area = new JTextArea("GET /a HTTP/1.1\nX-Token: \n");
+        area.setCaretPosition(area.getText().indexOf('\n', 16));
+        InsertVariableAction.Target target = InsertVariableAction.target(requestEditor(), area);
+        area.setCaretPosition(0);
+
+        InsertVariableAction.insert(target, "{{auth.token}}", area);
+
+        assertEquals("GET /a HTTP/1.1\nX-Token: {{auth.token}}\n", area.getText());
+    }
+
+    private static MessageEditorHttpRequestResponse requestEditor() {
+        return (MessageEditorHttpRequestResponse) Proxy.newProxyInstance(
+                MessageEditorHttpRequestResponse.class.getClassLoader(), new Class<?>[]{MessageEditorHttpRequestResponse.class},
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "selectionContext" -> MessageEditorHttpRequestResponse.SelectionContext.REQUEST;
+                    default -> throw new UnsupportedOperationException(method.getName());
+                });
     }
 
     private static String text(byte[] bytes) {
