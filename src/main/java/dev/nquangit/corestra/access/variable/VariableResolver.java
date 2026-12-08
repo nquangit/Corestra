@@ -1,6 +1,7 @@
 package dev.nquangit.corestra.access.variable;
 
 import dev.nquangit.corestra.http.transform.Totp;
+import dev.nquangit.corestra.http.transform.TotpReplayGuard;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -14,6 +15,7 @@ public final class VariableResolver {
     /** Placeholder prefix rendering the current TOTP code of a stored secret, e.g. {@code {{totp:data.otpSecret}}}. */
     public static final String TOTP_PREFIX = "totp:";
     private final RuntimeValueProvider runtimeValueProvider;
+    private final boolean guardTotp;
 
     /**
      * Creates a resolver.
@@ -21,7 +23,13 @@ public final class VariableResolver {
      * @param runtimeValueProvider the provider for generated runtime values
      */
     public VariableResolver(RuntimeValueProvider runtimeValueProvider) {
+        this(runtimeValueProvider, true);
+    }
+
+    /** Creates a resolver, optionally bypassing fresh-code waits for synchronized race requests. */
+    public VariableResolver(RuntimeValueProvider runtimeValueProvider, boolean guardTotp) {
         this.runtimeValueProvider = Objects.requireNonNull(runtimeValueProvider, "runtimeValueProvider");
+        this.guardTotp = guardTotp;
     }
 
     /**
@@ -107,7 +115,9 @@ public final class VariableResolver {
             return secret;
         }
         try {
-            String code = Totp.code(secret.value().orElseThrow(), System.currentTimeMillis());
+            String secretValue = secret.value().orElseThrow();
+            long now = System.currentTimeMillis();
+            String code = Totp.code(secretValue, guardTotp ? TotpReplayGuard.sendTime(secretValue, now) : now);
             return ResolutionResult.resolved(code, secret.ref().orElseThrow(), secret.warning());
         } catch (IllegalArgumentException exception) {
             return unresolved(expression, trimmed, secret.ref(), VariableErrorType.INVALID_KEY,

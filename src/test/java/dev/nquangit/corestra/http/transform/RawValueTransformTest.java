@@ -102,4 +102,15 @@ class RawValueTransformTest {
         assertEquals("352441c2", service.applyBytes(bytes, List.of("crc32")).value());
         assertTrue(service.validateBytesChain(List.of("substring:0:3", "md5", "uppercase")).isEmpty());
     }
+
+    @Test
+    void hmacAndBase64UrlEncodeConsumeExactRawBytes() {
+        byte[] bytes = {(byte) 0xff, 0};
+
+        assertEquals("4bed44449172c3c1a39a980872366d87796ae36d7254a92fd1148b855cfcc6df",
+                service.applyBytes(bytes, List.of("hmac:sha256:Jefe")).value());
+        assertEquals("_wA", service.applyBytes(bytes, List.of("base64UrlEncode")).value());
+        assertTrue(service.validateBytesChain(List.of("hmacBase64:sha256:Jefe")).isEmpty());
+        assertTrue(service.validateBytesChain(List.of("base64UrlEncode")).isEmpty());
+    }
 }

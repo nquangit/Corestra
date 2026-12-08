@@ -110,6 +110,11 @@ public final class CorestraBootstrap {
                 new SwingPromptService(promptOwner::get);
         InjectionService injectionService = new InjectionService(prompts);
         ProjectSettingsRepository settingsRepo = new ProjectSettingsRepository(api.persistence());
+        String freshCodesPref = "corestra.totp.freshCodes";
+        Boolean storedFreshCodes = api.persistence().preferences().getBoolean(freshCodesPref);
+        boolean freshCodes = storedFreshCodes == null || storedFreshCodes;
+        dev.nquangit.corestra.http.transform.TotpReplayGuard.setEnabled(freshCodes);
+        dev.nquangit.corestra.http.transform.TotpReplayGuard.setNotice(api.logging()::logToOutput);
         TransformGroups.install(() -> settingsRepo.load().transformGroups(),
                 groups -> settingsRepo.save(settingsRepo.load().withTransformGroups(groups)));
         var trafficOrigin = new CorestraTrafficOrigin();
@@ -164,6 +169,7 @@ public final class CorestraBootstrap {
 
         ServiceRegistry registry = new ServiceRegistry(api, flowRepository, flowEngine);
         registry.registerCloseable(TransformGroups::reset);
+        registry.registerCloseable(dev.nquangit.corestra.http.transform.TotpReplayGuard::reset);
         registry.registerCloseable(globalRetryHandler);
         registry.registerCloseable(trafficOrigin);
 
@@ -219,10 +225,13 @@ public final class CorestraBootstrap {
                 requestAdapter,
                 redactionService,
                 authClock);
+        // Race requests and UI previews must not wait for or reserve fresh TOTP codes.
+        TemplateRenderer raceTemplateRenderer = new TemplateRenderer(
+                new VariableResolver(new DefaultRuntimeValueProvider(), false));
         AccessTargetRequestPreparer raceRequestPreparer = new AccessTargetRequestPreparer(
-                accessRequestTemplateRenderer,
+                new AccessRequestTemplateRenderer(raceTemplateRenderer),
                 accessStoreFactory,
-                new ManualAuthApplier(accessTemplateRenderer),
+                new ManualAuthApplier(raceTemplateRenderer),
                 requestAdapter);
         SingleAccessTestRunner accessRunner = new SingleAccessTestRunner(
                 accessRequestTemplateRenderer,
@@ -255,7 +264,7 @@ public final class CorestraBootstrap {
         AccessUiController accessUiController = new AccessUiController(
                 accessRepository,
                 new dev.nquangit.corestra.access.id.UuidAccessIdGenerator(),
-                accessRequestTemplateRenderer,
+                new AccessRequestTemplateRenderer(raceTemplateRenderer), // preview/validation must not reserve TOTP codes
                 accessStoreFactory,
                 accessRunner,
                 accessPlanRunner,
@@ -343,6 +352,14 @@ public final class CorestraBootstrap {
         javax.swing.JCheckBox updateToggle = new javax.swing.JCheckBox(
                 "Check for Corestra updates on startup (one request to github.com)", checkUpdates);
         updateToggle.addActionListener(e -> api.persistence().preferences().setBoolean(updatePref, updateToggle.isSelected()));
+        javax.swing.JCheckBox freshCodesToggle = new javax.swing.JCheckBox(
+                "TOTP: wait for a fresh code instead of resending one already used (servers reject reused codes)",
+                freshCodes);
+        freshCodesToggle.addActionListener(e -> {
+            boolean selected = freshCodesToggle.isSelected();
+            api.persistence().preferences().setBoolean(freshCodesPref, selected);
+            dev.nquangit.corestra.http.transform.TotpReplayGuard.setEnabled(selected);
+        });
         // Hotkeys + context menu share one send path; hotkeys live in Burp preferences (all projects).
         var flowSender = new dev.nquangit.corestra.actions.FlowSender(controller, manualController,
                 manualPanel::assertIdle, rootPanel::showManualTesting);
@@ -358,6 +375,8 @@ public final class CorestraBootstrap {
         extensionSettings.setLayout(new javax.swing.BoxLayout(extensionSettings, javax.swing.BoxLayout.Y_AXIS));
         updateToggle.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
         extensionSettings.add(updateToggle);
+        freshCodesToggle.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
+        extensionSettings.add(freshCodesToggle);
         var hotkeyPanel = new dev.nquangit.corestra.ui.project.HotkeySettingsPanel(hotkeys.current(), updated -> {
             updated.save(api.persistence().preferences());
             hotkeys.apply(updated);

@@ -69,6 +69,36 @@ class InjectionServiceTest {
         assertEquals("X-Variable: " + generated, result.headers().get(1));
     }
 
+    @Test
+    void resolvesTemplateVariablesInsideTransformArguments() {
+        InjectRule rule = new InjectRule("signed", "Signed", true, Target.REQUEST_HEADER, "X-Signature",
+                ValueSourceType.VARIABLE, "message", "", WriteStrategy.OVERWRITE,
+                List.of("hmac:sha256:{{credentials.api_secret}}"));
+
+        RequestMutationResult result = service.applyRequired(List.of(rule),
+                Map.of("message", "what do ya want for nothing?", "credentials.api_secret", "Jefe"),
+                request("GET / HTTP/1.1", List.of(), ""));
+
+        assertEquals(List.of("X-Signature: 5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"),
+                result.headers());
+    }
+
+    @Test
+    void missingTransformArgumentVariableSkipsOptionalRuleAndRejectsRequiredRule() {
+        InjectRule rule = new InjectRule("signed", "Signed", true, Target.REQUEST_HEADER, "X-Signature",
+                ValueSourceType.STATIC, "", "message", WriteStrategy.OVERWRITE,
+                List.of("hmac:sha256:{{credentials.api_secret}}"));
+        InjectionService.MutableHttpRequest request = request("GET / HTTP/1.1", List.of("X-Signature: old"), "");
+
+        RequestMutationResult optional = service.apply(List.of(rule), Map.of(), request);
+
+        assertEquals(List.of("X-Signature: old"), optional.headers());
+        assertTrue(optional.diagnostics().stream().anyMatch(message -> message.contains("credentials.api_secret")));
+        IllegalArgumentException required = assertThrows(IllegalArgumentException.class,
+                () -> service.applyRequired(List.of(rule), Map.of(), request));
+        assertTrue(required.getMessage().contains("credentials.api_secret"), required::getMessage);
+    }
+
     // -----------------------------------------------------------------------
     // Helpers
     // -----------------------------------------------------------------------

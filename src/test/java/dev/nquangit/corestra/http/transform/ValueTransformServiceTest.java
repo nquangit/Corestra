@@ -3,6 +3,7 @@ package dev.nquangit.corestra.http.transform;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -102,5 +103,60 @@ class ValueTransformServiceTest {
                         + "2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f",
                 service.apply("abc", List.of("sha512")).value());
         assertEquals("352441c2", service.apply("abc", List.of("crc32")).value());
+    }
+
+    @Test
+    void computesHmacHexAndBase64WithoutLeakingTheKey() {
+        String message = "what do ya want for nothing?";
+
+        assertEquals("5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843",
+                service.apply(message, List.of("hmac:SHA256:Jefe")).value());
+        assertEquals("W9zBRr9gdU5qBCQmCJV1x1oAPwidJzmDnexYuWTsOEM=",
+                service.apply(message, List.of("hmacBase64:sha256:Jefe")).value());
+        assertEquals("5fe8c3decc0fafeab04938b9a1c5b59aa8e41154047783e68ca1b8278fed4cf1",
+                service.apply(message, List.of("hmac:sha256:Je:fe")).value());
+        ValueTransformResult invalid = service.apply(message, List.of("hmac:nope:SENSITIVE_KEY"));
+        assertFalse(invalid.success());
+        assertFalse(invalid.error().contains("SENSITIVE_KEY"));
+    }
+
+    @Test
+    void computesPkceS256Rfc7636AppendixBVector() {
+        assertEquals("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+                service.apply("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk", List.of("pkceS256")).value());
+    }
+
+    @Test
+    void roundTripsUnpaddedBase64UrlAndAcceptsPadding() {
+        assertEquals("aGk", service.apply("hi", List.of("base64UrlEncode")).value());
+        assertEquals("hi", service.apply("aGk", List.of("base64UrlDecode")).value());
+        assertEquals("hi", service.apply("aGk=", List.of("base64UrlDecode")).value());
+    }
+
+    @Test
+    void decodesJwtPartsAndSelectsScalarArrayAndNestedClaims() {
+        String header = "{\"alg\":\"none\",\"typ\":\"JWT\"}";
+        String payload = "{\"sub\":\"alice\",\"realm_access\":{\"roles\":[\"admin\",\"user\"]}}";
+        String jwt = jwt(header, payload);
+
+        assertEquals(header, service.apply(jwt, List.of("jwtHeader")).value());
+        assertEquals(payload, service.apply(jwt + ".", List.of("jwtPayload")).value());
+        assertEquals("alice", service.apply(jwt, List.of("jwtClaim:$.sub")).value());
+        assertEquals("admin", service.apply(jwt, List.of("jwtClaim:realm_access.roles[0]")).value());
+        assertEquals("[\"admin\",\"user\"]",
+                service.apply(jwt, List.of("jwtClaim:realm_access.roles")).value());
+
+        ValueTransformResult missing = service.apply(jwt, List.of("jwtClaim:missing"));
+        assertFalse(missing.success());
+        assertTrue(missing.error().contains("claim not found: missing"), missing::error);
+        ValueTransformResult malformed = service.apply("Bearer " + jwt, List.of("jwtPayload"));
+        assertFalse(malformed.success());
+        assertTrue(malformed.error().contains("not a JWT"), malformed::error);
+    }
+
+    private static String jwt(String header, String payload) {
+        Base64.Encoder encoder = Base64.getUrlEncoder().withoutPadding();
+        return encoder.encodeToString(header.getBytes(java.nio.charset.StandardCharsets.UTF_8)) + "."
+                + encoder.encodeToString(payload.getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 }

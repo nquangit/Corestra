@@ -34,6 +34,7 @@ final class ValueTransformHelp {
             urlEncode / urlDecode             UTF-8 form encoding (+ means space)
             base64Encode                      Raw bytes → Base64; text uses UTF-8
             base64Decode                      Base64 → UTF-8 text
+            base64UrlEncode / base64UrlDecode URL-safe Base64 without padding / decode to UTF-8
             hexEncode                         Raw bytes or UTF-8 text → hex
             decodeText[:CHARSET]               Raw bytes → text; default UTF-8, strict
             substring:START[:END]             Slice bytes/text; 0-based, END exclusive
@@ -44,6 +45,11 @@ final class ValueTransformHelp {
                                               Inject rules only (an extracted code expires);
                                               e.g. totp, totp:8, totp::60, totp:6:30:SHA256
             md5 / sha1 / sha256 / sha512 / crc32 Checksum of bytes or UTF-8 text → lowercase hex
+            hmac:ALG:KEY                      HMAC → lowercase hex; ALG md5/sha1/sha256/sha384/sha512
+            hmacBase64:ALG:KEY                HMAC → standard padded Base64; KEY may contain ':'
+            pkceS256                          SHA-256(ASCII verifier) → unpadded Base64URL
+            jwtHeader / jwtPayload            Decode JWT JSON without signature verification
+            jwtClaim:PATH                     Payload claim via dot/array path, e.g. roles[0]
             group:NAME                        Run a project transform group (Groups menu)
 
             Bearer example: prefix:Bearer followed by ONE space.
@@ -135,8 +141,8 @@ final class ValueTransformHelp {
             ValueTransformResult result;
             try {
                 result = inputType.getSelectedIndex() == 0
-                        ? new ValueTransformService().apply(sample.getText(), RuleEditorDialog.transformLines(transforms.getText()))
-                        : new ValueTransformService().applyBytes(HexFormat.of().parseHex(sample.getText().replaceAll("\\s+", "")),
+                        ? ValueTransformService.preview().apply(sample.getText(), RuleEditorDialog.transformLines(transforms.getText()))
+                        : ValueTransformService.preview().applyBytes(HexFormat.of().parseHex(sample.getText().replaceAll("\\s+", "")),
                                 RuleEditorDialog.transformLines(transforms.getText()));
             } catch (IllegalArgumentException exception) {
                 status.setText("Invalid raw hex input: " + exception.getMessage());

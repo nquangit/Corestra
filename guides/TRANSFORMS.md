@@ -86,11 +86,20 @@ Tên operation không phân biệt hoa/thường. Các đối số là văn bả
 | `replaceRegex:PATTERN=>REPLACEMENT` | Java regex, thay mọi match | `replaceRegex:user-(\d+)=>id:$1` trên `user-123` → `id:123` |
 | `totp[:DIGITS[:PERIOD[:ALGORITHM]]]` | Secret Base32 hoặc `otpauth://` URI → mã TOTP hiện tại. **Chỉ dùng ở Inject Rule**; Extract Rule từ chối | `totp`, `totp:8`, `totp::60`, `totp:6:30:SHA256` → `287082` |
 | `md5`, `sha1`, `sha256`, `sha512`, `crc32` | Checksum của raw bytes hoặc text UTF-8 → hex chữ thường | `sha256` trên `abc` → `ba7816bf…15ad`; `crc32` trên `abc` → `352441c2` |
+| `hmac:ALG:KEY`, `hmacBase64:ALG:KEY` | HMAC (ALG `md5`/`sha1`/`sha256`/`sha384`/`sha512`) của raw bytes hoặc text UTF-8 → hex / Base64. KEY là phần còn lại (được chứa `:`); ở Inject Rule KEY có thể là placeholder | `hmac:sha256:Jefe` trên `what do ya want for nothing?` → `5bdcc146…3843`; `hmac:sha256:{{credentials.api_secret}}` |
+| `pkceS256` | PKCE: code_verifier → code_challenge (Base64URL của SHA-256, không padding) | `dBjftJeZ…jXk` → `E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM` |
+| `base64UrlEncode`, `base64UrlDecode` | Base64URL (không padding khi encode; decode nhận cả có/không padding) | `?>` → `Pz4` |
+| `jwtHeader`, `jwtPayload` | Giải mã phần header / payload của JWT thành JSON, **không** kiểm tra chữ ký | `eyJhbGciOi…` → `{"sub":"alice",…}` |
+| `jwtClaim:PATH` | Đọc một claim trong payload; object/array trả JSON | `jwtClaim:sub`, `jwtClaim:realm_access.roles[0]` |
 | `group:NAME` | Chạy transform group `NAME` của project (mục 6) | `group:jwt-payload` |
 
 `stripPrefix`/`stripSuffix` phân biệt hoa/thường; không khớp thì giữ nguyên. Substring trên text dùng vị trí ký tự UTF-16 của Java; trên raw body dùng vị trí byte. END có thể bỏ trống (`substring:2:`); index âm, START > END hoặc END vượt độ dài là lỗi.
 
-URL encoding ở đây là kiểu form, không phải encode toàn bộ URL. Query/form injectors đã tự URL-encode giá trị; chỉ thêm `urlEncode` khi endpoint thực sự cần thêm một lớp encoding. Base64 ở đây không phải Base64URL của JWT, cũng không phải bộ giải mã dữ liệu nhị phân tùy ý.
+URL encoding ở đây là kiểu form, không phải encode toàn bộ URL. Query/form injectors đã tự URL-encode giá trị; chỉ thêm `urlEncode` khi endpoint thực sự cần thêm một lớp encoding. `base64Encode`/`base64Decode` là Base64 chuẩn; JWT và PKCE dùng Base64URL (`base64UrlEncode`/`base64UrlDecode`).
+
+Đối số transform trong **Inject Rule** được render placeholder trước khi chạy, nên khóa HMAC có thể lấy từ biến: `hmac:sha256:{{credentials.api_secret}}`. Biến thiếu thì rule bị bỏ qua như template thiếu biến. Lỗi transform HMAC không in khóa ra diagnostic. Ví dụ chữ ký API: rule 1 inject header `X-Timestamp` = `{{runtime.epoch}}`; rule 2 inject header `X-Signature` từ template `{{runtime.epoch}}GET/api/orders` (chế độ TEMPLATE) với transform `hmac:sha256:{{credentials.api_secret}}`. Trong một lần gửi, mọi rule nhận cùng giá trị `{{runtime.epoch}}`, nên timestamp trong header và trong chữ ký khớp nhau.
+
+PKCE: lưu một code_verifier cố định (43–128 ký tự chữ/số, `-._~`) làm credential, ví dụ `credentials.pkce_verifier`. Bước authorize inject `code_challenge` = `{{credentials.pkce_verifier}}` với transform `pkceS256` (và `code_challenge_method=S256`); bước token inject `code_verifier` = `{{credentials.pkce_verifier}}` nguyên văn. Verifier cố định vẫn hợp lệ với server; chỉ không đạt mục đích bảo mật của PKCE, điều không quan trọng khi test.
 
 Regex dùng cú pháp Java. `$1`, `$2` là capture group trong replacement; separator là `=>` đầu tiên. Trong UI nhập `\d`, không phải `\\d` như trong Java string. Đối số prefix/suffix không giải mã escape: `\s` sẽ là hai ký tự nguyên văn.
 
