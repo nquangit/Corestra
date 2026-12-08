@@ -130,6 +130,9 @@ class ManualTestingPanelTest {
             assertEquals(copy.id(),manual.activeFlow().id());
             assertEquals("dup-body",copy.steps().getFirst().requestTemplate().body());
             assertEquals(0,sends.get());
+            // Lane ids are per flow: Watch maps runs to lane ids, so a copy must not share them with the original.
+            var originalIds=panel.lanes(original.id()).stream().map(ManualLane::id).toList();
+            assertTrue(panel.lanes(copy.id()).stream().noneMatch(l->originalIds.contains(l.id())));
         });
     }
     @Test void invalidTargetPreventsSwitchAndKeepsUnsavedEditorContent() throws Exception {
@@ -191,6 +194,22 @@ class ManualTestingPanelTest {
             selectLane(1);vars.addRow(new String[]{"b","2"});
             panel.resetLane(lane(0).id());assertEquals(Map.of("b","2"),table());
             selectLane(0);assertEquals(Map.of(),table());});
+    }
+    @Test void keepVariablesOnSharedOptionChangeKeepsEveryLane() throws Exception {
+        SwingUtilities.invokeAndWait(()->{twoLanes();var vars=field("variables",DefaultTableModel.class);vars.addRow(new String[]{"a","1"});
+            selectLane(1);vars.addRow(new String[]{"b","2"});selectLane(0);
+            field("keepVariables",JCheckBox.class).setSelected(true);
+            field("origins",JTextField.class).setText("https://other.test");field("origins",JTextField.class).postActionEvent();
+            assertEquals(Map.of("a","1"),table());selectLane(1);assertEquals(Map.of("b","2"),table());});
+    }
+    @Test void changingSessionAndProfileWithKeepVariablesDropsTheOldProfileValues() throws Exception {
+        accessRepo.saveAuthProfile(new dev.nquangit.corestra.access.auth.AuthProfile("a1","Alice","","manual",Map.of("username","alice","tenant","t-alice"),null,true));
+        accessRepo.saveAuthProfile(new dev.nquangit.corestra.access.auth.AuthProfile("a2","Bob","","manual",Map.of("username","bob"),null,true));
+        SwingUtilities.invokeAndWait(()->{copy();panel.updateLane(withProfiles(lane(0),"a1",""));
+            field("variables",DefaultTableModel.class).addRow(new String[]{"mine","x"});
+            field("keepVariables",JCheckBox.class).setSelected(true);
+            panel.updateLane(withProfiles(withMode(lane(0),ManualRunOptions.Mode.NONE),"a2",""));
+            assertEquals(Map.of("mine","x","credentials.username","bob"),table());});
     }
     @Test void copyVariablesCopiesDataButNotIdentity() throws Exception {
         SwingUtilities.invokeAndWait(()->{twoLanes();var vars=field("variables",DefaultTableModel.class);

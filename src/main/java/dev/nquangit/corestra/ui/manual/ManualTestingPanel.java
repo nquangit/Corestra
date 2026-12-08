@@ -356,7 +356,9 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         var f = current(flow).orElse(null); if (f == null) return;
         var copy = new FlowDefinition(UUID.randomUUID().toString(), dev.nquangit.corestra.util.Duplicates.copyName(f.name(), controller.flows().stream().map(FlowDefinition::name).toList()),
                 f.description(), f.enabled(), f.steps(), f.rules(), f.aggregation(), f.triggerConfig());
-        saveLanes(copy.id(), lanes(f.id()));
+        // New lane ids: Watch and the log map runs to lane ids, which must not be shared with the original flow.
+        saveLanes(copy.id(), lanes(f.id()).stream().map(l -> new ManualLane(UUID.randomUUID().toString(), l.name(), l.authProfileId(),
+                l.dataProfileId(), l.sessionMode(), l.sessionProfileId())).toList());
         controller.replaceAll(dev.nquangit.corestra.util.Duplicates.insertAfter(controller.flows(), controller.flows().indexOf(f), copy));
         controller.setActiveFlow(copy);
         status("Duplicated ‘" + f.name() + "’. Runtime variables and session binding are not copied.");
@@ -429,6 +431,9 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         }
         Map<String, ManualRunProgress> progress = new LinkedHashMap<>();
         for (var lane : chosen) { var p = new ManualRunProgress(flow, first, last, mode == 0); progress.put(lane.id(), p); progressByLane.put(new LaneKey(flow.id(), lane.id()), p); }
+        // Forget runs the (bounded) Flow Log no longer holds; only one manual run is active at a time.
+        var logged = log.snapshot().stream().map(FlowExecutionLog.Entry::runId).collect(java.util.stream.Collectors.toSet());
+        runLanes.keySet().retainAll(logged);
         for (var input : inputs) runLanes.put(input.runId(), new LaneKey(flow.id(), input.laneId()));
         var order = laneOrder.getSelectedIndex() == 1 ? ManualLaneRunner.Order.PARALLEL : ManualLaneRunner.Order.ONE_AFTER_ANOTHER;
         cancelled.set(false); setRunning(true); showProgress(); status("Running ‘" + flow.name() + "’…");
@@ -574,7 +579,11 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private void optionsChanged() {
         if (refreshing || running || displayedFlow == null) return;
         Map<String, String> retained = keepVariables.isSelected() ? editedVariables() : Map.of();
+        // Keep variables applies to every actor of the flow, not only the displayed one; bindings are still dropped.
+        Map<LaneKey, Map<String, String>> others = new HashMap<>();
+        if (keepVariables.isSelected()) states.forEach((k, s) -> { if (k.flowId().equals(displayedFlow) && !k.equals(displayedKey())) others.put(k, s.variables()); });
         resetRuntime(); if (!retained.isEmpty()) showVariables(retained);
+        others.forEach((k, vars) -> lane(k.flowId(), k.laneId()).ifPresent(l -> states.put(k, new ManualTestRunner.State(vars, Map.of(), Map.of(), l.options(base())))));
         if (!retained.isEmpty()) status("Session binding cleared; variables deliberately retained. Review actor-specific values before sending.");
     }
     /** Clears the runtime of every actor of the displayed flow. */
@@ -768,7 +777,10 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         saveLanes(displayedFlow, lanes(displayedFlow).stream().map(l -> l.id().equals(target.id()) ? target : l).toList());
         var key = displayedKey();
         if (sessionChanged) {
+            var loaded = profileKeys.get(key);
             dropRuntime(key); showVariables(retained); showProgress(); showResponse();
+            // Retained rows still hold the old profile's values; remember their keys so applyProfileVariables replaces them.
+            if (loaded != null && !retained.isEmpty()) profileKeys.put(key, loaded);
             status(retained.isEmpty() ? "Session of ‘" + next.name() + "’ changed: its runtime was cleared."
                     : "Session binding cleared; variables deliberately retained. Review actor-specific values before sending.");
             applyProfileVariables();
