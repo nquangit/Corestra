@@ -350,7 +350,8 @@ public final class AccessWorkspaceSerializer {
                                 override.id(), override.name(), override.enabled(), override.targetType(),
                                 override.targetKey(), flowExportSanitizer.sanitizeConfiguredValue(
                                         override.targetKey(), override.valueTemplate(), excludeSecrets, true)))
-                        .toList());
+                        .toList(),
+                flowTarget.inlineTemplates());
     }
 
     private AccessTestCase transformTestCase(AccessTestCase testCase, boolean excludeSecrets) {

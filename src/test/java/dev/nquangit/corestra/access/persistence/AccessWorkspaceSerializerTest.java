@@ -105,6 +105,28 @@ class AccessWorkspaceSerializerTest {
     }
 
     @Test
+    void flowTargetInlineTemplatesRoundTripsAndDefaultsToFalseForOldDocuments() {
+        FlowStep step = new FlowStep("step", "Step", true, "",
+                new StoredRequestTemplate("GET", "https", "example.com", 443, "/{{id}}", List.of(), ""),
+                List.of(), List.of(), List.of(), FlowStep.StepErrorStrategy.FAIL_FLOW);
+        FlowDefinition flow = new FlowDefinition("flow", "Flow", "", true, List.of(step), null, null, null);
+        AccessFlowTarget target = new AccessFlowTarget("target", "Target", flow, "flow", "Flow", "hash",
+                "step", true, List.of()).withInlineTemplates(true);
+        AccessWorkspaceDocument document = new AccessWorkspaceDocument(
+                AccessWorkspace.builder().flowTarget(target).build(), List.of());
+        for (ExportMode mode : List.of(ExportMode.FULL_EXPORT, ExportMode.SANITIZED_EXPORT, ExportMode.EXCLUDE_SECRETS)) {
+            AccessWorkspaceDocument restored = serializer.deserialize(serializer.serialize(document, mode));
+            assertTrue(restored.workspace().flowTargets().get("target").inlineTemplates(), mode.name());
+        }
+
+        com.fasterxml.jackson.databind.node.ObjectNode old = serializer.serialize(document, ExportMode.FULL_EXPORT);
+        ((com.fasterxml.jackson.databind.node.ObjectNode) old.get("flowTargets").get("target")).remove("inlineTemplates");
+        AccessFlowTarget legacy = serializer.deserialize(old).workspace().flowTargets().get("target");
+        assertFalse(legacy.inlineTemplates());
+        assertEquals(target.withInlineTemplates(false), legacy);
+    }
+
+    @Test
     void safeExportRemovesHardcodedSecretsFromRulesOverridesAndCapturedResponses() {
         AuthProvider provider = new AuthProvider(
                 "provider", "Provider", "", true, "", "", "",
