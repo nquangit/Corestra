@@ -191,7 +191,7 @@ public final class StepConditionEvaluator {
             case NOT_EQUALS -> !normalize(actualValue, condition).equals(normalize(expected, condition));
             case CONTAINS -> normalize(actualValue, condition).contains(normalize(expected, condition));
             case NOT_CONTAINS -> !normalize(actualValue, condition).contains(normalize(expected, condition));
-            case MATCHES_REGEX -> matchesRegex(actualValue, expected, warnings);
+            case MATCHES_REGEX -> matchesRegex(actualValue, expected, condition.caseSensitive(), warnings);
             case IN -> matchesIn(actualValue, expected, condition);
             case NUMERIC_GT -> compareNumbers(actualValue, expected, warnings)
                     .map(comparison -> comparison > 0)
@@ -273,9 +273,9 @@ public final class StepConditionEvaluator {
         return URLDecoder.decode(value, StandardCharsets.UTF_8);
     }
 
-    private boolean matchesRegex(String actual, String pattern, List<String> warnings) {
+    private boolean matchesRegex(String actual, String pattern, boolean caseSensitive, List<String> warnings) {
         try {
-            return Pattern.compile(pattern).matcher(actual).find();
+            return Pattern.compile(pattern, caseSensitive ? 0 : Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE).matcher(actual).find();
         } catch (PatternSyntaxException exception) {
             warnings.add("Invalid condition regex: " + exception.getMessage());
             return false;

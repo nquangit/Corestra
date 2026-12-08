@@ -179,6 +179,7 @@ public class StepExecutor {
         // 6. Apply extract rules and collect extracted variables
         Map<String, String> extractedVariables = new LinkedHashMap<>();
         for (ExtractRule rule : step.extractRules()) {
+            if (!rule.enabled()) continue;
             ExtractionResult result = extractionService.extract(rule, requestSnapshot, responseSnapshot);
             if (result.isSuccess()) {
                 extractedVariables.put(result.targetVariable(), result.value());

@@ -566,6 +566,7 @@ public final class TeardownFlowRunner {
         HttpMessageSnapshot responseSnapshot = dev.nquangit.corestra.integration.HttpMessageSnapshots.response(response, step.extractRules());
         LinkedHashMap<String, String> extracted = new LinkedHashMap<>();
         for (ExtractRule rule : step.extractRules()) {
+            if (!rule.enabled()) continue;
             ExtractionResult result = extractionService.extract(rule, requestSnapshot, responseSnapshot);
             if (result.isSuccess()) {
                 extracted.put(result.targetVariable(), result.value());

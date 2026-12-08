@@ -331,11 +331,11 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
                 if (recs == null || recs.isEmpty()) continue;
                 StepExecutionRecord rec = recs.getLast();
                 appendAggregatedEntry(aggregated, extractBodyFromRaw(rec.receivedResponse()),
-                        rec.responseStatusCode(), agg.mode(), prereq.id());
+                        rec.responseStatusCode(), agg, prereq.id(), rec.extractedVariables());
             }
             if (triggeredStep.includeInAggregation()) {
                 appendAggregatedEntry(aggregated, responseReceived.bodyToString(),
-                        responseReceived.statusCode(), agg.mode(), triggeredStep.id());
+                        responseReceived.statusCode(), agg, triggeredStep.id(), liveExtracts(triggeredStep, updatedCtx));
             }
             for (int idx = pending.matchedStepIndex + 1; idx <= pending.stopIdx; idx++) {
                 FlowStep next = steps.get(idx);
@@ -343,7 +343,7 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
                 StepExecutionRecord rec = downstream.lastRecords().get(next.id());
                 if (rec == null) continue;
                 appendAggregatedEntry(aggregated, extractBodyFromRaw(rec.receivedResponse()),
-                        rec.responseStatusCode(), agg.mode(), next.id());
+                        rec.responseStatusCode(), agg, next.id(), rec.extractedVariables());
             }
             if (downstream.marker() != null) {
                 aggregated.append(downstream.marker()).append('\n');
@@ -554,7 +554,7 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
             FlowStep step, HttpMessageSnapshot requestSnapshot, HttpMessageSnapshot responseSnapshot,
             ExecutionContext ctx, ExtractRule.SourceSide side) {
         for (var rule : step.extractRules()) {
-            if (side != null && rule.sourceSide() != side) continue;
+            if (!rule.enabled() || (side != null && rule.sourceSide() != side)) continue;
             ExtractionResult result = extractionService.extract(rule, requestSnapshot, responseSnapshot);
             if (result.isSuccess()) {
                 for (var output : dev.nquangit.corestra.flow.execution.FlowInputValidator.scopedOutputs(
@@ -569,11 +569,9 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
 
     /**
      * Returns whether any downstream step in the trigger's range can add content to the live
-     * aggregated response. Selected-extract mode adds nothing for live aggregation, so it never
-     * needs to wait for downstream steps.
+     * aggregated response.
      */
     private static boolean downstreamContributes(AggregationPlan agg, List<FlowStep> steps, PendingTrigger pending) {
-        if (agg.mode() == AggregationPlan.Mode.APPEND_SELECTED_EXTRACTS) return false;
         for (int idx = pending.matchedStepIndex + 1; idx <= pending.stopIdx; idx++) {
             FlowStep step = steps.get(idx);
             if (step.enabled() && step.includeInAggregation()) return true;
@@ -748,16 +746,28 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
         return "";
     }
 
-    private static void appendAggregatedEntry(StringBuilder sb, String body,
-                                               int statusCode, AggregationPlan.Mode mode, String stepId) {
-        switch (mode) {
+    private static void appendAggregatedEntry(StringBuilder sb, String body, int statusCode,
+                                               AggregationPlan agg, String stepId, Map<String, String> extracted) {
+        switch (agg.mode()) {
             case APPEND_RAW_RESPONSES -> sb.append(body == null ? "" : body).append("\n");
             case APPEND_NORMALIZED_SUMMARIES -> sb.append("[Step: ").append(stepId)
                     .append("] Status: ").append(statusCode).append('\n')
                     .append(body == null ? "" : body)
                     .append("\n");
-            case APPEND_SELECTED_EXTRACTS -> {} // no-op: variable extracts not supported for live response
+            case APPEND_SELECTED_EXTRACTS -> dev.nquangit.corestra.flow.execution.ResponseAggregator
+                    .appendSelectedExtracts(sb, extracted, agg.selectedExtractVariables());
         }
+    }
+
+    /** Values the live triggered step's enabled extract rules wrote into the context. */
+    // shortcut: reads the context, so a failed extraction shows an older value of the same name, if any.
+    private static Map<String, String> liveExtracts(FlowStep step, ExecutionContext ctx) {
+        Map<String, String> values = new java.util.LinkedHashMap<>();
+        for (ExtractRule rule : step.extractRules()) {
+            String value = rule.enabled() ? ctx.variables().get(rule.targetVariableName()) : null;
+            if (value != null) values.put(rule.targetVariableName(), value);
+        }
+        return values;
     }
 
     static int resolveStopIndex(List<FlowStep> steps, int matchedIdx,

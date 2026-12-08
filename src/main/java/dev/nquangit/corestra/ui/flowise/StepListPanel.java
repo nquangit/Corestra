@@ -638,7 +638,7 @@ public final class StepListPanel extends JPanel {
         JMenuItem renameItem = new JMenuItem("Rename…");
         renameItem.addActionListener(e -> SwingUtilities.invokeLater(() -> renameStep(step)));
         JMenuItem duplicateItem = new JMenuItem("Duplicate");
-        duplicateItem.setToolTipText("The copy is added disabled, below this step");
+        duplicateItem.setToolTipText("Adds a copy below this step; it starts disabled only when this step has an enabled auto-trigger");
         duplicateItem.addActionListener(e -> duplicateStep(step));
         JMenuItem enableItem = new JMenuItem(step.enabled() ? "Disable" : "Enable");
         enableItem.addActionListener(e -> toggleStepEnabled(step, !step.enabled()));

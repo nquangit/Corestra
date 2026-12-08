@@ -96,6 +96,18 @@ class AutoTriggerDownstreamAggregationTest {
         assertEquals("live-body\nbody-/s2\nbody-/s3\nbody-/s5\n", sendLive(2));
     }
 
+    @Test void selectedExtractsModeListsChosenVariablesFromTriggeredAndDownstreamSteps() {
+        FlowDefinition base = flow(new AggregationPlan(true, AggregationPlan.Mode.APPEND_SELECTED_EXTRACTS, "",
+                List.of("token", "s3value"), true), StepTriggerRule.ExecutionScope.FULL_FLOW, "");
+        List<FlowStep> steps = new ArrayList<>(base.steps());
+        steps.set(2, steps.get(2).withExtractRules(List.of(new ExtractRule("s3", "s3", true, ExtractRule.SourceSide.RESPONSE,
+                ExtractRule.ExtractorType.HEADER, "X-Value", "s3value", List.of()))));
+        handler = handler(new FlowDefinition("f", "Flow", "", true, steps, null, base.aggregation(), null), defaultClient());
+
+        assertEquals("token=live-token\ns3value=from-/s3\n", sendLive(9));
+        assertEquals(List.of("/s2", "/s3", "/s4", "/s5"), sent);
+    }
+
     @Test void stopAtStepBoundsDownstreamAggregation() {
         handler = handler(flow(new AggregationPlan(true, AggregationPlan.Mode.APPEND_RAW_RESPONSES, "", List.of(), true),
                 StepTriggerRule.ExecutionScope.STOP_AT_STEP, "s3"), defaultClient());

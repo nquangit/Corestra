@@ -60,6 +60,17 @@ class SessionSelectionServiceTest {
         assertTrue(manager.existingSessionChoices(new SessionTrafficContext("PROXY", true, "GET", "api.test", "/api", List.of(), "")).isEmpty());
     }
 
+    @Test void choiceLabelsShowNamesNeverIdsAndDisambiguateDuplicates() {
+        for (String id : List.of("7f3c1a2e-uuid-1", "9b2d4e6f-uuid-2")) {
+            var p = profile(id, valid("alice"));
+            repository.saveProfile(new SessionProfile(id, "Alice", true, false, p.scope(), p.authConfig(),
+                    p.scheduler(), p.state(), p.injectionRules(), List.of()));
+        }
+        List<String> labels = manager.existingSessionChoices(TRAFFIC).stream().map(SessionChoice::label).toList();
+        assertEquals(List.of("Alice #1", "Alice #2"), labels.stream().sorted().toList());
+        assertTrue(labels.stream().noneMatch(label -> label.contains("uuid")), labels.toString());
+    }
+
     @Test void partialRulesAndStrategiesThatKeepOriginalAuthenticationAreNotOffered() {
         var complete = profile("valid", valid("alice"));
         for (InjectRule.WriteStrategy strategy : List.of(InjectRule.WriteStrategy.APPEND, InjectRule.WriteStrategy.SKIP_IF_PRESENT)) {

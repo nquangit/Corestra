@@ -489,14 +489,19 @@ public final class SessionManager {
     /** Lists currently usable existing sessions; ordinary profile scope is overridden by explicit choice. */
     public List<SessionChoice> existingSessionChoices(SessionTrafficContext context) {
         ArrayList<SessionChoice> choices = new ArrayList<>();
-        for (SessionProfile profile : repository.loadProfiles()) {
+        List<SessionProfile> profiles = repository.loadProfiles();
+        // Ordinals come from the full profile list so "Name #2" matches the Session Handler table.
+        List<String> names = dev.nquangit.corestra.ui.component.UniqueLabels.of(
+                profiles.stream().map(SessionProfile::name).toList());
+        for (int i = 0; i < profiles.size(); i++) {
+            SessionProfile profile = profiles.get(i);
             ReentrantLock lock = lockFor(profile.id());
             if (!lock.tryLock()) continue;
             try {
                 SessionProfile current = repository.profile(profile.id()).orElse(null);
                 ExistingSessionSnapshot snapshot = existingUsableState(current, context);
                 if (snapshot == null) continue;
-                String label = current.name() + " [" + current.id() + "]";
+                String label = names.get(i);
                 if (current.usesLinkedAuthProfile() && accessRepository != null) {
                     AuthProfile actor = accessRepository.authProfile(current.linkedAuthProfileId()).orElse(null);
                     if (actor != null) label += " — " + actor.name() + (actor.role().isBlank() ? "" : " / " + actor.role());

@@ -64,6 +64,18 @@ class AutoTriggerHttpHandlerTest {
     }
 
     @Test
+    void applyExtractRulesToContext_disabledRuleIsSkipped() {
+        ExtractRule rule = new ExtractRule("rule-off", "Off", false, ExtractRule.SourceSide.RESPONSE,
+                ExtractRule.ExtractorType.BODY_TEXT, null, "capturedBody", List.of());
+        ExecutionContext result = handler().applyExtractRulesToContext(stepWithExtractRules(List.of(rule)),
+                new HttpMessageSnapshot("GET / HTTP/1.1", List.of(), ""),
+                new HttpMessageSnapshot("HTTP/1.1 200 OK", List.of(), "hello-world"),
+                ExecutionContext.start("run-1", "flow-1", Map.of(), 1000L));
+
+        assertNull(result.variables().get("capturedBody"));
+    }
+
+    @Test
     void applyExtractRulesToContext_requestSideHeader_populatesVariable() {
         AutoTriggerHttpHandler handler = handler();
 

@@ -97,20 +97,23 @@ public final class ResponseAggregator {
         List<String> selectedVariables = plan.selectedExtractVariables();
         StringBuilder sb = new StringBuilder();
         for (StepExecutionRecord record : buffer) {
-            Map<String, String> extracted = record.extractedVariables();
-            if (selectedVariables.isEmpty()) {
-                // No filter: include all extracted variables
-                for (Map.Entry<String, String> entry : extracted.entrySet()) {
-                    sb.append(entry.getKey()).append('=').append(entry.getValue()).append('\n');
-                }
-            } else {
-                for (String varName : selectedVariables) {
-                    if (extracted.containsKey(varName)) {
-                        sb.append(varName).append('=').append(extracted.get(varName)).append('\n');
-                    }
+            appendSelectedExtracts(sb, record.extractedVariables(), selectedVariables);
+        }
+        return new AggregatedOutput(sb.toString());
+    }
+
+    /** Appends one step's extracts as {@code key=value} lines; an empty selection means all of them. */
+    public static void appendSelectedExtracts(StringBuilder sb, Map<String, String> extracted, List<String> selectedVariables) {
+        if (selectedVariables.isEmpty()) {
+            for (Map.Entry<String, String> entry : extracted.entrySet()) {
+                sb.append(entry.getKey()).append('=').append(entry.getValue()).append('\n');
+            }
+        } else {
+            for (String varName : selectedVariables) {
+                if (extracted.containsKey(varName)) {
+                    sb.append(varName).append('=').append(extracted.get(varName)).append('\n');
                 }
             }
         }
-        return new AggregatedOutput(sb.toString());
     }
 }

@@ -99,6 +99,20 @@ class StepConditionEvaluatorTest {
         assertFalse(warnings.isEmpty());
     }
 
+    @Test
+    void regexHonoursCaseSensitivity() {
+        StepExecutionRecord record = record("GET / HTTP/1.1\r\n\r\n", "HTTP/1.1 200 OK\r\n\r\nAccess DENIED", 200);
+        List<String> warnings = new ArrayList<>();
+        StepCondition insensitive = condition(StepConditionSource.RESPONSE_BODY, "", StepConditionOperator.MATCHES_REGEX,
+                ConditionValueSource.STATIC, "access denied");
+        StepCondition sensitive = new StepCondition("c", "c", true, StepConditionSource.RESPONSE_BODY, "",
+                StepConditionOperator.MATCHES_REGEX, ConditionValueSource.STATIC, "access denied", true, false);
+
+        assertTrue(evaluator.matches(insensitive, record, context(Map.of()), warnings));
+        assertFalse(evaluator.matches(sensitive, record, context(Map.of()), warnings));
+        assertTrue(warnings.isEmpty(), warnings.toString());
+    }
+
     private static StepCondition condition(
             StepConditionSource source,
             String selector,

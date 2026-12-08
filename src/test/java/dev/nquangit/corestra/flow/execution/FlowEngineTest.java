@@ -233,6 +233,19 @@ class FlowEngineTest {
     }
 
     @Test
+    void execute_disabledExtractRuleIsSkipped() {
+        ExtractRule off = new ExtractRule("r1", "Off", false, SourceSide.RESPONSE, ExtractorType.BODY_TEXT, null, "token", List.of());
+        FlowDefinition flow = singleStepFlow(stepWithExtractRule("step1", off));
+
+        ExecutionResult result = engineWith(alwaysSuccessClient(cannedResponse((short) 200, "OK", "SECRET")))
+                .execute(flow, freshContext());
+
+        assertTrue(result.success());
+        assertFalse(result.stepRecords().get(0).extractedVariables().containsKey("token"));
+        assertFalse(result.finalContext().orElseThrow().variables().containsKey("token"));
+    }
+
+    @Test
     void execute_failFlow_stopsEngineAfterFailedStep() {
         FlowStep step1 = enabledStep("step1", StepErrorStrategy.FAIL_FLOW);
         FlowStep step2 = enabledStep("step2", StepErrorStrategy.FAIL_FLOW);
