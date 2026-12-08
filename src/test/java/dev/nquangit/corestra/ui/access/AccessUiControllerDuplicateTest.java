@@ -38,6 +38,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AccessUiControllerDuplicateTest {
     private final List<AccessWorkspaceDocument> persisted = new ArrayList<>();
@@ -189,6 +190,23 @@ class AccessUiControllerDuplicateTest {
         controller.saveCredentialValue(bob.id(), "", "", "", "credentials.password", "x");
 
         assertEquals(List.of("Alice", "Alice (copy)", "Bob"), created);
+    }
+
+    @Test
+    void deletedListenerRunsOnlyWhenAnAuthProfileIsRemoved() {
+        AccessUiController controller = controller(new InMemoryAccessRepository());
+        List<String> deleted = new ArrayList<>();
+        controller.setAuthProfileDeletedListener(id -> {
+            deleted.add(id);
+            throw new IllegalStateException("listener failures must not fail the delete");
+        });
+        AuthProfile alice = controller.saveAuthProfile("",
+                new AuthProfileFormModel("Alice", "", true, Map.of(), Map.of(), Map.of()));
+
+        assertTrue(controller.deleteAuthProfile(alice.id()));
+        assertFalse(controller.deleteAuthProfile(alice.id()));
+
+        assertEquals(List.of(alice.id()), deleted);
     }
 
     private static AccessUiController controller(InMemoryAccessRepository repository) {

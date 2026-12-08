@@ -266,6 +266,12 @@ public final class CorestraBootstrap {
         accessUiController.setAuthProfileCreatedListener(profile -> sessionManager
                 .createLinkedProfile(profile.id(), profile.name())
                 .ifPresent(created -> javax.swing.SwingUtilities.invokeLater(sessionHandlerPanel::refreshProfiles)));
+        // Deleting the actor removes its linked Session Handler profile(s) too.
+        accessUiController.setAuthProfileDeletedListener(id -> {
+            if (sessionManager.deleteLinkedProfiles(id) > 0) {
+                javax.swing.SwingUtilities.invokeLater(sessionHandlerPanel::refreshProfiles);
+            }
+        });
         FlowRepository manualRepository = new FlowRepository(api.persistence(), serializer, migration,
                 dev.nquangit.corestra.config.CorestraSettingsKeys.MANUAL_FLOWS_DOCUMENT);
         var manualTransport = new dev.nquangit.corestra.manual.ManualSessionHttpClient(routingHttpClient, sessionManager,
