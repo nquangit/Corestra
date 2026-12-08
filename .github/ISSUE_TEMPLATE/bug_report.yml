@@ -1,0 +1,42 @@
+name: Bug report
+description: Something in Corestra does not work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Remove tokens, cookies, passwords and target hostnames from anything you paste.
+        Security problems in Corestra itself: use "Report a vulnerability" in the Security tab instead of a public issue.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [Flowise, Authentication, Session Handler, Access Testing, Manual Testing, Global Retry, Parameters / Watch, Project / persistence, Other]
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. Create a flow with ...\n2. Run step ...\n3. ..."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs actual
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Errors / extension output
+      description: Burp > Extensions > Corestra > Output / Errors
+      render: text
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      placeholder: "Corestra v0.x.y, Burp Suite Pro 2026.x, Java 21, OS"
+    validations:
+      required: true

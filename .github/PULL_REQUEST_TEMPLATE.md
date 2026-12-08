@@ -4,14 +4,17 @@ Describe the changes introduced by this pull request.
 
 ## Related Issues
 
-Reference any related issues.
+Closes #
 
 ## Testing
 
-Describe how the changes were tested.
+Describe how the changes were tested (unit tests added, manual check in Burp).
 
 ## Contributor Checklist
 
+- [ ] `mvn test` passes locally and new behaviour has tests.
+- [ ] User-visible changes are documented in `USAGE.md` / `guides/`.
+- [ ] No tokens, cookies, credentials or real target data in code, tests or screenshots.
 - [ ] My changes follow the project's coding standards.
 - [ ] I have tested my changes.
 - [ ] I have updated relevant documentation where necessary.
