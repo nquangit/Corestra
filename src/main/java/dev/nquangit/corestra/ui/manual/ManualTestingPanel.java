@@ -74,6 +74,14 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private final JLayer<JPanel> stepLayer;
     private final JCheckBox keepVariables = new JCheckBox("Keep variables when changing session");
     private final JCheckBox applyInjectRules = new JCheckBox("Apply inject rules for this request", true);
+    private JTabbedPane details;
+    private ManualWatchPanel watchPanel;
+
+    /** Adds the Watch details tab (run toggle, Probe as, results) over the shared manual Watch hook. */
+    public ManualWatchPanel installWatch(dev.nquangit.corestra.manual.ManualWatchHook hook) {
+        if (watchPanel == null) { watchPanel = new ManualWatchPanel(hook); details.addTab("Watch", watchPanel); }
+        return watchPanel;
+    }
 
     /** Creates the dedicated manual workspace from shared runtime services. */
     public ManualTestingPanel(FlowWorkspaceController controller, FlowWorkspaceController source, ManualTestRunner runner,
@@ -122,7 +130,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         for (JPanel view : List.of(requestView, responseView)) { view.setMinimumSize(new Dimension(0, 0)); view.setPreferredSize(new Dimension(100, 100)); }
         JSplitPane messages = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, requestView, responseView); messages.setResizeWeight(.5);
         editors.add(messages, BorderLayout.CENTER);
-        JTabbedPane details = new JTabbedPane();
+        details = new JTabbedPane();
         details.addTab("Variables", variablePanel());
         JPanel rules = new JPanel(new BorderLayout());
         JPanel ruleControls = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));

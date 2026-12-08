@@ -21,6 +21,10 @@ public final class ManualSessionHttpClient implements HttpClient {
     private final InjectionService injections;
     private final SessionFlowBindingService bindings;
     private final Map<String, Run> runs = new ConcurrentHashMap<>();
+    private volatile ManualWatchHook watch;
+
+    /** Late-binds the Watch hook run around every final manual send; null removes it. */
+    public void setWatchHook(ManualWatchHook hook) { watch = hook; }
 
     /** Builds a manual boundary around the project routing transport, never around live HTTP handlers. */
     public ManualSessionHttpClient(HttpClient delegate, SessionManager manager, SessionSelectionService selector, InjectionService injections) {
@@ -126,7 +130,9 @@ public final class ManualSessionHttpClient implements HttpClient {
         run.check();
         SessionGuard.enter();
         try {
-            HttpResponse response = delegate.send(request, mode);
+            ManualWatchHook hook = watch;
+            HttpResponse response = hook == null ? delegate.send(request, mode)
+                    : hook.around(context.runId(), request, () -> delegate.send(request, mode));
             SessionInjectionPlan plan = sentPlan;
             if (plan != null) {
                 try {

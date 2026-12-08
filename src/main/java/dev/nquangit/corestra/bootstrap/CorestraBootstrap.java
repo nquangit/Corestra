@@ -346,6 +346,10 @@ public final class CorestraBootstrap {
         WatchPanel watchPanel = new WatchPanel(watchRepository, api,
                 definition -> watchEngine.capture(definition, java.util.Map.of(), java.util.List.of()));
         registry.registerCloseable(watchPanel);
+        // Manual Testing is built earlier; its transport late-binds the Watch hook (off until the user enables it).
+        var manualWatch = new dev.nquangit.corestra.manual.ManualWatchHook(watchRepository::load, watchEngine, extractionService);
+        manualTransport.setWatchHook(manualWatch);
+        manualPanel.installWatch(manualWatch);
         projectPanel.configureWatches(watchRepository);
         rootPanel.installWatch(watchPanel, api);
         rootPanel.installGlobalRetry(new dev.nquangit.corestra.ui.retry.GlobalRetryPanel(settingsRepo), api);
