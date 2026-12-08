@@ -142,6 +142,17 @@ class MontoyaHttpClientTest {
 
     /** Stub Http that returns a fixed HttpRequestResponse from sendRequest(HttpRequest). */
     private static final class StubHttp implements Http {
+        @Override
+        public burp.api.montoya.http.execution.RequestExecutionEngine createRequestEngine() {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public burp.api.montoya.http.execution.RequestExecutionEngine createRequestEngine(
+                burp.api.montoya.http.execution.RequestEngineOptions options) {
+            throw new UnsupportedOperationException();
+        }
+
         private final HttpRequestResponse fixedResult;
         private final RuntimeException failure;
 
