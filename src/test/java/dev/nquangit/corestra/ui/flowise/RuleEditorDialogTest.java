@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 class RuleEditorDialogTest {
     private static final StoredRequestTemplate TEMPLATE = new StoredRequestTemplate(
@@ -41,7 +42,7 @@ class RuleEditorDialogTest {
             assertTrue(prompt.isVisible());
             assertFalse(named(form, "injectVariableKey", javax.swing.JComboBox.class).isVisible());
             prompt.setText("Enter verification code");
-            named(form, "interactiveSecret", javax.swing.JCheckBox.class).setSelected(false);
+            assertNull(named(form, "interactiveSecret", javax.swing.JCheckBox.class));
             named(form, "interactiveTimeout", javax.swing.JSpinner.class).setValue(120);
             button(form, "OK").doClick();
             assertEquals(new dev.nquangit.corestra.interaction.InteractiveInputConfig("Enter verification code", false, 120),

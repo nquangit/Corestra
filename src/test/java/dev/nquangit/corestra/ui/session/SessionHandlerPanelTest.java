@@ -44,6 +44,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SessionHandlerPanelTest {
@@ -99,7 +100,7 @@ class SessionHandlerPanelTest {
     }
 
     @Test
-    void sigV4ValueRendererNeverDisplaysTheStoredSecret() throws Exception {
+    void sigV4ValueRendererDisplaysTheCompleteStoredConfiguration() throws Exception {
         SessionHandlerPanel panel = panel(new SessionProfileRepository());
         JTable table = field(panel, "injectionTable", JTable.class);
         javax.swing.table.DefaultTableModel model = field(panel, "injectionModel",
@@ -112,8 +113,9 @@ class SessionHandlerPanelTest {
         runOnEdt(() -> rendered.set(table.getCellRenderer(0, 3).getTableCellRendererComponent(
                 table, table.getValueAt(0, 3), false, false, 0, 3)));
 
-        assertEquals("AWS SigV4 us-east-1/s3", ((JLabel) rendered.get()).getText());
-        assertFalse(((JLabel) rendered.get()).getText().contains("never-display"));
+        assertEquals("accessKey=AKIA\nsecretKey=never-display\nregion=us-east-1\nservice=s3",
+                ((javax.swing.JTextArea) rendered.get()).getText());
+        assertTrue(((javax.swing.JTextArea) rendered.get()).getLineWrap());
     }
 
     @Test
@@ -430,17 +432,14 @@ class SessionHandlerPanelTest {
         });
 
         JTable stateTable = field(panel, "stateTable", JTable.class);
-        JCheckBox revealStateCheck = field(panel, "revealStateCheck", JCheckBox.class);
         assertEquals(1, stateTable.getRowCount());
         assertEquals("accessToken", stateTable.getValueAt(0, 0));
-        assertEquals("********", stateTable.getValueAt(0, 1));
+        assertEquals("live-token", stateTable.getValueAt(0, 1));
         assertTrue(stateTable.getValueAt(0, 2).toString()
                 .matches("\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2} .+"));
         assertFalse(stateTable.getValueAt(0, 2).toString().matches("\\d+"));
 
-        runOnEdt(revealStateCheck::doClick);
-
-        assertEquals("live-token", stateTable.getValueAt(0, 1));
+        assertThrows(NoSuchFieldException.class, () -> field(panel, "revealStateCheck", JCheckBox.class));
     }
 
     @Test

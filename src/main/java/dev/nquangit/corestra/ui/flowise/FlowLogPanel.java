@@ -228,10 +228,10 @@ public final class FlowLogPanel extends JPanel {
         return stepNames.getOrDefault(entry.flowId() + ":" + entry.stepId(), "(deleted step)");
     }
 
-    private static String requestLine(FlowExecutionLog.Entry entry) {
+    static String requestLine(FlowExecutionLog.Entry entry) {
         String request = entry.request();
         int newline = request.indexOf('\n');
-        return request.substring(0, Math.min(512, newline < 0 ? request.length() : newline)).strip();
+        return request.substring(0, newline < 0 ? request.length() : newline).strip();
     }
 
     private static JPanel labeled(String title, java.awt.Component editor) {

@@ -81,8 +81,7 @@ public final class FlowSender {
     }
 
     private static String describe(HttpRequestResponse pair) {
-        String text = CaptureRequestIntoFlowAction.defaultName(pair.request());
-        return text.length() > 70 ? text.substring(0, 69) + "\u2026" : text;
+        return CaptureRequestIntoFlowAction.defaultName(pair.request());
     }
 
     /** Appends the requests to flow {@code flowId} (a new, prompted one when null) and auto-correlates 2+ steps. */

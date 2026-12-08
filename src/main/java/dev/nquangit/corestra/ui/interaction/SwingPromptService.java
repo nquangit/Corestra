@@ -12,7 +12,6 @@ import javax.swing.*;
 import java.awt.*;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -34,19 +33,14 @@ public final class SwingPromptService implements InteractiveInputPrompt, Session
     /** Asks for transient text; blank submissions remain in the dialog for correction. */
     @Override public Optional<String> ask(String ruleName, InteractiveInputConfig config) {
         return show("Corestra — Interactive input", config.timeoutSeconds(), () -> {
-            JTextField input = config.secret() ? new JPasswordField(32) : new JTextField(32);
+            JTextField input = new JTextField(32);
             JPanel form = new JPanel(new BorderLayout(0, 8));
             JTextArea prompt = message(config.prompt().isBlank() ? "Enter a value for " + ruleName : config.prompt());
             form.add(prompt, BorderLayout.NORTH);
             form.add(input, BorderLayout.CENTER);
             input.setToolTipText("Used for this injection only. Closing this dialog stops execution.");
             Supplier<Optional<String>> read = () -> {
-                String value;
-                if (input instanceof JPasswordField password) {
-                    char[] chars = password.getPassword();
-                    value = new String(chars);
-                    Arrays.fill(chars, '\0');
-                } else value = input.getText();
+                String value = input.getText();
                 return value.isBlank() ? Optional.empty() : Optional.of(value);
             };
             return new Prompt<>(form, input, read, "Enter a non-blank value.");

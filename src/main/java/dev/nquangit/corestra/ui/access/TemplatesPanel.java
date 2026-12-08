@@ -111,6 +111,10 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
         };
         original.setEditable(false);
         rendered.setEditable(false);
+        original.setLineWrap(true);
+        original.setWrapStyleWord(true);
+        rendered.setLineWrap(true);
+        rendered.setWrapStyleWord(true);
 
         add(toolbar(), BorderLayout.NORTH);
         add(content(), BorderLayout.CENTER);

@@ -139,11 +139,12 @@ class TotpCredentialsTest {
     }
 
     @Test
-    void inspectorTruncatesLongLabelsFromHostileQrCodes() {
+    void inspectorKeepsLongLabelsFromQrCodes() {
         String inspected = TotpCredentialsPanel.inspect("otpauth://totp/" + "I".repeat(500) + ":" + "a".repeat(500)
                 + "?secret=GEZDGNBVGY3TQOJQ");
-        assertTrue(inspected.length() < 200, inspected);
-        assertTrue(inspected.contains("…"), inspected);
+        assertTrue(inspected.contains("I".repeat(500)), inspected);
+        assertTrue(inspected.contains("a".repeat(500)), inspected);
+        assertFalse(inspected.contains("…"), inspected);
     }
 
     @Test

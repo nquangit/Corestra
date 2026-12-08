@@ -56,4 +56,14 @@ class JsonPathCompletionTest {
         assertTrue(contains.getFirst().startsWith("data.token"), contains.toString());
         assertEquals(List.of(), JsonPathCompletion.candidates("not json"));
     }
+
+    @Test
+    void previewKeepsLongValues() {
+        String value = "x".repeat(100);
+
+        List<Candidate> candidates = JsonPathCompletion.candidates("{\"data\":{\"value\":\"" + value + "\"}}");
+
+        assertEquals("{1 fields}", candidates.getFirst().preview());
+        assertEquals("\"" + value + "\"", candidates.get(1).preview());
+    }
 }

@@ -635,10 +635,7 @@ public final class ValueCorrelationService {
     }
 
     static String preview(String value) {
-        if (value.length() <= 12) {
-            return value;
-        }
-        return value.substring(0, 6) + "…" + value.substring(value.length() - 4) + " (" + value.length() + " chars)";
+        return value;
     }
 
     private static String escapePointer(String key) {

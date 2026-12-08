@@ -4,7 +4,6 @@ import burp.api.montoya.core.ByteArray;
 import burp.api.montoya.core.Range;
 import burp.api.montoya.http.message.requests.HttpRequest;
 import burp.api.montoya.ui.contextmenu.MessageEditorHttpRequestResponse;
-import dev.nquangit.corestra.access.security.DefaultSensitiveKeyMatcher;
 import dev.nquangit.corestra.http.transform.Totp;
 import dev.nquangit.corestra.integration.SessionTrafficContexts;
 import dev.nquangit.corestra.session.RequestTemplateRenderer;
@@ -31,8 +30,6 @@ public final class InsertVariableAction {
     static final String TITLE = "Insert session variable";
     static final String NONE = "Corestra: no session variables yet. Create a Session Handler profile "
             + "(or link an Auth Profile) and run Auth Now.";
-    private static final DefaultSensitiveKeyMatcher SENSITIVE = new DefaultSensitiveKeyMatcher();
-
     private InsertVariableAction() {
     }
 
@@ -40,7 +37,7 @@ public final class InsertVariableAction {
      * One insertable placeholder.
      *
      * @param placeholder text written into the request, e.g. {@code {{auth.token}}} or {@code {{totp:credentials.otp}}}
-     * @param detail preview (masked when sensitive) or the profiles offering it
+     * @param detail raw preview or the profiles offering it
      */
     public record Variable(String placeholder, String detail) {
     }
@@ -106,12 +103,7 @@ public final class InsertVariableAction {
     }
 
     static String preview(String key, String value) {
-        String leaf = key.substring(key.lastIndexOf('.') + 1);
-        if (SENSITIVE.isSensitive(leaf) || SENSITIVE.isSensitive(key)) {
-            return value.isEmpty() ? "(empty)" : "•••••• (" + value.length() + " chars)";
-        }
-        String oneLine = value.replaceAll("\\s+", " ");
-        return oneLine.isEmpty() ? "(empty)" : oneLine.length() > 40 ? oneLine.substring(0, 40) + "…" : oneLine;
+        return value.isEmpty() ? "(empty)" : value;
     }
 
     private static String totpPreview(String secret, long epochMillis) {

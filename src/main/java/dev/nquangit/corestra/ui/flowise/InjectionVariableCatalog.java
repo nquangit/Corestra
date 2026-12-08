@@ -135,11 +135,7 @@ final class InjectionVariableCatalog {
             if (previewValue.isEmpty()) {
                 return "No stored preview value";
             }
-            if (sensitive) {
-                return "Stored value: " + "•".repeat(Math.min(12, Math.max(4, previewValue.length())));
-            }
-            String value = previewValue.replace("\r", "\\r").replace("\n", "\\n");
-            return "Stored value: " + (value.length() <= 80 ? value : value.substring(0, 77) + "...");
+            return "Stored value: " + previewValue;
         }
 
         private static String normalize(String value) {

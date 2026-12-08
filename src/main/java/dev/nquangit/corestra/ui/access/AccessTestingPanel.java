@@ -54,7 +54,7 @@ public final class AccessTestingPanel extends JPanel {
         addAccessTab("Matrix", new MatrixPanel(controller),
                 "Prepare disabled-by-default rows, setup, post-checks, teardown, and dry-run settings.");
         addAccessTab("Results", new ResultsPanel(controller),
-                "Review run outcomes, redacted evidence, post-check summaries, and finding drafts.");
+                "Review run outcomes, raw target request/response evidence, post-check summaries, and finding drafts.");
         addAccessTab("Guide", new AccessGuidePanel(),
                 "Step-by-step setup checklist, auth flow model, and common injection recipes.");
         tabs.addChangeListener(event -> {

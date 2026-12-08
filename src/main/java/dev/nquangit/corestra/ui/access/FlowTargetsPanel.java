@@ -84,7 +84,8 @@ final class FlowTargetsPanel extends JPanel implements AccessTabPanel {
                 .clearAll("flow targets", this::deleteAllTargets)
                 .install();
         preview.setEditable(false);
-        preview.setLineWrap(false);
+        preview.setLineWrap(true);
+        preview.setWrapStyleWord(true);
         add(toolbar(), BorderLayout.NORTH);
         add(content(), BorderLayout.CENTER);
         refresh();

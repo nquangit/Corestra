@@ -15,7 +15,7 @@ import java.util.Objects;
  * @param newExtractRule extractor to add to the producer step, or null when an existing extractor already yields it
  * @param injectRule inject rule to add to the target step
  * @param location human-readable place in the target request
- * @param valuePreview masked preview of the matched value
+ * @param valuePreview complete matched value for display
  * @param confidence how distinctive the match is
  * @param reason why the suggestion was made
  */

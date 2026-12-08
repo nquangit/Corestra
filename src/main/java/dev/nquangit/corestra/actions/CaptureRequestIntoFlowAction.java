@@ -150,14 +150,9 @@ public final class CaptureRequestIntoFlowAction {
                 request.bodyToString());
     }
 
-    /** "METHOD /path" label for a captured request (path truncated); also the default new-flow name. */
+    /** "METHOD /path" label for a captured request; also the default new-flow name. */
     static String defaultName(HttpRequest request) {
-        return request.method() + " " + truncatePath(request.path());
-    }
-
-    private static String truncatePath(String path) {
-        if (path == null) return "/";
-        return path.length() > 40 ? path.substring(0, 40) + "…" : path;
+        return request.method() + " " + (request.path() == null ? "/" : request.path());
     }
 
     static String encodeResponse(HttpResponse response) {

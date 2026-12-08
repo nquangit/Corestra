@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 @ResourceLock("CorestraPromptDialogs")
 class SwingPromptServiceTest {
-    @Test void maskedInputRejectsBlankThenReturnsExactValue() throws Exception {
+    @Test void secretInputIsVisibleAndRejectsBlankThenReturnsExactValue() throws Exception {
         assumeFalse(GraphicsEnvironment.isHeadless());
         ExecutorService executor = Executors.newSingleThreadExecutor();
         try (SwingPromptService prompts = new SwingPromptService(() -> null)) {
@@ -27,7 +27,8 @@ class SwingPromptServiceTest {
             SwingUtilities.invokeAndWait(() -> button(dialog, "Continue").doClick());
             assertFalse(value.isDone(), "Blank input must leave the popup open");
             SwingUtilities.invokeAndWait(() -> {
-                JPasswordField input = find(dialog, JPasswordField.class);
+                assertNull(find(dialog, JPasswordField.class));
+                JTextField input = find(dialog, JTextField.class);
                 assertNotNull(input); input.setText(" 123456 "); button(dialog, "Continue").doClick();
             });
             assertEquals(java.util.Optional.of(" 123456 "), value.get(5, TimeUnit.SECONDS));
