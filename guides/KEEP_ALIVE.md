@@ -15,7 +15,7 @@ Không cần sao chép login/keep-alive flow cho mỗi người dùng.
 | --- | --- |
 | Cookie `JSESSIONID` | `auth.JSESSIONID_COOKIE` |
 | Cookie `token` | `auth.token` |
-| Query hoặc form `dse_sessionId`, nếu endpoint yêu cầu | `auth.JSESSIONID_URL` |
+| Query hoặc form chứa session ID (ví dụ `sessionId`), nếu endpoint yêu cầu | `auth.JSESSIONID_URL` |
 
 Tên variable key phải khớp extractor của Login Flow. Login export key không cần
 prefix, ví dụ `token`; Auth runtime cung cấp key đó dưới dạng `auth.token` cho flow.
