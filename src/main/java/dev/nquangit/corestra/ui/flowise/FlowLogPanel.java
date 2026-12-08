@@ -54,6 +54,27 @@ public final class FlowLogPanel extends JPanel {
     private boolean viewersInitialized;
     private FlowExecutionLog.Entry displayedEntry;
     private java.util.Map<String, String> stepNames = java.util.Map.of();
+    private final JComboBox<LaneChoice> laneFilter = new JComboBox<>();
+    private java.util.function.Function<String, String> laneOfRun = runId -> null;
+
+    /** An actor lane offered by the lane filter; {@code laneId} empty = all lanes. */
+    public record LaneChoice(String laneId, String label) { @Override public String toString() { return label; } }
+
+    /**
+     * Manual Testing actor lanes: shows a lane filter when there are two or more lanes. {@code laneOfRun} maps an entry's
+     * run id to its lane id (null = unknown, hidden while a lane is chosen). Call on the EDT.
+     */
+    public void setLaneFilter(List<LaneChoice> lanes, java.util.function.Function<String, String> laneOfRun) {
+        this.laneOfRun = Objects.requireNonNull(laneOfRun);
+        String previous = laneFilter.getSelectedItem() instanceof LaneChoice c ? c.laneId() : "";
+        var listeners = laneFilter.getActionListeners();
+        for (var l : listeners) laneFilter.removeActionListener(l);
+        laneFilter.removeAllItems(); laneFilter.addItem(new LaneChoice("", "Log: all actors"));
+        for (LaneChoice lane : lanes) { laneFilter.addItem(lane); if (lane.laneId().equals(previous)) laneFilter.setSelectedItem(lane); }
+        for (var l : listeners) laneFilter.addActionListener(l);
+        laneFilter.setVisible(lanes.size() > 1);
+        requestRefresh();
+    }
 
     /** Creates a log panel for the active flow. */
     public FlowLogPanel(FlowWorkspaceController controller, FlowExecutionLog log, MontoyaApi api) {
@@ -82,6 +103,10 @@ public final class FlowLogPanel extends JPanel {
         controls.add(clear);
         clear.setToolTipText("Retains up to 1,000 steps / 32 MiB; older entries are evicted. Clearing the log does not reset runtime variables.");
         controls.add(allFlows); allFlows.addActionListener(e -> refresh());
+        laneFilter.setVisible(false); laneFilter.setName("flowLogLaneFilter");
+        laneFilter.setToolTipText("Show the exchanges of one actor lane only");
+        laneFilter.addActionListener(e -> refresh());
+        controls.add(laneFilter);
         JComboBox<String> arrangement = new JComboBox<>(new String[]{"Side by side", "Stacked"});
         controls.add(arrangement);
 
@@ -137,6 +162,8 @@ public final class FlowLogPanel extends JPanel {
         List<FlowExecutionLog.Entry> filtered = new ArrayList<>();
         for (FlowExecutionLog.Entry entry : log.snapshot()) {
             if (!allFlows.isSelected() && active != null && !active.id().equals(entry.flowId())) continue;
+            if (laneFilter.isVisible() && laneFilter.getSelectedItem() instanceof LaneChoice lane && !lane.laneId().isEmpty()
+                    && !lane.laneId().equals(laneOfRun.apply(entry.runId()))) continue;
             String searchable = entry.flowName() + " " + stepName(entry) + " " + requestLine(entry) + " " + entry.statusCode()
                     + " " + entry.errorMessage();
             if (!query.isEmpty() && !searchable.toLowerCase(Locale.ROOT).contains(query)) continue;

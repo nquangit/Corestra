@@ -22,6 +22,7 @@ import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
+import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
@@ -70,6 +71,9 @@ public final class StepListPanel extends JPanel {
     private boolean executionProgressEnabled;
     private String executionFlowId;
     private Map<String, ManualRunProgress.Status> executionStatuses = Map.of(), renderedStatuses = Map.of();
+    // Manual actor lanes: one status per lane per step, drawn as dots ringed in the lane color. Empty = single-run mode.
+    private Map<String, List<ManualRunProgress.Status>> laneStatuses = Map.of(), renderedLaneStatuses = Map.of();
+    private List<Color> laneColors = List.of();
     // Last rendered selection; only refresh() updates it from the controller.
     private String  selectedStepId  = null;
     private String  draggedStepId   = null;
@@ -143,9 +147,32 @@ public final class StepListPanel extends JPanel {
 
     /** Applies transient progress to this workspace only; no controller updates or persistence writes occur. Call on the EDT. */
     public void setExecutionStatuses(String flowId, Map<String, ManualRunProgress.Status> statuses) {
+        setStatuses(flowId, statuses, Map.of(), List.of());
+    }
+
+    /**
+     * Multi-actor variant: one status per lane (in lane order) per step, drawn as N dots ringed with {@code laneColors}.
+     * The row tint and label follow the most severe lane. Call on the EDT.
+     */
+    public void setLaneExecutionStatuses(String flowId, Map<String, List<ManualRunProgress.Status>> statuses, List<Color> laneColors) {
+        Map<String, ManualRunProgress.Status> summary = new java.util.HashMap<>();
+        Map<String, List<ManualRunProgress.Status>> copy = new java.util.HashMap<>();
+        statuses.forEach((id, list) -> { if (!list.isEmpty()) { summary.put(id, mostSevere(list)); copy.put(id, List.copyOf(list)); } });
+        setStatuses(flowId, summary, Map.copyOf(copy), List.copyOf(laneColors));
+    }
+
+    private static ManualRunProgress.Status mostSevere(List<ManualRunProgress.Status> statuses) {
+        for (var state : List.of(ManualRunProgress.State.FAILED, ManualRunProgress.State.RUNNING, ManualRunProgress.State.STOPPED,
+                ManualRunProgress.State.COMPLETED, ManualRunProgress.State.NOT_RUN))
+            for (var status : statuses) if (status.state() == state) return status;
+        return statuses.getFirst();
+    }
+
+    private void setStatuses(String flowId, Map<String, ManualRunProgress.Status> statuses,
+                             Map<String, List<ManualRunProgress.Status>> lanes, List<Color> colors) {
         Map<String, ManualRunProgress.Status> previous = executionStatuses;
         boolean first = !executionProgressEnabled; executionProgressEnabled = true; executionFlowId = flowId;
-        executionStatuses = Map.copyOf(statuses); if (first) renderedSteps = null;
+        executionStatuses = Map.copyOf(statuses); laneStatuses = lanes; laneColors = colors; if (first) renderedSteps = null;
         refresh();
         var active = controller.activeFlow();
         if (active == null || !active.id().equals(flowId)) return;
@@ -176,16 +203,17 @@ public final class StepListPanel extends JPanel {
         if (listBg == null) listBg = dark ? new Color(0x1A2030) : new Color(0xF8FAFC);
         if (steps.equals(renderedSteps) && dark == renderedDark && Objects.equals(listBg, renderedBackground)) {
             boolean selectionChanged = !Objects.equals(previousSelection, selectedStepId);
-            if (!selectionChanged && renderedStatuses.equals(executionStatuses)) return;
+            if (!selectionChanged && renderedStatuses.equals(executionStatuses) && renderedLaneStatuses.equals(laneStatuses)) return;
             for (int i = 0; i < steps.size(); i++) {
                 String id = steps.get(i).id();
                 if ((selectionChanged && (id.equals(previousSelection) || id.equals(selectedStepId)))
-                        || !Objects.equals(renderedStatuses.get(id), executionStatuses.get(id))) {
+                        || !Objects.equals(renderedStatuses.get(id), executionStatuses.get(id))
+                        || !Objects.equals(renderedLaneStatuses.get(id), laneStatuses.get(id))) {
                     listContainer.remove(i);
                     listContainer.add(buildRow(steps.get(i), i, dark, listBg), i);
                 }
             }
-            renderedStatuses = executionStatuses;
+            renderedStatuses = executionStatuses; renderedLaneStatuses = laneStatuses;
             listContainer.revalidate();
             listContainer.repaint();
             return;
@@ -193,7 +221,7 @@ public final class StepListPanel extends JPanel {
         renderedSteps = steps;
         renderedDark = dark;
         renderedBackground = listBg;
-        renderedStatuses = executionStatuses;
+        renderedStatuses = executionStatuses; renderedLaneStatuses = laneStatuses;
         listContainer.removeAll(); // an in-progress rename commits when its row is removed
         nameLabels.clear();
         listContainer.setBackground(listBg);
@@ -371,7 +399,15 @@ public final class StepListPanel extends JPanel {
             state.setToolTipText(progressTooltip(progress));
             state.setHorizontalAlignment(JLabel.RIGHT);
             state.setPreferredSize(new java.awt.Dimension(state.getFontMetrics(state.getFont()).stringWidth("Running #10") + 3, state.getPreferredSize().height));
-            metadata.add(state, BorderLayout.EAST);
+            List<ManualRunProgress.Status> lanes = controller.activeFlow() != null && Objects.equals(executionFlowId, controller.activeFlow().id())
+                    ? laneStatuses.get(step.id()) : null;
+            if (lanes == null) metadata.add(state, BorderLayout.EAST);
+            else {
+                row.putClientProperty("laneExecutionStates", lanes.stream().map(ManualRunProgress.Status::state).toList());
+                JPanel east = new JPanel(new BorderLayout(4, 0)); east.setOpaque(false);
+                east.add(laneDots(lanes, laneColors, dark), BorderLayout.WEST); east.add(state, BorderLayout.EAST);
+                metadata.add(east, BorderLayout.EAST);
+            }
         }
         textBlock.add(metadata, BorderLayout.SOUTH);
 
@@ -427,6 +463,35 @@ public final class StepListPanel extends JPanel {
             row.setMaximumSize(new java.awt.Dimension(Integer.MAX_VALUE, fitHeight));
         }
         return row;
+    }
+
+    /** One dot per lane: fill = state, ring = lane color. */
+    private static JComponent laneDots(List<ManualRunProgress.Status> statuses, List<Color> colors, boolean dark) {
+        JComponent dots = new JComponent() {
+            @Override protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                int y = (getHeight() - 10) / 2;
+                for (int i = 0; i < statuses.size(); i++) {
+                    int x = 1 + i * 12;
+                    g2.setColor(colors.isEmpty() ? Color.GRAY : colors.get(i % colors.size())); g2.fillOval(x, y, 10, 10);
+                    g2.setColor(switch (statuses.get(i).state()) {
+                        case COMPLETED -> dark ? new Color(0x5CC77F) : new Color(0x2E9D4F);
+                        case FAILED -> dark ? new Color(0xFF7A7A) : new Color(0xD13B3B);
+                        case RUNNING -> dark ? new Color(0xF5CE68) : new Color(0xE0A400);
+                        default -> dark ? new Color(0x6F7782) : new Color(0xC4C4C4);
+                    });
+                    g2.fillOval(x + 2, y + 2, 6, 6);
+                }
+                g2.dispose();
+            }
+        };
+        dots.setName("laneStatusDots");
+        dots.setPreferredSize(new java.awt.Dimension(statuses.size() * 12 + 1, 12));
+        List<String> tips = new ArrayList<>();
+        for (int i = 0; i < statuses.size(); i++) tips.add("Actor " + (i + 1) + ": " + progressTooltip(statuses.get(i)));
+        dots.setToolTipText(String.join(" | ", tips));
+        return dots;
     }
 
     private static String progressTooltip(ManualRunProgress.Status status) {

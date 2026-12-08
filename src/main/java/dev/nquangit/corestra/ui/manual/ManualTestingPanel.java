@@ -41,7 +41,22 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private final HttpRequestEditor request;
     private final HttpResponseEditor response;
     private final ManualFlowListPanel flowList;
-    private final JComboBox<SessionItem> session = new JComboBox<>();
+    private final FlowLogPanel flowLog;
+    /** Actor lanes: stored per flow; runtime (variables, binding, progress, exchanges) is kept per flow and lane. */
+    private final ManualLaneStore laneStore;
+    private final ManualLaneRunner laneRunner;
+    private final Map<String, List<ManualLane>> laneCache = new HashMap<>();
+    private final Map<String, String> selectedLanes = new HashMap<>();
+    /** Run id of every lane run → its lane (registered before sending; read by Watch on send threads). */
+    private final Map<String, LaneKey> runLanes = new ConcurrentHashMap<>();
+    private final LaneBar laneBar = new LaneBar(new LaneActions());
+    private final JCheckBox runAllLanes = new JCheckBox("Run all actors", true);
+    private final JComboBox<String> laneOrder = new JComboBox<>(new String[]{"Lanes: one after another", "Lanes: in parallel"});
+    private final JComboBox<LaneItem> responseLane = new JComboBox<>();
+    private final JPanel responseLaneRow = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 1));
+    private final WrappedText laneSummary = new WrappedText("");
+    private final JButton copyVariables;
+    private String displayedLane;
     /** Variables extracted by earlier steps that have no row yet; shown so their placeholders stay discoverable. */
     private final WrappedText earlierVariables = new WrappedText("");
     /** System clipboard; replaced in headless tests. */
@@ -49,18 +64,15 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
             .setContents(new java.awt.datatransfer.StringSelection(text), null);
     private final JComboBox<String> tool = new JComboBox<>(new String[]{"REPEATER", "PROXY", "SCANNER", "INTRUDER"});
     private final JTextField origins = new JTextField(18), target = new JTextField(30);
-    private final JComboBox<ProfileChoice> authProfile = new JComboBox<>(), dataProfile = new JComboBox<>();
-    private final ManualProfileSelections profileSelections;
-    /** Variable keys that the current Auth/Data selection put into each flow's runtime table. */
-    private final Map<String, Set<String>> profileKeys = new HashMap<>();
+    /** Variable keys that each lane's Auth/Data selection put into its runtime variables. */
+    private final Map<LaneKey, Set<String>> profileKeys = new HashMap<>();
     private final JPanel optionsRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
     private final JTextField status = new JTextField("Copy a Flowise flow or create a manual flow. Requests are sent only by Run buttons.");
     private final DefaultTableModel variables = new DefaultTableModel(new String[]{"Variable", "Value"}, 0);
     private final JTable variableTable = new JTable(variables);
-    private final Map<String, ManualTestRunner.State> states = new HashMap<>();
-    private final Map<String, ManualRunProgress> progressByFlow = new HashMap<>();
+    private final Map<LaneKey, ManualTestRunner.State> states = new HashMap<>();
+    private final Map<LaneKey, ManualRunProgress> progressByLane = new HashMap<>();
     private final JLabel progressLabel = new JLabel("Run progress");
-    private final Map<String, Long> resetAt = new HashMap<>();
     private final ExecutorService executor = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "corestra-manual-test"); t.setDaemon(true); return t; });
     private final AtomicReference<Thread> activeThread = new AtomicReference<>();
     private final AtomicBoolean cancelled = new AtomicBoolean();
@@ -79,8 +91,20 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
 
     /** Adds the Watch details tab (run toggle, Probe as, results) over the shared manual Watch hook. */
     public ManualWatchPanel installWatch(dev.nquangit.corestra.manual.ManualWatchHook hook) {
-        if (watchPanel == null) { watchPanel = new ManualWatchPanel(hook); details.addTab("Watch", watchPanel); }
+        if (watchPanel == null) {
+            watchPanel = new ManualWatchPanel(hook); details.addTab("Watch", watchPanel);
+            hook.setLaneResolver(this::watchLaneKey);
+            watchPanel.setLaneNames(this::laneName);
+        }
         return watchPanel;
+    }
+    /** Watch lane key of a manual run: its lane id; unknown runs keep their run id (shown as "Run N"). Any thread. */
+    String watchLaneKey(String runId) { var key = runLanes.get(runId); return key == null ? runId : key.laneId(); }
+    /** Lane name for a lane id (displayed flow first); null when unknown. EDT. */
+    private String laneName(String laneId) {
+        if (displayedFlow != null) { var lane = lane(displayedFlow, laneId); if (lane.isPresent()) return lane.get().name(); }
+        for (var flow : controller.flows()) { var lane = lane(flow.id(), laneId); if (lane.isPresent()) return lane.get().name(); }
+        return null;
     }
 
     /** Creates the dedicated manual workspace from shared runtime services. */
@@ -90,10 +114,14 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         this.controller = Objects.requireNonNull(controller); this.source = Objects.requireNonNull(source);
         this.runner = Objects.requireNonNull(runner); this.sessions = Objects.requireNonNull(sessions); this.access = Objects.requireNonNull(access); this.log = Objects.requireNonNull(log);
         request = api.userInterface().createHttpRequestEditor(); response = api.userInterface().createHttpResponseEditor(EditorOptions.READ_ONLY);
-        profileSelections = new ManualProfileSelections(api.persistence().extensionData());
+        laneStore = new ManualLaneStore(api.persistence().extensionData());
+        laneRunner = new ManualLaneRunner(runner);
+        copyVariables = button("Copy variables to ▾", this::showCopyMenu);
+        copyVariables.setToolTipText("Copy this actor's variables into another actor (credentials.* / auth.* stay with their actor)");
         steps = new StepListPanel(controller);
         steps.setBeforeDuplicate(() -> commitDisplayed(true)); // the copy must include unsaved editor text
-        flowList = new ManualFlowListPanel(new FlowActions(), id -> progressByFlow.containsKey(id) ? progressByFlow.get(id).overall() : null);
+        flowList = new ManualFlowListPanel(new FlowActions(), id -> lanes(id).stream()
+                .map(l -> progressByLane.get(new LaneKey(id, l.id()))).map(p -> p == null ? null : p.overall()).toList());
         flowList.filterField().setToolTipText("Filter manual flows by name. Ctrl+Alt+P switches flow from anywhere in this tab.");
         stepLayer = new JLayer<>(steps);
         JPanel shield = new JPanel(); shield.setOpaque(false);
@@ -127,6 +155,20 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         editors.add(address, BorderLayout.NORTH);
         JPanel requestView = new JPanel(new BorderLayout()); requestView.add(request.uiComponent(), BorderLayout.CENTER);
         JPanel responseView = new JPanel(new BorderLayout()); responseView.add(response.uiComponent(), BorderLayout.CENTER);
+        responseLane.setName("manualResponseLane");
+        responseLane.setToolTipText("Whose response to show; follows the selected actor chip");
+        responseLane.setRenderer(new DefaultListCellRenderer() {
+            @Override public Component getListCellRendererComponent(JList<?> list, Object value, int index, boolean selected, boolean focus) {
+                super.getListCellRendererComponent(list, value, index, selected, focus);
+                if (value instanceof LaneItem item) setIcon(new LaneBar.Dot(LaneBar.color(item.index())));
+                return this;
+            }
+        });
+        responseLane.addActionListener(e -> {
+            if (!refreshing && responseLane.getSelectedItem() instanceof LaneItem item) guarded(() -> selectLane(item.id())).run();
+        });
+        responseLaneRow.add(new JLabel("Response of")); responseLaneRow.add(responseLane); responseLaneRow.setVisible(false);
+        responseView.add(responseLaneRow, BorderLayout.NORTH);
         for (JPanel view : List.of(requestView, responseView)) { view.setMinimumSize(new Dimension(0, 0)); view.setPreferredSize(new Dimension(100, 100)); }
         JSplitPane messages = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, requestView, responseView); messages.setResizeWeight(.5);
         editors.add(messages, BorderLayout.CENTER);
@@ -147,22 +189,15 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         details.addTab("Conditions & Actions", new ConditionActionPanel(controller));
         JSplitPane right = new JSplitPane(JSplitPane.VERTICAL_SPLIT, editors, details); right.setResizeWeight(.75); right.setOneTouchExpandable(true);
         JSplitPane split = new StableSidebarSplitPane(left,
-                new FlowEditorLogPanel(right, new FlowLogPanel(controller, log, api)), 270);
+                new FlowEditorLogPanel(right, flowLog = new FlowLogPanel(controller, log, api)), 270);
         split.setName("manualRequestListSplit");
         add(split, BorderLayout.CENTER); status.setEditable(false); add(status, BorderLayout.SOUTH);
-        session.addActionListener(e -> optionsChanged()); tool.addActionListener(e -> optionsChanged());
+        tool.addActionListener(e -> optionsChanged());
         origins.addActionListener(e -> optionsChanged());
         origins.setToolTipText("Additional exact origins allowed for a pinned session, comma-separated. Empty = first request origin only.");
         stop.setEnabled(false); stop.addActionListener(e -> cancel());
-        authProfile.addActionListener(e -> profileChosen(true)); dataProfile.addActionListener(e -> profileChosen(false));
-        for (var combo : List.of(authProfile, dataProfile)) combo.addPopupMenuListener(new javax.swing.event.PopupMenuListener() {
-            // AccessUiController has no change listener; profiles are re-read whenever a list opens.
-            @Override public void popupMenuWillBecomeVisible(javax.swing.event.PopupMenuEvent e) { reloadProfileChoices(); }
-            @Override public void popupMenuWillBecomeInvisible(javax.swing.event.PopupMenuEvent e) { }
-            @Override public void popupMenuCanceled(javax.swing.event.PopupMenuEvent e) { }
-        });
         controller.addFlowChangeListener(this::refresh);
-        reloadSessions(); reloadProfileChoices(); refresh();
+        refresh();
     }
 
     private JButton iconButton(JButton button, RunIcon icon, String tooltip) {
@@ -182,13 +217,15 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         row.add(runButton(RunIcon.PLAY_FROM, "Run from the selected request to the end", () -> run(1)));
         row.add(runButton(RunIcon.PLAY_ALL, "Run all requests", () -> run(2)));
         row.add(stop);
-        JButton reset = iconButton(StyledButton.neutral(""), RunIcon.RESET, "Reset runtime: clear variables, session binding and progress (templates and rules are kept)");
+        JButton reset = iconButton(StyledButton.neutral(""), RunIcon.RESET, "Reset runtime of every actor: clear variables, session binding and progress (templates and rules are kept)");
         idleButtons.add(reset); reset.addActionListener(e -> guarded(this::resetRuntime).run()); row.add(reset);
         row.add(Box.createHorizontalStrut(6));
-        session.setToolTipText("Session injection runs last. Choose ‘No session injection’ when testing auth fields manually.");
-        session.setPreferredSize(new Dimension(220, 26));
-        JButton reloadSessions = button("Reload", this::reloadSessions); reloadSessions.setToolTipText("Reload session profiles");
-        row.add(new JLabel("Session")); row.add(session); row.add(reloadSessions);
+        row.add(laneBar);
+        runAllLanes.setName("manualRunAllLanes");
+        runAllLanes.setToolTipText("Run every actor; unchecked = only the selected actor");
+        laneOrder.setName("manualLaneOrder");
+        laneOrder.setToolTipText("One after another: each actor runs the whole range in turn. In parallel: all actors at once.");
+        row.add(runAllLanes); row.add(laneOrder);
         JButton optionsButton = button("Options ▾", () -> { });
         optionsButton.setToolTipText("Rule tool, extra origins and keep-variables options for this runtime");
         optionsButton.addActionListener(e -> {
@@ -218,13 +255,12 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
                 .clearAll("variables", guarded(() -> { FormDialogs.commitEdits(variableTable); variables.setRowCount(0); }))
                 .install();
         JPanel panel = new JPanel(new BorderLayout());
-        JPanel profiles = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
-        authProfile.setPreferredSize(new Dimension(200, 26)); dataProfile.setPreferredSize(new Dimension(200, 26));
-        authProfile.setToolTipText("Auth Profile whose credentials.* / auth.* values are loaded into the variables. Remembered per manual flow.");
-        dataProfile.setToolTipText("Data Profile whose data.* values are loaded. Only profiles without an owner or owned by the chosen Auth Profile are listed.");
-        profiles.add(new JLabel("Auth profile")); profiles.add(authProfile); profiles.add(new JLabel("Data profile")); profiles.add(dataProfile);
-        panel.add(profiles, BorderLayout.NORTH);
-        panel.add(EmptyHint.wrap(variableTable, "No runtime variables. Choose an Auth / Data profile above, or right-click to add one."), BorderLayout.CENTER);
+        JPanel lane = new JPanel(new BorderLayout(6, 0));
+        lane.setBorder(BorderFactory.createEmptyBorder(3, 6, 3, 4));
+        laneSummary.setName("manualLaneSummary");
+        lane.add(laneSummary, BorderLayout.CENTER); lane.add(copyVariables, BorderLayout.EAST);
+        panel.add(lane, BorderLayout.NORTH);
+        panel.add(EmptyHint.wrap(variableTable, "No runtime variables. Choose an Auth / Data profile with ▾ on the actor chip, or right-click to add one."), BorderLayout.CENTER);
         variables.addTableModelListener(e -> updateSuggestions());
         earlierVariables.setVisible(false);
         panel.add(earlierVariables, BorderLayout.SOUTH); return panel;
@@ -320,7 +356,9 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         var f = current(flow).orElse(null); if (f == null) return;
         var copy = new FlowDefinition(UUID.randomUUID().toString(), dev.nquangit.corestra.util.Duplicates.copyName(f.name(), controller.flows().stream().map(FlowDefinition::name).toList()),
                 f.description(), f.enabled(), f.steps(), f.rules(), f.aggregation(), f.triggerConfig());
-        profileSelections.put(copy.id(), profileSelections.get(f.id()));
+        // New lane ids: Watch and the log map runs to lane ids, which must not be shared with the original flow.
+        saveLanes(copy.id(), lanes(f.id()).stream().map(l -> new ManualLane(UUID.randomUUID().toString(), l.name(), l.authProfileId(),
+                l.dataProfileId(), l.sessionMode(), l.sessionProfileId())).toList());
         controller.replaceAll(dev.nquangit.corestra.util.Duplicates.insertAfter(controller.flows(), controller.flows().indexOf(f), copy));
         controller.setActiveFlow(copy);
         status("Duplicated ‘" + f.name() + "’. Runtime variables and session binding are not copied.");
@@ -368,9 +406,9 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         }
         return Map.copyOf(values);
     }
-    private ManualRunOptions options() {
-        var item = (SessionItem)session.getSelectedItem(); if (item == null) throw new IllegalArgumentException("Choose a session mode");
-        return new ManualRunOptions(item.mode(), item.id(), (String)tool.getSelectedItem(), Arrays.stream(origins.getText().split(",")).map(String::strip).filter(s -> !s.isBlank()).toList());
+    /** Tool and extra origins shared by every lane; each lane adds its own session mode. */
+    private ManualRunOptions base() {
+        return new ManualRunOptions(ManualRunOptions.Mode.SCOPED, "", (String)tool.getSelectedItem(), Arrays.stream(origins.getText().split(",")).map(String::strip).filter(s -> !s.isBlank()).toList());
     }
     private void run(int mode) {
         if (!commitDisplayed(true)) return;
@@ -378,39 +416,78 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         var selected = controller.selectedStep(); int index = selected == null ? -1 : flow.steps().indexOf(selected);
         if (mode != 2 && index < 0) throw new IllegalArgumentException("Select a request");
         int first = mode == 2 ? 0 : index, last = mode == 0 ? index : flow.steps().size() - 1;
-        var input = editedVariables(); var config = options(); var previous = states.getOrDefault(flow.id(), ManualTestRunner.State.empty());
-        if (states.containsKey(flow.id()) && !previous.options().equals(config) && !keepVariables.isSelected())
-            throw new IllegalArgumentException("Session options changed. Reset runtime first, or explicitly enable Keep variables when changing session.");
-        var progress = new ManualRunProgress(flow, first, last, mode == 0);
-        progressByFlow.put(flow.id(), progress);
+        var all = lanes(flow.id());
+        var chosen = all.size() > 1 && runAllLanes.isSelected() ? all : List.of(selectedLane(flow.id()));
+        boolean multi = chosen.size() > 1;
+        List<ManualLaneRunner.Lane> inputs = new ArrayList<>();
+        Map<String, String> names = new HashMap<>();
+        for (var lane : chosen) {
+            var key = new LaneKey(flow.id(), lane.id()); var config = lane.options(base());
+            var previous = states.getOrDefault(key, ManualTestRunner.State.empty());
+            if (states.containsKey(key) && !previous.options().equals(config) && !keepVariables.isSelected())
+                throw new IllegalArgumentException((multi ? "Actor ‘" + lane.name() + "’: " : "") + "Session options changed. Reset runtime first, or explicitly enable Keep variables when changing session.");
+            inputs.add(new ManualLaneRunner.Lane(lane.id(), laneVariables(key, lane), previous, config, null));
+            names.put(lane.id(), lane.name());
+        }
+        Map<String, ManualRunProgress> progress = new LinkedHashMap<>();
+        for (var lane : chosen) { var p = new ManualRunProgress(flow, first, last, mode == 0); progress.put(lane.id(), p); progressByLane.put(new LaneKey(flow.id(), lane.id()), p); }
+        // Forget runs the (bounded) Flow Log no longer holds; only one manual run is active at a time.
+        var logged = log.snapshot().stream().map(FlowExecutionLog.Entry::runId).collect(java.util.stream.Collectors.toSet());
+        runLanes.keySet().retainAll(logged);
+        for (var input : inputs) runLanes.put(input.runId(), new LaneKey(flow.id(), input.laneId()));
+        var order = laneOrder.getSelectedIndex() == 1 ? ManualLaneRunner.Order.PARALLEL : ManualLaneRunner.Order.ONE_AFTER_ANOTHER;
         cancelled.set(false); setRunning(true); showProgress(); status("Running ‘" + flow.name() + "’…");
         executor.submit(() -> {
             activeThread.set(Thread.currentThread());
             try {
-                var outcome = runner.run(flow, first, last, mode == 0, input, previous, config, cancelled, event ->
+                var outcomes = execute(flow, first, last, mode == 0, inputs, order, event ->
                     SwingUtilities.invokeLater(() -> {
-                        if (closed || !running || progressByFlow.get(flow.id()) != progress) return;
-                        progress.accept(event, cancelled.get()); showProgress();
-                        if (event.phase() == StepExecutionProgress.Phase.STARTED && !cancelled.get())
-                            status("Running ‘" + event.flowName() + " / " + event.stepName() + "’"
-                                    + (event.attempt() > 1 ? " — attempt " + event.attempt() : "") + "…");
+                        var p = progress.get(event.laneId()); var e = event.progress();
+                        if (closed || !running || p == null || progressByLane.get(new LaneKey(flow.id(), event.laneId())) != p) return;
+                        p.accept(e, cancelled.get()); showProgress();
+                        if (e.phase() == StepExecutionProgress.Phase.STARTED && !cancelled.get())
+                            status("Running ‘" + (multi ? names.get(event.laneId()) + ": " : "") + e.flowName() + " / " + e.stepName() + "’"
+                                    + (e.attempt() > 1 ? " — attempt " + e.attempt() : "") + "…");
                     }));
-                SwingUtilities.invokeLater(() -> {
-                    if (closed) return;
-                    progress.finish(cancelled.get()); showProgress();
-                    states.put(flow.id(), outcome.state());
-                    if (controller.activeFlow() != null && controller.activeFlow().id().equals(flow.id())) {
-                        showVariables(outcome.state().variables()); showResponse();
-
-                    }
-                    boolean failedSteps = outcome.result().stepRecords().stream().anyMatch(r -> !r.success());
-                    status(cancelled.get() ? "Stopped. Review the log; a request already sent cannot be recalled."
-                            : outcome.result().success() ? "Completed" + (failedSteps ? " with failed steps" : "") + " — " + outcome.result().stepRecords().size() + " request(s); inspect responses in Flow Log"
-                            : "FAILED — " + outcome.result().failureMessage());
-                });
-            } catch (Exception e) { SwingUtilities.invokeLater(() -> { if (!closed) { progress.finish(cancelled.get()); showProgress(); status("Stopped: " + e.getMessage()); } }); }
+                SwingUtilities.invokeLater(() -> { if (!closed) finishRun(flow, outcomes, progress, names, multi); });
+            } catch (Exception e) { SwingUtilities.invokeLater(() -> { if (!closed) { progress.values().forEach(p -> p.finish(cancelled.get())); showProgress(); status("Stopped: " + e.getMessage()); } }); }
             finally { activeThread.set(null); Thread.interrupted(); SwingUtilities.invokeLater(() -> { if (!closed) setRunning(false); }); }
         });
+    }
+
+    /** The only runner call site, so a segmented (pause/swap) run can replace it. Runs off the EDT. */
+    private List<ManualLaneRunner.LaneOutcome> execute(FlowDefinition flow, int first, int last, boolean singleStep, List<ManualLaneRunner.Lane> lanes,
+                                                       ManualLaneRunner.Order order, java.util.function.Consumer<ManualLaneRunner.Event> progress) {
+        return laneRunner.run(flow, first, last, singleStep, lanes, order, cancelled, progress);
+    }
+
+    private void finishRun(FlowDefinition flow, List<ManualLaneRunner.LaneOutcome> outcomes, Map<String, ManualRunProgress> progress,
+                           Map<String, String> names, boolean multi) {
+        List<String> parts = new ArrayList<>();
+        for (var o : outcomes) {
+            var key = new LaneKey(flow.id(), o.laneId()); runLanes.put(o.runId(), key);
+            String text;
+            if (o.outcome() == null) text = "Stopped: " + o.failure().getMessage();
+            else {
+                states.put(key, o.outcome().state());
+                if (key.equals(displayedKey())) showVariables(o.outcome().state().variables());
+                boolean failedSteps = o.outcome().result().stepRecords().stream().anyMatch(r -> !r.success());
+                text = o.outcome().result().success() ? "Completed" + (failedSteps ? " with failed steps" : "") + " — " + o.outcome().result().stepRecords().size() + " request(s); inspect responses in Flow Log"
+                        : "FAILED — " + o.outcome().result().failureMessage();
+            }
+            parts.add(multi ? names.get(o.laneId()) + ": " + text : text);
+        }
+        progress.values().forEach(p -> p.finish(cancelled.get()));
+        showProgress(); showResponse(); refreshLanes();
+        status(cancelled.get() && outcomes.stream().allMatch(o -> o.outcome() != null) ? "Stopped. Review the log; a request already sent cannot be recalled."
+                : String.join(" | ", parts));
+    }
+
+    /** Variables a lane runs with: the table for the displayed lane, its stored state, or (first use) its profile values. */
+    private Map<String, String> laneVariables(LaneKey key, ManualLane lane) {
+        if (key.equals(displayedKey())) return editedVariables();
+        var state = states.get(key); if (state != null) return state.variables();
+        var values = profileValues(lane); profileKeys.put(key, Set.copyOf(values.keySet())); return values;
     }
 
     private void refresh() {
@@ -424,18 +501,10 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
                     var old = controller.flows().stream().filter(f -> f.id().equals(displayedFlow)).findFirst().orElse(null);
                     if (old != null) { controller.setActiveFlow(old); old.steps().stream().filter(s -> s.id().equals(displayedStep)).findFirst().ifPresent(controller::setSelectedStep); return; }
                 }
-                if (!Objects.equals(displayedFlow, nextFlow) && states.containsKey(displayedFlow)) {
-                    var state = states.get(displayedFlow); states.put(displayedFlow, new ManualTestRunner.State(editedVariables(), state.history(), state.binding(), state.options()));
-                } else if (!Objects.equals(displayedFlow, nextFlow)) states.put(displayedFlow, new ManualTestRunner.State(editedVariables(), Map.of(), Map.of(), options()));
+                if (!Objects.equals(displayedFlow, nextFlow)) stashDisplayedLane();
             }
             active = controller.activeFlow(); selected = controller.selectedStep();
-            if (!Objects.equals(displayedFlow, nextFlow)) {
-                boolean fresh = !states.containsKey(nextFlow);
-                var state = states.getOrDefault(nextFlow, ManualTestRunner.State.empty());
-                showVariables(state.variables()); restoreOptions(state.options());
-                displayedFlow = nextFlow; reloadProfileChoices();
-                if (fresh) { profileKeys.remove(nextFlow); applyProfileVariables(); }
-            }
+            if (!Objects.equals(displayedFlow, nextFlow)) { displayedFlow = nextFlow; showLane(); }
             displayedFlow = nextFlow; displayedStep = nextStep;
             if (selected == null) { request.setRequest(HttpRequest.httpRequest("")); response.setResponse(HttpResponse.httpResponse("")); displayedTemplate = null; target.setText(""); }
             else if (changed || !Objects.equals(displayedTemplate, selected.requestTemplate())) {
@@ -444,9 +513,11 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
             }
             refreshInjectionGate();
             flowList.setFlows(controller.flows(), nextFlow);
-            var ids = controller.flows().stream().map(FlowDefinition::id).toList(); states.keySet().retainAll(ids); resetAt.keySet().retainAll(ids); progressByFlow.keySet().retainAll(ids);
-            profileKeys.keySet().retainAll(ids); profileSelections.retainFlows(ids);
-            showProgress();
+            var ids = new HashSet<>(controller.flows().stream().map(FlowDefinition::id).toList());
+            for (var map : List.<Map<LaneKey, ?>>of(states, progressByLane, profileKeys)) map.keySet().removeIf(k -> !ids.contains(k.flowId()));
+            runLanes.values().removeIf(k -> !ids.contains(k.flowId()));
+            laneCache.keySet().retainAll(ids); selectedLanes.keySet().retainAll(ids); laneStore.retainFlows(ids);
+            refreshLanes(); showProgress();
             showResponse(); updateSuggestions();
         } catch (RuntimeException e) {
             status("Could not switch request: " + e.getMessage());
@@ -497,113 +568,336 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
 
     private void showVariables(Map<String, String> values) { variables.setRowCount(0); values.entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(e -> variables.addRow(new String[]{e.getKey(), e.getValue()})); }
     private void showResponse() {
+        var key = displayedKey();
         var entry = log.snapshot().stream().filter(e -> Objects.equals(e.flowId(), displayedFlow) && Objects.equals(e.stepId(), displayedStep)
-                && e.completedAtEpochMillis() >= resetAt.getOrDefault(displayedFlow, 0L)).findFirst();
+                && key != null && key.equals(runLanes.get(e.runId()))).findFirst();
         response.setResponse(HttpResponse.httpResponse(entry.map(FlowExecutionLog.Entry::response).orElse("")));
         if (response.uiComponent() instanceof JComponent component)
             component.setToolTipText(entry.map(e -> e.success() ? "Last response" : e.errorMessage()).orElse("No retained response for this step"));
     }
-    private void reloadSessions() {
-        var previous = (SessionItem)session.getSelectedItem(); boolean was = refreshing; refreshing = true;
-        session.removeAllItems(); session.addItem(new SessionItem(ManualRunOptions.Mode.SCOPED, "", "Session Handler scope / selection"));
-        session.addItem(new SessionItem(ManualRunOptions.Mode.ASK, "", "Ask once for this runtime")); session.addItem(new SessionItem(ManualRunOptions.Mode.NONE, "", "No session injection"));
-        sessions.profiles().stream().filter(SessionProfile::enabled).forEach(p -> session.addItem(new SessionItem(ManualRunOptions.Mode.FIXED, p.id(), "Use: " + p.name())));
-        if (previous != null) {
-            boolean restored = false;
-            for (int i = 0; i < session.getItemCount(); i++) if (session.getItemAt(i).id().equals(previous.id()) && session.getItemAt(i).mode() == previous.mode()) { session.setSelectedIndex(i); restored = true; break; }
-            // Keep a disabled/deleted selection explicit; never silently fall back to scope.
-            if (!restored) { session.addItem(new SessionItem(previous.mode(), previous.id(), previous.label() + " (unavailable)")); session.setSelectedIndex(session.getItemCount() - 1); }
-        }
-        refreshing = was;
-    }
-    private void restoreOptions(ManualRunOptions options) {
-        int chosen = -1;
-        for (int i = 0; i < session.getItemCount(); i++) if (session.getItemAt(i).mode() == options.mode() && session.getItemAt(i).id().equals(options.profileId())) { chosen = i; break; }
-        if (chosen < 0) {
-            String missing = sessions.profiles().stream().filter(p -> p.id().equals(options.profileId())).map(SessionProfile::name).findFirst().orElse("deleted session");
-            session.addItem(new SessionItem(options.mode(), options.profileId(), "Unavailable: " + missing)); chosen = session.getItemCount() - 1;
-        }
-        session.setSelectedIndex(chosen); tool.setSelectedItem(options.tool()); origins.setText(String.join(", ", options.additionalOrigins()));
-    }
+    private void restoreOptions(ManualRunOptions options) { tool.setSelectedItem(options.tool()); origins.setText(String.join(", ", options.additionalOrigins())); }
     private void optionsChanged() {
         if (refreshing || running || displayedFlow == null) return;
         Map<String, String> retained = keepVariables.isSelected() ? editedVariables() : Map.of();
+        // Keep variables applies to every actor of the flow, not only the displayed one; bindings are still dropped.
+        Map<LaneKey, Map<String, String>> others = new HashMap<>();
+        if (keepVariables.isSelected()) states.forEach((k, s) -> { if (k.flowId().equals(displayedFlow) && !k.equals(displayedKey())) others.put(k, s.variables()); });
         resetRuntime(); if (!retained.isEmpty()) showVariables(retained);
+        others.forEach((k, vars) -> lane(k.flowId(), k.laneId()).ifPresent(l -> states.put(k, new ManualTestRunner.State(vars, Map.of(), Map.of(), l.options(base())))));
         if (!retained.isEmpty()) status("Session binding cleared; variables deliberately retained. Review actor-specific values before sending.");
     }
+    /** Clears the runtime of every actor of the displayed flow. */
     private void resetRuntime() {
         if (displayedFlow == null) return;
-        progressByFlow.remove(displayedFlow); showProgress();
-        states.remove(displayedFlow); resetAt.put(displayedFlow, System.currentTimeMillis()); showVariables(Map.of()); showResponse();
-        profileKeys.remove(displayedFlow);
+        lanes(displayedFlow).forEach(l -> dropRuntime(new LaneKey(displayedFlow, l.id())));
+        showProgress(); showVariables(Map.of()); showResponse(); refreshLanes();
         status("Runtime cleared. Templates and rules are preserved; the next run obtains a fresh session binding.");
         applyProfileVariables();
     }
+    private void dropRuntime(LaneKey key) {
+        progressByLane.remove(key); states.remove(key); profileKeys.remove(key); runLanes.values().removeIf(key::equals);
+    }
 
-    /** Rebuilds both profile lists from the current Access Testing profiles and the displayed flow's stored selection. */
-    private void reloadProfileChoices() {
+    // ── Actor lanes ─────────────────────────────────────────────────────────────
+
+    /** A lane of a flow; the key of all per-lane runtime state. */
+    record LaneKey(String flowId, String laneId) { }
+    /** Latest retained exchange and status of one step for one lane (raw values). */
+    record LaneStepResult(String request, String response, ManualRunProgress.Status status) { }
+
+    List<ManualLane> lanes(String flowId) { return laneCache.computeIfAbsent(flowId, laneStore::lanes); }
+    private Optional<ManualLane> lane(String flowId, String laneId) { return lanes(flowId).stream().filter(l -> l.id().equals(laneId)).findFirst(); }
+    private ManualLane selectedLane(String flowId) { return lane(flowId, selectedLanes.get(flowId)).orElse(lanes(flowId).getFirst()); }
+    private LaneKey displayedKey() { return displayedFlow == null || displayedLane == null ? null : new LaneKey(displayedFlow, displayedLane); }
+    /** Validates and persists; an invalid set throws and nothing is stored. */
+    private void saveLanes(String flowId, List<ManualLane> next) { laneStore.put(flowId, next); laneCache.put(flowId, List.copyOf(next)); }
+
+    /** Per-lane runtime of a flow for the pause/swap, compare and promote phases: latest exchange and status per step. */
+    Map<String, Map<String, LaneStepResult>> laneResults(String flowId) {
+        Map<String, Map<String, LaneStepResult>> out = new LinkedHashMap<>();
+        var entries = log.snapshot(); // newest first
+        for (var lane : lanes(flowId)) {
+            var key = new LaneKey(flowId, lane.id()); var progress = progressByLane.get(key);
+            var statuses = progress == null ? Map.<String, ManualRunProgress.Status>of() : progress.snapshot();
+            Map<String, LaneStepResult> steps = new LinkedHashMap<>();
+            for (var e : entries) if (flowId.equals(e.flowId()) && !e.stepId().isEmpty() && key.equals(runLanes.get(e.runId())))
+                steps.putIfAbsent(e.stepId(), new LaneStepResult(e.request(), e.response(), statuses.get(e.stepId())));
+            out.put(lane.id(), steps);
+        }
+        return out;
+    }
+    /** Continuation state (variables, binding) of one lane; the displayed lane's variables come from the table. */
+    ManualTestRunner.State laneState(String flowId, String laneId) {
+        var key = new LaneKey(flowId, laneId); var state = states.getOrDefault(key, ManualTestRunner.State.empty());
+        return key.equals(displayedKey()) ? new ManualTestRunner.State(editedVariables(), state.history(), state.binding(), state.options()) : state;
+    }
+
+    /** Saves the displayed lane's table into its runtime state before another lane or flow is shown. */
+    private void stashDisplayedLane() {
+        var key = displayedKey(); if (key == null) return;
+        var lane = lane(key.flowId(), key.laneId()).orElse(null); if (lane == null) return;
+        var state = states.get(key);
+        states.put(key, state != null ? new ManualTestRunner.State(editedVariables(), state.history(), state.binding(), state.options())
+                : new ManualTestRunner.State(editedVariables(), Map.of(), Map.of(), lane.options(base())));
+    }
+    /** Shows the displayed flow's selected lane: its variables (profile values on first use) and run options. */
+    private void showLane() {
         boolean was = refreshing; refreshing = true;
         try {
-            var stored = displayedFlow == null ? ManualProfileSelections.Selection.NONE : profileSelections.get(displayedFlow);
-            var auths = access.authProfiles(); var datas = access.dataProfiles();
-            fillChoices(authProfile, stored.authProfileId(),
-                    auths.stream().filter(AuthProfile::enabled).map(a -> Map.entry(a.id(), a.name())).toList(),
-                    id -> auths.stream().filter(a -> a.id().equals(id)).findFirst().map(a -> a.name() + " (disabled)").orElse("(missing) deleted Auth Profile"));
-            String authId = stored.authProfileId();
-            fillChoices(dataProfile, stored.dataProfileId(),
-                    datas.stream().filter(DataProfile::enabled).filter(d -> d.ownerAuthProfileId().isBlank() || d.ownerAuthProfileId().equals(authId))
-                            .map(d -> Map.entry(d.id(), d.name())).toList(),
-                    id -> datas.stream().filter(d -> d.id().equals(id)).findFirst()
-                            .map(d -> d.name() + (d.enabled() ? " (other Auth Profile)" : " (disabled)")).orElse("(missing) deleted Data Profile"));
-            boolean editable = displayedFlow != null && !running && !closed;
-            authProfile.setEnabled(editable); dataProfile.setEnabled(editable);
+            var lane = displayedFlow == null ? null : selectedLane(displayedFlow);
+            displayedLane = lane == null ? null : lane.id();
+            var key = displayedKey();
+            var state = key == null ? null : states.get(key);
+            // A fresh lane keeps the flow's tool/origins so its options match its sibling lanes.
+            var options = state != null ? state.options() : displayedFlow == null ? null : lanes(displayedFlow).stream()
+                    .map(l -> states.get(new LaneKey(displayedFlow, l.id()))).filter(Objects::nonNull).map(ManualTestRunner.State::options).findFirst().orElse(null);
+            showVariables(state == null ? Map.of() : state.variables()); restoreOptions(options == null ? ManualRunOptions.defaults() : options);
+            if (key != null && state == null) { profileKeys.remove(key); applyProfileVariables(); }
+            refreshLanes();
         } finally { refreshing = was; }
     }
-    private static void fillChoices(JComboBox<ProfileChoice> combo, String selectedId, List<Map.Entry<String, String>> available,
-                                    java.util.function.Function<String, String> unavailableLabel) {
-        combo.removeAllItems(); combo.addItem(new ProfileChoice("", "None"));
-        List<String> labels = UniqueLabels.of(available.stream().map(Map.Entry::getValue).toList());
-        for (int i = 0; i < available.size(); i++) combo.addItem(new ProfileChoice(available.get(i).getKey(), labels.get(i)));
-        for (int i = 0; i < combo.getItemCount(); i++) if (combo.getItemAt(i).id().equals(selectedId)) { combo.setSelectedIndex(i); return; }
-        // A stored choice that is gone stays visible and selected; it is never swapped for another profile.
-        combo.addItem(new ProfileChoice(selectedId, unavailableLabel.apply(selectedId))); combo.setSelectedIndex(combo.getItemCount() - 1);
+    /** Click on a chip or the response switch. */
+    void selectLane(String laneId) {
+        if (running || closed || displayedFlow == null || Objects.equals(laneId, displayedLane) || lane(displayedFlow, laneId).isEmpty()) return;
+        stashDisplayedLane();
+        selectedLanes.put(displayedFlow, laneId);
+        showLane(); showProgress(); showResponse(); updateSuggestions();
     }
-    private void profileChosen(boolean authChanged) {
-        if (refreshing || running || closed || displayedFlow == null) return;
-        String auth = authProfile.getSelectedItem() instanceof ProfileChoice c ? c.id() : "";
-        String data = dataProfile.getSelectedItem() instanceof ProfileChoice c ? c.id() : "";
-        String dropped = null;
-        if (authChanged && !data.isEmpty()) {
-            String dataId = data;
-            var owner = access.dataProfiles().stream().filter(d -> d.id().equals(dataId)).findFirst().map(DataProfile::ownerAuthProfileId).orElse("");
-            if (!owner.isBlank() && !owner.equals(auth)) { dropped = Objects.toString(dataProfile.getSelectedItem()); data = ""; }
+    /** Rebuilds chips, multi-lane controls, the lane summary and the Flow Log lane filter. */
+    private void refreshLanes() {
+        boolean was = refreshing; refreshing = true;
+        try {
+            var lanes = displayedFlow == null ? List.<ManualLane>of() : lanes(displayedFlow);
+            laneBar.setLanes(lanes, displayedLane, this::sessionLabel, this::laneDescription);
+            boolean multi = lanes.size() > 1;
+            runAllLanes.setVisible(multi); laneOrder.setVisible(multi); responseLaneRow.setVisible(multi); copyVariables.setVisible(multi);
+            responseLane.removeAllItems();
+            var labels = UniqueLabels.of(lanes.stream().map(ManualLane::name).toList());
+            List<FlowLogPanel.LaneChoice> choices = new ArrayList<>();
+            for (int i = 0; i < lanes.size(); i++) {
+                var item = new LaneItem(lanes.get(i).id(), i, labels.get(i)); responseLane.addItem(item);
+                if (item.id().equals(displayedLane)) responseLane.setSelectedItem(item);
+                choices.add(new FlowLogPanel.LaneChoice(item.id(), "Log: " + item.label()));
+            }
+            var lane = displayedKey() == null ? null : lane(displayedFlow, displayedLane).orElse(null);
+            laneSummary.setText(lane == null ? "Select a manual flow." : lane.name() + " — " + laneDescription(lane) + ". Change it with ▾ on the actor chip.");
+            flowLog.setLaneFilter(choices, runId -> { var k = runLanes.get(runId); return k == null ? null : k.laneId(); });
+            int maxLanes = 1; for (var f : controller.flows()) maxLanes = Math.max(maxLanes, lanes(f.id()).size());
+            flowList.setMaxDots(maxLanes);
+        } finally { refreshing = was; }
+    }
+    private String sessionLabel(ManualLane lane) {
+        return switch (lane.sessionMode()) {
+            case SCOPED -> "scoped session";
+            case ASK -> "ask for session";
+            case NONE -> "no session";
+            case FIXED -> sessions.profiles().stream().filter(p -> p.id().equals(lane.sessionProfileId())).map(SessionProfile::name).findFirst().orElse("missing session");
+        };
+    }
+    private String laneDescription(ManualLane lane) {
+        var auths = access.authProfiles(); var datas = access.dataProfiles();
+        String auth = lane.authProfileId().isEmpty() ? "none" : auths.stream().filter(a -> a.id().equals(lane.authProfileId())).findFirst()
+                .map(a -> a.name() + (a.enabled() ? "" : " (disabled)")).orElse("(missing)");
+        String data = lane.dataProfileId().isEmpty() ? "none" : datas.stream().filter(d -> d.id().equals(lane.dataProfileId())).findFirst()
+                .map(d -> d.name() + (d.enabled() ? "" : " (disabled)")).orElse("(missing)");
+        return "Auth: " + auth + " · Data: " + data + " · Session: " + sessionLabel(lane);
+    }
+
+    /** ＋ : a new lane for the first enabled Auth Profile no lane uses yet. */
+    void addLane() {
+        if (displayedFlow == null) return;
+        var lanes = lanes(displayedFlow);
+        if (lanes.size() >= ManualLane.MAX_LANES) throw new IllegalArgumentException("At most " + ManualLane.MAX_LANES + " actors per flow");
+        var used = lanes.stream().map(ManualLane::authProfileId).collect(java.util.stream.Collectors.toSet());
+        var auth = access.authProfiles().stream().filter(AuthProfile::enabled).filter(a -> !used.contains(a.id())).findFirst();
+        var names = lanes.stream().map(ManualLane::name).toList();
+        String name = auth.map(AuthProfile::name).orElse("Actor " + (lanes.size() + 1));
+        if (names.contains(name)) name = dev.nquangit.corestra.util.Duplicates.copyName(name, names);
+        insertLane(ManualLane.forAuthProfile(name, auth.map(AuthProfile::id).orElse(""), "", sessions.profiles()), lanes.size(), "Added");
+    }
+    void duplicateLane(String laneId) {
+        var lanes = lanes(displayedFlow); var lane = lane(displayedFlow, laneId).orElseThrow();
+        if (lanes.size() >= ManualLane.MAX_LANES) throw new IllegalArgumentException("At most " + ManualLane.MAX_LANES + " actors per flow");
+        var copy = new ManualLane(UUID.randomUUID().toString(), dev.nquangit.corestra.util.Duplicates.copyName(lane.name(), lanes.stream().map(ManualLane::name).toList()),
+                lane.authProfileId(), lane.dataProfileId(), lane.sessionMode(), lane.sessionProfileId());
+        insertLane(copy, lanes.indexOf(lane) + 1, "Duplicated");
+    }
+    /** Two lanes must never share a session: a conflicting new lane starts without session injection, and says so. */
+    private void insertLane(ManualLane lane, int index, String verb) {
+        List<ManualLane> next = new ArrayList<>(lanes(displayedFlow)); next.add(index, lane);
+        String note = "";
+        try { ManualLane.validate(next); }
+        catch (IllegalArgumentException conflict) {
+            lane = new ManualLane(lane.id(), lane.name(), lane.authProfileId(), lane.dataProfileId(), ManualRunOptions.Mode.NONE, "");
+            next.set(index, lane);
+            note = " It starts with no session injection (" + conflict.getMessage() + "); use ▾ to choose its Session Profile.";
         }
-        profileSelections.put(displayedFlow, new ManualProfileSelections.Selection(auth, data));
-        reloadProfileChoices();
-        applyProfileVariables();
+        saveLanes(displayedFlow, next);
+        selectLane(lane.id()); refreshLanes(); showProgress();
+        status(verb + " actor ‘" + lane.name() + "’. Runtime variables and session binding are not copied." + note);
+    }
+    void removeLane(String laneId) {
+        var lanes = lanes(displayedFlow);
+        if (lanes.size() <= 1) throw new IllegalArgumentException("A manual flow needs at least one actor");
+        var lane = lane(displayedFlow, laneId).orElseThrow();
+        saveLanes(displayedFlow, lanes.stream().filter(l -> !l.id().equals(laneId)).toList());
+        dropRuntime(new LaneKey(displayedFlow, laneId));
+        if (laneId.equals(displayedLane)) { selectedLanes.remove(displayedFlow); displayedLane = null; showLane(); }
+        refreshLanes(); showProgress(); showResponse();
+        status("Removed actor ‘" + lane.name() + "’.");
+    }
+    /** Clears only this lane's variables, session binding, progress and responses. */
+    void resetLane(String laneId) {
+        var lane = lane(displayedFlow, laneId).orElseThrow(); var key = new LaneKey(displayedFlow, laneId);
+        dropRuntime(key);
+        status("Actor ‘" + lane.name() + "’ reset. Its next run obtains a fresh session binding.");
+        if (key.equals(displayedKey())) { showVariables(Map.of()); applyProfileVariables(); }
+        refreshLanes(); showProgress(); showResponse();
+    }
+    /**
+     * Saves an edited lane (the chip editor's result). Invalid sets throw and are not stored. A changed session
+     * clears the lane's runtime (variables kept only with Keep variables); changed profiles reload profile values.
+     */
+    void updateLane(ManualLane edited) {
+        if (displayedFlow == null) return;
+        if (!edited.id().equals(displayedLane)) selectLane(edited.id());
+        var old = lane(displayedFlow, edited.id()).orElseThrow(() -> new IllegalArgumentException("Actor no longer exists"));
+        var next = edited; String dropped = null;
+        if (!next.dataProfileId().isEmpty()) {
+            String dataId = next.dataProfileId();
+            var data = access.dataProfiles().stream().filter(d -> d.id().equals(dataId)).findFirst().orElse(null);
+            if (data != null && !data.ownerAuthProfileId().isBlank() && !data.ownerAuthProfileId().equals(next.authProfileId())) {
+                dropped = data.name();
+                next = new ManualLane(next.id(), next.name(), next.authProfileId(), "", next.sessionMode(), next.sessionProfileId());
+            }
+        }
+        boolean sessionChanged = old.sessionMode() != next.sessionMode() || !old.sessionProfileId().equals(next.sessionProfileId());
+        Map<String, String> retained = sessionChanged && keepVariables.isSelected() ? editedVariables() : Map.of();
+        var target = next;
+        saveLanes(displayedFlow, lanes(displayedFlow).stream().map(l -> l.id().equals(target.id()) ? target : l).toList());
+        var key = displayedKey();
+        if (sessionChanged) {
+            var loaded = profileKeys.get(key);
+            dropRuntime(key); showVariables(retained); showProgress(); showResponse();
+            // Retained rows still hold the old profile's values; remember their keys so applyProfileVariables replaces them.
+            if (loaded != null && !retained.isEmpty()) profileKeys.put(key, loaded);
+            status(retained.isEmpty() ? "Session of ‘" + next.name() + "’ changed: its runtime was cleared."
+                    : "Session binding cleared; variables deliberately retained. Review actor-specific values before sending.");
+            applyProfileVariables();
+        } else if (!old.authProfileId().equals(next.authProfileId()) || !old.dataProfileId().equals(next.dataProfileId())) applyProfileVariables();
+        refreshLanes();
         if (dropped != null) status("Data profile ‘" + dropped + "’ cleared: it belongs to a different Auth Profile.");
     }
-    /** Replaces the variables the previous selection loaded with the current selection's values; user rows are kept. */
-    private void applyProfileVariables() {
+    /** Copies the displayed lane's variables into another lane; identity values (credentials.*, auth.*) are not copied. */
+    void copyVariablesTo(String laneId) {
+        var source = editedVariables(); var lane = lane(displayedFlow, laneId).orElseThrow(); var key = new LaneKey(displayedFlow, laneId);
+        if (key.equals(displayedKey())) return;
+        Map<String, String> merged = new LinkedHashMap<>(laneVariables(key, lane));
+        int copied = 0;
+        for (var e : source.entrySet()) if (!e.getKey().startsWith("credentials.") && !e.getKey().startsWith("auth.")) { merged.put(e.getKey(), e.getValue()); copied++; }
+        var state = states.get(key);
+        states.put(key, state == null ? new ManualTestRunner.State(merged, Map.of(), Map.of(), lane.options(base()))
+                : new ManualTestRunner.State(merged, state.history(), state.binding(), state.options()));
+        status("Copied " + copied + " variable(s) to ‘" + lane.name() + "’ (credentials.* / auth.* skipped). No request was sent.");
+    }
+    private void showCopyMenu() {
         if (displayedFlow == null) return;
-        var selection = profileSelections.get(displayedFlow);
+        JPopupMenu menu = new JPopupMenu();
+        for (var lane : lanes(displayedFlow)) if (!lane.id().equals(displayedLane)) menu.add(menuItem(lane.name(), () -> copyVariablesTo(lane.id())));
+        menu.show(copyVariables, 0, copyVariables.getHeight());
+    }
+
+    /** ▾ on a chip: edit name, profiles and session. Lists are re-read from Access Testing / Session Handler on open. */
+    private void editLane(String laneId) {
+        selectLane(laneId);
+        var lane = lane(displayedFlow, laneId).orElse(null); if (lane == null) return;
+        JTextField name = new JTextField(lane.name(), 20);
+        JComboBox<ProfileChoice> auth = new JComboBox<>(), data = new JComboBox<>();
+        JComboBox<SessionItem> session = new JComboBox<>(sessionChoices(lane).toArray(SessionItem[]::new));
+        fill(auth, authChoices(lane.authProfileId()), lane.authProfileId());
+        fill(data, dataChoices(lane.authProfileId(), lane.dataProfileId()), lane.dataProfileId());
+        auth.addActionListener(e -> { String d = data.getSelectedItem() instanceof ProfileChoice c ? c.id() : ""; fill(data, dataChoices(choiceId(auth), d), d); });
+        for (int i = 0; i < session.getItemCount(); i++)
+            if (session.getItemAt(i).mode() == lane.sessionMode() && session.getItemAt(i).id().equals(lane.sessionProfileId())) { session.setSelectedIndex(i); break; }
+        auth.setToolTipText("Auth Profile whose credentials.* / auth.* values are loaded into this actor's variables");
+        data.setToolTipText("Data Profile whose data.* values are loaded. Only profiles without an owner or owned by the chosen Auth Profile are listed.");
+        session.setToolTipText("Session injection runs last. Choose ‘No session injection’ when testing auth fields manually.");
+        JPanel grid = new JPanel(new GridLayout(0, 2, 6, 4));
+        grid.add(new JLabel("Name")); grid.add(name); grid.add(new JLabel("Auth profile")); grid.add(auth);
+        grid.add(new JLabel("Data profile")); grid.add(data); grid.add(new JLabel("Session")); grid.add(session);
+        JPanel form = new JPanel(new BorderLayout(0, 8)); form.add(grid, BorderLayout.NORTH);
+        form.add(new WrappedText("With two or more actors each one needs its own session: pick a different Session Profile per actor, or No session injection.", 380), BorderLayout.CENTER);
+        while (FormDialogs.showForm(this, form, "Edit actor")) {
+            try {
+                var s = (SessionItem) session.getSelectedItem();
+                updateLane(new ManualLane(lane.id(), name.getText(), choiceId(auth), choiceId(data), s.mode(), s.id()));
+                return;
+            } catch (IllegalArgumentException | IllegalStateException invalid) {
+                JOptionPane.showMessageDialog(this, invalid.getMessage(), "Invalid actor", JOptionPane.ERROR_MESSAGE);
+            }
+        }
+    }
+    List<ProfileChoice> authChoices(String selectedId) {
+        var auths = access.authProfiles();
+        return choices(selectedId, auths.stream().filter(AuthProfile::enabled).map(a -> Map.entry(a.id(), a.name())).toList(),
+                id -> auths.stream().filter(a -> a.id().equals(id)).findFirst().map(a -> a.name() + " (disabled)").orElse("(missing) deleted Auth Profile"));
+    }
+    List<ProfileChoice> dataChoices(String authId, String selectedId) {
+        var datas = access.dataProfiles();
+        return choices(selectedId, datas.stream().filter(DataProfile::enabled).filter(d -> d.ownerAuthProfileId().isBlank() || d.ownerAuthProfileId().equals(authId))
+                        .map(d -> Map.entry(d.id(), d.name())).toList(),
+                id -> datas.stream().filter(d -> d.id().equals(id)).findFirst()
+                        .map(d -> d.name() + (d.enabled() ? " (other Auth Profile)" : " (disabled)")).orElse("(missing) deleted Data Profile"));
+    }
+    private List<SessionItem> sessionChoices(ManualLane lane) {
+        List<SessionItem> items = new ArrayList<>(List.of(new SessionItem(ManualRunOptions.Mode.SCOPED, "", "Session Handler scope / selection"),
+                new SessionItem(ManualRunOptions.Mode.ASK, "", "Ask once for this runtime"), new SessionItem(ManualRunOptions.Mode.NONE, "", "No session injection")));
+        sessions.profiles().stream().filter(SessionProfile::enabled).forEach(p -> items.add(new SessionItem(ManualRunOptions.Mode.FIXED, p.id(), "Use: " + p.name())));
+        // Keep a disabled/deleted selection explicit; never silently fall back to scope.
+        if (items.stream().noneMatch(i -> i.mode() == lane.sessionMode() && i.id().equals(lane.sessionProfileId())))
+            items.add(new SessionItem(lane.sessionMode(), lane.sessionProfileId(), "Unavailable: " + sessionLabel(lane)));
+        return items;
+    }
+    private static List<ProfileChoice> choices(String selectedId, List<Map.Entry<String, String>> available, java.util.function.Function<String, String> unavailableLabel) {
+        List<ProfileChoice> out = new ArrayList<>(); out.add(new ProfileChoice("", "None"));
+        List<String> labels = UniqueLabels.of(available.stream().map(Map.Entry::getValue).toList());
+        for (int i = 0; i < available.size(); i++) out.add(new ProfileChoice(available.get(i).getKey(), labels.get(i)));
+        // A stored choice that is gone stays visible and selected; it is never swapped for another profile.
+        if (out.stream().noneMatch(c -> c.id().equals(selectedId))) out.add(new ProfileChoice(selectedId, unavailableLabel.apply(selectedId)));
+        return out;
+    }
+    private static void fill(JComboBox<ProfileChoice> combo, List<ProfileChoice> items, String selectedId) {
+        combo.removeAllItems(); items.forEach(combo::addItem);
+        for (int i = 0; i < combo.getItemCount(); i++) if (combo.getItemAt(i).id().equals(selectedId)) { combo.setSelectedIndex(i); return; }
+        combo.setSelectedIndex(0);
+    }
+    private static String choiceId(JComboBox<ProfileChoice> combo) { return combo.getSelectedItem() instanceof ProfileChoice c ? c.id() : ""; }
+
+    /** The selected profiles' values of a lane; missing or disabled profiles fail loudly instead of loading nothing. */
+    private Map<String, String> profileValues(ManualLane lane) {
+        AuthProfile auth = null; DataProfile data = null;
+        if (!lane.authProfileId().isEmpty()) auth = access.authProfiles().stream().filter(p -> p.id().equals(lane.authProfileId()) && p.enabled()).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Selected Auth Profile is missing or disabled; its variables were not loaded"));
+        if (!lane.dataProfileId().isEmpty()) data = access.dataProfiles().stream().filter(p -> p.id().equals(lane.dataProfileId()) && p.enabled()).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Selected Data Profile is missing or disabled; its variables were not loaded"));
+        if (data != null && !data.ownerAuthProfileId().isBlank() && (auth == null || !data.ownerAuthProfileId().equals(auth.id())))
+            throw new IllegalArgumentException("Data Profile belongs to a different Auth Profile; its variables were not loaded");
+        return FlowRunContext.variables(auth, data, Map.of());
+    }
+    /** Replaces the variables the displayed lane's previous selection loaded with its current selection's values; user rows are kept. */
+    private void applyProfileVariables() {
+        var key = displayedKey(); if (key == null) return;
+        var lane = lane(key.flowId(), key.laneId()).orElse(null); if (lane == null) return;
         try {
-            AuthProfile auth = null; DataProfile data = null;
-            if (!selection.authProfileId().isEmpty()) auth = access.authProfiles().stream().filter(p -> p.id().equals(selection.authProfileId()) && p.enabled()).findFirst()
-                    .orElseThrow(() -> new IllegalArgumentException("Selected Auth Profile is missing or disabled; its variables were not loaded"));
-            if (!selection.dataProfileId().isEmpty()) data = access.dataProfiles().stream().filter(p -> p.id().equals(selection.dataProfileId()) && p.enabled()).findFirst()
-                    .orElseThrow(() -> new IllegalArgumentException("Selected Data Profile is missing or disabled; its variables were not loaded"));
-            if (data != null && !data.ownerAuthProfileId().isBlank() && (auth == null || !data.ownerAuthProfileId().equals(auth.id())))
-                throw new IllegalArgumentException("Data Profile belongs to a different Auth Profile; its variables were not loaded");
-            var values = FlowRunContext.variables(auth, data, Map.of());
-            showVariables(ManualProfileSelections.replaceProfileValues(editedVariables(), profileKeys.getOrDefault(displayedFlow, Set.of()), values));
-            profileKeys.put(displayedFlow, Set.copyOf(values.keySet()));
+            var values = profileValues(lane);
+            showVariables(ManualProfileSelections.replaceProfileValues(editedVariables(), profileKeys.getOrDefault(key, Set.of()), values));
+            profileKeys.put(key, Set.copyOf(values.keySet()));
             if (!values.isEmpty()) status("Loaded " + values.size() + " variable(s) from the selected profile(s). No request was sent.");
         } catch (RuntimeException e) { status(e.getMessage()); }
     }
     private void setRunning(boolean value) {
-        running = value; idleButtons.forEach(b -> b.setEnabled(!value)); flowList.setEditable(!value); session.setEnabled(!value); tool.setEnabled(!value); origins.setEnabled(!value);
-        authProfile.setEnabled(!value && displayedFlow != null); dataProfile.setEnabled(!value && displayedFlow != null);
+        running = value; idleButtons.forEach(b -> b.setEnabled(!value)); flowList.setEditable(!value); tool.setEnabled(!value); origins.setEnabled(!value);
+        laneBar.setEditable(!value); runAllLanes.setEnabled(!value); laneOrder.setEnabled(!value); responseLane.setEnabled(!value);
         target.setEnabled(!value); variableTable.setEnabled(!value); stepLayer.getGlassPane().setVisible(value); keepVariables.setEnabled(!value); stop.setEnabled(value);
         refreshInjectionGate();
         showProgress();
@@ -613,27 +907,48 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     /** Rejects project cleanup/import while a request may still be in flight. */
     public void assertIdle() { if (running) throw new IllegalStateException("Stop the active Manual Testing run and wait for it to finish first"); if (closed) throw new IllegalStateException("Manual Testing is closed"); }
     /** Clears runtime and draft configuration during explicit project cleanup. */
-    public void clearWorkspace() { assertIdle(); displayedFlow = null; displayedStep = null; states.clear(); profileKeys.clear(); resetAt.clear(); progressByFlow.clear(); log.clear(); controller.replaceAll(List.of()); controller.setActiveFlow(null); showVariables(Map.of()); showProgress(); }
+    public void clearWorkspace() {
+        assertIdle(); displayedFlow = null; displayedStep = null; displayedLane = null;
+        states.clear(); profileKeys.clear(); progressByLane.clear(); runLanes.clear(); selectedLanes.clear(); log.clear();
+        controller.replaceAll(List.of()); controller.setActiveFlow(null); showVariables(Map.of()); showProgress();
+    }
     /** Drops all actor-specific continuation state after importing/replacing project configuration. */
     public void resetAllRuntime() {
-        assertIdle(); states.clear(); resetAt.clear(); progressByFlow.clear(); log.clear(); showProgress();
+        assertIdle(); states.clear(); progressByLane.clear(); runLanes.clear(); log.clear(); showProgress();
         boolean was = refreshing; refreshing = true;
-        try { reloadSessions(); restoreOptions(ManualRunOptions.defaults()); } finally { refreshing = was; }
+        try { restoreOptions(ManualRunOptions.defaults()); } finally { refreshing = was; }
         showVariables(Map.of()); showResponse();
-        profileKeys.clear(); reloadProfileChoices(); applyProfileVariables();
+        profileKeys.clear(); refreshLanes(); applyProfileVariables();
     }
     private void status(String text) { status.setText(text); status.setCaretPosition(0); status.setToolTipText(text); }
     private void error(RuntimeException e) { status(e.getMessage()); JOptionPane.showMessageDialog(this, e.getMessage(), "Manual Testing", JOptionPane.ERROR_MESSAGE); }
     @Override public void close() {
         closed = true; cancelled.set(true); Thread active = activeThread.get(); if (active != null) active.interrupt(); executor.shutdownNow();
-        Runnable cleanup = () -> { states.clear(); progressByFlow.clear(); log.clear(); refreshInjectionGate(); status("Manual Testing closed"); };
+        Runnable cleanup = () -> { states.clear(); progressByLane.clear(); runLanes.clear(); log.clear(); refreshInjectionGate(); status("Manual Testing closed"); };
         if (SwingUtilities.isEventDispatchThread()) cleanup.run(); else SwingUtilities.invokeLater(cleanup);
     }
     private void showProgress() {
-        var flow = controller.activeFlow(); var progress = flow == null ? null : progressByFlow.get(flow.id());
-        steps.setExecutionStatuses(flow == null ? null : flow.id(), progress == null ? Map.of() : progress.snapshot());
+        var flow = controller.activeFlow();
+        var lanes = flow == null ? List.<ManualLane>of() : lanes(flow.id());
+        if (lanes.size() <= 1) {
+            var progress = lanes.isEmpty() ? null : progressByLane.get(new LaneKey(flow.id(), lanes.getFirst().id()));
+            steps.setExecutionStatuses(flow == null ? null : flow.id(), progress == null ? Map.of() : progress.snapshot());
+            progressLabel.setText(progress == null ? "Run progress · not run" : (running ? "Running · " : "Last run · ") + progress.summary());
+        } else {
+            List<ManualRunProgress> perLane = lanes.stream().map(l -> progressByLane.get(new LaneKey(flow.id(), l.id()))).toList();
+            Map<String, List<ManualRunProgress.Status>> statuses = new HashMap<>();
+            for (var step : flow.steps()) {
+                List<ManualRunProgress.Status> list = new ArrayList<>();
+                for (var p : perLane) list.add(p == null ? ManualRunProgress.Status.initial(step.enabled()) : p.snapshot().getOrDefault(step.id(), ManualRunProgress.Status.initial(step.enabled())));
+                statuses.put(step.id(), list);
+            }
+            List<Color> colors = new ArrayList<>(); for (int i = 0; i < lanes.size(); i++) colors.add(LaneBar.color(i));
+            steps.setLaneExecutionStatuses(flow.id(), statuses, colors);
+            List<String> parts = new ArrayList<>();
+            for (int i = 0; i < lanes.size(); i++) if (perLane.get(i) != null) parts.add(lanes.get(i).name() + " " + perLane.get(i).summary());
+            progressLabel.setText(parts.isEmpty() ? "Run progress · not run" : (running ? "Running · " : "Last run · ") + String.join(" · ", parts));
+        }
         flowList.repaint(); // the Flows dot reads the latest progress at paint time
-        progressLabel.setText(progress == null ? "Run progress · not run" : (running ? "Running · " : "Last run · ") + progress.summary());
     }
     private record FlowItem(String id, String label) { @Override public String toString() { return label; } }
     private static List<FlowItem> flowItems(List<FlowDefinition> flows) {
@@ -643,5 +958,22 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         return items;
     }
     private record SessionItem(ManualRunOptions.Mode mode, String id, String label) { @Override public String toString() { return label; } }
-    private record ProfileChoice(String id, String label) { @Override public String toString() { return label; } }
+    record ProfileChoice(String id, String label) { @Override public String toString() { return label; } }
+    private record LaneItem(String id, int index, String label) { @Override public String toString() { return label; } }
+
+    /** Chip callbacks; each ignores clicks while a run is active and reports failures. */
+    private final class LaneActions implements LaneBar.Actions {
+        @Override public void select(String laneId) { guarded(() -> selectLane(laneId)).run(); }
+        @Override public void edit(String laneId) { guarded(() -> editLane(laneId)).run(); }
+        @Override public void duplicate(String laneId) { guarded(() -> duplicateLane(laneId)).run(); }
+        @Override public void reset(String laneId) { guarded(() -> resetLane(laneId)).run(); }
+        @Override public void remove(String laneId) {
+            guarded(() -> {
+                var lane = lane(displayedFlow, laneId).orElse(null); if (lane == null) return;
+                if (JOptionPane.showConfirmDialog(ManualTestingPanel.this, "Remove actor ‘" + lane.name() + "’ and its runtime?", "Remove actor",
+                        JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION) removeLane(laneId);
+            }).run();
+        }
+        @Override public void add() { guarded(ManualTestingPanel.this::addLane).run(); }
+    }
 }

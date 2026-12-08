@@ -34,15 +34,17 @@ final class ManualFlowListPanel extends JPanel {
 
     private static final int STATUS = 0, NAME = 1, STEPS = 2;
     private final Actions actions;
-    private final Function<String, ManualRunProgress.State> lastRun;
+    /** Last-run state per actor lane, in lane order; null/empty or null entries = not run. */
+    private final Function<String, List<ManualRunProgress.State>> lastRun;
     private final Model model = new Model();
     private final JTable table = new JTable(model);
     private final TableRowSorter<Model> sorter = new TableRowSorter<>(model);
     private final JTextField filter = new JTextField();
     private final JButton create = StyledButton.neutral("＋ ▾");
     private boolean updating, editable = true;
+    private int dots = 1;
 
-    ManualFlowListPanel(Actions actions, Function<String, ManualRunProgress.State> lastRun) {
+    ManualFlowListPanel(Actions actions, Function<String, List<ManualRunProgress.State>> lastRun) {
         super(new BorderLayout());
         this.actions = actions; this.lastRun = lastRun;
         JPanel header = new JPanel(new BorderLayout(4, 0));
@@ -133,6 +135,14 @@ final class ManualFlowListPanel extends JPanel {
         table.setEnabled(value); create.setEnabled(value);
     }
 
+    /** Widens the dot column for the largest actor count of any flow. */
+    void setMaxDots(int count) {
+        if (count == dots) return;
+        dots = Math.max(1, count);
+        table.getColumnModel().getColumn(STATUS).setMaxWidth(Integer.MAX_VALUE); // let the min grow past the old max
+        fixedWidth(STATUS, Math.max(20, dots * 9 + 4));
+    }
+
     JTable table() { return table; }
     JTextField filterField() { return filter; }
 
@@ -170,28 +180,33 @@ final class ManualFlowListPanel extends JPanel {
     }
 
     private final class StatusRenderer extends DefaultTableCellRenderer {
-        private Color color;
+        private List<Color> colors = List.of();
         @Override public Component getTableCellRendererComponent(JTable t, Object value, boolean selected, boolean focus, int row, int column) {
             super.getTableCellRendererComponent(t, "", selected, focus, row, column);
-            ManualRunProgress.State state = lastRun.apply(((FlowDefinition) value).id());
-            color = state == null ? null : switch (state) {
+            List<ManualRunProgress.State> states = lastRun.apply(((FlowDefinition) value).id());
+            if (states == null || states.isEmpty()) states = java.util.Collections.singletonList(null);
+            colors = states.stream().map(StatusRenderer::color).toList();
+            List<String> labels = states.stream().map(s -> s == null ? "Not run" : s.label()).toList();
+            setToolTipText(states.size() > 1 ? "Last run per actor: " + String.join(" · ", labels)
+                    : states.getFirst() == null ? "Not run" : "Last run: " + labels.getFirst());
+            return this;
+        }
+        private static Color color(ManualRunProgress.State state) {
+            Color color = state == null ? null : switch (state) {
                 case COMPLETED -> UiTheme.pick(new Color(0x2E9D4F), new Color(0x5CC77F));
                 case FAILED -> UiTheme.pick(new Color(0xD13B3B), new Color(0xFF7A7A));
                 case RUNNING -> UiTheme.pick(new Color(0xE0A400), new Color(0xF5CE68));
                 default -> null;
             };
-            if (color == null) color = UiTheme.pick(new Color(0xA9A9A9), new Color(0x6F7782));
-            setToolTipText(state == null ? "Not run" : "Last run: " + state.label());
-            return this;
+            return color != null ? color : UiTheme.pick(new Color(0xA9A9A9), new Color(0x6F7782));
         }
         @Override protected void paintComponent(Graphics g) {
             super.paintComponent(g);
             Graphics2D g2 = (Graphics2D) g.create();
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            g2.setColor(color); int d = 9;
-            g2.fillOval((getWidth() - d) / 2, (getHeight() - d) / 2, d, d);
+            int d = colors.size() > 1 ? 7 : 9, step = d + 2, x = (getWidth() - (colors.size() * step - 2)) / 2;
+            for (Color color : colors) { g2.setColor(color); g2.fillOval(x, (getHeight() - d) / 2, d, d); x += step; }
             g2.dispose();
         }
-        Color dotColor() { return color; }
     }
 }

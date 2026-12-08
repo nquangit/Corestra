@@ -17,8 +17,15 @@ public final class ManualLaneRunner {
     /** How lanes share the wall clock: whole lanes in list order, or all lanes at once. */
     public enum Order { ONE_AFTER_ANOTHER, PARALLEL }
     /** Input of one lane. */
-    public record Lane(String laneId, Map<String, String> variables, ManualTestRunner.State previous, ManualRunOptions options) {
-        public Lane { Objects.requireNonNull(laneId); variables = Map.copyOf(variables); Objects.requireNonNull(previous); Objects.requireNonNull(options); }
+    /** Input of one lane; {@code runId} is chosen up front so send-time hooks (Watch) can map it to the lane. */
+    public record Lane(String laneId, Map<String, String> variables, ManualTestRunner.State previous, ManualRunOptions options, String runId) {
+        public Lane {
+            Objects.requireNonNull(laneId); variables = Map.copyOf(variables); Objects.requireNonNull(previous); Objects.requireNonNull(options);
+            if (runId == null || runId.isBlank()) runId = UUID.randomUUID().toString();
+        }
+        public Lane(String laneId, Map<String, String> variables, ManualTestRunner.State previous, ManualRunOptions options) {
+            this(laneId, variables, previous, options, null);
+        }
     }
     /** Progress of one lane; delivered on the lane's thread. */
     public record Event(String laneId, StepExecutionProgress progress) { }
@@ -68,7 +75,7 @@ public final class ManualLaneRunner {
 
     private LaneOutcome runLane(FlowDefinition flow, int first, int last, boolean singleStep, Lane lane,
                                 AtomicBoolean cancelled, Consumer<Event> progress) {
-        String runId = UUID.randomUUID().toString();
+        String runId = lane.runId();
         try {
             var outcome = runner.run(runId, flow, first, last, singleStep, lane.variables(), lane.previous(), lane.options(), cancelled,
                     event -> progress.accept(new Event(lane.laneId(), event)));
