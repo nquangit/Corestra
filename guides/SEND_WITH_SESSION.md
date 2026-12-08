@@ -76,7 +76,7 @@ Content-Type: application/json
 - Placeholder mà session không có thì được gửi nguyên văn và được liệt kê trong **Extensions > Corestra > Errors**. Các `{{...}}` khác (không thuộc `auth`, `credentials`, `session`, `data`) không bao giờ bị đụng tới.
 - Request không đi qua session nào thì không được render.
 - Repeater vẫn hiển thị template bạn viết; request thực sự đã gửi (đã render) xem trong **Logger**.
-- Không cần nhớ tên biến: trong request editor nhấn **Ctrl+Alt+V** (hoặc chuột phải → **Corestra → Insert session variable**). Popup tại con trỏ liệt kê biến của session đang khớp với request (có xem trước giá trị, secret bị che, TOTP hiện mã đang chạy); nếu chưa session nào khớp thì liệt kê biến của mọi profile. Chọn xong, placeholder được chèn tại con trỏ hoặc thay đoạn đang bôi đen.
+- Không cần nhớ tên biến: trong request editor nhấn **Ctrl+Alt+V** (hoặc chuột phải → **Corestra → Insert session variable**). Popup tại con trỏ liệt kê biến của session đang khớp với request (xem trước giá trị nguyên bản, TOTP hiện mã đang chạy); nếu chưa session nào khớp thì liệt kê biến của mọi profile. Chọn xong, placeholder được chèn tại con trỏ hoặc thay đoạn đang bôi đen.
 - Muốn chọn session trước: **Ctrl+Alt+S** (Select session) hoặc **Ctrl+Alt+H** (thêm header chọn session).
 
 ## Session nào xuất hiện trong popup?

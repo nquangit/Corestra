@@ -21,7 +21,6 @@ Trong **Flowise**, thêm các request theo thứ tự này. Ở bước 1, extra
 | Selector | `otp` |
 | Value source | `INTERACTIVE` |
 | Input prompt | `Nhập mã SMS vừa nhận cho lần đăng nhập này` |
-| Mask input | Bật để che ký tự trong popup |
 | Timeout (s) | `120` |
 | Write strategy | `OVERWRITE` |
 | Transforms | `trim` |
@@ -65,6 +64,6 @@ Có thể đặt rule này trong flow login được Auth Provider sử dụng. 
 
 Session Handler, Access Testing và auto-trigger sử dụng cùng cơ chế input. Một flow scheduler có rule interactive sẽ cần người dùng trả lời khi chạy đến bước đó; vì vậy nên đặt OTP ở login, còn flow keep-alive tự chạy bằng session đã có nếu ứng dụng cho phép.
 
-Che input chỉ che ký tự trong popup. Sau khi inject, giá trị trở thành nội dung HTTP request và có thể xuất hiện trong Flow execution log, evidence hoặc Burp Logger/history theo cấu hình lưu trữ hiện có. Không xem Mask input như cơ chế che dữ liệu trong log.
+Giá trị nhập trong popup hiển thị nguyên bản (extension không che dữ liệu trên giao diện). Sau khi inject, giá trị trở thành nội dung HTTP request và có thể xuất hiện trong Flow execution log, evidence hoặc Burp Logger/history theo cấu hình lưu trữ hiện có.
 
 Khi execution bị dừng, xem lý do trong kết quả chạy flow hoặc **Extensions > Corestra > Errors** đối với live request. Interactive input cần Burp đang có giao diện và execution chạy ngoài Swing EDT; nếu không có UI, execution bị dừng.

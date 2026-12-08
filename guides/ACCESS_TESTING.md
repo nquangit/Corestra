@@ -360,8 +360,8 @@ Nếu không indicator nào match, evaluator quay về đánh giá status. Profi
 1. Mở **Results**, chọn result tương ứng Test Case.
 2. Đọc **Status** trước: COMPLETED chỉ nói run hoàn thành; FAILED/INVALID/SKIPPED cần xem reason.
 3. Đọc **Verdict**: OK/SUSPICIOUS/REVIEW/ERROR/NOT_RUN.
-4. Đối chiếu **Redacted Request**: endpoint, method, object ID, actor dự kiến, biến còn nguyên placeholder hay không.
-5. Đọc **Redacted Response**: status và nội dung thật, không chỉ một số 200/403.
+4. Đối chiếu **Request** (request đã render, giá trị nguyên bản): endpoint, method, object ID, actor dự kiến, biến còn nguyên placeholder hay không.
+5. Đọc **Response** (nguyên bản): status và nội dung thật, không chỉ một số 200/403.
 6. Vùng **Post-checks** còn hiển thị kết quả post-check và teardown nếu đã cấu hình.
 
 Với Flow Target, request/response chính là step được chọn làm target. Evidence từng step nằm trong dữ liệu evidence và finding draft; UI Results hiện không có một viewer riêng để duyệt từng step như Flow Log của Flowise.
