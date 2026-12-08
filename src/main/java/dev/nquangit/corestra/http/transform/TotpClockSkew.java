@@ -17,6 +17,7 @@ public final class TotpClockSkew {
     static final long MAX_SAMPLE_MILLIS = 600_000L;
     static final long SAMPLE_TTL_MILLIS = 1_800_000L;
     static final int WINDOW = 5;
+    static final int MAX_HOSTS = 256;
 
     private static final Consumer<String> NO_NOTICE = message -> { };
     private static final ConcurrentHashMap<String, HostSamples> SAMPLES = new ConcurrentHashMap<>();
@@ -90,6 +91,16 @@ public final class TotpClockSkew {
                     median(hostSamples, receivedAtMillis).orElseThrow());
             if (message != null) notice.accept(message);
         }
+        if (SAMPLES.size() > MAX_HOSTS) evictStale(receivedAtMillis);
+    }
+
+    /** Drops hosts whose samples have all expired, so browsing many hosts cannot grow the map forever. */
+    private static void evictStale(long nowMillis) {
+        SAMPLES.entrySet().removeIf(entry -> {
+            synchronized (entry.getValue()) {
+                return median(entry.getValue(), nowMillis).isEmpty();
+            }
+        });
     }
 
     /** Returns local time corrected for the host in the current thread's scope. */
@@ -115,6 +126,15 @@ public final class TotpClockSkew {
             if (previous == null) CURRENT_HOST.remove();
             else CURRENT_HOST.set(previous);
         }
+    }
+
+    /** Like {@link #forHost} but keeps an enclosing scope's host; {@code host} is only the fallback. */
+    public static <T> T forHostIfUnset(String host, Supplier<T> body) {
+        return CURRENT_HOST.get() != null ? body.get() : forHost(host, body);
+    }
+
+    static int hostCount() {
+        return SAMPLES.size();
     }
 
     static OptionalLong offset(String host, long nowMillis) {

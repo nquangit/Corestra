@@ -45,6 +45,19 @@ class InjectionServiceTotpClockSkewTest {
     }
 
     @Test
+    void callerServiceHostWinsOverADifferentHostHeader() {
+        // Service 10.0.0.5-style send: the caller's scope names the learned host, the Host header does not.
+        assertTrue(serverCodes().contains(TotpClockSkew.forHost("skewed.example", () -> render("other.example"))));
+        assertTrue(localCodes().contains(TotpClockSkew.forHost("other.example", () -> render("skewed.example"))));
+    }
+
+    @Test
+    void missingHostHeaderWithoutScopeKeepsLocalTime() {
+        assertTrue(localCodes().contains(render(null)));
+        assertTrue(serverCodes().contains(TotpClockSkew.forHost("skewed.example", () -> render(null))));
+    }
+
+    @Test
     void disabledCorrectionKeepsLocalTime() {
         TotpClockSkew.setEnabled(false);
         assertTrue(localCodes().contains(render("skewed.example")));
@@ -54,7 +67,7 @@ class InjectionServiceTotpClockSkewTest {
         InjectRule rule = new InjectRule("otp", "otp", true, Target.REQUEST_HEADER, "X-Otp",
                 ValueSourceType.TEMPLATE, "", "{{totp:otp}}", WriteStrategy.OVERWRITE);
         var result = service.apply(List.of(rule), Map.of("otp", SECRET),
-                new InjectionService.MutableHttpRequest("GET / HTTP/1.1", List.of("Host: " + host), ""));
+                new InjectionService.MutableHttpRequest("GET / HTTP/1.1", host == null ? List.of() : List.of("Host: " + host), ""));
         return result.headers().stream().filter(h -> h.startsWith("X-Otp: ")).findFirst().orElseThrow().substring(7);
     }
 

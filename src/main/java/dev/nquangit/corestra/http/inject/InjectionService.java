@@ -96,8 +96,9 @@ public final class InjectionService {
 
     private RequestMutationResult apply(List<InjectRule> rules, Map<String, String> context,
                                         MutableHttpRequest request, boolean required) {
-        // Send-time TOTP codes rendered by these rules use the target host's learned clock skew.
-        return dev.nquangit.corestra.http.transform.TotpClockSkew.forHost(hostHeader(request),
+        // Send-time TOTP codes use the target's clock skew: the caller's service host when it set one,
+        // else the Host header (Auto Trigger, teardown).
+        return dev.nquangit.corestra.http.transform.TotpClockSkew.forHostIfUnset(hostHeader(request),
                 () -> applyForHost(rules, context, request, required));
     }
 

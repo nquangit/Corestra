@@ -92,24 +92,20 @@ public final class AccessTargetRequestPreparer {
             List<String> baseWarnings) {
         Objects.requireNonNull(template, "template");
         Objects.requireNonNull(authProfile, "authProfile");
-        // Send-time TOTP codes in this request use the target host's learned clock skew.
-        String host = template.baseRequest() == null ? null : template.baseRequest().host();
-        return dev.nquangit.corestra.http.transform.TotpClockSkew.forHost(host, () -> prepareForHost(template, authProfile, authProvider, dataProfile,
-                env, scenario, legacy, mode, baseWarnings));
+        RenderMode renderMode = Objects.requireNonNullElse(mode, RenderMode.STRICT);
+        ScopedVariableStore store = storeFactory.from(env, authProfile.state(), dataProfile, scenario, legacy);
+        // Send-time TOTP codes in this request use the clock skew of its (rendered) target host.
+        return dev.nquangit.corestra.http.transform.TotpClockSkew.forHost(templateRenderer.renderHost(template, store, renderMode),
+                () -> prepareForHost(template, authProfile, authProvider, store, renderMode, baseWarnings));
     }
 
     private PreparedAccessRequest prepareForHost(
             AccessRequestTemplate template,
             AuthProfile authProfile,
             AuthProvider authProvider,
-            DataProfile dataProfile,
-            Map<String, String> env,
-            Map<String, String> scenario,
-            Map<String, String> legacy,
-            RenderMode mode,
+            ScopedVariableStore store,
+            RenderMode renderMode,
             List<String> baseWarnings) {
-        RenderMode renderMode = Objects.requireNonNullElse(mode, RenderMode.STRICT);
-        ScopedVariableStore store = storeFactory.from(env, authProfile.state(), dataProfile, scenario, legacy);
         RenderedAccessRequest rendered = templateRenderer.render(
                 CapturedIdentityScrubber.forActor(authProfile, isManual(authProfile) ? null : authProvider).scrub(template),
                 store,

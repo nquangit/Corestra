@@ -146,6 +146,19 @@ class TotpClockSkewTest {
     }
 
     @Test
+    void evictsHostsWithoutLiveSamplesOnceTheMapIsLarge() {
+        TotpClockSkew.setEnabled(true);
+        for (int i = 0; i <= TotpClockSkew.MAX_HOSTS; i++) {
+            TotpClockSkew.observe("h" + i + ".example", dateForSample(NOW, 6_000L), false, NOW);
+        }
+        long later = NOW + TotpClockSkew.SAMPLE_TTL_MILLIS + 1_000L;
+        TotpClockSkew.observe("fresh.example", dateForSample(later, 6_000L), false, later);
+
+        assertEquals(1, TotpClockSkew.hostCount());
+        assertTrue(TotpClockSkew.offset("fresh.example", later).isPresent());
+    }
+
+    @Test
     void retainsOnlyTheFiveNewestSamples() {
         TotpClockSkew.setEnabled(true);
 

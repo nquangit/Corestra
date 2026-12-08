@@ -100,7 +100,7 @@ public class StepExecutor {
         if ("true".equals(context.metadata().get(dev.nquangit.corestra.manual.ManualRequestTemplate.ENABLED))) {
             try {
                 StoredRequestTemplate unrendered = template;
-                template = dev.nquangit.corestra.http.transform.TotpClockSkew.forHost(unrendered.host(),
+                template = dev.nquangit.corestra.http.transform.TotpClockSkew.forHost(manualHost(unrendered.host(), variables),
                         () -> dev.nquangit.corestra.manual.ManualRequestTemplate.render(unrendered, variables));
             }
             catch (IllegalArgumentException exception) { return injectionFailure(step, startedAt, exception.getMessage()); }
@@ -113,10 +113,12 @@ public class StepExecutor {
 
         // 2. Apply inject rules
         RequestMutationResult mutationResult;
+        List<dev.nquangit.corestra.flow.rule.InjectRule> injectRules = step.injectRules();
         try {
-            mutationResult = requireInputs
-                    ? injectionService.applyRequired(step.injectRules(), variables, mutableRequest)
-                    : injectionService.apply(step.injectRules(), variables, mutableRequest);
+            // Send-time TOTP codes in inject rules use the clock skew of the host this step is sent to.
+            mutationResult = dev.nquangit.corestra.http.transform.TotpClockSkew.forHost(template.host(), () -> requireInputs
+                    ? injectionService.applyRequired(injectRules, variables, mutableRequest)
+                    : injectionService.apply(injectRules, variables, mutableRequest));
         } catch (InteractionAbortedException exception) {
             return injectionFailure(step, startedAt, exception.getMessage());
         } catch (IllegalArgumentException exception) {
@@ -258,6 +260,13 @@ public class StepExecutor {
     // -----------------------------------------------------------------------
     // Private helpers
     // -----------------------------------------------------------------------
+
+    /** A Manual Testing host may itself be a template; render it so its clock skew can be found. */
+    private static String manualHost(String host, Map<String, String> variables) {
+        if (host == null || !host.contains("{{")) return host;
+        try { return dev.nquangit.corestra.manual.ManualRequestTemplate.render(host, variables); }
+        catch (IllegalArgumentException unresolved) { return null; }
+    }
 
     private StepExecutionRecord injectionFailure(FlowStep step, long startedAt, String reason) {
         return new StepExecutionRecord(step.id(), "", "", 0, false,
