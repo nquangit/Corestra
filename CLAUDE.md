@@ -113,6 +113,8 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
   `ProjectSettings.transformGroups`; process-wide `TransformGroups` registry installed by bootstrap; depth ≤ 5,
   cycles rejected; send-time/raw-bytes checks see through groups). UI: `ui.flowise.TransformGroupsDialog`,
   "Groups ▾" in `ValueTransformHelp.controls`, Project > Transform groups. Checksums `md5/sha1/sha256/sha512/crc32`.
+  Encoding: `htmlDecode/htmlEncode`, `jsonEscape/jsonUnescape` (Jackson), `unicodeUnescape`; `gunzip`/`inflate[:raw]` are raw-byte ops
+  (16 MiB output cap). Text `base64Decode`/`base64UrlDecode` yield *lenient* bytes: UTF-8 text unless the next op decompresses.
 - `{{runtime.*}}` (`http.transform.DynamicValues`: uuid, timestamp, epoch, isoTime, nonce, randomAlnum[.N],
   randomHex.N, randomDigits.N, randomInt.MIN.MAX; extra segment = label) resolve via `DynamicValues.overlay`, one
   overlay per send (InjectionService, ManualRequestTemplate, session RequestTemplateRenderer); never "missing" vars.

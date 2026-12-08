@@ -92,6 +92,17 @@ Tên operation không phân biệt hoa/thường. Các đối số là văn bả
 | `jwtHeader`, `jwtPayload` | Giải mã phần header / payload của JWT thành JSON, **không** kiểm tra chữ ký | `eyJhbGciOi…` → `{"sub":"alice",…}` |
 | `jwtClaim:PATH` | Đọc một claim trong payload; object/array trả JSON | `jwtClaim:sub`, `jwtClaim:realm_access.roles[0]` |
 | `group:NAME` | Chạy transform group `NAME` của project (mục 6) | `group:jwt-payload` |
+| `htmlDecode` | Giải mã HTML entity: `&amp; &lt; &gt; &quot; &#39; &apos; &nbsp;`, số thập phân `&#NN;` và hex `&#xHH;`. Entity lạ giữ nguyên | `&lt;b&gt;Tom&#39;s&lt;/b&gt;` → `<b>Tom's</b>` |
+| `htmlEncode` | Escape `& < > " '` thành entity | `<a href="x">` → `&lt;a href=&quot;x&quot;&gt;` |
+| `jsonEscape` | Escape phần thân của một chuỗi JSON (không kèm dấu nháy hai đầu) | `say "hi"` + xuống dòng → `say \"hi\"\n` |
+| `jsonUnescape` | Ngược lại: giải escape thân chuỗi JSON, gồm `\uXXXX` và surrogate pair. Escape sai báo lỗi | `café 😀` → `café 😀` |
+| `unicodeUnescape` | Đổi `\uXXXX` và `\xHH` trong text bất kỳ thành ký tự; backslash khác giữ nguyên | `A\x42\n` → `AB\n` |
+| `gunzip` | Giải nén gzip trên **raw bytes** → raw bytes (tối đa 16 MiB) | `base64Decode` → `gunzip` → `decodeText` |
+| `inflate`, `inflate:raw` | Giải nén deflate có header zlib (`inflate`) hoặc deflate thô (`inflate:raw`) trên raw bytes → raw bytes (tối đa 16 MiB) | `base64Decode` → `inflate:raw` → `decodeText` |
+
+Giải nén: `gunzip`/`inflate` cần raw bytes, lấy từ `BODY_RAW` hoặc từ `base64Decode`/`base64UrlDecode` đặt **ngay trước**. Kết quả vẫn là raw bytes, nên phải kết thúc bằng `decodeText[:CHARSET]`, `base64Encode` hoặc `hexEncode`. Ví dụ cookie chứa JSON nén gzip rồi Base64: `base64Decode` → `gunzip` → `decodeText`; body response gzip lấy bằng `BODY_RAW`: `gunzip` → `decodeText`; SAMLRequest dạng redirect: `urlDecode` → `base64Decode` → `inflate:raw` → `decodeText`. Dữ liệu hỏng hoặc vượt 16 MiB sau khi giải nén (chống zip bomb) báo lỗi. Nếu `base64Decode` đứng trước một phép text khác thì vẫn ra text UTF-8 như cũ.
+
+Ví dụ text: lấy token trong `<input value="a&amp;b">` bằng REGEX rồi `htmlDecode` → `a&b`; chèn giá trị vào giữa một chuỗi JSON trong body bằng REGEX_REPLACEMENT thì thêm `jsonEscape` để dấu `"` và xuống dòng không làm vỡ JSON; giá trị lấy từ JavaScript dạng `<div>` thì dùng `unicodeUnescape` → `<div>`.
 
 `stripPrefix`/`stripSuffix` phân biệt hoa/thường; không khớp thì giữ nguyên. Substring trên text dùng vị trí ký tự UTF-16 của Java; trên raw body dùng vị trí byte. END có thể bỏ trống (`substring:2:`); index âm, START > END hoặc END vượt độ dài là lỗi.
 
