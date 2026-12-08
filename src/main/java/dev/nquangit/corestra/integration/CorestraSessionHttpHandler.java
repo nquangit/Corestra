@@ -17,6 +17,7 @@ import dev.nquangit.corestra.http.extract.HttpMessageSnapshot;
 import dev.nquangit.corestra.http.inject.InjectionService;
 import dev.nquangit.corestra.http.inject.InjectionService.MutableHttpRequest;
 import dev.nquangit.corestra.http.inject.RequestMutationResult;
+import dev.nquangit.corestra.session.RequestTemplateRenderer;
 import dev.nquangit.corestra.session.SessionInjectionPlan;
 import dev.nquangit.corestra.session.SessionManager;
 import dev.nquangit.corestra.session.SessionProfileSelection;
@@ -145,20 +146,24 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                 plan = sessionManager.prepareInjectionRules(selection.profile().orElseThrow(), context);
             }
             List<InjectRule> rules = plan.rules();
-            if (rules.isEmpty()) {
+            MutableHttpRequest mutable = new MutableHttpRequest(
+                    requestToBeSent.method() + " " + requestPath(requestToBeSent) + " "
+                            + requestVersion(requestToBeSent),
+                    selectionHeaders(requestToBeSent, choosingSession && !rules.isEmpty() ? choiceConfig.stripHeader() : ""),
+                    requestToBeSent.bodyToString());
+            // Repeater request templates: {{auth.*}}, {{credentials.*}}, {{session.*}}, {{totp:...}} written in the
+            // request resolve from the session chosen for this send, before its injection rules run.
+            MutableHttpRequest templated = renderTemplates(mutable, plan.profileId());
+            if (rules.isEmpty() && templated == mutable) {
                 HttpRequest stripped = withoutActorHeader(requestToBeSent);
                 rememberGeneration(requestToBeSent.messageId(), plan, context, stripped);
                 return RequestToBeSentAction.continueWith(stripped);
             }
-
-            MutableHttpRequest mutable = new MutableHttpRequest(
-                    requestToBeSent.method() + " " + requestPath(requestToBeSent) + " "
-                            + requestVersion(requestToBeSent),
-                    selectionHeaders(requestToBeSent, choosingSession ? choiceConfig.stripHeader() : ""),
-                    requestToBeSent.bodyToString());
-            RequestMutationResult mutated = choosingSession
-                    ? injectionService.applyRequired(rules, java.util.Map.of(), mutable)
-                    : injectionService.apply(rules, java.util.Map.of(), mutable);
+            RequestMutationResult mutated = rules.isEmpty()
+                    ? RequestMutationResult.of(templated.requestLine(), templated.headers(), templated.body(), List.of())
+                    : choosingSession
+                    ? injectionService.applyRequired(rules, java.util.Map.of(), templated)
+                    : injectionService.apply(rules, java.util.Map.of(), templated);
             HttpRequest modified = HttpRequestMutationAdapter.apply(requestToBeSent, mutated);
             if (choosingSession && closed) throw new InteractionAbortedException("Extension unloaded while preparing the selected session");
             rememberGeneration(requestToBeSent.messageId(), plan, context, modified);
@@ -174,6 +179,32 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
             try { return RequestToBeSentAction.continueWith(withoutActorHeader(requestToBeSent)); }
             catch (RuntimeException stillFailing) { return RequestToBeSentAction.continueWith(requestToBeSent); }
         }
+    }
+
+    /** {@code request} with session placeholders rendered, or the same instance when it has none. */
+    private MutableHttpRequest renderTemplates(MutableHttpRequest request, String profileId) {
+        boolean inLine = RequestTemplateRenderer.hasPlaceholder(request.requestLine());
+        boolean inHeaders = request.headers().stream().anyMatch(RequestTemplateRenderer::hasPlaceholder);
+        boolean inBody = RequestTemplateRenderer.hasPlaceholder(request.body());
+        if (!inLine && !inHeaders && !inBody) {
+            return request;
+        }
+        Map<String, String> values = sessionManager.requestTemplateValues(profileId);
+        long now = clock.millis();
+        java.util.LinkedHashSet<String> unresolved = new java.util.LinkedHashSet<>();
+        java.util.function.UnaryOperator<String> render = text -> {
+            RequestTemplateRenderer.Rendered rendered = RequestTemplateRenderer.render(text, values, now);
+            unresolved.addAll(rendered.unresolved());
+            return rendered.text();
+        };
+        MutableHttpRequest result = new MutableHttpRequest(render.apply(request.requestLine()),
+                request.headers().stream().map(render).toList(), render.apply(request.body()));
+        if (!unresolved.isEmpty()) {
+            try {
+                diagnostics.accept("Corestra: request template left unresolved for this session: " + String.join(", ", unresolved));
+            } catch (RuntimeException ignored) { /* Logging must not block the send. */ }
+        }
+        return result;
     }
 
     /** Header lines minus the selection header and Corestra's own actor marker, which must never reach the target. */

@@ -7,6 +7,7 @@ import burp.api.montoya.ui.hotkey.HotKey;
 import burp.api.montoya.ui.hotkey.HotKeyContext;
 import burp.api.montoya.ui.hotkey.HotKeyEvent;
 import burp.api.montoya.ui.hotkey.HotKeyHandler;
+import dev.nquangit.corestra.access.auth.AuthProfile;
 import dev.nquangit.corestra.session.SessionHeaderChoice;
 import dev.nquangit.corestra.session.SessionProfile;
 import dev.nquangit.corestra.ui.component.Toast;
@@ -16,8 +17,10 @@ import javax.swing.SwingUtilities;
 import java.awt.Component;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
@@ -30,17 +33,24 @@ public final class CorestraHotkeyRegistrar implements AutoCloseable {
     private final FlowSender sender;
     private final Supplier<List<SessionHeaderChoice>> sessionHeaders;
     private final Supplier<List<SessionProfile>> sessionProfiles;
+    private final Supplier<List<AuthProfile>> authProfiles;
+    private final Function<SessionProfile, Map<String, String>> templateValues;
     private final Consumer<String> log;
     private final List<Registration> registrations = new ArrayList<>();
-    private volatile CorestraHotkeys current = new CorestraHotkeys("", "", "", "");
+    private GlobalHotkey totpHotkey;
+    private volatile CorestraHotkeys current = CorestraHotkeys.none();
 
     public CorestraHotkeyRegistrar(UserInterface userInterface, FlowSender sender,
                                    Supplier<List<SessionHeaderChoice>> sessionHeaders,
-                                   Supplier<List<SessionProfile>> sessionProfiles, Consumer<String> log) {
+                                   Supplier<List<SessionProfile>> sessionProfiles,
+                                   Supplier<List<AuthProfile>> authProfiles,
+                                   Function<SessionProfile, Map<String, String>> templateValues, Consumer<String> log) {
         this.userInterface = Objects.requireNonNull(userInterface, "userInterface");
         this.sender = Objects.requireNonNull(sender, "sender");
         this.sessionHeaders = Objects.requireNonNull(sessionHeaders, "sessionHeaders");
         this.sessionProfiles = Objects.requireNonNull(sessionProfiles, "sessionProfiles");
+        this.authProfiles = Objects.requireNonNull(authProfiles, "authProfiles");
+        this.templateValues = Objects.requireNonNull(templateValues, "templateValues");
         this.log = Objects.requireNonNull(log, "log");
     }
 
@@ -64,6 +74,15 @@ public final class CorestraHotkeyRegistrar implements AutoCloseable {
                 this::addSessionHeader);
         register(HotKeyContext.HTTP_MESSAGE_EDITOR, "Corestra: select session", hotkeys.selectSession(),
                 this::selectSession);
+        register(HotKeyContext.HTTP_MESSAGE_EDITOR, "Corestra: insert session variable", hotkeys.insertVariable(),
+                this::insertVariable);
+        // Burp's hotkey API only fires in message contexts; TOTP codes are wanted from any Burp window.
+        try {
+            totpHotkey = GlobalHotkey.register(hotkeys.totpCodes(), anchor -> TotpCodeAction.choose(anchor,
+                    authProfiles, TotpCodeAction::toClipboard, System::currentTimeMillis));
+        } catch (RuntimeException exception) {
+            log.accept("Corestra: could not register hotkey " + hotkeys.totpCodes() + " (TOTP codes): " + exception.getMessage());
+        }
     }
 
     private void register(HotKeyContext context, String name, String combo, HotKeyHandler handler) {
@@ -112,6 +131,15 @@ public final class CorestraHotkeyRegistrar implements AutoCloseable {
         SessionSelectAction.choose(anchor(event), sessionProfiles.get(), editor.get());
     }
 
+    private void insertVariable(HotKeyEvent event) {
+        var editor = event.messageEditorRequestResponse();
+        if (editor.isEmpty() || SessionHeaderAction.readOnly(event)) {
+            Toast.show(anchor(event), "Corestra: focus an editable request editor (e.g. Repeater)");
+            return;
+        }
+        InsertVariableAction.choose(anchor(event), sessionProfiles.get(), templateValues, editor.get());
+    }
+
     private static Component anchor(HotKeyEvent event) {
         return event.inputEvent() == null ? null : event.inputEvent().getComponent();
     }
@@ -126,5 +154,9 @@ public final class CorestraHotkeyRegistrar implements AutoCloseable {
             }
         }
         registrations.clear();
+        if (totpHotkey != null) {
+            totpHotkey.close();
+            totpHotkey = null;
+        }
     }
 }

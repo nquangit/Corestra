@@ -409,6 +409,39 @@ class CorestraSessionHttpHandlerTest {
         assertNull(action.request());
     }
 
+    @Test
+    void requestTemplatesResolveFromTheSelectedSessionAtSendTime() {
+        String secret = "otpauth://totp/Corestra:alice?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+        repository.updateState(SessionProfile.GENERAL_ID, state -> new SessionState(
+                Map.of("accessToken", "old", "otp", secret), 1_000, 1_000_000, 1_000));
+        List<String> diagnostics = new ArrayList<>();
+        handler = new CorestraSessionHttpHandler(manager, new InjectionService(),
+                new dev.nquangit.corestra.session.SessionSelectionService(manager,
+                        dev.nquangit.corestra.session.SessionSelectionConfig::disabled, (c, choices, t) -> java.util.Optional.empty()),
+                diagnostics::add);
+
+        HttpRequest sent = handler.handleHttpRequestToBeSent(request(320, "/api/{{session.accessToken}}", List.of(
+                header("X-Missing", "{{session.nope}}"), header("X-Other", "{{foo}}")))).request();
+
+        assertEquals("/api/old", sent.path());
+        assertEquals("{{session.nope}}", sent.headerValue("X-Missing"));
+        assertEquals("{{foo}}", sent.headerValue("X-Other"));
+        assertEquals(1, diagnostics.size());
+        assertTrue(diagnostics.getFirst().contains("{{session.nope}}"));
+
+        // TOTP codes use the handler's clock at send time.
+        handler = new CorestraSessionHttpHandler(manager, new InjectionService(), CLOCK, 10, 60_000);
+        HttpRequest withCode = handler.handleHttpRequestToBeSent(request(322, "/mfa", List.of(
+                header("X-Otp", "{{ totp:session.otp }}")))).request();
+        assertEquals(dev.nquangit.corestra.http.transform.Totp.code(secret, CLOCK.millis()), withCode.headerValue("X-Otp"));
+    }
+
+    @Test
+    void requestWithoutTemplatesOrRulesIsSentUnchanged() {
+        HttpRequestToBeSent original = request(321, "/api", List.of(header("X-A", "1")));
+        assertSame(original, handler.handleHttpRequestToBeSent(original).request());
+    }
+
     private void configureSelection(dev.nquangit.corestra.session.SessionChoicePrompt prompt) {
         var config = new dev.nquangit.corestra.session.SessionSelectionConfig(true,
                 dev.nquangit.corestra.session.SessionSelectionConfig.disabled().scope(), List.of("PROXY"), 30, "X-User-Selection");

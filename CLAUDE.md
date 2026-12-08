@@ -151,7 +151,11 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   JTable copy/cut so raw cells (secrets) never reach the clipboard. Feedback via `ui.component.Toast`.
 - Hotkeys (`actions.CorestraHotkeys`/`CorestraHotkeyRegistrar`, user prefs, Project > Extension): Ctrl+Alt+F/J send
   selection via `actions.FlowSender` (shared with the context menu); Ctrl+Alt+H inserts a session header from
-  `session.SessionHeaderChoices`; Ctrl+Alt+S "Select session" (`actions.SessionSelectAction`) lists every Session
+  `session.SessionHeaderChoices`; Ctrl+Alt+O (`actions.TotpCodeAction`, AWT-wide via `actions.GlobalHotkey`, not Burp's hotkey API) copies a live
+  TOTP code from any Burp window; Ctrl+Alt+V (`actions.InsertVariableAction`) inserts `{{auth.*}}`/`{{credentials.*}}`/
+  `{{session.*}}`/`{{totp:...}}` at the caret. `CorestraSessionHttpHandler` renders those placeholders
+  (`session.RequestTemplateRenderer`, values from `SessionManager.requestTemplateValues`) in any request a session
+  handles, before injection rules. Ctrl+Alt+S "Select session" (`actions.SessionSelectAction`) lists every Session
   profile and sets the headers `session.SessionTargeting` plans from its scope (never Host; unmet host/other
   non-header conditions → shown, not pickable; `ChooserPopup.Option` with null onPick). New Auth Profiles create a disabled linked Session profile scoped by
   `X-Corestra-User` (`SessionManager.createLinkedProfile`); the marker is stripped in `RoutingHttpClient` and

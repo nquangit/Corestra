@@ -1,0 +1,74 @@
+package dev.nquangit.corestra.session;
+
+import dev.nquangit.corestra.http.transform.Totp;
+
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/** Renders session-owned placeholders in request text. */
+public final class RequestTemplateRenderer {
+    /** Placeholder namespaces owned by this renderer. */
+    public static final List<String> NAMESPACES = List.of("auth", "session", "credentials", "data");
+
+    private static final Pattern PLACEHOLDER = Pattern.compile(
+            "\\{\\{\\s*(totp:)?((?:auth|session|credentials|data)\\.[A-Za-z0-9_.-]+)\\s*\\}\\}");
+
+    private RequestTemplateRenderer() { }
+
+    /**
+     * Rendered request text and unresolved original placeholders.
+     *
+     * @param text rendered text
+     * @param unresolved unresolved placeholders in first-seen order
+     * @param changed whether at least one placeholder was replaced
+     */
+    public record Rendered(String text, List<String> unresolved, boolean changed) {
+    }
+
+    /** Renders owned placeholders using the supplied values and time. */
+    public static Rendered render(String text, Map<String, String> values, long epochMillis) {
+        String source = text == null ? "" : text;
+        Map<String, String> variables = values == null ? Map.of() : values;
+        Set<String> unresolved = new LinkedHashSet<>();
+        Matcher matcher = PLACEHOLDER.matcher(source);
+        StringBuilder output = new StringBuilder();
+        boolean changed = false;
+        while (matcher.find()) {
+            String value = variables.get(matcher.group(2));
+            if (value != null && matcher.group(1) != null) {
+                try {
+                    value = Totp.code(value, epochMillis);
+                } catch (IllegalArgumentException invalidSecret) {
+                    value = null;
+                }
+            }
+            if (value == null) {
+                unresolved.add(matcher.group());
+                continue;
+            }
+            matcher.appendReplacement(output, Matcher.quoteReplacement(value));
+            changed = true;
+        }
+        matcher.appendTail(output);
+        return new Rendered(output.toString(), List.copyOf(unresolved), changed);
+    }
+
+    /** Returns whether text contains an owned placeholder. */
+    public static boolean hasPlaceholder(String text) {
+        return text != null && PLACEHOLDER.matcher(text).find();
+    }
+
+    /** Returns the ordinary placeholder for a key. */
+    public static String placeholder(String key) {
+        return "{{" + key + "}}";
+    }
+
+    /** Returns the TOTP placeholder for a key. */
+    public static String totpPlaceholder(String key) {
+        return "{{totp:" + key + "}}";
+    }
+}

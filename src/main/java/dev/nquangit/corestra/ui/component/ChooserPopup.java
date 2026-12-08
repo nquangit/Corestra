@@ -13,9 +13,12 @@ import javax.swing.JTextField;
 import javax.swing.KeyStroke;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingUtilities;
+import javax.swing.Timer;
 import javax.swing.UIManager;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
+import javax.swing.event.PopupMenuEvent;
+import javax.swing.event.PopupMenuListener;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
@@ -28,9 +31,11 @@ import java.awt.Rectangle;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * Compact keyboard-first picker shown at the pointer: a title, a filter field (type to narrow), and
@@ -69,6 +74,19 @@ public final class ChooserPopup {
      * @return false when it cannot be shown (no visible anchor), so the caller can fall back to a dialog
      */
     public static boolean show(Component anchor, String title, String subtitle, List<Option> options) {
+        return show(anchor, title, subtitle, () -> options, 0);
+    }
+
+    /**
+     * Like {@link #show(Component, String, String, List)}, but re-reads the rows every {@code refreshMillis}
+     * while the popup is open (e.g. live TOTP codes), keeping the filter and the selected row.
+     *
+     * @param refreshMillis refresh period; 0 or less never refreshes
+     */
+    public static boolean show(Component anchor, String title, String subtitle, Supplier<List<Option>> rows,
+                               int refreshMillis) {
+        List<List<Option>> current = new ArrayList<>(List.of(rows.get()));
+        List<Option> options = current.getFirst();
         if (anchor == null || !anchor.isShowing() || options.isEmpty()) {
             return false;
         }
@@ -101,7 +119,7 @@ public final class ChooserPopup {
         list.setFocusable(false);
         Runnable refill = () -> {
             model.clear();
-            filter(options, search.getText()).forEach(model::addElement);
+            filter(current.getFirst(), search.getText()).forEach(model::addElement);
             for (int i = 0; i < model.size(); i++) {
                 if (model.get(i).onPick() != null) { list.setSelectedIndex(i); break; }
             }
@@ -139,6 +157,24 @@ public final class ChooserPopup {
             @Override public void mouseClicked(MouseEvent e) { pick.run(); }
         });
 
+        if (refreshMillis > 0) {
+            Timer timer = new Timer(refreshMillis, event -> {
+                int selected = list.getSelectedIndex();
+                current.set(0, rows.get());
+                List<Option> visible = filter(current.getFirst(), search.getText());
+                if (visible.size() != model.size()) {
+                    refill.run();
+                    return;
+                }
+                for (int i = 0; i < visible.size(); i++) model.set(i, visible.get(i));
+                if (selected >= 0 && selected < model.size()) list.setSelectedIndex(selected);
+            });
+            popup.addPopupMenuListener(new PopupMenuListener() {
+                @Override public void popupMenuWillBecomeVisible(PopupMenuEvent e) { timer.start(); }
+                @Override public void popupMenuWillBecomeInvisible(PopupMenuEvent e) { timer.stop(); }
+                @Override public void popupMenuCanceled(PopupMenuEvent e) { timer.stop(); }
+            });
+        }
         popup.add(header, BorderLayout.NORTH);
         popup.add(scroll, BorderLayout.CENTER);
         Point at = location(anchor);

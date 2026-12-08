@@ -51,6 +51,34 @@ Header `X-User-Selection` được bỏ trước khi gửi với preset trên. �
 
 Mỗi request khớp điều kiện sẽ hỏi lại. Corestra không nhớ ngầm lựa chọn của request trước.
 
+## Viết template ngay trong Repeater
+
+Request gửi qua một session (scope của Session Profile khớp, kể cả header `X-Corestra-User`, hoặc chọn bằng popup ở trên) được render placeholder ngay trước khi gửi, trước khi chạy injection rules của profile. Viết placeholder ở bất kỳ đâu: request line, header, body. Không cần cấu hình gì thêm.
+
+| Placeholder | Lấy từ |
+| --- | --- |
+| `{{auth.<key>}}`, `{{auth.header.<tên>}}`, `{{auth.cookie.<tên>}}` | state của Auth Profile được link |
+| `{{credentials.<key>}}` | credentials của Auth Profile được link (username, password, …) |
+| `{{session.<key>}}` | state của Session Profile độc lập (không link) |
+| `{{totp:<một trong các key trên>}}` | mã TOTP hiện tại từ secret, ví dụ `{{totp:credentials.otp}}` |
+
+Ví dụ:
+
+```http
+POST /api/mfa/verify HTTP/1.1
+Host: app.example.com
+X-Corestra-User: Alice
+Content-Type: application/json
+
+{"user":"{{credentials.username}}","code":"{{totp:credentials.otp}}"}
+```
+
+- Placeholder mà session không có thì được gửi nguyên văn và được liệt kê trong **Extensions > Corestra > Errors**. Các `{{...}}` khác (không thuộc `auth`, `credentials`, `session`, `data`) không bao giờ bị đụng tới.
+- Request không đi qua session nào thì không được render.
+- Repeater vẫn hiển thị template bạn viết; request thực sự đã gửi (đã render) xem trong **Logger**.
+- Không cần nhớ tên biến: trong request editor nhấn **Ctrl+Alt+V** (hoặc chuột phải → **Corestra → Insert session variable**). Popup tại con trỏ liệt kê biến của session đang khớp với request (có xem trước giá trị, secret bị che, TOTP hiện mã đang chạy); nếu chưa session nào khớp thì liệt kê biến của mọi profile. Chọn xong, placeholder được chèn tại con trỏ hoặc thay đoạn đang bôi đen.
+- Muốn chọn session trước: **Ctrl+Alt+S** (Select session) hoặc **Ctrl+Alt+H** (thêm header chọn session).
+
 ## Session nào xuất hiện trong popup?
 
 Một session phải đáp ứng:
