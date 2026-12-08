@@ -19,12 +19,15 @@ def main() -> int:
     required = {
         "dev/nquangit/corestra/CorestraExtension.class",
         "com/fasterxml/jackson/databind/ObjectMapper.class",
+        # qrDecode: ZXing must be shaded and relocated, QR readers kept by the pom filter.
+        "dev/nquangit/corestra/shaded/zxing/multi/qrcode/QRCodeMultiReader.class",
     }
     missing = sorted(required - names)
     forbidden_prefixes = (
         "burp/api/montoya/",
         "org/junit/",
         "org/opentest4j/",
+        "com/google/zxing/",  # unrelocated ZXing could clash with another extension's copy
     )
     forbidden = sorted(name for name in names if name.startswith(forbidden_prefixes))
 

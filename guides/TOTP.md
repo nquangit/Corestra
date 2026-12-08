@@ -14,9 +14,15 @@ Trong **Authentication > Auth Profiles**, mở profile → tab **TOTP** → chu�
 
 Copy nhanh: chọn dòng rồi **Ctrl+C** (hoặc chuột phải **Copy code**) để copy mã hiện tại; **Ctrl+Shift+C** (chuột phải **Copy placeholder**) copy `{{totp:credentials.<key>}}`. Trên macOS dùng Cmd. Mã được tính lại đúng lúc copy (không bao giờ copy secret); thông báo nhỏ cạnh con trỏ cho biết còn bao nhiêu giây, và nếu chỉ còn ≤3 giây thì mã vẫn được copy kèm cảnh báo.
 
+Nhập từ QR code: chuột phải **Import QR image…** (PNG/JPEG/GIF/BMP), hoặc chọn bảng rồi **Ctrl+V** khi clipboard đang có ảnh chụp màn hình QR. Nội dung QR được đưa vào cột Secret của dòng đang chọn (không chọn dòng nào thì thêm dòng mới, key lấy theo issuer). Nếu nội dung không phải URI `otpauth://totp` (ví dụ QR thanh toán, link), Corestra hiện nguyên văn kèm cảnh báo "không phải TOTP secret" và chỉ lưu khi bạn đồng ý.
+
+Dưới bảng có phần **inspector** cho dòng đang chọn: issuer, account, số chữ số, chu kỳ, thuật toán đọc từ URI; secret Base32 trần thì hiện "Base32 secret"; secret sai thì hiện lỗi. Inspector không bao giờ hiện secret.
+
 Khi lưu, secret mới/sửa được chuẩn hoá thành URI `otpauth://` và nằm trong credentials của profile (`credentials.otp`). Secret sai định dạng bị từ chối ngay khi lưu; giá trị cũ không bị sửa thì được giữ nguyên. Export đã sanitize luôn redact mọi giá trị `otpauth://` và các key như `otp`, `totp`, `otpSecret`, `mfaSecret` (cả trong Data Profile).
 
 Mặc định: 6 chữ số, chu kỳ 30 giây, SHA1. Hỗ trợ 6–8 chữ số, SHA1/SHA256/SHA512. `otpauth://hotp` (theo counter) không được hỗ trợ.
+
+Lấy secret tự động trong flow: nếu response bước bật MFA trả QR dạng ảnh hoặc field Base64/`data:image/png;base64,...`, thêm Extract Rule đọc field đó với transform `qrDecode` (hoặc `base64Decode` → `qrDecode`) rồi lưu vào biến, ví dụ `credentials.otp`. `qrDecode` trả đúng text trong QR, không kiểm tra có phải otpauth hay không.
 
 ## 2. Dùng mã: ba cách tương đương
 

@@ -20,6 +20,7 @@
         <jackson.version>2.23.0</jackson.version>
         <jsonpath.version>3.0.0</jsonpath.version>
         <slf4j.version>2.0.20</slf4j.version>
+        <zxing.version>3.5.4</zxing.version>
         <junit.jupiter.version>6.1.3</junit.jupiter.version>
         <maven.compiler.plugin.version>3.16.0</maven.compiler.plugin.version>
         <maven.surefire.plugin.version>3.6.1</maven.surefire.plugin.version>
@@ -75,6 +76,11 @@
                     <artifactId>json-smart</artifactId>
                 </exclusion>
             </exclusions>
+        </dependency>
+        <dependency>
+            <groupId>com.google.zxing</groupId>
+            <artifactId>core</artifactId>
+            <version>${zxing.version}</version>
         </dependency>
         <dependency>
             <groupId>org.slf4j</groupId>
@@ -138,6 +144,10 @@
                                     <shadedPattern>dev.nquangit.corestra.shaded.jsonpath</shadedPattern>
                                 </relocation>
                                 <relocation>
+                                    <pattern>com.google.zxing</pattern>
+                                    <shadedPattern>dev.nquangit.corestra.shaded.zxing</shadedPattern>
+                                </relocation>
+                                <relocation>
                                     <pattern>org.slf4j</pattern>
                                     <shadedPattern>dev.nquangit.corestra.shaded.slf4j</shadedPattern>
                                 </relocation>
@@ -145,6 +155,20 @@
                             <transformers>
                                 <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
                             </transformers>
+                            <filters>
+                                <!-- qrDecode uses only the QR readers; drop the other symbologies and result parsers. -->
+                                <filter>
+                                    <artifact>com.google.zxing:core</artifact>
+                                    <excludes>
+                                        <exclude>com/google/zxing/aztec/**</exclude>
+                                        <exclude>com/google/zxing/client/**</exclude>
+                                        <exclude>com/google/zxing/datamatrix/**</exclude>
+                                        <exclude>com/google/zxing/maxicode/**</exclude>
+                                        <exclude>com/google/zxing/oned/**</exclude>
+                                        <exclude>com/google/zxing/pdf417/**</exclude>
+                                    </excludes>
+                                </filter>
+                            </filters>
                             <artifactSet>
                                 <excludes>
                                     <exclude>net.portswigger.burp.extensions:montoya-api</exclude>

@@ -1,21 +1,50 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.http.transform.QrCodes;
 import dev.nquangit.corestra.http.transform.Totp;
 import dev.nquangit.corestra.ui.component.RowActions;
+import dev.nquangit.corestra.ui.component.Toast;
 import dev.nquangit.corestra.ui.component.WrappedText;
 
+import javax.swing.AbstractAction;
+import javax.swing.JComponent;
+import javax.swing.JFileChooser;
+import javax.swing.JLabel;
+import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
+import javax.swing.KeyStroke;
+import javax.swing.SwingWorker;
 import javax.swing.Timer;
+import javax.swing.filechooser.FileNameExtensionFilter;
 import javax.swing.table.DefaultTableModel;
 import java.awt.BorderLayout;
+import java.awt.Graphics2D;
+import java.awt.Image;
 import java.awt.Toolkit;
+import java.awt.datatransfer.DataFlavor;
 import java.awt.datatransfer.StringSelection;
+import java.awt.datatransfer.UnsupportedFlavorException;
+import java.awt.event.ActionEvent;
 import java.awt.event.HierarchyEvent;
+import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.net.URI;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 /**
  * TOTP credentials of an Auth Profile: key → Base32 secret or otpauth URI, stored in the
@@ -32,6 +61,9 @@ final class TotpCredentialsPanel extends JPanel {
     private final Timer ticker = new Timer(1000, event -> tick());
     private final Map<String, String> initialValues;
     private final RowActions actions;
+    private final JLabel inspector = new JLabel();
+    private final Supplier<Image> clipboardImage;
+    private final Predicate<String> confirmNonTotp;
     private boolean live;
 
     TotpCredentialsPanel(Map<String, String> initialValues) {
@@ -41,7 +73,14 @@ final class TotpCredentialsPanel extends JPanel {
 
     /** {@code clipboard} receives copied codes; tests pass a sink because headless has no system clipboard. */
     TotpCredentialsPanel(Map<String, String> initialValues, Consumer<String> clipboard) {
+        this(initialValues, clipboard, TotpCredentialsPanel::systemClipboardImage, null);
+    }
+
+    TotpCredentialsPanel(Map<String, String> initialValues, Consumer<String> clipboard,
+                         Supplier<Image> clipboardImage, Predicate<String> confirmNonTotp) {
         super(new BorderLayout(6, 6));
+        this.clipboardImage = Objects.requireNonNull(clipboardImage, "clipboardImage");
+        this.confirmNonTotp = confirmNonTotp == null ? this::askNonTotp : confirmNonTotp;
         tableModel = new DefaultTableModel(new Object[]{"Key", "Secret (Base32 or otpauth:// URI)", "Current code"}, 0) {
             @Override
             public boolean isCellEditable(int row, int column) {
@@ -51,6 +90,8 @@ final class TotpCredentialsPanel extends JPanel {
         table = AccessTables.table(tableModel, "Right-click to add a TOTP secret");
         // Ctrl+C copies the code computed now, Ctrl+Shift+C the placeholder; the secret is never copied.
         actions = RowActions.on(table).add("Add TOTP secret", this::addRow)
+                .add("Import QR image…", this::importQrFile)
+                .add("Paste QR image (Ctrl+V)", this::pasteQrImage)
                 .copyReported("Copy code", false, row -> {
                     CodeCopy copy = codeCopy(text(row, SECRET), System.currentTimeMillis());
                     return new RowActions.Copied(copy.code(), copy.feedback());
@@ -60,13 +101,27 @@ final class TotpCredentialsPanel extends JPanel {
                 .separator().remove(this::removeSelectedRow)
                 .clearAll("TOTP secrets", this::clearAllRows).clipboard(clipboard);
         actions.install();
+        table.getInputMap(JComponent.WHEN_FOCUSED).put(
+                KeyStroke.getKeyStroke(KeyEvent.VK_V, InputEvent.CTRL_DOWN_MASK), "paste");
+        table.getActionMap().put("paste", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent event) {
+                pasteQrImage();
+            }
+        });
         this.initialValues = initialValues == null ? Map.of() : Map.copyOf(initialValues);
         this.initialValues.forEach((key, value) -> tableModel.addRow(new Object[]{key, value, ""}));
         add(new JScrollPane(table), BorderLayout.CENTER);
-        add(new WrappedText("Select a row: Ctrl+C copies its current code, Ctrl+Shift+C its placeholder. "
+        JPanel footer = new JPanel(new BorderLayout(0, 4));
+        footer.add(inspector, BorderLayout.NORTH);
+        footer.add(new WrappedText("Select a row: Ctrl+C copies its current code, Ctrl+Shift+C its placeholder. "
+                + "Right-click > Import QR image… or Ctrl+V pastes a screenshot of a QR code. "
                 + "Use {{totp:credentials.<key>}} in auth flow templates, or the totp transform on an "
                 + "inject rule that reads credentials.<key>. Codes are generated at send time; this preview "
-                + "only runs while the tab is open."), BorderLayout.SOUTH);
+                + "only runs while the tab is open."), BorderLayout.CENTER);
+        add(footer, BorderLayout.SOUTH);
+        table.getSelectionModel().addListSelectionListener(event -> updateInspector());
+        tableModel.addTableModelListener(event -> updateInspector());
         addHierarchyListener(event -> {
             if ((event.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0) {
                 updateTimer();
@@ -142,8 +197,53 @@ final class TotpCredentialsPanel extends JPanel {
         }
     }
 
+    static String inspect(String secretOrUri) {
+        if (secretOrUri == null || secretOrUri.isBlank()) return "";
+        try {
+            Totp.Params params = Totp.parse(secretOrUri);
+            if (!Totp.isUri(secretOrUri)) {
+                return "Base32 secret: " + params.digits() + " digits, " + params.periodSeconds()
+                        + "s period, " + params.algorithm();
+            }
+            UriDetails details = uriDetails(secretOrUri);
+            return "Issuer: " + shown(details.issuer()) + " · Account: " + shown(details.account())
+                    + " · " + params.digits() + " digits · " + params.periodSeconds() + "s · "
+                    + params.algorithm();
+        } catch (IllegalArgumentException exception) {
+            return "Invalid: " + exception.getMessage();
+        }
+    }
+
     String copyStatusText() {
         return actions.lastCopyFeedback();
+    }
+
+    String inspectorText() {
+        return inspector.getText();
+    }
+
+    String secretAt(int row) {
+        Object value = tableModel.getValueAt(row, SECRET);
+        return value == null ? "" : value.toString();
+    }
+
+    void applyDecoded(String text) {
+        boolean validTotp = validTotpUri(text);
+        if (!validTotp && !confirmNonTotp.test(text)) {
+            Toast.show(table, "QR import cancelled");
+            return;
+        }
+        AccessTables.commit(table);
+        int viewRow = table.getSelectedRow();
+        if (viewRow < 0) {
+            int modelRow = tableModel.getRowCount();
+            tableModel.addRow(new Object[]{uniqueKey(suggestedKey(text)), text, ""});
+            viewRow = table.convertRowIndexToView(modelRow);
+            table.setRowSelectionInterval(viewRow, viewRow);
+        } else {
+            tableModel.setValueAt(text, table.convertRowIndexToModel(viewRow), SECRET);
+        }
+        Toast.show(table, validTotp ? "QR imported" : "QR imported: not a TOTP secret");
     }
 
     private void updateTimer() {
@@ -167,6 +267,149 @@ final class TotpCredentialsPanel extends JPanel {
                 tableModel.setValueAt(label, row, CODE);
             }
         }
+    }
+
+    private void updateInspector() {
+        int row = table.getSelectedRow();
+        inspector.setText(row < 0 ? "" : inspect(text(table.convertRowIndexToModel(row), SECRET)));
+    }
+
+    private void importQrFile() {
+        JFileChooser chooser = new JFileChooser();
+        chooser.setFileFilter(new FileNameExtensionFilter("Images (png, jpg, gif, bmp)",
+                "png", "jpg", "jpeg", "gif", "bmp"));
+        if (chooser.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return;
+        decodeAsync(() -> {
+            try {
+                return QrCodes.decode(Files.readAllBytes(chooser.getSelectedFile().toPath()), false).getFirst();
+            } catch (IOException exception) {
+                throw new IllegalArgumentException("could not read image file", exception);
+            }
+        });
+    }
+
+    private void pasteQrImage() {
+        decodeAsync(() -> {
+            Image image = clipboardImage.get();
+            if (image == null) throw new NoClipboardImageException();
+            return QrCodes.decode(buffered(image), false).getFirst();
+        });
+    }
+
+    private void decodeAsync(Callable<String> decoder) {
+        new SwingWorker<String, Void>() {
+            @Override
+            protected String doInBackground() throws Exception {
+                return decoder.call();
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    applyDecoded(get());
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    Toast.show(table, "QR import failed: interrupted");
+                } catch (ExecutionException exception) {
+                    Throwable cause = exception.getCause();
+                    if (cause instanceof NoClipboardImageException) {
+                        Toast.show(table, "Clipboard has no image");
+                    } else {
+                        String message = cause == null || cause.getMessage() == null || cause.getMessage().isBlank()
+                                ? "unknown error" : cause.getMessage();
+                        Toast.show(table, "QR import failed: " + message);
+                    }
+                }
+            }
+        }.execute();
+    }
+
+    private boolean askNonTotp(String text) {
+        String shown = text == null ? "" : text.substring(0, Math.min(500, text.length()));
+        return JOptionPane.showConfirmDialog(this,
+                "The QR code does not contain a TOTP secret (otpauth://totp URI). Decoded text:\n"
+                        + shown + "\n\nStore it as this row's secret anyway?",
+                "Import QR text", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.OK_OPTION;
+    }
+
+    private static boolean validTotpUri(String text) {
+        if (!Totp.isUri(text)) return false;
+        try {
+            Totp.parse(text);
+            return true;
+        } catch (IllegalArgumentException exception) {
+            return false;
+        }
+    }
+
+    private String suggestedKey(String text) {
+        String issuer = validTotpUri(text) ? uriDetails(text).issuer() : null;
+        String key = issuer == null ? "" : issuer.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9._-]", "_");
+        return key.isBlank() ? "otp" : key;
+    }
+
+    private String uniqueKey(String base) {
+        String candidate = base;
+        for (int suffix = 2; containsKey(candidate); suffix++) candidate = base + "_" + suffix;
+        return candidate;
+    }
+
+    private boolean containsKey(String key) {
+        for (int row = 0; row < tableModel.getRowCount(); row++) {
+            if (text(row, KEY).equals(key)) return true;
+        }
+        return false;
+    }
+
+    private static UriDetails uriDetails(String value) {
+        URI uri = URI.create(value.strip().replace(" ", "%20"));
+        String path = uri.getRawPath();
+        String label = decode(path == null ? "" : path.replaceFirst("^/", ""));
+        int separator = label.indexOf(':');
+        String labelIssuer = separator < 0 ? null : label.substring(0, separator);
+        String account = separator < 0 ? label : label.substring(separator + 1);
+        String issuer = null;
+        boolean queryIssuer = false;
+        if (uri.getRawQuery() != null) {
+            for (String pair : uri.getRawQuery().split("&")) {
+                int equals = pair.indexOf('=');
+                if (decode(equals < 0 ? pair : pair.substring(0, equals)).equalsIgnoreCase("issuer")) {
+                    issuer = decode(equals < 0 ? "" : pair.substring(equals + 1));
+                    queryIssuer = true;
+                }
+            }
+        }
+        return new UriDetails(queryIssuer ? issuer : labelIssuer, account);
+    }
+
+    private static String decode(String value) {
+        return URLDecoder.decode(value, StandardCharsets.UTF_8);
+    }
+
+    private static String shown(String value) {
+        return value == null || value.isBlank() ? "(none)" : value;
+    }
+
+    private static Image systemClipboardImage() {
+        try {
+            var clipboard = Toolkit.getDefaultToolkit().getSystemClipboard();
+            return clipboard.isDataFlavorAvailable(DataFlavor.imageFlavor)
+                    ? (Image) clipboard.getData(DataFlavor.imageFlavor) : null;
+        } catch (UnsupportedFlavorException | IOException exception) {
+            return null;
+        }
+    }
+
+    private static BufferedImage buffered(Image image) {
+        if (image instanceof BufferedImage buffered) return buffered;
+        int width = image.getWidth(null);
+        int height = image.getHeight(null);
+        if (width <= 0 || height <= 0) throw new IllegalArgumentException("clipboard image is not ready");
+        BufferedImage buffered = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D graphics = buffered.createGraphics();
+        graphics.drawImage(image, 0, 0, null);
+        graphics.dispose();
+        return buffered;
     }
 
     private void addRow() {
@@ -193,5 +436,11 @@ final class TotpCredentialsPanel extends JPanel {
     private String text(int row, int column) {
         Object value = AccessTables.liveValue(table, row, column);
         return value == null ? "" : value.toString().strip();
+    }
+
+    private record UriDetails(String issuer, String account) {
+    }
+
+    private static final class NoClipboardImageException extends RuntimeException {
     }
 }

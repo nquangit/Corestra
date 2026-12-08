@@ -10,6 +10,7 @@ import java.awt.event.ActionEvent;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -89,6 +90,74 @@ class TotpCredentialsTest {
                         java.awt.event.InputEvent.CTRL_DOWN_MASK | java.awt.event.InputEvent.SHIFT_DOWN_MASK));
         table.getActionMap().get(copyValue).actionPerformed(new ActionEvent(table, 0, "copyValue")); // Ctrl+Shift+C
         assertEquals("{{totp:credentials.otp}}", clipboard.getLast());
+    }
+
+    @Test
+    void inspectorDescribesSettingsAndLabelsWithoutShowingTheSecret() {
+        String secret = "GEZDGNBVGY3TQOJQ";
+        List<String> inspected = List.of(
+                TotpCredentialsPanel.inspect("otpauth://totp/Label:alice%40x?secret=" + secret
+                        + "&issuer=ACME&digits=8&period=45&algorithm=SHA256"),
+                TotpCredentialsPanel.inspect("otpauth://totp/ACME Co:alice?secret=" + secret),
+                TotpCredentialsPanel.inspect("otpauth://totp/alice?secret=" + secret),
+                TotpCredentialsPanel.inspect(secret));
+
+        assertEquals("Issuer: ACME · Account: alice@x · 8 digits · 45s · SHA256", inspected.get(0));
+        assertEquals("Issuer: ACME Co · Account: alice · 6 digits · 30s · SHA1", inspected.get(1));
+        assertEquals("Issuer: (none) · Account: alice · 6 digits · 30s · SHA1", inspected.get(2));
+        assertEquals("Base32 secret: 6 digits, 30s period, SHA1", inspected.get(3));
+        inspected.forEach(value -> assertFalse(value.contains(secret), value));
+
+        String invalid = TotpCredentialsPanel.inspect("otpauth://totp/alice?secret=SENSITIVE!");
+        assertTrue(invalid.startsWith("Invalid: "), invalid);
+        assertFalse(invalid.contains("SENSITIVE!"), invalid);
+        assertEquals("", TotpCredentialsPanel.inspect(" "));
+    }
+
+    @Test
+    void inspectorTracksSelectionAndModelChanges() {
+        TotpCredentialsPanel panel = testPanel(Map.of("otp", URI), text -> true);
+        JTable table = findTable(panel);
+        assertEquals("", panel.inspectorText());
+
+        table.setRowSelectionInterval(0, 0);
+        assertTrue(panel.inspectorText().startsWith("Issuer: (none) · Account: Corestra"), panel.inspectorText());
+        table.getModel().setValueAt("GEZDGNBVGY3TQOJQ", 0, 1);
+        assertEquals("Base32 secret: 6 digits, 30s period, SHA1", panel.inspectorText());
+    }
+
+    @Test
+    void validQrTextAddsASelectedRowUsingAUniqueIssuerKey() {
+        String uri = "otpauth://totp/ACME Co:alice?secret=GEZDGNBVGY3TQOJQ&issuer=ACME Co";
+        TotpCredentialsPanel panel = testPanel(Map.of("acme_co", URI), text -> false);
+
+        panel.applyDecoded(uri);
+
+        assertEquals(uri, panel.secretAt(1));
+        assertEquals(Map.of("acme_co", URI, "acme_co_2", uri), panel.values());
+        assertEquals(1, findTable(panel).getSelectedRow());
+    }
+
+    @Test
+    void nonTotpQrTextIsOnlyStoredAfterExplicitConfirmation() {
+        String payment = "bitcoin:bc1qexample?amount=0.01";
+        AtomicBoolean asked = new AtomicBoolean();
+        TotpCredentialsPanel cancelled = testPanel(Map.of(), text -> {
+            asked.set(true);
+            return false;
+        });
+        cancelled.applyDecoded(payment);
+        assertTrue(asked.get());
+        assertEquals(0, findTable(cancelled).getRowCount());
+
+        TotpCredentialsPanel accepted = testPanel(Map.of(), text -> true);
+        accepted.applyDecoded(payment);
+        assertEquals(payment, accepted.secretAt(0));
+    }
+
+    private static TotpCredentialsPanel testPanel(Map<String, String> values,
+                                                   java.util.function.Predicate<String> confirm) {
+        return new TotpCredentialsPanel(values, ignored -> { }, () -> null, confirm);
     }
 
     private static JTable findTable(Container container) {
