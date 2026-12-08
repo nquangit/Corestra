@@ -16,6 +16,7 @@ import dev.nquangit.corestra.http.inject.InjectionService;
 import dev.nquangit.corestra.interaction.InteractionAbortedException;
 import dev.nquangit.corestra.http.inject.InjectionService.MutableHttpRequest;
 import dev.nquangit.corestra.http.inject.RequestMutationResult;
+import dev.nquangit.corestra.http.transform.PkceValues;
 import dev.nquangit.corestra.integration.HttpClient;
 import dev.nquangit.corestra.integration.HttpTransportException;
 
@@ -86,6 +87,7 @@ public class StepExecutor {
         if ("true".equals(context.metadata().get(dev.nquangit.corestra.manual.ManualRequestTemplate.ENABLED)) && Thread.currentThread().isInterrupted())
             return injectionFailure(step, startedAt, new dev.nquangit.corestra.interaction.InteractionAbortedException("Manual run cancelled").getMessage());
         boolean requireInputs = "true".equals(context.metadata().get(FlowInputValidator.REQUIRE_INPUTS));
+        Map<String, String> variables = PkceValues.overlay(context.variables(), context.runId());
         if (requireInputs) {
             List<String> missing = FlowInputValidator.missingStepVariables(step, context.variables());
             if (!missing.isEmpty()) {
@@ -96,7 +98,7 @@ public class StepExecutor {
         // 1. Build MutableHttpRequest from template
         StoredRequestTemplate template = step.requestTemplate();
         if ("true".equals(context.metadata().get(dev.nquangit.corestra.manual.ManualRequestTemplate.ENABLED))) {
-            try { template = dev.nquangit.corestra.manual.ManualRequestTemplate.render(template, context.variables()); }
+            try { template = dev.nquangit.corestra.manual.ManualRequestTemplate.render(template, variables); }
             catch (IllegalArgumentException exception) { return injectionFailure(step, startedAt, exception.getMessage()); }
         }
         String requestLine = template.method() + " " + template.pathAndQuery() + " HTTP/1.1";
@@ -109,8 +111,8 @@ public class StepExecutor {
         RequestMutationResult mutationResult;
         try {
             mutationResult = requireInputs
-                    ? injectionService.applyRequired(step.injectRules(), context.variables(), mutableRequest)
-                    : injectionService.apply(step.injectRules(), context.variables(), mutableRequest);
+                    ? injectionService.applyRequired(step.injectRules(), variables, mutableRequest)
+                    : injectionService.apply(step.injectRules(), variables, mutableRequest);
         } catch (InteractionAbortedException exception) {
             return injectionFailure(step, startedAt, exception.getMessage());
         } catch (IllegalArgumentException exception) {

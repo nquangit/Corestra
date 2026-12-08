@@ -44,14 +44,21 @@ class InjectionVariableCatalogTest {
         List<InjectionVariableCatalog.VariableOption> options = new InjectionVariableCatalog(
                 new AccessUiController(repository)).options(flow, target);
 
-        assertEquals(List.of("csrf", "credentials.username", "auth.accessToken", "data.accountId"),
+        assertEquals(List.of("csrf", "pkce.verifier", "pkce.challenge", "credentials.username", "auth.accessToken", "data.accountId"),
                 options.stream().map(InjectionVariableCatalog.VariableOption::key).toList());
-        InjectionVariableCatalog.VariableOption credential = options.get(1);
+        assertEquals("PKCE (per flow run)", options.get(1).group());
+        assertEquals("generated", options.get(1).source());
+        assertTrue(options.get(1).sensitive());
+        assertEquals("S256 of pkce.verifier", options.get(2).source());
+        assertFalse(options.get(2).sensitive());
+        InjectionVariableCatalog.VariableOption credential = options.get(3);
         assertTrue(credential.sensitive());
         assertTrue(credential.source().contains("Alice"));
         assertTrue(credential.source().contains("Bob"));
         assertFalse(credential.displayPreview().contains("alice"));
-        assertEquals("Stored value: ACC-123", options.get(3).displayPreview());
+        assertEquals("Stored value: ACC-123", options.get(5).displayPreview());
+        assertFalse(new InjectionVariableCatalog(new AccessUiController(repository)).storedValues()
+                .containsKey("pkce.verifier"));
     }
 
     private static FlowStep step(String id, List<ExtractRule> extracts) {

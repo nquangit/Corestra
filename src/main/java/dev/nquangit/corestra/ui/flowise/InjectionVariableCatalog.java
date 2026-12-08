@@ -25,6 +25,11 @@ final class InjectionVariableCatalog {
     List<VariableOption> options(FlowDefinition flow, FlowStep currentStep) {
         LinkedHashMap<String, VariableOption> options = new LinkedHashMap<>();
         addPreviousExtractors(options, flow, currentStep);
+        if (flow != null && currentStep != null) {
+            add(options, new VariableOption("pkce.verifier", "PKCE (per flow run)", "generated", "", true));
+            add(options, new VariableOption("pkce.challenge", "PKCE (per flow run)",
+                    "S256 of pkce.verifier", "", false));
+        }
         if (accessController != null) {
             for (AuthProfile profile : accessController.authProfiles()) {
                 if (!profile.enabled()) {
