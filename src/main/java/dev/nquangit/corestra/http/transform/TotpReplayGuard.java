@@ -43,7 +43,10 @@ public final class TotpReplayGuard {
         Usage usage = USAGE.computeIfAbsent(parsed.key(), ignored -> new Usage());
         synchronized (usage) {
             long step = Math.floorDiv(nowMillis, parsed.periodMillis());
-            long target = usage.last == null ? step : Math.max(step, usage.last + 1);
+            // First unused step: codes depend only on the step number, so steps reserved in another
+            // clock frame (local-time copy, a host with a different TotpClockSkew offset) never block for minutes.
+            long target = step;
+            while (usage.used.contains(target)) target++;
             long boundary = target * parsed.periodMillis();
             long wait = boundary - nowMillis;
             if (wait > 0) {
@@ -56,10 +59,10 @@ public final class TotpReplayGuard {
                     Thread.currentThread().interrupt();
                     throw new IllegalStateException("Interrupted while waiting for a fresh TOTP code", exception);
                 }
-                usage.last = target;
+                usage.reserve(target);
                 return Math.max(nowMillis, boundary + 250L);
             }
-            usage.last = target;
+            usage.reserve(target);
             return nowMillis;
         }
     }
@@ -72,7 +75,7 @@ public final class TotpReplayGuard {
         Usage usage = USAGE.computeIfAbsent(parsed.key(), ignored -> new Usage());
         synchronized (usage) {
             long step = Math.floorDiv(nowMillis, parsed.periodMillis());
-            usage.last = usage.last == null ? step : Math.max(step, usage.last);
+            usage.reserve(step);
         }
     }
 
@@ -97,7 +100,14 @@ public final class TotpReplayGuard {
     }
 
     private static final class Usage {
-        private Long last;
+        private static final int MAX_STEPS = 64;
+        private final java.util.TreeSet<Long> used = new java.util.TreeSet<>();
+
+        /** Records a sent step; no step-based pruning, as another clock frame may still be on an older step. */
+        private void reserve(long step) {
+            used.add(step);
+            while (used.size() > MAX_STEPS) used.pollFirst();
+        }
     }
 
     private record Parsed(String key, int periodSeconds, long periodMillis) { }

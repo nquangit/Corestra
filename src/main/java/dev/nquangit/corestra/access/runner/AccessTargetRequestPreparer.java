@@ -94,6 +94,18 @@ public final class AccessTargetRequestPreparer {
         Objects.requireNonNull(authProfile, "authProfile");
         RenderMode renderMode = Objects.requireNonNullElse(mode, RenderMode.STRICT);
         ScopedVariableStore store = storeFactory.from(env, authProfile.state(), dataProfile, scenario, legacy);
+        // Send-time TOTP codes in this request use the clock skew of its (rendered) target host.
+        return dev.nquangit.corestra.http.transform.TotpClockSkew.forHost(templateRenderer.renderHost(template, store, renderMode),
+                () -> prepareForHost(template, authProfile, authProvider, store, renderMode, baseWarnings));
+    }
+
+    private PreparedAccessRequest prepareForHost(
+            AccessRequestTemplate template,
+            AuthProfile authProfile,
+            AuthProvider authProvider,
+            ScopedVariableStore store,
+            RenderMode renderMode,
+            List<String> baseWarnings) {
         RenderedAccessRequest rendered = templateRenderer.render(
                 CapturedIdentityScrubber.forActor(authProfile, isManual(authProfile) ? null : authProvider).scrub(template),
                 store,
