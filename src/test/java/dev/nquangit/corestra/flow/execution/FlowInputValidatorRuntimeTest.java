@@ -24,4 +24,16 @@ class FlowInputValidatorRuntimeTest {
 
         assertEquals(List.of("auth.missing"), FlowInputValidator.missingStepVariables(step, Map.of()));
     }
+
+    @Test
+    void pkceVariableAndTemplateKeysAreNotReportedMissing() {
+        InjectRule variable = new InjectRule("variable", "Variable", true, InjectRule.Target.REQUEST_HEADER,
+                "X-One", InjectRule.ValueSourceType.VARIABLE, "pkce.verifier", "", InjectRule.WriteStrategy.OVERWRITE);
+        InjectRule template = new InjectRule("template", "Template", true, InjectRule.Target.REQUEST_HEADER,
+                "X-Two", InjectRule.ValueSourceType.TEMPLATE, "", "{{pkce.challenge}}/{{auth.missing}}",
+                InjectRule.WriteStrategy.OVERWRITE);
+
+        assertEquals(List.of(), variable.referencedVariableKeys());
+        assertEquals(List.of("auth.missing"), template.referencedVariableKeys());
+    }
 }

@@ -48,6 +48,7 @@ import dev.nquangit.corestra.http.extract.HttpMessageSnapshot;
 import dev.nquangit.corestra.http.inject.InjectionService;
 import dev.nquangit.corestra.http.inject.InjectionService.MutableHttpRequest;
 import dev.nquangit.corestra.http.inject.RequestMutationResult;
+import dev.nquangit.corestra.http.transform.PkceValues;
 
 /**
  * Montoya {@link HttpHandler} that runs per-step auto-trigger rules and aggregates responses.
@@ -427,7 +428,8 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
         }
         RequestMutationResult mutated;
         try {
-            mutated = injectionService.applyRequired(matchedStep.injectRules(), ctx.variables(), mutable);
+            mutated = injectionService.applyRequired(matchedStep.injectRules(),
+                    PkceValues.overlay(ctx.variables(), ctx.runId()), mutable);
         } catch (IllegalArgumentException invalid) {
             throw new TriggerInputException("Target injection failed: " + invalid.getMessage()
                     + "; " + targetShape(req, body));

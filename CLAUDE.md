@@ -107,6 +107,8 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
   (`{{totp:}}` renderers, `totp` transform) reserves its time-step per secret and waits for the next step if already used; race runs,
   Access preview/validation and the transform tester use non-guarded paths (`VariableResolver(provider,false)`, `ValueTransformService.preview()`).
   Transforms `hmac`/`hmacBase64:ALG:KEY`, `pkceS256`, `base64Url*`, `jwtHeader`/`jwtPayload`/`jwtClaim:PATH`; InjectionService renders `{{var}}` in transform args.
+  `{{pkce.verifier}}`/`{{pkce.challenge}}` (`http.transform.PkceValues`): verifier = Base64URL(HMAC-SHA256(process key, runId)), one per
+  flow run; overlaid in `StepExecutor` and `AutoTriggerHttpHandler`, always overriding stored keys; never "missing" (`referencedVariableKeys`).
 - Transform groups: `group:NAME` in any chain runs a project group (`http.transform.TransformGroup`, stored in
   `ProjectSettings.transformGroups`; process-wide `TransformGroups` registry installed by bootstrap; depth ≤ 5,
   cycles rejected; send-time/raw-bytes checks see through groups). UI: `ui.flowise.TransformGroupsDialog`,
