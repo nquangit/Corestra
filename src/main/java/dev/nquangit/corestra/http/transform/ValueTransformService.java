@@ -268,13 +268,6 @@ public final class ValueTransformService {
                     String name = TransformGroups.referenceName(stripped);
                     TransformGroup group = group(name, depth, activeGroups);
                     value = applySequence(value, group.transforms(), depth + 1, nestedGroups(activeGroups, name));
-                } else if (value.bytes() == null && argument(stripped) == null
-                        && (operation(stripped).equalsIgnoreCase("base64Decode")
-                        || operation(stripped).equalsIgnoreCase("base64UrlDecode"))
-                        && "qrDecode".equalsIgnoreCase(nextOperation(chain, index))) {
-                    // Preserve image bytes only when the next operation consumes them directly.
-                    value = new PipelineValue(null, operation(stripped).equalsIgnoreCase("base64Decode")
-                            ? Base64.getDecoder().decode(value.text()) : decodeBase64Url(value.text()));
                 } else {
                     value = applyOne(value, stripped);
                 }
@@ -608,15 +601,6 @@ public final class ValueTransformService {
         if (argument == null) return QrCodes.decode(image, false).getFirst();
         if (argument.equalsIgnoreCase("all")) return String.join("\n", QrCodes.decode(image, true));
         throw new IllegalArgumentException("expected qrDecode or qrDecode:all");
-    }
-
-    private String nextOperation(List<String> chain, int index) {
-        for (int next = index + 1; next < chain.size(); next++) {
-            if (chain.get(next) != null && !chain.get(next).isBlank()) {
-                return operation(chain.get(next).stripLeading());
-            }
-        }
-        return null;
     }
 
     private Integer optionalInteger(String[] settings, int index, String name) {
