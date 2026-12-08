@@ -11,7 +11,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ManualFlowListPanelTest {
     private final List<String> calls = new ArrayList<>();
-    private final Map<String, ManualRunProgress.State> runs = new HashMap<>();
+    private final Map<String, List<ManualRunProgress.State>> runs = new HashMap<>();
 
     private ManualFlowListPanel panel() {
         return new ManualFlowListPanel(new ManualFlowListPanel.Actions() {
@@ -67,10 +67,14 @@ class ManualFlowListPanelTest {
     }
     @Test void statusDotFollowsLastRunAndEditingLocksDuringRuns() throws Exception {
         onEdt(() -> {
-            var p = panel(); runs.put("a", ManualRunProgress.State.FAILED); p.setFlows(FLOWS, "a");
+            var p = panel(); runs.put("a", List.of(ManualRunProgress.State.FAILED)); p.setFlows(FLOWS, "a");
             var table = p.table();
             var failed = (JComponent) table.getCellRenderer(0, 0).getTableCellRendererComponent(table, table.getValueAt(0, 0), false, false, 0, 0);
             assertEquals("Last run: Failed", failed.getToolTipText());
+            runs.put("c", Arrays.asList(ManualRunProgress.State.COMPLETED, null)); p.setMaxDots(2);
+            var lanes = (JComponent) table.getCellRenderer(2, 0).getTableCellRendererComponent(table, table.getValueAt(2, 0), false, false, 2, 0);
+            assertEquals("Last run per actor: Done · Not run", lanes.getToolTipText());
+            assertTrue(table.getColumnModel().getColumn(0).getPreferredWidth() >= 20);
             var none = (JComponent) table.getCellRenderer(1, 0).getTableCellRendererComponent(table, table.getValueAt(1, 0), false, false, 1, 0);
             assertEquals("Not run", none.getToolTipText());
             assertTrue(table.getModel().isCellEditable(0, 1));

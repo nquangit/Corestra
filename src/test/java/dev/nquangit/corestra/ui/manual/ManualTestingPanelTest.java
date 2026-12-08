@@ -157,9 +157,82 @@ class ManualTestingPanelTest {
     }
     @Test void changingSessionClearsVariablesByDefaultAndExplicitKeepOptionPreservesThem() throws Exception {
         SwingUtilities.invokeAndWait(()->{copy();var vars=field("variables",DefaultTableModel.class);vars.addRow(new String[]{"actorToken","x"});
-            var combo=field("session",JComboBox.class);combo.setSelectedIndex(2);assertEquals(0,vars.getRowCount());
-            vars.addRow(new String[]{"testObject","x-owned"});field("keepVariables",JCheckBox.class).setSelected(true);combo.setSelectedIndex(0);
+            // Session moved from the toolbar combo into the actor chip editor.
+            panel.updateLane(withMode(lane(0),ManualRunOptions.Mode.NONE));assertEquals(0,vars.getRowCount());
+            vars.addRow(new String[]{"testObject","x-owned"});field("keepVariables",JCheckBox.class).setSelected(true);panel.updateLane(withMode(lane(0),ManualRunOptions.Mode.SCOPED));
             assertEquals("x-owned",vars.getValueAt(0,1));});
+    }
+    private ManualLane lane(int i){return panel.lanes(manual.activeFlow().id()).get(i);}
+    private static ManualLane withMode(ManualLane l,ManualRunOptions.Mode mode){return new ManualLane(l.id(),l.name(),l.authProfileId(),l.dataProfileId(),mode,"");}
+    private static ManualLane withProfiles(ManualLane l,String auth,String data){return new ManualLane(l.id(),l.name(),auth,data,l.sessionMode(),l.sessionProfileId());}
+    private void selectLane(int i){panel.selectLane(lane(i).id());}
+    /** Two lanes: the default (scoped) one and an added one, which starts without session injection. */
+    private void twoLanes(){copy();panel.addLane();assertEquals(2,panel.lanes(manual.activeFlow().id()).size());assertEquals(ManualRunOptions.Mode.NONE,lane(1).sessionMode());selectLane(0);}
+
+    @Test void oneLaneHidesMultiLaneControlsAndTwoLanesShowThem() throws Exception {
+        SwingUtilities.invokeAndWait(()->{copy();
+            for(var name:List.of("runAllLanes","laneOrder","responseLaneRow","copyVariables"))assertFalse(field(name,JComponent.class).isVisible(),name);
+            assertEquals(1,chips());
+            panel.addLane();assertEquals(2,chips());
+            for(var name:List.of("runAllLanes","laneOrder","responseLaneRow","copyVariables"))assertTrue(field(name,JComponent.class).isVisible(),name);});
+    }
+    private int chips(){return count(field("laneBar",JPanel.class),"laneChip");}
+    private static int count(java.awt.Container c,String name){int n=0;for(var child:c.getComponents()){if(name.equals(child.getName()))n++;if(child instanceof java.awt.Container k)n+=count(k,name);}return n;}
+
+    @Test void selectingALaneSwitchesVariablesAndResponseSwitch() throws Exception {
+        SwingUtilities.invokeAndWait(()->{twoLanes();var vars=field("variables",DefaultTableModel.class);vars.addRow(new String[]{"mine","alice"});
+            selectLane(1);assertEquals(Map.of(),table());assertEquals(1,field("responseLane",JComboBox.class).getSelectedIndex());
+            vars.addRow(new String[]{"mine","bob"});
+            selectLane(0);assertEquals(Map.of("mine","alice"),table());
+            var combo=field("responseLane",JComboBox.class);combo.setSelectedIndex(1);assertEquals(Map.of("mine","bob"),table());});
+    }
+    @Test void resetLaneClearsOnlyThatLane() throws Exception {
+        SwingUtilities.invokeAndWait(()->{twoLanes();var vars=field("variables",DefaultTableModel.class);vars.addRow(new String[]{"a","1"});
+            selectLane(1);vars.addRow(new String[]{"b","2"});
+            panel.resetLane(lane(0).id());assertEquals(Map.of("b","2"),table());
+            selectLane(0);assertEquals(Map.of(),table());});
+    }
+    @Test void copyVariablesCopiesDataButNotIdentity() throws Exception {
+        SwingUtilities.invokeAndWait(()->{twoLanes();var vars=field("variables",DefaultTableModel.class);
+            vars.addRow(new String[]{"objectId","7"});vars.addRow(new String[]{"credentials.username","alice"});
+            panel.copyVariablesTo(lane(1).id());selectLane(1);assertEquals(Map.of("objectId","7"),table());});
+    }
+    @Test void invalidLaneSetIsRejectedAndNotStored() throws Exception {
+        SwingUtilities.invokeAndWait(()->{twoLanes();String before=saved.get(ManualLaneStore.STORAGE_KEY);
+            // Both lanes on the scoped session would share one identity.
+            assertThrows(IllegalArgumentException.class,()->panel.updateLane(withMode(lane(1),ManualRunOptions.Mode.SCOPED)));
+            assertEquals(before,saved.get(ManualLaneStore.STORAGE_KEY));assertEquals(ManualRunOptions.Mode.NONE,lane(1).sessionMode());});
+    }
+    @Test void twoLaneRunRunsBothLanesWithPerLaneDotsResultsAndWatchKeys() throws Exception {
+        SwingUtilities.invokeAndWait(()->{twoLanes();invokeRun(0);});
+        waitIdle();
+        SwingUtilities.invokeAndWait(()->{
+            assertEquals(2,sends.get());
+            assertEquals(List.of(ManualRunProgress.State.COMPLETED,ManualRunProgress.State.COMPLETED),laneStates(0));
+            var results=panel.laneResults(manual.activeFlow().id());
+            assertEquals(2,results.size());
+            for(var lane:List.of(lane(0),lane(1))){var r=results.get(lane.id()).get(manual.selectedStep().id());assertNotNull(r,lane.name());assertTrue(r.response().contains("token"));}
+            // Watch keys: a lane run resolves to its lane id; unknown runs keep their run id.
+            @SuppressWarnings("unchecked") var runs=(Map<String,ManualTestingPanel.LaneKey>)field("runLanes",Map.class);
+            assertEquals(2,runs.size());
+            runs.forEach((runId,key)->assertEquals(key.laneId(),panel.watchLaneKey(runId)));
+            assertEquals("other-run",panel.watchLaneKey("other-run"));
+            assertTrue(field("progressLabel",JLabel.class).getText().contains(lane(1).name()));
+            var list=field("flowList",ManualFlowListPanel.class).table();
+            var c=(JComponent)list.getCellRenderer(0,0).getTableCellRendererComponent(list,list.getValueAt(0,0),false,false,0,0);
+            assertEquals("Last run per actor: Done · Done",c.getToolTipText());
+            // Run all unchecked: only the selected lane runs.
+            field("runAllLanes",JCheckBox.class).setSelected(false);invokeRun(0);});
+        waitIdle();
+        SwingUtilities.invokeAndWait(()->assertEquals(3,sends.get()));
+    }
+    @SuppressWarnings("unchecked")
+    private List<ManualRunProgress.State> laneStates(int row) {
+        try {
+            var steps = field("steps", dev.nquangit.corestra.ui.flowise.StepListPanel.class);
+            var f = steps.getClass().getDeclaredField("listContainer"); f.setAccessible(true);
+            return (List<ManualRunProgress.State>) ((JPanel) ((JPanel) f.get(steps)).getComponent(row)).getClientProperty("laneExecutionStates");
+        } catch (Exception e) { throw new AssertionError(e); }
     }
     @Test void runSelectedCommitsTemplateSendsOnlyOneAndKeepsFocusOnItsResponse() throws Exception {
         AtomicReference<String> selected=new AtomicReference<>();
@@ -238,21 +311,22 @@ class ManualTestingPanelTest {
         accessRepo.saveDataProfile(dev.nquangit.corestra.access.data.DataProfile.enabled("d1","Alice data","a1",Map.of("id","7")));
         SwingUtilities.invokeAndWait(()->{
             copy(); var first=manual.activeFlow(); var vars=field("variables",DefaultTableModel.class); vars.addRow(new String[]{"mine","x"});
-            JComboBox<?> auth=field("authProfile",JComboBox.class), data=field("dataProfile",JComboBox.class);
-            assertEquals(List.of("None","Alice","Bob"),labels(auth)); assertEquals(List.of("None"),labels(data));
-            choose(auth,"Alice"); assertEquals(List.of("None","Alice data"),labels(data)); choose(data,"Alice data");
+            // Auth/Data selection moved from the Variables tab into the actor chip editor (per lane).
+            assertEquals(List.of("None","Alice","Bob"),labels(panel.authChoices(""))); assertEquals(List.of("None"),labels(panel.dataChoices("","")));
+            assertEquals(List.of("None","Alice data"),labels(panel.dataChoices("a1","")));
+            panel.updateLane(withProfiles(lane(0),"a1","d1"));
             assertEquals(Map.of("mine","x","credentials.username","alice","data.id","7"),table());
-            choose(auth,"Bob");
-            assertEquals("None",data.getSelectedItem().toString());
+            panel.updateLane(withProfiles(lane(0),"a2","d1"));
+            assertEquals("",lane(0).dataProfileId());
             assertEquals(Map.of("mine","x","credentials.username","bob"),table());
-            panel.copyFrom(source.flows().getFirst()); assertEquals("None",auth.getSelectedItem().toString()); assertEquals(Map.of(),table());
-            manual.setActiveFlow(first); assertEquals("Bob",auth.getSelectedItem().toString()); assertEquals("bob",table().get("credentials.username"));
+            panel.copyFrom(source.flows().getFirst()); assertEquals("",lane(0).authProfileId()); assertEquals(Map.of(),table());
+            manual.setActiveFlow(first); assertEquals("a2",lane(0).authProfileId()); assertEquals("bob",table().get("credentials.username"));
             // Restart: a new panel over the same project data restores the selection and reloads its values.
             panel.close(); panel=newPanel.get(); manual.setActiveFlow(null); manual.setActiveFlow(first);
-            assertEquals("Bob",field("authProfile",JComboBox.class).getSelectedItem().toString());
+            assertEquals("a2",lane(0).authProfileId());
             assertEquals(Map.of("credentials.username","bob"),table());
             accessRepo.deleteAuthProfile("a2"); manual.setActiveFlow(null); manual.setActiveFlow(first);
-            assertEquals("(missing) deleted Auth Profile",field("authProfile",JComboBox.class).getSelectedItem().toString());
+            assertEquals("(missing) deleted Auth Profile",labels(panel.authChoices(lane(0).authProfileId())).getLast());
             assertTrue(saved.values().stream().noneMatch(v->v.contains("bob")));
             assertEquals(0,sends.get());
         });
@@ -266,7 +340,7 @@ class ManualTestingPanelTest {
         });
     }
     private static List<String> labels(JComboBox<?> combo){List<String> out=new ArrayList<>();for(int i=0;i<combo.getItemCount();i++)out.add(combo.getItemAt(i).toString());return out;}
-    private static void choose(JComboBox<?> combo,String label){for(int i=0;i<combo.getItemCount();i++)if(combo.getItemAt(i).toString().equals(label)){combo.setSelectedIndex(i);return;}fail("No choice "+label);}
+    private static List<String> labels(List<?> items){return items.stream().map(Object::toString).toList();}
     private Map<String,String> table(){var vars=field("variables",DefaultTableModel.class);Map<String,String> out=new HashMap<>();for(int i=0;i<vars.getRowCount();i++)out.put((String)vars.getValueAt(i,0),(String)vars.getValueAt(i,1));return out;}
 
     private void installRetainedRules() {
