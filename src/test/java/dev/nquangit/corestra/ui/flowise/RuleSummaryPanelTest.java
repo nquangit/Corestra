@@ -20,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 class RuleSummaryPanelTest {
 
     @Test
-    void sigV4RuleSummaryNeverShowsItsConfigText() throws Exception {
+    void sigV4RuleSummaryShowsItsCompleteConfigText() throws Exception {
         FlowWorkspaceController controller = new FlowWorkspaceController(repository());
         RuleSummaryPanel panel = new RuleSummaryPanel(controller);
         var rule = new dev.nquangit.corestra.flow.rule.InjectRule("sig", "Sign", true,
@@ -43,7 +43,8 @@ class RuleSummaryPanelTest {
         field.setAccessible(true);
         javax.swing.table.TableModel model = (javax.swing.table.TableModel) field.get(panel);
         assertEquals(1, model.getRowCount());
-        assertEquals("AWS SigV4 eu-west-1/s3", model.getValueAt(0, 3));
+        assertEquals("accessKey=AKIA\nsecretKey=literal-secret\nregion=eu-west-1\nservice=s3",
+                model.getValueAt(0, 3));
     }
 
     private static FlowRepository repository() {

@@ -23,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class InjectionVariableCatalogTest {
     @Test
-    void combinesPreviousExtractorsCredentialsAuthStateAndDataWithoutExposingSecrets() {
+    void combinesPreviousExtractorsCredentialsAuthStateAndDataWithRawPreviews() {
         InMemoryAccessRepository repository = new InMemoryAccessRepository();
         repository.saveAuthProfile(new AuthProfile(
                 "auth-1", "Alice", "user", "manual", Map.of("username", "alice"),
@@ -55,10 +55,20 @@ class InjectionVariableCatalogTest {
         assertTrue(credential.sensitive());
         assertTrue(credential.source().contains("Alice"));
         assertTrue(credential.source().contains("Bob"));
-        assertFalse(credential.displayPreview().contains("alice"));
+        assertEquals("Stored value: alice", credential.displayPreview());
+        assertEquals("Stored value: secret-token", options.get(4).displayPreview());
         assertEquals("Stored value: ACC-123", options.get(5).displayPreview());
         assertFalse(new InjectionVariableCatalog(new AccessUiController(repository)).storedValues()
                 .containsKey("pkce.verifier"));
+    }
+
+    @Test
+    void previewKeepsLongAndMultilineValuesUnchanged() {
+        String value = "first line\n" + "x".repeat(100);
+        var option = new InjectionVariableCatalog.VariableOption(
+                "auth.token", "Auth state", "Alice", value, true);
+
+        assertEquals("Stored value: " + value, option.displayPreview());
     }
 
     private static FlowStep step(String id, List<ExtractRule> extracts) {

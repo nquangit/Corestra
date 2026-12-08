@@ -15,6 +15,7 @@ import dev.nquangit.corestra.intel.flow.ValueCorrelationService;
 import dev.nquangit.corestra.ui.component.FormDialogs;
 import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.StyledButton;
+import dev.nquangit.corestra.ui.component.WrappedText;
 import dev.nquangit.corestra.ui.access.AccessUiController;
 
 import javax.swing.BorderFactory;
@@ -107,6 +108,15 @@ public final class RuleSummaryPanel extends JPanel {
         injectModel  = readOnlyModel(INJECT_COLUMNS);
         extractTable = buildTable(extractModel);
         injectTable  = buildTable(injectModel);
+        injectTable.getColumnModel().getColumn(3).setCellRenderer((table, value, selected, focus, row, column) -> {
+            WrappedText text = new WrappedText(Objects.toString(value, ""), 320);
+            text.setOpaque(true);
+            text.setBackground(selected ? table.getSelectionBackground() : table.getBackground());
+            text.setForeground(selected ? table.getSelectionForeground() : table.getForeground());
+            int height = Math.max(table.getRowHeight(), text.getPreferredSize().height + 4);
+            if (table.getRowHeight(row) != height) table.setRowHeight(row, height);
+            return text;
+        });
 
         RowActions.on(extractTable).add("Add extract rule", this::addExtractRule).edit(this::editSelectedExtractRule)
                 .copy("Copy placeholder", row -> cellText(extractModel, row, 6).isBlank() ? null : "{{" + cellText(extractModel, row, 6) + "}}")
@@ -226,7 +236,7 @@ public final class RuleSummaryPanel extends JPanel {
                     rule.name(),
                     rule.target(),
                     rule.target().usesTargetSelector() ? rule.targetSelector() : "",
-                    rule.target() == InjectRule.Target.REQUEST_AWS_SIGV4 // config may hold a literal secret
+                    rule.target() == InjectRule.Target.REQUEST_AWS_SIGV4
                             ? dev.nquangit.corestra.ui.component.AwsSigV4Form.displaySummary(rule.staticValue())
                             : rule.valueSourceType() == InjectRule.ValueSourceType.INTERACTIVE
                             ? "Interactive input" : rule.valueSourceType() != InjectRule.ValueSourceType.VARIABLE
@@ -371,7 +381,7 @@ public final class RuleSummaryPanel extends JPanel {
 
         JList<SuggestionEntry> list = new JList<>(entries.toArray(SuggestionEntry[]::new));
         list.setCellRenderer((values, value, index, selected, focus) -> {
-            JLabel label = new JLabel(value.label());
+            WrappedText label = new WrappedText(value.label(), 700);
             label.setToolTipText(value.tooltip());
             label.setOpaque(true);
             label.setBackground(selected ? values.getSelectionBackground() : values.getBackground());

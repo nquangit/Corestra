@@ -272,6 +272,13 @@ class ValueCorrelationServiceTest {
         assertEquals("requestId", ValueCorrelationService.headerVariable("X-Request-Id"));
     }
 
+    @Test
+    void previewKeepsTheCompleteMatchedValue() {
+        String value = "token-" + "x".repeat(80);
+
+        assertEquals(value, ValueCorrelationService.preview(value));
+    }
+
     private static Optional<CorrelationSuggestion> byLocation(List<CorrelationSuggestion> suggestions, String location) {
         return suggestions.stream().filter(suggestion -> suggestion.location().equals(location)).findFirst();
     }

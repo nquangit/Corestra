@@ -119,7 +119,6 @@ public final class SessionHandlerPanel extends JPanel {
     private final JCheckBox schedulerEnabledCheck = new JCheckBox("Scheduled re-auth");
     private final JTextField schedulerIntervalField = new JTextField();
     private final JCheckBox schedulerStartupCheck = new JCheckBox("Run at startup");
-    private final JCheckBox revealStateCheck = new JCheckBox("Reveal values");
     private final SessionScopeTableModel criteriaModel = new SessionScopeTableModel();
     private final JLabel scopeLogicHint = new JLabel();
     private ProjectSettingsRepository settingsRepository;
@@ -486,12 +485,8 @@ public final class SessionHandlerPanel extends JPanel {
         stateTable.setFillsViewportHeight(true);
         JButton clearButton = StyledButton.danger("Clear state");
         clearButton.addActionListener(event -> clearSelectedState());
-        revealStateCheck.addActionListener(event -> loadSelectedProfile());
-
         JPanel controls = new JPanel();
         controls.setLayout(new BoxLayout(controls, BoxLayout.X_AXIS));
-        controls.add(revealStateCheck);
-        controls.add(Box.createHorizontalStrut(8));
         controls.add(clearButton);
         controls.add(Box.createHorizontalGlue());
 
@@ -830,7 +825,7 @@ public final class SessionHandlerPanel extends JPanel {
         stateModel.setRowCount(0);
         String updated = formatStateUpdatedAt(sessionManager.displayStateUpdatedAt(profile));
         sessionManager.displayStateValues(profile).forEach((key, value) ->
-                stateModel.addRow(new Object[]{key, revealStateCheck.isSelected() ? value : "********", updated}));
+                stateModel.addRow(new Object[]{key, value, updated}));
     }
 
     static String formatStateUpdatedAt(long epochMillis) {
@@ -1445,7 +1440,15 @@ public final class SessionHandlerPanel extends JPanel {
             InjectRule.Target target = enumValue(InjectRule.Target.class,
                     cellText(table.getModel(), modelRow, 1), InjectRule.Target.REQUEST_HEADER);
             if (target == InjectRule.Target.REQUEST_AWS_SIGV4) {
-                setText(AwsSigV4Form.displaySummary(value == null ? "" : value.toString()));
+                WrappedText text = new WrappedText(
+                        AwsSigV4Form.displaySummary(value == null ? "" : value.toString()),
+                        Math.max(1, table.getColumnModel().getColumn(column).getWidth()));
+                text.setOpaque(true);
+                text.setBackground(isSelected ? table.getSelectionBackground() : table.getBackground());
+                text.setForeground(isSelected ? table.getSelectionForeground() : table.getForeground());
+                int height = Math.max(table.getRowHeight(), text.getPreferredSize().height + 4);
+                if (table.getRowHeight(row) != height) table.setRowHeight(row, height);
+                return text;
             }
             return component;
         }

@@ -9,7 +9,6 @@ import dev.nquangit.corestra.ui.component.WrappedText;
 import javax.swing.AbstractAction;
 import javax.swing.JComponent;
 import javax.swing.JFileChooser;
-import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JTextArea;
@@ -62,7 +61,7 @@ final class TotpCredentialsPanel extends JPanel {
     private final Timer ticker = new Timer(1000, event -> tick());
     private final Map<String, String> initialValues;
     private final RowActions actions;
-    private final JLabel inspector = new JLabel();
+    private final WrappedText inspector = new WrappedText("");
     private final Supplier<Image> clipboardImage;
     private final Consumer<String> showNonTotp;
     private String importStatus;
@@ -438,7 +437,7 @@ final class TotpCredentialsPanel extends JPanel {
 
     private static String shown(String value) {
         if (value == null || value.isBlank()) return "(none)";
-        return value.length() <= 60 ? value : value.substring(0, 59) + "…"; // hostile QR labels stay one line
+        return value;
     }
 
     private static Image systemClipboardImage() {

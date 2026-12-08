@@ -139,9 +139,7 @@ public final class ResponseExtractionSuggestionService {
                     ? new JsonBodyExtractor().extractTree(jsonRoot, selector, key) : extraction.extract(rule, null, response);
             if (!extracted.isSuccess()) return;
             String value = extracted.value();
-            String preview = value.substring(0, Math.min(180, value.length())).replace("\r", "\\r").replace("\n", "\\n");
-            if (value.length() > 180) preview += "…";
-            keys.add(key); values.add(new Candidate(type, selector, key, preview));
+            keys.add(key); values.add(new Candidate(type, selector, key, value));
         }
         void visit(JsonNode node, String pointer, String variable, int depth) {
             if (node == null || node.isNull()) return;

@@ -34,7 +34,6 @@ import javax.swing.JLabel;
 import javax.swing.JList;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
-import javax.swing.JPasswordField;
 import javax.swing.JScrollPane;
 import javax.swing.JSpinner;
 import javax.swing.SpinnerNumberModel;
@@ -520,12 +519,9 @@ public final class RuleEditorDialog extends JDialog {
                 ? existing.interactiveInput() : InteractiveInputConfig.defaults();
         JTextField promptField = new JTextField(inputConfig.prompt(), 24);
         promptField.setName("interactivePrompt");
-        JCheckBox secretBox = new JCheckBox("Mask input", inputConfig.secret());
-        secretBox.setName("interactiveSecret");
         JSpinner timeoutSpinner = new JSpinner(new SpinnerNumberModel(inputConfig.timeoutSeconds(), 1, 3600, 1));
         timeoutSpinner.setName("interactiveTimeout");
         JPanel interactiveOptions = new JPanel(new BorderLayout(6, 0));
-        interactiveOptions.add(secretBox, BorderLayout.WEST);
         JPanel timeoutOptions = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
         timeoutOptions.add(new JLabel("Timeout (s):")); timeoutOptions.add(timeoutSpinner);
         interactiveOptions.add(timeoutOptions, BorderLayout.CENTER);
@@ -544,7 +540,7 @@ public final class RuleEditorDialog extends JDialog {
                 ? "No known variables yet; enter a custom runtime key."
                 : "Choose a known key or type a custom key. The flow stores the key, not a profile.");
         JLabel previewTitle = new JLabel("Preview:");
-        JLabel previewLabel = new JLabel(" ");
+        WrappedText previewLabel = new WrappedText(" ", 420);
         JButton saveToProfileButton = new JButton("Save value to profile…");
         saveToProfileButton.setToolTipText(
                 "Save a credentials.* value to Authentication or a data.* value to Access Testing after confirmation");
@@ -554,7 +550,9 @@ public final class RuleEditorDialog extends JDialog {
         AwsSigV4Form sigV4Form = new AwsSigV4Form(existing != null
                 && existing.target() == InjectRule.Target.REQUEST_AWS_SIGV4 ? existing.staticValue() : "");
         sigV4Form.setName("awsSigV4Form");
-        JPanel previewRow = inline(previewLabel, saveToProfileButton);
+        JPanel previewRow = new JPanel(new BorderLayout(6, 0));
+        previewRow.add(previewLabel, BorderLayout.CENTER);
+        previewRow.add(saveToProfileButton, BorderLayout.EAST);
         JPanel staticValueRow = inline(staticValueField, insertVariableButton);
         JLabel interactiveOptionsSpacer = new JLabel();
         JLabel transformControlsSpacer = new JLabel();
@@ -735,7 +733,7 @@ public final class RuleEditorDialog extends JDialog {
                         existing == null ? null : existing.ruleType(),
                         srcType == InjectRule.ValueSourceType.INTERACTIVE
                                 ? new InteractiveInputConfig(promptField.getText(),
-                                        secretBox.isSelected(), (Integer) timeoutSpinner.getValue()) : null);
+                                        false, (Integer) timeoutSpinner.getValue()) : null);
             } catch (IllegalArgumentException exception) {
                 errorLabel.setText(exception.getMessage());
                 return;
@@ -880,7 +878,7 @@ public final class RuleEditorDialog extends JDialog {
                 relationCombo.addItem(new ProfileChoice(profile.id(), profile.name(), false));
             }
         }
-        JTextField valueField = credential ? new JPasswordField(24) : new JTextField(24);
+        JTextField valueField = new JTextField(24);
         JLabel keyLabel = new JLabel(scopedKey);
         JLabel effectLabel = new JLabel("Existing values with this key will be replaced after confirmation.");
 

@@ -96,7 +96,7 @@ public final class ChooserPopup {
 
         JLabel heading = new JLabel(title);
         heading.setFont(heading.getFont().deriveFont(Font.BOLD));
-        JLabel sub = new JLabel(subtitle == null ? "" : subtitle);
+        WrappedText sub = new WrappedText(subtitle == null ? "" : subtitle, 480);
         sub.setFont(sub.getFont().deriveFont(sub.getFont().getSize2D() - 1f));
         sub.setForeground(muted());
         JTextField search = new JTextField();
@@ -192,7 +192,7 @@ public final class ChooserPopup {
         JLabel name = new JLabel((option.action() ? "+  " : option.current() ? "●  " : "    ") + option.label());
         name.setForeground(option.onPick() == null ? muted() : option.action() && !selected ? accent() : fg);
         if (option.current() || option.action()) name.setFont(name.getFont().deriveFont(Font.BOLD));
-        JLabel detail = new JLabel(option.detail());
+        WrappedText detail = new WrappedText(option.detail(), 260);
         detail.setForeground(option.onPick() == null ? UiTheme.pick(new Color(0xB00020), new Color(0xFF8A80))
                 : selected ? fg : muted());
         detail.setFont(detail.getFont().deriveFont(detail.getFont().getSize2D() - 1f));

@@ -5,6 +5,7 @@ import dev.nquangit.corestra.flow.rule.ExtractRule;
 import dev.nquangit.corestra.http.extract.HttpMessageSnapshot;
 import dev.nquangit.corestra.http.extract.ResponseExtractionSuggestionService;
 import dev.nquangit.corestra.ui.component.StyledButton;
+import dev.nquangit.corestra.ui.component.WrappedText;
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
 import java.awt.*;
@@ -50,6 +51,15 @@ public final class ResponseExtractionDialog {
         table.getColumnModel().getColumn(0).setMaxWidth(45);
         table.getColumnModel().getColumn(2).setPreferredWidth(240);
         table.getColumnModel().getColumn(3).setPreferredWidth(260);
+        table.getColumnModel().getColumn(3).setCellRenderer((values, value, selected, focus, row, column) -> {
+            WrappedText text = new WrappedText(Objects.toString(value, ""), 260);
+            text.setOpaque(true);
+            text.setBackground(selected ? values.getSelectionBackground() : values.getBackground());
+            text.setForeground(selected ? values.getSelectionForeground() : values.getForeground());
+            int height = text.getPreferredSize().height;
+            if (values.getRowHeight(row) != height) values.setRowHeight(row, height);
+            return text;
+        });
         table.getColumnModel().getColumn(4).setPreferredWidth(170);
         JTextArea notes = new JTextArea("Analyzing the displayed response… No request is sent.", 3, 70);
         notes.setLineWrap(true); notes.setWrapStyleWord(true); notes.setEditable(false); notes.setOpaque(false);

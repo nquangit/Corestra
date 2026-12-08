@@ -28,7 +28,7 @@ class InsertVariableActionTest {
     }
 
     @Test
-    void variablesOfferTotpPlaceholdersWithLiveCodeAndMaskSecrets() {
+    void variablesOfferTotpPlaceholdersWithLiveCodeAndRawValues() {
         Map<String, String> values = new LinkedHashMap<>();
         values.put("auth.token", "eyJhbGciOi");
         values.put("credentials.password", "hunter2");
@@ -37,15 +37,16 @@ class InsertVariableActionTest {
 
         assertEquals(List.of("{{auth.token}}", "{{credentials.password}}", "{{totp:credentials.otp}}"),
                 variables.stream().map(InsertVariableAction.Variable::placeholder).toList());
-        assertTrue(variables.get(1).detail().startsWith("••••••"), variables.get(1).detail());
+        assertEquals("hunter2", variables.get(1).detail());
         assertEquals("TOTP " + Totp.code(URI, 59_000) + " · 1s", variables.get(2).detail());
     }
 
     @Test
-    void previewShortensLongValuesOnOneLine() {
-        assertEquals("a b", InsertVariableAction.preview("session.x", "a\n b"));
+    void previewPreservesRawValues() {
+        assertEquals("a\n b", InsertVariableAction.preview("session.x", "a\n b"));
         assertEquals("(empty)", InsertVariableAction.preview("session.x", ""));
-        assertTrue(InsertVariableAction.preview("session.x", "y".repeat(60)).endsWith("…"));
+        assertEquals("y".repeat(60), InsertVariableAction.preview("session.x", "y".repeat(60)));
+        assertEquals("secret", InsertVariableAction.preview("credentials.password", "secret"));
     }
 
     @Test

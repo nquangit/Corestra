@@ -62,11 +62,15 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
         request.setEditable(false);
         response.setEditable(false);
         postChecks.setEditable(false);
+        for (JTextArea area : new JTextArea[]{request, response, postChecks}) {
+            area.setLineWrap(true);
+            area.setWrapStyleWord(true);
+        }
 
         JSplitPane evidenceSplit = new JSplitPane(
                 JSplitPane.HORIZONTAL_SPLIT,
-                labelled("Redacted Request", new JScrollPane(request)),
-                labelled("Redacted Response", new JScrollPane(response)));
+                labelled("Request", new JScrollPane(request)),
+                labelled("Response", new JScrollPane(response)));
         evidenceSplit.setResizeWeight(0.5);
         JSplitPane lowerSplit = new JSplitPane(
                 JSplitPane.VERTICAL_SPLIT,
@@ -136,9 +140,12 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
     }
 
     private void showEvidence(AccessEvidence evidence) {
-        request.setText(evidence.redactedRequestRaw());
-        response.setText(evidence.redactedResponseRaw());
+        request.setText(evidence.renderedRequestRaw());
+        response.setText(evidence.responseRaw());
+        request.setCaretPosition(0);
+        response.setCaretPosition(0);
         postChecks.setText(postCheckSummary(evidence) + teardownSummary(evidence));
+        postChecks.setCaretPosition(0);
     }
 
     private String postCheckSummary(AccessEvidence evidence) {

@@ -107,4 +107,14 @@ class ResponseExtractionSuggestionServiceTest {
         assertEquals(List.of("X-Request-Id", "X-CSRF-Token", "ETag"), selectors);
         assertTrue(analysis.notes().stream().anyMatch(n -> n.startsWith("Hidden 6 ")), analysis.notes().toString());
     }
+
+    @Test void previewsKeepCompleteMultilineValues() {
+        String value = "first line\n" + "x".repeat(220);
+        var analysis = service.analyze(response(value, "Content-Type: text/plain"), List.of());
+
+        var candidate = analysis.candidates().stream()
+                .filter(item -> item.type() == ExtractRule.ExtractorType.BODY_TEXT)
+                .findFirst().orElseThrow();
+        assertEquals(value, candidate.preview());
+    }
 }

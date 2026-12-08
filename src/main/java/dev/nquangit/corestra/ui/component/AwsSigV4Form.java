@@ -120,12 +120,9 @@ public final class AwsSigV4Form extends JPanel {
         return Optional.empty();
     }
 
-    /** Returns a secret-safe summary for table cells. */
+    /** Returns the complete stored configuration for display. */
     public static String displaySummary(String configText) {
-        Map<String, String> values = parse(configText);
-        String region = values.getOrDefault("region", "");
-        String service = values.getOrDefault("service", "");
-        return region.isBlank() && service.isBlank() ? "AWS SigV4" : "AWS SigV4 " + region + "/" + service;
+        return configText == null ? "" : configText;
     }
 
     private void addField(String text, Component field, int row, int column, int fieldWidth) {

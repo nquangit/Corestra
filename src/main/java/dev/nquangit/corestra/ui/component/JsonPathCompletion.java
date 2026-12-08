@@ -134,7 +134,7 @@ public final class JsonPathCompletion {
     }
 
     private static String pathOf(String label) {
-        int separator = label.lastIndexOf("    = ");
+        int separator = label.indexOf("    = ");
         return separator < 0 ? label : label.substring(0, separator);
     }
 
@@ -161,11 +161,10 @@ public final class JsonPathCompletion {
     }
 
     private static String preview(JsonNode node) {
+        // Containers are summarised (their leaves get their own rows); scalar values are shown whole.
         if (node.isObject()) return "{" + node.size() + " fields}";
         if (node.isArray()) return "[" + node.size() + " items]";
-        String text = node.isTextual() ? "\"" + node.asText() + "\"" : node.toString();
-        text = text.replace("\r", "\\r").replace("\n", "\\n");
-        return text.length() <= 48 ? text : text.substring(0, 45) + "...";
+        return node.toString();
     }
 
     /**
@@ -181,6 +180,13 @@ public final class JsonPathCompletion {
         JList<String> list = new JList<>(model);
         list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         list.setFocusable(false);
+        list.setCellRenderer((values, value, index, selected, focus) -> {
+            WrappedText text = new WrappedText(value, 560);
+            text.setOpaque(true);
+            text.setBackground(selected ? values.getSelectionBackground() : values.getBackground());
+            text.setForeground(selected ? values.getSelectionForeground() : values.getForeground());
+            return text;
+        });
         JScrollPane scroll = new JScrollPane(list);
         JPopupMenu popup = new JPopupMenu();
         popup.setFocusable(false);
