@@ -19,6 +19,7 @@ import dev.nquangit.corestra.flow.execution.FlowExecutionLog;
 import dev.nquangit.corestra.flow.execution.ThreadSleeper;
 import dev.nquangit.corestra.http.extract.ExtractionService;
 import dev.nquangit.corestra.http.inject.InjectionService;
+import dev.nquangit.corestra.http.transform.TransformGroups;
 import dev.nquangit.corestra.http.discovery.ParameterDictionary;
 import dev.nquangit.corestra.http.discovery.ParameterDiscoveryHandler;
 import dev.nquangit.corestra.integration.AutoTriggerHttpHandler;
@@ -109,6 +110,8 @@ public final class CorestraBootstrap {
                 new SwingPromptService(promptOwner::get);
         InjectionService injectionService = new InjectionService(prompts);
         ProjectSettingsRepository settingsRepo = new ProjectSettingsRepository(api.persistence());
+        TransformGroups.install(() -> settingsRepo.load().transformGroups(),
+                groups -> settingsRepo.save(settingsRepo.load().withTransformGroups(groups)));
         var trafficOrigin = new CorestraTrafficOrigin();
         api.http().registerHttpHandler(trafficOrigin);
         trafficOrigin.activate();
@@ -160,6 +163,7 @@ public final class CorestraBootstrap {
         accessFlowEngine.addExecutionListener(executionLog::record);
 
         ServiceRegistry registry = new ServiceRegistry(api, flowRepository, flowEngine);
+        registry.registerCloseable(TransformGroups::reset);
         registry.registerCloseable(globalRetryHandler);
         registry.registerCloseable(trafficOrigin);
 

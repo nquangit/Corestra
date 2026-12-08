@@ -92,4 +92,14 @@ class RawValueTransformTest {
         assertTrue(service.validateBytesChain(List.of("base64Encode", "decodeText")).isPresent());
         assertTrue(service.validateBytesChain(List.of("substring:0:1", "base64Encode", "prefix:data:")).isEmpty());
     }
+
+    @Test
+    void checksumsConvertRawBytesToText() {
+        byte[] bytes = "abc".getBytes(StandardCharsets.UTF_8);
+
+        assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+                service.applyBytes(bytes, List.of("sha256")).value());
+        assertEquals("352441c2", service.applyBytes(bytes, List.of("crc32")).value());
+        assertTrue(service.validateBytesChain(List.of("substring:0:3", "md5", "uppercase")).isEmpty());
+    }
 }

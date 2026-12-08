@@ -90,9 +90,18 @@ class RequestTemplateRendererTest {
 
     @Test
     void exposesNamespacesAndBuildsCanonicalPlaceholders() {
-        assertEquals(List.of("auth", "session", "credentials", "data"), RequestTemplateRenderer.NAMESPACES);
+        assertEquals(List.of("auth", "session", "credentials", "data", "runtime"), RequestTemplateRenderer.NAMESPACES);
         assertEquals("{{auth.token}}", RequestTemplateRenderer.placeholder("auth.token"));
         assertEquals("{{totp:credentials.otp}}", RequestTemplateRenderer.totpPlaceholder("credentials.otp"));
+    }
+
+    @Test
+    void recognizesAndRendersRuntimeNamespaceValues() {
+        RequestTemplateRenderer.Rendered rendered = RequestTemplateRenderer.render(
+                "X-Request: {{runtime.randomHex.8}}", Map.of("runtime.randomHex.8", "c0ffee12"), 0);
+
+        assertEquals("X-Request: c0ffee12", rendered.text());
+        assertTrue(RequestTemplateRenderer.hasPlaceholder("{{runtime.uuid}}"));
     }
 
     @Test

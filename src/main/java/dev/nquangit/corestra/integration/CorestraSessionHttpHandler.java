@@ -189,7 +189,8 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
         if (!inLine && !inHeaders && !inBody) {
             return request;
         }
-        Map<String, String> values = sessionManager.requestTemplateValues(profileId);
+        Map<String, String> values = new dev.nquangit.corestra.http.transform.DynamicValues()
+                .overlay(sessionManager.requestTemplateValues(profileId));
         long now = clock.millis();
         java.util.LinkedHashSet<String> unresolved = new java.util.LinkedHashSet<>();
         java.util.function.UnaryOperator<String> render = text -> {

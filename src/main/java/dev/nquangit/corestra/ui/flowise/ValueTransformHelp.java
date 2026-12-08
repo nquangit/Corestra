@@ -1,19 +1,26 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import dev.nquangit.corestra.http.transform.TransformGroup;
+import dev.nquangit.corestra.http.transform.TransformGroups;
 import dev.nquangit.corestra.http.transform.ValueTransformResult;
 import dev.nquangit.corestra.http.transform.ValueTransformService;
+import dev.nquangit.corestra.ui.component.Toast;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
+import javax.swing.JMenu;
+import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
+import javax.swing.JPopupMenu;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
 import java.awt.BorderLayout;
 import java.awt.FlowLayout;
 import java.util.HexFormat;
+import java.util.List;
 
 /** Shared syntax reference and sample-value tester for extract/inject transform chains. */
 final class ValueTransformHelp {
@@ -36,6 +43,8 @@ final class ValueTransformHelp {
             totp[:DIGITS[:PERIOD[:ALGORITHM]]] Base32 or otpauth:// secret → current code
                                               Inject rules only (an extracted code expires);
                                               e.g. totp, totp:8, totp::60, totp:6:30:SHA256
+            md5 / sha1 / sha256 / sha512 / crc32 Checksum of bytes or UTF-8 text → lowercase hex
+            group:NAME                        Run a project transform group (Groups menu)
 
             Bearer example: prefix:Bearer followed by ONE space.
             Use “Add Bearer prefix” to insert it with the space preserved.
@@ -62,9 +71,54 @@ final class ValueTransformHelp {
             transforms.append((text.isEmpty() || text.endsWith("\n") ? "" : "\n") + "prefix:Bearer ");
             transforms.requestFocusInWindow();
         });
+        JButton groups = new JButton("Groups ▾");
+        groups.setToolTipText("Reuse transform chains saved in this project");
+        groups.addActionListener(event -> groupsMenu(transforms).show(groups, 0, groups.getHeight()));
         panel.add(help);
         panel.add(bearer);
+        panel.add(groups);
         return panel;
+    }
+
+    /** Save the current lines as a group, insert a group reference, or open the manager. */
+    static JPopupMenu groupsMenu(JTextArea transforms) {
+        JPopupMenu menu = new JPopupMenu();
+        JMenuItem save = new JMenuItem("Save these lines as group…");
+        save.addActionListener(event -> {
+            List<String> lines = RuleEditorDialog.transformLines(transforms.getText());
+            if (lines.isEmpty()) {
+                Toast.show(transforms, "Write the transforms first, then save them as a group");
+                return;
+            }
+            TransformGroup saved = TransformGroupsDialog.saveAs(transforms, lines);
+            if (saved != null) {
+                transforms.setText(TransformGroups.reference(saved.name()));
+                Toast.show(transforms, "Saved group " + saved.name() + "; this rule now uses it");
+            }
+        });
+        JMenu insert = new JMenu("Insert group");
+        List<TransformGroup> groups = TransformGroups.all();
+        for (TransformGroup group : groups) {
+            JMenuItem item = new JMenuItem(group.name() + "   (" + TransformGroupsDialog.summary(group.transforms()) + ")");
+            item.addActionListener(event -> {
+                String text = transforms.getText();
+                transforms.append((text.isEmpty() || text.endsWith("\n") ? "" : "\n") + TransformGroups.reference(group.name()));
+                transforms.requestFocusInWindow();
+            });
+            insert.add(item);
+        }
+        if (groups.isEmpty()) {
+            JMenuItem none = new JMenuItem("(no groups yet)");
+            none.setEnabled(false);
+            insert.add(none);
+        }
+        JMenuItem manage = new JMenuItem("Manage groups…");
+        manage.addActionListener(event -> TransformGroupsDialog.show(transforms));
+        menu.add(save);
+        menu.add(insert);
+        menu.addSeparator();
+        menu.add(manage);
+        return menu;
     }
 
     private static void showTester(JTextArea transforms) {

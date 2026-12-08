@@ -61,6 +61,14 @@ class DefaultRuntimeValueProviderTest {
         assertTrue(provider.resolve("missing").isEmpty());
     }
 
+    @Test
+    void delegatesNewSizedRuntimeKeysToSharedGenerator() {
+        DefaultRuntimeValueProvider provider = new DefaultRuntimeValueProvider(
+                Clock.systemUTC(), new DeterministicSecureRandom());
+
+        assertEquals("01234567", provider.resolve("randomHex.8").orElseThrow());
+    }
+
     private static final class DeterministicSecureRandom extends SecureRandom {
         private int byteCounter;
         private int intCounter;

@@ -9,6 +9,7 @@ import java.util.Objects;
 import dev.nquangit.corestra.interaction.InteractiveInputConfig;
 import java.util.ArrayList;
 import java.util.List;
+import dev.nquangit.corestra.http.transform.DynamicValues;
 
 /**
  * Describes how a flow step should write a value into a request before execution.
@@ -235,9 +236,10 @@ public final class InjectRule {
     @JsonIgnore
     public List<String> referencedVariableKeys() {
         return switch (valueSourceType) {
-            case VARIABLE -> List.of(valueSourceKey);
+            case VARIABLE -> DynamicValues.isRuntimeKey(valueSourceKey) ? List.of() : List.of(valueSourceKey);
             case STATIC, INTERACTIVE -> List.of();
-            case TEMPLATE -> InjectValueTemplate.variableKeys(staticValue);
+            case TEMPLATE -> InjectValueTemplate.variableKeys(staticValue).stream()
+                    .filter(key -> !DynamicValues.isRuntimeKey(key)).toList();
         };
     }
 

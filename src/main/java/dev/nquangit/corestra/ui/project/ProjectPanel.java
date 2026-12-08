@@ -236,7 +236,10 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
     private JPanel buildContent() {
         JPanel stack = new JPanel(new BorderLayout(0, 4));
         stack.add(buildSettingsSection(), BorderLayout.NORTH);
-        stack.add(buildTransferSection(), BorderLayout.CENTER);
+        JPanel middle = new JPanel(new BorderLayout(0, 4));
+        middle.add(buildTransferSection(), BorderLayout.NORTH);
+        middle.add(buildTransformGroupsSection(), BorderLayout.SOUTH);
+        stack.add(middle, BorderLayout.CENTER);
         stack.add(extensionSlot, BorderLayout.SOUTH);
         JPanel right = new JPanel(new BorderLayout());
         right.add(stack, BorderLayout.NORTH);
@@ -363,6 +366,16 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
         section.setBorder(BorderFactory.createTitledBorder("Import / Export"));
         section.add(project);
         section.add(flows);
+        return section;
+    }
+
+    private JPanel buildTransformGroupsSection() {
+        StyledButton manage = StyledButton.neutral("Transform groups…");
+        manage.setToolTipText("Named transform chains reused in any rule with group:NAME");
+        manage.addActionListener(e -> dev.nquangit.corestra.ui.flowise.TransformGroupsDialog.show(this));
+        JPanel section = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        section.setBorder(BorderFactory.createTitledBorder("Reusable transforms"));
+        section.add(manage);
         return section;
     }
 

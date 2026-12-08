@@ -103,6 +103,13 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
   SessionManager) compute the code at send time. `ValueTransformService.sendTimeOnlyError` keeps `totp`
   out of every extract chain (ExtractionService + editors). Auth Profile "TOTP" tab = credentials whose
   value is an otpauth URI; its live preview timer runs only while the tab is visible.
+- Transform groups: `group:NAME` in any chain runs a project group (`http.transform.TransformGroup`, stored in
+  `ProjectSettings.transformGroups`; process-wide `TransformGroups` registry installed by bootstrap; depth ≤ 5,
+  cycles rejected; send-time/raw-bytes checks see through groups). UI: `ui.flowise.TransformGroupsDialog`,
+  "Groups ▾" in `ValueTransformHelp.controls`, Project > Transform groups. Checksums `md5/sha1/sha256/sha512/crc32`.
+- `{{runtime.*}}` (`http.transform.DynamicValues`: uuid, timestamp, epoch, isoTime, nonce, randomAlnum[.N],
+  randomHex.N, randomDigits.N, randomInt.MIN.MAX; extra segment = label) resolve via `DynamicValues.overlay`, one
+  overlay per send (InjectionService, ManualRequestTemplate, session RequestTemplateRenderer); never "missing" vars.
 - Condition sources include `REQUEST_FULL_MESSAGE` / `RESPONSE_FULL_MESSAGE` for regex over the
   whole message.
 

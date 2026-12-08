@@ -63,8 +63,22 @@ public final class InsertVariableAction {
         SessionProfile matched = SessionTargeting.plan(profiles, SessionTrafficContexts.fromRequest(request, "REPEATER"))
                 .stream().filter(c -> c.selectable() && c.headers().isEmpty() && c.profile().enabled())
                 .map(SessionTargeting.Candidate::profile).findFirst().orElse(null);
-        return new Offer(matched, matched != null ? variables(values.apply(matched), epochMillis) : union(profiles, values));
+        List<Variable> variables = new ArrayList<>(matched != null ? variables(values.apply(matched), epochMillis)
+                : union(profiles, values));
+        if (!variables.isEmpty()) variables.addAll(RUNTIME); // runtime values also render only through a session
+        return new Offer(matched, List.copyOf(variables));
     }
+
+    /** Generated per send; the same placeholder twice in one request gets one value. */
+    static final List<Variable> RUNTIME = List.of(
+            new Variable("{{runtime.uuid}}", "Random UUID v4, new per send"),
+            new Variable("{{runtime.timestamp}}", "Epoch milliseconds at send"),
+            new Variable("{{runtime.epoch}}", "Epoch seconds at send"),
+            new Variable("{{runtime.isoTime}}", "UTC time, ISO-8601"),
+            new Variable("{{runtime.randomAlnum.8}}", "8 random letters/digits"),
+            new Variable("{{runtime.randomHex.16}}", "16 random hex characters"),
+            new Variable("{{runtime.randomDigits.6}}", "6 random digits"),
+            new Variable("{{runtime.randomInt.1.100}}", "Random integer 1..100"));
 
     /** Placeholders with previews for one profile's values; TOTP secrets become {@code {{totp:key}}} with the live code. */
     static List<Variable> variables(Map<String, String> values, long epochMillis) {

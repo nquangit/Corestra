@@ -442,6 +442,15 @@ class CorestraSessionHttpHandlerTest {
         assertSame(original, handler.handleHttpRequestToBeSent(original).request());
     }
 
+    @Test
+    void requestTemplatesShareOneRuntimeValueAcrossRequestLineAndHeaders() {
+        HttpRequest sent = handler.handleHttpRequestToBeSent(request(323, "/api/{{runtime.uuid}}", List.of(
+                header("X-Request", "{{runtime.uuid}}")))).request();
+
+        String generated = sent.path().substring("/api/".length());
+        assertEquals(generated, sent.headerValue("X-Request"));
+    }
+
     private void configureSelection(dev.nquangit.corestra.session.SessionChoicePrompt prompt) {
         var config = new dev.nquangit.corestra.session.SessionSelectionConfig(true,
                 dev.nquangit.corestra.session.SessionSelectionConfig.disabled().scope(), List.of("PROXY"), 30, "X-User-Selection");

@@ -166,7 +166,11 @@ To run a parameterized flow manually, open its **Execution** sub-tab and click *
 
 Run Context is local UI state and does not change the flow definition or Access Matrix. Access Testing rows continue to obtain their actor and data bindings from the row configuration.
 
-Supported value transforms are `trim`, `lowercase`, `uppercase`, `urlDecode`, `urlEncode`, `base64Decode`, `base64Encode`, `substring:START[:END]`, `prefix:TEXT`, `suffix:TEXT`, `stripPrefix:TEXT`, `stripSuffix:TEXT`, `replaceRegex:PATTERN=>REPLACEMENT`, `hexEncode`, `decodeText[:CHARSET]`, and `totp[:DIGITS[:PERIOD[:ALGORITHM]]]` (inject only; extract rules reject it because a stored code expires).
+Supported value transforms are `trim`, `lowercase`, `uppercase`, `urlDecode`, `urlEncode`, `base64Decode`, `base64Encode`, `substring:START[:END]`, `prefix:TEXT`, `suffix:TEXT`, `stripPrefix:TEXT`, `stripSuffix:TEXT`, `replaceRegex:PATTERN=>REPLACEMENT`, `hexEncode`, `decodeText[:CHARSET]`, the checksums `md5`, `sha1`, `sha256`, `sha512` and `crc32` (lowercase hex of the bytes or UTF-8 text), `group:NAME`, and `totp[:DIGITS[:PERIOD[:ALGORITHM]]]` (inject only; extract rules reject it because a stored code expires).
+
+**Transform groups:** a chain you use in many rules can be saved once per Burp project. In a rule's transform editor choose **Groups ▾ > Save these lines as group…**: the lines become a named group and the rule now holds the single line `group:NAME`. Elsewhere use **Groups ▾ > Insert group**, or type `group:NAME` (also inside Session Handler transform cells and Manual Testing `{{key|group:NAME}}`). Editing a group changes every rule that uses it. Manage groups from **Groups ▾ > Manage groups…** or **Project > Transform groups…** (right-click: new, edit with tester, duplicate, copy reference, delete). Groups may use other groups (up to 5 levels, no cycles); a missing group fails the rule with an error naming it. Groups are saved in the project and in Project export, not in single-flow export. Rules refer to a group by name, so renaming or deleting it breaks those references.
+
+**Dynamic values:** `{{runtime.*}}` placeholders are generated when the request is sent: `uuid`, `timestamp` (ms), `epoch` (s), `isoTime`, `nonce`, `randomAlnum` / `randomAlnum.N`, `randomHex.N`, `randomDigits.N`, `randomInt.MIN.MAX` (N up to 256). They work in Flowise inject templates, Manual Testing requests, Access Testing templates, and Repeater requests sent through a session. The same placeholder repeated in one request gets one value (a UUID in a header and in the body match); add a label for a different value, e.g. `{{runtime.uuid.a}}` and `{{runtime.uuid.b}}`. Example unique e-mail: `user+{{runtime.randomAlnum.6}}@example.test`.
 
 **TOTP / 2FA codes:** store a Base32 secret or `otpauth://` URI in an Auth Profile's **TOTP** tab (live code preview only while the tab is open), then inject `{{totp:credentials.otp}}` or apply the `totp` transform. Typical 2FA use: the Auth Provider login flow injects `{{totp:credentials.otp}}`. `{{totp:key}}` also works in Manual Testing, Access Testing templates (secret from a Data Profile: `{{totp:data.x}}`) and Session Handler injection rules (`{{totp:session.x}}`, from session state); Auth Profile credentials are not visible in those last two. Repeater request templates sent through a linked session can use `{{totp:credentials.otp}}` directly, and **Ctrl+Alt+O** copies a current code from anywhere in Burp. Sanitized exports redact otpauth values and OTP-named keys. See [TOTP setup](guides/TOTP.md).
 
@@ -287,7 +291,7 @@ Recommended scopes:
 - `auth.*`: Tokens, CSRF values, session identifiers, and auth state.
 - `data.*`: Stable business object values owned by a Data Profile.
 - `scenario.*`: Runtime values produced by setup flows.
-- `runtime.*`: Generated values such as `uuid`, `timestamp`, `nonce`, and `randomAlnum`.
+- `runtime.*`: Generated values such as `uuid`, `timestamp`, `epoch`, `isoTime`, `nonce`, `randomAlnum.N`, `randomHex.N`, `randomDigits.N` and `randomInt.MIN.MAX` (one value per request; see Dynamic values above).
 - `legacy.*`: Compatibility fallback for imported or older unscoped names.
 
 Prefer explicit scoped placeholders. They make test rows easier to debug and avoid ambiguous substitutions.
