@@ -1,12 +1,17 @@
 package dev.nquangit.corestra.http.transform;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.nquangit.corestra.access.evaluate.JsonPathSelector;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -25,15 +30,22 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.LongSupplier;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 import java.util.zip.CRC32;
+import java.util.zip.GZIPInputStream;
+import java.util.zip.Inflater;
+import java.util.zip.InflaterInputStream;
 
 /**
  * Applies ordered, persisted transforms to text or raw bytes. Conversion to text is explicit.
  *
  * <p>Supported specifications are {@code trim}, {@code lowercase}, {@code uppercase},
  * {@code urlDecode}, {@code urlEncode}, {@code base64Decode}, {@code base64Encode},
- * {@code base64UrlDecode}, {@code base64UrlEncode},
+ * {@code base64UrlDecode}, {@code base64UrlEncode}, {@code htmlDecode}, {@code htmlEncode},
+ * {@code jsonEscape}, {@code jsonUnescape}, {@code unicodeUnescape}, {@code gunzip},
+ * {@code inflate[:raw]},
  * {@code substring:START[:END]}, {@code prefix:TEXT}, {@code suffix:TEXT},
  * {@code stripPrefix:TEXT}, {@code stripSuffix:TEXT}, and
  * {@code replaceRegex:PATTERN=>REPLACEMENT}, {@code hexEncode}, and
@@ -43,6 +55,9 @@ import java.util.zip.CRC32;
  */
 public final class ValueTransformService {
     private static final ObjectMapper JSON = new ObjectMapper();
+    private static final Pattern HTML_ENTITY = Pattern.compile(
+            "&(#[xX][0-9a-fA-F]+|#[0-9]+|[A-Za-z][A-Za-z0-9]*);");
+    static final int MAX_DECOMPRESSED_BYTES = 16 * 1024 * 1024;
     private final LongSupplier clockMillis;
     private final boolean guardTotp;
 
@@ -115,7 +130,7 @@ public final class ValueTransformService {
      * @return transformed value or an actionable failure
      */
     public ValueTransformResult apply(String input, List<String> transforms) {
-        return applyChain(new PipelineValue(Objects.requireNonNull(input, "input"), null), transforms);
+        return applyChain(new PipelineValue(Objects.requireNonNull(input, "input"), null, false), transforms);
     }
 
     /**
@@ -129,7 +144,7 @@ public final class ValueTransformService {
      * @return final text value, or a failure describing the incompatible operation
      */
     public ValueTransformResult applyBytes(byte[] input, List<String> transforms) {
-        return applyChain(new PipelineValue(null, Objects.requireNonNull(input, "input").clone()), transforms);
+        return applyChain(new PipelineValue(null, Objects.requireNonNull(input, "input").clone(), false), transforms);
     }
 
     /**
@@ -140,17 +155,33 @@ public final class ValueTransformService {
      * @return a type error, or empty when the chain explicitly produces text
      */
     public Optional<String> validateBytesChain(List<String> transforms) {
+        return validateChain(transforms, PipelineState.RAW);
+    }
+
+    /**
+     * Checks type transitions for a chain applied to text, such as a non-BODY_RAW extractor,
+     * so a chain that leaves raw bytes (for example {@code base64Decode, gunzip}) is rejected.
+     *
+     * @param transforms ordered transform specifications
+     * @return a type error, or empty when the chain ends with text
+     */
+    public Optional<String> validateTextChain(List<String> transforms) {
+        return validateChain(transforms, PipelineState.TEXT);
+    }
+
+    private Optional<String> validateChain(List<String> transforms, PipelineState start) {
         List<String> chain = transforms == null ? List.of() : transforms;
-        boolean raw;
+        PipelineState state;
         try {
-            raw = validateBytesSequence(chain, true, 0, new LinkedHashSet<>());
+            state = validateBytesSequence(chain, start, 0, new LinkedHashSet<>());
         } catch (ChainValidationFailure failure) {
             return Optional.of(failure.getMessage());
         }
-        return raw ? Optional.of(rawResultError()) : Optional.empty();
+        return state == PipelineState.RAW ? Optional.of(rawResultError()) : Optional.empty();
     }
 
-    private boolean validateBytesSequence(List<String> chain, boolean raw, int depth, Set<String> activeGroups) {
+    private PipelineState validateBytesSequence(List<String> chain, PipelineState state, int depth,
+                                                Set<String> activeGroups) {
         for (int index = 0; index < chain.size(); index++) {
             String specification = chain.get(index);
             if (specification == null || specification.isBlank()) continue;
@@ -160,7 +191,7 @@ public final class ValueTransformService {
                 try {
                     TransformGroup group = group(name, depth, activeGroups);
                     Set<String> nestedGroups = nestedGroups(activeGroups, name);
-                    raw = validateBytesSequence(group.transforms(), raw, depth + 1, nestedGroups);
+                    state = validateBytesSequence(group.transforms(), state, depth + 1, nestedGroups);
                 } catch (ChainValidationFailure failure) {
                     throw new ChainValidationFailure("Transform #" + (index + 1) + " '" + specification
                             + "': " + failure.getMessage());
@@ -171,22 +202,31 @@ public final class ValueTransformService {
                 continue;
             }
             String operation = operation(stripped).toLowerCase(Locale.ROOT);
-            if (raw) {
-                if (operation.equals("substring")) continue;
+            if (state == PipelineState.RAW) {
+                if (operation.equals("substring") || isDecompress(operation)) continue;
                 if (operation.equals("base64encode") || operation.equals("base64urlencode")
                         || operation.equals("hexencode") || operation.equals("decodetext")
                         || operation.equals("hmac") || operation.equals("hmacbase64")
                         || isChecksum(operation)) {
-                    raw = false;
+                    state = PipelineState.TEXT;
                 } else {
                     throw new ChainValidationFailure("Transform #" + (index + 1) + ": " + rawTypeError(operation));
                 }
+            } else if (state == PipelineState.LENIENT && isDecompress(operation)) {
+                state = PipelineState.RAW;
             } else if (operation.equals("decodetext")) {
                 throw new ChainValidationFailure("Transform #" + (index + 1)
                         + ": decodeText requires raw bytes; current value is text");
+            } else if (isDecompress(operation)) {
+                throw new ChainValidationFailure("Transform #" + (index + 1) + ": " + operation
+                        + " requires raw bytes; current value is text");
+            } else if (operation.equals("base64decode") || operation.equals("base64urldecode")) {
+                state = PipelineState.LENIENT;
+            } else {
+                state = PipelineState.TEXT;
             }
         }
-        return raw;
+        return state;
     }
 
     private ValueTransformResult applyChain(PipelineValue input, List<String> transforms) {
@@ -197,10 +237,15 @@ public final class ValueTransformService {
         } catch (TransformFailure failure) {
             boolean secretInput = sendTimeOnlyError(chain).isPresent();
             PipelineValue partial = failure.value();
-            return ValueTransformResult.failure(partial.text() == null || secretInput ? "" : partial.text(),
+            String partialText = partial.text() != null ? partial.text()
+                    : partial.lenient() ? new String(partial.bytes(), StandardCharsets.UTF_8) : "";
+            return ValueTransformResult.failure(secretInput ? "" : partialText,
                     failure.getMessage());
         }
         if (value.bytes() != null) {
+            if (value.lenient()) {
+                return ValueTransformResult.success(new String(value.bytes(), StandardCharsets.UTF_8));
+            }
             return ValueTransformResult.failure("", rawResultError());
         }
         return ValueTransformResult.success(value.text());
@@ -260,21 +305,36 @@ public final class ValueTransformService {
             if (operation.equals("decodetext")) {
                 throw new IllegalArgumentException("decodeText requires raw bytes, but the current value is text");
             }
-            return new PipelineValue(applyOne(value.text(), specification), null);
+            if (isDecompress(operation)) {
+                throw new IllegalArgumentException(operation
+                        + " requires raw bytes (BODY_RAW or base64Decode/base64UrlDecode first); the current value is text");
+            }
+            if (operation.equals("base64decode")) {
+                return new PipelineValue(null, Base64.getDecoder().decode(value.text()), true);
+            }
+            if (operation.equals("base64urldecode")) {
+                return new PipelineValue(null, decodeBase64Url(value.text()), true);
+            }
+            return new PipelineValue(applyOne(value.text(), specification), null, false);
+        }
+        if (value.lenient() && !isDecompress(operation)) {
+            return applyOne(new PipelineValue(new String(value.bytes(), StandardCharsets.UTF_8), null, false), specification);
         }
         return switch (operation) {
-            case "base64encode" -> new PipelineValue(Base64.getEncoder().encodeToString(value.bytes()), null);
+            case "gunzip" -> new PipelineValue(null, gunzip(value.bytes(), argument(specification)), false);
+            case "inflate" -> new PipelineValue(null, inflate(value.bytes(), argument(specification)), false);
+            case "base64encode" -> new PipelineValue(Base64.getEncoder().encodeToString(value.bytes()), null, false);
             case "base64urlencode" -> new PipelineValue(
-                    Base64.getUrlEncoder().withoutPadding().encodeToString(value.bytes()), null);
-            case "hexencode" -> new PipelineValue(HexFormat.of().formatHex(value.bytes()), null);
+                    Base64.getUrlEncoder().withoutPadding().encodeToString(value.bytes()), null, false);
+            case "hexencode" -> new PipelineValue(HexFormat.of().formatHex(value.bytes()), null, false);
             case "hmac", "hmacbase64" -> new PipelineValue(hmac(value.bytes(), argument(specification),
-                    operation.equals("hmacbase64")), null);
+                    operation.equals("hmacbase64")), null, false);
             case "md5", "sha1", "sha256", "sha512", "crc32" ->
-                    new PipelineValue(checksum(value.bytes(), operation), null);
-            case "decodetext" -> new PipelineValue(decodeText(value.bytes(), argument(specification)), null);
+                    new PipelineValue(checksum(value.bytes(), operation), null, false);
+            case "decodetext" -> new PipelineValue(decodeText(value.bytes(), argument(specification)), null, false);
             case "substring" -> {
                 Slice slice = slice(value.bytes().length, requiredArgument(operation, argument(specification)));
-                yield new PipelineValue(null, Arrays.copyOfRange(value.bytes(), slice.start(), slice.end()));
+                yield new PipelineValue(null, Arrays.copyOfRange(value.bytes(), slice.start(), slice.end()), false);
             }
             default -> throw new IllegalArgumentException(rawTypeError(operation));
         };
@@ -299,6 +359,54 @@ public final class ValueTransformService {
         }
     }
 
+    private byte[] gunzip(byte[] bytes, String argument) {
+        if (argument != null) throw new IllegalArgumentException("gunzip takes no argument");
+        if (bytes.length == 0) throw new IllegalArgumentException("invalid gzip data: empty input");
+        try (GZIPInputStream input = new GZIPInputStream(new ByteArrayInputStream(bytes))) {
+            return readDecompressed(input);
+        } catch (IOException exception) {
+            throw new IllegalArgumentException("invalid gzip data: " + exception.getMessage(), exception);
+        }
+    }
+
+    private byte[] inflate(byte[] bytes, String argument) {
+        boolean raw;
+        if (argument == null) {
+            raw = false;
+        } else if (argument.equals("raw")) {
+            raw = true;
+        } else {
+            throw new IllegalArgumentException("expected inflate or inflate:raw");
+        }
+        if (bytes.length == 0) throw new IllegalArgumentException("invalid deflate data: empty input");
+        Inflater inflater = raw ? new Inflater(true) : new Inflater();
+        try (InflaterInputStream input = new InflaterInputStream(new ByteArrayInputStream(bytes), inflater)) {
+            byte[] output = readDecompressed(input);
+            // InflaterInputStream reports EOF instead of failing when the stream needs a preset dictionary.
+            if (inflater.needsDictionary()) {
+                throw new IllegalArgumentException("zlib stream requires a preset dictionary, which is not supported");
+            }
+            return output;
+        } catch (IOException exception) {
+            throw new IllegalArgumentException("invalid deflate data: " + exception.getMessage(), exception);
+        } finally {
+            inflater.end();
+        }
+    }
+
+    private byte[] readDecompressed(InputStream input) throws IOException {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        byte[] buffer = new byte[8192];
+        int count;
+        while ((count = input.read(buffer)) != -1) {
+            if (output.size() > MAX_DECOMPRESSED_BYTES - count) {
+                throw new IllegalArgumentException("decompressed size exceeds 16 MiB limit");
+            }
+            output.write(buffer, 0, count);
+        }
+        return output.toByteArray();
+    }
+
     private String applyOne(String value, String specification) {
         String operation = operation(specification).toLowerCase(Locale.ROOT);
         String argument = argument(specification);
@@ -313,6 +421,11 @@ public final class ValueTransformService {
             case "base64urldecode" -> new String(decodeBase64Url(value), StandardCharsets.UTF_8);
             case "base64urlencode" -> Base64.getUrlEncoder().withoutPadding()
                     .encodeToString(value.getBytes(StandardCharsets.UTF_8));
+            case "htmldecode" -> htmlDecode(value);
+            case "htmlencode" -> htmlEncode(value);
+            case "jsonescape" -> jsonEscape(value);
+            case "jsonunescape" -> jsonUnescape(value);
+            case "unicodeunescape" -> unicodeUnescape(value);
             case "hexencode" -> HexFormat.of().formatHex(value.getBytes(StandardCharsets.UTF_8));
             case "md5", "sha1", "sha256", "sha512", "crc32" ->
                     checksum(value.getBytes(StandardCharsets.UTF_8), operation);
@@ -334,6 +447,137 @@ public final class ValueTransformService {
             case "replaceregex" -> replaceRegex(value, requiredArgument(operation, argument));
             default -> throw new IllegalArgumentException("unknown transform");
         };
+    }
+
+    private String htmlDecode(String value) {
+        Matcher matcher = HTML_ENTITY.matcher(value);
+        StringBuilder decoded = new StringBuilder(value.length());
+        while (matcher.find()) {
+            String replacement = decodeHtmlEntity(matcher.group(1));
+            matcher.appendReplacement(decoded, Matcher.quoteReplacement(
+                    replacement == null ? matcher.group() : replacement));
+        }
+        matcher.appendTail(decoded);
+        return decoded.toString();
+    }
+
+    private String decodeHtmlEntity(String entity) {
+        return switch (entity) {
+            case "amp" -> "&";
+            case "lt" -> "<";
+            case "gt" -> ">";
+            case "quot" -> "\"";
+            case "apos" -> "'";
+            case "nbsp" -> "\u00a0";
+            default -> entity.charAt(0) == '#' ? decodeNumericHtmlEntity(entity) : null;
+        };
+    }
+
+    private String decodeNumericHtmlEntity(String entity) {
+        boolean hex = entity.length() > 1 && (entity.charAt(1) == 'x' || entity.charAt(1) == 'X');
+        int codePoint;
+        try {
+            codePoint = Integer.parseInt(entity.substring(hex ? 2 : 1), hex ? 16 : 10);
+        } catch (NumberFormatException overflow) {
+            return "�";
+        }
+        // HTML5 numeric character reference rules: NUL, surrogates and out-of-range values become U+FFFD.
+        if (codePoint == 0 || !Character.isValidCodePoint(codePoint)
+                || codePoint >= Character.MIN_SURROGATE && codePoint <= Character.MAX_SURROGATE) {
+            return "�";
+        }
+        if (codePoint >= 0x80 && codePoint <= 0x9F) {
+            // C1 controls are remapped through windows-1252; its five undefined bytes keep their code point.
+            String mapped = new String(new byte[]{(byte) codePoint}, Charset.forName("windows-1252"));
+            if (!mapped.equals("�")) return mapped;
+        }
+        return new String(Character.toChars(codePoint));
+    }
+
+    private String htmlEncode(String value) {
+        return value.replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace("\"", "&quot;")
+                .replace("'", "&#39;");
+    }
+
+    private String jsonEscape(String value) {
+        try {
+            String quoted = JSON.writeValueAsString(value);
+            return quoted.substring(1, quoted.length() - 1);
+        } catch (JsonProcessingException impossible) {
+            throw new IllegalStateException("could not encode JSON string", impossible);
+        }
+    }
+
+    private String jsonUnescape(String value) {
+        String decoded;
+        try {
+            decoded = JSON.readerFor(String.class)
+                    .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                    .readValue("\"" + value + "\"");
+        } catch (JsonProcessingException exception) {
+            // Fixed message: Jackson's text can quote the (possibly secret) input.
+            throw new IllegalArgumentException("invalid JSON string escape");
+        }
+        for (int index = 0; index < decoded.length(); index++) {
+            char current = decoded.charAt(index);
+            if (Character.isHighSurrogate(current) && index + 1 < decoded.length()
+                    && Character.isLowSurrogate(decoded.charAt(index + 1))) {
+                index++;
+            } else if (Character.isSurrogate(current)) {
+                throw new IllegalArgumentException("invalid JSON string escape: unpaired surrogate");
+            }
+        }
+        return decoded;
+    }
+
+    private String unicodeUnescape(String value) {
+        StringBuilder decoded = new StringBuilder(value.length());
+        ByteArrayOutputStream byteRun = new ByteArrayOutputStream();
+        int index = 0;
+        while (index < value.length()) {
+            char current = value.charAt(index);
+            if (current == '\\' && isHex(value, index + 2, 2) && value.charAt(index + 1) == 'x') {
+                byteRun.write(Integer.parseInt(value.substring(index + 2, index + 4), 16));
+                index += 4;
+                continue;
+            }
+            flushByteRun(decoded, byteRun);
+            if (current == '\\' && index + 1 < value.length() && value.charAt(index + 1) == '\\') {
+                decoded.append("\\\\");
+                index += 2;
+            } else if (current == '\\' && isHex(value, index + 2, 4) && value.charAt(index + 1) == 'u') {
+                decoded.append((char) Integer.parseInt(value.substring(index + 2, index + 6), 16));
+                index += 6;
+            } else {
+                decoded.append(current);
+                index++;
+            }
+        }
+        flushByteRun(decoded, byteRun);
+        return decoded.toString();
+    }
+
+    private static boolean isHex(String value, int start, int length) {
+        if (start + length > value.length()) return false;
+        for (int index = start; index < start + length; index++) {
+            if (Character.digit(value.charAt(index), 16) < 0) return false;
+        }
+        return true;
+    }
+
+    /** Decodes a run of consecutive \xHH bytes as UTF-8, or as Latin-1 per byte when it is not valid UTF-8. */
+    private static void flushByteRun(StringBuilder decoded, ByteArrayOutputStream byteRun) {
+        if (byteRun.size() == 0) return;
+        byte[] bytes = byteRun.toByteArray();
+        byteRun.reset();
+        try {
+            decoded.append(StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)));
+        } catch (CharacterCodingException notUtf8) {
+            decoded.append(new String(bytes, StandardCharsets.ISO_8859_1));
+        }
     }
 
     private String totp(String value, String argument) {
@@ -410,6 +654,10 @@ public final class ValueTransformService {
     private static boolean isChecksum(String operation) {
         return operation.equals("md5") || operation.equals("sha1") || operation.equals("sha256")
                 || operation.equals("sha512") || operation.equals("crc32");
+    }
+
+    private static boolean isDecompress(String operation) {
+        return operation.equals("gunzip") || operation.equals("inflate");
     }
 
     private static String checksum(byte[] value, String operation) {
@@ -528,7 +776,8 @@ public final class ValueTransformService {
         return separator < 0 ? null : specification.substring(separator + 1);
     }
 
-    private record PipelineValue(String text, byte[] bytes) { }
+    private record PipelineValue(String text, byte[] bytes, boolean lenient) { }
+    private enum PipelineState { TEXT, RAW, LENIENT }
     private record Slice(int start, int end) { }
     private static final class TransformFailure extends RuntimeException {
         private final PipelineValue value;

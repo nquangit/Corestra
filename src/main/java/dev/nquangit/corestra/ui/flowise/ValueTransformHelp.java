@@ -51,6 +51,12 @@ final class ValueTransformHelp {
             jwtHeader / jwtPayload            Decode JWT JSON without signature verification
             jwtClaim:PATH                     Payload claim via dot/array path, e.g. roles[0]
             group:NAME                        Run a project transform group (Groups menu)
+            htmlDecode / htmlEncode           HTML entities (&amp; &#39; &#x27;) ↔ text; encodes & < > " '
+            jsonEscape / jsonUnescape         Body of a JSON string (no quotes); \\uXXXX, surrogate pairs
+            unicodeUnescape                   \\uXXXX and \\xHH → characters; \\\\ and other backslashes kept
+                                              A run of \\xHH is UTF-8 (\\xE2\\x80\\x99 → ’), else Latin-1
+            gunzip / inflate[:raw]            Decompress raw bytes → raw bytes (zlib or raw deflate); max 16 MiB
+                                              e.g. base64Decode → gunzip → decodeText
 
             Bearer example: prefix:Bearer followed by ONE space.
             Use “Add Bearer prefix” to insert it with the space preserved.
