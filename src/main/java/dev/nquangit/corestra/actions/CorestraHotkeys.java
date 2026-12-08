@@ -15,10 +15,11 @@ import java.util.Set;
  * <p>Defaults use Ctrl+Alt, which Burp's default hotkeys leave free (Burp uses Ctrl+key and
  * Ctrl+Shift+key).</p>
  */
-public record CorestraHotkeys(String addToFlow, String sendToManual, String sessionHeader) {
+public record CorestraHotkeys(String addToFlow, String sendToManual, String sessionHeader, String selectSession) {
     static final String ADD_TO_FLOW_KEY = "corestra.hotkey.addToFlow";
     static final String SEND_TO_MANUAL_KEY = "corestra.hotkey.sendToManual";
     static final String SESSION_HEADER_KEY = "corestra.hotkey.sessionHeader";
+    static final String SELECT_SESSION_KEY = "corestra.hotkey.selectSession";
     private static final Set<String> MODIFIERS = Set.of("Ctrl", "Alt", "Shift", "Meta", "Cmd");
 
     /** Normalizes every combo and rejects invalid or duplicate ones. */
@@ -26,16 +27,17 @@ public record CorestraHotkeys(String addToFlow, String sendToManual, String sess
         addToFlow = normalize(addToFlow);
         sendToManual = normalize(sendToManual);
         sessionHeader = normalize(sessionHeader);
-        List<String> used = new ArrayList<>(List.of(addToFlow, sendToManual, sessionHeader));
+        selectSession = normalize(selectSession);
+        List<String> used = new ArrayList<>(List.of(addToFlow, sendToManual, sessionHeader, selectSession));
         used.removeIf(String::isEmpty);
         if (new LinkedHashSet<>(used).size() != used.size()) {
             throw new IllegalArgumentException("Each Corestra hotkey must be different");
         }
     }
 
-    /** Ctrl+Alt+F (Flowise), Ctrl+Alt+J (Manual Testing; Ctrl+Alt+M is often taken by other Windows apps), Ctrl+Alt+H (session Header). */
+    /** Ctrl+Alt+F (Flowise), Ctrl+Alt+J (Manual Testing; Ctrl+Alt+M is often taken by other Windows apps), Ctrl+Alt+H (session Header), Ctrl+Alt+S (Select session). */
     public static CorestraHotkeys defaults() {
-        return new CorestraHotkeys("Ctrl+Alt+F", "Ctrl+Alt+J", "Ctrl+Alt+H");
+        return new CorestraHotkeys("Ctrl+Alt+F", "Ctrl+Alt+J", "Ctrl+Alt+H", "Ctrl+Alt+S");
     }
 
     /** Loads hotkeys from Burp preferences; missing values use defaults, a corrupt set falls back to defaults. */
@@ -45,7 +47,8 @@ public record CorestraHotkeys(String addToFlow, String sendToManual, String sess
             return new CorestraHotkeys(
                     stored(preferences, ADD_TO_FLOW_KEY, defaults.addToFlow()),
                     stored(preferences, SEND_TO_MANUAL_KEY, defaults.sendToManual()),
-                    stored(preferences, SESSION_HEADER_KEY, defaults.sessionHeader()));
+                    stored(preferences, SESSION_HEADER_KEY, defaults.sessionHeader()),
+                    stored(preferences, SELECT_SESSION_KEY, defaults.selectSession()));
         } catch (IllegalArgumentException exception) {
             return defaults;
         }
@@ -56,6 +59,7 @@ public record CorestraHotkeys(String addToFlow, String sendToManual, String sess
         preferences.setString(ADD_TO_FLOW_KEY, addToFlow);
         preferences.setString(SEND_TO_MANUAL_KEY, sendToManual);
         preferences.setString(SESSION_HEADER_KEY, sessionHeader);
+        preferences.setString(SELECT_SESSION_KEY, selectSession);
     }
 
     /** Menu-label suffix showing a hotkey, or empty when it is disabled. */

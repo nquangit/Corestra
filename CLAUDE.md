@@ -149,9 +149,11 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
 - Names (flow tabs, steps) rename inline via `ui.component.InlineEditor` (Enter/focus-out commit, Esc cancel).
 - Table copy: `RowActions.copy` (Ctrl+C, usually the `{{placeholder}}`) / `copyValue` (Ctrl+Shift+C); replaces
   JTable copy/cut so raw cells (secrets) never reach the clipboard. Feedback via `ui.component.Toast`.
-- Hotkeys (`actions.CorestraHotkeys`/`CorestraHotkeyRegistrar`, user prefs, Project > Extension): Ctrl+Alt+F/M send
+- Hotkeys (`actions.CorestraHotkeys`/`CorestraHotkeyRegistrar`, user prefs, Project > Extension): Ctrl+Alt+F/J send
   selection via `actions.FlowSender` (shared with the context menu); Ctrl+Alt+H inserts a session header from
-  `session.SessionHeaderChoices`. New Auth Profiles create a disabled linked Session profile scoped by
+  `session.SessionHeaderChoices`; Ctrl+Alt+S "Select session" (`actions.SessionSelectAction`) lists every Session
+  profile and sets the headers `session.SessionTargeting` plans from its scope (never Host; unmet host/other
+  non-header conditions → shown, not pickable; `ChooserPopup.Option` with null onPick). New Auth Profiles create a disabled linked Session profile scoped by
   `X-Corestra-User` (`SessionManager.createLinkedProfile`); the marker is stripped in `RoutingHttpClient` and
   `CorestraSessionHttpHandler` so it never reaches the target.
 - Form dialogs: `ui.component.FormDialogs.showForm` (resizable, screen-bounded, commits cell edits,

@@ -18,6 +18,7 @@ public final class HotkeySettingsPanel extends JPanel {
     private final JTextField addToFlow = new JTextField(9);
     private final JTextField sendToManual = new JTextField(9);
     private final JTextField sessionHeader = new JTextField(9);
+    private final JTextField selectSession = new JTextField(9);
     private final JLabel status = new JLabel(" ");
 
     /**
@@ -35,11 +36,13 @@ public final class HotkeySettingsPanel extends JPanel {
         add(withTip(sendToManual, tip));
         add(new JLabel("Add session header (editor)"));
         add(withTip(sessionHeader, tip));
+        add(new JLabel("Select session (editor)"));
+        add(withTip(selectSession, tip));
         JButton apply = StyledButton.primary("Apply");
         apply.addActionListener(event -> {
             try {
                 CorestraHotkeys hotkeys = new CorestraHotkeys(addToFlow.getText(), sendToManual.getText(),
-                        sessionHeader.getText());
+                        sessionHeader.getText(), selectSession.getText());
                 onApply.accept(hotkeys);
                 display(hotkeys);
                 status.setForeground(javax.swing.UIManager.getColor("Label.foreground"));
@@ -60,6 +63,7 @@ public final class HotkeySettingsPanel extends JPanel {
         addToFlow.setText(hotkeys.addToFlow());
         sendToManual.setText(hotkeys.sendToManual());
         sessionHeader.setText(hotkeys.sessionHeader());
+        selectSession.setText(hotkeys.selectSession());
     }
 
     private static JTextField withTip(JTextField field, String tip) {

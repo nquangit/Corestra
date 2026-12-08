@@ -9,6 +9,8 @@ import dev.nquangit.corestra.access.template.OperationMetadata;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
 import dev.nquangit.corestra.session.SessionHeaderChoice;
+import dev.nquangit.corestra.session.SessionProfile;
+import dev.nquangit.corestra.session.SessionTargeting;
 import dev.nquangit.corestra.ui.access.AccessUiController;
 import dev.nquangit.corestra.ui.flowise.FlowWorkspaceController;
 
@@ -42,6 +44,7 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
     private final FlowSender sender;
     private final Supplier<CorestraHotkeys> hotkeys;
     private final Supplier<List<SessionHeaderChoice>> sessionHeaders;
+    private final Supplier<List<SessionProfile>> sessionProfiles;
 
     /**
      * Creates the context menu provider.
@@ -61,7 +64,7 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
      * @throws NullPointerException if {@code controller} is {@code null}
      */
     public CorestraContextMenuProvider(FlowWorkspaceController controller, AccessUiController accessController) {
-        this(controller, accessController, new FlowSender(controller, null, null, null), null, null);
+        this(controller, accessController, new FlowSender(controller, null, null, null), null, null, null);
     }
 
     /**
@@ -75,13 +78,15 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
      */
     public CorestraContextMenuProvider(FlowWorkspaceController controller, AccessUiController accessController,
                                        FlowSender sender, Supplier<CorestraHotkeys> hotkeys,
-                                       Supplier<List<SessionHeaderChoice>> sessionHeaders) {
+                                       Supplier<List<SessionHeaderChoice>> sessionHeaders,
+                                       Supplier<List<SessionProfile>> sessionProfiles) {
         this.controller = Objects.requireNonNull(controller, "controller");
         this.accessController = accessController;
         this.sender = Objects.requireNonNull(sender, "sender");
         this.manualController = sender.manual();
-        this.hotkeys = hotkeys == null ? () -> new CorestraHotkeys("", "", "") : hotkeys;
+        this.hotkeys = hotkeys == null ? () -> new CorestraHotkeys("", "", "", "") : hotkeys;
         this.sessionHeaders = sessionHeaders;
+        this.sessionProfiles = sessionProfiles;
     }
 
     /**
@@ -134,7 +139,32 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
             event.messageEditorRequestResponse().ifPresent(editor -> root.add(sessionHeaderMenu(editor, anchor,
                     keys.sessionHeader())));
         }
+        if (sessionProfiles != null && SessionHeaderAction.editable(event)) {
+            event.messageEditorRequestResponse().ifPresent(editor -> root.add(selectSessionMenu(editor, anchor,
+                    keys.selectSession())));
+        }
         return List.of(root);
+    }
+
+    private JMenuItem selectSessionMenu(MessageEditorHttpRequestResponse editor, Component anchor, String hotkey) {
+        List<SessionTargeting.Candidate> candidates = SessionSelectAction.candidates(sessionProfiles.get(),
+                editor.requestResponse().request());
+        String title = SessionSelectAction.TITLE + CorestraHotkeys.suffix(hotkey);
+        if (candidates.isEmpty()) {
+            JMenuItem none = new JMenuItem(title + "  (no Session Handler profiles)");
+            none.setEnabled(false);
+            return none;
+        }
+        JMenu menu = new JMenu(title);
+        for (SessionTargeting.Candidate candidate : candidates) {
+            String detail = SessionSelectAction.detail(candidate);
+            JMenuItem item = new JMenuItem(SessionSelectAction.label(candidate) + "  \u2014  " + detail);
+            item.setEnabled(candidate.selectable());
+            item.setToolTipText(detail);
+            item.addActionListener(e -> SessionSelectAction.apply(editor, candidate, anchor));
+            menu.add(item);
+        }
+        return menu;
     }
 
     private JMenuItem sessionHeaderMenu(MessageEditorHttpRequestResponse editor, Component anchor, String hotkey) {

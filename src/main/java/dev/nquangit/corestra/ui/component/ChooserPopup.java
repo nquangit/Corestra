@@ -45,7 +45,7 @@ public final class ChooserPopup {
      * @param detail muted right-hand text (may be empty)
      * @param current marks the current/active item
      * @param action an action row (accent colour, never filtered out)
-     * @param onPick runs when picked
+     * @param onPick runs when picked; null shows the row muted and not pickable (the detail says why)
      */
     public record Option(String label, String detail, boolean current, boolean action, Runnable onPick) {
         public Option {
@@ -102,7 +102,10 @@ public final class ChooserPopup {
         Runnable refill = () -> {
             model.clear();
             filter(options, search.getText()).forEach(model::addElement);
-            if (!model.isEmpty()) list.setSelectedIndex(0);
+            for (int i = 0; i < model.size(); i++) {
+                if (model.get(i).onPick() != null) { list.setSelectedIndex(i); break; }
+            }
+            if (list.getSelectedIndex() < 0 && !model.isEmpty()) list.setSelectedIndex(0);
         };
         refill.run();
         JScrollPane scroll = new JScrollPane(list);
@@ -113,6 +116,7 @@ public final class ChooserPopup {
 
         Runnable pick = () -> {
             Option chosen = list.getSelectedValue();
+            if (chosen != null && chosen.onPick() == null) return;
             popup.setVisible(false);
             if (chosen != null) SwingUtilities.invokeLater(chosen.onPick());
         };
@@ -150,10 +154,11 @@ public final class ChooserPopup {
         row.setBackground(selected ? UIManager.getColor("List.selectionBackground") : UIManager.getColor("List.background"));
         Color fg = selected ? UIManager.getColor("List.selectionForeground") : UIManager.getColor("List.foreground");
         JLabel name = new JLabel((option.action() ? "+  " : option.current() ? "●  " : "    ") + option.label());
-        name.setForeground(option.action() && !selected ? accent() : fg);
+        name.setForeground(option.onPick() == null ? muted() : option.action() && !selected ? accent() : fg);
         if (option.current() || option.action()) name.setFont(name.getFont().deriveFont(Font.BOLD));
         JLabel detail = new JLabel(option.detail());
-        detail.setForeground(selected ? fg : muted());
+        detail.setForeground(option.onPick() == null ? UiTheme.pick(new Color(0xB00020), new Color(0xFF8A80))
+                : selected ? fg : muted());
         detail.setFont(detail.getFont().deriveFont(detail.getFont().getSize2D() - 1f));
         row.add(name, BorderLayout.CENTER);
         row.add(detail, BorderLayout.EAST);

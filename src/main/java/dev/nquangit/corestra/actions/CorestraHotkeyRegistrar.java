@@ -8,6 +8,7 @@ import burp.api.montoya.ui.hotkey.HotKeyContext;
 import burp.api.montoya.ui.hotkey.HotKeyEvent;
 import burp.api.montoya.ui.hotkey.HotKeyHandler;
 import dev.nquangit.corestra.session.SessionHeaderChoice;
+import dev.nquangit.corestra.session.SessionProfile;
 import dev.nquangit.corestra.ui.component.Toast;
 import dev.nquangit.corestra.ui.flowise.FlowWorkspaceController;
 
@@ -28,15 +29,18 @@ public final class CorestraHotkeyRegistrar implements AutoCloseable {
     private final UserInterface userInterface;
     private final FlowSender sender;
     private final Supplier<List<SessionHeaderChoice>> sessionHeaders;
+    private final Supplier<List<SessionProfile>> sessionProfiles;
     private final Consumer<String> log;
     private final List<Registration> registrations = new ArrayList<>();
-    private volatile CorestraHotkeys current = new CorestraHotkeys("", "", "");
+    private volatile CorestraHotkeys current = new CorestraHotkeys("", "", "", "");
 
     public CorestraHotkeyRegistrar(UserInterface userInterface, FlowSender sender,
-                                   Supplier<List<SessionHeaderChoice>> sessionHeaders, Consumer<String> log) {
+                                   Supplier<List<SessionHeaderChoice>> sessionHeaders,
+                                   Supplier<List<SessionProfile>> sessionProfiles, Consumer<String> log) {
         this.userInterface = Objects.requireNonNull(userInterface, "userInterface");
         this.sender = Objects.requireNonNull(sender, "sender");
         this.sessionHeaders = Objects.requireNonNull(sessionHeaders, "sessionHeaders");
+        this.sessionProfiles = Objects.requireNonNull(sessionProfiles, "sessionProfiles");
         this.log = Objects.requireNonNull(log, "log");
     }
 
@@ -58,6 +62,8 @@ public final class CorestraHotkeyRegistrar implements AutoCloseable {
         }
         register(HotKeyContext.HTTP_MESSAGE_EDITOR, "Corestra: add session selection header", hotkeys.sessionHeader(),
                 this::addSessionHeader);
+        register(HotKeyContext.HTTP_MESSAGE_EDITOR, "Corestra: select session", hotkeys.selectSession(),
+                this::selectSession);
     }
 
     private void register(HotKeyContext context, String name, String combo, HotKeyHandler handler) {
@@ -95,6 +101,15 @@ public final class CorestraHotkeyRegistrar implements AutoCloseable {
             return;
         }
         SessionHeaderAction.choose(anchor(event), sessionHeaders.get(), editor.get());
+    }
+
+    private void selectSession(HotKeyEvent event) {
+        var editor = event.messageEditorRequestResponse();
+        if (editor.isEmpty() || SessionHeaderAction.readOnly(event)) {
+            Toast.show(anchor(event), "Corestra: focus an editable request editor (e.g. Repeater)");
+            return;
+        }
+        SessionSelectAction.choose(anchor(event), sessionProfiles.get(), editor.get());
     }
 
     private static Component anchor(HotKeyEvent event) {
