@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/nquangit/Corestra/security/advisories/new
+    about: Report vulnerabilities in Corestra privately, not as a public issue.
+  - name: Idea backlog
+    url: https://github.com/nquangit/Corestra/issues?q=is%3Aissue+label%3Aidea
+    about: Check existing ideas before opening a new one.

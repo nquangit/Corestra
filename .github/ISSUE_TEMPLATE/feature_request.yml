@@ -1,0 +1,22 @@
+name: Feature request / idea
+description: Propose a feature or an idea for the backlog
+labels: [enhancement, idea]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What do you do by hand today, and why is it slow or error-prone?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: How it could work in Corestra (tab, transform, placeholder, rule...)
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives / workarounds
