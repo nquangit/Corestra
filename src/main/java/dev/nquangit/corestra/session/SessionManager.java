@@ -21,6 +21,7 @@ import dev.nquangit.corestra.flow.rule.InjectRule;
 import dev.nquangit.corestra.http.extract.ExtractionResult;
 import dev.nquangit.corestra.http.extract.ExtractionService;
 import dev.nquangit.corestra.http.extract.HttpMessageSnapshot;
+import dev.nquangit.corestra.http.transform.JwtExpiry;
 
 import java.time.Clock;
 import java.util.ArrayList;
@@ -1060,9 +1061,22 @@ public final class SessionManager {
                                 + " Check the flow's last run result.",
                         Optional.of(profile), List.of());
             }
-            Optional<SessionProfile> saved = repository.updateState(profile.id(),
-                    state -> state.withAuthenticatedValues(
-                            updates.orElseThrow(), clock.millis(), profile.authConfig().ttlSeconds()));
+            long authenticatedAt = clock.millis();
+            long ttlSeconds = profile.authConfig().ttlSeconds();
+            long ttlExpiry = ttlSeconds <= 0L ? 0L : authenticatedAt + (ttlSeconds * 1_000L);
+            Map<String, String> authenticatedValues = updates.orElseThrow();
+            List<String> templates = profile.injectionRules().stream().filter(SessionInjectionRule::enabled)
+                    .map(SessionInjectionRule::valueTemplate).toList();
+            Optional<SessionProfile> saved = repository.updateState(profile.id(), state -> {
+                SessionState next = state.withAuthenticatedValuesExpiringAt(
+                        authenticatedValues, authenticatedAt, ttlExpiry);
+                if (!JwtExpiry.enabled()) return next;
+                // Only the injected (merged) credential plans re-authentication.
+                long expiresAt = JwtExpiry.combine(ttlExpiry, JwtExpiry.refreshAt(
+                        JwtExpiry.referencedValues(next.values(), templates), authenticatedAt));
+                return expiresAt == ttlExpiry ? next
+                        : state.withAuthenticatedValuesExpiringAt(authenticatedValues, authenticatedAt, expiresAt);
+            });
             saved.ifPresent(updated -> notifyProfileChanged(
                     new SessionProfileChangeEvent(updated.id(), SessionProfileChangeType.STATE_UPDATED)));
             if (saved.isEmpty()) {

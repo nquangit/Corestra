@@ -243,6 +243,8 @@ Do not recreate `Authorization`, Cookie, or query injection in Session Handler w
 
 TTL and Scheduler solve different problems. The provider TTL marks Auth State stale; it never sends a request by itself. With Scheduler disabled, matching traffic checks stale authentication on demand. With an optional **Keep-alive Flow** configured in the linked Auth Provider, Scheduler maintains the actor's current session and extends local TTL on success. Without that flow, scheduled runs retain the previous behavior of forcing the provider's auth policy. Set the interval safely below the server timeout without sending excessive traffic.
 
+**JWT expiry.** When an auth flow (Session Handler standalone flow or Auth Provider login/refresh/validate/keep-alive) extracts a JWT, raw or as `Bearer <jwt>`, Corestra reads its `exp` claim and treats the state as expired shortly before it: 30 s early, or 20% of the remaining lifetime for short tokens. `iat` corrects a server clock that runs ahead. Only a JWT stored in a variable that an enabled injection rule uses counts (for example `Bearer {{auth.accessToken}}`); an extracted id_token or CSRF JWT is ignored. This only shortens the TTL / extracted expiry, never extends it. A standalone Session TTL of 0 (no expiry) lets the JWT set the expiry; an Auth Provider TTL of 0 keeps meaning "authenticate every target". A token due in less than 10 s (already expired, clock skew, a server returning a cached token) is ignored, so a JWT can never cause a login loop. Turn it off in **Project > Extension** ("Re-authenticate shortly before an extracted JWT expires").
+
 **Re-login when live traffic shows the session was lost.** TTL alone cannot notice a token revoked early. The Session Handler checks each live response against conditions you configure, and nothing is hardcoded — with no conditions it does nothing:
 
 - **Linked profiles** use the linked Auth Provider's enabled **Failure Rules** (status code, header exists, body contains / not contains) and its **Target Retry Policy**. `REFRESH_AND_RETRY_ONCE`, `LOGIN_AND_RETRY_ONCE` and `REFRESH_THEN_LOGIN_AND_RETRY_ONCE` re-authenticate and then resend the failed request once with the new session; Burp receives the resent response. `NO_RETRY` leaves the response untouched.
@@ -313,7 +315,7 @@ When adding or editing a provider:
 5. Select the **Validate Flow** from the dropdown if Corestra should check auth state before refreshing or logging in.
 6. Choose a fallback policy.
 7. Choose a target retry policy.
-8. Set **Auth State TTL**. This fallback lifetime prevents login from running for every target when the server does not return expiry metadata. Extracted `expiresAt`, `expiresIn`, or `expires_in` takes priority.
+8. Set **Auth State TTL**. This fallback lifetime prevents login from running for every target when the server does not return expiry metadata. Extracted `expiresAt` (epoch milliseconds), `expiresIn`, or `expires_in` takes priority.
 9. Review **Flow Contract**. It lists required inputs, the Auth State keys produced by enabled extractors, and configuration errors or warnings. Extractor outputs should be unscoped (`accessToken`); their provider form is shown as `{{auth.accessToken}}`.
 10. Configure injection rules. The editable **Value Template** selector is populated from selected-flow extractors. **Generate from flow** adds conservative Bearer, Cookie, and CSRF suggestions without replacing existing rules; review their variable and cookie/header names.
 11. Configure success and failure rules.

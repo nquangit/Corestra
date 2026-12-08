@@ -139,6 +139,9 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
 - Access runs strip captured identity first (`access.runner.CapturedIdentityScrubber`); JSON paths
   in evaluation use `access.evaluate.JsonPathSelector`; `BaselineVerdictReconciler` downgrades
   DENY→OK rows whose ALLOW baseline failed in the same plan run.
+- JWT expiry planning: `http.transform.JwtExpiry` (static toggle, pref `corestra.jwt.expiryPlanning`, default on) — `refreshAt(extractedValues, now)`
+  reads `exp`/`iat` of JWTs in values an enabled injection rule references (`referencedValues`); `combine` only shortens `SessionState`/`AuthState` expiresAt (standalone auth in SessionManager,
+  `AuthManager.updateAuthState`, skipped when provider expiry is 0 = auth every target); tokens due < 10 s are ignored (login-loop guard).
 - Live re-login: `SessionManager.recoverFromLiveFailure` checks each Session Handler response against
   the linked provider's failure rules + `targetRetryPolicy` (or a standalone profile's re-login
   status/body conditions), re-authenticates once per generation with a 30 s failure cooldown, and

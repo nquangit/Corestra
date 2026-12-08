@@ -72,6 +72,15 @@ Delay sau login hoặc chờ lock lâu hơn không tự làm hidden field cũ tr
 hợp lệ của session mới. Cũng không tự retry action khi gặp 302: cần dựng lại context
 trước và xác định chính sách gửi lại phù hợp với operation.
 
+## Hết hạn theo JWT `exp`
+
+Khi auth flow (standalone flow của Session Handler hoặc login/refresh của Auth Provider)
+extract được JWT nằm trong biến mà injection rule đang dùng, Corestra đặt thời điểm hết hạn của state sớm hơn `exp` khoảng 30 giây
+(20% thời gian còn lại với token ngắn) và không bao giờ muộn hơn TTL đã cấu hình. TTL `0`
+thì JWT tự quyết định. Scheduler và on-demand auth dùng thời điểm này nên session được
+làm mới trước khi token chết. Token còn dưới 10 giây bị bỏ qua để tránh vòng lặp login.
+Tắt ở **Project > Extension**.
+
 ## Đăng nhập lại khi traffic thật báo mất session
 
 TTL không phát hiện được token bị thu hồi sớm. Session Handler đối chiếu từng response

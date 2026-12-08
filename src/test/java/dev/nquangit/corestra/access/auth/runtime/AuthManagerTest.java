@@ -7,12 +7,16 @@ import dev.nquangit.corestra.access.auth.AuthRetryPolicy;
 import dev.nquangit.corestra.access.auth.AuthState;
 import dev.nquangit.corestra.access.repository.InMemoryAccessRepository;
 import dev.nquangit.corestra.access.variable.RenderMode;
+import dev.nquangit.corestra.http.transform.JwtExpiry;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayDeque;
+import java.util.Base64;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -30,6 +34,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AuthManagerTest {
     private static final Clock CLOCK = Clock.fixed(Instant.ofEpochMilli(1000L), ZoneOffset.UTC);
+
+    @AfterEach
+    void resetJwtExpiry() {
+        JwtExpiry.reset();
+    }
 
     @Test
     void manualProviderReturnsManualWithoutExecutingFlows() {
@@ -98,6 +107,57 @@ class AuthManagerTest {
     }
 
     @Test
+    void jwtExpiryShortensProviderTtl() {
+        JwtExpiry.setEnabled(true);
+        InMemoryAccessRepository repository = jwtRepository(300L);
+        RecordingRunner runner = new RecordingRunner()
+                .then(AuthFlowPurpose.LOGIN, success("accessToken", jwt("{\"exp\":121}")));
+
+        AuthEnsureResult result = manager(repository, runner)
+                .ensureAuth("auth-1", "", Map.of(), RenderMode.STRICT);
+
+        assertEquals(97_000L, result.updatedProfile().orElseThrow().state().expiresAtEpochMillis());
+    }
+
+    @Test
+    void jwtExpiryNeverExtendsProviderTtl() {
+        JwtExpiry.setEnabled(true);
+        InMemoryAccessRepository repository = jwtRepository(300L);
+        RecordingRunner runner = new RecordingRunner()
+                .then(AuthFlowPurpose.LOGIN, success("accessToken", jwt("{\"exp\":601}")));
+
+        AuthEnsureResult result = manager(repository, runner)
+                .ensureAuth("auth-1", "", Map.of(), RenderMode.STRICT);
+
+        assertEquals(301_000L, result.updatedProfile().orElseThrow().state().expiresAtEpochMillis());
+    }
+
+    @Test
+    void disabledJwtExpiryKeepsProviderTtl() {
+        InMemoryAccessRepository repository = jwtRepository(300L);
+        RecordingRunner runner = new RecordingRunner()
+                .then(AuthFlowPurpose.LOGIN, success("accessToken", jwt("{\"exp\":121}")));
+
+        AuthEnsureResult result = manager(repository, runner)
+                .ensureAuth("auth-1", "", Map.of(), RenderMode.STRICT);
+
+        assertEquals(301_000L, result.updatedProfile().orElseThrow().state().expiresAtEpochMillis());
+    }
+
+    @Test
+    void expiredJwtKeepsProviderTtlToAvoidLoginLoop() {
+        JwtExpiry.setEnabled(true);
+        InMemoryAccessRepository repository = jwtRepository(300L);
+        RecordingRunner runner = new RecordingRunner()
+                .then(AuthFlowPurpose.LOGIN, success("accessToken", jwt("{\"exp\":0.5}")));
+
+        AuthEnsureResult result = manager(repository, runner)
+                .ensureAuth("auth-1", "", Map.of(), RenderMode.STRICT);
+
+        assertEquals(301_000L, result.updatedProfile().orElseThrow().state().expiresAtEpochMillis());
+    }
+
+    @Test
     void refreshThenLoginRefreshSuccessSkipsLogin() {
         InMemoryAccessRepository repository = repository(AuthFallbackPolicy.REFRESH_THEN_LOGIN);
         RecordingRunner runner = new RecordingRunner()
@@ -147,7 +207,7 @@ class AuthManagerTest {
 
     @Test
     void retryAuthRefreshPolicyForcesRefreshEvenWhenStateIsFresh() {
-        InMemoryAccessRepository repository = repository(AuthFallbackPolicy.LOGIN_ONLY);
+        InMemoryAccessRepository repository = jwtRepository(300L);
         repository.saveAuthProfile(profileWithState("auth-1", "provider-1",
                 new AuthState(Map.of("accessToken", "token-old"), Map.of(), Map.of(), 5000L, 1000L)));
         RecordingRunner runner = new RecordingRunner()
@@ -168,7 +228,7 @@ class AuthManagerTest {
 
     @Test
     void retryAuthRefreshThenLoginFallsBackToLogin() {
-        InMemoryAccessRepository repository = repository(AuthFallbackPolicy.LOGIN_ONLY);
+        InMemoryAccessRepository repository = jwtRepository(300L);
         RecordingRunner runner = new RecordingRunner()
                 .then(AuthFlowPurpose.REFRESH, failed())
                 .then(AuthFlowPurpose.LOGIN, success("accessToken", "token-login"));
@@ -225,7 +285,7 @@ class AuthManagerTest {
 
     @Test
     void concurrentEnsureForSameProfileExecutesLoginOnceWhenStateBecomesFresh() throws Exception {
-        InMemoryAccessRepository repository = repository(AuthFallbackPolicy.LOGIN_ONLY);
+        InMemoryAccessRepository repository = jwtRepository(300L);
         RecordingRunner runner = new RecordingRunner()
                 .then(AuthFlowPurpose.LOGIN, success("accessToken", "token-login", "expiresAt", "5000"));
         AuthManager manager = manager(repository, runner);
@@ -328,6 +388,53 @@ class AuthManagerTest {
 
     private static AuthFlowRunResult failed() {
         return AuthFlowRunResult.executed(false, "flow failed", 500, Map.of(), "HTTP/1.1 500 Error\n\n{}", List.of());
+    }
+
+    @Test
+    void jwtExpiryKeepsZeroTtlAsAuthenticateEveryTarget() {
+        JwtExpiry.setEnabled(true);
+        InMemoryAccessRepository repository = jwtRepository(0L);
+        RecordingRunner runner = new RecordingRunner()
+                .then(AuthFlowPurpose.LOGIN, success("accessToken", jwt("{\"exp\":3601}")));
+
+        AuthEnsureResult result = manager(repository, runner)
+                .ensureAuth("auth-1", "", Map.of(), RenderMode.STRICT);
+
+        assertEquals(0L, result.updatedProfile().orElseThrow().state().expiresAtEpochMillis());
+    }
+
+    @Test
+    void jwtExpiryIgnoresExtractedJwtThatIsNotInjected() {
+        JwtExpiry.setEnabled(true);
+        InMemoryAccessRepository repository = jwtRepository(300L);
+        RecordingRunner runner = new RecordingRunner()
+                .then(AuthFlowPurpose.LOGIN, success("accessToken", "opaque", "idToken", jwt("{\"exp\":121}")));
+
+        AuthEnsureResult result = manager(repository, runner)
+                .ensureAuth("auth-1", "", Map.of(), RenderMode.STRICT);
+
+        assertEquals(301_000L, result.updatedProfile().orElseThrow().state().expiresAtEpochMillis());
+    }
+
+    private static InMemoryAccessRepository jwtRepository(long ttlSeconds) {
+        InMemoryAccessRepository repository = new InMemoryAccessRepository();
+        repository.saveAuthProvider(new AuthProvider("provider-1", "Provider", "", true,
+                "login-flow", "refresh-flow", "validate-flow",
+                List.of(new dev.nquangit.corestra.access.auth.AuthInjectionRule("bearer", "Bearer", true,
+                        dev.nquangit.corestra.access.auth.AuthInjectionLocation.HEADER, "Authorization",
+                        "Bearer {{auth.accessToken}}", dev.nquangit.corestra.access.auth.AuthInjectionMode.OVERRIDE)),
+                List.of(), List.of(), AuthFallbackPolicy.LOGIN_ONLY, AuthRetryPolicy.NO_RETRY, ttlSeconds));
+        repository.saveAuthProfile(profile("auth-1", "provider-1"));
+        return repository;
+    }
+
+    private static String jwt(String payload) {
+        return encode("{\"alg\":\"HS256\",\"typ\":\"JWT\"}") + "." + encode(payload) + ".sig";
+    }
+
+    private static String encode(String value) {
+        return Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(value.getBytes(StandardCharsets.UTF_8));
     }
 
     private static final class RecordingRunner implements AuthFlowRunner {
