@@ -105,6 +105,7 @@ public final class AccessUiController {
     private final Consumer<FlowDefinition> flowUpdater;
     private final FlowTargetHasher flowTargetHasher = new FlowTargetHasher();
     private volatile Consumer<AuthProfile> authProfileCreatedListener = ignored -> { };
+    private volatile Consumer<String> authProfileDeletedListener = ignored -> { };
 
     /**
      * Creates an access UI controller with default rendering services.
@@ -575,7 +576,20 @@ public final class AccessUiController {
      */
     public boolean deleteAuthProfile(String id) {
         ensureEditable();
-        return repository.deleteAuthProfile(id);
+        boolean deleted = repository.deleteAuthProfile(id);
+        if (deleted) {
+            try {
+                authProfileDeletedListener.accept(id.strip());
+            } catch (RuntimeException ignored) {
+                // The Auth Profile is already gone; a failing follow-up must not report the delete as failed.
+            }
+        }
+        return deleted;
+    }
+
+    /** Sets the callback run with the id of each Auth Profile the user deletes (row delete or Clear all). */
+    public void setAuthProfileDeletedListener(Consumer<String> listener) {
+        authProfileDeletedListener = Objects.requireNonNull(listener, "listener");
     }
 
     /**

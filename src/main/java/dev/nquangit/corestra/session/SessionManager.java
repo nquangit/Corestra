@@ -284,6 +284,15 @@ public final class SessionManager {
         return Optional.of(created);
     }
 
+    /** Deletes every Session Handler profile linked to the Auth Profile; returns how many were removed. */
+    public int deleteLinkedProfiles(String authProfileId) {
+        String id = authProfileId == null ? "" : authProfileId.strip();
+        if (id.isEmpty()) return 0;
+        List<String> linked = repository.loadProfiles().stream()
+                .filter(p -> p.linkedAuthProfileId().equals(id)).map(SessionProfile::id).toList();
+        return (int) linked.stream().filter(this::deleteProfile).count();
+    }
+
     /**
      * Deletes a non-system profile.
      *

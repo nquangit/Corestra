@@ -240,6 +240,24 @@ class SessionManagerTest {
     }
 
     @Test
+    void deleteLinkedProfilesRemovesOnlyProfilesLinkedToTheAuthProfile() {
+        SessionProfileRepository repository = new SessionProfileRepository();
+        SessionManager manager = manager(repository);
+        SessionProfile alice = manager.createLinkedProfile("auth-1", "Alice").orElseThrow();
+        SessionProfile bob = manager.createLinkedProfile("auth-2", "Bob").orElseThrow();
+        ArrayList<SessionProfileChangeEvent> events = new ArrayList<>();
+        manager.addProfileChangeListener(events::add);
+
+        assertEquals(1, manager.deleteLinkedProfiles(" auth-1 "));
+
+        assertTrue(manager.profiles().stream().noneMatch(p -> p.id().equals(alice.id())));
+        assertTrue(manager.profiles().stream().anyMatch(p -> p.id().equals(bob.id())));
+        assertEquals(SessionProfileChangeType.PROFILE_DELETED, events.getFirst().type());
+        assertEquals(0, manager.deleteLinkedProfiles("auth-1"));
+        assertEquals(0, manager.deleteLinkedProfiles(""));
+    }
+
+    @Test
     void actorHeaderPatternEscapesRegexMetacharactersAsReversibleLiterals() {
         String name = "a.b (x)+[y]{z}|q?*^$\\ c";
         String pattern = SessionManager.actorHeaderPattern(name);
