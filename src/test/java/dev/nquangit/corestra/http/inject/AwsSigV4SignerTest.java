@@ -137,6 +137,14 @@ class AwsSigV4SignerTest {
     }
 
     @Test
+    void signedContentLengthIsTheRealBodyLengthNotTheStaleCapturedHeader() {
+        AwsSigV4Signer.Result result = sign("POST / HTTP/1.1", List.of("Host: h", "Content-Length: 99"), "abcé",
+                base() + "signedHeaders=content-length\n");
+        assertTrue(result.canonicalRequest().contains("\ncontent-length:4\n"), result.canonicalRequest());
+        assertTrue(result.headers().contains("Content-Length: 4"), result.headers().toString());
+    }
+
+    @Test
     void queryIsDecodedReencodedAndSortedByNameThenValue() {
         AwsSigV4Signer.Result result = sign("GET /?b=2&a=1&a=0&c&d=&e=%7E+x%2f&f=a b&g=%zz HTTP/1.1",
                 List.of("Host: h"), "", base());

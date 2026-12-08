@@ -120,7 +120,8 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
   signed by `AwsSigV4Signer` with an injectable `Clock`); `InjectionService` defers these rules after all other rules of the
   call. Stored templates pass `StoredRequestTemplate.authority()` as `MutableHttpRequest.defaultAuthority` for the Host.
   Allowed for session binding (re-signing replaces headers); excluded from Manual Testing inlining; config/signer errors
-  never echo input. Export redacts only credential lines (`FlowExportSanitizer.sanitizeInjectValue`). UI: `ui.component.AwsSigV4Form`.
+  never echo input. Linked Session Handler rules render `{{credentials.*}}` (`SessionManager.renderProfileTemplate`).
+  Bootstrap installs Burp's String→bytes (`AwsSigV4Signer.useBurpEncoding`). Export redacts only credential lines (`FlowExportSanitizer.sanitizeInjectValue`). UI: `ui.component.AwsSigV4Form`.
 - Condition sources include `REQUEST_FULL_MESSAGE` / `RESPONSE_FULL_MESSAGE` for regex over the
   whole message.
 

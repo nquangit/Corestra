@@ -38,7 +38,8 @@ contentSha256=false
 
 Trong profile, thêm injection rule với **Target** `REQUEST_AWS_SIGV4`, double-click ô **Value Template** để mở form
 **AWS SigV4 signing**. Bảng chỉ hiện `AWS SigV4 <region>/<service>`, không hiện secret. Profile linked Auth Profile
-dùng `{{credentials.*}}`; profile standalone dùng `{{session.*}}`. Rule này được phép cho session binding vì ký lại
+dùng `{{credentials.*}}` (credential của Auth Profile được liên kết); profile standalone dùng `{{session.*}}`
+(`{{credentials.*}}` ở profile standalone làm rule bị bỏ qua). Rule này được phép cho session binding vì ký lại
 lần nữa chỉ thay thế header ký cũ, không nhân đôi.
 
 ## 4. Rule ký luôn chạy cuối
@@ -53,7 +54,7 @@ trong bảng. Header, query, body do rule trước thêm vào nằm trong chữ 
 - path: service khác S3 chuẩn hóa `.`/`..`/`//` rồi encode lại path đang gửi (double encoding); S3 giữ nguyên path và
   encode một lần; query được decode, encode lại theo RFC 3986 và sắp xếp.
 
-Thứ gì sửa request **sau** bước inject (actor auth của Access Testing, session project chèn vào flow) không nằm trong
+Thứ gì sửa request **sau** bước inject (actor auth của Access Testing, session project chèn vào flow, session binding của Auto Trigger khi bật **Inherit session**) không nằm trong
 chữ ký: không sao nếu nó chỉ thêm header mới, nhưng sẽ làm hỏng chữ ký nếu sửa header đã ký, query hoặc body.
 
 ## 5. Lỗi thường gặp

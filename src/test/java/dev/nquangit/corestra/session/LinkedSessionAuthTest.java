@@ -180,6 +180,46 @@ class LinkedSessionAuthTest {
     }
 
     @Test
+    void linkedSessionSignsAwsSigV4WithTheActorsCredentials() {
+        Clock clock = Clock.fixed(Instant.parse("2015-08-30T12:36:00Z"), ZoneOffset.UTC);
+        String secret = "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY";
+        InMemoryAccessRepository accessRepository = new InMemoryAccessRepository();
+        AuthProvider provider = provider();
+        accessRepository.saveAuthProvider(provider);
+        accessRepository.saveAuthProfile(new AuthProfile("alice", "Alice", "USER", provider.id(),
+                Map.of("awsAccessKey", "AKIDEXAMPLE", "awsSecretKey", secret),
+                new AuthState(Map.of("csrfToken", "c"), Map.of(), Map.of(), 10_000_000_000_000L, 1_000L), true));
+        AuthManager authManager = new AuthManager(accessRepository,
+                (flowId, profile, ignoredProvider, env, purpose, mode) -> AuthFlowRunResult.executed(
+                        true, "ok", 200, Map.of(), "", List.of()), new AuthRuleEvaluator(), clock);
+        SessionProfileRepository sessionRepository = new SessionProfileRepository();
+        String config = "accessKey={{credentials.awsAccessKey}}\nsecretKey={{credentials.awsSecretKey}}\n"
+                + "region=us-east-1\nservice=service";
+        SessionInjectionRule sign = new SessionInjectionRule("sign", true, InjectRule.Target.REQUEST_AWS_SIGV4, "",
+                config, InjectRule.WriteStrategy.OVERWRITE, List.of());
+        SessionProfile linked = new SessionProfile("aws", "AWS", true, false, SessionScope.custom(List.of()),
+                "alice", SessionAuthConfig.defaults(), SessionSchedulerConfig.disabled(), SessionState.empty(),
+                List.of(sign), List.of());
+        SessionProfile standalone = new SessionProfile("plain", "Plain", true, false, SessionScope.custom(List.of()),
+                SessionAuthConfig.defaults(), SessionSchedulerConfig.disabled(), SessionState.empty(), List.of(sign), List.of());
+        sessionRepository.saveProfile(linked);
+        sessionRepository.saveProfile(standalone);
+        SessionManager manager = manager(sessionRepository, accessRepository, authManager, clock);
+
+        List<InjectRule> rules = manager.renderedInjectionRules(linked, "REPEATER").stream()
+                .filter(rule -> rule.target() == InjectRule.Target.REQUEST_AWS_SIGV4).toList();
+        var result = new InjectionService((name, ignored) -> java.util.Optional.empty(), clock).apply(rules, Map.of(),
+                new InjectionService.MutableHttpRequest("GET / HTTP/1.1", List.of("Host: example.amazonaws.com"), ""));
+
+        assertTrue(result.headers().contains("Authorization: AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20150830/us-east-1/"
+                + "service/aws4_request, SignedHeaders=host;x-amz-date, "
+                + "Signature=5fa00fa31553b73ebf1942676e86291e8372ff2a2260956d9b8aae1d763fbf31"), result.headers().toString());
+        assertTrue(result.diagnostics().stream().noneMatch(message -> message.contains(secret)));
+        assertTrue(manager.renderedInjectionRules(standalone, "REPEATER").isEmpty(),
+                "a standalone profile has no credentials, so the rule is skipped instead of signing placeholder text");
+    }
+
+    @Test
     void linkedSessionSuggestsAuthNamespaceBeforeFirstLoginAndRendersAuthAliases() {
         Clock clock = Clock.fixed(Instant.ofEpochMilli(1_000L), ZoneOffset.UTC);
         InMemoryAccessRepository accessRepository = new InMemoryAccessRepository();

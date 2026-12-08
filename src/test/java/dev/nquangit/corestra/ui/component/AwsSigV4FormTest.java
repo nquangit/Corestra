@@ -16,6 +16,28 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AwsSigV4FormTest {
+    @Test
+    void contentSha256FollowsTheServiceUntilTheUserChoosesItself() throws Exception {
+        AwsSigV4Form form = onEdt(() -> new AwsSigV4Form(""));
+        JTextField service = onEdt(() -> named(form, "awsService", JTextField.class));
+        JCheckBox box = onEdt(() -> named(form, "awsContentSha256", JCheckBox.class));
+
+        onEdt(() -> { service.setText("s3"); return null; });
+        assertTrue(onEdt(box::isSelected));
+        assertTrue(onEdt(form::configText).contains("contentSha256=true"));
+        onEdt(() -> { service.setText("execute-api"); return null; });
+        assertFalse(onEdt(box::isSelected));
+
+        onEdt(() -> { box.doClick(); return null; });       // the user's explicit choice wins from now on
+        onEdt(() -> { service.setText("s3"); return null; });
+        onEdt(() -> { box.doClick(); return null; });
+        onEdt(() -> { service.setText("lambda"); return null; });
+        assertFalse(onEdt(box::isSelected));
+
+        AwsSigV4Form saved = onEdt(() -> new AwsSigV4Form("service=lambda\ncontentSha256=true"));
+        onEdt(() -> { named(saved, "awsService", JTextField.class).setText("s3x"); return null; });
+        assertTrue(onEdt(() -> named(saved, "awsContentSha256", JCheckBox.class).isSelected()), "a saved choice is kept");
+    }
 
     @Test
     void loadsTemplatesAndEqualsSignsAndWritesTheCanonicalOrder() throws Exception {

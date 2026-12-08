@@ -48,6 +48,17 @@ public final class AwsSigV4Form extends JPanel {
         contentSha256.setSelected(values.containsKey("contentSha256")
                 ? Boolean.parseBoolean(values.get("contentSha256"))
                 : "s3".equalsIgnoreCase(service.getText()));
+        // Until the user clicks the box (or the config set it), it follows the s3 default of the Service field.
+        boolean[] chosen = {values.containsKey("contentSha256")};
+        contentSha256.addActionListener(event -> chosen[0] = true);
+        service.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+            private void follow() {
+                if (!chosen[0]) contentSha256.setSelected("s3".equalsIgnoreCase(service.getText().strip()));
+            }
+            @Override public void insertUpdate(javax.swing.event.DocumentEvent event) { follow(); }
+            @Override public void removeUpdate(javax.swing.event.DocumentEvent event) { follow(); }
+            @Override public void changedUpdate(javax.swing.event.DocumentEvent event) { follow(); }
+        });
 
         addField("Access key:", accessKey, 0, 0, 1);
         addField("Secret key:", secretKey, 0, 2, 1);

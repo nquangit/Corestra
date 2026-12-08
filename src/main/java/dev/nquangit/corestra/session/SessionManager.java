@@ -47,7 +47,7 @@ import java.util.regex.Pattern;
  */
 public final class SessionManager {
     private static final Pattern SESSION_OR_AUTH_PLACEHOLDER =
-            Pattern.compile("\\{\\{\\s*(totp:)?(session|auth)\\.([A-Za-z0-9_.-]+)\\s*}}");
+            Pattern.compile("\\{\\{\\s*(totp:)?(session|auth|credentials)\\.([A-Za-z0-9_.-]+)\\s*}}");
 
     private final SessionProfileRepository repository;
     private final Supplier<List<FlowDefinition>> flowsSupplier;
@@ -863,7 +863,8 @@ public final class SessionManager {
             if (!rule.enabled() || !rule.allowsTool(toolTypeName)) {
                 continue;
             }
-            renderProfileTemplate(rule.valueTemplate(), templateState, profile.usesLinkedAuthProfile()).ifPresent(value ->
+            renderProfileTemplate(rule.valueTemplate(), templateState, profile.usesLinkedAuthProfile(),
+                    actor == null ? Map.of() : actor.credentials()).ifPresent(value ->
                     rules.add(rule.toInjectRule(value)));
         }
         return List.copyOf(rules);
@@ -953,10 +954,12 @@ public final class SessionManager {
      * @return rendered value, or empty when a referenced session key is missing
      */
     public Optional<String> renderSessionTemplate(String template, SessionState state) {
-        return renderProfileTemplate(template, state, false);
+        return renderProfileTemplate(template, state, false, Map.of());
     }
 
-    private Optional<String> renderProfileTemplate(String template, SessionState state, boolean allowAuthNamespace) {
+    /** {@code credentials} are the linked actor's ({@code {{credentials.*}}}); empty for standalone profiles. */
+    private Optional<String> renderProfileTemplate(String template, SessionState state, boolean allowAuthNamespace,
+                                                   Map<String, String> credentials) {
         Objects.requireNonNull(state, "state");
         String source = template == null ? "" : template;
         Matcher matcher = SESSION_OR_AUTH_PLACEHOLDER.matcher(source);
@@ -966,7 +969,7 @@ public final class SessionManager {
                 return Optional.empty();
             }
             String key = matcher.group(3);
-            String value = state.values().get(key);
+            String value = "credentials".equals(matcher.group(2)) ? credentials.get(key) : state.values().get(key);
             if (value == null) {
                 return Optional.empty();
             }

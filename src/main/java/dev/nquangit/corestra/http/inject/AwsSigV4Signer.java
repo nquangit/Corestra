@@ -20,6 +20,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.Function;
 
 /** Signs raw HTTP request parts with AWS Signature Version 4 using JDK cryptography. */
 public final class AwsSigV4Signer {
@@ -35,7 +36,19 @@ public final class AwsSigV4Signer {
             "x-amzn-trace-id", "x-corestra-user");
     private static final char[] HEX = "0123456789ABCDEF".toCharArray();
 
+    // Burp turns Strings into bytes with its own configurable encoding; bootstrap installs that conversion.
+    private static volatile Function<String, byte[]> burpEncoding;
+
     private final Clock clock;
+
+    /**
+     * Installs Burp's String-to-bytes conversion (Montoya {@code ByteArray.byteArray(text).getBytes()}) so the
+     * path, query, headers and payload are hashed exactly as Burp will send them. Without it, or when it fails
+     * outside Burp, a String is read as Latin-1 bytes (Burp's byte-per-char form) or UTF-8 when it holds wider chars.
+     */
+    public static void useBurpEncoding(Function<String, byte[]> encoding) {
+        burpEncoding = encoding;
+    }
 
     /** Creates a signer whose timestamps come from {@code clock}. */
     public AwsSigV4Signer(Clock clock) {
@@ -87,6 +100,11 @@ public final class AwsSigV4Signer {
             outputHeaders.add("X-Amz-Content-Sha256: " + payloadHash);
         }
 
+        if (outputHeaders.removeIf(header -> headerName(header).equals("content-length"))) {
+            // Burp recomputes Content-Length from the final body, so sign (and send) that value, not a stale one.
+            outputHeaders.add(outputHeaders.indexOf("X-Amz-Date: " + amzDate),
+                    "Content-Length: " + wireBytes(body).length);
+        }
         Map<String, List<String>> valuesByName = headerValues(outputHeaders);
         if (!valuesByName.containsKey("host")) {
             if (defaultAuthority == null || defaultAuthority.isBlank()) {
@@ -335,6 +353,14 @@ public final class AwsSigV4Signer {
     }
 
     private static byte[] wireBytes(String value) {
+        Function<String, byte[]> encoding = burpEncoding;
+        if (encoding != null) {
+            try {
+                return encoding.apply(value);
+            } catch (RuntimeException outsideBurp) {
+                // Montoya factories are unavailable outside Burp (unit tests); fall back below.
+            }
+        }
         for (int index = 0; index < value.length(); index++) {
             if (value.charAt(index) > 0xff) {
                 return utf8(value);
