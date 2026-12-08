@@ -346,7 +346,8 @@ public final class CorestraBootstrap {
                 () -> dev.nquangit.corestra.session.SessionHeaderChoices.from(
                         settingsRepo.load().sessionSelection(), sessionManager.profiles());
         var hotkeys = new dev.nquangit.corestra.actions.CorestraHotkeyRegistrar(api.userInterface(), flowSender,
-                sessionHeaders, sessionManager::profiles, api.logging()::logToError);
+                sessionHeaders, sessionManager::profiles, sessionManager::linkedAuthProfiles,
+                sessionManager::requestTemplateValues, api.logging()::logToError);
         hotkeys.apply(dev.nquangit.corestra.actions.CorestraHotkeys.load(api.persistence().preferences()));
         registry.registerCloseable(hotkeys);
         javax.swing.JPanel extensionSettings = new javax.swing.JPanel();
@@ -369,7 +370,8 @@ public final class CorestraBootstrap {
         }
         api.userInterface().registerContextMenuItemsProvider(
                 new CorestraContextMenuProvider(controller, accessUiController, flowSender, hotkeys::current,
-                        sessionHeaders, sessionManager::profiles));
+                        sessionHeaders, sessionManager::profiles, sessionManager::linkedAuthProfiles,
+                        sessionManager::requestTemplateValues));
 
         // Session-handling integration: run opted-in prerequisite flows before Burp's request.
         RunFlowAction runFlowAction = new RunFlowAction(flowEngine);

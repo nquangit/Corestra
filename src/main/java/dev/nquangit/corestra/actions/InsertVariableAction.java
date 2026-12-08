@@ -1,0 +1,156 @@
+package dev.nquangit.corestra.actions;
+
+import burp.api.montoya.core.ByteArray;
+import burp.api.montoya.core.Range;
+import burp.api.montoya.http.message.requests.HttpRequest;
+import burp.api.montoya.ui.contextmenu.MessageEditorHttpRequestResponse;
+import dev.nquangit.corestra.access.security.DefaultSensitiveKeyMatcher;
+import dev.nquangit.corestra.http.transform.Totp;
+import dev.nquangit.corestra.integration.SessionTrafficContexts;
+import dev.nquangit.corestra.session.RequestTemplateRenderer;
+import dev.nquangit.corestra.session.SessionProfile;
+import dev.nquangit.corestra.session.SessionTargeting;
+import dev.nquangit.corestra.ui.component.ChooserPopup;
+import dev.nquangit.corestra.ui.component.Toast;
+
+import java.awt.Component;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+
+/**
+ * "Insert session variable": lists the variables a Repeater request template can use and writes the
+ * chosen {@code {{placeholder}}} at the caret (or over the selection). The Session Handler resolves the
+ * placeholders when the request is sent through a session (scope match or session selection).
+ */
+public final class InsertVariableAction {
+    static final String TITLE = "Insert session variable";
+    static final String NONE = "Corestra: no session variables yet. Create a Session Handler profile "
+            + "(or link an Auth Profile) and run Auth Now.";
+    private static final DefaultSensitiveKeyMatcher SENSITIVE = new DefaultSensitiveKeyMatcher();
+
+    private InsertVariableAction() {
+    }
+
+    /**
+     * One insertable placeholder.
+     *
+     * @param placeholder text written into the request, e.g. {@code {{auth.token}}} or {@code {{totp:credentials.otp}}}
+     * @param detail preview (masked when sensitive) or the profiles offering it
+     */
+    public record Variable(String placeholder, String detail) {
+    }
+
+    /** What the picker offers: the variables and which session they come from. */
+    public record Offer(SessionProfile matched, List<Variable> variables) {
+        /** Subtitle telling the user which session will resolve the placeholders. */
+        public String subtitle() {
+            return matched != null ? "Session: " + matched.name() + " (resolved when sent)"
+                    : "No session matches this request yet: select one (session header) before sending";
+        }
+    }
+
+    /**
+     * Variables for {@code request}: the matching session's (scope already met) with value previews, otherwise
+     * every profile's keys with the profiles that offer them.
+     */
+    public static Offer offer(List<SessionProfile> profiles, HttpRequest request,
+                              Function<SessionProfile, Map<String, String>> values, long epochMillis) {
+        SessionProfile matched = SessionTargeting.plan(profiles, SessionTrafficContexts.fromRequest(request, "REPEATER"))
+                .stream().filter(c -> c.selectable() && c.headers().isEmpty() && c.profile().enabled())
+                .map(SessionTargeting.Candidate::profile).findFirst().orElse(null);
+        return new Offer(matched, matched != null ? variables(values.apply(matched), epochMillis) : union(profiles, values));
+    }
+
+    /** Placeholders with previews for one profile's values; TOTP secrets become {@code {{totp:key}}} with the live code. */
+    static List<Variable> variables(Map<String, String> values, long epochMillis) {
+        List<Variable> variables = new ArrayList<>();
+        values.forEach((key, value) -> {
+            if (Totp.isUri(value)) {
+                variables.add(new Variable(RequestTemplateRenderer.totpPlaceholder(key), totpPreview(value, epochMillis)));
+            } else {
+                variables.add(new Variable(RequestTemplateRenderer.placeholder(key), preview(key, value)));
+            }
+        });
+        return List.copyOf(variables);
+    }
+
+    private static List<Variable> union(List<SessionProfile> profiles, Function<SessionProfile, Map<String, String>> values) {
+        Map<String, List<String>> owners = new LinkedHashMap<>();
+        for (SessionProfile profile : profiles) {
+            values.apply(profile).forEach((key, value) -> owners.computeIfAbsent(
+                    Totp.isUri(value) ? RequestTemplateRenderer.totpPlaceholder(key) : RequestTemplateRenderer.placeholder(key),
+                    ignored -> new ArrayList<>()).add(profile.name()));
+        }
+        List<Variable> variables = new ArrayList<>();
+        owners.forEach((placeholder, names) -> variables.add(new Variable(placeholder, String.join(", ", names))));
+        return List.copyOf(variables);
+    }
+
+    static String preview(String key, String value) {
+        String leaf = key.substring(key.lastIndexOf('.') + 1);
+        if (SENSITIVE.isSensitive(leaf) || SENSITIVE.isSensitive(key)) {
+            return value.isEmpty() ? "(empty)" : "•••••• (" + value.length() + " chars)";
+        }
+        String oneLine = value.replaceAll("\\s+", " ");
+        return oneLine.isEmpty() ? "(empty)" : oneLine.length() > 40 ? oneLine.substring(0, 40) + "…" : oneLine;
+    }
+
+    private static String totpPreview(String secret, long epochMillis) {
+        try {
+            return "TOTP " + Totp.code(secret, epochMillis) + " · " + Totp.secondsRemaining(secret, epochMillis) + "s";
+        } catch (IllegalArgumentException exception) {
+            return "TOTP (invalid secret)";
+        }
+    }
+
+    /** {@code raw} with bytes {@code [start, end)} replaced by {@code text} (UTF-8); offsets are clamped. */
+    static byte[] splice(byte[] raw, int start, int end, String text) {
+        int from = Math.max(0, Math.min(start, raw.length));
+        int to = Math.max(from, Math.min(end, raw.length));
+        byte[] insert = text.getBytes(StandardCharsets.UTF_8);
+        byte[] result = new byte[raw.length - (to - from) + insert.length];
+        System.arraycopy(raw, 0, result, 0, from);
+        System.arraycopy(insert, 0, result, from, insert.length);
+        System.arraycopy(raw, to, result, from + insert.length, raw.length - to);
+        return result;
+    }
+
+    /** Writes {@code placeholder} over the editor's selection, or at its caret. */
+    public static void insert(MessageEditorHttpRequestResponse editor, String placeholder, Component anchor) {
+        if (editor.selectionContext() == MessageEditorHttpRequestResponse.SelectionContext.RESPONSE) {
+            Toast.show(anchor, "Corestra: put the caret in the request, not the response");
+            return;
+        }
+        HttpRequest request = editor.requestResponse().request();
+        int caret = editor.caretPosition();
+        Range range = editor.selectionOffsets().orElse(null);
+        int start = range == null ? caret : range.startIndexInclusive();
+        int end = range == null ? caret : range.endIndexExclusive();
+        byte[] updated = splice(request.toByteArray().getBytes(), start, end, placeholder);
+        try {
+            editor.setRequest(HttpRequest.httpRequest(request.httpService(), ByteArray.byteArray(updated)));
+        } catch (RuntimeException readOnly) {
+            Toast.show(anchor, "Corestra: this editor is read-only");
+            return;
+        }
+        Toast.show(anchor, "Corestra: inserted " + placeholder);
+    }
+
+    /** Shows the picker at {@code anchor}. */
+    public static void choose(Component anchor, List<SessionProfile> profiles,
+                              Function<SessionProfile, Map<String, String>> values,
+                              MessageEditorHttpRequestResponse editor) {
+        Offer offer = offer(profiles, editor.requestResponse().request(), values, System.currentTimeMillis());
+        if (offer.variables().isEmpty()) {
+            Toast.show(anchor, NONE);
+            return;
+        }
+        ChooserPopup.show(anchor, TITLE, offer.subtitle(), offer.variables().stream()
+                .map(v -> new ChooserPopup.Option(v.placeholder(), v.detail(), false, false,
+                        () -> insert(editor, v.placeholder(), anchor))).toList());
+    }
+}

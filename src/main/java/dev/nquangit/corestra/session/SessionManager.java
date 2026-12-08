@@ -894,6 +894,29 @@ public final class SessionManager {
         return List.copyOf(templates.keySet());
     }
 
+    /**
+     * Values a Repeater request template can use when it is sent through {@code profileId}: a linked profile
+     * offers its actor's {@code auth.*} state and {@code credentials.*}; a standalone one its {@code session.*}
+     * state. Unknown profiles have none.
+     */
+    public Map<String, String> requestTemplateValues(String profileId) {
+        return profileId == null ? Map.of() : repository.profile(profileId).map(this::requestTemplateValues).orElse(Map.of());
+    }
+
+    /** Same as {@link #requestTemplateValues(String)} for a profile already at hand. */
+    public Map<String, String> requestTemplateValues(SessionProfile profile) {
+        Objects.requireNonNull(profile, "profile");
+        LinkedHashMap<String, String> values = new LinkedHashMap<>();
+        if (profile.usesLinkedAuthProfile() && accessRepository != null) {
+            values.putAll(displayStateValues(profile));
+            accessRepository.authProfile(profile.linkedAuthProfileId()).ifPresent(actor ->
+                    actor.credentials().forEach((key, value) -> values.put("credentials." + key, value)));
+        } else {
+            profile.state().values().forEach((key, value) -> values.put("session." + key, value));
+        }
+        return java.util.Collections.unmodifiableMap(values); // keep insertion order for pickers
+    }
+
     /** Returns values displayed in the State tab, including shared actor state when linked. */
     public Map<String, String> displayStateValues(SessionProfile profile) {
         Objects.requireNonNull(profile, "profile");

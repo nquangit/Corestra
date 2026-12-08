@@ -49,7 +49,17 @@ Ghi đè tham số: `totp:8` (8 chữ số), `totp::60` (chu kỳ 60 s), `totp:6
 
 **c. Profile TOTP** (mục 1) chỉ là nơi lưu và xem trước; request luôn dùng a hoặc b.
 
-## 3. Giới hạn cố ý
+## 3. Lấy mã nhanh khi test tay
+
+Nhấn **Ctrl+Alt+O** ở bất kỳ cửa sổ nào của Burp (Repeater, Proxy, dialog, tab Corestra…) hoặc chuột phải → **Corestra → Copy TOTP code**. Popup hiện ngay tại con trỏ, liệt kê mọi secret TOTP của các Auth Profile dạng `Profile (role) · key`, kèm mã hiện tại và số giây còn lại, tự cập nhật mỗi giây.
+
+- Gõ để lọc, ↑↓ để chọn, **Enter** hoặc click: mã được tính lại đúng lúc chọn và copy vào clipboard; thông báo nhỏ cho biết còn bao nhiêu giây (≤3 giây thì vẫn copy kèm cảnh báo).
+- Submenu chuột phải hiển thị mã tại lúc mở menu (khi click vẫn tính lại), cuối menu có **Live picker…** mở popup tự cập nhật.
+- Đổi phím tắt ở **Project > Extension** (ô *TOTP codes*), để trống để tắt. Phím này hoạt động trong mọi cửa sổ Burp, không chỉ message editor.
+
+Muốn gửi mã trong request ở Repeater mà không copy tay: viết `{{totp:credentials.otp}}` vào request và gửi qua session (xem [Send with session](SEND_WITH_SESSION.md), mục *Viết template ngay trong Repeater*).
+
+## 4. Giới hạn cố ý
 
 - **Không dùng `totp` trong Extract Rule** (Flowise lẫn Session Handler): biến extract được lưu lại, mã sẽ hết hạn trước khi dùng. Editor từ chối lưu; rule cũ/import có `totp` sẽ báo lỗi lúc chạy.
 - Mã được tính tại thời điểm render request. Đồng hồ máy chạy Burp lệch với server thì mã sai: người dùng tự đồng bộ giờ hệ thống.

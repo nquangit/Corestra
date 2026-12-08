@@ -8,10 +8,12 @@ import dev.nquangit.corestra.access.template.AccessRequestTemplate;
 import dev.nquangit.corestra.access.template.OperationMetadata;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
+import dev.nquangit.corestra.access.auth.AuthProfile;
 import dev.nquangit.corestra.session.SessionHeaderChoice;
 import dev.nquangit.corestra.session.SessionProfile;
 import dev.nquangit.corestra.session.SessionTargeting;
 import dev.nquangit.corestra.ui.access.AccessUiController;
+import dev.nquangit.corestra.ui.component.Toast;
 import dev.nquangit.corestra.ui.flowise.FlowWorkspaceController;
 
 import javax.swing.JMenu;
@@ -19,7 +21,9 @@ import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import java.awt.Component;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
@@ -45,6 +49,8 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
     private final Supplier<CorestraHotkeys> hotkeys;
     private final Supplier<List<SessionHeaderChoice>> sessionHeaders;
     private final Supplier<List<SessionProfile>> sessionProfiles;
+    private final Supplier<List<AuthProfile>> authProfiles;
+    private final Function<SessionProfile, Map<String, String>> templateValues;
 
     /**
      * Creates the context menu provider.
@@ -80,11 +86,26 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
                                        FlowSender sender, Supplier<CorestraHotkeys> hotkeys,
                                        Supplier<List<SessionHeaderChoice>> sessionHeaders,
                                        Supplier<List<SessionProfile>> sessionProfiles) {
+        this(controller, accessController, sender, hotkeys, sessionHeaders, sessionProfiles, null, null);
+    }
+
+    /**
+     * Full constructor: also offers "Copy TOTP code" (from {@code authProfiles}) and, in editable editors,
+     * "Insert session variable" (values from {@code templateValues}).
+     */
+    public CorestraContextMenuProvider(FlowWorkspaceController controller, AccessUiController accessController,
+                                       FlowSender sender, Supplier<CorestraHotkeys> hotkeys,
+                                       Supplier<List<SessionHeaderChoice>> sessionHeaders,
+                                       Supplier<List<SessionProfile>> sessionProfiles,
+                                       Supplier<List<AuthProfile>> authProfiles,
+                                       Function<SessionProfile, Map<String, String>> templateValues) {
+        this.authProfiles = authProfiles;
+        this.templateValues = templateValues;
         this.controller = Objects.requireNonNull(controller, "controller");
         this.accessController = accessController;
         this.sender = Objects.requireNonNull(sender, "sender");
         this.manualController = sender.manual();
-        this.hotkeys = hotkeys == null ? () -> new CorestraHotkeys("", "", "", "") : hotkeys;
+        this.hotkeys = hotkeys == null ? () -> CorestraHotkeys.none() : hotkeys;
         this.sessionHeaders = sessionHeaders;
         this.sessionProfiles = sessionProfiles;
     }
@@ -143,7 +164,65 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
             event.messageEditorRequestResponse().ifPresent(editor -> root.add(selectSessionMenu(editor, anchor,
                     keys.selectSession())));
         }
+        if (sessionProfiles != null && templateValues != null && SessionHeaderAction.editable(event)) {
+            event.messageEditorRequestResponse().ifPresent(editor -> root.add(insertVariableMenu(editor, anchor,
+                    keys.insertVariable())));
+        }
+        if (authProfiles != null) {
+            root.add(totpMenu(anchor, keys.totpCodes()));
+        }
         return List.of(root);
+    }
+
+    private JMenuItem insertVariableMenu(MessageEditorHttpRequestResponse editor, Component anchor, String hotkey) {
+        InsertVariableAction.Offer offer = InsertVariableAction.offer(sessionProfiles.get(),
+                editor.requestResponse().request(), templateValues, System.currentTimeMillis());
+        String title = InsertVariableAction.TITLE + CorestraHotkeys.suffix(hotkey);
+        if (offer.variables().isEmpty()) {
+            JMenuItem none = new JMenuItem(title + "  (none yet)");
+            none.setEnabled(false);
+            none.setToolTipText(InsertVariableAction.NONE);
+            return none;
+        }
+        JMenu menu = new JMenu(title);
+        JMenuItem info = new JMenuItem(offer.subtitle());
+        info.setEnabled(false);
+        menu.add(info);
+        menu.addSeparator();
+        for (InsertVariableAction.Variable variable : offer.variables()) {
+            JMenuItem item = new JMenuItem(variable.placeholder() + "  —  " + variable.detail());
+            item.addActionListener(e -> InsertVariableAction.insert(editor, variable.placeholder(), anchor));
+            menu.add(item);
+        }
+        return menu;
+    }
+
+    private JMenuItem totpMenu(Component anchor, String hotkey) {
+        List<TotpCodeAction.Entry> entries = TotpCodeAction.entries(authProfiles.get());
+        String title = TotpCodeAction.TITLE + CorestraHotkeys.suffix(hotkey);
+        if (entries.isEmpty()) {
+            JMenuItem none = new JMenuItem(title + "  (no TOTP secrets)");
+            none.setEnabled(false);
+            none.setToolTipText(TotpCodeAction.NONE);
+            return none;
+        }
+        JMenu menu = new JMenu(title);
+        long now = System.currentTimeMillis();
+        for (TotpCodeAction.Entry entry : entries) {
+            String detail = TotpCodeAction.detail(entry, now);
+            JMenuItem item = new JMenuItem(entry.label() + "  —  " + detail);
+            item.setEnabled(!detail.startsWith("invalid:"));
+            // The code is recomputed on click: the one shown may have rolled over while the menu was open.
+            item.addActionListener(e -> Toast.show(anchor,
+                    TotpCodeAction.copy(entry, System.currentTimeMillis(), TotpCodeAction::toClipboard)));
+            menu.add(item);
+        }
+        menu.addSeparator();
+        JMenuItem live = new JMenuItem("Live picker…");
+        live.addActionListener(e -> TotpCodeAction.choose(anchor, authProfiles, TotpCodeAction::toClipboard,
+                System::currentTimeMillis));
+        menu.add(live);
+        return menu;
     }
 
     private JMenuItem selectSessionMenu(MessageEditorHttpRequestResponse editor, Component anchor, String hotkey) {
