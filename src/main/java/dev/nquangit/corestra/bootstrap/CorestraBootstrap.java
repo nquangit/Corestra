@@ -115,11 +115,11 @@ public final class CorestraBootstrap {
         boolean freshCodes = storedFreshCodes == null || storedFreshCodes;
         dev.nquangit.corestra.http.transform.TotpReplayGuard.setEnabled(freshCodes);
         dev.nquangit.corestra.http.transform.TotpReplayGuard.setNotice(api.logging()::logToOutput);
-        // Opt-in: a wrong Date header (mixed backends, mislabeled zone) would break codes that work today.
-        String clockSkewPref = "corestra.totp.clockSkew";
-        boolean clockSkew = Boolean.TRUE.equals(api.persistence().preferences().getBoolean(clockSkewPref));
-        dev.nquangit.corestra.http.transform.TotpClockSkew.setEnabled(clockSkew);
-        dev.nquangit.corestra.http.transform.TotpClockSkew.setNotice(api.logging()::logToOutput);
+        String totpOffsetPref = "corestra.totp.clockOffsetSeconds";
+        Integer storedTotpOffset = api.persistence().preferences().getInteger(totpOffsetPref);
+        int totpOffset = storedTotpOffset == null ? 0 : Math.max(-dev.nquangit.corestra.http.transform.Totp.MAX_CLOCK_OFFSET_SECONDS,
+                Math.min(dev.nquangit.corestra.http.transform.Totp.MAX_CLOCK_OFFSET_SECONDS, storedTotpOffset));
+        dev.nquangit.corestra.http.transform.Totp.setClockOffsetSeconds(totpOffset);
         String jwtExpiryPref = "corestra.jwt.expiryPlanning";
         Boolean storedJwtExpiry = api.persistence().preferences().getBoolean(jwtExpiryPref);
         boolean jwtExpiry = storedJwtExpiry == null || storedJwtExpiry;
@@ -181,7 +181,7 @@ public final class CorestraBootstrap {
         ServiceRegistry registry = new ServiceRegistry(api, flowRepository, flowEngine);
         registry.registerCloseable(TransformGroups::reset);
         registry.registerCloseable(dev.nquangit.corestra.http.transform.TotpReplayGuard::reset);
-        registry.registerCloseable(dev.nquangit.corestra.http.transform.TotpClockSkew::reset);
+        registry.registerCloseable(() -> dev.nquangit.corestra.http.transform.Totp.setClockOffsetSeconds(0));
         registry.registerCloseable(dev.nquangit.corestra.http.transform.JwtExpiry::reset);
         registry.registerCloseable(globalRetryHandler);
         registry.registerCloseable(trafficOrigin);
@@ -373,14 +373,17 @@ public final class CorestraBootstrap {
             api.persistence().preferences().setBoolean(freshCodesPref, selected);
             dev.nquangit.corestra.http.transform.TotpReplayGuard.setEnabled(selected);
         });
-        javax.swing.JCheckBox clockSkewToggle = new javax.swing.JCheckBox(
-                "TOTP: correct for target clock skew learned from response Date headers (per host, applied at 5 s or more)",
-                clockSkew);
-        clockSkewToggle.addActionListener(e -> {
-            boolean selected = clockSkewToggle.isSelected();
-            api.persistence().preferences().setBoolean(clockSkewPref, selected);
-            dev.nquangit.corestra.http.transform.TotpClockSkew.setEnabled(selected);
+        int maxOffset = dev.nquangit.corestra.http.transform.Totp.MAX_CLOCK_OFFSET_SECONDS;
+        javax.swing.JSpinner totpOffsetSpinner = new javax.swing.JSpinner(
+                new javax.swing.SpinnerNumberModel(totpOffset, -maxOffset, maxOffset, 1));
+        totpOffsetSpinner.addChangeListener(e -> {
+            int seconds = (Integer) totpOffsetSpinner.getValue();
+            api.persistence().preferences().setInteger(totpOffsetPref, seconds);
+            dev.nquangit.corestra.http.transform.Totp.setClockOffsetSeconds(seconds);
         });
+        javax.swing.JPanel totpOffsetRow = new javax.swing.JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 4, 0));
+        totpOffsetRow.add(new javax.swing.JLabel("TOTP clock offset (seconds added to system time; 0 = use system time):"));
+        totpOffsetRow.add(totpOffsetSpinner);
         javax.swing.JCheckBox jwtExpiryToggle = new javax.swing.JCheckBox(
                 "Re-authenticate shortly before an extracted JWT expires (exp claim; never later than the configured TTL)",
                 jwtExpiry);
@@ -406,8 +409,9 @@ public final class CorestraBootstrap {
         extensionSettings.add(updateToggle);
         freshCodesToggle.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
         extensionSettings.add(freshCodesToggle);
-        clockSkewToggle.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
-        extensionSettings.add(clockSkewToggle);
+        totpOffsetRow.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
+        totpOffsetRow.setMaximumSize(totpOffsetRow.getPreferredSize());
+        extensionSettings.add(totpOffsetRow);
         jwtExpiryToggle.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
         extensionSettings.add(jwtExpiryToggle);
         var hotkeyPanel = new dev.nquangit.corestra.ui.project.HotkeySettingsPanel(hotkeys.current(), updated -> {

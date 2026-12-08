@@ -87,17 +87,6 @@ public final class AccessRequestTemplateRenderer {
                 unresolvedVariables.isEmpty());
     }
 
-    /**
-     * The base request's host with placeholders rendered (for TOTP clock-skew lookup), or null when it does
-     * not resolve. Renders the host only; never reserves TOTP codes unless the host itself names one.
-     */
-    public String renderHost(AccessRequestTemplate template, ScopedVariableStore store, RenderMode mode) {
-        StoredRequestTemplate base = template == null ? null : template.baseRequest();
-        if (base == null || base.host() == null || !base.host().contains("{{")) return base == null ? null : base.host();
-        RenderResult result = templateRenderer.render(base.host(), store, mode);
-        return result.unresolvedVariables().isEmpty() ? result.rendered() : null;
-    }
-
     private List<String> renderedHeaders(List<RenderResult> renderResults, int headerCount) {
         List<String> headers = new ArrayList<>();
         int firstHeaderIndex = 4;

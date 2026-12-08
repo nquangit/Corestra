@@ -26,6 +26,29 @@ class TotpReplayGuardTest {
     @AfterEach
     void tearDown() {
         TotpReplayGuard.reset();
+        Totp.setClockOffsetSeconds(0);
+    }
+
+    @Test
+    void clockOffsetShiftsCodesAndWindowsTogether() {
+        String atServerTime = Totp.code(SECRET, 60_250L);
+        Totp.setClockOffsetSeconds(2);
+        TotpReplayGuard.setEnabled(true);
+
+        assertEquals(57_500L, TotpReplayGuard.sendTime(SECRET, 57_500L));
+        long second = TotpReplayGuard.sendTime(SECRET, 57_500L);
+
+        assertEquals(58_250L, second); // server window starts at local 58 s
+        assertEquals(List.of(750L), sleeps);
+        assertEquals(atServerTime, Totp.code(SECRET, second));
+        assertEquals(30, Totp.secondsRemaining(SECRET, 58_000L));
+    }
+
+    @Test
+    void clockOffsetIsBounded() {
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> Totp.setClockOffsetSeconds(Totp.MAX_CLOCK_OFFSET_SECONDS + 1));
+        assertDoesNotThrow(() -> Totp.setClockOffsetSeconds(-Totp.MAX_CLOCK_OFFSET_SECONDS));
     }
 
     @Test
@@ -65,44 +88,6 @@ class TotpReplayGuardTest {
 
         assertEquals(60_250L, TotpReplayGuard.sendTime(SECRET, 59_000L));
         assertEquals(List.of(1_250L), sleeps);
-    }
-
-    @Test
-    void reservationFromAnotherClockFrameNeverBlocksForMinutes() {
-        TotpReplayGuard.setEnabled(true);
-        long local = 600_000_000L;
-        TotpReplayGuard.markUsed(SECRET, local);           // Ctrl+Alt+O copy in local time
-        long server = local - 300_000L;                     // send to a host whose clock is 300 s behind
-
-        assertEquals(server, TotpReplayGuard.sendTime(SECRET, server));
-        assertTrue(sleeps.isEmpty());
-        TotpReplayGuard.sendTime(SECRET, server);           // same server step: still never reused
-        assertEquals(1, sleeps.size());
-        assertTrue(sleeps.getFirst() <= 30_250L, sleeps.toString());
-    }
-
-    @Test
-    void stepSentInOneFrameIsNotReusedAfterACopyInAnotherFrame() {
-        TotpReplayGuard.setEnabled(true);
-        long local = 600_000_000L;
-        long server = local - 300_000L;
-        TotpReplayGuard.sendTime(SECRET, server);
-        TotpReplayGuard.markUsed(SECRET, local);
-
-        long codeTime = TotpReplayGuard.sendTime(SECRET, server);
-
-        assertEquals(Math.floorDiv(server, 30_000L) + 1, Math.floorDiv(codeTime, 30_000L));
-    }
-
-    @Test
-    void nextStepReservationInTheSameFrameStillWaits() {
-        TotpReplayGuard.setEnabled(true);
-        TotpReplayGuard.sendTime(SECRET, 59_000L);
-        TotpReplayGuard.sendTime(SECRET, 59_000L);          // reserves step 2 after waiting
-        sleeps.clear();
-
-        assertEquals(90_250L, TotpReplayGuard.sendTime(SECRET, 59_000L));
-        assertEquals(List.of(31_250L), sleeps);
     }
 
     @Test

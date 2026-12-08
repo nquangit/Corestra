@@ -592,7 +592,7 @@ public final class ValueTransformService {
         Integer digits = optionalInteger(settings, 0, "digits");
         Integer period = optionalInteger(settings, 1, "period");
         String algorithm = settings.length < 3 || settings[2].isBlank() ? null : settings[2].strip();
-        long now = TotpClockSkew.correct(clockMillis.getAsLong());
+        long now = clockMillis.getAsLong();
         long sendTime = guardTotp ? TotpReplayGuard.sendTime(value, now) : now;
         return Totp.code(value, digits, period, algorithm, sendTime);
     }

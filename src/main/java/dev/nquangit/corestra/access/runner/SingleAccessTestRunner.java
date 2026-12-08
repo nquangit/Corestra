@@ -972,19 +972,6 @@ public final class SingleAccessTestRunner {
             ScopedVariableStore store,
             RenderMode mode,
             List<String> warnings) {
-        // Send-time TOTP codes (inject rules, provider/actor auth) use this step's target clock skew.
-        return dev.nquangit.corestra.http.transform.TotpClockSkew.forHost(step.requestTemplate().host(),
-                () -> prepareFlowStepForHost(step, context, authProfile, authProvider, store, mode, warnings));
-    }
-
-    private StepPreparation prepareFlowStepForHost(
-            FlowStep step,
-            Map<String, String> context,
-            AuthProfile authProfile,
-            AuthProvider authProvider,
-            ScopedVariableStore store,
-            RenderMode mode,
-            List<String> warnings) {
         // Strip the browsing user's captured identity before inject rules and actor auth run, so the
         // step is sent strictly as the tested actor (explicit inject rules still apply afterwards).
         StoredRequestTemplate template = CapturedIdentityScrubber.forActor(authProfile,
@@ -1353,18 +1340,6 @@ public final class SingleAccessTestRunner {
         ScopedVariableStore store = storeFactory.from(env, authProfile.state(), dataProfile, scenario, legacy);
         AccessRequestTemplate actorTemplate = CapturedIdentityScrubber.forActor(authProfile,
                 isManual(authProfile) ? null : authProvider).scrub(template);
-        // Send-time TOTP codes in this request use the clock skew of its (rendered) target host.
-        return dev.nquangit.corestra.http.transform.TotpClockSkew.forHost(templateRenderer.renderHost(actorTemplate, store, mode),
-                () -> prepareTargetRequestForHost(actorTemplate, authProfile, authProvider, store, mode, baseWarnings));
-    }
-
-    private PreparedTargetRequest prepareTargetRequestForHost(
-            AccessRequestTemplate actorTemplate,
-            AuthProfile authProfile,
-            AuthProvider authProvider,
-            ScopedVariableStore store,
-            RenderMode mode,
-            List<String> baseWarnings) {
         RenderedAccessRequest rendered = templateRenderer.render(actorTemplate, store, mode);
         List<String> renderWarnings = warnings(baseWarnings, rendered.warnings());
         if (!rendered.success()) {

@@ -1,7 +1,6 @@
 package dev.nquangit.corestra.flow.rule;
 
 import dev.nquangit.corestra.http.transform.Totp;
-import dev.nquangit.corestra.http.transform.TotpClockSkew;
 import dev.nquangit.corestra.http.transform.TotpReplayGuard;
 
 import java.util.ArrayList;
@@ -65,7 +64,7 @@ public final class InjectValueTemplate {
     /** Current code for a stored secret; the error names the variable, never the secret. */
     public static String totpCode(String key, String secret) {
         try {
-            long now = TotpClockSkew.correct(System.currentTimeMillis());
+            long now = System.currentTimeMillis();
             return Totp.code(secret, TotpReplayGuard.sendTime(secret, now));
         } catch (IllegalArgumentException exception) {
             throw new IllegalArgumentException("TOTP secret in '" + key + "' is invalid: " + exception.getMessage(),

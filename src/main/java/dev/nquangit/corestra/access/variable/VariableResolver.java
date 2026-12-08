@@ -1,7 +1,6 @@
 package dev.nquangit.corestra.access.variable;
 
 import dev.nquangit.corestra.http.transform.Totp;
-import dev.nquangit.corestra.http.transform.TotpClockSkew;
 import dev.nquangit.corestra.http.transform.TotpReplayGuard;
 
 import java.util.HashMap;
@@ -117,7 +116,7 @@ public final class VariableResolver {
         }
         try {
             String secretValue = secret.value().orElseThrow();
-            long now = TotpClockSkew.correct(System.currentTimeMillis());
+            long now = System.currentTimeMillis();
             String code = Totp.code(secretValue, guardTotp ? TotpReplayGuard.sendTime(secretValue, now) : now);
             return ResolutionResult.resolved(code, secret.ref().orElseThrow(), secret.warning());
         } catch (IllegalArgumentException exception) {

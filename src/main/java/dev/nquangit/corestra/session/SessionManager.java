@@ -975,7 +975,7 @@ public final class SessionManager {
             }
             if (matcher.group(1) != null) {
                 try {
-                    long now = dev.nquangit.corestra.http.transform.TotpClockSkew.correct(clock.millis());
+                    long now = clock.millis();
                     value = dev.nquangit.corestra.http.transform.Totp.code(value,
                             dev.nquangit.corestra.http.transform.TotpReplayGuard.sendTime(value, now));
                 } catch (IllegalArgumentException invalidSecret) {

@@ -42,12 +42,10 @@ public final class TotpReplayGuard {
         if (parsed == null) return nowMillis;
         Usage usage = USAGE.computeIfAbsent(parsed.key(), ignored -> new Usage());
         synchronized (usage) {
-            long step = Math.floorDiv(nowMillis, parsed.periodMillis());
-            // First unused step: codes depend only on the step number, so steps reserved in another
-            // clock frame (local-time copy, a host with a different TotpClockSkew offset) never block for minutes.
-            long target = step;
-            while (usage.used.contains(target)) target++;
-            long boundary = target * parsed.periodMillis();
+            long offset = Totp.clockOffsetMillis();
+            long step = Math.floorDiv(nowMillis + offset, parsed.periodMillis());
+            long target = usage.last == null ? step : Math.max(step, usage.last + 1);
+            long boundary = target * parsed.periodMillis() - offset; // local time of the step start
             long wait = boundary - nowMillis;
             if (wait > 0) {
                 long waitSeconds = Math.floorDiv(wait + 999L, 1_000L);
@@ -59,10 +57,10 @@ public final class TotpReplayGuard {
                     Thread.currentThread().interrupt();
                     throw new IllegalStateException("Interrupted while waiting for a fresh TOTP code", exception);
                 }
-                usage.reserve(target);
+                usage.last = target;
                 return Math.max(nowMillis, boundary + 250L);
             }
-            usage.reserve(target);
+            usage.last = target;
             return nowMillis;
         }
     }
@@ -74,8 +72,8 @@ public final class TotpReplayGuard {
         if (parsed == null) return;
         Usage usage = USAGE.computeIfAbsent(parsed.key(), ignored -> new Usage());
         synchronized (usage) {
-            long step = Math.floorDiv(nowMillis, parsed.periodMillis());
-            usage.reserve(step);
+            long step = Math.floorDiv(nowMillis + Totp.clockOffsetMillis(), parsed.periodMillis());
+            usage.last = usage.last == null ? step : Math.max(step, usage.last);
         }
     }
 
@@ -100,14 +98,7 @@ public final class TotpReplayGuard {
     }
 
     private static final class Usage {
-        private static final int MAX_STEPS = 64;
-        private final java.util.TreeSet<Long> used = new java.util.TreeSet<>();
-
-        /** Records a sent step; no step-based pruning, as another clock frame may still be on an older step. */
-        private void reserve(long step) {
-            used.add(step);
-            while (used.size() > MAX_STEPS) used.pollFirst();
-        }
+        private Long last;
     }
 
     private record Parsed(String key, int periodSeconds, long periodMillis) { }

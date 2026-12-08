@@ -83,16 +83,6 @@ public final class CorestraTrafficOrigin implements HttpHandler, AutoCloseable {
     }
 
     @Override public ResponseReceivedAction handleHttpResponseReceived(HttpResponseReceived response) {
-        // Passive TOTP clock-skew learning from each response's Date header (no-op unless enabled).
-        if (dev.nquangit.corestra.http.transform.TotpClockSkew.isEnabled()) {
-            try {
-                var service = response.initiatingRequest() == null ? null : response.initiatingRequest().httpService();
-                dev.nquangit.corestra.http.transform.TotpClockSkew.observe(service == null ? null : service.host(),
-                        response.headerValue("Date"), response.hasHeader("Age"), System.currentTimeMillis());
-            } catch (RuntimeException ignored) {
-                // Observation must never affect the response.
-            }
-        }
         return ResponseReceivedAction.continueWith(response);
     }
 
