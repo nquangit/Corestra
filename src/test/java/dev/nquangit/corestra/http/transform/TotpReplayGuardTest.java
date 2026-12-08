@@ -68,44 +68,6 @@ class TotpReplayGuardTest {
     }
 
     @Test
-    void reservationFromAnotherClockFrameNeverBlocksForMinutes() {
-        TotpReplayGuard.setEnabled(true);
-        long local = 600_000_000L;
-        TotpReplayGuard.markUsed(SECRET, local);           // Ctrl+Alt+O copy in local time
-        long server = local - 300_000L;                     // send to a host whose clock is 300 s behind
-
-        assertEquals(server, TotpReplayGuard.sendTime(SECRET, server));
-        assertTrue(sleeps.isEmpty());
-        TotpReplayGuard.sendTime(SECRET, server);           // same server step: still never reused
-        assertEquals(1, sleeps.size());
-        assertTrue(sleeps.getFirst() <= 30_250L, sleeps.toString());
-    }
-
-    @Test
-    void stepSentInOneFrameIsNotReusedAfterACopyInAnotherFrame() {
-        TotpReplayGuard.setEnabled(true);
-        long local = 600_000_000L;
-        long server = local - 300_000L;
-        TotpReplayGuard.sendTime(SECRET, server);
-        TotpReplayGuard.markUsed(SECRET, local);
-
-        long codeTime = TotpReplayGuard.sendTime(SECRET, server);
-
-        assertEquals(Math.floorDiv(server, 30_000L) + 1, Math.floorDiv(codeTime, 30_000L));
-    }
-
-    @Test
-    void nextStepReservationInTheSameFrameStillWaits() {
-        TotpReplayGuard.setEnabled(true);
-        TotpReplayGuard.sendTime(SECRET, 59_000L);
-        TotpReplayGuard.sendTime(SECRET, 59_000L);          // reserves step 2 after waiting
-        sleeps.clear();
-
-        assertEquals(90_250L, TotpReplayGuard.sendTime(SECRET, 59_000L));
-        assertEquals(List.of(31_250L), sleeps);
-    }
-
-    @Test
     void invalidSecretsNeverEscapeFromTheGuard() {
         TotpReplayGuard.setEnabled(true);
 

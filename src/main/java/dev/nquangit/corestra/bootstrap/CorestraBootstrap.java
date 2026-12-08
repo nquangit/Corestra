@@ -115,11 +115,6 @@ public final class CorestraBootstrap {
         boolean freshCodes = storedFreshCodes == null || storedFreshCodes;
         dev.nquangit.corestra.http.transform.TotpReplayGuard.setEnabled(freshCodes);
         dev.nquangit.corestra.http.transform.TotpReplayGuard.setNotice(api.logging()::logToOutput);
-        // Opt-in: a wrong Date header (mixed backends, mislabeled zone) would break codes that work today.
-        String clockSkewPref = "corestra.totp.clockSkew";
-        boolean clockSkew = Boolean.TRUE.equals(api.persistence().preferences().getBoolean(clockSkewPref));
-        dev.nquangit.corestra.http.transform.TotpClockSkew.setEnabled(clockSkew);
-        dev.nquangit.corestra.http.transform.TotpClockSkew.setNotice(api.logging()::logToOutput);
         String jwtExpiryPref = "corestra.jwt.expiryPlanning";
         Boolean storedJwtExpiry = api.persistence().preferences().getBoolean(jwtExpiryPref);
         boolean jwtExpiry = storedJwtExpiry == null || storedJwtExpiry;
@@ -181,7 +176,6 @@ public final class CorestraBootstrap {
         ServiceRegistry registry = new ServiceRegistry(api, flowRepository, flowEngine);
         registry.registerCloseable(TransformGroups::reset);
         registry.registerCloseable(dev.nquangit.corestra.http.transform.TotpReplayGuard::reset);
-        registry.registerCloseable(dev.nquangit.corestra.http.transform.TotpClockSkew::reset);
         registry.registerCloseable(dev.nquangit.corestra.http.transform.JwtExpiry::reset);
         registry.registerCloseable(globalRetryHandler);
         registry.registerCloseable(trafficOrigin);
@@ -373,14 +367,6 @@ public final class CorestraBootstrap {
             api.persistence().preferences().setBoolean(freshCodesPref, selected);
             dev.nquangit.corestra.http.transform.TotpReplayGuard.setEnabled(selected);
         });
-        javax.swing.JCheckBox clockSkewToggle = new javax.swing.JCheckBox(
-                "TOTP: correct for target clock skew learned from response Date headers (per host, applied at 5 s or more)",
-                clockSkew);
-        clockSkewToggle.addActionListener(e -> {
-            boolean selected = clockSkewToggle.isSelected();
-            api.persistence().preferences().setBoolean(clockSkewPref, selected);
-            dev.nquangit.corestra.http.transform.TotpClockSkew.setEnabled(selected);
-        });
         javax.swing.JCheckBox jwtExpiryToggle = new javax.swing.JCheckBox(
                 "Re-authenticate shortly before an extracted JWT expires (exp claim; never later than the configured TTL)",
                 jwtExpiry);
@@ -406,8 +392,6 @@ public final class CorestraBootstrap {
         extensionSettings.add(updateToggle);
         freshCodesToggle.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
         extensionSettings.add(freshCodesToggle);
-        clockSkewToggle.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
-        extensionSettings.add(clockSkewToggle);
         jwtExpiryToggle.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
         extensionSettings.add(jwtExpiryToggle);
         var hotkeyPanel = new dev.nquangit.corestra.ui.project.HotkeySettingsPanel(hotkeys.current(), updated -> {

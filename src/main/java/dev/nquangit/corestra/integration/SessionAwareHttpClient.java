@@ -109,9 +109,8 @@ public final class SessionAwareHttpClient implements HttpClient {
         // 5–9. Run with guard active so any auth-refresh HTTP calls don't loop back here.
         try {
             SessionGuard.enter();
-            String host = request.httpService() == null ? null : request.httpService().host();
-            SessionInjectionPlan plan = dev.nquangit.corestra.http.transform.TotpClockSkew.forHost(host, () -> manager.prepareInjectionRules(
-                    selection.profile().orElseThrow(), context));
+            SessionInjectionPlan plan = manager.prepareInjectionRules(
+                    selection.profile().orElseThrow(), context);
             List<InjectRule> rules = plan.rules();
             if (rules.isEmpty()) {
                 return delegate.send(request, sendModeOverride);

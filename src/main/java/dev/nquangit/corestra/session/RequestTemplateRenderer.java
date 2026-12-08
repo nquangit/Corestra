@@ -1,7 +1,6 @@
 package dev.nquangit.corestra.session;
 
 import dev.nquangit.corestra.http.transform.Totp;
-import dev.nquangit.corestra.http.transform.TotpClockSkew;
 import dev.nquangit.corestra.http.transform.TotpReplayGuard;
 
 import java.util.LinkedHashSet;
@@ -43,7 +42,7 @@ public final class RequestTemplateRenderer {
             String value = variables.get(matcher.group(2));
             if (value != null && matcher.group(1) != null) {
                 try {
-                    value = Totp.code(value, TotpReplayGuard.sendTime(value, TotpClockSkew.correct(epochMillis)));
+                    value = Totp.code(value, TotpReplayGuard.sendTime(value, epochMillis));
                 } catch (IllegalArgumentException invalidSecret) {
                     value = null;
                 }

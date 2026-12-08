@@ -106,12 +106,6 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
 - `http.transform.TotpReplayGuard` (process-wide, enabled by bootstrap from preference `corestra.totp.freshCodes`, default on): every send-time TOTP
   (`{{totp:}}` renderers, `totp` transform) reserves its time-step per secret and waits for the next step if already used; race runs,
   Access preview/validation and the transform tester use non-guarded paths (`VariableResolver(provider,false)`, `ValueTransformService.preview()`).
-  `http.transform.TotpClockSkew` (opt-in pref `corestra.totp.clockSkew`, default off): `CorestraTrafficOrigin` passively feeds every
-  response's `Date` (per host, median of 5, 30 min TTL, `Age`/>10 min ignored); send-time sites call `TotpClockSkew.correct(now)` before
-  the guard, using the service host set by `forHost` (StepExecutor, CorestraSessionHttpHandler, SessionAwareHttpClient, SingleAccessTestRunner,
-  AccessTargetRequestPreparer; Access hosts rendered first via `AccessRequestTemplateRenderer.renderHost`); InjectionService only falls back
-  to the Host header (`forHostIfUnset`). No host in scope (previews, tester, Ctrl+Alt+O) = local time; applied at |offset| ≥ 5 s.
-  The guard tracks used step numbers (not a last step), so reservations from another clock frame never block for minutes.
   Transforms `hmac`/`hmacBase64:ALG:KEY`, `pkceS256`, `base64Url*`, `jwtHeader`/`jwtPayload`/`jwtClaim:PATH`; InjectionService renders `{{var}}` in transform args.
   `{{pkce.verifier}}`/`{{pkce.challenge}}` (`http.transform.PkceValues`): verifier = Base64URL(HMAC-SHA256(process key, runId)), one per
   flow run; overlaid in `StepExecutor` and `AutoTriggerHttpHandler`, always overriding stored keys; never "missing" (`referencedVariableKeys`).
