@@ -67,4 +67,12 @@ class QrDecodeTransformTest {
                 List.of("qrDecode", "uppercase")).value());
         assertTrue(ValueTransformService.sendTimeOnlyError(List.of("qrDecode")).isEmpty());
     }
+
+    @Test
+    void rawBodyHoldingBase64TextDecodes() {
+        // A BODY_RAW extract of a JSON-less Base64 body arrives as bytes, not as an image.
+        String base64 = Base64.getEncoder().encodeToString(QrCodesTest.qrPng("raw base64"));
+        assertEquals("raw base64", service.applyBytes(
+                base64.getBytes(java.nio.charset.StandardCharsets.US_ASCII), List.of("qrDecode")).value());
+    }
 }

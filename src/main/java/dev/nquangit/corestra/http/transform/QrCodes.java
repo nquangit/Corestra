@@ -12,9 +12,11 @@ import com.google.zxing.qrcode.QRCodeReader;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
 import javax.imageio.stream.ImageInputStream;
+import javax.imageio.stream.MemoryCacheImageInputStream;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Iterator;
@@ -26,12 +28,15 @@ import java.util.regex.Pattern;
 
 /** Decodes QR text from common raster images without interpreting the payload. */
 public final class QrCodes {
-    private static final long MAX_PIXELS = 40_000_000L;
+    /** QR-sized pixel cap (~10 bytes per pixel while decoding); still fits a 3840x2160 screenshot. */
+    public static final long MAX_PIXELS = 4096L * 2048L;
+    /** Encoded image size cap. */
+    public static final int MAX_BYTES = 10 * 1024 * 1024;
     private static final String IMAGE_ERROR = "input is not a readable image (PNG, JPEG, GIF or BMP)";
     private static final String BASE64_ERROR =
             "expected image bytes, a data:image/...;base64 URI, or Base64 image data";
     private static final Pattern DATA_URI = Pattern.compile(
-            "^data:image/[^;,\\s]+;base64,(.*)$", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+            "^data:image/[^;,\\s]+(?:;[^;,]*)*;base64,(.*)$", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
     private static final Map<DecodeHintType, Object> HINTS = Map.of(
             DecodeHintType.TRY_HARDER, true,
             DecodeHintType.CHARACTER_SET, "UTF-8",
@@ -40,36 +45,73 @@ public final class QrCodes {
     private QrCodes() {
     }
 
-    /** Decodes one QR, or all distinct QR texts in reader order when {@code all} is true. */
+    /**
+     * Decodes one QR, or all distinct QR texts in reader order when {@code all} is true. Bytes that are not an
+     * image but ASCII Base64 or a {@code data:image} URI (a raw Base64 body) are decoded once more as such.
+     */
     public static List<String> decode(byte[] image, boolean all) {
+        return decode(image, all, true);
+    }
+
+    /** Rejects images over {@link #MAX_PIXELS}; call before allocating any raster. */
+    public static void checkSize(int width, int height) {
+        if ((long) width * height > MAX_PIXELS) {
+            throw new SizeException("image exceeds " + MAX_PIXELS + " pixels; crop it to the QR code");
+        }
+    }
+
+    private static List<String> decode(byte[] image, boolean all, boolean textFallback) {
         if (image == null || image.length == 0) {
             throw new IllegalArgumentException("input is empty");
         }
-        // Dimensions come from the header before any raster is allocated: a tiny hostile PNG may declare 100k x 100k.
-        long pixels;
-        BufferedImage buffered = null;
-        try (ImageInputStream input = ImageIO.createImageInputStream(new ByteArrayInputStream(image))) {
-            Iterator<ImageReader> readers = input == null ? null : ImageIO.getImageReaders(input);
-            if (readers == null || !readers.hasNext()) {
-                throw new IOException("no image reader");
+        if (image.length > MAX_BYTES) {
+            throw new IllegalArgumentException("image exceeds " + MAX_BYTES + " bytes");
+        }
+        BufferedImage buffered = read(image);
+        if (buffered != null) {
+            return decode(buffered, all);
+        }
+        if (!textFallback || !isAscii(image)) {
+            throw new IllegalArgumentException(IMAGE_ERROR);
+        }
+        byte[] decoded;
+        try {
+            decoded = imageBytes(new String(image, StandardCharsets.US_ASCII));
+        } catch (IllegalArgumentException notBase64) {
+            throw new IllegalArgumentException(IMAGE_ERROR);
+        }
+        return decode(decoded, all, false);
+    }
+
+    /** Reads the image, or returns null when no ImageIO reader recognises the bytes. */
+    private static BufferedImage read(byte[] image) {
+        // In-memory stream: the default ImageIO cache would copy every image to java.io.tmpdir.
+        try (ImageInputStream input = new MemoryCacheImageInputStream(new ByteArrayInputStream(image))) {
+            Iterator<ImageReader> readers = ImageIO.getImageReaders(input);
+            if (!readers.hasNext()) {
+                return null;
             }
             ImageReader reader = readers.next();
             try {
                 reader.setInput(input, true, true);
-                pixels = (long) reader.getWidth(0) * reader.getHeight(0);
-                if (pixels <= MAX_PIXELS) {
-                    buffered = reader.read(0);
-                }
+                // Header dimensions first: a tiny hostile PNG may declare 100k x 100k pixels.
+                checkSize(reader.getWidth(0), reader.getHeight(0));
+                return reader.read(0);
             } finally {
                 reader.dispose();
             }
+        } catch (SizeException tooLarge) {
+            throw tooLarge;
         } catch (IOException | RuntimeException exception) {
             throw new IllegalArgumentException(IMAGE_ERROR, exception);
         }
-        if (pixels > MAX_PIXELS) {
-            throw new IllegalArgumentException("image exceeds 40000000 pixels");
+    }
+
+    private static boolean isAscii(byte[] bytes) {
+        for (byte value : bytes) {
+            if (value < 0) return false;
         }
-        return decode(buffered, all);
+        return true;
     }
 
     /** Decodes one QR, or all distinct QR texts in reader order when {@code all} is true. */
@@ -79,9 +121,7 @@ public final class QrCodes {
         }
         int width = image.getWidth();
         int height = image.getHeight();
-        if ((long) width * height > MAX_PIXELS) {
-            throw new IllegalArgumentException("image exceeds 40000000 pixels");
-        }
+        checkSize(width, height);
         int[] pixels = image.getRGB(0, 0, width, height, null, 0, width);
         BinaryBitmap bitmap = new BinaryBitmap(new HybridBinarizer(
                 new RGBLuminanceSource(width, height, pixels)));
@@ -104,7 +144,10 @@ public final class QrCodes {
         if (text == null) {
             throw new IllegalArgumentException(BASE64_ERROR);
         }
-        Matcher dataUri = DATA_URI.matcher(text);
+        if (text.length() > MAX_BYTES * 2) {
+            throw new IllegalArgumentException("image exceeds " + MAX_BYTES + " bytes");
+        }
+        Matcher dataUri = DATA_URI.matcher(text.strip());
         String encoded = (dataUri.matches() ? dataUri.group(1) : text).replaceAll("\\s", "");
         try {
             return Base64.getDecoder().decode(padded(encoded));
@@ -123,5 +166,11 @@ public final class QrCodes {
             throw new IllegalArgumentException(BASE64_ERROR);
         }
         return remainder == 0 ? encoded : encoded + "=".repeat(4 - remainder);
+    }
+
+    private static final class SizeException extends IllegalArgumentException {
+        private SizeException(String message) {
+            super(message);
+        }
     }
 }

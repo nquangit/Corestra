@@ -20,8 +20,10 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
-class QrCodesTest {
+/** QR decoding; {@link #qrPng} is shared with the TOTP panel tests. */
+public class QrCodesTest {
     private static final String OTPAUTH = "otpauth://totp/ACME:alice?secret=GEZDGNBVGY3TQOJQ&issuer=ACME";
 
     @Test
@@ -68,7 +70,47 @@ class QrCodesTest {
         java.nio.ByteBuffer.wrap(png, 29, 4).putInt((int) crc.getValue());
         IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
                 () -> QrCodes.decode(png, false));
-        assertEquals("image exceeds 40000000 pixels", error.getMessage());
+        assertTrue(error.getMessage().startsWith("image exceeds " + QrCodes.MAX_PIXELS + " pixels"), error.getMessage());
+    }
+
+    @Test
+    void capsPixelsAndInputBytesToQrSizedImages() throws IOException {
+        // A blank 3000x3000 PNG is a few KB but would cost ~90 MB to decode; QR images are far smaller.
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(3000, 3000, BufferedImage.TYPE_BYTE_BINARY), "png", out);
+        var tooManyPixels = assertThrows(IllegalArgumentException.class,
+                () -> QrCodes.decode(out.toByteArray(), false));
+        assertTrue(tooManyPixels.getMessage().startsWith("image exceeds"), tooManyPixels.getMessage());
+
+        var tooManyBytes = assertThrows(IllegalArgumentException.class,
+                () -> QrCodes.decode(new byte[QrCodes.MAX_BYTES + 1], false));
+        assertEquals("image exceeds " + QrCodes.MAX_BYTES + " bytes", tooManyBytes.getMessage());
+        assertThrows(IllegalArgumentException.class,
+                () -> QrCodes.imageBytes("A".repeat(QrCodes.MAX_BYTES * 2 + 4)));
+
+        assertThrows(IllegalArgumentException.class, () -> QrCodes.checkSize(4000, 4000));
+        QrCodes.checkSize(1920, 1080);
+    }
+
+    @Test
+    void rawBytesHoldingBase64TextOrADataUriAreDecodedToo() {
+        byte[] png = qrPng("ascii image");
+        String base64 = Base64.getEncoder().encodeToString(png);
+        assertEquals(List.of("ascii image"),
+                QrCodes.decode(base64.getBytes(java.nio.charset.StandardCharsets.US_ASCII), false));
+        assertEquals(List.of("ascii image"), QrCodes.decode(("data:image/png;base64," + base64)
+                .getBytes(java.nio.charset.StandardCharsets.US_ASCII), false));
+        var text = assertThrows(IllegalArgumentException.class, () -> QrCodes.decode(
+                "plain words".getBytes(java.nio.charset.StandardCharsets.US_ASCII), false));
+        assertEquals("input is not a readable image (PNG, JPEG, GIF or BMP)", text.getMessage());
+    }
+
+    @Test
+    void dataUriMayCarryExtraParameters() {
+        byte[] png = qrPng("params");
+        String base64 = Base64.getEncoder().encodeToString(png);
+        assertArrayEquals(png, QrCodes.imageBytes("data:image/png;charset=utf-8;name=qr.png;base64," + base64));
+        assertArrayEquals(png, QrCodes.imageBytes("DATA:IMAGE/PNG;BASE64," + base64));
     }
 
     @Test
@@ -86,7 +128,7 @@ class QrCodesTest {
                 invalid.getMessage());
     }
 
-    static byte[] qrPng(String text) {
+    public static byte[] qrPng(String text) {
         try {
             BitMatrix matrix = new QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 300, 300,
                     Map.of(EncodeHintType.CHARACTER_SET, "UTF-8"));
