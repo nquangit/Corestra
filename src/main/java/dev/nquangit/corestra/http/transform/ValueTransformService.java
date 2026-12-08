@@ -57,8 +57,6 @@ public final class ValueTransformService {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final Pattern HTML_ENTITY = Pattern.compile(
             "&(#[xX][0-9a-fA-F]+|#[0-9]+|[A-Za-z][A-Za-z0-9]*);");
-    private static final Pattern UNICODE_ESCAPE = Pattern.compile(
-            "\\\\u([0-9a-fA-F]{4})|\\\\x([0-9a-fA-F]{2})");
     static final int MAX_DECOMPRESSED_BYTES = 16 * 1024 * 1024;
     private final LongSupplier clockMillis;
     private final boolean guardTotp;
@@ -157,10 +155,25 @@ public final class ValueTransformService {
      * @return a type error, or empty when the chain explicitly produces text
      */
     public Optional<String> validateBytesChain(List<String> transforms) {
+        return validateChain(transforms, PipelineState.RAW);
+    }
+
+    /**
+     * Checks type transitions for a chain applied to text, such as a non-BODY_RAW extractor,
+     * so a chain that leaves raw bytes (for example {@code base64Decode, gunzip}) is rejected.
+     *
+     * @param transforms ordered transform specifications
+     * @return a type error, or empty when the chain ends with text
+     */
+    public Optional<String> validateTextChain(List<String> transforms) {
+        return validateChain(transforms, PipelineState.TEXT);
+    }
+
+    private Optional<String> validateChain(List<String> transforms, PipelineState start) {
         List<String> chain = transforms == null ? List.of() : transforms;
         PipelineState state;
         try {
-            state = validateBytesSequence(chain, PipelineState.RAW, 0, new LinkedHashSet<>());
+            state = validateBytesSequence(chain, start, 0, new LinkedHashSet<>());
         } catch (ChainValidationFailure failure) {
             return Optional.of(failure.getMessage());
         }
@@ -368,7 +381,12 @@ public final class ValueTransformService {
         if (bytes.length == 0) throw new IllegalArgumentException("invalid deflate data: empty input");
         Inflater inflater = raw ? new Inflater(true) : new Inflater();
         try (InflaterInputStream input = new InflaterInputStream(new ByteArrayInputStream(bytes), inflater)) {
-            return readDecompressed(input);
+            byte[] output = readDecompressed(input);
+            // InflaterInputStream reports EOF instead of failing when the stream needs a preset dictionary.
+            if (inflater.needsDictionary()) {
+                throw new IllegalArgumentException("zlib stream requires a preset dictionary, which is not supported");
+            }
+            return output;
         } catch (IOException exception) {
             throw new IllegalArgumentException("invalid deflate data: " + exception.getMessage(), exception);
         } finally {
@@ -456,17 +474,24 @@ public final class ValueTransformService {
     }
 
     private String decodeNumericHtmlEntity(String entity) {
+        boolean hex = entity.length() > 1 && (entity.charAt(1) == 'x' || entity.charAt(1) == 'X');
+        int codePoint;
         try {
-            boolean hex = entity.length() > 1 && (entity.charAt(1) == 'x' || entity.charAt(1) == 'X');
-            int codePoint = Integer.parseInt(entity.substring(hex ? 2 : 1), hex ? 16 : 10);
-            if (!Character.isValidCodePoint(codePoint)
-                    || codePoint >= Character.MIN_SURROGATE && codePoint <= Character.MAX_SURROGATE) {
-                return null;
-            }
-            return new String(Character.toChars(codePoint));
-        } catch (NumberFormatException exception) {
-            return null;
+            codePoint = Integer.parseInt(entity.substring(hex ? 2 : 1), hex ? 16 : 10);
+        } catch (NumberFormatException overflow) {
+            return "�";
         }
+        // HTML5 numeric character reference rules: NUL, surrogates and out-of-range values become U+FFFD.
+        if (codePoint == 0 || !Character.isValidCodePoint(codePoint)
+                || codePoint >= Character.MIN_SURROGATE && codePoint <= Character.MAX_SURROGATE) {
+            return "�";
+        }
+        if (codePoint >= 0x80 && codePoint <= 0x9F) {
+            // C1 controls are remapped through windows-1252; its five undefined bytes keep their code point.
+            String mapped = new String(new byte[]{(byte) codePoint}, Charset.forName("windows-1252"));
+            if (!mapped.equals("�")) return mapped;
+        }
+        return new String(Character.toChars(codePoint));
     }
 
     private String htmlEncode(String value) {
@@ -487,25 +512,72 @@ public final class ValueTransformService {
     }
 
     private String jsonUnescape(String value) {
+        String decoded;
         try {
-            return JSON.readerFor(String.class)
+            decoded = JSON.readerFor(String.class)
                     .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
                     .readValue("\"" + value + "\"");
         } catch (JsonProcessingException exception) {
-            throw new IllegalArgumentException(
-                    "invalid JSON string escape: " + exception.getOriginalMessage(), exception);
+            // Fixed message: Jackson's text can quote the (possibly secret) input.
+            throw new IllegalArgumentException("invalid JSON string escape");
         }
+        for (int index = 0; index < decoded.length(); index++) {
+            char current = decoded.charAt(index);
+            if (Character.isHighSurrogate(current) && index + 1 < decoded.length()
+                    && Character.isLowSurrogate(decoded.charAt(index + 1))) {
+                index++;
+            } else if (Character.isSurrogate(current)) {
+                throw new IllegalArgumentException("invalid JSON string escape: unpaired surrogate");
+            }
+        }
+        return decoded;
     }
 
     private String unicodeUnescape(String value) {
-        Matcher matcher = UNICODE_ESCAPE.matcher(value);
         StringBuilder decoded = new StringBuilder(value.length());
-        while (matcher.find()) {
-            int code = Integer.parseInt(matcher.group(1) != null ? matcher.group(1) : matcher.group(2), 16);
-            matcher.appendReplacement(decoded, Matcher.quoteReplacement(String.valueOf((char) code)));
+        ByteArrayOutputStream byteRun = new ByteArrayOutputStream();
+        int index = 0;
+        while (index < value.length()) {
+            char current = value.charAt(index);
+            if (current == '\\' && isHex(value, index + 2, 2) && value.charAt(index + 1) == 'x') {
+                byteRun.write(Integer.parseInt(value.substring(index + 2, index + 4), 16));
+                index += 4;
+                continue;
+            }
+            flushByteRun(decoded, byteRun);
+            if (current == '\\' && index + 1 < value.length() && value.charAt(index + 1) == '\\') {
+                decoded.append("\\\\");
+                index += 2;
+            } else if (current == '\\' && isHex(value, index + 2, 4) && value.charAt(index + 1) == 'u') {
+                decoded.append((char) Integer.parseInt(value.substring(index + 2, index + 6), 16));
+                index += 6;
+            } else {
+                decoded.append(current);
+                index++;
+            }
         }
-        matcher.appendTail(decoded);
+        flushByteRun(decoded, byteRun);
         return decoded.toString();
+    }
+
+    private static boolean isHex(String value, int start, int length) {
+        if (start + length > value.length()) return false;
+        for (int index = start; index < start + length; index++) {
+            if (Character.digit(value.charAt(index), 16) < 0) return false;
+        }
+        return true;
+    }
+
+    /** Decodes a run of consecutive \xHH bytes as UTF-8, or as Latin-1 per byte when it is not valid UTF-8. */
+    private static void flushByteRun(StringBuilder decoded, ByteArrayOutputStream byteRun) {
+        if (byteRun.size() == 0) return;
+        byte[] bytes = byteRun.toByteArray();
+        byteRun.reset();
+        try {
+            decoded.append(StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)));
+        } catch (CharacterCodingException notUtf8) {
+            decoded.append(new String(bytes, StandardCharsets.ISO_8859_1));
+        }
     }
 
     private String totp(String value, String argument) {

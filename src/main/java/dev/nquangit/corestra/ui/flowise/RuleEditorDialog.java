@@ -429,12 +429,13 @@ public final class RuleEditorDialog extends JDialog {
                 Optional<String> syntaxError = JsonBodyExtractor.validateSelector(selector);
                 if (syntaxError.isPresent()) { errorLabel.setText(syntaxError.get()); return; }
             }
-            if (type == ExtractRule.ExtractorType.BODY_RAW) {
-                Optional<String> typeError = new ValueTransformService().validateBytesChain(transforms);
-                if (typeError.isPresent()) {
-                    errorLabel.setText(typeError.orElseThrow());
-                    return;
-                }
+            ValueTransformService transformService = new ValueTransformService();
+            Optional<String> typeError = type == ExtractRule.ExtractorType.BODY_RAW
+                    ? transformService.validateBytesChain(transforms)
+                    : transformService.validateTextChain(transforms);
+            if (typeError.isPresent()) {
+                errorLabel.setText(typeError.orElseThrow());
+                return;
             }
 
             ExtractRule saved = createExtractRule(

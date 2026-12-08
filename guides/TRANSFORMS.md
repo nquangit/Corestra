@@ -92,11 +92,11 @@ Tên operation không phân biệt hoa/thường. Các đối số là văn bả
 | `jwtHeader`, `jwtPayload` | Giải mã phần header / payload của JWT thành JSON, **không** kiểm tra chữ ký | `eyJhbGciOi…` → `{"sub":"alice",…}` |
 | `jwtClaim:PATH` | Đọc một claim trong payload; object/array trả JSON | `jwtClaim:sub`, `jwtClaim:realm_access.roles[0]` |
 | `group:NAME` | Chạy transform group `NAME` của project (mục 6) | `group:jwt-payload` |
-| `htmlDecode` | Giải mã HTML entity: `&amp; &lt; &gt; &quot; &#39; &apos; &nbsp;`, số thập phân `&#NN;` và hex `&#xHH;`. Entity lạ giữ nguyên | `&lt;b&gt;Tom&#39;s&lt;/b&gt;` → `<b>Tom's</b>` |
+| `htmlDecode` | Giải mã HTML entity: `&amp; &lt; &gt; &quot; &#39; &apos; &nbsp;`, số thập phân `&#NN;` và hex `&#xHH;`. Entity lạ giữ nguyên. Theo HTML5: `&#0;`, surrogate, giá trị > U+10FFFF thành `�` (U+FFFD); 0x80–0x9F đổi theo windows-1252 (`&#146;` → `’`) | `&lt;b&gt;Tom&#39;s&lt;/b&gt;` → `<b>Tom's</b>` |
 | `htmlEncode` | Escape `& < > " '` thành entity | `<a href="x">` → `&lt;a href=&quot;x&quot;&gt;` |
 | `jsonEscape` | Escape phần thân của một chuỗi JSON (không kèm dấu nháy hai đầu) | `say "hi"` + xuống dòng → `say \"hi\"\n` |
 | `jsonUnescape` | Ngược lại: giải escape thân chuỗi JSON, gồm `\uXXXX` và surrogate pair. Escape sai báo lỗi | `café 😀` → `café 😀` |
-| `unicodeUnescape` | Đổi `\uXXXX` và `\xHH` trong text bất kỳ thành ký tự; backslash khác giữ nguyên | `A\x42\n` → `AB\n` |
+| `unicodeUnescape` | Đổi `\uXXXX` và `\xHH` trong text bất kỳ thành ký tự. Một chuỗi `\xHH` liền nhau được giải như byte UTF-8 (không hợp lệ thì mỗi byte là một ký tự Latin-1). `\\` và các backslash khác giữ nguyên | `\u0041\x42\n` → `AB\n`; `\xE2\x80\x99` → `’`; `C:\\x86` giữ nguyên |
 | `gunzip` | Giải nén gzip trên **raw bytes** → raw bytes (tối đa 16 MiB) | `base64Decode` → `gunzip` → `decodeText` |
 | `inflate`, `inflate:raw` | Giải nén deflate có header zlib (`inflate`) hoặc deflate thô (`inflate:raw`) trên raw bytes → raw bytes (tối đa 16 MiB) | `base64Decode` → `inflate:raw` → `decodeText` |
 

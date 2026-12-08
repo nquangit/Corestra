@@ -35,9 +35,16 @@ class EncodingTransformTest {
         String encoded = "&amp;&lt;&gt;&quot;&apos;&nbsp; &#65; &#x41; &#X1F600; &#128512;";
 
         assertEquals("&<>\"'\u00a0 A A 😀 😀", success(service.apply(encoded, List.of("htmlDecode"))));
-        assertEquals("&foo; &amp &#xZZ; &#1114112; &lt;",
-                success(service.apply("&foo; &amp &#xZZ; &#1114112; &amp;lt;", List.of("htmlDecode"))));
-        assertEquals("&#55296;", success(service.apply("&#55296;", List.of("htmlDecode"))));
+        assertEquals("&foo; &amp &#xZZ; &lt;",
+                success(service.apply("&foo; &amp &#xZZ; &amp;lt;", List.of("htmlDecode"))));
+    }
+
+    @Test
+    void htmlDecodeNumericReferencesFollowHtml5Replacements() {
+        assertEquals("\uFFFD \uFFFD \uFFFD \uFFFD \uFFFD",
+                success(service.apply("&#0; &#1114112; &#55296; &#xDFFF; &#99999999999;", List.of("htmlDecode"))));
+        assertEquals("\u2019 \u20ac \u0178 \u0081 \u00a0",
+                success(service.apply("&#146; &#x80; &#159; &#129; &#160;", List.of("htmlDecode"))));
     }
 
     @Test
@@ -62,12 +69,14 @@ class EncodingTransformTest {
 
     @Test
     void jsonUnescapeRejectsMalformedOrTrailingContent() {
-        for (String value : List.of("\\q", "\\u12", "\\", "a\"b")) {
+        for (String value : List.of("\\q", "\\u12", "\\", "a\"b", "\\uD83D", "x\\uDE00y", "\\uD83D\\u0041")) {
             ValueTransformResult result = service.apply(value, List.of("jsonUnescape"));
 
-            assertFalse(result.success());
-            assertTrue(result.error().contains("invalid JSON string"), result::error);
+            assertFalse(result.success(), value);
+            assertTrue(result.error().contains("invalid JSON string escape"), result::error);
         }
+        ValueTransformResult secret = service.apply("SECRET\\qVALUE", List.of("jsonUnescape"));
+        assertFalse(secret.error().contains("SECRET") || secret.error().contains("VALUE"), secret::error);
     }
 
     @Test
@@ -77,8 +86,20 @@ class EncodingTransformTest {
         assertEquals("é", success(service.apply("é", List.of("unicodeUnescape"))));
         assertEquals("\\u12G4 \\xZ \\n \\",
                 success(service.apply("\\u12G4 \\xZ \\n \\", List.of("unicodeUnescape"))));
-        // A regex-style single pass leaves the first of two backslashes and decodes from the second.
-        assertEquals("\\A", success(service.apply("\\\\u0041", List.of("unicodeUnescape"))));
+        // An escaped backslash is one token: the following u/x is literal text.
+        assertEquals("\\\\u0041", success(service.apply("\\\\u0041", List.of("unicodeUnescape"))));
+        assertEquals("C:\\\\x86", success(service.apply("C:\\\\x86", List.of("unicodeUnescape"))));
+        assertEquals("\\\\A", success(service.apply("\\\\\\u0041", List.of("unicodeUnescape"))));
+    }
+
+    @Test
+    void unicodeUnescapeDecodesByteRunsAsUtf8WithLatin1Fallback() {
+        assertEquals("\u2019", success(service.apply("\\xE2\\x80\\x99", List.of("unicodeUnescape"))));
+        assertEquals("caf\u00e9!", success(service.apply("caf\\xC3\\xA9\\x21", List.of("unicodeUnescape"))));
+        assertEquals("\u00e9", success(service.apply("\\xE9", List.of("unicodeUnescape"))));
+        assertEquals("\u00ffA", success(service.apply("\\xFF\\x41", List.of("unicodeUnescape"))));
+        assertEquals("\u00e9 \u00e9", success(service.apply("\\xC3\\xA9 \\xE9", List.of("unicodeUnescape"))));
+        assertEquals("\u00c3\u00a9", success(service.apply("\\xC3\\u00a9", List.of("unicodeUnescape"))));
     }
 
     @Test
@@ -127,17 +148,20 @@ class EncodingTransformTest {
                 List.of("inflate", "decodeText")), "deflate");
         assertFailureContains(service.applyBytes(new byte[0], List.of("gunzip", "decodeText")), "gzip");
         assertFailureContains(service.applyBytes(new byte[0], List.of("inflate", "decodeText")), "deflate");
+        assertFailureContains(service.applyBytes(zlibWithDictionary(content), List.of("inflate", "decodeText")),
+                "preset dictionary");
     }
 
     @Test
     void decompressionEnforcesTheSizeLimitAndAllowsExactlyTheLimit() throws IOException {
-        byte[] tooLargeGzip = compressedZeros(ValueTransformService.MAX_DECOMPRESSED_BYTES + 1, true);
-        byte[] tooLargeDeflate = compressedZeros(ValueTransformService.MAX_DECOMPRESSED_BYTES + 1, false);
+        int over = ValueTransformService.MAX_DECOMPRESSED_BYTES + 1;
 
-        assertFailureContains(service.applyBytes(tooLargeGzip, List.of("gunzip", "md5")), "16 MiB");
-        assertFailureContains(service.applyBytes(tooLargeDeflate, List.of("inflate", "md5")), "16 MiB");
+        assertFailureContains(service.applyBytes(compressedZeros(over, Format.GZIP), List.of("gunzip", "md5")), "16 MiB");
+        assertFailureContains(service.applyBytes(compressedZeros(over, Format.ZLIB), List.of("inflate", "md5")), "16 MiB");
+        assertFailureContains(service.applyBytes(compressedZeros(over, Format.RAW), List.of("inflate:raw", "md5")),
+                "16 MiB");
 
-        byte[] exactGzip = compressedZeros(ValueTransformService.MAX_DECOMPRESSED_BYTES, true);
+        byte[] exactGzip = compressedZeros(ValueTransformService.MAX_DECOMPRESSED_BYTES, Format.GZIP);
         assertEquals(md5OfZeros(ValueTransformService.MAX_DECOMPRESSED_BYTES),
                 success(service.applyBytes(exactGzip, List.of("gunzip", "md5"))));
     }
@@ -164,6 +188,24 @@ class EncodingTransformTest {
                 List.of("decodeText", "base64Decode", "gunzip", "decodeText")).isEmpty());
         assertTrue(service.validateBytesChain(List.of("decodeText", "gunzip")).orElseThrow()
                 .contains("gunzip requires raw bytes; current value is text"));
+        assertTrue(service.validateBytesChain(List.of("decodeText", "inflate:raw")).orElseThrow()
+                .contains("inflate requires raw bytes; current value is text"));
+        assertTrue(service.validateBytesChain(List.of("decodeText", "base64Decode")).isEmpty());
+        assertTrue(service.validateBytesChain(List.of("decodeText", "base64UrlDecode", "trim")).isEmpty());
+        assertTrue(service.validateBytesChain(List.of("decodeText", "base64Decode", "decodeText")).orElseThrow()
+                .contains("decodeText requires raw bytes"));
+    }
+
+    @Test
+    void validatesTextChainsStartingFromText() {
+        assertTrue(service.validateTextChain(List.of("trim", "base64Decode")).isEmpty());
+        assertTrue(service.validateTextChain(List.of("base64Decode", "gunzip", "decodeText")).isEmpty());
+        assertTrue(service.validateTextChain(List.of("base64Decode", "gunzip")).orElseThrow()
+                .contains("raw bytes"));
+        assertTrue(service.validateTextChain(List.of("gunzip")).orElseThrow()
+                .contains("gunzip requires raw bytes; current value is text"));
+        assertTrue(service.validateTextChain(List.of("decodeText")).orElseThrow()
+                .contains("decodeText requires raw bytes"));
     }
 
     private static String success(ValueTransformResult result) {
@@ -195,17 +237,34 @@ class EncodingTransformTest {
         return output.toByteArray();
     }
 
-    private static byte[] compressedZeros(int size, boolean gzip) throws IOException {
+    private enum Format { GZIP, ZLIB, RAW }
+
+    private static byte[] compressedZeros(int size, Format format) throws IOException {
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         byte[] chunk = new byte[8192];
-        if (gzip) {
+        if (format == Format.GZIP) {
             try (GZIPOutputStream stream = new GZIPOutputStream(output)) {
                 writeZeros(stream, chunk, size);
             }
         } else {
-            try (DeflaterOutputStream stream = new DeflaterOutputStream(output)) {
+            Deflater deflater = new Deflater(Deflater.DEFAULT_COMPRESSION, format == Format.RAW);
+            try (DeflaterOutputStream stream = new DeflaterOutputStream(output, deflater)) {
                 writeZeros(stream, chunk, size);
+            } finally {
+                deflater.end();
             }
+        }
+        return output.toByteArray();
+    }
+
+    private static byte[] zlibWithDictionary(byte[] input) throws IOException {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        Deflater deflater = new Deflater();
+        deflater.setDictionary("content dictionary".getBytes(StandardCharsets.UTF_8));
+        try (DeflaterOutputStream stream = new DeflaterOutputStream(output, deflater)) {
+            stream.write(input);
+        } finally {
+            deflater.end();
         }
         return output.toByteArray();
     }
