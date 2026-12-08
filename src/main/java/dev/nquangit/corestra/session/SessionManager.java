@@ -971,7 +971,9 @@ public final class SessionManager {
             }
             if (matcher.group(1) != null) {
                 try {
-                    value = dev.nquangit.corestra.http.transform.Totp.code(value, clock.millis());
+                    long now = clock.millis();
+                    value = dev.nquangit.corestra.http.transform.Totp.code(value,
+                            dev.nquangit.corestra.http.transform.TotpReplayGuard.sendTime(value, now));
                 } catch (IllegalArgumentException invalidSecret) {
                     return Optional.empty(); // same as a missing key: the rule is skipped, never sent half-rendered
                 }

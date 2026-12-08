@@ -62,5 +62,6 @@ Muốn gửi mã trong request ở Repeater mà không copy tay: viết `{{totp:
 ## 4. Giới hạn cố ý
 
 - **Không dùng `totp` trong Extract Rule** (Flowise lẫn Session Handler): biến extract được lưu lại, mã sẽ hết hạn trước khi dùng. Editor từ chối lưu; rule cũ/import có `totp` sẽ báo lỗi lúc chạy.
+- **Mỗi mã chỉ dùng được một lần** (RFC 6238 §5.2: server từ chối mã đã dùng). Gửi Repeater chục lần trong cùng 30 giây, hoặc Session Handler vừa login lại bằng mã đó, thì chỉ lần đầu thành công. Vì vậy, khi mã của secret đã được gửi (hoặc copy bằng Ctrl+Alt+O) trong cửa sổ hiện tại, Corestra chờ sang mã kế tiếp rồi mới gửi (Repeater sẽ chờ tối đa ~30 giây), ghi chú ở **Extensions > Corestra > Output**. Race run của Access Testing và các màn preview không chờ. Muốn cố tình gửi lại cùng một mã (test OTP replay), tắt **Project > Extension > TOTP: wait for a fresh code…**.
 - Mã được tính tại thời điểm render request. Đồng hồ máy chạy Burp lệch với server thì mã sai: người dùng tự đồng bộ giờ hệ thống.
 - Log/diagnostic chỉ nêu tên biến, không bao giờ in secret.

@@ -2,6 +2,7 @@ package dev.nquangit.corestra.actions;
 
 import dev.nquangit.corestra.access.auth.AuthProfile;
 import dev.nquangit.corestra.http.transform.Totp;
+import dev.nquangit.corestra.http.transform.TotpReplayGuard;
 import dev.nquangit.corestra.ui.component.ChooserPopup;
 import dev.nquangit.corestra.ui.component.Toast;
 import dev.nquangit.corestra.ui.component.UniqueLabels;
@@ -76,6 +77,7 @@ public final class TotpCodeAction {
             String code = Totp.code(entry.secret(), epochMillis);
             int remaining = Totp.secondsRemaining(entry.secret(), epochMillis);
             clipboard.accept(code);
+            TotpReplayGuard.markUsed(entry.secret(), epochMillis);
             return "Corestra: copied " + code + " (" + entry.profile() + " · " + entry.key() + ")"
                     + (remaining <= 3 ? ", but it expires in " + remaining + "s" : ", " + remaining + "s left");
         } catch (IllegalArgumentException exception) {

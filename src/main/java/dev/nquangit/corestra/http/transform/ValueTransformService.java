@@ -1,5 +1,12 @@
 package dev.nquangit.corestra.http.transform;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.nquangit.corestra.access.evaluate.JsonPathSelector;
+
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -26,24 +33,37 @@ import java.util.zip.CRC32;
  *
  * <p>Supported specifications are {@code trim}, {@code lowercase}, {@code uppercase},
  * {@code urlDecode}, {@code urlEncode}, {@code base64Decode}, {@code base64Encode},
+ * {@code base64UrlDecode}, {@code base64UrlEncode},
  * {@code substring:START[:END]}, {@code prefix:TEXT}, {@code suffix:TEXT},
  * {@code stripPrefix:TEXT}, {@code stripSuffix:TEXT}, and
  * {@code replaceRegex:PATTERN=>REPLACEMENT}, {@code hexEncode}, and
- * {@code decodeText[:CHARSET]}, {@code md5}, {@code sha1}, {@code sha256}, {@code sha512},
- * {@code crc32}, {@code group:NAME}, and {@code totp[:DIGITS[:PERIOD[:ALGORITHM]]]}. Binary inputs remain bytes until an encoding or decoding
+ * {@code decodeText[:CHARSET]}, checksums, HMAC, PKCE S256, JWT decoding/claims,
+ * {@code group:NAME}, and {@code totp[:DIGITS[:PERIOD[:ALGORITHM]]]}. Binary inputs remain bytes until an encoding or decoding
  * operation produces text; the final output must be text for storage in execution variables.</p>
  */
 public final class ValueTransformService {
+    private static final ObjectMapper JSON = new ObjectMapper();
     private final LongSupplier clockMillis;
+    private final boolean guardTotp;
 
     /** Creates a transform service using the system clock. */
     public ValueTransformService() {
-        this(System::currentTimeMillis);
+        this(System::currentTimeMillis, true);
     }
 
     /** Creates a transform service using the supplied millisecond clock. */
     public ValueTransformService(LongSupplier clockMillis) {
+        this(clockMillis, true);
+    }
+
+    private ValueTransformService(LongSupplier clockMillis, boolean guardTotp) {
         this.clockMillis = Objects.requireNonNull(clockMillis, "clockMillis");
+        this.guardTotp = guardTotp;
+    }
+
+    /** Creates a service whose TOTP transform is safe for preview and does not reserve a code. */
+    public static ValueTransformService preview() {
+        return new ValueTransformService(System::currentTimeMillis, false);
     }
 
     /**
@@ -153,8 +173,10 @@ public final class ValueTransformService {
             String operation = operation(stripped).toLowerCase(Locale.ROOT);
             if (raw) {
                 if (operation.equals("substring")) continue;
-                if (operation.equals("base64encode") || operation.equals("hexencode")
-                        || operation.equals("decodetext") || isChecksum(operation)) {
+                if (operation.equals("base64encode") || operation.equals("base64urlencode")
+                        || operation.equals("hexencode") || operation.equals("decodetext")
+                        || operation.equals("hmac") || operation.equals("hmacbase64")
+                        || isChecksum(operation)) {
                     raw = false;
                 } else {
                     throw new ChainValidationFailure("Transform #" + (index + 1) + ": " + rawTypeError(operation));
@@ -204,10 +226,10 @@ public final class ValueTransformService {
                     value = applyOne(value, stripped);
                 }
             } catch (TransformFailure failure) {
-                throw new TransformFailure(failure.value(), "Transform #" + (index + 1) + " '" + specification
+                throw new TransformFailure(failure.value(), "Transform #" + (index + 1) + " '" + safeSpecification(specification)
                         + "' failed: " + failure.getMessage());
             } catch (IllegalArgumentException | IndexOutOfBoundsException exception) {
-                throw new TransformFailure(value, "Transform #" + (index + 1) + " '" + specification
+                throw new TransformFailure(value, "Transform #" + (index + 1) + " '" + safeSpecification(specification)
                         + "' failed: " + exception.getMessage());
             }
         }
@@ -242,7 +264,11 @@ public final class ValueTransformService {
         }
         return switch (operation) {
             case "base64encode" -> new PipelineValue(Base64.getEncoder().encodeToString(value.bytes()), null);
+            case "base64urlencode" -> new PipelineValue(
+                    Base64.getUrlEncoder().withoutPadding().encodeToString(value.bytes()), null);
             case "hexencode" -> new PipelineValue(HexFormat.of().formatHex(value.bytes()), null);
+            case "hmac", "hmacbase64" -> new PipelineValue(hmac(value.bytes(), argument(specification),
+                    operation.equals("hmacbase64")), null);
             case "md5", "sha1", "sha256", "sha512", "crc32" ->
                     new PipelineValue(checksum(value.bytes(), operation), null);
             case "decodetext" -> new PipelineValue(decodeText(value.bytes(), argument(specification)), null);
@@ -256,11 +282,11 @@ public final class ValueTransformService {
 
     private String rawTypeError(String operation) {
         return operation + " requires text; the current value is raw bytes. "
-                + "Use base64Encode, hexEncode, or decodeText[:CHARSET] first";
+                + "Use base64Encode, base64UrlEncode, hexEncode, or decodeText[:CHARSET] first";
     }
 
     private String rawResultError() {
-        return "Result is still raw bytes; add base64Encode, hexEncode, "
+        return "Result is still raw bytes; add base64Encode, base64UrlEncode, hexEncode, "
                 + "or decodeText[:CHARSET] before storing a text variable";
     }
 
@@ -284,10 +310,20 @@ public final class ValueTransformService {
             case "urlencode" -> URLEncoder.encode(value, StandardCharsets.UTF_8);
             case "base64decode" -> new String(Base64.getDecoder().decode(value), StandardCharsets.UTF_8);
             case "base64encode" -> Base64.getEncoder().encodeToString(value.getBytes(StandardCharsets.UTF_8));
+            case "base64urldecode" -> new String(decodeBase64Url(value), StandardCharsets.UTF_8);
+            case "base64urlencode" -> Base64.getUrlEncoder().withoutPadding()
+                    .encodeToString(value.getBytes(StandardCharsets.UTF_8));
             case "hexencode" -> HexFormat.of().formatHex(value.getBytes(StandardCharsets.UTF_8));
             case "md5", "sha1", "sha256", "sha512", "crc32" ->
                     checksum(value.getBytes(StandardCharsets.UTF_8), operation);
             case "totp" -> totp(value, argument);
+            case "hmac", "hmacbase64" -> hmac(value.getBytes(StandardCharsets.UTF_8), argument,
+                    operation.equals("hmacbase64"));
+            case "pkces256" -> Base64.getUrlEncoder().withoutPadding().encodeToString(
+                    digest(value.getBytes(StandardCharsets.US_ASCII), "SHA-256"));
+            case "jwtheader" -> jwtPart(value, 0);
+            case "jwtpayload" -> jwtPart(value, 1);
+            case "jwtclaim" -> jwtClaim(value, requiredArgument(operation, argument));
             case "substring" -> substring(value, requiredArgument(operation, argument));
             case "prefix" -> requiredArgument(operation, argument) + value;
             case "suffix" -> value + requiredArgument(operation, argument);
@@ -308,7 +344,9 @@ public final class ValueTransformService {
         Integer digits = optionalInteger(settings, 0, "digits");
         Integer period = optionalInteger(settings, 1, "period");
         String algorithm = settings.length < 3 || settings[2].isBlank() ? null : settings[2].strip();
-        return Totp.code(value, digits, period, algorithm, clockMillis.getAsLong());
+        long now = clockMillis.getAsLong();
+        long sendTime = guardTotp ? TotpReplayGuard.sendTime(value, now) : now;
+        return Totp.code(value, digits, period, algorithm, sendTime);
     }
 
     private Integer optionalInteger(String[] settings, int index, String name) {
@@ -387,11 +425,97 @@ public final class ValueTransformService {
             case "sha512" -> "SHA-512";
             default -> throw new IllegalArgumentException("unknown checksum");
         };
+        return HexFormat.of().formatHex(digest(value, algorithm));
+    }
+
+    private static byte[] digest(byte[] value, String algorithm) {
         try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance(algorithm).digest(value));
+            return MessageDigest.getInstance(algorithm).digest(value);
         } catch (NoSuchAlgorithmException impossible) {
             throw new IllegalStateException(algorithm + " is unavailable", impossible);
         }
+    }
+
+    private static String hmac(byte[] message, String argument, boolean base64) {
+        if (argument == null) throw new IllegalArgumentException("expected hmac:ALG:KEY");
+        int separator = argument.indexOf(':');
+        if (separator < 0) throw new IllegalArgumentException("expected hmac:ALG:KEY");
+        String algorithm = switch (argument.substring(0, separator).strip().toLowerCase(Locale.ROOT)) {
+            case "md5" -> "HmacMD5";
+            case "sha1" -> "HmacSHA1";
+            case "sha256" -> "HmacSHA256";
+            case "sha384" -> "HmacSHA384";
+            case "sha512" -> "HmacSHA512";
+            default -> throw new IllegalArgumentException("HMAC algorithm must be md5, sha1, sha256, sha384, or sha512");
+        };
+        String key = argument.substring(separator + 1);
+        if (key.isEmpty()) throw new IllegalArgumentException("HMAC key must not be empty");
+        try {
+            Mac mac = Mac.getInstance(algorithm);
+            mac.init(new SecretKeySpec(key.getBytes(StandardCharsets.UTF_8), algorithm));
+            byte[] result = mac.doFinal(message);
+            return base64 ? Base64.getEncoder().encodeToString(result) : HexFormat.of().formatHex(result);
+        } catch (java.security.GeneralSecurityException impossible) {
+            throw new IllegalStateException("HMAC algorithm is unavailable", impossible);
+        }
+    }
+
+    private static byte[] decodeBase64Url(String value) {
+        String encoded = value.strip();
+        int remainder = encoded.length() % 4;
+        if (remainder == 1) throw new IllegalArgumentException("invalid Base64URL value");
+        if (remainder > 1) encoded += "=".repeat(4 - remainder);
+        return Base64.getUrlDecoder().decode(encoded);
+    }
+
+    private static String jwtPart(String value, int index) {
+        try {
+            String token = value.strip();
+            String[] parts = token.split("\\.", -1);
+            if ((parts.length != 2 && parts.length != 3) || parts[0].isEmpty() || parts[1].isEmpty()) {
+                throw new IllegalArgumentException();
+            }
+            String header = new String(decodeBase64Url(parts[0]), StandardCharsets.UTF_8);
+            String payload = new String(decodeBase64Url(parts[1]), StandardCharsets.UTF_8);
+            if (JSON.readTree(header) == null || JSON.readTree(payload) == null) {
+                throw new IllegalArgumentException();
+            }
+            return index == 0 ? header : payload;
+        } catch (IllegalArgumentException | JsonProcessingException exception) {
+            throw new IllegalArgumentException("not a JWT");
+        }
+    }
+
+    private static String jwtClaim(String value, String path) {
+        try {
+            JsonNode root = JSON.readTree(jwtPart(value, 1));
+            List<JsonNode> matches = JsonPathSelector.select(root, path);
+            if (matches.isEmpty()) throw new IllegalArgumentException("claim not found: " + path);
+            return JsonPathSelector.comparableText(matches.getFirst());
+        } catch (JsonProcessingException impossible) {
+            throw new IllegalArgumentException("not a JWT");
+        }
+    }
+
+    private static String safeSpecification(String specification) {
+        String stripped = specification.stripLeading();
+        String operation = operationOf(stripped);
+        if (!operation.equalsIgnoreCase("hmac") && !operation.equalsIgnoreCase("hmacBase64")) return specification;
+        String argument = argumentOf(stripped);
+        if (argument == null) return operation;
+        int separator = argument.indexOf(':');
+        return separator < 0 ? operation + ":" + argument
+                : operation + ":" + argument.substring(0, separator) + ":<redacted>";
+    }
+
+    private static String operationOf(String specification) {
+        int separator = specification.indexOf(':');
+        return separator < 0 ? specification : specification.substring(0, separator);
+    }
+
+    private static String argumentOf(String specification) {
+        int separator = specification.indexOf(':');
+        return separator < 0 ? null : specification.substring(separator + 1);
     }
 
     private String operation(String specification) {

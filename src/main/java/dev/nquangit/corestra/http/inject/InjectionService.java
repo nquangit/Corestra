@@ -101,6 +101,7 @@ public final class InjectionService {
         Objects.requireNonNull(context, "context");
         Objects.requireNonNull(request, "request");
         context = dynamicValues.overlay(context);
+        Map<String, String> transformContext = context;
 
         List<String> headers = new ArrayList<>(request.headers());
         String body = request.body();
@@ -128,7 +129,18 @@ public final class InjectionService {
                     if (required) throw new IllegalArgumentException("Rule '" + rule.name() + "': value could not be resolved");
                     continue;
                 }
-                ValueTransformResult transformed = transformService.apply(value, rule.transformChain());
+                List<String> transforms;
+                try {
+                    transforms = rule.transformChain().stream()
+                            .map(transform -> InjectValueTemplate.render(transform, transformContext))
+                            .toList();
+                } catch (IllegalArgumentException exception) {
+                    String message = "Rule '" + rule.name() + "': skipped — " + exception.getMessage();
+                    if (required) throw new IllegalArgumentException(message, exception);
+                    diagnostics.add(message);
+                    continue;
+                }
+                ValueTransformResult transformed = transformService.apply(value, transforms);
                 if (!transformed.success()) {
                     if (rule.valueSourceType() == InjectRule.ValueSourceType.INTERACTIVE) {
                         throw new InteractionAbortedException("Transform failed for interactive rule '" + rule.name() + "'");
