@@ -358,7 +358,7 @@ public final class CorestraBootstrap {
         flowisePanel.setManualTestingAction(flow -> {
             try { manualPanel.copyFrom(flow); rootPanel.showManualTesting(); }
             catch (RuntimeException exception) {
-                javax.swing.JOptionPane.showMessageDialog(rootPanel, exception.getMessage(), "Manual Testing", javax.swing.JOptionPane.ERROR_MESSAGE);
+                dev.nquangit.corestra.ui.component.MessageDialogs.showMessageDialog(rootPanel, exception.getMessage(), "Manual Testing", javax.swing.JOptionPane.ERROR_MESSAGE);
             }
         });
 

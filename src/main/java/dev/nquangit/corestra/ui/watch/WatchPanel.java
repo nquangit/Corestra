@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.watch;
 
+import dev.nquangit.corestra.ui.component.MessageDialogs;
 import burp.api.montoya.MontoyaApi;
 import burp.api.montoya.http.message.requests.HttpRequest;
 import burp.api.montoya.ui.editor.HttpRequestEditor;
@@ -78,7 +79,7 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
     private final WatchRepository repository;
     private final Function<WatchDefinition, WatchSnapshot> probeTester;
     private final Runnable repositoryListener = () -> SwingUtilities.invokeLater(this::reloadList);
-    private Predicate<String> confirm = message -> JOptionPane.showConfirmDialog(this, message, "Watch",
+    private Predicate<String> confirm = message -> MessageDialogs.showConfirmDialog(this, message, "Watch",
             JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.YES_OPTION;
 
     // List

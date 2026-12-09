@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.ConditionalCells;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 
@@ -230,7 +231,7 @@ public final class ConditionActionPanel extends JPanel {
                 try {
                     return Optional.of(editor.toRule());
                 } catch (IllegalArgumentException exception) {
-                    JOptionPane.showMessageDialog(parent, exception.getMessage(), "Invalid Rule", JOptionPane.ERROR_MESSAGE);
+                    MessageDialogs.showMessageDialog(parent, exception.getMessage(), "Invalid Rule", JOptionPane.ERROR_MESSAGE);
                 }
             }
         }

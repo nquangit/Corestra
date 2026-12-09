@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.access.evaluate.EvaluationProfile;
 import dev.nquangit.corestra.ui.component.FormDialogs;
 import dev.nquangit.corestra.ui.component.BulkDelete;
@@ -69,14 +70,14 @@ final class EvaluationProfilesPanel extends JPanel implements AccessTabPanel {
                 refresh();
                 return;
             } catch (IllegalArgumentException exception) {
-                JOptionPane.showMessageDialog(this, exception.getMessage(),
+                MessageDialogs.showMessageDialog(this, exception.getMessage(),
                         "Invalid Evaluation Profile", JOptionPane.ERROR_MESSAGE);
             }
         }
     }
 
     private void deleteProfile(EvaluationProfile profile) {
-        int result = JOptionPane.showConfirmDialog(
+        int result = MessageDialogs.showConfirmDialog(
                 this,
                 "Delete evaluation profile \"" + profile.name() + "\"?",
                 "Delete Evaluation Profile",

@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 
 import dev.nquangit.corestra.access.importer.ImportError;
@@ -189,7 +190,7 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
             }
             refresh();
         } catch (RuntimeException exception) {
-            JOptionPane.showMessageDialog(this, exception.getMessage(), "Invalid Template", JOptionPane.ERROR_MESSAGE);
+            MessageDialogs.showMessageDialog(this, exception.getMessage(), "Invalid Template", JOptionPane.ERROR_MESSAGE);
         }
     }
 
@@ -201,7 +202,7 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
         try {
             ImportResult result = controller.previewImportedTemplates(optionsPanel.toSource(), optionsPanel.toOptions());
             if (result.empty()) {
-                JOptionPane.showMessageDialog(
+                MessageDialogs.showMessageDialog(
                         this,
                         new ImportDiagnosticsPanel(result),
                         "Import Templates",
@@ -214,13 +215,13 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
             }
             ImportResult saved = controller.saveImportedTemplates(previewPanel.selectedTemplates());
             refresh();
-            JOptionPane.showMessageDialog(
+            MessageDialogs.showMessageDialog(
                     this,
                     "Saved " + saved.templates().size() + " imported template(s).",
                     "Templates Imported",
                     JOptionPane.INFORMATION_MESSAGE);
         } catch (RuntimeException exception) {
-            JOptionPane.showMessageDialog(this, exception.getMessage(), "Import Templates", JOptionPane.ERROR_MESSAGE);
+            MessageDialogs.showMessageDialog(this, exception.getMessage(), "Import Templates", JOptionPane.ERROR_MESSAGE);
         }
     }
 
@@ -232,7 +233,7 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
         String message = selected.size() == 1
                 ? "Delete template \"" + selected.getFirst().name() + "\"?"
                 : "Delete " + selected.size() + " templates?";
-        int result = JOptionPane.showConfirmDialog(
+        int result = MessageDialogs.showConfirmDialog(
                 this,
                 message,
                 "Delete Template",
@@ -242,7 +243,7 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
             try {
                 selected.forEach(template -> controller.deleteTemplate(template.id()));
             } catch (RuntimeException exception) {
-                JOptionPane.showMessageDialog(this, exception.getMessage(), "Delete Template", JOptionPane.ERROR_MESSAGE);
+                MessageDialogs.showMessageDialog(this, exception.getMessage(), "Delete Template", JOptionPane.ERROR_MESSAGE);
             }
             refresh();
         }
@@ -259,7 +260,7 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
         AccessRequestTemplate template = selectedTemplate().orElse(null);
         String authId = AccessUi.id(auth);
         if (template == null || authId.isBlank()) {
-            JOptionPane.showMessageDialog(this, "Select a template and an actor to preview as.",
+            MessageDialogs.showMessageDialog(this, "Select a template and an actor to preview as.",
                     "Preview", JOptionPane.INFORMATION_MESSAGE);
             return;
         }
@@ -284,7 +285,7 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
                         issue.unresolvedVariable().message()});
             }
         } catch (RuntimeException exception) {
-            JOptionPane.showMessageDialog(this, exception.getMessage(), "Preview Failed", JOptionPane.ERROR_MESSAGE);
+            MessageDialogs.showMessageDialog(this, exception.getMessage(), "Preview Failed", JOptionPane.ERROR_MESSAGE);
         }
     }
 
@@ -304,14 +305,14 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
             MatrixGenerationResult saved = controller.createOwnerVsOthersRowsForTemplate(
                     template.id(),
                     (ExpectedResult) adminExpected.getSelectedItem());
-            JOptionPane.showMessageDialog(
+            MessageDialogs.showMessageDialog(
                     this,
                     "Saved " + saved.rows().size() + " disabled row(s). "
                             + saved.duplicateCount() + " duplicate(s) skipped.",
                     "Matrix Rows Created",
                     JOptionPane.INFORMATION_MESSAGE);
         } catch (RuntimeException exception) {
-            JOptionPane.showMessageDialog(this, exception.getMessage(),
+            MessageDialogs.showMessageDialog(this, exception.getMessage(),
                     "Create Matrix Rows", JOptionPane.ERROR_MESSAGE);
         }
     }
@@ -350,7 +351,7 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
             controller.setTemplatesEnabled(ids, enabled);
             refresh();
         } catch (RuntimeException exception) {
-            JOptionPane.showMessageDialog(this, exception.getMessage(),
+            MessageDialogs.showMessageDialog(this, exception.getMessage(),
                     enabled ? "Enable Templates" : "Disable Templates", JOptionPane.ERROR_MESSAGE);
         }
     }

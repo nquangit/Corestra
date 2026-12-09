@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.manual;
 
+import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.manual.ManualIgnoreRules;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 import dev.nquangit.corestra.ui.component.FormDialogs;
@@ -64,7 +65,7 @@ final class ManualIgnoreRulesDialog {
             try {
                 return Optional.of(new ManualIgnoreRules.Rule((ManualIgnoreRules.Where) where.getSelectedItem(), pattern.getText(), false).validated());
             } catch (RuntimeException invalid) {
-                JOptionPane.showMessageDialog(parent, invalid.getMessage(), "Ignore rule", JOptionPane.ERROR_MESSAGE);
+                MessageDialogs.showMessageDialog(parent, invalid.getMessage(), "Ignore rule", JOptionPane.ERROR_MESSAGE);
             }
         }
         return Optional.empty();

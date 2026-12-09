@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.UniqueLabels;
 
 import dev.nquangit.corestra.access.auth.AuthProfile;
@@ -79,7 +80,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
     }
 
     private void clearState(AuthProfile profile) {
-        int result = JOptionPane.showConfirmDialog(this,
+        int result = MessageDialogs.showConfirmDialog(this,
                 "Clear cached auth variables, headers, cookies, and expiry for \"" + profile.name()
                         + "\"? Credentials will be preserved.",
                 "Clear Auth State", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE);
@@ -103,13 +104,13 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
                 refresh();
                 return;
             } catch (IllegalArgumentException | IllegalStateException exception) {
-                JOptionPane.showMessageDialog(this, exception.getMessage(), "Invalid Auth Profile", JOptionPane.ERROR_MESSAGE);
+                MessageDialogs.showMessageDialog(this, exception.getMessage(), "Invalid Auth Profile", JOptionPane.ERROR_MESSAGE);
             }
         }
     }
 
     private void deleteProfile(AuthProfile profile) {
-        int result = JOptionPane.showConfirmDialog(
+        int result = MessageDialogs.showConfirmDialog(
                 this,
                 "Delete auth profile \"" + profile.name() + "\"?",
                 "Delete Auth Profile",
@@ -152,7 +153,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
     }
 
     private void showEditError(RuntimeException exception) {
-        JOptionPane.showMessageDialog(this, exception.getMessage(),
+        MessageDialogs.showMessageDialog(this, exception.getMessage(),
                 "Cannot edit Auth Profile", JOptionPane.ERROR_MESSAGE);
     }
 

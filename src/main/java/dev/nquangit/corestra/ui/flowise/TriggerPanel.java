@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.flow.StepTriggerRule;
@@ -599,7 +600,7 @@ public final class TriggerPanel extends JPanel {
                     stopAtStepId, inheritSessionBox.isSelected(), origins, inputPanel.bindings(),
                     matchModeCombo.getSelectedIndex() == 1 ? StepTriggerRule.MatchMode.ANY : StepTriggerRule.MatchMode.ALL);
         } catch (IllegalArgumentException exception) {
-            JOptionPane.showMessageDialog(this, exception.getMessage(), "Invalid session origin", JOptionPane.ERROR_MESSAGE);
+            MessageDialogs.showMessageDialog(this, exception.getMessage(), "Invalid session origin", JOptionPane.ERROR_MESSAGE);
             return;
         }
         if (updated.equals(current)) return;

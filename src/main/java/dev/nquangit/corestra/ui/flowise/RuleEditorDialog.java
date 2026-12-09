@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.interaction.InteractiveInputConfig;
 import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.flow.FlowDefinition;
@@ -663,7 +664,7 @@ public final class RuleEditorDialog extends JDialog {
                 saveVariableToProfile(wrapper, accessController, key);
                 reloadVariableOptions(sourceKeyCombo, variableCatalog.options(flow, step), key);
             } catch (IllegalArgumentException | IllegalStateException exception) {
-                JOptionPane.showMessageDialog(wrapper, exception.getMessage(),
+                MessageDialogs.showMessageDialog(wrapper, exception.getMessage(),
                         "Cannot save profile value", JOptionPane.ERROR_MESSAGE);
             }
         });
@@ -932,7 +933,7 @@ public final class RuleEditorDialog extends JDialog {
             accessController.saveDataValue(
                     profile.id(), nameField.getText(), relation == null ? "" : relation.id(), scopedKey, value);
         }
-        JOptionPane.showMessageDialog(
+        MessageDialogs.showMessageDialog(
                 parent,
                 "Saved " + scopedKey + " to " + (profile.createNew() ? nameField.getText().strip() : profile.label()) + ".",
                 "Profile updated",

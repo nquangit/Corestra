@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.manual;
 
+import dev.nquangit.corestra.ui.component.MessageDialogs;
 import burp.api.montoya.persistence.PersistedObject;
 import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.manual.ManualCompareSummary;
@@ -413,7 +414,7 @@ public final class ManualCompareView extends JPanel implements AutoCloseable {
         if (step == null || right == null) { status.setText("Select an actor's cell first."); return; }
         var choices = lanes.stream().filter(l -> !l.id().equals(right)).map(l -> new LaneItem(l.id(), l.name())).toArray(LaneItem[]::new);
         if (choices.length == 0) return;
-        Object picked = JOptionPane.showInputDialog(this, "Compare " + name(right) + " with", "Compare with", JOptionPane.PLAIN_MESSAGE, null, choices, choices[0]);
+        Object picked = MessageDialogs.showInputDialog(this, "Compare " + name(right) + " with", "Compare with", JOptionPane.PLAIN_MESSAGE, null, choices, choices[0]);
         if (picked instanceof LaneItem item) showPair(item.id(), right, step);
     }
 
@@ -424,20 +425,20 @@ public final class ManualCompareView extends JPanel implements AutoCloseable {
         else if (detail != null && Objects.equals(detail.step(), selectedStepId()))
             detail.diff().fields().stream().map(ManualPairDiff.Field::path).distinct().limit(500).forEach(paths::addItem);
         if (paths.getItemCount() == 0) paths.addItem("$.");
-        int answer = JOptionPane.showConfirmDialog(this, paths, "Ignore a JSON path (project rule)", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
+        int answer = MessageDialogs.showConfirmDialog(this, paths, "Ignore a JSON path (project rule)", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
         if (answer != JOptionPane.OK_OPTION) return;
         String chosen = Objects.toString(paths.getEditor().getItem(), "").strip();
         List<ManualIgnoreRules.Rule> next = new ArrayList<>(rules.userRules());
         next.add(new ManualIgnoreRules.Rule(ManualIgnoreRules.Where.JSON_PATH, chosen, false));
         try { applyRules(next); }
-        catch (RuntimeException invalid) { JOptionPane.showMessageDialog(this, invalid.getMessage(), "Ignore rules", JOptionPane.ERROR_MESSAGE); }
+        catch (RuntimeException invalid) { MessageDialogs.showMessageDialog(this, invalid.getMessage(), "Ignore rules", JOptionPane.ERROR_MESSAGE); }
     }
 
     private void editIgnoreRules() {
         int[] hits = result == null ? new int[0] : result.hits();
         ManualIgnoreRulesDialog.show(this, rules.rules(), hits).ifPresent(next -> {
             try { applyRules(next); }
-            catch (RuntimeException invalid) { JOptionPane.showMessageDialog(this, invalid.getMessage(), "Ignore rules", JOptionPane.ERROR_MESSAGE); }
+            catch (RuntimeException invalid) { MessageDialogs.showMessageDialog(this, invalid.getMessage(), "Ignore rules", JOptionPane.ERROR_MESSAGE); }
         });
     }
 
@@ -663,7 +664,7 @@ public final class ManualCompareView extends JPanel implements AutoCloseable {
                 chooser.setSelectedFile(new java.io.File("compare-summary.md"));
                 if (chooser.showSaveDialog(parent) != JFileChooser.APPROVE_OPTION) return;
                 try { java.nio.file.Files.writeString(chooser.getSelectedFile().toPath(), text.getText(), StandardCharsets.UTF_8); }
-                catch (java.io.IOException ex) { JOptionPane.showMessageDialog(parent, "Could not save: " + ex.getMessage(), "Export summary", JOptionPane.ERROR_MESSAGE); }
+                catch (java.io.IOException ex) { MessageDialogs.showMessageDialog(parent, "Could not save: " + ex.getMessage(), "Export summary", JOptionPane.ERROR_MESSAGE); }
             });
             JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
             bar.add(onlyMarked); bar.add(new JLabel("Contains raw request/response values (no redaction).")); bar.add(copy); bar.add(save);
@@ -671,7 +672,7 @@ public final class ManualCompareView extends JPanel implements AutoCloseable {
             content.add(bar, BorderLayout.NORTH);
             content.add(new JScrollPane(text), BorderLayout.CENTER);
             text.setCaretPosition(0);
-            JOptionPane.showMessageDialog(parent, content, "Export compare summary · Markdown", JOptionPane.PLAIN_MESSAGE);
+            MessageDialogs.showMessageDialog(parent, content, "Export compare summary · Markdown", JOptionPane.PLAIN_MESSAGE);
         }
     }
 }

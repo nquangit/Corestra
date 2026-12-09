@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.intel.flow.CorrelationSuggestion;
 import dev.nquangit.corestra.intel.flow.FlowRuleAutoApplier;
@@ -52,13 +53,13 @@ public final class FlowRuleAnalysisAction {
         }
         analyze(parent, flow, List.of(), plan -> {
             if (plan.isEmpty()) {
-                JOptionPane.showMessageDialog(parent, "No new extract/inject rules found." + lowNote(plan),
+                MessageDialogs.showMessageDialog(parent, "No new extract/inject rules found." + lowNote(plan),
                         TITLE, JOptionPane.INFORMATION_MESSAGE);
                 return;
             }
             boolean includeConflicts = false;
             if (!plan.conflicts().isEmpty()) {
-                int choice = JOptionPane.showOptionDialog(parent, conflictPanel(flow, plan), TITLE,
+                int choice = MessageDialogs.showOptionDialog(parent, conflictPanel(flow, plan), TITLE,
                         JOptionPane.YES_NO_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE, null, OPTIONS, OPTIONS[0]);
                 if (choice != 0 && choice != 1) {
                     return;
@@ -107,7 +108,7 @@ public final class FlowRuleAnalysisAction {
                     onDone.accept(get());
                 } catch (Exception exception) {
                     Throwable cause = exception.getCause() == null ? exception : exception.getCause();
-                    JOptionPane.showMessageDialog(parent, "Analysis failed: " + cause.getMessage(), TITLE,
+                    MessageDialogs.showMessageDialog(parent, "Analysis failed: " + cause.getMessage(), TITLE,
                             JOptionPane.ERROR_MESSAGE);
                 }
             }
@@ -126,7 +127,7 @@ public final class FlowRuleAnalysisAction {
         if (result.extractRules() + result.injectRules() > 0) {
             controller.updateFlow(finish.apply(flow, result.flow()));
         }
-        JOptionPane.showMessageDialog(parent, summary(stepsAdded, result, plan), TITLE,
+        MessageDialogs.showMessageDialog(parent, summary(stepsAdded, result, plan), TITLE,
                 JOptionPane.INFORMATION_MESSAGE);
     }
 

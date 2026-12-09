@@ -226,6 +226,9 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   `autoFit` refits when fields show/hide: height follows content, width only grows),
   compact multi-field rows; target a ~1280x720 Burp window. Never show UUIDs: show names, and
   disambiguate duplicates with a position/suffix (`ui.component.UniqueLabels`, `EmptyHint` for empty tables; `FlowLabels` for step positions).
+- Message/confirm/input dialogs: `ui.component.MessageDialogs.show*` (same signatures as `JOptionPane.show*`), never
+  `JOptionPane.show*` directly: long text (URLs, step names) wraps/scrolls and inputs have a bounded width, so buttons stay
+  on screen. Menu items built from names are clipped with `ChooserPopup.clip` (full text in the tooltip).
 - No HTML in Swing text (`<html>` labels render badly in Burp); use `WrappedText` for multi-line guidance.
 - Use Burp-native editors, `StyledButton.primary/success/danger/neutral`, `UiTheme.pick(light, dark)`.
 - Network work off the EDT (`SwingWorker`); no business logic in Swing listeners.

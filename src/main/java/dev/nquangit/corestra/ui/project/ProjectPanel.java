@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.project;
 
+import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.access.repository.InMemoryAccessRepository;
 import dev.nquangit.corestra.access.persistence.AccessWorkspaceDocument;
 import dev.nquangit.corestra.access.security.ExportMode;
@@ -442,7 +443,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
                 throw new NumberFormatException("out of range");
             }
         } catch (NumberFormatException exception) {
-            JOptionPane.showMessageDialog(this, "Proxy port must be a number from 1 to 65535.",
+            MessageDialogs.showMessageDialog(this, "Proxy port must be a number from 1 to 65535.",
                     "Invalid Project Settings", JOptionPane.ERROR_MESSAGE);
             refreshSettingsControls();
             return;
@@ -566,7 +567,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
                 + "This removes flows, Authentication and Access Testing configuration/results/evidence, Session Handler profiles/state, "
                 + "project metadata, settings, and recovery quarantine data.\n"
                 + "Export anything you need before continuing.";
-        int choice = JOptionPane.showConfirmDialog(
+        int choice = MessageDialogs.showConfirmDialog(
                 this, message, "Clean Corestra Project Data",
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE);
         if (choice != JOptionPane.OK_OPTION) {
@@ -589,7 +590,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
             currentSettings = ProjectSettings.defaults();
             refreshAll();
             accessRefreshCallback.run();
-            JOptionPane.showMessageDialog(this,
+            MessageDialogs.showMessageDialog(this,
                     "Corestra project data was removed. UI preferences outside project data were preserved.",
                     "Project Data Cleaned", JOptionPane.INFORMATION_MESSAGE);
         } catch (RuntimeException exception) {
@@ -701,7 +702,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
                 + "send mode " + doc.settings().sendMode() + ".\n\n"
                 + "Runtime scenarios are not stored in project files.\n\n"
                 + "How should existing flows be handled?";
-        int choice = JOptionPane.showOptionDialog(this, info, "Import Project",
+        int choice = MessageDialogs.showOptionDialog(this, info, "Import Project",
                 JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null,
                 new Object[]{"Merge", "Replace All", "Cancel"}, "Merge");
 
@@ -733,7 +734,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
     private void exportFlows() {
         List<FlowDefinition> all = controller.flows();
         if (all.isEmpty()) {
-            JOptionPane.showMessageDialog(this, "No flows to export.", "Export Flow(s)", JOptionPane.INFORMATION_MESSAGE);
+            MessageDialogs.showMessageDialog(this, "No flows to export.", "Export Flow(s)", JOptionPane.INFORMATION_MESSAGE);
             return;
         }
 
@@ -773,7 +774,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
         }
 
         String info = "Found " + flows.size() + " flow(s). How should existing flows be handled?";
-        int choice = JOptionPane.showOptionDialog(this, info, "Import Flow(s)",
+        int choice = MessageDialogs.showOptionDialog(this, info, "Import Flow(s)",
                 JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null,
                 new Object[]{"Merge", "Replace All", "Cancel"}, "Merge");
 
@@ -852,7 +853,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
     private void writeFile(File file, String content, String successMessage) {
         try {
             Files.writeString(file.toPath(), content, StandardCharsets.UTF_8);
-            JOptionPane.showMessageDialog(this, successMessage, "Done", JOptionPane.INFORMATION_MESSAGE);
+            MessageDialogs.showMessageDialog(this, successMessage, "Done", JOptionPane.INFORMATION_MESSAGE);
         } catch (IOException e) {
             showError("Write failed: " + e.getMessage());
         }
@@ -868,7 +869,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
     }
 
     private void showError(String message) {
-        JOptionPane.showMessageDialog(this, message, "Error", JOptionPane.ERROR_MESSAGE);
+        MessageDialogs.showMessageDialog(this, message, "Error", JOptionPane.ERROR_MESSAGE);
     }
 
     private ExportMode currentAccessExportMode() {
@@ -879,7 +880,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
     private boolean confirmFullAccessExport() {
         String message = "This export may include access tokens, cookies, credentials, "
                 + "and sensitive object IDs in Authentication and Access Testing configuration.";
-        int choice = JOptionPane.showConfirmDialog(this, message, "Full Access Export",
+        int choice = MessageDialogs.showConfirmDialog(this, message, "Full Access Export",
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE);
         return choice == JOptionPane.OK_OPTION;
     }

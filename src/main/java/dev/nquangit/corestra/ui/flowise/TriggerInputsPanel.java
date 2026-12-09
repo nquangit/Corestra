@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.access.workspace.AccessWorkspace;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowStep;
@@ -160,11 +161,11 @@ final class TriggerInputsPanel extends JPanel {
                 "Uncheck rules that would overwrite the value being tested by Scanner/Intruder.\n"
                 + "Only this live target changes. Prerequisites, downstream steps, Auth Provider and the saved rules are unchanged.\n"
                 + "Disabled rules stay disabled. Saving also clears references to rules that have been deleted.", table, 820);
-        if (JOptionPane.showConfirmDialog(this, content, "Auto-trigger target inject rules",
+        if (MessageDialogs.showConfirmDialog(this, content, "Auto-trigger target inject rules",
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) return;
         if (flow == null || step == null || !flow.id().equals(flowId) || !step.id().equals(stepId)
                 || !step.injectRules().equals(rules)) {
-            JOptionPane.showMessageDialog(this, "The selected flow or its rules changed. Reopen Target inject rules to review the current configuration.");
+            MessageDialogs.showMessageDialog(this, "The selected flow or its rules changed. Reopen Target inject rules to review the current configuration.");
             return;
         }
         if (table.isEditing()) table.getCellEditor().stopCellEditing();
@@ -188,9 +189,9 @@ final class TriggerInputsPanel extends JPanel {
                     + "Runtime extracts must succeed. None never falls back to credentials in the captured request.\n"
                     + "Expired Auth State is omitted; credentials can still be used for login.\n"
                     + "Profile selection supplies variables only; Session Handler / inherited session remains separate.", table, 780);
-            JOptionPane.showMessageDialog(this, content, "Auto-trigger input check", JOptionPane.PLAIN_MESSAGE);
+            MessageDialogs.showMessageDialog(this, content, "Auto-trigger input check", JOptionPane.PLAIN_MESSAGE);
         } catch (IllegalArgumentException invalid) {
-            JOptionPane.showMessageDialog(this, invalid.getMessage(), "Invalid trigger inputs", JOptionPane.ERROR_MESSAGE);
+            MessageDialogs.showMessageDialog(this, invalid.getMessage(), "Invalid trigger inputs", JOptionPane.ERROR_MESSAGE);
         }
     }
 

@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 
 import dev.nquangit.corestra.flow.FlowDefinition;
@@ -360,7 +361,7 @@ public final class RuleSummaryPanel extends JPanel {
                 } catch (InterruptedException exception) {
                     Thread.currentThread().interrupt();
                 } catch (java.util.concurrent.ExecutionException exception) {
-                    JOptionPane.showMessageDialog(RuleSummaryPanel.this,
+                    MessageDialogs.showMessageDialog(RuleSummaryPanel.this,
                             "Suggestion analysis failed: " + exception.getCause().getMessage(),
                             "Injection suggestions", JOptionPane.ERROR_MESSAGE);
                 }
@@ -370,7 +371,7 @@ public final class RuleSummaryPanel extends JPanel {
 
     private void showSuggestions(String flowId, String stepId, List<SuggestionEntry> entries) {
         if (entries.isEmpty()) {
-            JOptionPane.showMessageDialog(this,
+            MessageDialogs.showMessageDialog(this,
                     "No new correlations were found. Suggestions need an earlier enabled step whose captured "
                             + "response (or extractor) produces a value that this request sends literally, "
                             + "or a request field named like an earlier extractor variable or a stored "
@@ -409,7 +410,7 @@ public final class RuleSummaryPanel extends JPanel {
         FlowStep step = flow == null ? null : flow.steps().stream()
                 .filter(candidate -> candidate.id().equals(stepId)).findFirst().orElse(null);
         if (flow == null || step == null || !flow.id().equals(flowId)) {
-            JOptionPane.showMessageDialog(this, "The flow or step changed; run Suggest again.",
+            MessageDialogs.showMessageDialog(this, "The flow or step changed; run Suggest again.",
                     "Injection suggestions", JOptionPane.INFORMATION_MESSAGE);
             return;
         }
@@ -430,7 +431,7 @@ public final class RuleSummaryPanel extends JPanel {
             updated.steps().stream().filter(candidate -> candidate.id().equals(step.id())).findFirst()
                     .ifPresent(controller::setSelectedStep);
         } catch (IllegalArgumentException exception) {
-            JOptionPane.showMessageDialog(this, exception.getMessage(), "Injection suggestions",
+            MessageDialogs.showMessageDialog(this, exception.getMessage(), "Injection suggestions",
                     JOptionPane.ERROR_MESSAGE);
         }
     }
@@ -534,7 +535,7 @@ public final class RuleSummaryPanel extends JPanel {
         if (flow == null || step == null) return;
         var snapshot = responseSupplier.get();
         if (snapshot.isEmpty()) {
-            JOptionPane.showMessageDialog(this, "No response is displayed for this request. Capture or run it first.", "Auto extract", JOptionPane.INFORMATION_MESSAGE);
+            MessageDialogs.showMessageDialog(this, "No response is displayed for this request. Capture or run it first.", "Auto extract", JOptionPane.INFORMATION_MESSAGE);
             return;
         }
         var message = snapshot.get();

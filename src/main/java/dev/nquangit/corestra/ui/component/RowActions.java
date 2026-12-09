@@ -198,7 +198,7 @@ public final class RowActions {
     java.util.function.Predicate<String> confirmClear = this::askClear;
 
     private boolean askClear(String items) {
-        return JOptionPane.showConfirmDialog(target, "Remove all " + items + "? This cannot be undone.", "Clear all",
+        return MessageDialogs.showConfirmDialog(target, "Remove all " + items + "? This cannot be undone.", "Clear all",
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.OK_OPTION;
     }
 

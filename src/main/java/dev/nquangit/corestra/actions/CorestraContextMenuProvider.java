@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.actions;
 
+import dev.nquangit.corestra.ui.component.MessageDialogs;
 import burp.api.montoya.http.message.HttpRequestResponse;
 import burp.api.montoya.ui.contextmenu.ContextMenuEvent;
 import burp.api.montoya.ui.contextmenu.ContextMenuItemsProvider;
@@ -139,7 +140,7 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
         // Convenience: also offer "Add to active flow" at the top when one is selected.
         FlowDefinition active = controller.activeFlow();
         if (active != null) {
-            JMenuItem quickItem = new JMenuItem("Add to Active Flow  [" + active.name() + "]");
+            JMenuItem quickItem = new JMenuItem("Add to Active Flow  [" + dev.nquangit.corestra.ui.component.ChooserPopup.clip(active.name(), 60) + "]");
             String activeId = active.id();
             quickItem.addActionListener(e -> sender.send(controller, activeId, pairs, anchor));
             root.add(quickItem);
@@ -148,7 +149,7 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
         if (manualController != null) {
             FlowDefinition activeManual = manualController.activeFlow();
             if (activeManual != null) {
-                JMenuItem quickManual = new JMenuItem("Send to Active Manual Flow  [" + activeManual.name() + "]");
+                JMenuItem quickManual = new JMenuItem("Send to Active Manual Flow  [" + dev.nquangit.corestra.ui.component.ChooserPopup.clip(activeManual.name(), 60) + "]");
                 String activeId = activeManual.id();
                 quickManual.addActionListener(e -> sender.send(manualController, activeId, pairs, anchor));
                 root.add(quickManual);
@@ -267,14 +268,15 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
         }
         if (choices.size() == 1) { // a single choice needs no submenu
             SessionHeaderChoice only = choices.getFirst();
-            JMenuItem item = new JMenuItem("Add session selection header  (" + only.header() + ": " + only.value() + ")"
+            JMenuItem item = new JMenuItem("Add session selection header  (" + dev.nquangit.corestra.ui.component.ChooserPopup.clip(only.header() + ": " + only.value(), 60) + ")"
                     + CorestraHotkeys.suffix(hotkey));
             item.addActionListener(e -> SessionHeaderAction.insert(editor, only, anchor));
             return item;
         }
         JMenu menu = new JMenu(title);
         for (SessionHeaderChoice choice : choices) {
-            JMenuItem item = new JMenuItem(choice.displayText());
+            JMenuItem item = new JMenuItem(dev.nquangit.corestra.ui.component.ChooserPopup.clip(choice.displayText(), 80));
+            item.setToolTipText(choice.displayText());
             item.addActionListener(e -> SessionHeaderAction.insert(editor, choice, anchor));
             menu.add(item);
         }
@@ -285,7 +287,7 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
                            List<HttpRequestResponse> pairs, Component anchor, String hotkey) {
         JMenu menu = new JMenu(title + CorestraHotkeys.suffix(hotkey));
         for (FlowDefinition flow : target.flows()) {
-            JMenuItem item = new JMenuItem(flow.name() + "  (" + flow.steps().size() + " steps)");
+            JMenuItem item = new JMenuItem(dev.nquangit.corestra.ui.component.ChooserPopup.clip(flow.name(), 60) + "  (" + flow.steps().size() + " steps)");
             String flowId = flow.id();
             item.addActionListener(e -> sender.send(target, flowId, pairs, anchor));
             menu.add(item);
@@ -311,7 +313,7 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
                 created++;
             }
         }
-        JOptionPane.showMessageDialog(
+        MessageDialogs.showMessageDialog(
                 null,
                 "Created " + created + " disabled Access Template" + (created == 1 ? "." : "s."),
                 "Corestra Access Templates",

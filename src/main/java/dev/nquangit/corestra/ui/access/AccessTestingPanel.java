@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 
 import dev.nquangit.corestra.access.validation.AccessValidationIssue;
@@ -126,7 +127,7 @@ public final class AccessTestingPanel extends JPanel {
         AccessValidationReport report = controller.validateAccessWorkspace();
         ValidationReportPanel panel = new ValidationReportPanel(report, AccessUi.namesById(controller));
         int messageType = report.hasBlockingErrors() ? JOptionPane.WARNING_MESSAGE : JOptionPane.INFORMATION_MESSAGE;
-        JOptionPane.showMessageDialog(this, panel, "Access Project Validation", messageType);
+        MessageDialogs.showMessageDialog(this, panel, "Access Project Validation", messageType);
     }
 
     private void selectTab(String title) {

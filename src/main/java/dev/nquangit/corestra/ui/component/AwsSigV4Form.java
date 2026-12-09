@@ -115,7 +115,7 @@ public final class AwsSigV4Form extends JPanel {
         while (FormDialogs.showForm(parent, form, TITLE)) {
             String error = form.validationError();
             if (error == null) return Optional.of(form.configText());
-            JOptionPane.showMessageDialog(parent, error, TITLE, JOptionPane.ERROR_MESSAGE);
+            MessageDialogs.showMessageDialog(parent, error, TITLE, JOptionPane.ERROR_MESSAGE);
         }
         return Optional.empty();
     }

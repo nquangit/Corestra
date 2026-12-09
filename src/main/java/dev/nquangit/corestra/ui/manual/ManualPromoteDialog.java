@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.manual;
 
+import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.access.flow.AccessFlowTarget;
 import dev.nquangit.corestra.access.matrix.AccessTestCase;
 import dev.nquangit.corestra.access.matrix.ExpectedResult;
@@ -115,7 +116,7 @@ public final class ManualPromoteDialog {
             current = new Request(current.flow(), current.targetStepId(), edited, current.swaps(), current.marks(), mappings);
             Plan next = ManualPromotionPlanner.plan(current);
             if (!next.canCreate()) {
-                JOptionPane.showMessageDialog(parent, next.rows().isEmpty() ? "No actor has an Auth Profile; nothing to promote."
+                MessageDialogs.showMessageDialog(parent, next.rows().isEmpty() ? "No actor has an Auth Profile; nothing to promote."
                         : "Map these variables first: " + String.join(", ", next.unmapped()), "Promote to Access Testing", JOptionPane.WARNING_MESSAGE);
                 if (next.rows().isEmpty()) return Optional.empty();
                 continue;
@@ -123,7 +124,7 @@ public final class ManualPromoteDialog {
             try {
                 return Optional.of(apply(next, controller));
             } catch (RuntimeException e) {
-                JOptionPane.showMessageDialog(parent, e.getMessage(), "Promote to Access Testing", JOptionPane.ERROR_MESSAGE);
+                MessageDialogs.showMessageDialog(parent, e.getMessage(), "Promote to Access Testing", JOptionPane.ERROR_MESSAGE);
                 return Optional.empty();
             }
         }

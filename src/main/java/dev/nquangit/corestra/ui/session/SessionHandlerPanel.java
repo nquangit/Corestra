@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.session;
 
+import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.ConditionalCells;
 import dev.nquangit.corestra.ui.component.AwsSigV4Form;
 import dev.nquangit.corestra.ui.component.EmptyHint;
@@ -403,7 +404,7 @@ public final class SessionHandlerPanel extends JPanel {
         panel.setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
         JButton removeLocal = StyledButton.danger("Remove local rules");
         removeLocal.addActionListener(event -> {
-            if (JOptionPane.showConfirmDialog(this, "Remove every local rule in this tab? This cannot be undone.",
+            if (MessageDialogs.showConfirmDialog(this, "Remove every local rule in this tab? This cannot be undone.",
                     "Remove local rules", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE)
                     == JOptionPane.OK_OPTION) {
                 removeLocalRules(table, model);
@@ -861,7 +862,7 @@ public final class SessionHandlerPanel extends JPanel {
         SessionProfile profile = profileList.getSelectedValue();
         if (profile == null || !saveCurrentProfileFromUi()) return; // copy what the editor shows
         try { refreshProfiles(sessionManager.duplicateProfile(profile.id()).id()); }
-        catch (IllegalArgumentException e) { JOptionPane.showMessageDialog(this, e.getMessage(), "Duplicate session profile", JOptionPane.ERROR_MESSAGE); }
+        catch (IllegalArgumentException e) { MessageDialogs.showMessageDialog(this, e.getMessage(), "Duplicate session profile", JOptionPane.ERROR_MESSAGE); }
     }
 
     private void focusNameField() {
@@ -876,11 +877,11 @@ public final class SessionHandlerPanel extends JPanel {
             return;
         }
         if (profile.isGeneral()) {
-            JOptionPane.showMessageDialog(this, "The General profile cannot be deleted.",
+            MessageDialogs.showMessageDialog(this, "The General profile cannot be deleted.",
                     "Session Handler", JOptionPane.INFORMATION_MESSAGE);
             return;
         }
-        int choice = JOptionPane.showConfirmDialog(this, "Delete profile \"" + profile.name() + "\"?",
+        int choice = MessageDialogs.showConfirmDialog(this, "Delete profile \"" + profile.name() + "\"?",
                 "Delete Session Profile", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE);
         if (choice == JOptionPane.OK_OPTION) {
             sessionManager.deleteProfile(profile.id());
@@ -1069,7 +1070,7 @@ public final class SessionHandlerPanel extends JPanel {
         String detail = profile.usesLinkedAuthProfile()
                 ? "This clears the linked actor's shared auth state while preserving credentials."
                 : "This clears the standalone Session state.";
-        int choice = JOptionPane.showConfirmDialog(this,
+        int choice = MessageDialogs.showConfirmDialog(this,
                 "Clear stored values for \"" + profile.name() + "\"?\n" + detail,
                 "Clear Session State", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE);
         if (choice == JOptionPane.OK_OPTION) {

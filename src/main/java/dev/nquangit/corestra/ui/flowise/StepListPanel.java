@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.access.auth.AuthProfile;
 import dev.nquangit.corestra.access.data.DataProfile;
 import dev.nquangit.corestra.access.dependency.SetupSuggestionResult;
@@ -947,7 +948,7 @@ public final class StepListPanel extends JPanel {
     // ─────────────────────────────────────────────────────────────────────────
 
     private void removeStep(FlowStep step) {
-        int choice = JOptionPane.showConfirmDialog(
+        int choice = MessageDialogs.showConfirmDialog(
                 this,
                 "Remove step \"" + step.name() + "\"?",
                 "Confirm Remove",
@@ -1059,7 +1060,7 @@ public final class StepListPanel extends JPanel {
         if (active == null) {
             return;
         }
-        int choice = JOptionPane.showConfirmDialog(
+        int choice = MessageDialogs.showConfirmDialog(
                 this,
                 confirmationText("Create a disabled Access Template from this step?", active, step),
                 "Convert to Access Template",
@@ -1071,13 +1072,13 @@ public final class StepListPanel extends JPanel {
         try {
             AccessRequestTemplate template =
                     accessController.createTemplateFromFlowStep(active, step, OperationMetadata.unknown());
-            JOptionPane.showMessageDialog(
+            MessageDialogs.showMessageDialog(
                     this,
                     "Created disabled Access Template:\n" + template.name(),
                     "Access Template Created",
                     JOptionPane.INFORMATION_MESSAGE);
         } catch (RuntimeException exception) {
-            JOptionPane.showMessageDialog(this, exception.getMessage(),
+            MessageDialogs.showMessageDialog(this, exception.getMessage(),
                     "Access Template", JOptionPane.ERROR_MESSAGE);
         }
     }
@@ -1088,7 +1089,7 @@ public final class StepListPanel extends JPanel {
             return;
         }
         if (accessController.authProfiles().isEmpty()) {
-            JOptionPane.showMessageDialog(this,
+            MessageDialogs.showMessageDialog(this,
                     "Create at least one auth profile before adding a matrix target.",
                     "Add Matrix Target",
                     JOptionPane.INFORMATION_MESSAGE);
@@ -1106,13 +1107,13 @@ public final class StepListPanel extends JPanel {
                     form.authProfileId(),
                     form.dataProfileId(),
                     form.expected());
-            JOptionPane.showMessageDialog(
+            MessageDialogs.showMessageDialog(
                     this,
                     "Created disabled matrix row:\n" + row.name(),
                     "Matrix Target Created",
                     JOptionPane.INFORMATION_MESSAGE);
         } catch (RuntimeException exception) {
-            JOptionPane.showMessageDialog(this, exception.getMessage(),
+            MessageDialogs.showMessageDialog(this, exception.getMessage(),
                     "Add Matrix Target", JOptionPane.ERROR_MESSAGE);
         }
     }
@@ -1130,7 +1131,7 @@ public final class StepListPanel extends JPanel {
         text.setWrapStyleWord(true);
         text.setRows(12);
         text.setColumns(52);
-        JOptionPane.showMessageDialog(
+        MessageDialogs.showMessageDialog(
                 this,
                 new JScrollPane(text),
                 "Setup Suggestion",

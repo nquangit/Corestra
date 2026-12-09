@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.UniqueLabels;
 
 import dev.nquangit.corestra.access.auth.AuthFailureRule;
@@ -122,7 +123,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
             try {
                 AuthProviderFlowAnalysis analysis = form.analysis();
                 if (analysis.hasErrors()) {
-                    JOptionPane.showMessageDialog(
+                    MessageDialogs.showMessageDialog(
                             parent,
                             form.blockingErrors(analysis),
                             "Auth Provider has blocking errors",
@@ -132,13 +133,13 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                 controller.saveAuthProvider(existing == null ? "" : existing.id(), form.toModel());
                 return true;
             } catch (IllegalArgumentException | IllegalStateException exception) {
-                JOptionPane.showMessageDialog(parent, exception.getMessage(), "Invalid Auth Provider", JOptionPane.ERROR_MESSAGE);
+                MessageDialogs.showMessageDialog(parent, exception.getMessage(), "Invalid Auth Provider", JOptionPane.ERROR_MESSAGE);
             }
         }
     }
 
     private void deleteProvider(AuthProvider provider) {
-        int result = JOptionPane.showConfirmDialog(
+        int result = MessageDialogs.showConfirmDialog(
                 this,
                 "Delete auth provider \"" + provider.name() + "\"?",
                 "Delete Auth Provider",
@@ -149,7 +150,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                 controller.deleteAuthProvider(provider.id());
                 refresh();
             } catch (IllegalArgumentException | IllegalStateException exception) {
-                JOptionPane.showMessageDialog(this, exception.getMessage(),
+                MessageDialogs.showMessageDialog(this, exception.getMessage(),
                         "Cannot delete Auth Provider", JOptionPane.ERROR_MESSAGE);
             }
         }
@@ -411,7 +412,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                     try {
                         flowUpdater.accept(result.flow());
                     } catch (IllegalArgumentException | IllegalStateException exception) {
-                        JOptionPane.showMessageDialog(this, exception.getMessage(),
+                        MessageDialogs.showMessageDialog(this, exception.getMessage(),
                                 "Cannot update auth flow", JOptionPane.ERROR_MESSAGE);
                         return;
                     }
@@ -426,7 +427,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
             if (!warnings.isEmpty()) {
                 message += "\n\n" + String.join("\n", warnings);
             }
-            JOptionPane.showMessageDialog(this, message, "Auth flow normalization",
+            MessageDialogs.showMessageDialog(this, message, "Auth flow normalization",
                     warnings.isEmpty() ? JOptionPane.INFORMATION_MESSAGE : JOptionPane.WARNING_MESSAGE);
         }
 
