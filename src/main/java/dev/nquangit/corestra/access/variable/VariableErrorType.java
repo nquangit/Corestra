@@ -9,5 +9,7 @@ public enum VariableErrorType {
     INVALID_KEY,
     MISSING_VARIABLE,
     MALFORMED_PLACEHOLDER,
-    NESTED_PLACEHOLDER
+    NESTED_PLACEHOLDER,
+    /** A {@code {{key | transform}}} chain is blank or failed. */
+    TRANSFORM_FAILED
 }

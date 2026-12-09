@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
 import dev.nquangit.corestra.flow.rule.InjectValueTemplate;
+import dev.nquangit.corestra.http.transform.PlaceholderPipe;
 import dev.nquangit.corestra.http.transform.ValueTransformService;
 import dev.nquangit.corestra.http.transform.DynamicValues;
 import java.util.*;
@@ -37,8 +38,13 @@ public final class ManualRequestTemplate {
             int end = text.indexOf("}}", cursor + 2);
             if (end < 0) throw new IllegalArgumentException("Unclosed manual template placeholder");
             String expression = text.substring(cursor + 2, end);
-            String[] parts = expression.split("\\|", -1);
-            String key = parts[0].strip();
+            PlaceholderPipe.Expression parsed;
+            try {
+                parsed = PlaceholderPipe.parse(expression);
+            } catch (IllegalArgumentException blank) {
+                throw new IllegalArgumentException("Empty manual transform for " + PlaceholderPipe.keyOf(expression));
+            }
+            String key = parsed.key();
             boolean totp = key.startsWith(InjectValueTemplate.TOTP_PREFIX);
             if (totp) key = key.substring(InjectValueTemplate.TOTP_PREFIX.length());
             if (key.isBlank() || key.chars().anyMatch(c -> Character.isWhitespace(c) || c == '{' || c == '}'))
@@ -46,10 +52,7 @@ public final class ManualRequestTemplate {
             String value = variables.get(key);
             if (value == null) throw new IllegalArgumentException("Missing manual variable: " + key);
             if (totp) value = InjectValueTemplate.totpCode(key, value);
-            for (int i = 1; i < parts.length; i++) {
-                String transform = parts[i].stripLeading();
-                if (!transform.contains(":")) transform = transform.strip();
-                if (transform.isBlank()) throw new IllegalArgumentException("Empty manual transform for " + key);
+            for (String transform : parsed.transforms()) {
                 if (transform.strip().equals("jsonEscape")) value = jsonEscape(value);
                 else {
                     var converted = TRANSFORMS.apply(value, List.of(transform));
@@ -75,7 +78,7 @@ public final class ManualRequestTemplate {
                 if (!text.startsWith("{{", cursor)) { cursor++; continue; }
                 int end = text.indexOf("}}", cursor + 2);
                 if (end < 0) break;
-                String key = text.substring(cursor + 2, end).split("\\|", -1)[0].strip();
+                String key = PlaceholderPipe.keyOf(text.substring(cursor + 2, end));
                 if (key.startsWith(InjectValueTemplate.TOTP_PREFIX)) key = key.substring(InjectValueTemplate.TOTP_PREFIX.length());
                 if (!key.isBlank() && key.chars().noneMatch(c -> Character.isWhitespace(c) || c == '{' || c == '}')
                         && !DynamicValues.isRuntimeKey(key) && !dev.nquangit.corestra.http.transform.PkceValues.isPkceKey(key)) keys.add(key);

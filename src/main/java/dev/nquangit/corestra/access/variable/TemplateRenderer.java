@@ -1,5 +1,7 @@
 package dev.nquangit.corestra.access.variable;
 
+import dev.nquangit.corestra.http.transform.PlaceholderPipe;
+
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -168,7 +170,7 @@ public final class TemplateRenderer {
     }
 
     private Optional<ScopedVariableRef> refForExpression(String expression, RenderMode mode) {
-        String trimmed = expression.trim();
+        String trimmed = PlaceholderPipe.keyOf(expression);
         if (trimmed.startsWith(VariableResolver.TOTP_PREFIX)) {
             trimmed = trimmed.substring(VariableResolver.TOTP_PREFIX.length());
         }
@@ -222,7 +224,7 @@ public final class TemplateRenderer {
         }
 
         String placeholder = template.substring(startOffset, closeOffset + 2);
-        String expression = inner.trim();
+        String expression = inner.indexOf('|') >= 0 ? inner.stripLeading() : inner.trim(); // a transform argument keeps its spaces
         if (expression.isEmpty()) {
             return new ParseOutcome(
                     placeholder,

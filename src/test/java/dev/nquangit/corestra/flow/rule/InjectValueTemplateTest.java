@@ -15,6 +15,16 @@ class InjectValueTemplateTest {
     }
 
     @Test
+    void pipedTransformsApplyAfterLookupAndSurviveRenames() {
+        String template = "Bearer {{auth.token | uppercase}}-{{id|prefix:x-}}";
+        assertEquals(List.of("auth.token", "id"), InjectValueTemplate.variableKeys(template));
+        assertEquals("Bearer ABC-x-7", InjectValueTemplate.render(template, Map.of("auth.token", "abc", "id", "7")));
+        assertEquals("Bearer {{auth.access | uppercase}}-{{id|prefix:x-}}",
+                InjectValueTemplate.rename(template, Map.of("auth.token", "auth.access")));
+        assertThrows(IllegalArgumentException.class, () -> InjectValueTemplate.render("{{id|nope}}", Map.of("id", "7")));
+    }
+
+    @Test
     void missingVariableRejectsWholeTemplateAndReportsOnlyKey() {
         IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
                 () -> InjectValueTemplate.render("{{known}}/{{missing}}", Map.of("known", "secret")));
