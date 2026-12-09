@@ -142,7 +142,10 @@ local Javadocs before implementation.
   `MatrixGenerator` and dependency analysis assist setup and row generation.
 - Scoped template variables use `env`, `auth`, `data`, `scenario`, `runtime`, and `legacy`.
   Reuse `TemplateRenderer`, `VariableResolver` and scoped stores; preserve strict rendering
-  and unresolved-variable reporting.
+  and unresolved-variable reporting. A lone `}}` (nested JSON bodies) is literal text, not a
+  malformed placeholder, matching Flowise rendering.
+- Flowise flow tab menu "Create Auth Provider from Flow…" opens the Auth Provider editor via
+  `ui.access.AuthProviderEditor.createFromFlow` (shared `AuthProvidersPanel.showEditor` loop).
 - `SingleAccessTestRunner` supports request templates and flow targets, scenario setup,
   authentication, target execution, evaluation, post-checks, teardown and evidence.
   `AccessPlanRunner` orchestrates batches; `RaceRunner` runs synchronized parallel batches.

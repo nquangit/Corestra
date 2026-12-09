@@ -174,6 +174,7 @@ Operation Type/State changing/Consumable là metadata hỗ trợ phân loại, g
 | Step trong Flowise | Chuột phải step > **Convert Step to Access Template** | Copy riêng Stored Request của step |
 | Step trong Flowise | **Add Step as Matrix Target** | Tạo/reuse Template của step và tạo một row |
 | Tab flow trong Flowise | **Create Templates from Flow Steps** | Một Template độc lập cho mỗi step enabled |
+| Tab flow trong Flowise | **Create Auth Provider from Flow…** | Mở editor Auth Provider, flow là Login Flow |
 
 **Add Step as Matrix Target không có nghĩa là chạy flow đến step đó.** Nó tạo target kiểu request template. Để chạy prerequisites, dùng Flow Target hoặc Setup.
 

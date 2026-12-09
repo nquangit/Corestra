@@ -317,6 +317,10 @@ Open **Corestra > Authentication > Auth Providers**.
 
 An Auth Provider defines how Corestra obtains and applies authentication material.
 
+Shortcut: right-click a flow tab in **Flowise** > **Create Auth Provider from Flow…**. The same editor opens with that flow selected as the **Login Flow** and the flow name as the provider name; finish the remaining fields and save. The item is disabled while an Access plan is running.
+
+Request bodies may contain literal `}}` (nested JSON such as `{"user":{"meta":{}}}`); only real `{{...}}` placeholders are checked, so such login flows save and run exactly as they do in Flowise.
+
 When adding or editing a provider:
 
 1. Enter a provider name.
