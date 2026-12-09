@@ -25,12 +25,17 @@ public final class SessionSelectionService {
     public SessionInjectionPlan chooseExisting(SessionTrafficContext context, int timeoutSeconds) {
         if (timeoutSeconds < 1 || timeoutSeconds > 3600) throw new IllegalArgumentException("Invalid selection timeout");
         if (Thread.currentThread().isInterrupted()) throw new InteractionAbortedException("Session selection interrupted");
-        var choices = manager.existingSessionChoices(context);
-        if (choices.isEmpty()) throw new InteractionAbortedException("No enabled, unexpired session is available. Run Auth Now first.");
+        var choices = manager.enabledSessionChoices(context);
+        if (choices.isEmpty()) throw new InteractionAbortedException("No Session Profile is enabled. Enable one in Session Handler.");
         String id = prompt.choose(context, choices, timeoutSeconds).orElseThrow(() -> new InteractionAbortedException("Session selection cancelled"));
-        if (Thread.currentThread().isInterrupted() || choices.stream().noneMatch(choice -> choice.profileId().equals(id)))
+        SessionChoice selected = choices.stream().filter(choice -> choice.profileId().equals(id)).findFirst().orElse(null);
+        if (Thread.currentThread().isInterrupted() || selected == null)
             throw new InteractionAbortedException("Session choice is no longer usable");
-        return manager.prepareExistingSession(id, context);
+        if (!selected.selectable()) {
+            throw new InteractionAbortedException(selected.label() + ": " + selected.note()
+                    + ". Run Auth Now or pick another session.");
+        }
+        return manager.prepareExistingSessionAllowingExpired(id, context);
     }
 
     /** Prepares a chosen existing session, or aborts rather than falling back to the request's captured session. */

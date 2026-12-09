@@ -43,6 +43,76 @@ class SessionSelectionServiceTest {
 
     private static SessionState valid(String token) { return new SessionState(Map.of("token", token), 100, 5000, 100); }
 
+    @Test void askOnceOffersEveryEnabledProfileAndCanSendExpiredLastValuesWithoutLogin() {
+        repository.saveProfile(SessionProfile.general().withEnabled(false));
+        repository.saveProfile(profile("valid", valid("alice")));
+        repository.saveProfile(profile("expired", new SessionState(Map.of("token", "last-value"), 100, 999, 100)));
+        repository.saveProfile(profile("not-logged-in", SessionState.empty()));
+        repository.saveProfile(profile("missing-value", new SessionState(Map.of("other", "secret"), 100, 5000, 100)));
+        SessionProfile wrongTool = profile("wrong-tool", valid("tool-secret"));
+        repository.saveProfile(new SessionProfile(wrongTool.id(), wrongTool.name(), true, false, wrongTool.scope(),
+                wrongTool.authConfig(), wrongTool.scheduler(), wrongTool.state(),
+                List.of(new SessionInjectionRule("cookie", true, InjectRule.Target.REQUEST_COOKIE, "token",
+                        "{{session.token}}", InjectRule.WriteStrategy.OVERWRITE, List.of("PROXY"))), List.of()));
+        repository.saveProfile(profile("disabled", valid("hidden-secret")).withEnabled(false));
+
+        var selector = new SessionSelectionService(manager, () -> CONFIG, (context, choices, timeout) -> {
+            assertEquals(List.of("valid", "expired", "not-logged-in", "missing-value", "wrong-tool"),
+                    choices.stream().map(SessionChoice::profileId).toList());
+            assertChoice(choices, "valid", "", true);
+            assertChoice(choices, "expired", "expired — sends the last values", true);
+            assertChoice(choices, "not-logged-in", "not logged in", false);
+            assertChoice(choices, "missing-value", "injection rule has no value", false);
+            assertChoice(choices, "wrong-tool", "no injection rule for this tool", false);
+            assertTrue(choices.stream().noneMatch(choice -> choice.note().contains("secret")
+                    || choice.note().contains("last-value")), choices.toString());
+            return Optional.of("expired");
+        });
+
+        SessionInjectionPlan plan = selector.chooseExisting(TRAFFIC, 30);
+
+        assertEquals("expired", plan.profileId());
+        assertEquals("last-value", plan.rules().getFirst().staticValue());
+    }
+
+    @Test void askOnceRejectsAnUnselectableOfferedChoiceWithItsSpecificReason() {
+        repository.saveProfile(SessionProfile.general().withEnabled(false));
+        repository.saveProfile(profile("Alice", SessionState.empty()));
+        var selector = new SessionSelectionService(manager, () -> CONFIG,
+                (context, choices, timeout) -> Optional.of("Alice"));
+
+        InteractionAbortedException error = assertThrows(InteractionAbortedException.class,
+                () -> selector.chooseExisting(TRAFFIC, 30));
+
+        assertTrue(error.getMessage().endsWith("Alice: not logged in. Run Auth Now or pick another session."));
+    }
+
+    @Test void askOnceRevalidatesCompleteRulesAfterThePrompt() {
+        repository.saveProfile(SessionProfile.general().withEnabled(false));
+        repository.saveProfile(profile("Alice", valid("last-value")));
+        var selector = new SessionSelectionService(manager, () -> CONFIG, (context, choices, timeout) -> {
+            repository.saveProfile(profile("Alice", new SessionState(Map.of("other", "value"), 100, 5000, 100)));
+            return Optional.of("Alice");
+        });
+
+        InteractionAbortedException error = assertThrows(InteractionAbortedException.class,
+                () -> selector.chooseExisting(TRAFFIC, 30));
+
+        assertTrue(error.getMessage().endsWith("injection rule has no value"));
+    }
+
+    @Test void askOnceOnlyFailsBeforePromptWhenNoSessionProfileIsEnabled() {
+        repository.saveProfile(SessionProfile.general().withEnabled(false));
+        repository.saveProfile(profile("disabled", valid("secret")).withEnabled(false));
+        var selector = new SessionSelectionService(manager, () -> CONFIG,
+                (context, choices, timeout) -> fail("No prompt should open"));
+
+        InteractionAbortedException error = assertThrows(InteractionAbortedException.class,
+                () -> selector.chooseExisting(TRAFFIC, 30));
+
+        assertTrue(error.getMessage().endsWith("No Session Profile is enabled. Enable one in Session Handler."));
+    }
+
     @Test void selectionUsesOnlyUsableEnabledSessionsAndDoesNotAuthenticate() {
         repository.saveProfile(profile("valid", valid("alice")));
         repository.saveProfile(profile("disabled", valid("bob")).withEnabled(false));
@@ -122,10 +192,15 @@ class SessionSelectionServiceTest {
                 }, new AuthRuleEvaluator(), CLOCK), new AuthInjectionRuleRenderer());
         assertEquals(1, linked.existingSessionChoices(TRAFFIC).size());
         assertEquals("alice", linked.prepareExistingSession(SessionProfile.GENERAL_ID, TRAFFIC).rules().getFirst().staticValue());
+        SessionChoice available = linked.enabledSessionChoices(TRAFFIC).getFirst();
+        assertEquals("General — Alice / admin", available.label());
+        assertTrue(available.selectable());
         access.saveAuthProfile(new AuthProfile(actor.id(), actor.name(), actor.role(), actor.providerId(), Map.of(), actor.state(), false));
         assertTrue(linked.existingSessionChoices(TRAFFIC).isEmpty());
+        assertChoice(linked.enabledSessionChoices(TRAFFIC), SessionProfile.GENERAL_ID, "Auth Profile disabled", false);
         access.saveAuthProfile(new AuthProfile(actor.id(), actor.name(), actor.role(), actor.providerId(), Map.of(), AuthState.empty(), true));
         assertTrue(linked.existingSessionChoices(TRAFFIC).isEmpty());
+        assertChoice(linked.enabledSessionChoices(TRAFFIC), SessionProfile.GENERAL_ID, "not logged in", false);
         access.saveAuthProfile(actor);
         access.saveAuthProvider(new AuthProvider("provider", "Provider", "", false, "login", "", "",
                 List.of(cookie), List.of(), List.of(), AuthFallbackPolicy.LOGIN_ONLY, AuthRetryPolicy.NO_RETRY));
@@ -153,6 +228,7 @@ class SessionSelectionServiceTest {
             Future<?> job = executor.submit(() -> auth.forceAuth("actor", "", Map.of(), RenderMode.STRICT));
             assertTrue(started.await(5, TimeUnit.SECONDS));
             assertTrue(linked.existingSessionChoices(TRAFFIC).isEmpty());
+            assertChoice(linked.enabledSessionChoices(TRAFFIC), SessionProfile.GENERAL_ID, "login in progress", false);
             assertThrows(InteractionAbortedException.class, () -> linked.prepareExistingSession(SessionProfile.GENERAL_ID, TRAFFIC));
             release.countDown(); job.get(5, TimeUnit.SECONDS);
         } finally { release.countDown(); executor.shutdownNow(); }
@@ -183,5 +259,11 @@ class SessionSelectionServiceTest {
         var doc = new ProjectDocument(1, ProjectMetadata.createNew(), settings, List.of(),
                 dev.nquangit.corestra.access.workspace.AccessWorkspace.empty(), List.of());
         assertEquals(CONFIG, serializer.deserializeProject(serializer.serializeProject(doc)).settings().sessionSelection());
+    }
+
+    private static void assertChoice(List<SessionChoice> choices, String id, String note, boolean selectable) {
+        SessionChoice choice = choices.stream().filter(candidate -> candidate.profileId().equals(id)).findFirst().orElseThrow();
+        assertEquals(note, choice.note());
+        assertEquals(selectable, choice.selectable());
     }
 }

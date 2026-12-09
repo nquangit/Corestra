@@ -7,6 +7,7 @@ import dev.nquangit.corestra.session.SessionChoice;
 import dev.nquangit.corestra.session.SessionChoicePrompt;
 import dev.nquangit.corestra.session.SessionTrafficContext;
 import dev.nquangit.corestra.ui.component.StyledButton;
+import dev.nquangit.corestra.ui.component.UiTheme;
 
 import javax.swing.*;
 import java.awt.*;
@@ -43,7 +44,7 @@ public final class SwingPromptService implements InteractiveInputPrompt, Session
                 String value = input.getText();
                 return value.isBlank() ? Optional.empty() : Optional.of(value);
             };
-            return new Prompt<>(form, input, read, "Enter a non-blank value.");
+            return new Prompt<>(form, input, read, () -> "Enter a non-blank value.");
         });
     }
 
@@ -51,15 +52,35 @@ public final class SwingPromptService implements InteractiveInputPrompt, Session
     @Override public Optional<String> choose(SessionTrafficContext context, List<SessionChoice> choices, int timeoutSeconds) {
         return show("Corestra — Send with session", timeoutSeconds, () -> {
             JComboBox<SessionChoice> choice = new JComboBox<>(choices.toArray(SessionChoice[]::new));
+            choice.setRenderer(sessionChoiceRenderer());
             JPanel form = new JPanel(new BorderLayout(0, 8));
             form.add(message(context.toolTypeName() + " • " + context.method() + " "
                     + context.scheme() + "://" + context.host() + context.path()
                     + "\nChoose an existing session. No login will be run."), BorderLayout.NORTH);
             form.add(choice, BorderLayout.CENTER);
             choice.setToolTipText("Session validity is checked again before sending. Cancel stops the request.");
-            return new Prompt<>(form, choice, () -> Optional.ofNullable((SessionChoice) choice.getSelectedItem())
-                    .map(SessionChoice::profileId), "Choose a session.");
+            Supplier<SessionChoice> selected = () -> (SessionChoice) choice.getSelectedItem();
+            return new Prompt<>(form, choice, () -> Optional.ofNullable(selected.get())
+                    .filter(SessionChoice::selectable).map(SessionChoice::profileId),
+                    () -> sessionChoiceValidation(selected.get()));
         });
+    }
+
+    private static ListCellRenderer<SessionChoice> sessionChoiceRenderer() {
+        DefaultListCellRenderer base = new DefaultListCellRenderer();
+        return (list, value, index, selected, focused) -> {
+            JLabel row = (JLabel) base.getListCellRendererComponent(list, value, index, selected, focused);
+            row.setText(value == null ? "" : value.label() + (value.note().isBlank() ? "" : " — " + value.note()));
+            if (value != null && !value.selectable()) {
+                row.setForeground(UiTheme.pick(new Color(0x6B6B6B), new Color(0xA0A0A0)));
+            }
+            return row;
+        };
+    }
+
+    private static String sessionChoiceValidation(SessionChoice choice) {
+        if (choice == null || choice.selectable()) return "Choose a session.";
+        return choice.label() + ": " + choice.note() + ". Run Auth Now or pick another session.";
     }
 
     private <T> Optional<T> show(String title, int seconds, Supplier<Prompt<T>> build) {
@@ -95,7 +116,7 @@ public final class SwingPromptService implements InteractiveInputPrompt, Session
                             result.completeExceptionally(new InteractionAbortedException("Could not read interactive input"));
                             dialog.dispose(); return;
                         }
-                        if (value.isEmpty()) { error.setText(prompt.validationMessage()); return; }
+                        if (value.isEmpty()) { error.setText(prompt.validationMessage().get()); return; }
                         result.complete(value.orElseThrow());
                         dialog.dispose();
                     });
@@ -156,7 +177,11 @@ public final class SwingPromptService implements InteractiveInputPrompt, Session
         return area;
     }
 
-    private record Prompt<T>(JComponent component, JComponent focus, Supplier<Optional<T>> read, String validationMessage) { }
+    private record Prompt<T>(
+            JComponent component,
+            JComponent focus,
+            Supplier<Optional<T>> read,
+            Supplier<String> validationMessage) { }
 
     /** Cancels pending waits and disposes all prompts when Corestra unloads. */
     @Override public void close() {
