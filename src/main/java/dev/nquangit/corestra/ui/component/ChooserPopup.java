@@ -270,7 +270,10 @@ public final class ChooserPopup {
                     + (folders ? "Enter / → opens · " : "") + (path.isEmpty() ? "" : "← back · ") + "Esc closes");
             int height = Math.min(maxHeight, rowHeight * Math.max(1, Math.min(model.size(), MAX_VISIBLE_ROWS)) + 4);
             scroll.setPreferredSize(new Dimension(width, height));
-            if (popup.isVisible()) popup.pack();
+            if (popup.isVisible()) {
+                popup.pack(); // a size change re-creates the popup window, which drops the filter's focus
+                SwingUtilities.invokeLater(search::requestFocusInWindow);
+            }
         };
         refill.run();
 
