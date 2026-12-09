@@ -40,6 +40,7 @@ import dev.nquangit.corestra.access.postcheck.PostCheckEvidence;
 import dev.nquangit.corestra.access.postcheck.PostCheckRequest;
 import dev.nquangit.corestra.access.result.AccessEvidence;
 import dev.nquangit.corestra.access.result.AccessTestResult;
+import dev.nquangit.corestra.access.result.FlowStepEvidence;
 import dev.nquangit.corestra.access.result.Verdict;
 import dev.nquangit.corestra.access.scenario.ScenarioInstance;
 import dev.nquangit.corestra.access.scenario.ScenarioVariable;
@@ -198,6 +199,35 @@ class AccessWorkspaceSerializerTest {
         assertEquals("post-1", restored.evidence().getFirst().postCheckEvidence().getFirst().postCheckId());
         assertEquals("flow-teardown", restored.evidence().getFirst().teardownEvidence().getFirst().flowId());
         assertTrue(restored.evidence().getFirst().renderedRequestRaw().contains("request-access-secret"));
+        assertTrue(restored.evidence().getFirst().flowStepEvidence().getFirst()
+                .responseRaw().contains("flowStepRawResponseToken"));
+        assertTrue(restored.evidence().getFirst().postCheckEvidence().getFirst()
+                .responseRaw().contains("postCheckRawResponseToken"));
+        assertTrue(restored.evidence().getFirst().teardownEvidence().getFirst().steps().getFirst()
+                .responseRaw().contains("teardownRawResponseToken"));
+    }
+
+    @Test
+    void oldEvidenceWithoutChildRawFieldsLoadsWithEmptyDefaults() {
+        ObjectNode old = serializer.serialize(
+                sampleWorkspace(), List.of(sampleEvidence()), ExportMode.FULL_EXPORT);
+        ObjectNode evidence = (ObjectNode) old.get("evidence").get(0);
+        ObjectNode flowStep = (ObjectNode) evidence.get("flowStepEvidence").get(0);
+        ObjectNode postCheck = (ObjectNode) evidence.get("postCheckEvidence").get(0);
+        ObjectNode teardownStep = (ObjectNode) evidence.get("teardownEvidence").get(0).get("steps").get(0);
+        for (ObjectNode entry : List.of(flowStep, postCheck, teardownStep)) {
+            entry.remove("renderedRequestRaw");
+            entry.remove("responseRaw");
+        }
+
+        AccessEvidence restored = serializer.deserialize(old).evidence().getFirst();
+
+        assertTrue(restored.flowStepEvidence().getFirst().renderedRequestRaw().isEmpty());
+        assertTrue(restored.flowStepEvidence().getFirst().responseRaw().isEmpty());
+        assertTrue(restored.postCheckEvidence().getFirst().renderedRequestRaw().isEmpty());
+        assertTrue(restored.postCheckEvidence().getFirst().responseRaw().isEmpty());
+        assertTrue(restored.teardownEvidence().getFirst().steps().getFirst().renderedRequestRaw().isEmpty());
+        assertTrue(restored.teardownEvidence().getFirst().steps().getFirst().responseRaw().isEmpty());
     }
 
     @Test
@@ -244,6 +274,18 @@ class AccessWorkspaceSerializerTest {
         assertFalse(evidence.renderedRequestRaw().contains("request-access-secret"));
         assertEquals(evidence.renderedRequestRaw(), evidence.redactedRequestRaw());
         assertEquals(evidence.responseRaw(), evidence.redactedResponseRaw());
+        assertEquals(evidence.flowStepEvidence().getFirst().renderedRequestRaw(),
+                evidence.flowStepEvidence().getFirst().redactedRequestRaw());
+        assertEquals(evidence.flowStepEvidence().getFirst().responseRaw(),
+                evidence.flowStepEvidence().getFirst().redactedResponseRaw());
+        assertEquals(evidence.postCheckEvidence().getFirst().renderedRequestRaw(),
+                evidence.postCheckEvidence().getFirst().redactedRequestRaw());
+        assertEquals(evidence.postCheckEvidence().getFirst().responseRaw(),
+                evidence.postCheckEvidence().getFirst().redactedResponseRaw());
+        assertEquals(evidence.teardownEvidence().getFirst().steps().getFirst().renderedRequestRaw(),
+                evidence.teardownEvidence().getFirst().steps().getFirst().redactedRequestRaw());
+        assertEquals(evidence.teardownEvidence().getFirst().steps().getFirst().responseRaw(),
+                evidence.teardownEvidence().getFirst().steps().getFirst().redactedResponseRaw());
         assertTrue(evidence.postCheckEvidence().getFirst().redactedRequestRaw().contains(REDACTED));
         assertTrue(evidence.postCheckEvidence().getFirst().redactedResponseRaw().contains(REDACTED));
         assertFalse(evidence.postCheckEvidence().getFirst().redactedRequestRaw().contains("postCheckRequestToken"));
@@ -639,6 +681,18 @@ class AccessWorkspaceSerializerTest {
                 "GET / HTTP/1.1\nAuthorization: <redacted>\n\naccessToken=<redacted>",
                 "HTTP/1.1 200 OK\nSet-Cookie: sessionId=response-secret\n\nrefreshToken=response-body-secret",
                 "HTTP/1.1 200 OK\nSet-Cookie: <redacted>\n\nrefreshToken=<redacted>",
+                List.of(new FlowStepEvidence(
+                        "flow-step",
+                        "Flow Step",
+                        true,
+                        "GET /flow HTTP/1.1\nAuthorization: Bearer flowStepRequestToken\n\n",
+                        "HTTP/1.1 200 OK\n\naccessToken=flowStepResponseToken",
+                        200,
+                        true,
+                        "Flow step used accessToken=flowStepReasonToken",
+                        29L,
+                        "GET /flow HTTP/1.1\nAuthorization: Bearer flowStepRawRequestToken\n\n",
+                        "HTTP/1.1 200 OK\n\naccessToken=flowStepRawResponseToken")),
                 List.of(new PostCheckEvidence(
                         "post-1",
                         "Check balance",
@@ -651,7 +705,9 @@ class AccessWorkspaceSerializerTest {
                                 "Balance unchanged",
                                 true,
                                 "Expected accessToken=postCheckResponseToken to stay masked")),
-                        30L)),
+                        30L,
+                        "GET /balance HTTP/1.1\n\naccessToken=postCheckRawRequestToken",
+                        "HTTP/1.1 200 OK\n\naccessToken=postCheckRawResponseToken")),
                 List.of(new TeardownEvidence(
                         "flow-teardown",
                         "Cleanup Flow",
@@ -664,7 +720,9 @@ class AccessWorkspaceSerializerTest {
                                 200,
                                 true,
                                 "Step used accessToken=teardownStepToken",
-                                31L)),
+                                31L,
+                                "DELETE /cleanup HTTP/1.1\nAuthorization: Bearer teardownRawRequestToken\n\n",
+                                "HTTP/1.1 200 OK\n\naccessToken=teardownRawResponseToken")),
                         31L)),
                 30L);
     }
@@ -692,8 +750,17 @@ class AccessWorkspaceSerializerTest {
         assertFalse(json.contains("scenario-access-secret"));
         assertFalse(json.contains("postCheckRequestToken"));
         assertFalse(json.contains("postCheckResponseToken"));
+        assertFalse(json.contains("postCheckRawRequestToken"));
+        assertFalse(json.contains("postCheckRawResponseToken"));
+        assertFalse(json.contains("flowStepRequestToken"));
+        assertFalse(json.contains("flowStepResponseToken"));
+        assertFalse(json.contains("flowStepRawRequestToken"));
+        assertFalse(json.contains("flowStepRawResponseToken"));
+        assertFalse(json.contains("flowStepReasonToken"));
         assertFalse(json.contains("teardownRequestToken"));
         assertFalse(json.contains("teardownResponseToken"));
+        assertFalse(json.contains("teardownRawRequestToken"));
+        assertFalse(json.contains("teardownRawResponseToken"));
         assertFalse(json.contains("teardownReasonToken"));
         assertFalse(json.contains("teardownStepToken"));
     }

@@ -7,7 +7,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.Objects;
 
 /**
- * Redacted evidence for one teardown flow step.
+ * Request/response evidence for one teardown flow step.
  */
 @JsonAutoDetect(fieldVisibility = JsonAutoDetect.Visibility.ANY)
 public final class TeardownStepEvidence {
@@ -18,6 +18,8 @@ public final class TeardownStepEvidence {
     private final boolean success;
     private final String reason;
     private final long capturedAtEpochMillis;
+    private final String renderedRequestRaw;
+    private final String responseRaw;
 
     /**
      * Creates step evidence.
@@ -30,6 +32,31 @@ public final class TeardownStepEvidence {
      * @param reason step reason or failure message
      * @param capturedAtEpochMillis capture timestamp
      */
+    public TeardownStepEvidence(
+            String stepId,
+            String redactedRequestRaw,
+            String redactedResponseRaw,
+            int responseStatusCode,
+            boolean success,
+            String reason,
+            long capturedAtEpochMillis) {
+        this(stepId, redactedRequestRaw, redactedResponseRaw, responseStatusCode, success, reason,
+                capturedAtEpochMillis, "", "");
+    }
+
+    /**
+     * Creates step evidence with raw request and response messages.
+     *
+     * @param stepId executed step id
+     * @param redactedRequestRaw redacted request
+     * @param redactedResponseRaw redacted response
+     * @param responseStatusCode response status code
+     * @param success whether the step succeeded
+     * @param reason step reason or failure message
+     * @param capturedAtEpochMillis capture timestamp
+     * @param renderedRequestRaw raw rendered request
+     * @param responseRaw raw response
+     */
     @JsonCreator
     public TeardownStepEvidence(
             @JsonProperty("stepId") String stepId,
@@ -38,7 +65,9 @@ public final class TeardownStepEvidence {
             @JsonProperty("responseStatusCode") int responseStatusCode,
             @JsonProperty("success") boolean success,
             @JsonProperty("reason") String reason,
-            @JsonProperty("capturedAtEpochMillis") long capturedAtEpochMillis) {
+            @JsonProperty("capturedAtEpochMillis") long capturedAtEpochMillis,
+            @JsonProperty("renderedRequestRaw") String renderedRequestRaw,
+            @JsonProperty("responseRaw") String responseRaw) {
         this.stepId = normalizeRequiredText(stepId, "stepId");
         this.redactedRequestRaw = Objects.requireNonNullElse(redactedRequestRaw, "");
         this.redactedResponseRaw = Objects.requireNonNullElse(redactedResponseRaw, "");
@@ -46,6 +75,8 @@ public final class TeardownStepEvidence {
         this.success = success;
         this.reason = Objects.requireNonNullElse(reason, "");
         this.capturedAtEpochMillis = capturedAtEpochMillis;
+        this.renderedRequestRaw = Objects.requireNonNullElse(renderedRequestRaw, "");
+        this.responseRaw = Objects.requireNonNullElse(responseRaw, "");
     }
 
     /** @return executed step id */
@@ -83,6 +114,16 @@ public final class TeardownStepEvidence {
         return capturedAtEpochMillis;
     }
 
+    /** @return raw rendered request, or an empty string for old evidence */
+    public String renderedRequestRaw() {
+        return renderedRequestRaw;
+    }
+
+    /** @return raw response, or an empty string for old evidence */
+    public String responseRaw() {
+        return responseRaw;
+    }
+
     /**
      * Compares this evidence to another object.
      *
@@ -103,7 +144,9 @@ public final class TeardownStepEvidence {
                 && Objects.equals(stepId, that.stepId)
                 && Objects.equals(redactedRequestRaw, that.redactedRequestRaw)
                 && Objects.equals(redactedResponseRaw, that.redactedResponseRaw)
-                && Objects.equals(reason, that.reason);
+                && Objects.equals(reason, that.reason)
+                && Objects.equals(renderedRequestRaw, that.renderedRequestRaw)
+                && Objects.equals(responseRaw, that.responseRaw);
     }
 
     /**
@@ -114,7 +157,7 @@ public final class TeardownStepEvidence {
     @Override
     public int hashCode() {
         return Objects.hash(stepId, redactedRequestRaw, redactedResponseRaw,
-                responseStatusCode, success, reason, capturedAtEpochMillis);
+                responseStatusCode, success, reason, capturedAtEpochMillis, renderedRequestRaw, responseRaw);
     }
 
     private static String normalizeRequiredText(String value, String fieldName) {

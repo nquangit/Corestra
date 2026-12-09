@@ -7,7 +7,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.Objects;
 
 /**
- * Redacted evidence for one executed step in an Access flow target.
+ * Request/response evidence for one executed step in an Access flow target.
  */
 @JsonAutoDetect(fieldVisibility = JsonAutoDetect.Visibility.ANY)
 public final class FlowStepEvidence {
@@ -20,6 +20,8 @@ public final class FlowStepEvidence {
     private final boolean success;
     private final String reason;
     private final long capturedAtEpochMillis;
+    private final String renderedRequestRaw;
+    private final String responseRaw;
 
     /**
      * Creates flow step evidence.
@@ -34,6 +36,35 @@ public final class FlowStepEvidence {
      * @param reason human-readable step reason
      * @param capturedAtEpochMillis capture timestamp
      */
+    public FlowStepEvidence(
+            String stepId,
+            String stepName,
+            boolean targetStep,
+            String redactedRequestRaw,
+            String redactedResponseRaw,
+            int responseStatusCode,
+            boolean success,
+            String reason,
+            long capturedAtEpochMillis) {
+        this(stepId, stepName, targetStep, redactedRequestRaw, redactedResponseRaw,
+                responseStatusCode, success, reason, capturedAtEpochMillis, "", "");
+    }
+
+    /**
+     * Creates flow step evidence with raw request and response messages.
+     *
+     * @param stepId flow step id
+     * @param stepName flow step name
+     * @param targetStep whether this is the selected target step
+     * @param redactedRequestRaw redacted request
+     * @param redactedResponseRaw redacted response
+     * @param responseStatusCode response status code, or 0 when not sent
+     * @param success whether the step completed successfully
+     * @param reason human-readable step reason
+     * @param capturedAtEpochMillis capture timestamp
+     * @param renderedRequestRaw raw rendered request
+     * @param responseRaw raw response
+     */
     @JsonCreator
     public FlowStepEvidence(
             @JsonProperty("stepId") String stepId,
@@ -44,7 +75,9 @@ public final class FlowStepEvidence {
             @JsonProperty("responseStatusCode") int responseStatusCode,
             @JsonProperty("success") boolean success,
             @JsonProperty("reason") String reason,
-            @JsonProperty("capturedAtEpochMillis") long capturedAtEpochMillis) {
+            @JsonProperty("capturedAtEpochMillis") long capturedAtEpochMillis,
+            @JsonProperty("renderedRequestRaw") String renderedRequestRaw,
+            @JsonProperty("responseRaw") String responseRaw) {
         this.stepId = normalizeRequiredText(stepId, "stepId");
         this.stepName = normalizeRequiredText(stepName, "stepName");
         this.targetStep = targetStep;
@@ -54,6 +87,8 @@ public final class FlowStepEvidence {
         this.success = success;
         this.reason = Objects.requireNonNullElse(reason, "");
         this.capturedAtEpochMillis = capturedAtEpochMillis;
+        this.renderedRequestRaw = Objects.requireNonNullElse(renderedRequestRaw, "");
+        this.responseRaw = Objects.requireNonNullElse(responseRaw, "");
     }
 
     /**
@@ -138,6 +173,24 @@ public final class FlowStepEvidence {
     }
 
     /**
+     * Returns the raw rendered request.
+     *
+     * @return raw rendered request, or an empty string for old evidence
+     */
+    public String renderedRequestRaw() {
+        return renderedRequestRaw;
+    }
+
+    /**
+     * Returns the raw response.
+     *
+     * @return raw response, or an empty string for old evidence
+     */
+    public String responseRaw() {
+        return responseRaw;
+    }
+
+    /**
      * Compares this evidence entry to another object.
      *
      * @param other candidate object
@@ -159,7 +212,9 @@ public final class FlowStepEvidence {
                 && Objects.equals(stepName, that.stepName)
                 && Objects.equals(redactedRequestRaw, that.redactedRequestRaw)
                 && Objects.equals(redactedResponseRaw, that.redactedResponseRaw)
-                && Objects.equals(reason, that.reason);
+                && Objects.equals(reason, that.reason)
+                && Objects.equals(renderedRequestRaw, that.renderedRequestRaw)
+                && Objects.equals(responseRaw, that.responseRaw);
     }
 
     /**
@@ -170,7 +225,7 @@ public final class FlowStepEvidence {
     @Override
     public int hashCode() {
         return Objects.hash(stepId, stepName, targetStep, redactedRequestRaw, redactedResponseRaw,
-                responseStatusCode, success, reason, capturedAtEpochMillis);
+                responseStatusCode, success, reason, capturedAtEpochMillis, renderedRequestRaw, responseRaw);
     }
 
     /**

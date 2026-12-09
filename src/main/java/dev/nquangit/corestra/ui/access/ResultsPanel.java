@@ -144,8 +144,33 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
         response.setText(evidence.responseRaw());
         request.setCaretPosition(0);
         response.setCaretPosition(0);
-        postChecks.setText(postCheckSummary(evidence) + teardownSummary(evidence));
+        postChecks.setText(flowStepSummary(evidence) + postCheckSummary(evidence) + teardownSummary(evidence));
         postChecks.setCaretPosition(0);
+    }
+
+    private String flowStepSummary(AccessEvidence evidence) {
+        if (evidence.flowStepEvidence().isEmpty()) {
+            return "";
+        }
+        StringBuilder summary = new StringBuilder("Flow steps\n");
+        for (dev.nquangit.corestra.access.result.FlowStepEvidence step : evidence.flowStepEvidence()) {
+            summary.append(step.targetStep() ? "[target] " : "")
+                    .append(step.stepName())
+                    .append(" - ")
+                    .append(step.success() ? "PASS" : "FAIL");
+            if (step.responseStatusCode() > 0) {
+                summary.append(" HTTP ").append(step.responseStatusCode());
+            }
+            if (!step.reason().isBlank()) {
+                summary.append(" - ").append(step.reason());
+            }
+            summary.append('\n');
+            appendMessages(summary,
+                    rawOrRedacted(step.renderedRequestRaw(), step.redactedRequestRaw()),
+                    rawOrRedacted(step.responseRaw(), step.redactedResponseRaw()));
+            summary.append('\n');
+        }
+        return summary.toString();
     }
 
     private String postCheckSummary(AccessEvidence evidence) {
@@ -168,12 +193,9 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
                         .append(assertion.reason())
                         .append('\n');
             }
-            if (!entry.redactedRequestRaw().isBlank()) {
-                summary.append("\nRequest:\n").append(entry.redactedRequestRaw()).append('\n');
-            }
-            if (!entry.redactedResponseRaw().isBlank()) {
-                summary.append("\nResponse:\n").append(entry.redactedResponseRaw()).append('\n');
-            }
+            appendMessages(summary,
+                    rawOrRedacted(entry.renderedRequestRaw(), entry.redactedRequestRaw()),
+                    rawOrRedacted(entry.responseRaw(), entry.redactedResponseRaw()));
             summary.append('\n');
         }
         return summary.toString();
@@ -208,16 +230,26 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
                     summary.append(": ").append(step.reason());
                 }
                 summary.append('\n');
-                if (!step.redactedRequestRaw().isBlank()) {
-                    summary.append("\nRequest:\n").append(step.redactedRequestRaw()).append('\n');
-                }
-                if (!step.redactedResponseRaw().isBlank()) {
-                    summary.append("\nResponse:\n").append(step.redactedResponseRaw()).append('\n');
-                }
+                appendMessages(summary,
+                        rawOrRedacted(step.renderedRequestRaw(), step.redactedRequestRaw()),
+                        rawOrRedacted(step.responseRaw(), step.redactedResponseRaw()));
             }
             summary.append('\n');
         }
         return summary.toString();
+    }
+
+    private static void appendMessages(StringBuilder summary, String request, String response) {
+        if (!request.isBlank()) {
+            summary.append("\nRequest:\n").append(request).append('\n');
+        }
+        if (!response.isBlank()) {
+            summary.append("\nResponse:\n").append(response).append('\n');
+        }
+    }
+
+    private static String rawOrRedacted(String raw, String redacted) {
+        return raw == null || raw.isBlank() ? redacted : raw;
     }
 
     private String selectedResultId() {
