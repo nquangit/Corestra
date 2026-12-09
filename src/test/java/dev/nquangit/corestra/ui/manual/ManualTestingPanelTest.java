@@ -101,13 +101,25 @@ class ManualTestingPanelTest {
             assertEquals("original",source.flows().getFirst().steps().getFirst().requestTemplate().body());
             manual.setSelectedStep(manual.activeFlow().steps().getFirst());assertTrue(edited.get().contains("{{value}}"));assertEquals(first,manual.selectedStep().id());assertEquals(0,sends.get());});
     }
-    @Test void flowMenuHidesItemsThatCannotApplyAndHasNoStraySeparator() throws Exception {
+    private static List<String> menuLabels(JPopupMenu menu){return java.util.Arrays.stream(menu.getComponents()).map(c->c instanceof JMenuItem item?item.getText():"-").toList();}
+    @Test void flowsAndRequestsCreateFromContextMenusInsteadOfButtons() throws Exception {
         SwingUtilities.invokeAndWait(()->{
-            java.util.function.Supplier<List<String>> labels=()->java.util.Arrays.stream(panel.flowMenu().getComponents())
-                    .map(c->c instanceof javax.swing.JMenuItem item?item.getText():"-").toList();
-            if(manual.activeFlow()==null&&source.flows().isEmpty())assertEquals(List.of("New flow…"),labels.get());
+            var flows=field("flowList",ManualFlowListPanel.class);
+            assertEquals(List.of("New flow…","Copy from Flowise…"),menuLabels(flows.menu())); // empty pane: right-click still creates
             copy();
-            assertEquals(List.of("New flow…","Copy from Flowise…"),labels.get());});
+            assertEquals(List.of("Rename","Duplicate","Analyze & apply rules…","-","Move up","Move down","-","New flow…","Copy from Flowise…","-","Delete"),menuLabels(flows.menu()));
+            assertNull(findNamed(panel,"manualSave"));
+            try{
+                var steps=field("steps",dev.nquangit.corestra.ui.flowise.StepListPanel.class);
+                Method row=steps.getClass().getDeclaredMethod("buildRowContextMenu",FlowStep.class);row.setAccessible(true);
+                var labels=menuLabels((JPopupMenu)row.invoke(steps,manual.selectedStep()));
+                assertEquals("Add request",labels.getFirst());assertTrue(labels.contains("Promote to Access Testing…"),labels.toString());
+                Method empty=steps.getClass().getDeclaredMethod("emptyAreaMenu");empty.setAccessible(true);
+                assertEquals(List.of("Add request"),menuLabels((JPopupMenu)empty.invoke(steps)));
+                // Flowise lists stay unchanged unless they opt in.
+                assertEquals(List.of(),menuLabels((JPopupMenu)empty.invoke(new dev.nquangit.corestra.ui.flowise.StepListPanel(source))));
+            }catch(ReflectiveOperationException e){throw new AssertionError(e);}
+        });
     }
     @Test void flowsPaneFollowsActiveFlowAndSwitchesOnRowSelection() throws Exception {
         SwingUtilities.invokeAndWait(()->{
@@ -174,11 +186,36 @@ class ManualTestingPanelTest {
 
     @Test void oneLaneHidesMultiLaneControlsAndTwoLanesShowThem() throws Exception {
         SwingUtilities.invokeAndWait(()->{copy();
-            for(var name:List.of("runAllLanes","laneOrder","responseLaneRow","copyVariables"))assertFalse(field(name,JComponent.class).isVisible(),name);
-            assertEquals(1,chips());
+            for(var name:List.of("runMode","responseLaneRow","copyVariables"))assertFalse(field(name,JComponent.class).isVisible(),name);
+            assertEquals(1,chips());assertFalse(findNamed(field("laneBar",JPanel.class),"laneRemove").isVisible());
             panel.addLane();assertEquals(2,chips());
-            for(var name:List.of("runAllLanes","laneOrder","responseLaneRow","copyVariables"))assertTrue(field(name,JComponent.class).isVisible(),name);});
+            for(var name:List.of("runMode","responseLaneRow","copyVariables"))assertTrue(field(name,JComponent.class).isVisible(),name);
+            assertEquals(List.of("All actors · one by one","All actors · in parallel","Selected actor only"),labels(field("runMode",JComboBox.class)));});
     }
+    @Test void newActorsGetLowestUnusedShortNamesOrTheSuggestedAuthProfileName() throws Exception {
+        SwingUtilities.invokeAndWait(()->{copy();
+            assertEquals("A1",lane(0).name());
+            panel.addLane();panel.addLane();assertEquals(List.of("A1","A2","A3"),panel.lanes(manual.activeFlow().id()).stream().map(ManualLane::name).toList());
+            panel.removeLane(lane(1).id());panel.addLane();
+            assertEquals(List.of("A1","A3","A2"),panel.lanes(manual.activeFlow().id()).stream().map(ManualLane::name).toList());
+            accessRepo.saveAuthProfile(new dev.nquangit.corestra.access.auth.AuthProfile("a1","alice","","manual",Map.of("username","alice"),null,true));
+            panel.addLane();assertEquals("alice",lane(3).name());});
+    }
+    @Test void chipsShowShortSessionLabelsAndXRemovesAfterConfirmation() throws Exception {
+        SwingUtilities.invokeAndWait(()->{twoLanes();
+            assertEquals("default",panel.sessionLabel(lane(0)));assertEquals("no session",panel.sessionLabel(lane(1)));
+            assertEquals("ask once",panel.sessionLabel(withMode(lane(1),ManualRunOptions.Mode.ASK)));
+            List<String> asked=new ArrayList<>();panel.confirmRemove=name->{asked.add(name);return false;};
+            var bar=field("laneBar",JPanel.class);
+            ((JButton)findAllNamed(bar,"laneRemove").get(1)).doClick();
+            assertEquals(List.of("A2"),asked);assertEquals(2,chips());
+            panel.confirmRemove=name->{asked.add(name);return true;};
+            ((JButton)findAllNamed(bar,"laneRemove").get(1)).doClick();
+            assertEquals(1,chips());assertEquals(List.of("A1"),panel.lanes(manual.activeFlow().id()).stream().map(ManualLane::name).toList());});
+    }
+    private static List<JComponent> findAllNamed(java.awt.Component c,String name){List<JComponent> out=new ArrayList<>();
+        if(c instanceof JComponent j&&name.equals(j.getName()))out.add(j);
+        if(c instanceof java.awt.Container k)for(var child:k.getComponents())out.addAll(findAllNamed(child,name));return out;}
     private int chips(){return count(field("laneBar",JPanel.class),"laneChip");}
     private static int count(java.awt.Container c,String name){int n=0;for(var child:c.getComponents()){if(name.equals(child.getName()))n++;if(child instanceof java.awt.Container k)n+=count(k,name);}return n;}
 
@@ -198,9 +235,58 @@ class ManualTestingPanelTest {
     @Test void keepVariablesOnSharedOptionChangeKeepsEveryLane() throws Exception {
         SwingUtilities.invokeAndWait(()->{twoLanes();var vars=field("variables",DefaultTableModel.class);vars.addRow(new String[]{"a","1"});
             selectLane(1);vars.addRow(new String[]{"b","2"});selectLane(0);
-            field("keepVariables",JCheckBox.class).setSelected(true);
-            field("origins",JTextField.class).setText("https://other.test");field("origins",JTextField.class).postActionEvent();
+            panel.optionsForm=form->{((JCheckBox)findNamed(form,"manualOptionKeep")).setSelected(true);
+                ((JTextField)findNamed(form,"manualOptionOrigins")).setText("https://other.test");return true;};
+            panel.showOptions();
+            assertTrue(field("keepVariables",JCheckBox.class).isSelected());assertEquals("https://other.test",field("origins",JTextField.class).getText());
             assertEquals(Map.of("a","1"),table());selectLane(1);assertEquals(Map.of("b","2"),table());});
+    }
+    @Test void optionsApplyOnlyOnOkAndResetBindingsOnlyWhenToolOrOriginsChange() throws Exception {
+        SwingUtilities.invokeAndWait(()->{copy();var vars=field("variables",DefaultTableModel.class);vars.addRow(new String[]{"a","1"});
+            AtomicInteger shown=new AtomicInteger();
+            // Cancel: edits in the form are discarded, nothing is reset.
+            panel.optionsForm=form->{shown.incrementAndGet();((JComboBox<?>)findNamed(form,"manualOptionTool")).setSelectedItem("PROXY");return false;};
+            panel.showOptions();assertEquals("REPEATER",field("tool",JComboBox.class).getSelectedItem());assertEquals(Map.of("a","1"),table());
+            // OK without tool/origin changes keeps the runtime.
+            panel.optionsForm=form->{shown.incrementAndGet();((JCheckBox)findNamed(form,"manualOptionKeep")).setSelected(true);return true;};
+            panel.showOptions();assertTrue(field("keepVariables",JCheckBox.class).isSelected());assertEquals(Map.of("a","1"),table());
+            // OK with a new tool and origins: applied together, runtime reset once (Keep variables off → cleared).
+            panel.optionsForm=form->{shown.incrementAndGet();((JCheckBox)findNamed(form,"manualOptionKeep")).setSelected(false);
+                ((JComboBox<?>)findNamed(form,"manualOptionTool")).setSelectedItem("PROXY");
+                ((JTextField)findNamed(form,"manualOptionOrigins")).setText(" https://sso.test ");return true;};
+            panel.showOptions();
+            assertEquals("PROXY",field("tool",JComboBox.class).getSelectedItem());assertEquals("https://sso.test",field("origins",JTextField.class).getText());
+            assertEquals(Map.of(),table());assertEquals(3,shown.get());assertEquals(0,sends.get());});
+    }
+    @Test void focusLeavingTheEditorSavesQuietlyAndInvalidTemplatesStayUnsaved() throws Exception {
+        SwingUtilities.invokeAndWait(()->{copy();var editor=field("request",HttpRequestEditor.class).uiComponent();var elsewhere=field("variableTable",JTable.class);
+            edit("saved-on-blur");
+            panel.focusMoved(editor,field("target",JTextField.class)); // still inside the editor pair: nothing saved yet
+            assertEquals("original",manualRepo.loadAll().getFirst().steps().getFirst().requestTemplate().body());
+            panel.focusMoved(editor,elsewhere);
+            assertEquals("saved-on-blur",manualRepo.loadAll().getFirst().steps().getFirst().requestTemplate().body());
+            assertTrue(modified.get(),"a save must not rewrite the editor (caret/undo)");
+            edit("not-saved");field("target",JTextField.class).setText("https://api.test/not-an-origin");
+            panel.focusMoved(field("target",JTextField.class),elsewhere); // no dialog: headless would throw
+            assertEquals("saved-on-blur",manualRepo.loadAll().getFirst().steps().getFirst().requestTemplate().body());
+            assertTrue(field("status",JTextField.class).getText().startsWith("Template not saved"));assertEquals(0,sends.get());});
+    }
+    @Test void flowsMoveUpDownAndByDropAndTheOrderIsPersisted() throws Exception {
+        SwingUtilities.invokeAndWait(()->{copy();var first=manual.activeFlow();
+            manual.addFlow(new FlowDefinition("second","Second","",true,List.of(),null,null,null));
+            manual.addFlow(new FlowDefinition("third","Third","",true,List.of(),null,null,null));
+            manual.setActiveFlow(first);
+            var list=field("flowList",ManualFlowListPanel.class);
+            assertTrue(list.drop(0,3)); // drag the first row below the last
+            assertEquals(List.of("second","third",first.id()),manualRepo.loadAll().stream().map(FlowDefinition::id).toList());
+            assertEquals(first.id(),manual.activeFlow().id());
+            var table=list.table();assertEquals(2,table.getSelectedRow());
+            table.getActionMap().get(table.getInputMap(JComponent.WHEN_FOCUSED).get(KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_UP,java.awt.event.InputEvent.ALT_DOWN_MASK)))
+                    .actionPerformed(new java.awt.event.ActionEvent(table,0,"up"));
+            assertEquals(List.of("second",first.id(),"third"),manual.flows().stream().map(FlowDefinition::id).toList());
+            list.filterField().setText("sec");assertFalse(list.drop(0,2)); // no reordering while filtered
+            assertEquals(!java.awt.GraphicsEnvironment.isHeadless(),table.getDragEnabled());assertEquals(DropMode.INSERT_ROWS,table.getDropMode());
+            assertEquals(0,sends.get());});
     }
     @Test void changingSessionAndProfileWithKeepVariablesDropsTheOldProfileValues() throws Exception {
         accessRepo.saveAuthProfile(new dev.nquangit.corestra.access.auth.AuthProfile("a1","Alice","","manual",Map.of("username","alice","tenant","t-alice"),null,true));
@@ -223,7 +309,11 @@ class ManualTestingPanelTest {
             assertEquals(before,saved.get(ManualLaneStore.STORAGE_KEY));assertEquals(ManualRunOptions.Mode.NONE,lane(1).sessionMode());});
     }
     @Test void twoLaneRunRunsBothLanesWithPerLaneDotsResultsAndWatchKeys() throws Exception {
-        SwingUtilities.invokeAndWait(()->{twoLanes();invokeRun(0);});
+        AtomicInteger singleRowHeight=new AtomicInteger();
+        SwingUtilities.invokeAndWait(()->{copy();
+            // One actor: compact single-line rows, no dots line.
+            assertNull(findNamed(laneRow(0),"laneDotsLine"));singleRowHeight.set(laneRow(0).getPreferredSize().height);
+            panel.addLane();selectLane(0);invokeRun(0);});
         waitIdle();
         SwingUtilities.invokeAndWait(()->{
             assertEquals(2,sends.get());
@@ -240,8 +330,13 @@ class ManualTestingPanelTest {
             var list=field("flowList",ManualFlowListPanel.class).table();
             var c=(JComponent)list.getCellRenderer(0,0).getTableCellRendererComponent(list,list.getValueAt(0,0),false,false,0,0);
             assertEquals("Last run per actor: Done · Done",c.getToolTipText());
-            // Run all unchecked: only the selected lane runs.
-            field("runAllLanes",JCheckBox.class).setSelected(false);invokeRun(0);});
+            // Lane dots are labelled with actor names.
+            assertTrue(findNamed(laneRow(0),"laneStatusDots").getToolTipText().startsWith("A1: "));
+            // ...on their own line under the method/state line, which makes the row taller.
+            assertEquals("laneDotsLine",findNamed(laneRow(0),"laneStatusDots").getParent().getName());
+            assertTrue(laneRow(0).getPreferredSize().height>singleRowHeight.get(),laneRow(0).getPreferredSize().height+" vs "+singleRowHeight.get());
+            // "Selected actor only": only the selected lane runs.
+            field("runMode",JComboBox.class).setSelectedIndex(2);invokeRun(0);});
         waitIdle();
         SwingUtilities.invokeAndWait(()->assertEquals(3,sends.get()));
     }
@@ -290,6 +385,13 @@ class ManualTestingPanelTest {
             assertEquals(mark,request.marks().get(stepId));
             assertEquals(0,sends.get());
         });
+    }
+    private JPanel laneRow(int row) {
+        try {
+            var steps = field("steps", dev.nquangit.corestra.ui.flowise.StepListPanel.class);
+            var f = steps.getClass().getDeclaredField("listContainer"); f.setAccessible(true);
+            return (JPanel) ((JPanel) f.get(steps)).getComponent(row);
+        } catch (Exception e) { throw new AssertionError(e); }
     }
     @SuppressWarnings("unchecked")
     private List<ManualRunProgress.State> laneStates(int row) {
@@ -356,8 +458,7 @@ class ManualTestingPanelTest {
         });
         try {
             SwingUtilities.invokeAndWait(() -> {
-                assertFalse(field("promote",JButton.class).isEnabled());
-                copy();assertTrue(field("promote",JButton.class).isEnabled());
+                copy();
                 installRetainedRules(); field("applyInjectRules", JCheckBox.class).doClick(); invokeRun(0);
             });
             assertTrue(entered.await(5, TimeUnit.SECONDS));
@@ -365,13 +466,11 @@ class ManualTestingPanelTest {
                 var gate = field("applyInjectRules", JCheckBox.class);
                 assertFalse(gate.isEnabled()); gate.doClick(); assertFalse(gate.isSelected());
                 assertFalse(manual.selectedStep().manualInjectRulesEnabled());
-                assertFalse(field("promote",JButton.class).isEnabled());
             });
             release.countDown(); waitIdle();
             assertFalse(last.get().hasHeader("X-Active")); assertFalse(last.get().hasHeader("X-Disabled"));
             SwingUtilities.invokeAndWait(() -> {
                 assertTrue(field("applyInjectRules", JCheckBox.class).isEnabled());
-                assertTrue(field("promote",JButton.class).isEnabled());
                 field("applyInjectRules", JCheckBox.class).doClick(); invokeRun(0);
             });
             waitIdle(); assertEquals("active-value", last.get().headerValue("X-Active")); assertFalse(last.get().hasHeader("X-Disabled"));
@@ -405,12 +504,23 @@ class ManualTestingPanelTest {
             assertEquals(0,sends.get());
         });
     }
-    @Test void toolbarIsOneRowThatFitsA1280WideBurpWindow() throws Exception {
+    @Test void eightActorsWithLongNamesWrapInsideA1280WideWindowAndOptionsStaysVisible() throws Exception {
         SwingUtilities.invokeAndWait(()->{
+            copy(); for(int i=1;i<ManualLane.MAX_LANES;i++)panel.addLane();
+            for(int i=0;i<ManualLane.MAX_LANES;i++){var l=lane(i);panel.updateLane(new ManualLane(l.id(),"very.long.actor.name."+i+"@corp.example.test",l.authProfileId(),l.dataProfileId(),l.sessionMode(),l.sessionProfileId()));}
             var north=(JPanel)((java.awt.BorderLayout)panel.getLayout()).getLayoutComponent(java.awt.BorderLayout.NORTH);
-            var options=field("optionsRow",JPanel.class); assertFalse(options.isVisible());
-            assertTrue(north.getComponent(0).getPreferredSize().width<=1240, "toolbar width "+north.getComponent(0).getPreferredSize().width);
-            options.setVisible(true); assertTrue(options.getPreferredSize().width<=1240);
+            north.setSize(1240,200);north.doLayout();
+            var bar=field("laneBar",JPanel.class);bar.setSize(bar.getWidth(),bar.getPreferredSize().height);bar.doLayout();
+            assertEquals(ManualLane.MAX_LANES,chips());
+            int rowHeight=findNamed(bar,"laneChip").getPreferredSize().height;
+            assertTrue(bar.getPreferredSize().height>rowHeight*3/2,"chips wrap to a second line");
+            for(var chip:findAllNamed(bar,"laneChip")){
+                assertTrue(chip.getX()+chip.getWidth()<=bar.getWidth(),"chip cut off");
+                assertTrue(chip.getToolTipText().startsWith("very.long.actor.name."),"full name in tooltip");
+            }
+            var options=findNamed(panel,"manualOptions");var east=options.getParent();
+            assertTrue(east.getX()+east.getWidth()<=1240&&options.isVisible());
+            assertTrue(bar.getX()>0&&bar.getX()+bar.getWidth()<=east.getX());
         });
     }
     private static List<String> labels(JComboBox<?> combo){List<String> out=new ArrayList<>();for(int i=0;i<combo.getItemCount();i++)out.add(combo.getItemAt(i).toString());return out;}

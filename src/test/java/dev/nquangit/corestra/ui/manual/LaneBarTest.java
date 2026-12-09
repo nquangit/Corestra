@@ -1,0 +1,82 @@
+package dev.nquangit.corestra.ui.manual;
+
+import dev.nquangit.corestra.manual.ManualLane;
+import dev.nquangit.corestra.manual.ManualRunOptions;
+import org.junit.jupiter.api.Test;
+
+import javax.swing.*;
+import java.awt.event.MouseEvent;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class LaneBarTest {
+    private final List<String> calls = new ArrayList<>();
+    private final LaneBar bar = new LaneBar(new LaneBar.Actions() {
+        @Override public void select(String id) { calls.add("select " + id); }
+        @Override public void edit(String id) { calls.add("edit " + id); }
+        @Override public void duplicate(String id) { calls.add("duplicate " + id); }
+        @Override public void reset(String id) { calls.add("reset " + id); }
+        @Override public void remove(String id) { calls.add("remove " + id); }
+        @Override public void add() { calls.add("add"); }
+    });
+    private static ManualLane lane(String id, String name) { return new ManualLane(id, name, "", "", ManualRunOptions.Mode.NONE, ""); }
+    private static final List<ManualLane> TWO = List.of(lane("a", "A1"), lane("b", "an.extremely.long.actor.name@corp.example.test"));
+
+    private List<LaneBar.Chip> chips() {
+        List<LaneBar.Chip> out = new ArrayList<>();
+        for (var c : bar.getComponents()) if (c instanceof LaneBar.Chip chip) out.add(chip);
+        return out;
+    }
+    private static void click(JComponent c, int count) {
+        c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_CLICKED, 0, 0, 3, 3, count, false, MouseEvent.BUTTON1));
+    }
+
+    @Test void clickSelectsDoubleClickAndEnterEditAndSelectionKeepsTheChips() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            bar.setLanes(TWO, "a", l -> "no session", l -> "desc");
+            var before = chips();
+            assertTrue(bar.getComponent(0) instanceof JSeparator); // separator instead of an "Actors" label
+            assertEquals("Actors", bar.getAccessibleContext().getAccessibleName());
+            click(before.get(1), 1);
+            bar.setLanes(TWO, "b", l -> "no session", l -> "desc"); // selection change only
+            assertSame(before.get(1), chips().get(1)); assertTrue(chips().get(1).isSelectedChip()); assertFalse(chips().get(0).isSelectedChip());
+            click(chips().get(1), 2);
+            chips().get(0).getActionMap().get("laneEdit").actionPerformed(null);
+            assertEquals(List.of("select b", "edit b", "edit a"), calls);
+            bar.setLanes(List.of(lane("a", "renamed"), TWO.get(1)), "b", l -> "no session", l -> "desc");
+            assertNotSame(before.get(1), chips().get(1)); // real changes rebuild
+        });
+    }
+    @Test void xAndDeleteRemoveOnlyWithTwoActorsAndNothingWorksWhileLocked() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            bar.setLanes(TWO, "a", l -> "default", l -> "desc");
+            chips().get(1).close.doClick();
+            chips().get(0).getActionMap().get("laneRemove").actionPerformed(null);
+            assertEquals(List.of("remove b", "remove a"), calls);
+            var long_ = chips().get(1);
+            assertTrue(long_.getComponent(0).getPreferredSize().width <= LaneBar.NAME_WIDTH);
+            assertTrue(long_.getToolTipText().startsWith(TWO.get(1).name()));
+            bar.setEditable(false); calls.clear();
+            assertFalse(chips().get(0).close.isEnabled());
+            click(chips().get(0), 2); chips().get(0).getActionMap().get("laneRemove").actionPerformed(null);
+            assertTrue(calls.isEmpty());
+            bar.setEditable(true);
+            bar.setLanes(List.of(TWO.get(0)), "a", l -> "default", l -> "desc");
+            assertFalse(chips().get(0).close.isVisible());
+            chips().get(0).getActionMap().get("laneRemove").actionPerformed(null);
+            assertTrue(calls.isEmpty());
+        });
+    }
+    @Test void chipMenuStartsWithBoldEditActor() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            bar.setLanes(TWO, "a", l -> "default", l -> "desc");
+            JPopupMenu menu = chips().get(0).menu;
+            List<String> labels = new ArrayList<>();
+            for (var c : menu.getComponents()) labels.add(c instanceof JMenuItem i ? i.getText() : "-");
+            assertEquals(List.of("Edit actor…", "Duplicate actor", "Reset this actor", "-", "Remove actor…"), labels);
+            assertTrue(((JMenuItem) menu.getComponent(0)).getFont().isBold());
+        });
+    }
+}

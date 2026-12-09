@@ -20,7 +20,9 @@ class ManualFlowListPanelTest {
             @Override public void duplicate(FlowDefinition flow) { calls.add("duplicate " + flow.id()); }
             @Override public void delete(FlowDefinition flow) { calls.add("delete " + flow.id()); }
             @Override public void analyze(FlowDefinition flow) { calls.add("analyze " + flow.id()); }
-            @Override public JPopupMenu createMenu() { return new JPopupMenu(); }
+            @Override public void newFlow() { calls.add("new"); }
+            @Override public void copyFromFlowise() { calls.add("copy"); }
+            @Override public void move(FlowDefinition flow, int toIndex) { calls.add("move " + flow.id() + " " + toIndex); }
         }, runs::get);
     }
     private static FlowDefinition flow(String id, String name) { return new FlowDefinition(id, name, "", true, List.of(), null, null, null); }
@@ -64,6 +66,28 @@ class ManualFlowListPanelTest {
             p.table().getModel().setValueAt("  Admin login ", 0, 1);
         });
         assertEquals(List.of("rename a Admin login"), calls);
+    }
+    @Test void emptyAreaMenuCreatesAndDropMovesByInsertIndex() throws Exception {
+        onEdt(() -> {
+            var p = panel(); p.setFlows(FLOWS, "a"); p.table().clearSelection();
+            for (var c : p.menu().getComponents()) if (c instanceof JMenuItem item) item.doClick();
+            assertEquals(List.of("new", "copy"), calls);
+            calls.clear();
+            assertTrue(p.drop(0, 2)); assertTrue(p.drop(2, 0)); assertFalse(p.drop(1, 1)); assertFalse(p.drop(1, 2));
+            assertEquals(List.of("move a 1", "move c 0"), calls);
+        });
+    }
+    @Test void multiActorRowsShowPerActorDotsOnASecondLineOnly() throws Exception {
+        onEdt(() -> {
+            var p = panel(); runs.put("a", List.of(ManualRunProgress.State.COMPLETED)); runs.put("c", Arrays.asList(ManualRunProgress.State.FAILED, null));
+            p.setFlows(FLOWS, "a"); var t = p.table();
+            assertEquals(22, t.getRowHeight(0)); assertTrue(t.getRowHeight(2) > 22);
+            assertInstanceOf(JLabel.class, t.getCellRenderer(0, 1).getTableCellRendererComponent(t, t.getValueAt(0, 1), false, false, 0, 1));
+            var two = (java.awt.Container) t.getCellRenderer(2, 1).getTableCellRendererComponent(t, t.getValueAt(2, 1), false, false, 2, 1);
+            assertTrue(Arrays.stream(two.getComponents()).anyMatch(c -> "flowLaneDots".equals(c.getName())));
+            assertTrue(((JComponent) two).getToolTipText().contains("Last run per actor: Failed · Not run"));
+            p.filterField().setText("idor"); assertTrue(t.getRowHeight(0) > 22);
+        });
     }
     @Test void statusDotFollowsLastRunAndEditingLocksDuringRuns() throws Exception {
         onEdt(() -> {

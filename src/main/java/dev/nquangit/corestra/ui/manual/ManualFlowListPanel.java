@@ -4,7 +4,6 @@ import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.manual.ManualRunProgress;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 import dev.nquangit.corestra.ui.component.RowActions;
-import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.component.UiTheme;
 import dev.nquangit.corestra.ui.component.UniqueLabels;
 
@@ -15,11 +14,16 @@ import javax.swing.table.AbstractTableModel;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.TableRowSorter;
 import java.awt.*;
+import java.awt.datatransfer.DataFlavor;
+import java.awt.datatransfer.StringSelection;
+import java.awt.datatransfer.Transferable;
+import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Function;
 
-/** "Flows" pane of the Manual Testing sidebar: filter, last-run dot, inline rename and per-flow row actions. */
+/** "Flows" pane of the Manual Testing sidebar: filter, last-run dot, inline rename, drag-to-reorder and per-flow row actions. */
 final class ManualFlowListPanel extends JPanel {
     /** What the pane asks the workspace to do; the workspace calls {@link #setFlows} back after any change. */
     interface Actions {
@@ -29,10 +33,13 @@ final class ManualFlowListPanel extends JPanel {
         void duplicate(FlowDefinition flow);
         void delete(FlowDefinition flow);
         void analyze(FlowDefinition flow);
-        JPopupMenu createMenu();
+        void newFlow();
+        void copyFromFlowise();
+        /** Moves the flow to {@code toIndex} of the full (unfiltered) list. */
+        void move(FlowDefinition flow, int toIndex);
     }
 
-    private static final int STATUS = 0, NAME = 1, STEPS = 2;
+    private static final int STATUS = 0, NAME = 1, STEPS = 2, ROW_HEIGHT = 22;
     private final Actions actions;
     /** Last-run state per actor lane, in lane order; null/empty or null entries = not run. */
     private final Function<String, List<ManualRunProgress.State>> lastRun;
@@ -40,9 +47,8 @@ final class ManualFlowListPanel extends JPanel {
     private final JTable table = new JTable(model);
     private final TableRowSorter<Model> sorter = new TableRowSorter<>(model);
     private final JTextField filter = new JTextField();
-    private final JButton create = StyledButton.neutral("＋ ▾");
+    private final RowActions rowActions;
     private boolean updating, editable = true;
-    private int dots = 1;
 
     ManualFlowListPanel(Actions actions, Function<String, List<ManualRunProgress.State>> lastRun) {
         super(new BorderLayout());
@@ -50,9 +56,7 @@ final class ManualFlowListPanel extends JPanel {
         JPanel header = new JPanel(new BorderLayout(4, 0));
         header.setBorder(BorderFactory.createEmptyBorder(3, 6, 3, 3));
         JLabel title = new JLabel("Flows"); title.setFont(title.getFont().deriveFont(Font.BOLD));
-        create.setToolTipText("New flow or copy from Flowise");
-        create.addActionListener(e -> actions.createMenu().show(create, 0, create.getHeight()));
-        header.add(title, BorderLayout.WEST); header.add(create, BorderLayout.EAST);
+        header.add(title, BorderLayout.WEST);
         filter.putClientProperty("JTextField.placeholderText", "Filter flows…");
         filter.getDocument().addDocumentListener(new DocumentListener() {
             @Override public void insertUpdate(DocumentEvent e) { applyFilter(); }
@@ -65,19 +69,32 @@ final class ManualFlowListPanel extends JPanel {
         table.setRowSorter(sorter);
         for (int i = 0; i < model.getColumnCount(); i++) sorter.setSortable(i, false);
         table.setTableHeader(null); table.setShowGrid(false); table.setIntercellSpacing(new Dimension(0, 0));
-        table.setRowHeight(22); table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        table.setRowHeight(ROW_HEIGHT); table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.putClientProperty("JTable.autoStartsEdit", Boolean.FALSE);
         table.putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
         table.setName("manualFlowList");
         fixedWidth(STATUS, 20); fixedWidth(STEPS, 34);
         table.getColumnModel().getColumn(STATUS).setCellRenderer(new StatusRenderer());
-        table.getColumnModel().getColumn(NAME).setCellRenderer(new DefaultTableCellRenderer() {
+        DefaultTableCellRenderer name = new DefaultTableCellRenderer() {
             @Override public Component getTableCellRendererComponent(JTable t, Object value, boolean selected, boolean focus, int row, int column) {
                 super.getTableCellRendererComponent(t, "", selected, focus, row, column);
                 int index = t.convertRowIndexToModel(row);
-                setText(model.labels.get(index)); setToolTipText(model.flows.get(index).name() + " — double-click or F2 to rename");
+                setText(model.labels.get(index)); setToolTipText(model.flows.get(index).name() + " — double-click or F2 to rename; drag to reorder");
                 return this;
             }
+        };
+        // Two or more actors: per-actor dots get their own line under the name, so they never squeeze it.
+        LaneDots laneDots = new LaneDots();
+        JPanel twoLines = new JPanel(new BorderLayout());
+        twoLines.add(laneDots, BorderLayout.SOUTH);
+        table.getColumnModel().getColumn(NAME).setCellRenderer((t, value, selected, focus, row, column) -> {
+            Component label = name.getTableCellRendererComponent(t, value, selected, focus, row, column);
+            List<ManualRunProgress.State> states = lastRun.apply(((FlowDefinition) value).id());
+            if (states == null || states.size() < 2) return label;
+            laneDots.states = states;
+            twoLines.add(label, BorderLayout.CENTER); twoLines.setBackground(label.getBackground());
+            twoLines.setToolTipText(((JComponent) label).getToolTipText() + ". " + StatusRenderer.tooltip(states));
+            return twoLines;
         });
         table.getColumnModel().getColumn(NAME).setCellEditor(new DefaultCellEditor(new JTextField()) {
             @Override public Component getTableCellEditorComponent(JTable t, Object value, boolean selected, int row, int column) {
@@ -100,15 +117,25 @@ final class ManualFlowListPanel extends JPanel {
             FlowDefinition flow = selected();
             if (flow != null) actions.select(flow);
         });
-        RowActions.on(table)
+        rowActions = RowActions.on(table)
                 .edit("Rename", () -> { int row = table.getSelectedRow(); if (row >= 0 && editable) { table.editCellAt(row, NAME); focusEditor(); } })
                 .item("Duplicate", () -> ifSelected(actions::duplicate))
                 .item("Analyze & apply rules…", () -> ifSelected(actions::analyze))
                 .separator()
-                .remove("Delete", () -> ifSelected(actions::delete))
-                .install();
+                .item("Move up", KeyStroke.getKeyStroke(KeyEvent.VK_UP, InputEvent.ALT_DOWN_MASK), () -> moveSelected(-1))
+                .item("Move down", KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, InputEvent.ALT_DOWN_MASK), () -> moveSelected(1))
+                .separator()
+                .add("New flow…", () -> { if (editable) actions.newFlow(); })
+                .add("Copy from Flowise…", () -> { if (editable) actions.copyFromFlowise(); })
+                .separator()
+                .remove("Delete", () -> ifSelected(actions::delete));
+        rowActions.install();
+        // TransferHandler, not a mouse listener: a press must keep selecting (and opening) the flow.
+        if (!GraphicsEnvironment.isHeadless()) table.setDragEnabled(true); // throws HeadlessException in headless tests
+        table.setDropMode(DropMode.INSERT_ROWS);
+        table.setTransferHandler(new ReorderHandler());
         add(north, BorderLayout.NORTH);
-        add(EmptyHint.wrap(table, "No manual flows. Use ＋ to create one or copy from Flowise."), BorderLayout.CENTER);
+        add(EmptyHint.wrap(table, "No manual flows. Right-click to create or copy from Flowise."), BorderLayout.CENTER);
     }
 
     /** Rebuilds the rows, keeps the filter, and selects {@code activeFlowId} without reporting a selection. */
@@ -119,6 +146,7 @@ final class ManualFlowListPanel extends JPanel {
             model.flows = List.copyOf(flows);
             model.labels = UniqueLabels.of(flows.stream().map(FlowDefinition::name).toList());
             model.fireTableDataChanged();
+            updateRowHeights();
             table.clearSelection();
             for (int i = 0; i < flows.size(); i++) {
                 if (!flows.get(i).id().equals(activeFlowId)) continue;
@@ -128,24 +156,47 @@ final class ManualFlowListPanel extends JPanel {
         } finally { updating = false; }
     }
 
-    /** Locks rows and the create menu during a run; the filter stays usable. */
+    /** Locks rows, menus and reordering during a run; the filter stays usable. */
     void setEditable(boolean value) {
         editable = value;
         if (!value && table.isEditing()) table.getCellEditor().cancelCellEditing();
-        table.setEnabled(value); create.setEnabled(value);
+        table.setEnabled(value);
     }
 
-    /** Widens the dot column for the largest actor count of any flow. */
-    void setMaxDots(int count) {
-        if (count == dots) return;
-        dots = Math.max(1, count);
-        table.getColumnModel().getColumn(STATUS).setMaxWidth(Integer.MAX_VALUE); // let the min grow past the old max
-        fixedWidth(STATUS, Math.max(20, dots * 9 + 4));
+    /** Actor counts changed: multi-actor rows get a second line for their per-actor dots. */
+    void setMaxDots(int count) { updateRowHeights(); }
+
+    private void updateRowHeights() {
+        for (int row = 0; row < table.getRowCount(); row++) {
+            var states = lastRun.apply(model.flows.get(table.convertRowIndexToModel(row)).id());
+            int height = states != null && states.size() > 1 ? ROW_HEIGHT + 12 : ROW_HEIGHT;
+            if (table.getRowHeight(row) != height) table.setRowHeight(row, height);
+        }
     }
 
     JTable table() { return table; }
     JTextField filterField() { return filter; }
+    /** The row / empty-area context menu as it would open with the current selection. */
+    JPopupMenu menu() { return rowActions.menu(); }
 
+    /**
+     * Drops the flow at model row {@code from} before view row {@code dropRow} (insert semantics); false when it cannot
+     * move (filter active, run active, no change).
+     */
+    boolean drop(int from, int dropRow) {
+        if (!canReorder() || from < 0 || from >= model.flows.size()) return false;
+        int to = Math.max(0, Math.min(dropRow > from ? dropRow - 1 : dropRow, model.flows.size() - 1));
+        if (to == from) return false;
+        actions.move(model.flows.get(from), to);
+        return true;
+    }
+
+    private boolean canReorder() { return editable && filter.getText().strip().isEmpty(); }
+    private void moveSelected(int delta) {
+        int row = table.getSelectedRow(); if (row < 0 || !editable) return;
+        int from = table.convertRowIndexToModel(row), to = from + delta;
+        if (to >= 0 && to < model.flows.size()) actions.move(model.flows.get(from), to);
+    }
     private void applyFilter() {
         String query = filter.getText().strip().toLowerCase(Locale.ROOT);
         sorter.setRowFilter(query.isEmpty() ? null : new RowFilter<>() {
@@ -153,6 +204,7 @@ final class ManualFlowListPanel extends JPanel {
                 return model.flows.get(entry.getIdentifier()).name().toLowerCase(Locale.ROOT).contains(query);
             }
         });
+        updateRowHeights(); // per-row heights follow view rows, which the filter just replaced
     }
     private FlowDefinition selected() {
         int row = table.getSelectedRow();
@@ -162,6 +214,25 @@ final class ManualFlowListPanel extends JPanel {
     private void focusEditor() { if (table.getEditorComponent() instanceof JTextField field) { field.requestFocusInWindow(); field.selectAll(); } }
     private void fixedWidth(int column, int width) {
         var c = table.getColumnModel().getColumn(column); c.setMinWidth(width); c.setMaxWidth(width); c.setPreferredWidth(width);
+    }
+
+    /** Drag a row to a new position; the payload is the dragged model row. */
+    private final class ReorderHandler extends TransferHandler {
+        @Override public int getSourceActions(JComponent c) { return canReorder() ? MOVE : NONE; }
+        @Override protected Transferable createTransferable(JComponent c) {
+            int row = table.getSelectedRow();
+            return row < 0 ? null : new StringSelection(Integer.toString(table.convertRowIndexToModel(row)));
+        }
+        @Override public boolean canImport(TransferSupport support) {
+            return support.isDrop() && support.getComponent() == table && canReorder() && support.isDataFlavorSupported(DataFlavor.stringFlavor);
+        }
+        @Override public boolean importData(TransferSupport support) {
+            if (!canImport(support)) return false;
+            try {
+                int from = Integer.parseInt((String) support.getTransferable().getTransferData(DataFlavor.stringFlavor));
+                return drop(from, ((JTable.DropLocation) support.getDropLocation()).getRow());
+            } catch (Exception invalid) { return false; }
+        }
     }
 
     private final class Model extends AbstractTableModel {
@@ -179,17 +250,39 @@ final class ManualFlowListPanel extends JPanel {
         }
     }
 
+    /** Per-actor last-run dots on the second line of a multi-actor flow row (at most 8, so they fit one line). */
+    private static final class LaneDots extends JComponent {
+        private List<ManualRunProgress.State> states = List.of();
+        LaneDots() { setName("flowLaneDots"); setPreferredSize(new Dimension(8 * 9, 10)); }
+        @Override protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            int x = 2;
+            for (var state : states) { g2.setColor(StatusRenderer.color(state)); g2.fillOval(x, 1, 7, 7); x += 9; }
+            g2.dispose();
+        }
+    }
+
+    /** One dot per flow: its own state, or the most severe actor state; per-actor dots sit under the name. */
     private final class StatusRenderer extends DefaultTableCellRenderer {
-        private List<Color> colors = List.of();
+        private Color color;
         @Override public Component getTableCellRendererComponent(JTable t, Object value, boolean selected, boolean focus, int row, int column) {
             super.getTableCellRendererComponent(t, "", selected, focus, row, column);
             List<ManualRunProgress.State> states = lastRun.apply(((FlowDefinition) value).id());
             if (states == null || states.isEmpty()) states = java.util.Collections.singletonList(null);
-            colors = states.stream().map(StatusRenderer::color).toList();
-            List<String> labels = states.stream().map(s -> s == null ? "Not run" : s.label()).toList();
-            setToolTipText(states.size() > 1 ? "Last run per actor: " + String.join(" · ", labels)
-                    : states.getFirst() == null ? "Not run" : "Last run: " + labels.getFirst());
+            color = color(mostSevere(states));
+            setToolTipText(tooltip(states));
             return this;
+        }
+        static String tooltip(List<ManualRunProgress.State> states) {
+            List<String> labels = states.stream().map(s -> s == null ? "Not run" : s.label()).toList();
+            return states.size() > 1 ? "Last run per actor: " + String.join(" · ", labels)
+                    : states.getFirst() == null ? "Not run" : "Last run: " + labels.getFirst();
+        }
+        private static ManualRunProgress.State mostSevere(List<ManualRunProgress.State> states) {
+            for (var state : List.of(ManualRunProgress.State.FAILED, ManualRunProgress.State.RUNNING, ManualRunProgress.State.COMPLETED))
+                if (states.contains(state)) return state;
+            return null;
         }
         private static Color color(ManualRunProgress.State state) {
             Color color = state == null ? null : switch (state) {
@@ -204,8 +297,7 @@ final class ManualFlowListPanel extends JPanel {
             super.paintComponent(g);
             Graphics2D g2 = (Graphics2D) g.create();
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            int d = colors.size() > 1 ? 7 : 9, step = d + 2, x = (getWidth() - (colors.size() * step - 2)) / 2;
-            for (Color color : colors) { g2.setColor(color); g2.fillOval(x, (getHeight() - d) / 2, d, d); x += step; }
+            g2.setColor(color); g2.fillOval((getWidth() - 9) / 2, (getHeight() - 9) / 2, 9, 9);
             g2.dispose();
         }
     }
