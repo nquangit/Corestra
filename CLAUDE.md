@@ -205,7 +205,7 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
 - Hotkeys (`actions.CorestraHotkeys`/`CorestraHotkeyRegistrar`, user prefs, Project > Extension): Ctrl+Alt+F/J send
   selection via `actions.FlowSender` (shared with the context menu); Ctrl+Alt+H inserts a session header from
   `session.SessionHeaderChoices`; Ctrl+Alt+O (`actions.CredentialCopyAction`, AWT-wide via `actions.GlobalHotkey`, not Burp's hotkey API) copies any
-  Auth Profile credential raw, or a live TOTP code for otpauth values, from any Burp window (`ChooserPopup.filter` matches every word); Ctrl+Alt+V (`actions.InsertVariableAction`) inserts `{{auth.*}}`/`{{credentials.*}}`/
+  Auth Profile credential raw, or a live TOTP code for otpauth values, from any Burp window (users as `ChooserPopup.Option.folder` rows, last user reopened for 5 min; `ChooserPopup` supports `inGroup` headers, folder drill-down with search across levels, ≤10 single-line rows + scroll; `filter` matches every word); Ctrl+Alt+V (`actions.InsertVariableAction`) inserts `{{auth.*}}`/`{{credentials.*}}`/
   `{{session.*}}`/`{{totp:...}}` at the caret. `CorestraSessionHttpHandler` renders those placeholders
   (`session.RequestTemplateRenderer`, values from `SessionManager.requestTemplateValues`) in any request a session
   handles, before injection rules. Ctrl+Alt+S "Select session" (`actions.SessionSelectAction`) lists every Session

@@ -9,6 +9,7 @@ import dev.nquangit.corestra.ui.component.UniqueLabels;
 
 import java.awt.Component;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -23,6 +24,11 @@ import java.util.function.Supplier;
 public final class CredentialCopyAction {
     static final String TITLE = "Copy credential";
     static final String NONE = "Corestra: no credentials yet. Add them in Authentication > Auth Profiles.";
+
+    /** Reopening within this time starts inside the user last copied from (login = several copies). */
+    static final long RECALL_MILLIS = 5 * 60_000L;
+    private static volatile String lastUser;
+    private static volatile long lastAt;
 
     private CredentialCopyAction() {
     }
@@ -40,6 +46,11 @@ public final class CredentialCopyAction {
         /** Whether the value is a TOTP secret (its code is copied, not the value). */
         public boolean totp() {
             return Totp.isUri(secret);
+        }
+
+        /** User row label: profile (role), marked when the profile is off. */
+        public String user() {
+            return profile + (role.isBlank() ? "" : " (" + role + ")") + (enabled ? "" : "  (off)");
         }
 
         /** Row label: profile (role) · key, marked when the profile is off. */
@@ -98,14 +109,27 @@ public final class CredentialCopyAction {
         }
     }
 
-    /** Popup rows for {@code entries} at {@code epochMillis}. */
+    /** Popup rows for {@code entries} at {@code epochMillis}: one drill-down row per user, its values inside. */
     public static List<ChooserPopup.Option> options(List<Entry> entries, long epochMillis, Consumer<Entry> onPick) {
-        return entries.stream().map(entry -> {
+        Map<String, List<ChooserPopup.Option>> users = new LinkedHashMap<>();
+        for (Entry entry : entries) {
             String detail = detail(entry, epochMillis);
             boolean valid = !entry.totp() || !detail.startsWith("invalid:");
-            return new ChooserPopup.Option(entry.label(), detail, false, false,
-                    valid ? () -> onPick.accept(entry) : null);
-        }).toList();
+            users.computeIfAbsent(entry.user(), user -> new ArrayList<>()).add(new ChooserPopup.Option(
+                    entry.key(), detail, false, false, valid ? () -> onPick.accept(entry) : null));
+        }
+        return users.entrySet().stream().map(user -> ChooserPopup.Option.folder(user.getKey(),
+                user.getValue().size() + (user.getValue().size() == 1 ? " value" : " values"), user.getValue())).toList();
+    }
+
+    /**
+     * The user level to open: the one last copied from within {@link #RECALL_MILLIS}, or the only user;
+     * otherwise the user list.
+     */
+    static List<String> openPath(List<Entry> entries, String lastUser, long lastAt, long now) {
+        List<String> users = entries.stream().map(Entry::user).distinct().toList();
+        if (lastUser != null && now - lastAt <= RECALL_MILLIS && users.contains(lastUser)) return List.of(lastUser);
+        return users.size() == 1 ? users : List.of();
     }
 
     /** Shows the live-updating picker at {@code anchor}; a toast when there is nothing to show. */
@@ -116,9 +140,14 @@ public final class CredentialCopyAction {
             Toast.show(anchor, NONE);
             return;
         }
-        Consumer<Entry> pick = entry -> Toast.show(anchor, copy(entry, clock.getAsLong(), clipboard));
-        ChooserPopup.show(anchor, TITLE, "Type to filter (e.g. alice pass) · Enter copies; TOTP codes are computed on copy",
-                () -> options(entries, clock.getAsLong(), pick), 1000);
+        Consumer<Entry> pick = entry -> {
+            lastUser = entry.user();
+            lastAt = clock.getAsLong();
+            Toast.show(anchor, copy(entry, clock.getAsLong(), clipboard));
+        };
+        ChooserPopup.show(anchor, TITLE, "Pick a user, then a value · type to search every user (e.g. alice pass)",
+                () -> options(entries, clock.getAsLong(), pick), 1000,
+                openPath(entries, lastUser, lastAt, clock.getAsLong()));
     }
 
     /** Puts {@code text} on the system clipboard. */
