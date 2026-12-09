@@ -506,16 +506,24 @@ public final class AccessWorkspaceSerializer {
             return List.of();
         }
         return evidence.stream()
-                .map(entry -> new FlowStepEvidence(
-                        entry.stepId(),
-                        entry.stepName(),
-                        entry.targetStep(),
-                        preferredRedactedMessage(entry.redactedRequestRaw(), entry.redactedRequestRaw()),
-                        preferredRedactedMessage(entry.redactedResponseRaw(), entry.redactedResponseRaw()),
-                        entry.responseStatusCode(),
-                        entry.success(),
-                        redactionService.redactInlineSecrets(entry.reason()),
-                        entry.capturedAtEpochMillis()))
+                .map(entry -> {
+                    String request = preferredRedactedMessage(
+                            entry.redactedRequestRaw(), entry.renderedRequestRaw());
+                    String response = preferredRedactedMessage(
+                            entry.redactedResponseRaw(), entry.responseRaw());
+                    return new FlowStepEvidence(
+                            entry.stepId(),
+                            entry.stepName(),
+                            entry.targetStep(),
+                            request,
+                            response,
+                            entry.responseStatusCode(),
+                            entry.success(),
+                            redactionService.redactInlineSecrets(entry.reason()),
+                            entry.capturedAtEpochMillis(),
+                            request,
+                            response);
+                })
                 .toList();
     }
 
@@ -524,15 +532,23 @@ public final class AccessWorkspaceSerializer {
             return List.of();
         }
         return evidence.stream()
-                .map(entry -> new PostCheckEvidence(
-                        entry.postCheckId(),
-                        entry.name(),
-                        preferredRedactedMessage(entry.redactedRequestRaw(), entry.redactedRequestRaw()),
-                        preferredRedactedMessage(entry.redactedResponseRaw(), entry.redactedResponseRaw()),
-                        entry.verdict(),
-                        redactionService.redactInlineSecrets(entry.reason()),
-                        sanitizePostCheckAssertionResults(entry.assertionResults()),
-                        entry.capturedAtEpochMillis()))
+                .map(entry -> {
+                    String request = preferredRedactedMessage(
+                            entry.redactedRequestRaw(), entry.renderedRequestRaw());
+                    String response = preferredRedactedMessage(
+                            entry.redactedResponseRaw(), entry.responseRaw());
+                    return new PostCheckEvidence(
+                            entry.postCheckId(),
+                            entry.name(),
+                            request,
+                            response,
+                            entry.verdict(),
+                            redactionService.redactInlineSecrets(entry.reason()),
+                            sanitizePostCheckAssertionResults(entry.assertionResults()),
+                            entry.capturedAtEpochMillis(),
+                            request,
+                            response);
+                })
                 .toList();
     }
 
@@ -556,14 +572,22 @@ public final class AccessWorkspaceSerializer {
             return List.of();
         }
         return evidence.stream()
-                .map(entry -> new TeardownStepEvidence(
-                        entry.stepId(),
-                        preferredRedactedMessage(entry.redactedRequestRaw(), entry.redactedRequestRaw()),
-                        preferredRedactedMessage(entry.redactedResponseRaw(), entry.redactedResponseRaw()),
-                        entry.responseStatusCode(),
-                        entry.success(),
-                        redactionService.redactInlineSecrets(entry.reason()),
-                        entry.capturedAtEpochMillis()))
+                .map(entry -> {
+                    String request = preferredRedactedMessage(
+                            entry.redactedRequestRaw(), entry.renderedRequestRaw());
+                    String response = preferredRedactedMessage(
+                            entry.redactedResponseRaw(), entry.responseRaw());
+                    return new TeardownStepEvidence(
+                            entry.stepId(),
+                            request,
+                            response,
+                            entry.responseStatusCode(),
+                            entry.success(),
+                            redactionService.redactInlineSecrets(entry.reason()),
+                            entry.capturedAtEpochMillis(),
+                            request,
+                            response);
+                })
                 .toList();
     }
 

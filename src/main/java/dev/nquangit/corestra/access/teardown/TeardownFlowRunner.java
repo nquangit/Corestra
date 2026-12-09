@@ -270,7 +270,9 @@ public final class TeardownFlowRunner {
                     0,
                     true,
                     "Dry run rendered teardown step; no HTTP request was sent",
-                    clock.millis()));
+                    clock.millis(),
+                    rendered.rawRequest(),
+                    ""));
         }
         TeardownEvidence evidence = new TeardownEvidence(
                 flow.id(),
@@ -530,7 +532,9 @@ public final class TeardownFlowRunner {
                     response.statusCode(),
                     true,
                     "Step executed",
-                    Math.max(clock.millis(), startedAt));
+                    Math.max(clock.millis(), startedAt),
+                    rawRequest,
+                    rawResponse);
             return new DirectStepExecution(
                     true,
                     "Step executed",
@@ -546,7 +550,9 @@ public final class TeardownFlowRunner {
                     0,
                     false,
                     reason,
-                    Math.max(clock.millis(), startedAt));
+                    Math.max(clock.millis(), startedAt),
+                    rawRequest,
+                    "");
             return new DirectStepExecution(
                     false,
                     reason,
@@ -677,7 +683,9 @@ public final class TeardownFlowRunner {
                 record.responseStatusCode(),
                 record.success(),
                 record.success() ? "Step executed" : record.errorMessage(),
-                record.completedAtEpochMillis());
+                record.completedAtEpochMillis(),
+                record.renderedRequest(),
+                record.receivedResponse());
     }
 
     private DryRenderedStep renderStep(

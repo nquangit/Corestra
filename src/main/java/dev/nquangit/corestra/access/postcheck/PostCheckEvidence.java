@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * Captures redacted evidence and assertion outcomes for one post-check request.
+ * Captures request/response evidence and assertion outcomes for one post-check request.
  */
 @JsonAutoDetect(fieldVisibility = JsonAutoDetect.Visibility.ANY)
 public final class PostCheckEvidence {
@@ -22,6 +22,8 @@ public final class PostCheckEvidence {
     private final String reason;
     private final List<PostCheckAssertionResult> assertionResults;
     private final long capturedAtEpochMillis;
+    private final String renderedRequestRaw;
+    private final String responseRaw;
 
     /**
      * Creates post-check evidence.
@@ -35,6 +37,33 @@ public final class PostCheckEvidence {
      * @param assertionResults assertion results
      * @param capturedAtEpochMillis capture timestamp
      */
+    public PostCheckEvidence(
+            String postCheckId,
+            String name,
+            String redactedRequestRaw,
+            String redactedResponseRaw,
+            Verdict verdict,
+            String reason,
+            List<PostCheckAssertionResult> assertionResults,
+            long capturedAtEpochMillis) {
+        this(postCheckId, name, redactedRequestRaw, redactedResponseRaw, verdict, reason,
+                assertionResults, capturedAtEpochMillis, "", "");
+    }
+
+    /**
+     * Creates post-check evidence with raw request and response messages.
+     *
+     * @param postCheckId source post-check id
+     * @param name post-check name
+     * @param redactedRequestRaw redacted request
+     * @param redactedResponseRaw redacted response
+     * @param verdict post-check verdict
+     * @param reason post-check reason
+     * @param assertionResults assertion results
+     * @param capturedAtEpochMillis capture timestamp
+     * @param renderedRequestRaw raw rendered request
+     * @param responseRaw raw response
+     */
     @JsonCreator
     public PostCheckEvidence(
             @JsonProperty("postCheckId") String postCheckId,
@@ -44,7 +73,9 @@ public final class PostCheckEvidence {
             @JsonProperty("verdict") Verdict verdict,
             @JsonProperty("reason") String reason,
             @JsonProperty("assertionResults") List<PostCheckAssertionResult> assertionResults,
-            @JsonProperty("capturedAtEpochMillis") long capturedAtEpochMillis) {
+            @JsonProperty("capturedAtEpochMillis") long capturedAtEpochMillis,
+            @JsonProperty("renderedRequestRaw") String renderedRequestRaw,
+            @JsonProperty("responseRaw") String responseRaw) {
         this.postCheckId = normalizeRequiredText(postCheckId, "postCheckId");
         this.name = normalizeRequiredText(name, "name");
         this.redactedRequestRaw = Objects.requireNonNullElse(redactedRequestRaw, "");
@@ -53,6 +84,8 @@ public final class PostCheckEvidence {
         this.reason = Objects.requireNonNullElse(reason, "");
         this.assertionResults = copyResults(assertionResults);
         this.capturedAtEpochMillis = capturedAtEpochMillis;
+        this.renderedRequestRaw = Objects.requireNonNullElse(renderedRequestRaw, "");
+        this.responseRaw = Objects.requireNonNullElse(responseRaw, "");
     }
 
     /**
@@ -128,6 +161,24 @@ public final class PostCheckEvidence {
     }
 
     /**
+     * Returns the raw rendered request.
+     *
+     * @return raw rendered request, or an empty string for old evidence
+     */
+    public String renderedRequestRaw() {
+        return renderedRequestRaw;
+    }
+
+    /**
+     * Returns the raw response.
+     *
+     * @return raw response, or an empty string for old evidence
+     */
+    public String responseRaw() {
+        return responseRaw;
+    }
+
+    /**
      * Compares this evidence to another object.
      *
      * @param other candidate object
@@ -148,7 +199,9 @@ public final class PostCheckEvidence {
                 && Objects.equals(redactedResponseRaw, that.redactedResponseRaw)
                 && verdict == that.verdict
                 && Objects.equals(reason, that.reason)
-                && Objects.equals(assertionResults, that.assertionResults);
+                && Objects.equals(assertionResults, that.assertionResults)
+                && Objects.equals(renderedRequestRaw, that.renderedRequestRaw)
+                && Objects.equals(responseRaw, that.responseRaw);
     }
 
     /**
@@ -159,7 +212,7 @@ public final class PostCheckEvidence {
     @Override
     public int hashCode() {
         return Objects.hash(postCheckId, name, redactedRequestRaw, redactedResponseRaw, verdict,
-                reason, assertionResults, capturedAtEpochMillis);
+                reason, assertionResults, capturedAtEpochMillis, renderedRequestRaw, responseRaw);
     }
 
     private static List<PostCheckAssertionResult> copyResults(List<PostCheckAssertionResult> results) {

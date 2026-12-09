@@ -1,10 +1,14 @@
 package dev.nquangit.corestra.ui.access;
 
 import dev.nquangit.corestra.access.matrix.RunStatus;
+import dev.nquangit.corestra.access.postcheck.PostCheckEvidence;
 import dev.nquangit.corestra.access.repository.InMemoryAccessRepository;
 import dev.nquangit.corestra.access.result.AccessEvidence;
 import dev.nquangit.corestra.access.result.AccessTestResult;
+import dev.nquangit.corestra.access.result.FlowStepEvidence;
 import dev.nquangit.corestra.access.result.Verdict;
+import dev.nquangit.corestra.access.teardown.TeardownEvidence;
+import dev.nquangit.corestra.access.teardown.TeardownStepEvidence;
 import org.junit.jupiter.api.Test;
 
 import javax.swing.JTable;
@@ -40,6 +44,51 @@ class ResultsPanelTest {
         assertTrue(textAreas.stream().anyMatch(area -> area.getText().contains("raw-request-token")));
         assertTrue(textAreas.stream().anyMatch(area -> area.getText().contains("raw-response-token")));
         assertFalse(textAreas.stream().anyMatch(area -> area.getText().contains("<redacted>")));
+        assertTrue(textAreas.stream().allMatch(JTextArea::getLineWrap));
+        assertTrue(textAreas.stream().allMatch(JTextArea::getWrapStyleWord));
+    }
+
+    @Test
+    void selectedResultShowsRawChildEvidenceAndFallsBackForOldDocuments() throws Exception {
+        InMemoryAccessRepository repository = new InMemoryAccessRepository();
+        repository.saveResult(new AccessTestResult(
+                "result-1", "case-1", RunStatus.COMPLETED, Verdict.REVIEW, "review",
+                1L, 2L, "", "", List.of()));
+        repository.saveEvidence(new AccessEvidence(
+                "case-1", "result-1", "", "", "", "",
+                List.of(new FlowStepEvidence(
+                        "step-1", "Flow step", true,
+                        "flow-redacted-request", "flow-legacy-response",
+                        200, true, "done", 2L,
+                        "flow-raw-request", "")),
+                List.of(new PostCheckEvidence(
+                        "post-1", "Post-check",
+                        "post-redacted-request", "post-legacy-response",
+                        Verdict.OK, "done", List.of(), 2L,
+                        "post-raw-request", "")),
+                List.of(new TeardownEvidence(
+                        "flow-1", "Teardown", true, "done",
+                        List.of(new TeardownStepEvidence(
+                                "step-2", "teardown-redacted-request", "teardown-legacy-response",
+                                200, true, "done", 2L,
+                                "teardown-raw-request", "")),
+                        2L)),
+                2L));
+
+        ResultsPanel panel = new ResultsPanel(new AccessUiController(repository));
+        SwingUtilities.invokeAndWait(() -> find(panel, JTable.class).setRowSelectionInterval(0, 0));
+
+        List<JTextArea> textAreas = findAll(panel, JTextArea.class);
+        String shown = textAreas.stream().map(JTextArea::getText).reduce("", (left, right) -> left + right);
+        assertTrue(shown.contains("flow-raw-request"));
+        assertTrue(shown.contains("post-raw-request"));
+        assertTrue(shown.contains("teardown-raw-request"));
+        assertTrue(shown.contains("flow-legacy-response"));
+        assertTrue(shown.contains("post-legacy-response"));
+        assertTrue(shown.contains("teardown-legacy-response"));
+        assertFalse(shown.contains("flow-redacted-request"));
+        assertFalse(shown.contains("post-redacted-request"));
+        assertFalse(shown.contains("teardown-redacted-request"));
         assertTrue(textAreas.stream().allMatch(JTextArea::getLineWrap));
         assertTrue(textAreas.stream().allMatch(JTextArea::getWrapStyleWord));
     }

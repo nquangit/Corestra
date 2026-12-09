@@ -107,7 +107,9 @@ class FindingDraftBuilderTest {
                                 "Balance unchanged",
                                 false,
                                 "JSON path equals 100")),
-                        1200L)),
+                        1200L,
+                        "GET /accounts/raw-post-check-secret HTTP/1.1",
+                        "HTTP/1.1 200 OK\n\nraw-post-check-response-secret")),
                 1200L);
 
         FindingDraft draft = builder.build(result(Verdict.SUSPICIOUS, ExpectedResult.DENY),
@@ -117,6 +119,8 @@ class FindingDraftBuilderTest {
         assertTrue(markdown.contains("Post-check Summary"));
         assertTrue(markdown.contains("Check balance: SUSPICIOUS"));
         assertTrue(markdown.contains("FAIL Balance unchanged"));
+        assertFalse(markdown.contains("raw-post-check-secret"));
+        assertFalse(markdown.contains("raw-post-check-response-secret"));
     }
 
     @Test

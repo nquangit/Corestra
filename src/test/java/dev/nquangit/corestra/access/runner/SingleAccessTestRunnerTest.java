@@ -216,8 +216,9 @@ class SingleAccessTestRunnerTest {
     }
 
     @Test
-    void targetSentRunsPostCheckAndCapturesRedactedEvidence() {
-        CountingHttpClient httpClient = new CountingHttpClient(403, "{\"balance\":100}", 200);
+    void targetSentRunsPostCheckAndCapturesRawAndRedactedEvidence() {
+        CountingHttpClient httpClient = new CountingHttpClient(
+                403, "{\"balance\":100,\"accessToken\":\"post-secret\"}", 200);
 
         AccessRunResult result = runner(httpClient).run(
                 testCase("template-1", "auth-1", "data-1", SetupConfig.none(), "", List.of(postCheckStatus200())),
@@ -230,8 +231,10 @@ class SingleAccessTestRunnerTest {
         assertEquals(2, httpClient.count());
         assertEquals(Verdict.OK, result.result().verdict());
         assertEquals(1, result.evidence().orElseThrow().postCheckEvidence().size());
-        assertTrue(result.evidence().orElseThrow().postCheckEvidence().getFirst()
-                .redactedRequestRaw().contains("/accounts/acct-1/audit"));
+        var evidence = result.evidence().orElseThrow().postCheckEvidence().getFirst();
+        assertTrue(evidence.renderedRequestRaw().contains("/accounts/acct-1/audit"));
+        assertTrue(evidence.responseRaw().contains("\"accessToken\":\"post-secret\""));
+        assertFalse(evidence.redactedResponseRaw().contains("\"accessToken\":\"post-secret\""));
     }
 
     @Test
@@ -462,6 +465,10 @@ class SingleAccessTestRunnerTest {
         assertEquals(Verdict.OK, result.result().verdict());
         assertTrue(httpClient.request(1).contains("/cleanup"));
         assertEquals(1, result.evidence().orElseThrow().teardownEvidence().size());
+        var evidence = result.evidence().orElseThrow().teardownEvidence().getFirst().steps().getFirst();
+        assertTrue(evidence.renderedRequestRaw().contains("/cleanup"));
+        assertTrue(evidence.responseRaw().contains("\"accessToken\":\"secret\""));
+        assertFalse(evidence.redactedResponseRaw().contains("\"accessToken\":\"secret\""));
     }
 
     @Test
@@ -840,7 +847,7 @@ class SingleAccessTestRunnerTest {
 
     @Test
     void flowTargetExecutesSnapshotThroughTargetStepAndUsesTargetResponseForEvaluation() {
-        CountingHttpClient httpClient = new CountingHttpClient(403, "{}", 200);
+        CountingHttpClient httpClient = new CountingHttpClient(403, "{\"accessToken\":\"flow-secret\"}", 200);
         AccessFlowTarget flowTarget = flowTarget(flowWithOverrideableTarget());
 
         AccessRunResult result = runner(httpClient).run(
@@ -857,6 +864,10 @@ class SingleAccessTestRunnerTest {
         assertTrue(httpClient.request(1).contains("accountId=acct-1-x"));
         assertEquals(2, result.evidence().orElseThrow().flowStepEvidence().size());
         assertTrue(result.evidence().orElseThrow().flowStepEvidence().get(1).targetStep());
+        var evidence = result.evidence().orElseThrow().flowStepEvidence().get(1);
+        assertTrue(evidence.renderedRequestRaw().contains("accountId=acct-1-x"));
+        assertTrue(evidence.responseRaw().contains("\"accessToken\":\"flow-secret\""));
+        assertFalse(evidence.redactedResponseRaw().contains("\"accessToken\":\"flow-secret\""));
         assertEquals(InjectRule.ValueSourceType.VARIABLE,
                 flowTarget.flowSnapshot().steps().get(1).injectRules().getFirst().valueSourceType());
     }

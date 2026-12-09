@@ -780,7 +780,9 @@ public final class SingleAccessTestRunner {
                         0,
                         true,
                         "Dry run rendered flow step; no HTTP request was sent",
-                        Math.max(System.currentTimeMillis(), capturedAt)));
+                        Math.max(System.currentTimeMillis(), capturedAt),
+                        preparation.rawRequest(),
+                        ""));
                 if (isTarget) {
                     targetRendered = true;
                     if (!fullFlowMode) {
@@ -810,7 +812,9 @@ public final class SingleAccessTestRunner {
                         response.statusCode(),
                         true,
                         "Flow step completed",
-                        Math.max(System.currentTimeMillis(), capturedAt)));
+                        Math.max(System.currentTimeMillis(), capturedAt),
+                        preparation.rawRequest(),
+                        rawResponse));
                 if (isTarget) {
                     targetSent = sent;
                     if (!fullFlowMode) {
@@ -827,7 +831,9 @@ public final class SingleAccessTestRunner {
                         0,
                         false,
                         "Flow step request failed: " + exception.getMessage(),
-                        Math.max(System.currentTimeMillis(), capturedAt)));
+                        Math.max(System.currentTimeMillis(), capturedAt),
+                        preparation.rawRequest(),
+                        ""));
                 if (fullFlowMode && targetSent != null && !isTarget) {
                     warnings.add("Post-target flow step '" + step.name() + "' failed after selected target: "
                             + exception.getMessage());
@@ -1701,7 +1707,9 @@ public final class SingleAccessTestRunner {
                         Verdict.REVIEW,
                         "Dry run rendered post-check request; no HTTP request was sent",
                         List.of(),
-                        Math.max(System.currentTimeMillis(), capturedAt)),
+                        Math.max(System.currentTimeMillis(), capturedAt),
+                        prepared.rawRequest(),
+                        ""),
                 prepared.warnings(),
                 false,
                 false);
@@ -1807,7 +1815,9 @@ public final class SingleAccessTestRunner {
                             verdict,
                             reason,
                             assertionResults,
-                            Math.max(System.currentTimeMillis(), capturedAt)),
+                            Math.max(System.currentTimeMillis(), capturedAt),
+                            sent.rawRequest(),
+                            sent.rawResponse()),
                     List.copyOf(warnings),
                     !allPassed && !noAssertions,
                     noAssertions);
@@ -1822,7 +1832,9 @@ public final class SingleAccessTestRunner {
                             Verdict.ERROR,
                             "Post-check request failed: " + exception.getMessage(),
                             List.of(),
-                            Math.max(System.currentTimeMillis(), capturedAt)),
+                            Math.max(System.currentTimeMillis(), capturedAt),
+                            prepared.rawRequest(),
+                            ""),
                     warnings(prepared.warnings(), List.of("Post-check '" + postCheck.name()
                             + "' request failed: " + exception.getMessage())),
                     false,
