@@ -29,7 +29,7 @@ public final class Toast {
             Window owner = anchor == null ? null : SwingUtilities.getWindowAncestor(anchor);
             JWindow window = new JWindow(owner);
             window.setFocusableWindowState(false);
-            JLabel label = new JLabel(text);
+            JLabel label = new JLabel(ChooserPopup.clip(text, 120)); // a toast never grows past the screen
             label.setOpaque(true);
             label.setBackground(UIManager.getColor("ToolTip.background"));
             label.setForeground(UIManager.getColor("ToolTip.foreground"));

@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 
 import dev.nquangit.corestra.access.auth.AuthProfile;
@@ -201,13 +202,13 @@ final class TemplateInsightsDialog extends JDialog {
 
     private void parameterize(AccessInsight insight) {
         if (insight.literalIdentifiers().isEmpty()) {
-            JOptionPane.showMessageDialog(this, "This template has no literal object identifiers.",
+            MessageDialogs.showMessageDialog(this, "This template has no literal object identifiers.",
                     "Parameterize Identifiers", JOptionPane.INFORMATION_MESSAGE);
             return;
         }
         List<AuthProfile> profiles = controller.authProfiles();
         if (profiles.isEmpty()) {
-            JOptionPane.showMessageDialog(this, "Create the owner's Auth Profile first (Authentication tab).",
+            MessageDialogs.showMessageDialog(this, "Create the owner's Auth Profile first (Authentication tab).",
                     "Parameterize Identifiers", JOptionPane.INFORMATION_MESSAGE);
             return;
         }
@@ -240,7 +241,7 @@ final class TemplateInsightsDialog extends JDialog {
             if (!result.skipped().isEmpty()) {
                 lines.add("Not replaced: " + String.join(", ", result.skipped()));
             }
-            JOptionPane.showMessageDialog(this, String.join("\n", lines), "Parameterize Identifiers",
+            MessageDialogs.showMessageDialog(this, String.join("\n", lines), "Parameterize Identifiers",
                     JOptionPane.INFORMATION_MESSAGE);
         } catch (RuntimeException exception) {
             error(exception);
@@ -248,7 +249,7 @@ final class TemplateInsightsDialog extends JDialog {
     }
 
     private void error(RuntimeException exception) {
-        JOptionPane.showMessageDialog(this, exception.getMessage(), "Template Insights", JOptionPane.ERROR_MESSAGE);
+        MessageDialogs.showMessageDialog(this, exception.getMessage(), "Template Insights", JOptionPane.ERROR_MESSAGE);
     }
 
 }

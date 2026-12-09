@@ -29,7 +29,7 @@ public final class BulkDelete {
             }
         }
         if (!refused.isEmpty() && !GraphicsEnvironment.isHeadless()) {
-            JOptionPane.showMessageDialog(parent, "Could not delete " + refused.size() + ":\n" + String.join("\n", refused),
+            MessageDialogs.showMessageDialog(parent, "Could not delete " + refused.size() + ":\n" + String.join("\n", refused),
                     title, JOptionPane.WARNING_MESSAGE);
         }
         return refused;

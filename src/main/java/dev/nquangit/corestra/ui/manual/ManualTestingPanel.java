@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.manual;
 
+import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.ChooserPopup;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 
@@ -76,7 +77,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     /** Shows the Options form and returns true on OK; replaced in headless tests. */
     java.util.function.Predicate<JComponent> optionsForm = form -> FormDialogs.showForm(this, form, "Manual run options");
     /** Asks before removing an actor; replaced in headless tests. */
-    java.util.function.Predicate<String> confirmRemove = name -> JOptionPane.showConfirmDialog(this, "Remove actor ‘" + name + "’ and its runtime?",
+    java.util.function.Predicate<String> confirmRemove = name -> MessageDialogs.showConfirmDialog(this, "Remove actor ‘" + name + "’ and its runtime?",
             "Remove actor", JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION;
     /** Saves the request when focus leaves the request editor or Target origin; removed on close. */
     private final java.beans.PropertyChangeListener focusSaver = e -> focusMoved((Component) e.getOldValue(), (Component) e.getNewValue());
@@ -387,19 +388,19 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         status("Copied " + copy.flows().size() + " manual flow(s); " + copy.notices().size() + " injection rule(s) retained in Rules.");
         if (!copy.notices().isEmpty()) {
             JTextArea text = new JTextArea(String.join("\n", copy.notices()), 10, 70); text.setEditable(false); text.setCaretPosition(0);
-            JOptionPane.showMessageDialog(this, new JScrollPane(text), "Manual copy: retained injection rules", JOptionPane.INFORMATION_MESSAGE);
+            MessageDialogs.showMessageDialog(this, new JScrollPane(text), "Manual copy: retained injection rules", JOptionPane.INFORMATION_MESSAGE);
         }
     }
 
     private void chooseSource() {
         FlowItem[] items = flowItems(source.flows()).toArray(FlowItem[]::new);
         if (items.length == 0) throw new IllegalArgumentException("No Flowise flow to copy");
-        var item = (FlowItem)JOptionPane.showInputDialog(this, "Choose a source flow", "Copy to Manual Testing", JOptionPane.PLAIN_MESSAGE, null, items, items[0]);
+        var item = (FlowItem)MessageDialogs.showInputDialog(this, "Choose a source flow", "Copy to Manual Testing", JOptionPane.PLAIN_MESSAGE, null, items, items[0]);
         if (item != null) source.flows().stream().filter(f -> f.id().equals(item.id())).findFirst().ifPresent(this::copyFrom);
     }
     private void newDraft() {
         if (!commitDisplayed(true)) return;
-        String label = JOptionPane.showInputDialog(this, "Manual flow name", "Manual test"); if (label == null || label.isBlank()) return;
+        String label = MessageDialogs.showInputDialog(this, "Manual flow name", "Manual test"); if (label == null || label.isBlank()) return;
         var flow = new FlowDefinition(UUID.randomUUID().toString(), label, "", true, List.of(), null, null, null);
         controller.addFlow(flow); controller.setActiveFlow(flow); addRequest();
     }
@@ -422,7 +423,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     }
     private void deleteDraft(FlowDefinition flow) {
         var f = current(flow).orElse(null); if (f == null) return;
-        if (JOptionPane.showConfirmDialog(this, "Delete manual flow ‘" + f.name() + "’?", "Delete manual flow", JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION) {
+        if (MessageDialogs.showConfirmDialog(this, "Delete manual flow ‘" + f.name() + "’?", "Delete manual flow", JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION) {
             if (f.id().equals(displayedFlow)) { displayedFlow = null; displayedStep = null; }
             controller.removeFlow(f);
         }
@@ -1003,7 +1004,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
                 updateLane(new ManualLane(lane.id(), name.getText(), choiceId(auth), choiceId(data), s.mode(), s.id()));
                 return;
             } catch (IllegalArgumentException | IllegalStateException invalid) {
-                JOptionPane.showMessageDialog(this, invalid.getMessage(), "Invalid actor", JOptionPane.ERROR_MESSAGE);
+                MessageDialogs.showMessageDialog(this, invalid.getMessage(), "Invalid actor", JOptionPane.ERROR_MESSAGE);
             }
         }
     }
@@ -1093,7 +1094,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         profileKeys.clear(); refreshLanes(); applyProfileVariables();
     }
     private void status(String text) { status.setText(text); status.setCaretPosition(0); status.setToolTipText(text); }
-    private void error(RuntimeException e) { status(e.getMessage()); JOptionPane.showMessageDialog(this, e.getMessage(), "Manual Testing", JOptionPane.ERROR_MESSAGE); }
+    private void error(RuntimeException e) { status(e.getMessage()); MessageDialogs.showMessageDialog(this, e.getMessage(), "Manual Testing", JOptionPane.ERROR_MESSAGE); }
     @Override public void close() {
         closed = true; cancelled.set(true); Thread active = activeThread.get(); if (active != null) active.interrupt(); executor.shutdownNow(); compareView.close();
         KeyboardFocusManager.getCurrentKeyboardFocusManager().removePropertyChangeListener("permanentFocusOwner", focusSaver);

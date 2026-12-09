@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.http.transform.QrCodes;
 import dev.nquangit.corestra.http.transform.Totp;
 import dev.nquangit.corestra.ui.component.RowActions;
@@ -378,7 +379,7 @@ final class TotpCredentialsPanel extends JPanel {
                 + "secret), so it was not stored. Decoded text (select to copy); the qrDecode transform reads any "
                 + "QR code in flows:"), BorderLayout.NORTH);
         content.add(new JScrollPane(decoded), BorderLayout.CENTER);
-        JOptionPane.showMessageDialog(this, content, "QR code is not a TOTP secret", JOptionPane.WARNING_MESSAGE);
+        MessageDialogs.showMessageDialog(this, content, "QR code is not a TOTP secret", JOptionPane.WARNING_MESSAGE);
     }
 
     private static boolean validTotp(String text) {

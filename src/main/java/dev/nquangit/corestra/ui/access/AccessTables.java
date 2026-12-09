@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 
 import javax.swing.DefaultCellEditor;
@@ -44,7 +45,7 @@ final class AccessTables {
             refresh.run();
             selectId(table, idColumn, copyId);
         } catch (IllegalArgumentException | IllegalStateException exception) {
-            JOptionPane.showMessageDialog(table, exception.getMessage(), "Cannot duplicate " + what,
+            MessageDialogs.showMessageDialog(table, exception.getMessage(), "Cannot duplicate " + what,
                     JOptionPane.ERROR_MESSAGE);
         }
     }

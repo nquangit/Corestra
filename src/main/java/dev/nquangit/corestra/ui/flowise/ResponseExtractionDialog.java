@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import dev.nquangit.corestra.ui.component.MessageDialogs;
 import burp.api.montoya.http.message.responses.HttpResponse;
 import dev.nquangit.corestra.flow.rule.ExtractRule;
 import dev.nquangit.corestra.http.extract.HttpMessageSnapshot;
@@ -84,7 +85,7 @@ public final class ResponseExtractionDialog {
                     chosen.add(candidates.get(row).toRule(Objects.toString(model.getValueAt(row, 4), "")));
                 if (chosen.isEmpty()) throw new IllegalArgumentException("Select at least one field.");
                 apply.accept(chosen); dialog.dispose();
-            } catch (RuntimeException invalid) { JOptionPane.showMessageDialog(dialog, invalid.getMessage(), "Extraction rules", JOptionPane.ERROR_MESSAGE); }
+            } catch (RuntimeException invalid) { MessageDialogs.showMessageDialog(dialog, invalid.getMessage(), "Extraction rules", JOptionPane.ERROR_MESSAGE); }
         });
         SwingWorker<ResponseExtractionSuggestionService.Analysis, Void> worker = new SwingWorker<>() {
             @Override protected ResponseExtractionSuggestionService.Analysis doInBackground() {

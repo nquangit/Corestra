@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 
 import dev.nquangit.corestra.access.auth.AuthProfile;
@@ -159,7 +160,7 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
         copySummaryButton.setEnabled(false);
         generateButton.addActionListener(event -> showGenerateDialog());
         runSelectedButton.addActionListener(event -> selectedTestCase().ifPresentOrElse(this::runSelected,
-                () -> JOptionPane.showMessageDialog(this, "Select a Matrix row first.", "Run Selected",
+                () -> MessageDialogs.showMessageDialog(this, "Select a Matrix row first.", "Run Selected",
                         JOptionPane.INFORMATION_MESSAGE)));
         startPlanButton.addActionListener(event -> startPlan());
         copySummaryButton.addActionListener(event -> copySummary());
@@ -204,14 +205,14 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                     AccessTestResult result = get();
                     progressLabel.setText(dryRun ? "Selected row rendered" : "Selected row finished");
                     refresh();
-                    JOptionPane.showMessageDialog(
+                    MessageDialogs.showMessageDialog(
                             MatrixPanel.this,
                             result.runStatus() + " / " + result.verdict() + "\n" + result.reason(),
                             dryRun ? "Access Test Dry Run" : "Access Test Result",
                             JOptionPane.INFORMATION_MESSAGE);
                 } catch (Exception exception) {
                     progressLabel.setText(dryRun ? "Selected dry run failed" : "Selected row failed");
-                    JOptionPane.showMessageDialog(
+                    MessageDialogs.showMessageDialog(
                             MatrixPanel.this,
                             rootMessage(exception),
                             "Run Failed",
@@ -251,7 +252,7 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
         try {
             preview = controller.previewPlan(config);
         } catch (RuntimeException exception) {
-            JOptionPane.showMessageDialog(this, exception.getMessage(), "Plan Preview Failed", JOptionPane.ERROR_MESSAGE);
+            MessageDialogs.showMessageDialog(this, exception.getMessage(), "Plan Preview Failed", JOptionPane.ERROR_MESSAGE);
             return;
         }
         if (!confirmPlanStart(config, preview)) {
@@ -274,14 +275,14 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                     progressLabel.setText(summary.stopped()
                             ? "Stopped " + summary.attempted() + " / " + summary.total()
                             : "Finished " + summary.attempted() + " / " + summary.total());
-                    JOptionPane.showMessageDialog(
+                    MessageDialogs.showMessageDialog(
                             MatrixPanel.this,
                             lastSummaryText,
                             "Plan Summary",
                             JOptionPane.INFORMATION_MESSAGE);
                 } catch (Exception exception) {
                     progressLabel.setText("Plan failed");
-                    JOptionPane.showMessageDialog(MatrixPanel.this,
+                    MessageDialogs.showMessageDialog(MatrixPanel.this,
                             exception.getMessage(),
                             "Plan Failed",
                             JOptionPane.ERROR_MESSAGE);
@@ -297,7 +298,7 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
     private boolean confirmPlanStart(AccessPlanRunConfig config, AccessPlanPreview preview) {
         PlanConfirmationPanel panel = new PlanConfirmationPanel(preview, config.dryRun(),
                 AccessUi.namesById(controller));
-        int result = JOptionPane.showConfirmDialog(
+        int result = MessageDialogs.showConfirmDialog(
                 this,
                 panel,
                 config.dryRun() ? "Confirm Dry Run" : "Confirm Access Plan",
@@ -392,7 +393,7 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
             controller.saveTestCase(existing == null ? "" : existing.id(), form.toModel());
             refresh();
         } catch (RuntimeException exception) {
-            JOptionPane.showMessageDialog(this, exception.getMessage(), "Invalid Matrix Row", JOptionPane.ERROR_MESSAGE);
+            MessageDialogs.showMessageDialog(this, exception.getMessage(), "Invalid Matrix Row", JOptionPane.ERROR_MESSAGE);
         }
     }
 
@@ -404,7 +405,7 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
 
         MatrixGenerationResult generated = controller.generateMatrix(options.toRequest());
         if (generated.empty()) {
-            JOptionPane.showMessageDialog(
+            MessageDialogs.showMessageDialog(
                     this,
                     generationSummary(generated),
                     "Generate Matrix",
@@ -419,7 +420,7 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
 
         MatrixGenerationResult saved = controller.saveGeneratedMatrixRows(preview.selectedRows());
         refresh();
-        JOptionPane.showMessageDialog(
+        MessageDialogs.showMessageDialog(
                 this,
                 generationSummary(saved),
                 "Generated Matrix Rows",
@@ -428,7 +429,7 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
 
     private void showRaceDialog(AccessTestCase testCase) {
         if (testCase.targetType() == AccessTargetType.FLOW_TARGET) {
-            JOptionPane.showMessageDialog(
+            MessageDialogs.showMessageDialog(
                     this,
                     "Race runs currently support request-template targets only.",
                     "Run Race",
@@ -444,7 +445,7 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
         try {
             config = options.toConfig(testCase.id());
         } catch (RuntimeException exception) {
-            JOptionPane.showMessageDialog(this, exception.getMessage(), "Invalid Race Config", JOptionPane.ERROR_MESSAGE);
+            MessageDialogs.showMessageDialog(this, exception.getMessage(), "Invalid Race Config", JOptionPane.ERROR_MESSAGE);
             return;
         }
         if (!config.dryRun() && !confirmRaceRun(testCase, config)) {
@@ -453,13 +454,13 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
         try {
             RaceRunResult result = controller.runRace(config);
             refresh();
-            JOptionPane.showMessageDialog(
+            MessageDialogs.showMessageDialog(
                     this,
                     new RaceResultPanel(result),
                     "Race Result",
                     JOptionPane.INFORMATION_MESSAGE);
         } catch (RuntimeException exception) {
-            JOptionPane.showMessageDialog(this, exception.getMessage(), "Race Run Failed", JOptionPane.ERROR_MESSAGE);
+            MessageDialogs.showMessageDialog(this, exception.getMessage(), "Race Run Failed", JOptionPane.ERROR_MESSAGE);
         }
     }
 
@@ -468,7 +469,7 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
         warning.setEditable(false);
         warning.setLineWrap(true);
         warning.setWrapStyleWord(true);
-        int result = JOptionPane.showConfirmDialog(
+        int result = MessageDialogs.showConfirmDialog(
                 this,
                 new JScrollPane(warning),
                 "Confirm Race Run",
@@ -508,7 +509,7 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
 
     private void showSuggestSetupDialog(AccessTestCase testCase) {
         if (controller.flows().isEmpty()) {
-            JOptionPane.showMessageDialog(this, "No flows are available.", "Setup Suggestion", JOptionPane.INFORMATION_MESSAGE);
+            MessageDialogs.showMessageDialog(this, "No flows are available.", "Setup Suggestion", JOptionPane.INFORMATION_MESSAGE);
             return;
         }
         SetupSuggestionOptionsPanel options = new SetupSuggestionOptionsPanel(controller, testCase);
@@ -522,7 +523,7 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                 RenderMode.STRICT);
         SetupSuggestionDetailsPanel details = new SetupSuggestionDetailsPanel(suggestion,
                 AccessUi.namesById(controller));
-        int detailsResult = JOptionPane.showConfirmDialog(
+        int detailsResult = MessageDialogs.showConfirmDialog(
                 this,
                 details,
                 suggestion.success() ? "Apply Setup Suggestion" : "Setup Suggestion",
@@ -614,7 +615,7 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
     }
 
     private void deleteTestCase(AccessTestCase testCase) {
-        int result = JOptionPane.showConfirmDialog(
+        int result = MessageDialogs.showConfirmDialog(
                 this,
                 "Delete matrix row \"" + testCase.name() + "\"?",
                 "Delete Matrix Row",

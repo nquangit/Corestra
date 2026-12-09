@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.http.transform.TransformGroup;
 import dev.nquangit.corestra.http.transform.TransformGroups;
 import dev.nquangit.corestra.ui.component.EmptyHint;
@@ -64,7 +65,7 @@ public final class TransformGroupsDialog {
                     int row = table.getSelectedRow();
                     if (row < 0) return;
                     String name = model.groups.get(row).name();
-                    if (JOptionPane.showConfirmDialog(table, "Delete group " + name + "? Rules that use group:" + name
+                    if (MessageDialogs.showConfirmDialog(table, "Delete group " + name + "? Rules that use group:" + name
                                     + " will fail until you recreate it.", "Delete transform group",
                             JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.OK_OPTION) {
                         List<TransformGroup> updated = new ArrayList<>(model.groups);
@@ -79,7 +80,7 @@ public final class TransformGroupsDialog {
         JScrollPane scroll = new JScrollPane(table);
         scroll.setPreferredSize(new Dimension(660, 260));
         panel.add(scroll, BorderLayout.CENTER);
-        JOptionPane.showMessageDialog(parent, panel, "Transform groups", JOptionPane.PLAIN_MESSAGE);
+        MessageDialogs.showMessageDialog(parent, panel, "Transform groups", JOptionPane.PLAIN_MESSAGE);
     }
 
     /**
@@ -113,14 +114,14 @@ public final class TransformGroupsDialog {
             if (error == null) {
                 String chosen = name.getText().strip();
                 if (index >= 0 && !groups.get(index).name().equalsIgnoreCase(chosen)
-                        && JOptionPane.showConfirmDialog(parent, "Rules refer to groups by name. Rules using group:"
+                        && MessageDialogs.showConfirmDialog(parent, "Rules refer to groups by name. Rules using group:"
                                 + groups.get(index).name() + " will fail until you update them. Rename anyway?",
                         "Rename group", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) {
                     continue;
                 }
                 return new TransformGroup(chosen, RuleEditorDialog.transformLines(transforms.getText()));
             }
-            JOptionPane.showMessageDialog(parent, error, title, JOptionPane.ERROR_MESSAGE);
+            MessageDialogs.showMessageDialog(parent, error, title, JOptionPane.ERROR_MESSAGE);
         }
         return null;
     }
@@ -172,7 +173,7 @@ public final class TransformGroupsDialog {
             try {
                 TransformGroups.save(updated);
             } catch (IllegalArgumentException exception) {
-                JOptionPane.showMessageDialog(anchor, exception.getMessage(), "Transform groups", JOptionPane.ERROR_MESSAGE);
+                MessageDialogs.showMessageDialog(anchor, exception.getMessage(), "Transform groups", JOptionPane.ERROR_MESSAGE);
                 return;
             }
             groups = TransformGroups.all();

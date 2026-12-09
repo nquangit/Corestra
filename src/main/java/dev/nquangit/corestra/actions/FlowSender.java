@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.actions;
 
+import dev.nquangit.corestra.ui.component.MessageDialogs;
 import burp.api.montoya.http.message.HttpRequestResponse;
 import burp.api.montoya.ui.contextmenu.MessageEditorHttpRequestResponse;
 import dev.nquangit.corestra.flow.FlowDefinition;
@@ -75,7 +76,7 @@ public final class FlowSender {
         if (ChooserPopup.show(anchor, title, subtitle, options)) {
             return;
         }
-        Object picked = JOptionPane.showInputDialog(anchor, "Destination", title, JOptionPane.PLAIN_MESSAGE,
+        Object picked = MessageDialogs.showInputDialog(anchor, "Destination", title, JOptionPane.PLAIN_MESSAGE,
                 null, options.stream().map(ChooserPopup.Option::label).toArray(), options.getFirst().label());
         options.stream().filter(o -> o.label().equals(picked)).findFirst().ifPresent(o -> o.onPick().run());
     }
@@ -97,7 +98,7 @@ public final class FlowSender {
             }
             String id = flowId;
             if (id == null) {
-                String name = (String) JOptionPane.showInputDialog(anchor, kind + " name", "New " + kind.toLowerCase(),
+                String name = (String) MessageDialogs.showInputDialog(anchor, kind + " name", "New " + kind.toLowerCase(),
                         JOptionPane.PLAIN_MESSAGE, null, null,
                         CaptureRequestIntoFlowAction.defaultName(pairs.getFirst().request()));
                 if (name == null || name.isBlank()) {
@@ -124,7 +125,7 @@ public final class FlowSender {
                         ? new ManualFlowImporter()::inlineChangedInjectRules : (before, after) -> after);
             }
         } catch (RuntimeException exception) {
-            JOptionPane.showMessageDialog(anchor, exception.getMessage(), "Corestra", JOptionPane.ERROR_MESSAGE);
+            MessageDialogs.showMessageDialog(anchor, exception.getMessage(), "Corestra", JOptionPane.ERROR_MESSAGE);
         }
     }
 

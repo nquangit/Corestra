@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.project;
 
+import dev.nquangit.corestra.ui.component.MessageDialogs;
 import burp.api.montoya.MontoyaApi;
 import dev.nquangit.corestra.http.discovery.*;
 import dev.nquangit.corestra.ui.component.EmptyHint;
@@ -187,7 +188,7 @@ public final class ParameterDictionaryPanel extends JPanel implements AutoClosea
         JFileChooser chooser = new JFileChooser(); chooser.setSelectedFile(new java.io.File(zip ? "corestra-wordlists.zip" : selectedCategory().fileName()));
         if (chooser.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) return;
         Path target = chooser.getSelectedFile().toPath();
-        if (java.nio.file.Files.exists(target) && JOptionPane.showConfirmDialog(this, "Replace " + target.getFileName() + "?", "Export wordlists", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return;
+        if (java.nio.file.Files.exists(target) && MessageDialogs.showConfirmDialog(this, "Replace " + target.getFileName() + "?", "Export wordlists", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return;
         busy(true); cancel.setEnabled(false); status("Exporting filtered words…");
         SwingWorker<Void, Void> export = new SwingWorker<>() {
             @Override protected Void doInBackground() throws Exception {
@@ -205,7 +206,7 @@ public final class ParameterDictionaryPanel extends JPanel implements AutoClosea
     private void status(String message) { status.setText(message); status.setCaretPosition(0); status.setToolTipText(message); }
     private void error(Exception failure) {
         Throwable cause = failure.getCause() == null ? failure : failure.getCause(); status("Failed: " + cause.getMessage());
-        JOptionPane.showMessageDialog(this, cause.getMessage(), "Parameters / Wordlists", JOptionPane.ERROR_MESSAGE);
+        MessageDialogs.showMessageDialog(this, cause.getMessage(), "Parameters / Wordlists", JOptionPane.ERROR_MESSAGE);
     }
     /** Stops UI timers/jobs; all vocabulary remains transient and the collector is closed separately. */
     @Override public void close() { closed = true; cancelled.set(true); refreshTimer.stop(); if (job != null) job.cancel(true); }

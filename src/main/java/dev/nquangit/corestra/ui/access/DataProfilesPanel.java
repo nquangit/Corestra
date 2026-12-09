@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.UniqueLabels;
 
 import dev.nquangit.corestra.access.auth.AuthProfile;
@@ -70,13 +71,13 @@ final class DataProfilesPanel extends JPanel implements AccessTabPanel {
                 refresh();
                 return;
             } catch (IllegalArgumentException exception) {
-                JOptionPane.showMessageDialog(this, exception.getMessage(), "Invalid Data Profile", JOptionPane.ERROR_MESSAGE);
+                MessageDialogs.showMessageDialog(this, exception.getMessage(), "Invalid Data Profile", JOptionPane.ERROR_MESSAGE);
             }
         }
     }
 
     private void deleteProfile(DataProfile profile) {
-        int result = JOptionPane.showConfirmDialog(
+        int result = MessageDialogs.showConfirmDialog(
                 this,
                 "Delete data profile \"" + profile.name() + "\"?",
                 "Delete Data Profile",

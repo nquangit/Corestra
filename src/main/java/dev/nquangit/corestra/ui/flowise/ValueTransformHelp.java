@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.http.transform.TransformGroup;
 import dev.nquangit.corestra.http.transform.TransformGroups;
 import dev.nquangit.corestra.http.transform.ValueTransformResult;
@@ -113,7 +114,8 @@ final class ValueTransformHelp {
         JMenu insert = new JMenu("Insert group");
         List<TransformGroup> groups = TransformGroups.all();
         for (TransformGroup group : groups) {
-            JMenuItem item = new JMenuItem(group.name() + "   (" + TransformGroupsDialog.summary(group.transforms()) + ")");
+            JMenuItem item = new JMenuItem(dev.nquangit.corestra.ui.component.ChooserPopup.clip(group.name(), 40) + "   ("
+                    + dev.nquangit.corestra.ui.component.ChooserPopup.clip(TransformGroupsDialog.summary(group.transforms()), 60) + ")");
             item.addActionListener(event -> {
                 String text = transforms.getText();
                 transforms.append((text.isEmpty() || text.endsWith("\n") ? "" : "\n") + TransformGroups.reference(group.name()));
@@ -178,6 +180,6 @@ final class ValueTransformHelp {
         panel.add(new JScrollPane(syntax), BorderLayout.NORTH);
         panel.add(values, BorderLayout.CENTER);
         panel.add(actions, BorderLayout.SOUTH);
-        JOptionPane.showMessageDialog(transforms, panel, "Value transforms", JOptionPane.PLAIN_MESSAGE);
+        MessageDialogs.showMessageDialog(transforms, panel, "Value transforms", JOptionPane.PLAIN_MESSAGE);
     }
 }

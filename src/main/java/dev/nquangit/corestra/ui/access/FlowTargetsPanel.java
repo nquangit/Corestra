@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 
 import dev.nquangit.corestra.access.flow.AccessFlowTarget;
@@ -191,7 +192,7 @@ final class FlowTargetsPanel extends JPanel implements AccessTabPanel {
     private void showAddDialog() {
         FlowTargetFormPanel form = new FlowTargetFormPanel(AccessUi.safeFlows(controller));
         if (form.empty()) {
-            JOptionPane.showMessageDialog(this,
+            MessageDialogs.showMessageDialog(this,
                     "Create at least one Flowise flow before adding a flow target.",
                     "Add Flow Target",
                     JOptionPane.INFORMATION_MESSAGE);
@@ -204,7 +205,7 @@ final class FlowTargetsPanel extends JPanel implements AccessTabPanel {
             controller.createFlowTargetFromFlow(form.flow(), form.targetStepId(), List.of());
             refresh();
         } catch (RuntimeException exception) {
-            JOptionPane.showMessageDialog(this, exception.getMessage(), "Add Flow Target", JOptionPane.ERROR_MESSAGE);
+            MessageDialogs.showMessageDialog(this, exception.getMessage(), "Add Flow Target", JOptionPane.ERROR_MESSAGE);
         }
     }
 
@@ -236,14 +237,14 @@ final class FlowTargetsPanel extends JPanel implements AccessTabPanel {
                     target.inlineTemplates()));
             refresh();
         } catch (RuntimeException exception) {
-            JOptionPane.showMessageDialog(this, exception.getMessage(), "Edit Flow Target", JOptionPane.ERROR_MESSAGE);
+            MessageDialogs.showMessageDialog(this, exception.getMessage(), "Edit Flow Target", JOptionPane.ERROR_MESSAGE);
         }
     }
 
     private void showCreateRowsFromFlowDialog() {
         FlowRowsFromFlowPanel form = new FlowRowsFromFlowPanel(controller);
         if (form.empty()) {
-            JOptionPane.showMessageDialog(this,
+            MessageDialogs.showMessageDialog(this,
                     "Create at least one Flowise flow and one Auth Profile before creating Matrix rows.",
                     "Create Matrix Rows from Flow",
                     JOptionPane.INFORMATION_MESSAGE);
@@ -264,10 +265,10 @@ final class FlowTargetsPanel extends JPanel implements AccessTabPanel {
                 message.append('\n').append(AccessUi.humanize(String.join("\n", created.warnings()),
                         AccessUi.namesById(controller)));
             }
-            JOptionPane.showMessageDialog(this, message.toString(),
+            MessageDialogs.showMessageDialog(this, message.toString(),
                     "Matrix Rows Created", JOptionPane.INFORMATION_MESSAGE);
         } catch (RuntimeException exception) {
-            JOptionPane.showMessageDialog(this, exception.getMessage(),
+            MessageDialogs.showMessageDialog(this, exception.getMessage(),
                     "Create Matrix Rows from Flow", JOptionPane.ERROR_MESSAGE);
         }
     }
@@ -287,17 +288,17 @@ final class FlowTargetsPanel extends JPanel implements AccessTabPanel {
                     AccessUi.id(auth),
                     AccessUi.id(data),
                     (ExpectedResult) expected.getSelectedItem());
-            JOptionPane.showMessageDialog(this,
+            MessageDialogs.showMessageDialog(this,
                     "Created disabled Matrix row for flow target:\n" + target.name(),
                     "Matrix Target Created",
                     JOptionPane.INFORMATION_MESSAGE);
         } catch (RuntimeException exception) {
-            JOptionPane.showMessageDialog(this, exception.getMessage(), "Matrix Target", JOptionPane.ERROR_MESSAGE);
+            MessageDialogs.showMessageDialog(this, exception.getMessage(), "Matrix Target", JOptionPane.ERROR_MESSAGE);
         }
     }
 
     private void deleteTarget(AccessFlowTarget target) {
-        int result = JOptionPane.showConfirmDialog(
+        int result = MessageDialogs.showConfirmDialog(
                 this,
                 "Delete flow target \"" + target.name() + "\"?",
                 "Delete Flow Target",

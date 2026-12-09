@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.actions.RunFlowAction;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowStep;
@@ -220,7 +221,7 @@ public final class ExecutionPanel extends JPanel {
             customVariablesText = customArea.getText();
             updateContextLabel(auth, data, parsed.size());
         } catch (IllegalArgumentException exception) {
-            JOptionPane.showMessageDialog(this, exception.getMessage(),
+            MessageDialogs.showMessageDialog(this, exception.getMessage(),
                     "Invalid Run Context", JOptionPane.ERROR_MESSAGE);
         }
     }
@@ -234,7 +235,7 @@ public final class ExecutionPanel extends JPanel {
                     auth, data, FlowRunContext.parseCustomVariables(customVariablesText));
             List<String> missing = missingScopedVariables(flow, onlyStep, variables);
             if (!missing.isEmpty()) {
-                JOptionPane.showMessageDialog(
+                MessageDialogs.showMessageDialog(
                         this,
                         "Run Context cannot resolve: " + String.join(", ", missing)
                                 + "\nSelect the required profile or provide the key under Custom variables.",
@@ -244,7 +245,7 @@ public final class ExecutionPanel extends JPanel {
             }
             return variables;
         } catch (IllegalArgumentException exception) {
-            JOptionPane.showMessageDialog(this, exception.getMessage(),
+            MessageDialogs.showMessageDialog(this, exception.getMessage(),
                     "Invalid Run Context", JOptionPane.ERROR_MESSAGE);
             return null;
         }

@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.session;
 
+import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 
 import dev.nquangit.corestra.session.SessionCriterionType;
@@ -247,7 +248,7 @@ final class SessionScopeEditorPanel extends JPanel {
     private void renameSelectedRule() {
         String original = selectedGroup();
         if (!custom || SessionScopeTableModel.COMMON.equals(original)) return;
-        String replacement = JOptionPane.showInputDialog(this, "Rule name:", original);
+        String replacement = MessageDialogs.showInputDialog(this, "Rule name:", original);
         if (replacement == null) return;
         try {
             model.validateRuleName(original, replacement);
@@ -257,7 +258,7 @@ final class SessionScopeEditorPanel extends JPanel {
                 selectGroup(replacement.strip());
             });
         } catch (IllegalArgumentException exception) {
-            JOptionPane.showMessageDialog(this, exception.getMessage(), "Invalid rule name", JOptionPane.ERROR_MESSAGE);
+            MessageDialogs.showMessageDialog(this, exception.getMessage(), "Invalid rule name", JOptionPane.ERROR_MESSAGE);
         }
     }
 
@@ -279,7 +280,7 @@ final class SessionScopeEditorPanel extends JPanel {
             }
         });
         if (destination.getItemCount() == 0) {
-            JOptionPane.showMessageDialog(this, "Add a scope rule first, then move the condition into it.");
+            MessageDialogs.showMessageDialog(this, "Add a scope rule first, then move the condition into it.");
             return;
         }
         JPanel form = new JPanel(new BorderLayout(6, 0));

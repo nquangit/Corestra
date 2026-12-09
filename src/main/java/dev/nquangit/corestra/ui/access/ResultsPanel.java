@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 
 import dev.nquangit.corestra.access.result.AccessEvidence;
@@ -87,7 +88,7 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
     private void showFindingDraft() {
         String resultId = selectedResultId();
         if (resultId.isBlank()) {
-            JOptionPane.showMessageDialog(this, "Select a result first.",
+            MessageDialogs.showMessageDialog(this, "Select a result first.",
                     "Create Finding Draft", JOptionPane.INFORMATION_MESSAGE);
             return;
         }
@@ -100,7 +101,7 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
             dialog.setLocationRelativeTo(this);
             dialog.setVisible(true);
         } catch (IllegalArgumentException exception) {
-            JOptionPane.showMessageDialog(this, exception.getMessage(),
+            MessageDialogs.showMessageDialog(this, exception.getMessage(),
                     "Create Finding Draft", JOptionPane.ERROR_MESSAGE);
         }
     }
@@ -323,10 +324,10 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
         private void saveDraft() {
             try {
                 controller.saveFindingDraft(resultId, markdown.getText());
-                JOptionPane.showMessageDialog(this, "Finding draft saved.",
+                MessageDialogs.showMessageDialog(this, "Finding draft saved.",
                         "Save Draft", JOptionPane.INFORMATION_MESSAGE);
             } catch (IllegalArgumentException exception) {
-                JOptionPane.showMessageDialog(this, exception.getMessage(),
+                MessageDialogs.showMessageDialog(this, exception.getMessage(),
                         "Save Draft", JOptionPane.ERROR_MESSAGE);
             }
         }
@@ -341,7 +342,7 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
             try {
                 Files.writeString(chooser.getSelectedFile().toPath(), markdown.getText());
             } catch (IOException exception) {
-                JOptionPane.showMessageDialog(this, exception.getMessage(),
+                MessageDialogs.showMessageDialog(this, exception.getMessage(),
                         "Save Markdown", JOptionPane.ERROR_MESSAGE);
             }
         }
