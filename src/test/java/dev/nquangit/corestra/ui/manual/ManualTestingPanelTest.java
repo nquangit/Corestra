@@ -444,6 +444,103 @@ class ManualTestingPanelTest {
             });
         } finally { release.countDown(); }
     }
+    @Test void breakpointContinueAppliesVariablesStoresSwapsAndResetClearsSwapEvents() throws Exception {
+        List<HttpRequest> requests = Collections.synchronizedList(new ArrayList<>());
+        responder.set(request -> { requests.add(request); return ManualTestMessages.response("ok"); });
+        AtomicInteger pauses = new AtomicInteger();
+        SwingUtilities.invokeAndWait(() -> {
+            copy();
+            var flow = manual.activeFlow();
+            var second = flow.steps().get(1).withRequestTemplate(new StoredRequestTemplate(
+                    "POST", "https", "api.test", 443, "/two", List.of(), "{{token}}"));
+            manual.updateFlow(new FlowDefinition(flow.id(), flow.name(), flow.description(), flow.enabled(),
+                    List.of(flow.steps().getFirst(), second), flow.rules(), flow.aggregation(), flow.triggerConfig()));
+            breakpointButton(1).doClick();
+            panel.pauseHandlers = (pausedFlow, onSwaps) -> pause -> {
+                pauses.incrementAndGet();
+                String laneId = pause.lanes().getFirst().lane().laneId();
+                onSwaps.accept(List.of(new ManualSwapModel.SwapEvent(pause.nextStep().id(), "token", laneId, laneId, "changed")));
+                return new ManualLaneRunner.Decision(ManualLaneRunner.Action.CONTINUE,
+                        Map.of(laneId, Map.of("token", "changed")), Map.of());
+            };
+            invokeRun(2);
+        });
+        waitIdle();
+        SwingUtilities.invokeAndWait(() -> {
+            assertEquals(1, pauses.get());
+            assertEquals(List.of("original", "changed"), requests.stream().map(HttpRequest::bodyToString).toList());
+            assertEquals(1, panel.swapEvents(manual.activeFlow().id()).size());
+            invokeResetRuntime();
+            assertTrue(panel.swapEvents(manual.activeFlow().id()).isEmpty());
+        });
+    }
+
+    @Test void breakpointSkipMarksEveryLaneSkippedAndSendsNoSkippedRequest() throws Exception {
+        AtomicInteger pauses = new AtomicInteger();
+        SwingUtilities.invokeAndWait(() -> {
+            twoLanes(); breakpointButton(1).doClick();
+            panel.pauseHandlers = (flow, onSwaps) -> pause -> {
+                pauses.incrementAndGet();
+                return ManualLaneRunner.Decision.of(ManualLaneRunner.Action.SKIP_STEP);
+            };
+            invokeRun(2);
+        });
+        waitIdle();
+        SwingUtilities.invokeAndWait(() -> {
+            assertEquals(1, pauses.get()); assertEquals(2, sends.get());
+            assertEquals(List.of(ManualRunProgress.State.SKIPPED, ManualRunProgress.State.SKIPPED), laneStates(1));
+        });
+    }
+
+    @Test void stopInterruptsAnOpenBreakpointAndSendsNothingMore() throws Exception {
+        CountDownLatch paused = new CountDownLatch(1);
+        SwingUtilities.invokeAndWait(() -> {
+            copy(); breakpointButton(1).doClick();
+            panel.pauseHandlers = (flow, onSwaps) -> pause -> {
+                paused.countDown();
+                new CountDownLatch(1).await();
+                return ManualLaneRunner.Decision.of(ManualLaneRunner.Action.CONTINUE);
+            };
+            invokeRun(2);
+        });
+        assertTrue(paused.await(5, TimeUnit.SECONDS));
+        SwingUtilities.invokeAndWait(() -> field("stop", JButton.class).doClick());
+        waitIdle();
+        assertEquals(1, sends.get());
+    }
+
+    @Test void flowWithoutBreakpointUsesTheUnpausedRunPath() throws Exception {
+        AtomicInteger pauses = new AtomicInteger();
+        SwingUtilities.invokeAndWait(() -> {
+            copy();
+            panel.pauseHandlers = (flow, onSwaps) -> pause -> {
+                pauses.incrementAndGet();
+                return ManualLaneRunner.Decision.of(ManualLaneRunner.Action.STOP);
+            };
+            invokeRun(2);
+        });
+        waitIdle();
+        assertEquals(0, pauses.get()); assertEquals(2, sends.get());
+    }
+
+    private JButton breakpointButton(int row) {
+        try {
+            var steps = field("steps", dev.nquangit.corestra.ui.flowise.StepListPanel.class);
+            var f = steps.getClass().getDeclaredField("listContainer"); f.setAccessible(true);
+            return (JButton) findNamed(((JPanel) f.get(steps)).getComponent(row), "stepBreakpointGutter");
+        } catch (Exception e) { throw new AssertionError(e); }
+    }
+    private static JComponent findNamed(java.awt.Component component, String name) {
+        if (component instanceof JComponent c && name.equals(c.getName())) return c;
+        if (component instanceof java.awt.Container container) for (var child : container.getComponents()) {
+            var found = findNamed(child, name); if (found != null) return found;
+        }
+        return null;
+    }
+    private void invokeResetRuntime() {
+        try { Method reset = ManualTestingPanel.class.getDeclaredMethod("resetRuntime"); reset.setAccessible(true); reset.invoke(panel); }
+        catch (Exception e) { throw new AssertionError(e); }
+    }
     private ManualRunProgress.State rowState(int row) {
         try {
             var steps = field("steps", dev.nquangit.corestra.ui.flowise.StepListPanel.class);

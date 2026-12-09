@@ -1,0 +1,173 @@
+package dev.nquangit.corestra.manual;
+
+import burp.api.montoya.http.message.requests.HttpRequest;
+import burp.api.montoya.internal.MontoyaObjectFactory;
+import burp.api.montoya.internal.ObjectFactoryLocator;
+import dev.nquangit.corestra.flow.FlowDefinition;
+import dev.nquangit.corestra.flow.FlowStep;
+import dev.nquangit.corestra.flow.StoredRequestTemplate;
+import dev.nquangit.corestra.flow.execution.FlowEngine;
+import dev.nquangit.corestra.flow.rule.ExtractRule;
+import dev.nquangit.corestra.flow.rule.InjectRule;
+import dev.nquangit.corestra.http.extract.ExtractionService;
+import dev.nquangit.corestra.http.inject.InjectionService;
+import dev.nquangit.corestra.integration.ManualTestMessages;
+import dev.nquangit.corestra.manual.ManualLaneRunner.*;
+import dev.nquangit.corestra.session.*;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
+
+import java.time.Clock;
+import java.util.*;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** Breakpoint (segmented) lane runs over the real manual engine + session boundary, with FIXED alice/bob sessions. */
+@ResourceLock("MontoyaObjectFactory")
+class ManualBreakpointRunTest {
+    private MontoyaObjectFactory old;
+    private final List<HttpRequest> sent = Collections.synchronizedList(new ArrayList<>());
+    private ManualLaneRunner lanes;
+
+    private static SessionProfile actor(String name) {
+        return new SessionProfile(name, name, true, false, SessionScope.custom(List.of()), SessionAuthConfig.defaults(),
+                SessionSchedulerConfig.disabled(), new SessionState(Map.of("token", name + "-tok"), 1_000, 0, 1_000),
+                List.of(new SessionInjectionRule("actor", true, InjectRule.Target.REQUEST_HEADER, "X-Actor", name,
+                        InjectRule.WriteStrategy.OVERWRITE, List.of("REPEATER"))), List.of());
+    }
+
+    @BeforeEach void setup() {
+        old = ObjectFactoryLocator.FACTORY; ObjectFactoryLocator.FACTORY = ManualTestMessages.factory();
+        var extraction = new ExtractionService(); var injection = new InjectionService();
+        var sessions = new SessionProfileRepository();
+        sessions.saveProfile(SessionProfile.general().withEnabled(false));
+        sessions.saveProfile(actor("alice")); sessions.saveProfile(actor("bob"));
+        var manager = new SessionManager(sessions, List::of, new FlowEngine(extraction, injection, r -> null), extraction, Clock.systemUTC());
+        var selector = new SessionSelectionService(manager, SessionSelectionConfig::disabled, (c, o, t) -> Optional.empty());
+        var transport = new ManualSessionHttpClient(request -> {
+            sent.add(request);
+            return ManualTestMessages.response("{\"me\":\"" + request.headerValue("X-Who") + "\"}");
+        }, manager, selector, injection);
+        lanes = new ManualLaneRunner(new ManualTestRunner(new FlowEngine(extraction, injection, transport), transport));
+    }
+    @AfterEach void restore() { ObjectFactoryLocator.FACTORY = old; }
+
+    private static FlowStep step(String id, String method, String path, List<String> headers, String body, List<ExtractRule> extract) {
+        return new FlowStep(id, id, true, "", new StoredRequestTemplate(method, "https", "api.test", 443, path, headers, body),
+                extract, List.of(), List.of(), FlowStep.StepErrorStrategy.FAIL_FLOW);
+    }
+    private static final FlowDefinition FLOW = new FlowDefinition("flow", "Flow", "", true, List.of(
+            step("one", "GET", "/one", List.of("X-Who: {{who}}"), "", List.of(new ExtractRule("e", "me", true, ExtractRule.SourceSide.RESPONSE,
+                    ExtractRule.ExtractorType.JSON_PATH, "me", "me", List.of()))),
+            step("two", "POST", "/two", List.of(), "{{me}}", List.of()),
+            step("three", "GET", "/three", List.of("X-Who: {{who}}"), "", List.of())), null, null, null);
+
+    private static Lane lane(String who) {
+        return new Lane(who, Map.of("who", who), ManualTestRunner.State.empty(), new ManualRunOptions(ManualRunOptions.Mode.FIXED, who, "REPEATER", List.of()));
+    }
+    private List<LaneOutcome> run(Set<String> breakpoints, PauseHandler handler, AtomicBoolean cancelled, List<Event> events, Lane... input) {
+        return lanes.runWithBreakpoints(FLOW, 0, 2, false, breakpoints, List.of(input), Order.ONE_AFTER_ANOTHER, cancelled, events::add, handler);
+    }
+    private List<String> trace() { return sent.stream().map(r -> r.path() + ":" + r.headerValue("X-Actor") + ":" + r.headerValue("X-Who") + ":" + r.bodyToString()).toList(); }
+
+    @Test void segmentsSplitBeforeBreakpointsAndSkipDisabledOnes() {
+        var s = FLOW.steps();
+        var four = new ArrayList<>(s); four.add(step("four", "GET", "/4", List.of(), "", List.of()));
+        assertEquals(List.of(new ManualSegments.Segment(0, 2, false)), ManualSegments.split(s, 0, 2, false, Set.of()));
+        assertEquals(List.of(new ManualSegments.Segment(0, 0, false), new ManualSegments.Segment(1, 2, true)), ManualSegments.split(s, 0, 2, false, Set.of("two")));
+        assertEquals(List.of(new ManualSegments.Segment(0, 2, true)), ManualSegments.split(s, 0, 2, false, Set.of("one", "x")));
+        assertEquals(List.of(new ManualSegments.Segment(0, 1, true), new ManualSegments.Segment(2, 3, true)), ManualSegments.split(four, 0, 3, false, Set.of("one", "three")));
+        assertEquals(List.of(new ManualSegments.Segment(1, 2, false)), ManualSegments.split(s, 1, 2, false, Set.of("one")), "breakpoints outside the range are ignored");
+        var disabled = List.of(s.get(0).withEnabled(false), s.get(1).withEnabled(false), s.get(2));
+        assertEquals(List.of(new ManualSegments.Segment(0, 2, false)), ManualSegments.split(disabled, 0, 2, false, Set.of("two")), "disabled step breakpoint ignored");
+        assertEquals(List.of(new ManualSegments.Segment(1, 1, true)), ManualSegments.split(disabled, 1, 1, true, Set.of("two")), "single step runs disabled steps");
+        assertEquals(List.of(new ManualSegments.Segment(2, 2, true)), ManualSegments.split(disabled, 0, 2, false, Set.of("three")), "no pause after sending nothing");
+        assertThrows(IllegalArgumentException.class, () -> ManualSegments.split(s, 2, 1, false, Set.of()));
+    }
+
+    @Test void continueAppliesSwappedVariablesAndKeepsOneRunIdPerLane() {
+        List<Event> events = new ArrayList<>();
+        List<ManualSwapModel> models = new ArrayList<>();
+        var outcomes = run(Set.of("two"), pause -> {
+            assertEquals("two", pause.nextStep().id()); assertEquals(1, pause.nextIndex());
+            assertEquals(List.of("/one:alice:alice:", "/one:bob:bob:"), trace(), "every lane finished the segment before the pause");
+            assertEquals("alice", pause.lanes().get(0).lastOutcome().outcome().state().variables().get("me"));
+            var model = new ManualSwapModel(pause); models.add(model);
+            model.swap("me", "alice", "bob");
+            return model.decision(Action.CONTINUE);
+        }, new AtomicBoolean(), events, lane("alice"), lane("bob"));
+        assertEquals(List.of("/one:alice:alice:", "/one:bob:bob:", "/two:alice:null:bob", "/three:alice:alice:", "/two:bob:null:alice", "/three:bob:bob:"), trace());
+        assertEquals(2, outcomes.size());
+        for (var outcome : outcomes) {
+            assertNull(outcome.failure());
+            assertEquals(3, outcome.outcome().result().stepRecords().size(), "records of both segments merged");
+            assertTrue(outcome.outcome().result().success());
+            assertTrue(events.stream().filter(e -> e.laneId().equals(outcome.laneId())).allMatch(e -> e.progress().runId().equals(outcome.runId())));
+        }
+        assertEquals(List.of(new ManualSwapModel.SwapEvent("two", "me", "alice", "bob", "alice"), new ManualSwapModel.SwapEvent("two", "me", "bob", "alice", "bob")),
+                models.getFirst().events());
+    }
+
+    @Test void skipStepSkipsTheNextStepForEveryLane() {
+        run(Set.of("two"), pause -> Decision.of(Action.SKIP_STEP), new AtomicBoolean(), new ArrayList<>(), lane("alice"), lane("bob"));
+        assertEquals(List.of("/one:alice:alice:", "/one:bob:bob:", "/three:alice:alice:", "/three:bob:bob:"), trace());
+    }
+
+    @Test void skipOfTheLastStepOfASegmentGoesToTheNextPause() {
+        int[] pauses = {0};
+        run(Set.of("two", "three"), pause -> { pauses[0]++; return Decision.of(Action.SKIP_STEP); }, new AtomicBoolean(), new ArrayList<>(), lane("alice"));
+        assertEquals(2, pauses[0]);
+        assertEquals(List.of("/one:alice:alice:"), trace());
+    }
+
+    @Test void stopSendsNothingMore() {
+        var outcomes = run(Set.of("two"), pause -> Decision.of(Action.STOP), new AtomicBoolean(), new ArrayList<>(), lane("alice"), lane("bob"));
+        assertEquals(List.of("/one:alice:alice:", "/one:bob:bob:"), trace());
+        assertEquals(1, outcomes.getFirst().outcome().result().stepRecords().size());
+        assertTrue(run(Set.of("one"), pause -> null, new AtomicBoolean(), new ArrayList<>(), lane("alice")).isEmpty(), "null = stop");
+    }
+
+    @Test void cancellationDuringAPauseStopsEverything() {
+        var cancelled = new AtomicBoolean();
+        run(Set.of("two"), pause -> { cancelled.set(true); return Decision.of(Action.CONTINUE); }, cancelled, new ArrayList<>(), lane("alice"));
+        var interrupted = new AtomicBoolean();
+        run(Set.of("three"), pause -> { throw new InterruptedException(); }, interrupted, new ArrayList<>(), lane("bob"));
+        assertTrue(Thread.interrupted(), "interrupt flag restored"); assertTrue(interrupted.get());
+        assertEquals(List.of("/one:alice:alice:", "/one:bob:bob:", "/two:bob:null:bob"), trace());
+    }
+
+    @Test void swapSessionsChangesWhichSessionEachLaneUsesForTheRest() {
+        run(Set.of("two"), pause -> {
+            var model = new ManualSwapModel(pause);
+            model.swapSessions("alice", "bob");
+            assertEquals("bob", model.sessionOf("alice"));
+            return model.decision(Action.CONTINUE);
+        }, new AtomicBoolean(), new ArrayList<>(), lane("alice"), lane("bob"));
+        assertEquals(List.of("/one:alice:alice:", "/one:bob:bob:", "/two:bob:null:alice", "/three:bob:alice:", "/two:alice:null:bob", "/three:alice:bob:"), trace());
+    }
+
+    @Test void singleLanePausesBeforeTheFirstStepToEditVariables() {
+        var outcomes = run(Set.of("one"), pause -> {
+            assertTrue(sent.isEmpty()); assertNull(pause.lanes().getFirst().lastOutcome());
+            var model = new ManualSwapModel(pause);
+            assertEquals(List.of("who"), model.rows(true, false));
+            model.edit("alice", "who", "carol");
+            return model.decision(Action.CONTINUE);
+        }, new AtomicBoolean(), new ArrayList<>(), lane("alice"));
+        assertEquals(List.of("/one:alice:carol:", "/two:alice:null:carol", "/three:alice:carol:"), trace());
+        assertEquals(3, outcomes.getFirst().outcome().result().stepRecords().size());
+    }
+
+    @Test void aFailedLaneEndsAndInvalidDecisionsAreRejected() {
+        var broken = new Lane("mallory", Map.of("who", "m"), ManualTestRunner.State.empty(), new ManualRunOptions(ManualRunOptions.Mode.FIXED, "missing", "REPEATER", List.of()));
+        List<Integer> paused = new ArrayList<>();
+        var outcomes = run(Set.of("two"), pause -> { paused.add(pause.lanes().size()); return Decision.of(Action.CONTINUE); }, new AtomicBoolean(), new ArrayList<>(), broken, lane("bob"));
+        assertEquals(List.of(1), paused, "the failed lane is not offered to the pause");
+        assertEquals(2, outcomes.size());
+        assertThrows(IllegalArgumentException.class, () -> run(Set.of("two"), pause -> new Decision(Action.CONTINUE, Map.of(), Map.of("alice", "bob")),
+                new AtomicBoolean(), new ArrayList<>(), lane("alice"), lane("bob")), "not a permutation");
+    }
+}
