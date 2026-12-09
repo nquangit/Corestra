@@ -8,12 +8,12 @@ Bản sao có ID riêng, không sửa flow gốc và không được dùng làm 
 
 ## 1. Bắt đầu từ flow có sẵn
 
-1. Trong **Flowise**, nháy chuột phải vào **tab của flow → Copy to Manual Testing**. Menu dùng đúng flow vừa nháy phải, kể cả đó không phải tab đang chọn. Hoặc trong ngăn **Flows** của Manual Testing bấm **＋ ▾ → Copy from Flowise…**. Từ Proxy/Repeater/Logger, nháy chuột phải → **Corestra → Send to Manual Testing** → chọn manual flow có sẵn hoặc **New manual flow…** (hỏi tên, mặc định `METHOD /path`). Phím tắt: **Ctrl+Alt+J** (Manual Testing) và **Ctrl+Alt+F** (Flowise) mở danh sách chọn flow ngay tại con trỏ (flow đang mở đứng đầu, cuối là **New … flow…**), dùng mũi tên + Enter để chọn; đổi phím trong **Project > Extension**. Chọn nhiều request cùng lúc thì mỗi request thành một bước và Corestra tự phân tích, áp extract/inject rule an toàn (kể cả giá trị từ request trước dùng lại ở request sau); xem lại trong **Extract / Inject Rules**. Với bước thêm từng cái một, nháy chuột phải flow trong ngăn **Flows** → **Analyze & apply rules…**: nếu rule mới có thể đè/trùng rule đang có, Corestra liệt kê và hỏi xác nhận.
-2. Chọn flow trong ngăn **Flows** ở đầu sidebar (gõ vào **Filter flows…** để lọc theo tên, hoặc nhấn **Ctrl+Alt+P** ở bất kỳ đâu trong tab Manual Testing để mở bộ chuyển flow nhanh). Khi mở flow, request đầu tiên được chọn. **＋ ▾ → New flow…** tạo flow thử tay từ đầu. Nháy đúp hoặc F2 để đổi tên ngay tại dòng; chuột phải: **Duplicate** (gồm cả nội dung editor chưa lưu và lựa chọn Auth/Data profile; biến runtime và session binding không được copy), **Analyze & apply rules…**, **Delete**. Chấm màu bên trái là kết quả lần chạy gần nhất trong phiên: xanh lá = xong, đỏ = lỗi, vàng = đang chạy, xám = chưa chạy/đã dừng.
+1. Trong **Flowise**, nháy chuột phải vào **tab của flow → Copy to Manual Testing**. Menu dùng đúng flow vừa nháy phải, kể cả đó không phải tab đang chọn. Hoặc nháy chuột phải trong ngăn **Flows** của Manual Testing → **Copy from Flowise…**. Từ Proxy/Repeater/Logger, nháy chuột phải → **Corestra → Send to Manual Testing** → chọn manual flow có sẵn hoặc **New manual flow…** (hỏi tên, mặc định `METHOD /path`). Phím tắt: **Ctrl+Alt+J** (Manual Testing) và **Ctrl+Alt+F** (Flowise) mở danh sách chọn flow ngay tại con trỏ (flow đang mở đứng đầu, cuối là **New … flow…**), dùng mũi tên + Enter để chọn; đổi phím trong **Project > Extension**. Chọn nhiều request cùng lúc thì mỗi request thành một bước và Corestra tự phân tích, áp extract/inject rule an toàn (kể cả giá trị từ request trước dùng lại ở request sau); xem lại trong **Extract / Inject Rules**. Với bước thêm từng cái một, nháy chuột phải flow trong ngăn **Flows** → **Analyze & apply rules…**: nếu rule mới có thể đè/trùng rule đang có, Corestra liệt kê và hỏi xác nhận.
+2. Chọn flow trong ngăn **Flows** ở đầu sidebar (gõ vào **Filter flows…** để lọc theo tên, hoặc nhấn **Ctrl+Alt+P** ở bất kỳ đâu trong tab Manual Testing để mở bộ chuyển flow nhanh). Khi mở flow, request đầu tiên được chọn. Chuột phải (cả vùng trống) → **New flow…** tạo flow thử tay từ đầu. Nháy đúp hoặc F2 để đổi tên ngay tại dòng; chuột phải: **Duplicate** (gồm cả nội dung editor chưa lưu và lựa chọn Auth/Data profile; biến runtime và session binding không được copy), **Analyze & apply rules…**, **Move up/down** (Alt+↑/↓), **Delete**. Kéo thả flow để sắp xếp lại danh sách (tắt khi đang lọc hoặc đang chạy). Thêm request: chuột phải vào request hoặc vùng trống bên dưới → **Add request**. Chấm màu bên trái là kết quả lần chạy gần nhất trong phiên: xanh lá = xong, đỏ = lỗi, vàng = đang chạy, xám = chưa chạy/đã dừng.
 3. Danh sách bên trái cho chọn request, bật/tắt và đổi thứ tự như Flowise. Nút **+** thêm request; Rename/Duplicate/Delete ở menu chuột phải. Đổi tên trực tiếp: nháy đúp vào tên bước, gõ, Enter hoặc bấm ra ngoài để lưu, Esc để huỷ (tab flow trong Flowise cũng vậy).
 4. Trên editor, sửa **Target origin**, ví dụ `https://api.example.test:443`. Target là nơi kết nối thực tế; sửa `Host:` trong message không tự đổi target.
 5. Sửa method, path, headers và body ngay trong editor request. Response bên phải là kết quả nhận được, chỉ đọc.
-6. **Save request** lưu method/path/headers/body và target đang sửa vào manual flow, **không gửi request**. Chuyển request/manual flow hoặc nhấn Run cũng tự lưu. Nếu request/target không hợp lệ, việc chuyển bị chặn để giữ nội dung chưa lưu.
+6. Không có nút Save: method/path/headers/body và target được tự lưu vào manual flow khi bạn rời editor request hoặc ô **Target**, chuyển request/manual flow, hoặc nhấn Run; **Ctrl+S** lưu ngay. Lưu **không gửi request**. Template không parse được thì báo ở status bar và không lưu; khi chuyển request/flow thì việc chuyển bị chặn để giữ nội dung chưa lưu.
 
 Danh sách request dùng item hai dòng: tên request và method/số rule/trạng thái. Không hiển thị thêm dòng host/path; hover item hoặc method để xem endpoint đầy đủ. Tên bạn đã đặt được giữ nguyên; tên dài hiển thị dấu `…`. Kéo trực tiếp trên item hoặc tên để đổi thứ tự, không cần biểu tượng kéo riêng. Checkbox bật/tắt và menu chuột phải vẫn dùng như trước.
 
@@ -21,7 +21,7 @@ Sidebar Manual Testing gồm hai ngăn: **Flows** ở trên (mặc định kho�
 
 Flowise dùng cùng cơ chế giữ chiều rộng nhưng có bố cục danh sách riêng: mặc định khoảng 320 px, tên request và item lớn hơn một chút. Extract/Inject/Conditions có badge `E`, `I`, `C` nhỏ hơn method; hover để xem tên đầy đủ và số rule. Manual Testing giữ kiểu compact ở trên.
 
-“Template” chỉ request text có thể chứa `{{biến}}`; không phải một loại dữ liệu cần lưu ở nơi khác. Ví dụ bạn sửa body thành `id={{objectId}}`, Save request lưu đúng chuỗi này; khi nhấn Run, Corestra mới thay biến và gửi. Bạn không bắt buộc phải bấm Save request trước mỗi lần Run.
+“Template” chỉ request text có thể chứa `{{biến}}`; không phải một loại dữ liệu cần lưu ở nơi khác. Ví dụ bạn sửa body thành `id={{objectId}}`, Corestra lưu đúng chuỗi này; khi nhấn Run mới thay biến và gửi.
 
 Template dùng mô hình request HTTP/1.1 của flow hiện tại. Phiên bản trong request line được chuẩn hoá; đây không phải raw socket editor để giữ nguyên mọi byte framing. `Content-Length` được Montoya cập nhật khi chuẩn bị body thực tế. Override **Send via** vẫn thuộc từng request và ưu tiên hơn Project.
 
@@ -118,7 +118,7 @@ Không tự encode giá trị nhập tay. Bạn quyết định chỗ nào dùng
 ### Sử dụng bảng Variables
 
 - **+ Variable / Remove**: thêm/xoá key và value; value có thể rỗng.
-- **Auth profile / Data profile** (trong chip actor, nút ▾ trên toolbar; dòng đầu tab Variables mô tả actor đang chọn): chọn profile đang bật để nạp `credentials.*`, `auth.*`, `auth.header.*`, `auth.cookie.*`, `data.*`. Đây là nạp giá trị đang có, không tự login. Danh sách Data profile chỉ gồm profile không có owner hoặc thuộc Auth profile đang chọn; đổi Auth profile sẽ bỏ Data profile không còn khớp. Đổi profile thay các key do profile cũ nạp, giữ các row bạn tự thêm; key trùng được thay bằng giá trị nạp. Lựa chọn được nhớ riêng cho từng actor của từng manual flow trong Burp project (chỉ lưu ID profile và session, không lưu giá trị) và nạp lại sau Reset runtime. Profile đã xoá/tắt hiện `(missing)`/`(disabled)` thay vì tự đổi sang profile khác.
+- **Auth profile / Data profile** (nháy đúp chip actor trên toolbar; dòng đầu tab Variables mô tả actor đang chọn): chọn profile đang bật để nạp `credentials.*`, `auth.*`, `auth.header.*`, `auth.cookie.*`, `data.*`. Đây là nạp giá trị đang có, không tự login. Danh sách Data profile chỉ gồm profile không có owner hoặc thuộc Auth profile đang chọn; đổi Auth profile sẽ bỏ Data profile không còn khớp. Đổi profile thay các key do profile cũ nạp, giữ các row bạn tự thêm; key trùng được thay bằng giá trị nạp. Lựa chọn được nhớ riêng cho từng actor của từng manual flow trong Burp project (chỉ lưu ID profile và session, không lưu giá trị) và nạp lại sau Reset runtime. Profile đã xoá/tắt hiện `(missing)`/`(disabled)` thay vì tự đổi sang profile khác.
 - **Copy nhanh**: chọn một (hoặc nhiều) row rồi **Ctrl+C** copy placeholder `{{key}}`, **Ctrl+Shift+C** copy value (macOS: Cmd). Hai lệnh này cũng có trong menu chuột phải (**Copy placeholder** / **Copy value**). Khi đang sửa một ô, Ctrl+C copy phần chữ đang bôi đen trong ô như bình thường. Dán placeholder vào editor tại vị trí muốn thử.
 - Biến do extractor của các bước bật trước request đang chọn tạo ra nhưng chưa có row được liệt kê ở dòng **Earlier steps extract** dưới bảng; gõ thẳng `{{tên}}` vào request hoặc thêm row cùng key để đặt giá trị thử.
 
@@ -126,7 +126,7 @@ Kết quả extract tự cập nhật Variables sau mỗi lần chạy. Bạn c�
 
 ## 4. Các cách chạy
 
-Các nút chạy là icon trên toolbar (rê chuột để xem tooltip): ▶ Run selected, |▶ Run from here, ▶▶ Run all, ■ Stop (đỏ), ↻ Reset runtime. **Rule tool**, **Extra origins** và **Keep variables when changing session** nằm trong **Options ▾**. Rename/Duplicate/Delete request nằm ở menu chuột phải trong danh sách request.
+Các nút chạy là icon trên toolbar (rê chuột để xem tooltip): ▶ Run selected, |▶ Run from here, ▶▶ Run all, ■ Stop (đỏ), ↻ Reset runtime. **Rule tool**, **Extra origins** và **Keep variables when changing session** nằm trong hộp thoại **⚙ Options…** ở góc phải toolbar, chỉ áp dụng khi bấm OK. Add/Rename/Duplicate/Delete request và **Promote to Access Testing…** nằm ở menu chuột phải trong danh sách request.
 
 | Nút | Hành vi |
 | --- | --- |
@@ -205,7 +205,7 @@ Template {{variables}} → retained inject rules → session injection → send 
 
 Session injection chạy cuối cùng. Muốn thử sửa chính token/cookie bằng tay mà không bị profile ghi đè, chọn **No session injection**.
 
-Đổi session của actor (▾ trên chip) hoặc Rule tool mặc định xoá runtime để tránh dùng biến thuộc actor cũ. Session được chọn trong chip actor và lưu theo actor. Nếu có chủ ý test X-owned data bằng session Y, bật **Keep variables when changing session** trước khi đổi. Ràng buộc session vẫn được xoá; chỉ biến được giữ theo lựa chọn rõ ràng của bạn. Review các giá trị auth/form trước khi gửi.
+Đổi session của actor (nháy đúp chip) hoặc Rule tool mặc định xoá runtime để tránh dùng biến thuộc actor cũ. Session được chọn trong chip actor và lưu theo actor. Nếu có chủ ý test X-owned data bằng session Y, bật **Keep variables when changing session** trước khi đổi. Ràng buộc session vẫn được xoá; chỉ biến được giữ theo lựa chọn rõ ràng của bạn. Review các giá trị auth/form trước khi gửi.
 
 Các mode giữ session yêu cầu injection OVERWRITE/OVERRIDE và target áp dụng lặp lại an toàn: Header, Cookie, Query, Form, JSON, Raw Body Replace. Regex/Raw Body Append không được dùng làm session injection cho binding; có thể dùng trong retained flow rules hoặc chế độ scope không pin. Scope thông thường vẫn giữ write strategy của rule.
 
@@ -215,13 +215,13 @@ Response extraction của Session Handler có thể cập nhật State chung c�
 
 ### Nhiều actor (lanes)
 
-Toolbar có một chip cho mỗi actor: chấm màu, tên, session. Flow chỉ có một actor chạy y như trước.
+Toolbar có một chip cho mỗi actor (sau nhóm nút chạy, ngăn bằng một vạch): chấm màu, tên, session — **default** (= scope/selection của Session Handler), **ask once** (hỏi chọn session ở lần gửi đầu), **no session**, hoặc tên Session Profile cố định. Nhiều actor thì chip tự xuống dòng. Flow chỉ có một actor chạy y như trước.
 
-1. Bấm **＋** để thêm actor (tối đa 8). Corestra gợi ý Auth Profile chưa dùng và chọn Session Profile liên kết với nó nếu profile đó đang bật.
-2. Bấm **▾** trên chip để đặt tên, Auth Profile, Data Profile và session. Mỗi actor phải có session riêng: hai actor không được cùng dùng scope/Ask hoặc cùng một Session Profile. Actor mới bị trùng session sẽ bắt đầu với **No session injection** cho tới khi bạn chọn.
-3. Chuột phải chip: **Duplicate lane**, **Reset this lane** (chỉ xoá runtime của actor đó), **Remove lane**. Nút Reset trên toolbar xoá runtime của mọi actor.
-4. Từ hai actor trở lên: **Run all actors** (bỏ tick = chỉ chạy actor đang chọn) và **Lanes: one after another / in parallel**. Mỗi actor chạy trọn range đã chọn; Stop huỷ mọi actor.
-5. Bấm chip để xem biến của actor đó; **Response of** đổi response đang xem; mỗi request và mỗi flow ở pane Flows có một chấm cho mỗi actor; Flow Log có bộ lọc actor.
+1. Bấm **＋** để thêm actor (tối đa 8). Corestra gợi ý Auth Profile chưa dùng, đặt tên actor theo profile đó (không có thì A1, A2…) và chọn Session Profile liên kết nếu profile đó đang bật.
+2. Nháy đúp chip (hoặc Enter, hoặc chuột phải → **Edit actor…**) để đặt tên, Auth Profile, Data Profile và session. Mỗi actor phải có session riêng: hai actor không được cùng dùng scope/Ask hoặc cùng một Session Profile. Actor mới bị trùng session sẽ bắt đầu với **No session injection** cho tới khi bạn chọn.
+3. Chuột phải chip: **Duplicate actor**, **Reset this actor** (chỉ xoá runtime của actor đó). Bấm **×** trên chip hoặc phím Delete để xoá actor (có hỏi xác nhận). Nút Reset trên toolbar xoá runtime của mọi actor.
+4. Từ hai actor trở lên có ô chọn chế độ chạy: **All actors · one by one**, **All actors · in parallel**, **Selected actor only**. Mỗi actor chạy trọn range đã chọn; Stop huỷ mọi actor.
+5. Bấm chip để xem biến của actor đó; **Response of** đổi response đang xem; dưới mỗi request và mỗi flow ở pane Flows có một dòng riêng với một chấm cho mỗi actor; Flow Log có bộ lọc actor.
 6. **Copy variables to ▾** chép biến dữ liệu sang actor khác, không chép `credentials.*`/`auth.*`.
 
 Ví dụ IDOR nhanh: actor Alice chạy để tạo/lấy `orderId`, **Copy variables to ▾ → Bob**, rồi chạy request đọc order bằng Bob và so sánh response. Corestra không tự kết luận lỗ hổng; bạn tự đánh giá.
@@ -242,9 +242,13 @@ Một actor: breakpoint chỉ để sửa biến trước khi gửi. Hạn chế
 
 ### So sánh actor và đưa sang Access Testing
 
-- Tab **Compare**: chọn hai actor; mỗi request hiện status, kích thước, Δ độ dài và body giống/khác. **Diff selected step** mở hai response trong Burp Comparer.
-- **Your mark** (— / Vulnerable / OK / Note) và ghi chú là đánh giá của bạn, chỉ giữ khi Burp đang chạy. Corestra không tự kết luận.
-- Khi thấy cần kiểm thử lặp lại, chọn request rồi bấm **Promote to Access Testing…**:
+- Tab **Compare** hiện mọi actor cùng lúc: mỗi hàng là một request, mỗi cột là một actor (kèm giờ chạy gần nhất). Ô hiện `status · kích thước · nhóm`: các actor cùng chữ cái nhận cùng status và body (sau ignore rules); actor **Reference** luôn là A. Ô 3xx hiện đích redirect.
+- **⚑n**: có n giá trị của actor Reference (biến của nó và các định danh trong response của chính nó) xuất hiện trong response của actor kia. Giá trị cũng có trong request của actor kia (chỉ là echo) hiện màu xám.
+- Bấm một ô để xem chi tiết cặp Reference ↔ actor đó: tóm tắt (status, kích thước, thời gian, số field), diff JSON theo field (Changed / Same / Ignored; mảng ghép theo `id`/`uuid` nếu có), header, các giá trị bị lộ và vị trí, và Authorization / cookie session / token param của hai request **khác nhau hay giống nhau** — để bắt trường hợp actor vẫn mang session của actor khác (dương tính giả).
+- **Ignore rules…** (theo project): các field hay thay đổi có sẵn (`*At`, timestamp, requestId/traceId/nonce, csrf, iat/exp/jti; Date, ETag, Set-Cookie, X-Request-Id, Content-Length) và rule của bạn (JSON key, JSON path, header, regex body), kèm số lần khớp. Field bị bỏ qua vẫn hiện (gạch ngang), chỉ không tính khi xếp nhóm.
+- Chuột phải ô: so với actor khác, gửi response của mọi actor ở step đó sang Burp Comparer, bỏ qua một JSON path, promote.
+- **Your mark** (— / Vulnerable / OK / Note) và ghi chú là đánh giá của bạn, lưu trong project. **Export summary…** xuất Markdown (ma trận, mark, ghi chú, giá trị bị lộ) chứa giá trị raw. Corestra không tự kết luận.
+- Khi thấy cần kiểm thử lặp lại, chuột phải request (hoặc trong Compare) → **Promote to Access Testing…**:
   1. Chọn kết quả mong đợi cho từng actor (mặc định REVIEW).
   2. Map các biến chỉ có ở Manual (ví dụ giá trị bạn tự gõ) sang key của Data Profile hoặc giá trị tĩnh; chưa map thì không Create được.
   3. **Create** tạo một Flow Target (đang tắt) render `{{var}}` của manual flow khi gửi, cùng mỗi actor có Auth Profile một matrix row (đang tắt). Actor không có Auth Profile bị loại kèm lý do. Các swap đã xác nhận ở breakpoint thành override; mark/ghi chú của request được thêm vào tên row. Không có request nào được gửi.
