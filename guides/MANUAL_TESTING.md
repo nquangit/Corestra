@@ -228,6 +228,18 @@ Ví dụ IDOR nhanh: actor Alice chạy để tạo/lấy `orderId`, **Copy vari
 
 Hai actor dùng chung một TOTP secret sẽ chờ mã mới của nhau (khoảng 30 s).
 
+### Breakpoint và đổi giá trị giữa các actor
+
+1. Bấm chấm nhỏ bên trái request (hoặc chuột phải → **Toggle breakpoint**) để dừng **trước** request đó. Breakpoint chỉ tồn tại khi Burp đang chạy; **Clear all breakpoints** xoá hết.
+2. Chạy như bình thường. Tới breakpoint, mọi actor dừng và dialog hiện các biến request kế tiếp dùng (lọc: chỉ biến được dùng, có/không `auth.*`), mỗi actor một cột (từ 3 actor trở lên chọn cặp trái/phải ở header).
+3. **→** / **←** chép một giá trị sang actor kia, **⇄** đổi chỗ một giá trị, **⇄ Swap all** đổi tất cả giá trị đang hiện. Có thể sửa trực tiếp; ô đã đổi được tô màu; **Undo changes** trả lại như cũ.
+4. **Swap sessions**: hai actor dùng session của nhau cho phần còn lại của lần chạy (thử Bob cầm session Alice mà giữ biến của Bob).
+5. **Continue** gửi request kế tiếp, **Skip step** bỏ qua request đó cho mọi actor, **Stop** dừng, không gửi thêm.
+
+Ví dụ IDOR: Alice và Bob cùng tạo order tới bước 2; breakpoint ở request "GET /orders/{{orderId}}"; trong dialog bấm **⇄** ở hàng `orderId`, Continue; mỗi actor đọc order của người kia; bạn so sánh response.
+
+Một actor: breakpoint chỉ để sửa biến trước khi gửi. Hạn chế: retry/jump không vượt qua breakpoint. Các lần swap đã xác nhận được nhớ cho **Promote to Access Testing**.
+
 ### Watch khi gửi request Manual
 
 Tab **Watch** cạnh response chạy các Watch đã định nghĩa quanh request Manual:
