@@ -217,6 +217,8 @@ Response extraction của Session Handler có thể cập nhật State chung c�
 
 Toolbar có một chip cho mỗi actor (sau nhóm nút chạy, ngăn bằng một vạch): chấm màu, tên, session — **default** (= scope/selection của Session Handler), **ask once** (hỏi chọn session ở lần gửi đầu), **no session**, hoặc tên Session Profile cố định. Nhiều actor thì chip tự xuống dòng. Flow chỉ có một actor chạy y như trước.
 
+**Ask once**: ở lần gửi đầu của actor, Corestra mở hộp chọn liệt kê mọi Session Profile đang bật. Profile không sẵn sàng có ghi chú bên cạnh (expired, not logged in, Auth Profile disabled, injection rule has no value…). Session hết hạn nhưng còn giá trị vẫn chọn được và gửi bằng giá trị cuối; các mục còn lại hiện nhưng không chọn được. Corestra không tự login — dùng Auth Now. Session đã chọn được giữ cho actor đó tới khi Reset actor hoặc đổi session.
+
 1. Bấm **＋** để thêm actor (tối đa 8). Corestra gợi ý Auth Profile chưa dùng, đặt tên actor theo profile đó (không có thì A1, A2…) và chọn Session Profile liên kết nếu profile đó đang bật.
 2. Nháy đúp chip (hoặc Enter, hoặc chuột phải → **Edit actor…**) để đặt tên, Auth Profile, Data Profile và session. Mỗi actor phải có session riêng: hai actor không được cùng dùng scope/Ask hoặc cùng một Session Profile. Actor mới bị trùng session sẽ bắt đầu với **No session injection** cho tới khi bạn chọn.
 3. Chuột phải chip: **Duplicate actor**, **Reset this actor** (chỉ xoá runtime của actor đó). Bấm **×** trên chip hoặc phím Delete để xoá actor (có hỏi xác nhận). Nút Reset trên toolbar xoá runtime của mọi actor.
