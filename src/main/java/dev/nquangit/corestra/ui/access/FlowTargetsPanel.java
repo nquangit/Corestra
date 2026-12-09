@@ -232,7 +232,8 @@ final class FlowTargetsPanel extends JPanel implements AccessTabPanel {
                     AccessUi.id(step),
                     (FlowTargetRunMode) runMode.getSelectedItem(),
                     enabled.isSelected(),
-                    target.injectionOverrides()));
+                    target.injectionOverrides(),
+                    target.inlineTemplates()));
             refresh();
         } catch (RuntimeException exception) {
             JOptionPane.showMessageDialog(this, exception.getMessage(), "Edit Flow Target", JOptionPane.ERROR_MESSAGE);

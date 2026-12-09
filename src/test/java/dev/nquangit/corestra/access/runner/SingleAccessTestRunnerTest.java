@@ -862,6 +862,55 @@ class SingleAccessTestRunnerTest {
     }
 
     @Test
+    void inlineFlowTargetRendersManualTemplatesWithKeyOverridesAsVariables() {
+        CountingHttpClient httpClient = new CountingHttpClient(200);
+        AccessFlowTarget flowTarget = inlineFlowTarget(true, List.of(new FlowInjectionOverride(
+                "o-amount", "amount", true, FlowInjectionOverrideTarget.VALUE_SOURCE_KEY, "amount", "5")));
+
+        AccessRunResult result = runner(httpClient).run(flowTargetTestCase(flowTarget.id(), ExpectedResult.REVIEW),
+                workspace(true, true, true).withFlowTarget(flowTarget), Map.of(), Map.of(), Map.of(), RenderMode.STRICT);
+
+        assertEquals(1, httpClient.count());
+        assertTrue(httpClient.request(0).contains("/orders/acct-1?amount=5"), httpClient.request(0));
+        assertTrue(result.result().warnings().stream().noneMatch(w -> w.contains("did not match")), result.result().warnings().toString());
+    }
+
+    @Test
+    void flowTargetWithoutInlineFlagSendsTemplateTextLiterally() {
+        CountingHttpClient httpClient = new CountingHttpClient(200);
+        AccessFlowTarget flowTarget = inlineFlowTarget(false, List.of());
+
+        runner(httpClient).run(flowTargetTestCase(flowTarget.id(), ExpectedResult.REVIEW),
+                workspace(true, true, true).withFlowTarget(flowTarget), Map.of(), Map.of(), Map.of(), RenderMode.STRICT);
+
+        assertEquals(1, httpClient.count());
+        assertTrue(httpClient.request(0).contains("{{data.accountId}}"), httpClient.request(0));
+    }
+
+    @Test
+    void inlineFlowTargetWithMissingVariableFailsWithoutSending() {
+        CountingHttpClient httpClient = new CountingHttpClient(200);
+        AccessFlowTarget flowTarget = inlineFlowTarget(true, List.of());
+
+        AccessRunResult result = runner(httpClient).run(flowTargetTestCase(flowTarget.id(), ExpectedResult.REVIEW),
+                workspace(true, true, true).withFlowTarget(flowTarget), Map.of(), Map.of(), Map.of(), RenderMode.STRICT);
+
+        assertEquals(0, httpClient.count());
+        assertFalse(result.requestSent());
+        assertTrue(result.result().reason().contains("Missing manual variable: amount"), result.result().reason());
+    }
+
+    private static AccessFlowTarget inlineFlowTarget(boolean inline, List<FlowInjectionOverride> overrides) {
+        FlowDefinition base = flowWithOverrideableTarget();
+        FlowStep target = base.steps().get(1).withRequestTemplate(new StoredRequestTemplate(
+                "GET", "https", "example.test", 443, "/orders/{{data.accountId}}?amount={{amount}}", List.of(), ""));
+        FlowDefinition flow = new FlowDefinition(base.id(), base.name(), base.description(), true, List.of(target),
+                base.rules(), base.aggregation(), base.triggerConfig());
+        return new AccessFlowTarget("flowtarget-inline", "Inline", flow, flow.id(), flow.name(), "", "step-target",
+                FlowTargetRunMode.STOP_AT_STEP, true, overrides, inline);
+    }
+
+    @Test
     void dryRunFlowTargetRendersStepsWithoutSendingHttp() {
         CountingHttpClient httpClient = new CountingHttpClient(200);
         AccessFlowTarget flowTarget = flowTarget(flowWithOverrideableTarget());

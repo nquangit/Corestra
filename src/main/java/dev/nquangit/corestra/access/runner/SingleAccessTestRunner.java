@@ -743,6 +743,11 @@ public final class SingleAccessTestRunner {
         }
 
         LinkedHashMap<String, String> context = initialFlowVariables(env, authProfile, dataProfile, scenario, legacy);
+        Map<String, String> inlineOverrides = Map.of();
+        if (flowTarget.inlineTemplates()) {
+            addInlineProfileVariables(context, authProfile);
+            inlineOverrides = inlineOverrideValues(flowTarget, store, mode, warnings);
+        }
         LinkedHashMap<String, String> scenarioVariables = new LinkedHashMap<>(Objects.requireNonNullElse(scenario, Map.of()));
         ArrayList<FlowStepEvidence> evidence = new ArrayList<>();
         SentTargetRequest targetSent = null;
@@ -753,7 +758,17 @@ public final class SingleAccessTestRunner {
         for (FlowStep step : steps) {
             boolean isTarget = step.id().equals(flowTarget.targetStepId());
             long capturedAt = System.currentTimeMillis();
-            StepPreparation preparation = prepareFlowStep(step, context, authProfile, authProvider, store, mode, warnings);
+            StepPreparation preparation;
+            try {
+                preparation = prepareFlowStep(flowTarget.inlineTemplates() ? inlineStep(step, context, inlineOverrides) : step,
+                        context, authProfile, authProvider, store, mode, warnings);
+            } catch (IllegalArgumentException exception) {
+                if (!flowTarget.inlineTemplates()) {
+                    throw exception;
+                }
+                return FlowTargetExecution.failed("Flow step '" + step.name() + "': " + exception.getMessage(),
+                        warnings, evidence, requestSent, scenarioVariables);
+            }
             String redactedRequest = redactionService.redactHttpMessage(preparation.rawRequest());
             if (dryRun) {
                 evidence.add(new FlowStepEvidence(
@@ -918,8 +933,9 @@ public final class SingleAccessTestRunner {
 
     private void warnUnmatchedOverrides(AccessFlowTarget flowTarget, List<String> warnings) {
         for (FlowInjectionOverride override : flowTarget.injectionOverrides()) {
-            if (!override.enabled()) {
-                continue;
+            if (!override.enabled() || flowTarget.inlineTemplates()
+                    && override.targetType() == FlowInjectionOverrideTarget.VALUE_SOURCE_KEY) {
+                continue; // inline targets apply key overrides as template variables
             }
             boolean matched = flowTarget.flowSnapshot().steps().stream()
                     .flatMap(step -> step.injectRules().stream())
@@ -928,6 +944,44 @@ public final class SingleAccessTestRunner {
                 warnings.add("Flow override '" + override.name() + "' did not match any inject rule");
             }
         }
+    }
+
+    /** Manual-only names the Manual Testing variables table offers but Access scopes do not. */
+    private static void addInlineProfileVariables(Map<String, String> context, AuthProfile authProfile) {
+        if (authProfile == null) {
+            return;
+        }
+        authProfile.credentials().forEach((key, value) -> context.putIfAbsent("credentials." + key, Objects.requireNonNullElse(value, "")));
+        authProfile.state().headers().forEach((key, value) -> context.putIfAbsent("auth.header." + key, Objects.requireNonNullElse(value, "")));
+        authProfile.state().cookies().forEach((key, value) -> context.putIfAbsent("auth.cookie." + key, Objects.requireNonNullElse(value, "")));
+    }
+
+    /** Key overrides of an inline target become template variables that win over extracted/profile values. */
+    private Map<String, String> inlineOverrideValues(
+            AccessFlowTarget flowTarget,
+            ScopedVariableStore store,
+            RenderMode mode,
+            List<String> warnings) {
+        LinkedHashMap<String, String> values = new LinkedHashMap<>();
+        for (FlowInjectionOverride override : flowTarget.injectionOverrides()) {
+            if (!override.enabled() || override.targetType() != FlowInjectionOverrideTarget.VALUE_SOURCE_KEY) {
+                continue;
+            }
+            RenderResult rendered = new TemplateRenderer(new VariableResolver(new DefaultRuntimeValueProvider()))
+                    .render(override.valueTemplate(), store, mode);
+            warnings.addAll(rendered.warnings());
+            values.put(override.targetKey(), rendered.rendered());
+        }
+        return Map.copyOf(values);
+    }
+
+    /** Mirrors Manual Testing: render inline {{var}} templates; inject rules only when the step opted in. */
+    private static FlowStep inlineStep(FlowStep step, Map<String, String> context, Map<String, String> overrides) {
+        LinkedHashMap<String, String> variables = new LinkedHashMap<>(context);
+        variables.putAll(overrides);
+        FlowStep rendered = step.withRequestTemplate(
+                dev.nquangit.corestra.manual.ManualRequestTemplate.render(step.requestTemplate(), variables));
+        return rendered.manualInjectRulesEnabled() ? rendered : rendered.withInjectRules(List.of());
     }
 
     private List<FlowStep> stepsThroughTarget(FlowDefinition flow, String targetStepId) {

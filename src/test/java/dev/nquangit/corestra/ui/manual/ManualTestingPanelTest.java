@@ -82,7 +82,7 @@ class ManualTestingPanelTest {
             });
             MontoyaApi api=proxy(MontoyaApi.class,(p,m,a)->switch(m.getName()){case "userInterface"->ui;case "persistence"->persistence;default->null;});
             var accessUi=new AccessUiController(accessRepo);
-            newPanel=()->new ManualTestingPanel(manual,source,new ManualTestRunner(engine,transport),manager,accessUi,log,api);
+            newPanel=()->new ManualTestingPanel(manual,source,new ManualTestRunner(engine,transport),manager,accessUi,log,api,(a,b)->{});
             panel=newPanel.get();
         });
     }
@@ -245,6 +245,52 @@ class ManualTestingPanelTest {
         waitIdle();
         SwingUtilities.invokeAndWait(()->assertEquals(3,sends.get()));
     }
+    @Test void compareReceivesBothLaneResponsesAndMarksSurviveRefreshUntilRuntimeReset() throws Exception {
+        responder.set(request -> ManualTestMessages.response("HTTP/1.1 " + (sends.get() == 1 ? "201 Created" : "403 Forbidden") + "\r\n\r\nactor-" + sends.get()));
+        SwingUtilities.invokeAndWait(()->{twoLanes();invokeRun(0);});
+        waitIdle();
+        SwingUtilities.invokeAndWait(()->{
+            var compare=field("compareView",ManualCompareView.class);
+            assertTrue(java.util.stream.IntStream.range(0,field("details",JTabbedPane.class).getTabCount())
+                    .anyMatch(i->"Compare".equals(field("details",JTabbedPane.class).getTitleAt(i))));
+            var row=compare.rows().getFirst();
+            assertEquals(201,row.statusA());assertEquals(403,row.statusB());
+            assertEquals(ManualLaneComparison.Body.DIFFERENT,row.body());
+            var mark=new ManualMark(ManualMark.Kind.NOTE,"reviewed by tester");
+            compare.marks().put(row.stepId(),mark);
+            panel.refreshCompare();
+            assertEquals(mark,compare.marks().get(row.stepId()));
+            invokeResetRuntime();
+            assertTrue(compare.marks().isEmpty());
+        });
+    }
+
+    @Test void promotionRequestUsesCommittedSnapshotLanesSwapsAndMarksWithoutSending() throws Exception {
+        accessRepo.saveAuthProfile(new dev.nquangit.corestra.access.auth.AuthProfile("a1","Alice","","manual",Map.of("username","alice"),null,true));
+        accessRepo.saveDataProfile(dev.nquangit.corestra.access.data.DataProfile.enabled("d1","Alice data","a1",Map.of("orderId","7")));
+        SwingUtilities.invokeAndWait(()->{
+            copy();panel.updateLane(withProfiles(lane(0),"a1","d1"));panel.addLane();
+            manual.setSelectedStep(manual.activeFlow().steps().get(1));edit("promoted-body");
+            String flowId=manual.activeFlow().id(),stepId=manual.selectedStep().id(),fromLane=lane(0).id(),toLane=lane(1).id();
+            @SuppressWarnings("unchecked") var events=(Map<String,List<ManualSwapModel.SwapEvent>>)field("swapEventsByFlow",Map.class);
+            events.put(flowId,List.of(new ManualSwapModel.SwapEvent(stepId,"orderId",fromLane,toLane,"9")));
+            var mark=new ManualMark(ManualMark.Kind.VULNERABLE,"cross-actor access");
+            field("compareView",ManualCompareView.class).marks().put(stepId,mark);
+
+            ManualPromotionPlanner.Request request=panel.promotionRequest();
+
+            assertEquals(stepId,request.targetStepId());
+            assertEquals("promoted-body",request.flow().steps().get(1).requestTemplate().body());
+            assertEquals(2,request.lanes().size());
+            assertEquals("a1",request.lanes().getFirst().authProfileId());
+            assertEquals("d1",request.lanes().getFirst().dataProfileId());
+            assertEquals(Set.of("credentials.username","data.orderId"),request.lanes().getFirst().knownVariables());
+            assertTrue(request.lanes().stream().allMatch(lane->lane.expected()==dev.nquangit.corestra.access.matrix.ExpectedResult.REVIEW));
+            assertEquals(List.of(new ManualPromotionPlanner.Swap(stepId,"orderId",fromLane,toLane,"9")),request.swaps());
+            assertEquals(mark,request.marks().get(stepId));
+            assertEquals(0,sends.get());
+        });
+    }
     @SuppressWarnings("unchecked")
     private List<ManualRunProgress.State> laneStates(int row) {
         try {
@@ -309,16 +355,25 @@ class ManualTestingPanelTest {
             return ManualTestMessages.response("ok");
         });
         try {
-            SwingUtilities.invokeAndWait(() -> { copy(); installRetainedRules(); field("applyInjectRules", JCheckBox.class).doClick(); invokeRun(0); });
+            SwingUtilities.invokeAndWait(() -> {
+                assertFalse(field("promote",JButton.class).isEnabled());
+                copy();assertTrue(field("promote",JButton.class).isEnabled());
+                installRetainedRules(); field("applyInjectRules", JCheckBox.class).doClick(); invokeRun(0);
+            });
             assertTrue(entered.await(5, TimeUnit.SECONDS));
             SwingUtilities.invokeAndWait(() -> {
                 var gate = field("applyInjectRules", JCheckBox.class);
                 assertFalse(gate.isEnabled()); gate.doClick(); assertFalse(gate.isSelected());
                 assertFalse(manual.selectedStep().manualInjectRulesEnabled());
+                assertFalse(field("promote",JButton.class).isEnabled());
             });
             release.countDown(); waitIdle();
             assertFalse(last.get().hasHeader("X-Active")); assertFalse(last.get().hasHeader("X-Disabled"));
-            SwingUtilities.invokeAndWait(() -> { assertTrue(field("applyInjectRules", JCheckBox.class).isEnabled()); field("applyInjectRules", JCheckBox.class).doClick(); invokeRun(0); });
+            SwingUtilities.invokeAndWait(() -> {
+                assertTrue(field("applyInjectRules", JCheckBox.class).isEnabled());
+                assertTrue(field("promote",JButton.class).isEnabled());
+                field("applyInjectRules", JCheckBox.class).doClick(); invokeRun(0);
+            });
             waitIdle(); assertEquals("active-value", last.get().headerValue("X-Active")); assertFalse(last.get().hasHeader("X-Disabled"));
             assertEquals(2, sends.get());
         } finally { release.countDown(); }

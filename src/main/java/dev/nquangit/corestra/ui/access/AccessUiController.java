@@ -1037,6 +1037,27 @@ public final class AccessUiController {
             String targetAuthProfileId,
             String dataProfileId,
             ExpectedResult expected) {
+        Objects.requireNonNull(flowTarget, "flowTarget");
+        return addFlowTargetAsMatrixTarget(flowTarget, targetAuthProfileId, dataProfileId, expected,
+                "Flow Target: " + flowTarget.name());
+    }
+
+    /**
+     * Adds a disabled matrix row with a chosen name for a saved Access flow target.
+     *
+     * @param flowTarget flow target
+     * @param targetAuthProfileId target auth profile id
+     * @param dataProfileId data profile id, or empty
+     * @param expected expected result
+     * @param rowName matrix row name
+     * @return saved disabled access test case
+     */
+    public AccessTestCase addFlowTargetAsMatrixTarget(
+            AccessFlowTarget flowTarget,
+            String targetAuthProfileId,
+            String dataProfileId,
+            ExpectedResult expected,
+            String rowName) {
         ensureEditable();
         Objects.requireNonNull(flowTarget, "flowTarget");
         if (repository.flowTarget(flowTarget.id()).isEmpty()) {
@@ -1045,7 +1066,7 @@ public final class AccessUiController {
         return saveTestCase("", new MatrixRowFormModel(
                 AccessTargetType.FLOW_TARGET,
                 flowTarget.id(),
-                "Flow Target: " + flowTarget.name(),
+                rowName,
                 "",
                 targetAuthProfileId,
                 dataProfileId,
@@ -1385,7 +1406,7 @@ public final class AccessUiController {
         AccessFlowTarget copy = new AccessFlowTarget(idGenerator.newId("flowtarget"),
                 Duplicates.copyName(t.name(), repository.flowTargets().stream().map(AccessFlowTarget::name).toList()),
                 t.flowSnapshot(), t.sourceFlowId(), t.sourceFlowName(), t.sourceFlowHash(), t.targetStepId(),
-                t.runMode(), t.enabled(), t.injectionOverrides());
+                t.runMode(), t.enabled(), t.injectionOverrides(), t.inlineTemplates());
         repository.insertFlowTargetAfter(t.id(), copy);
         return copy;
     }

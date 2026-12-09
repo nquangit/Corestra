@@ -24,6 +24,7 @@ public final class AccessFlowTarget {
     private final FlowTargetRunMode runMode;
     private final boolean enabled;
     private final List<FlowInjectionOverride> injectionOverrides;
+    private final boolean inlineTemplates;
 
     /**
      * Creates a flow target.
@@ -38,6 +39,7 @@ public final class AccessFlowTarget {
      * @param runMode execution mode around the selected target step
      * @param enabled whether the target is enabled for selection
      * @param injectionOverrides per-run injection override configuration
+     * @param inlineTemplates whether step requests carry Manual Testing inline {@code {{var}}} templates
      */
     @JsonCreator
     public AccessFlowTarget(
@@ -50,7 +52,8 @@ public final class AccessFlowTarget {
             @JsonProperty("targetStepId") String targetStepId,
             @JsonProperty("runMode") FlowTargetRunMode runMode,
             @JsonProperty("enabled") boolean enabled,
-            @JsonProperty("injectionOverrides") List<FlowInjectionOverride> injectionOverrides) {
+            @JsonProperty("injectionOverrides") List<FlowInjectionOverride> injectionOverrides,
+            @JsonProperty("inlineTemplates") boolean inlineTemplates) {
         this.id = normalizeRequiredText(id, "id");
         this.name = normalizeRequiredText(name, "name");
         this.flowSnapshot = Objects.requireNonNull(flowSnapshot, "flowSnapshot");
@@ -64,6 +67,15 @@ public final class AccessFlowTarget {
         this.runMode = Objects.requireNonNullElse(runMode, FlowTargetRunMode.STOP_AT_STEP);
         this.enabled = enabled;
         this.injectionOverrides = copyOverrides(injectionOverrides);
+        this.inlineTemplates = inlineTemplates;
+    }
+
+    /** Creates a flow target without inline templates (a Flowise source). */
+    public AccessFlowTarget(String id, String name, FlowDefinition flowSnapshot, String sourceFlowId,
+                            String sourceFlowName, String sourceFlowHash, String targetStepId,
+                            FlowTargetRunMode runMode, boolean enabled, List<FlowInjectionOverride> injectionOverrides) {
+        this(id, name, flowSnapshot, sourceFlowId, sourceFlowName, sourceFlowHash, targetStepId, runMode, enabled,
+                injectionOverrides, false);
     }
 
     /**
@@ -184,6 +196,26 @@ public final class AccessFlowTarget {
     }
 
     /**
+     * Returns whether step requests are Manual Testing inline templates, rendered at send time.
+     *
+     * @return true for targets promoted from Manual Testing
+     */
+    public boolean inlineTemplates() {
+        return inlineTemplates;
+    }
+
+    /**
+     * Returns a copy with the inline-templates flag changed.
+     *
+     * @param inlineTemplates new flag
+     * @return updated flow target
+     */
+    public AccessFlowTarget withInlineTemplates(boolean inlineTemplates) {
+        return new AccessFlowTarget(id, name, flowSnapshot, sourceFlowId, sourceFlowName, sourceFlowHash,
+                targetStepId, runMode, enabled, injectionOverrides, inlineTemplates);
+    }
+
+    /**
      * Returns a copy with the enabled flag changed.
      *
      * @param enabled new enabled flag
@@ -191,7 +223,7 @@ public final class AccessFlowTarget {
      */
     public AccessFlowTarget withEnabled(boolean enabled) {
         return new AccessFlowTarget(id, name, flowSnapshot, sourceFlowId, sourceFlowName, sourceFlowHash,
-                targetStepId, runMode, enabled, injectionOverrides);
+                targetStepId, runMode, enabled, injectionOverrides, inlineTemplates);
     }
 
     /**
@@ -202,7 +234,7 @@ public final class AccessFlowTarget {
      */
     public AccessFlowTarget withRunMode(FlowTargetRunMode runMode) {
         return new AccessFlowTarget(id, name, flowSnapshot, sourceFlowId, sourceFlowName, sourceFlowHash,
-                targetStepId, runMode, enabled, injectionOverrides);
+                targetStepId, runMode, enabled, injectionOverrides, inlineTemplates);
     }
 
     /**
@@ -219,7 +251,7 @@ public final class AccessFlowTarget {
         if (!(other instanceof AccessFlowTarget that)) {
             return false;
         }
-        return enabled == that.enabled
+        return enabled == that.enabled && inlineTemplates == that.inlineTemplates
                 && Objects.equals(id, that.id)
                 && Objects.equals(name, that.name)
                 && Objects.equals(flowSnapshot, that.flowSnapshot)
@@ -239,7 +271,7 @@ public final class AccessFlowTarget {
     @Override
     public int hashCode() {
         return Objects.hash(id, name, flowSnapshot, sourceFlowId, sourceFlowName, sourceFlowHash,
-                targetStepId, runMode, enabled, injectionOverrides);
+                targetStepId, runMode, enabled, injectionOverrides, inlineTemplates);
     }
 
     /**
@@ -256,7 +288,7 @@ public final class AccessFlowTarget {
                 ", targetStepId='" + targetStepId + '\'' +
                 ", runMode=" + runMode +
                 ", enabled=" + enabled +
-                ", injectionOverrides=" + injectionOverrides.size() +
+                ", injectionOverrides=" + injectionOverrides.size() + ", inlineTemplates=" + inlineTemplates +
                 '}';
     }
 
