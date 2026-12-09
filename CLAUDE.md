@@ -62,7 +62,15 @@ everything and registers tabs, context menus, the session-handling action and HT
   Testing engine (own repository document). Manual actor lanes: `manual.ManualLaneRunner` runs one range per
   lane through `ManualTestRunner.run(runId, …)` (whole range per lane, sequential or parallel); `ManualLane`/
   `ManualLaneStore` (key `corestra.manual.lanes`) persist lanes per flow; `ManualLane.validate` forbids two lanes
-  on one session (same FIXED profile, or >1 SCOPED/ASK).
+  on one session (same FIXED profile, or >1 SCOPED/ASK). UI: `ui.manual.LaneBar` chips; panel state keyed by
+  `LaneKey(flowId, laneId)`, `runLanes` maps runId → lane (Flow Log filter, Watch resolver). Breakpoints:
+  `ManualSegments` + `ManualLaneRunner.runWithBreakpoints` (pause handler off the EDT, `ManualSwapDialog`,
+  `ManualSwapModel.SwapEvent`); `StepListPanel.setBreakpointGutter` is opt-in. Watch on manual sends:
+  `manual.ManualWatchHook` late-bound via `ManualSessionHttpClient.setWatchHook` (lane key from `setLaneResolver`).
+  Compare/promote: `ManualLaneComparison`, `ManualMark` (runtime), `ManualPromotionPlanner` →
+  `ManualPromoteDialog`; promoted targets set `AccessFlowTarget.inlineTemplates` (Access runner renders manual
+  `{{var}}` itself). No automatic verdict anywhere in Manual Testing. UI shows raw values (no masking);
+  only file exports/finding drafts are redacted.
 - `SessionManager` is late-bound through an `AtomicReference` to break the engine ↔ session cycle.
 - Three independent automatic paths on live traffic — keep them separate:
   `CorestraSessionHandlingAction` (Burp session rules), `CorestraSessionHttpHandler`

@@ -118,7 +118,7 @@ Không tự encode giá trị nhập tay. Bạn quyết định chỗ nào dùng
 ### Sử dụng bảng Variables
 
 - **+ Variable / Remove**: thêm/xoá key và value; value có thể rỗng.
-- **Auth profile / Data profile** (đầu tab Variables): chọn profile đang bật để nạp `credentials.*`, `auth.*`, `auth.header.*`, `auth.cookie.*`, `data.*`. Đây là nạp giá trị đang có, không tự login. Danh sách Data profile chỉ gồm profile không có owner hoặc thuộc Auth profile đang chọn; đổi Auth profile sẽ bỏ Data profile không còn khớp. Đổi profile thay các key do profile cũ nạp, giữ các row bạn tự thêm; key trùng được thay bằng giá trị nạp. Lựa chọn được nhớ riêng cho từng manual flow trong Burp project (chỉ lưu ID profile, không lưu giá trị) và nạp lại sau Reset runtime. Profile đã xoá/tắt hiện `(missing)`/`(disabled)` thay vì tự đổi sang profile khác.
+- **Auth profile / Data profile** (trong chip actor, nút ▾ trên toolbar; dòng đầu tab Variables mô tả actor đang chọn): chọn profile đang bật để nạp `credentials.*`, `auth.*`, `auth.header.*`, `auth.cookie.*`, `data.*`. Đây là nạp giá trị đang có, không tự login. Danh sách Data profile chỉ gồm profile không có owner hoặc thuộc Auth profile đang chọn; đổi Auth profile sẽ bỏ Data profile không còn khớp. Đổi profile thay các key do profile cũ nạp, giữ các row bạn tự thêm; key trùng được thay bằng giá trị nạp. Lựa chọn được nhớ riêng cho từng actor của từng manual flow trong Burp project (chỉ lưu ID profile và session, không lưu giá trị) và nạp lại sau Reset runtime. Profile đã xoá/tắt hiện `(missing)`/`(disabled)` thay vì tự đổi sang profile khác.
 - **Copy nhanh**: chọn một (hoặc nhiều) row rồi **Ctrl+C** copy placeholder `{{key}}`, **Ctrl+Shift+C** copy value (macOS: Cmd). Hai lệnh này cũng có trong menu chuột phải (**Copy placeholder** / **Copy value**). Khi đang sửa một ô, Ctrl+C copy phần chữ đang bôi đen trong ô như bình thường. Dán placeholder vào editor tại vị trí muốn thử.
 - Biến do extractor của các bước bật trước request đang chọn tạo ra nhưng chưa có row được liệt kê ở dòng **Earlier steps extract** dưới bảng; gõ thẳng `{{tên}}` vào request hoặc thêm row cùng key để đặt giá trị thử.
 
@@ -205,13 +205,59 @@ Template {{variables}} → retained inject rules → session injection → send 
 
 Session injection chạy cuối cùng. Muốn thử sửa chính token/cookie bằng tay mà không bị profile ghi đè, chọn **No session injection**.
 
-Đổi Session/Rule tool mặc định xoá runtime để tránh dùng biến thuộc actor cũ. Nếu có chủ ý test X-owned data bằng session Y, bật **Keep variables when changing session** trước khi đổi. Ràng buộc session vẫn được xoá; chỉ biến được giữ theo lựa chọn rõ ràng của bạn. Review các giá trị auth/form trước khi gửi.
+Đổi session của actor (▾ trên chip) hoặc Rule tool mặc định xoá runtime để tránh dùng biến thuộc actor cũ. Session được chọn trong chip actor và lưu theo actor. Nếu có chủ ý test X-owned data bằng session Y, bật **Keep variables when changing session** trước khi đổi. Ràng buộc session vẫn được xoá; chỉ biến được giữ theo lựa chọn rõ ràng của bạn. Review các giá trị auth/form trước khi gửi.
 
 Các mode giữ session yêu cầu injection OVERWRITE/OVERRIDE và target áp dụng lặp lại an toàn: Header, Cookie, Query, Form, JSON, Raw Body Replace. Regex/Raw Body Append không được dùng làm session injection cho binding; có thể dùng trong retained flow rules hoặc chế độ scope không pin. Scope thông thường vẫn giữ write strategy của rule.
 
 Session hết TTL, profile/actor/provider bị tắt, plan thiếu giá trị, login/refresh đổi dấu phiên hoặc token/cookie thay đổi thì runtime đã pin sẽ dừng. Dùng Reset runtime và chạy lại các bước lấy dữ liệu theo phiên. Keep-alive chỉ kéo dài TTL, giữ nguyên auth thì có thể tiếp tục. Kiểm tra đích của các bước trong range trước khi bắt đầu; child flow và request thực tế còn được kiểm tra khi gửi. TTL/dấu phiên cục bộ không chứng minh server vẫn chấp nhận session.
 
 Response extraction của Session Handler có thể cập nhật State chung của profile như traffic thông thường. Variables của manual flow là dữ liệu riêng, không tự đồng bộ mọi `auth.*` từ Session Profile. Nạp profile hoặc extract đúng key khi template cần chúng.
+
+### Nhiều actor (lanes)
+
+Toolbar có một chip cho mỗi actor: chấm màu, tên, session. Flow chỉ có một actor chạy y như trước.
+
+1. Bấm **＋** để thêm actor (tối đa 8). Corestra gợi ý Auth Profile chưa dùng và chọn Session Profile liên kết với nó nếu profile đó đang bật.
+2. Bấm **▾** trên chip để đặt tên, Auth Profile, Data Profile và session. Mỗi actor phải có session riêng: hai actor không được cùng dùng scope/Ask hoặc cùng một Session Profile. Actor mới bị trùng session sẽ bắt đầu với **No session injection** cho tới khi bạn chọn.
+3. Chuột phải chip: **Duplicate lane**, **Reset this lane** (chỉ xoá runtime của actor đó), **Remove lane**. Nút Reset trên toolbar xoá runtime của mọi actor.
+4. Từ hai actor trở lên: **Run all actors** (bỏ tick = chỉ chạy actor đang chọn) và **Lanes: one after another / in parallel**. Mỗi actor chạy trọn range đã chọn; Stop huỷ mọi actor.
+5. Bấm chip để xem biến của actor đó; **Response of** đổi response đang xem; mỗi request và mỗi flow ở pane Flows có một chấm cho mỗi actor; Flow Log có bộ lọc actor.
+6. **Copy variables to ▾** chép biến dữ liệu sang actor khác, không chép `credentials.*`/`auth.*`.
+
+Ví dụ IDOR nhanh: actor Alice chạy để tạo/lấy `orderId`, **Copy variables to ▾ → Bob**, rồi chạy request đọc order bằng Bob và so sánh response. Corestra không tự kết luận lỗ hổng; bạn tự đánh giá.
+
+Hai actor dùng chung một TOTP secret sẽ chờ mã mới của nhau (khoảng 30 s).
+
+### Breakpoint và đổi giá trị giữa các actor
+
+1. Bấm chấm nhỏ bên trái request (hoặc chuột phải → **Toggle breakpoint**) để dừng **trước** request đó. Breakpoint chỉ tồn tại khi Burp đang chạy; **Clear all breakpoints** xoá hết.
+2. Chạy như bình thường. Tới breakpoint, mọi actor dừng và dialog hiện các biến request kế tiếp dùng (lọc: chỉ biến được dùng, có/không `auth.*`), mỗi actor một cột (từ 3 actor trở lên chọn cặp trái/phải ở header).
+3. **→** / **←** chép một giá trị sang actor kia, **⇄** đổi chỗ một giá trị, **⇄ Swap all** đổi tất cả giá trị đang hiện. Có thể sửa trực tiếp; ô đã đổi được tô màu; **Undo changes** trả lại như cũ.
+4. **Swap sessions**: hai actor dùng session của nhau cho phần còn lại của lần chạy (thử Bob cầm session Alice mà giữ biến của Bob).
+5. **Continue** gửi request kế tiếp, **Skip step** bỏ qua request đó cho mọi actor, **Stop** dừng, không gửi thêm.
+
+Ví dụ IDOR: Alice và Bob cùng tạo order tới bước 2; breakpoint ở request "GET /orders/{{orderId}}"; trong dialog bấm **⇄** ở hàng `orderId`, Continue; mỗi actor đọc order của người kia; bạn so sánh response.
+
+Một actor: breakpoint chỉ để sửa biến trước khi gửi. Hạn chế: retry/jump không vượt qua breakpoint. Các lần swap đã xác nhận được nhớ cho **Promote to Access Testing**.
+
+### So sánh actor và đưa sang Access Testing
+
+- Tab **Compare**: chọn hai actor; mỗi request hiện status, kích thước, Δ độ dài và body giống/khác. **Diff selected step** mở hai response trong Burp Comparer.
+- **Your mark** (— / Vulnerable / OK / Note) và ghi chú là đánh giá của bạn, chỉ giữ khi Burp đang chạy. Corestra không tự kết luận.
+- Khi thấy cần kiểm thử lặp lại, chọn request rồi bấm **Promote to Access Testing…**:
+  1. Chọn kết quả mong đợi cho từng actor (mặc định REVIEW).
+  2. Map các biến chỉ có ở Manual (ví dụ giá trị bạn tự gõ) sang key của Data Profile hoặc giá trị tĩnh; chưa map thì không Create được.
+  3. **Create** tạo một Flow Target (đang tắt) render `{{var}}` của manual flow khi gửi, cùng mỗi actor có Auth Profile một matrix row (đang tắt). Actor không có Auth Profile bị loại kèm lý do. Các swap đã xác nhận ở breakpoint thành override; mark/ghi chú của request được thêm vào tên row. Không có request nào được gửi.
+- `{{pkce.*}}` không được sinh khi chạy trong Access, nên hiện ra như một biến cần map.
+
+### Watch khi gửi request Manual
+
+Tab **Watch** cạnh response chạy các Watch đã định nghĩa quanh request Manual:
+
+- Tick **Run Watch on manual sends** (mặc định tắt, không lưu). Watch bật đầu tiên có scope khớp sẽ probe BEFORE, gửi request, rồi probe AFTER.
+- **Probe as**: dùng header của chính actor đang gửi, hoặc header của request gần nhất mà actor chủ (owner) đã gửi tới cùng origin. Nhờ vậy khi Bob thao tác trên dữ liệu của Alice, probe đọc trạng thái bằng quyền của Alice.
+- Bảng Actor / Key / Before / After / Δ / Expectation / Result; PASS/FAIL chỉ đến từ expectation bạn viết trong Watch. Lỗi probe thành ghi chú, không chặn request.
+- AFTER chờ thời gian settle của Watch, nên Stop có hiệu lực sau khi probe xong.
 
 ## 6. Ảnh binary và lưu project
 
