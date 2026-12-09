@@ -203,6 +203,6 @@ public final class AuthProfile {
             }
             copied.put(key.strip(), Objects.requireNonNullElse(value, ""));
         });
-        return Map.copyOf(copied);
+        return java.util.Collections.unmodifiableMap(copied); // keeps the order the user entered (pickers, tables)
     }
 }
