@@ -217,6 +217,16 @@ public final class CapturedIdentityScrubber {
         return String.join("; ", kept);
     }
 
+    /** Whether a header carries credentials ({@code Authorization}, {@code X-Api-Key}, … plus the actor's own). */
+    public boolean isIdentityHeader(String name) {
+        return headerNames.contains(name.strip().toLowerCase(Locale.ROOT));
+    }
+
+    /** Whether a query parameter name carries a token ({@code access_token}, {@code api_key}, …). */
+    public boolean isIdentityQueryParameter(String name) {
+        return queryParameterNames.contains(name.strip().toLowerCase(Locale.ROOT));
+    }
+
     /**
      * Returns whether a cookie name carries identity: one of the actor's own auth cookie names or a
      * name made of session/auth words ({@code session}, {@code JSESSIONID}, {@code remember_me},
@@ -225,7 +235,7 @@ public final class CapturedIdentityScrubber {
      * @param name cookie name
      * @return true when the captured value must not be sent as another actor
      */
-    boolean isIdentityCookie(String name) {
+    public boolean isIdentityCookie(String name) {
         String lower = name.toLowerCase(Locale.ROOT);
         if (cookieNames.contains(lower)) {
             return true;

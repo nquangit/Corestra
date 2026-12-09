@@ -1,152 +1,677 @@
 package dev.nquangit.corestra.ui.manual;
 
+import burp.api.montoya.persistence.PersistedObject;
 import dev.nquangit.corestra.flow.FlowStep;
-import dev.nquangit.corestra.manual.ManualLaneComparison;
+import dev.nquangit.corestra.manual.ManualCompareSummary;
+import dev.nquangit.corestra.manual.ManualHttpMessage;
+import dev.nquangit.corestra.manual.ManualIgnoreRules;
+import dev.nquangit.corestra.manual.ManualLaneMatrix;
 import dev.nquangit.corestra.manual.ManualMark;
+import dev.nquangit.corestra.manual.ManualPairDiff;
+import dev.nquangit.corestra.manual.ManualRequestIdentity;
+import dev.nquangit.corestra.manual.ManualSeenValues;
 import dev.nquangit.corestra.ui.component.EmptyHint;
+import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.StyledButton;
+import dev.nquangit.corestra.ui.component.UiTheme;
+import dev.nquangit.corestra.ui.component.UniqueLabels;
+import dev.nquangit.corestra.ui.component.WrappedText;
 
-import javax.swing.DefaultCellEditor;
-import javax.swing.JButton;
-import javax.swing.JComboBox;
-import javax.swing.JLabel;
-import javax.swing.JPanel;
-import javax.swing.JTable;
-import javax.swing.ListSelectionModel;
+import javax.swing.*;
 import javax.swing.table.AbstractTableModel;
-import java.awt.BorderLayout;
-import java.awt.FlowLayout;
+import javax.swing.table.DefaultTableCellRenderer;
+import java.awt.*;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.awt.font.TextAttribute;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
 import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.function.BiConsumer;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 
 /**
- * Compare tab: two lanes side by side per step (status, size, Δ length, body identical/different) plus the
- * tester's own mark and note. Shows raw facts only; there is no automatic verdict.
+ * Compare tab: a steps × actors matrix (status · size · equality group, ⚑ reference values seen), the tester's own
+ * marks, and a lazily computed pair detail (reference ↔ selected actor) below. Facts only: there is no automatic
+ * verdict anywhere. Matrix and pair detail are computed on a worker thread, never on the EDT.
  */
-public final class ManualCompareView extends JPanel {
-    /** One lane as the panel knows it: raw responses (status line + headers + body) by step id. */
-    public record LaneData(String laneId, String name, Map<String, byte[]> responses) {
-        @Override public String toString() { return name; }
+public final class ManualCompareView extends JPanel implements AutoCloseable {
+    private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId.systemDefault());
+
+    private final Consumer<List<byte[]>> comparer;
+    private final Consumer<String> promote;
+    private final PersistedObject projectData;
+    private final ExecutorService ownWorker = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "corestra-manual-compare"); t.setDaemon(true); return t; });
+    /** Runs matrix/pair/export work; replaced in tests. */
+    Executor worker = ownWorker;
+    /** Delivers results to the UI; replaced in tests. */
+    Executor edt = SwingUtilities::invokeLater;
+    private final ManualLaneMatrix.Cache cache = new ManualLaneMatrix.Cache();
+    private ManualIgnoreRules rules;
+    private int rulesVersion;
+
+    // Declared before the tables: their models read these during construction.
+    private String flowName = "";
+    private List<FlowStep> steps = List.of();
+    private List<ManualLaneMatrix.Lane> lanes = List.of();
+    private Map<String, ManualMark> marks = new HashMap<>();
+    private final JComboBox<LaneItem> reference = new JComboBox<>();
+    private final JButton ignoreButton = StyledButton.neutral("Ignore rules…");
+    private final JCheckBox hideEqual = new JCheckBox("Hide all-equal steps");
+    private final JButton sendStep = StyledButton.neutral("Send step to Comparer");
+    private final MatrixModel matrixModel = new MatrixModel();
+    private final JTable matrix = new JTable(matrixModel);
+    private final JLabel status = new JLabel(" ");
+
+    private final JLabel pairTitle = new JLabel("Select an actor's cell to compare it with the reference.");
+    private final WrappedText facts = new WrappedText(""), identity = new WrappedText(""), seenHint = new WrappedText("");
+    private final JComboBox<String> fieldFilter = new JComboBox<>(new String[]{"Changed", "Same", "Ignored", "All"});
+    private final FieldModel fieldModel = new FieldModel();
+    private final HeaderModel headerModel = new HeaderModel();
+    private final SeenModel seenModel = new SeenModel();
+    private final JTable fieldTable = new JTable(fieldModel), headerTable = new JTable(headerModel), seenTable = new JTable(seenModel);
+    private final JTabbedPane pairTabs = new JTabbedPane();
+
+    private Runnable marksChanged = () -> { };
+    private String signature = "";
+    private long matrixGeneration, pairGeneration;
+    private ManualLaneMatrix.Result result;
+    /** Pair being shown: left (reference or chosen actor), right (selected cell's actor), step. */
+    private String pairLeft, pairRight, pairStep;
+    private PairDetail detail;
+    private boolean updating;
+    /** Work counters, for tests. */
+    int matrixBuilds, pairComputations;
+
+    /** Pair detail facts for one step and two actors. */
+    record PairDetail(String step, String left, String right, ManualPairDiff.Result diff, List<ManualRequestIdentity.Fact> identity,
+                      ManualSeenValues.Result seen) { }
+
+    private record LaneItem(String id, String label) {
+        @Override public String toString() { return label; }
     }
 
-    private final JComboBox<LaneData> laneA = new JComboBox<>(), laneB = new JComboBox<>();
-    private final Model model = new Model();
-    private final JTable table = new JTable(model);
-    private final JLabel status = new JLabel(" ");
-    private final BiConsumer<byte[], byte[]> comparer;
-    private List<FlowStep> steps = List.of();
-    private Map<String, ManualMark> marks = new java.util.HashMap<>();
-    private boolean updating;
-
     /**
-     * @param comparer receives (response A, response B) for "Diff selected step"; the coordinator maps it to
-     *                 {@code api.comparer().sendToComparer(ByteArray.byteArray(a), ByteArray.byteArray(b))}
+     * @param comparer    receives responses to send to Burp Comparer (two or more, in actor order)
+     * @param promote     opens "Promote to Access Testing…" for a step id (null = the selected request)
+     * @param projectData project extension data for ignore rules; null keeps rules in memory only
      */
-    public ManualCompareView(BiConsumer<byte[], byte[]> comparer) {
-        super(new BorderLayout(0, 4));
+    public ManualCompareView(Consumer<List<byte[]>> comparer, Consumer<String> promote, PersistedObject projectData) {
+        super(new BorderLayout(0, 2));
         this.comparer = Objects.requireNonNull(comparer, "comparer");
+        this.promote = Objects.requireNonNull(promote, "promote");
+        this.projectData = projectData;
+        rules = new ManualIgnoreRules(projectData == null ? List.of() : ManualIgnoreRules.load(projectData));
+
         JPanel top = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
-        top.add(new JLabel("Compare")); top.add(laneA); top.add(new JLabel("with")); top.add(laneB);
-        JButton diff = StyledButton.neutral("Diff selected step");
-        diff.setToolTipText("Send both responses of the selected step to Burp Comparer");
-        diff.addActionListener(e -> diffSelected());
-        top.add(diff);
-        laneA.addActionListener(e -> refresh()); laneB.addActionListener(e -> refresh());
-        table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        table.getColumnModel().getColumn(Model.MARK).setCellEditor(new DefaultCellEditor(new JComboBox<>(ManualMark.Kind.values())));
+        top.add(new JLabel("Reference")); top.add(reference);
+        reference.setToolTipText("Actor every other actor is compared with; it gets group A");
+        reference.addActionListener(e -> { if (!updating) { pairLeft = null; scheduleMatrix(true); } });
+        ignoreButton.setToolTipText("Volatile fields left out when grouping equal responses (they stay visible in the diff)");
+        ignoreButton.addActionListener(e -> editIgnoreRules());
+        top.add(ignoreButton);
+        hideEqual.addActionListener(e -> showMatrix());
+        top.add(hideEqual);
+        sendStep.setToolTipText("Send the selected step's responses of all actors to Burp Comparer");
+        sendStep.addActionListener(e -> sendStep(selectedStepId()));
+        top.add(sendStep);
+        JButton export = StyledButton.neutral("Export summary…");
+        export.setToolTipText("Markdown summary: matrix, your marks and notes, seen values (raw values, no redaction)");
+        export.addActionListener(e -> exportSummary());
+        top.add(export);
+        JButton promoteButton = StyledButton.primary("Promote to Access Testing…");
+        promoteButton.setToolTipText("Create a disabled Access Testing flow target and matrix rows from the selected step; nothing is sent");
+        promoteButton.addActionListener(e -> promote.accept(selectedStepId()));
+        top.add(promoteButton);
         add(top, BorderLayout.NORTH);
-        add(EmptyHint.wrap(table, "Run at least two actors to compare their responses."), BorderLayout.CENTER);
+
+        matrix.setName("manualCompareMatrix");
+        matrix.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
+        matrix.setCellSelectionEnabled(true);
+        matrix.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        matrix.setDefaultRenderer(Object.class, new MatrixRenderer());
+        matrix.getSelectionModel().addListSelectionListener(e -> { if (!e.getValueIsAdjusting()) cellSelected(); });
+        matrix.getColumnModel().getSelectionModel().addListSelectionListener(e -> { if (!e.getValueIsAdjusting()) cellSelected(); });
+        installCellMenu();
+        // AUTO_RESIZE_OFF: the scroll pane inside the hint layer scrolls horizontally at 8 actors.
+        JComponent matrixScroll = EmptyHint.wrap(matrix, "Run the flow with at least two actors to compare their responses.");
+
+        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, matrixScroll, pairPanel());
+        split.setResizeWeight(.45); split.setBorder(null);
+        add(split, BorderLayout.CENTER);
         add(status, BorderLayout.SOUTH);
     }
 
+    private JComponent pairPanel() {
+        JPanel panel = new JPanel(new BorderLayout(0, 2));
+        JPanel head = new JPanel(); head.setLayout(new BoxLayout(head, BoxLayout.Y_AXIS));
+        pairTitle.setFont(pairTitle.getFont().deriveFont(Font.BOLD));
+        for (JComponent c : List.of(pairTitle, facts, identity)) { c.setAlignmentX(LEFT_ALIGNMENT); head.add(c); }
+        panel.add(head, BorderLayout.NORTH);
+
+        JPanel body = new JPanel(new BorderLayout());
+        JPanel bodyBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 1));
+        bodyBar.add(new JLabel("Show")); bodyBar.add(fieldFilter);
+        fieldFilter.addActionListener(e -> fieldModel.refilter());
+        JButton sendPair = StyledButton.neutral("Send pair to Comparer");
+        sendPair.addActionListener(e -> sendPair());
+        bodyBar.add(sendPair);
+        body.add(bodyBar, BorderLayout.NORTH);
+        fieldTable.setDefaultRenderer(Object.class, new IgnoredRenderer(row -> fieldModel.rows.get(row).ignored()));
+        headerTable.setDefaultRenderer(Object.class, new IgnoredRenderer(row -> headerModel.rows.get(row).ignored()));
+        seenTable.setDefaultRenderer(Object.class, new IgnoredRenderer(row -> seenModel.rows.get(row).echo()));
+        RowActions.on(fieldTable).item("Ignore this JSON path…", () -> {
+            int row = fieldTable.getSelectedRow();
+            if (row >= 0) ignoreJsonPath(fieldModel.rows.get(fieldTable.convertRowIndexToModel(row)).path());
+        }).install();
+        body.add(EmptyHint.wrap(fieldTable, "No JSON fields to show (pick another filter, or the bodies are not JSON)."), BorderLayout.CENTER);
+        pairTabs.addTab("Body", body);
+        pairTabs.addTab("Headers", EmptyHint.wrap(headerTable, "No non-noise headers."));
+        JPanel seen = new JPanel(new BorderLayout());
+        seen.add(EmptyHint.wrap(seenTable, "No reference values found in this response."), BorderLayout.CENTER);
+        seen.add(seenHint, BorderLayout.SOUTH);
+        pairTabs.addTab("Reference values seen", seen);
+        panel.add(pairTabs, BorderLayout.CENTER);
+        return panel;
+    }
+
+    // ── data ────────────────────────────────────────────────────────────────
+
     /**
-     * Shows a flow's lanes. {@code marks} (step id → mark) is owned by the caller and edited in place, so
-     * marks survive refreshes; they are runtime only.
+     * Shows a flow. Cheap on the EDT: the matrix is rebuilt on the worker only when the data changed.
+     *
+     * @param marks        live step id → mark map owned by the caller (persisted by it); edited in place
+     * @param marksChanged called after the tester edits a mark or note
      */
-    public void setData(List<FlowStep> steps, List<LaneData> lanes, Map<String, ManualMark> marks) {
+    public void setData(String flowName, List<FlowStep> steps, List<ManualLaneMatrix.Lane> lanes, Map<String, ManualMark> marks, Runnable marksChanged) {
+        this.flowName = Objects.requireNonNullElse(flowName, "");
         this.steps = List.copyOf(steps);
+        this.lanes = List.copyOf(lanes);
         this.marks = Objects.requireNonNull(marks, "marks");
+        this.marksChanged = Objects.requireNonNull(marksChanged, "marksChanged");
         updating = true;
-        Object a = laneA.getSelectedItem(), b = laneB.getSelectedItem();
-        laneA.removeAllItems(); laneB.removeAllItems();
-        lanes.forEach(l -> { laneA.addItem(l); laneB.addItem(l); });
-        reselect(laneA, a, 0); reselect(laneB, b, 1);
-        // With one actor both combos fall on it; once a second actor exists, never compare an actor with itself.
-        if (laneB.getItemCount() > 1 && laneB.getSelectedIndex() == laneA.getSelectedIndex())
-            laneB.setSelectedIndex(laneA.getSelectedIndex() == 0 ? 1 : 0);
-        updating = false;
-        refresh();
+        try {
+            Object previous = reference.getSelectedItem();
+            reference.removeAllItems();
+            var labels = UniqueLabels.of(lanes.stream().map(ManualLaneMatrix.Lane::name).toList());
+            for (int i = 0; i < lanes.size(); i++) reference.addItem(new LaneItem(lanes.get(i).id(), labels.get(i)));
+            for (int i = 0; i < reference.getItemCount(); i++)
+                if (previous instanceof LaneItem p && reference.getItemAt(i).id().equals(p.id())) reference.setSelectedIndex(i);
+        } finally { updating = false; }
+        scheduleMatrix(false);
     }
 
     /** The current mark map (same instance the caller passed). */
     public Map<String, ManualMark> marks() { return marks; }
 
-    /** Rows currently shown, for tests and the promote dialog. */
-    List<ManualLaneComparison.Row> rows() { return model.rows; }
+    /** Matrix currently shown (null until the first build finishes). */
+    ManualLaneMatrix.Result result() { return result; }
 
-    private static void reselect(JComboBox<LaneData> combo, Object previous, int fallback) {
-        for (int i = 0; i < combo.getItemCount(); i++)
-            if (previous instanceof LaneData p && combo.getItemAt(i).laneId().equals(p.laneId())) { combo.setSelectedIndex(i); return; }
-        if (combo.getItemCount() > fallback) combo.setSelectedIndex(fallback);
+    /** Pair detail currently shown, or null. */
+    PairDetail detail() { return detail; }
+
+    private String referenceId() {
+        return reference.getSelectedItem() instanceof LaneItem item ? item.id() : null;
     }
 
-    private void refresh() {
-        if (updating) return;
-        LaneData a = (LaneData) laneA.getSelectedItem(), b = (LaneData) laneB.getSelectedItem();
-        model.rows = a == null || b == null ? List.of() : ManualLaneComparison.compare(steps, a.responses(), b.responses());
-        model.fireTableDataChanged();
-        status.setText(a != null && a == b ? "Pick two different actors." : " ");
+    private String signature() {
+        StringBuilder s = new StringBuilder().append(referenceId()).append('#').append(rulesVersion);
+        steps.forEach(st -> s.append('|').append(st.id()).append(':').append(st.name()));
+        for (var lane : lanes) {
+            s.append("||").append(lane.id()).append(':').append(lane.name()).append(':').append(lane.variables().hashCode());
+            new TreeMap<>(lane.exchanges()).forEach((step, ex) -> s.append(';').append(step).append('=').append(ex.completedAt()).append('/').append(ex.response().length()));
+        }
+        return s.toString();
     }
 
-    void diffSelected() {
-        int row = table.getSelectedRow();
-        LaneData a = (LaneData) laneA.getSelectedItem(), b = (LaneData) laneB.getSelectedItem();
-        if (row < 0 || a == null || b == null) { status.setText("Select a step first."); return; }
-        String stepId = model.rows.get(table.convertRowIndexToModel(row)).stepId();
-        byte[] ra = a.responses().get(stepId), rb = b.responses().get(stepId);
-        if (ra == null || rb == null) { status.setText("Both actors need a response for this step."); return; }
-        comparer.accept(ra, rb);
+    private void scheduleMatrix(boolean force) {
+        String next = signature();
+        if (!force && next.equals(signature)) { matrix.repaint(); return; }
+        signature = next;
+        long generation = ++matrixGeneration;
+        var stepsNow = steps; var lanesNow = lanes; String ref = referenceId(); var rulesNow = rules;
+        if (lanesNow.isEmpty()) { result = null; showMatrix(); clearPair(); return; }
+        status.setText("Comparing…");
+        worker.execute(() -> {
+            matrixBuilds++;
+            var built = ManualLaneMatrix.build(stepsNow, lanesNow, ref, rulesNow, cache);
+            edt.execute(() -> {
+                if (generation != matrixGeneration) return;
+                result = built;
+                showMatrix();
+                status.setText("Facts only: groups are equal status + body after ignore rules; marks are yours.");
+                if (pairStep != null) schedulePair(); // refresh the open pair with the new exchanges
+            });
+        });
+    }
+
+    private void showMatrix() {
+        int row = matrix.getSelectedRow(), column = matrix.getSelectedColumn();
+        String step = selectedStepId();
+        matrixModel.rows = result == null ? List.of() : result.rows().stream().filter(r -> !hideEqual.isSelected() || !r.allEqual()).toList();
+        matrixModel.fireTableStructureChanged();
+        var columns = matrix.getColumnModel();
+        for (int i = 0; i < columns.getColumnCount(); i++)
+            columns.getColumn(i).setPreferredWidth(i == 0 ? 30 : i == 1 ? 170 : i < 2 + lanes.size() ? 130 : i == 2 + lanes.size() ? 95 : 260);
+        columns.getColumn(matrixModel.markColumn()).setCellEditor(new DefaultCellEditor(new JComboBox<>(ManualMark.Kind.values())));
+        int count = ignoreHits();
+        ignoreButton.setText("Ignore rules (" + rules.rules().size() + ")…");
+        ignoreButton.setToolTipText("Volatile fields left out when grouping (" + count + " hits in this flow); they stay visible in the diff");
+        // Keep the selected cell on the same step after a rebuild.
+        for (int i = 0; i < matrixModel.rows.size(); i++)
+            if (matrixModel.rows.get(i).stepId().equals(step) && column >= 0 && column < matrix.getColumnCount()) { matrix.changeSelection(i, column, false, false); return; }
+        if (row >= 0 && row < matrix.getRowCount() && column >= 0 && column < matrix.getColumnCount()) matrix.changeSelection(row, column, false, false);
+    }
+
+    private int ignoreHits() {
+        return result == null ? 0 : Arrays.stream(result.hits()).sum();
+    }
+
+    // ── selection and pair detail ───────────────────────────────────────────
+
+    private String selectedStepId() {
+        int row = matrix.getSelectedRow();
+        return row < 0 || row >= matrixModel.rows.size() ? null : matrixModel.rows.get(row).stepId();
+    }
+
+    private String selectedLaneId() {
+        int column = matrix.getSelectedColumn() - 2;
+        return column < 0 || column >= lanes.size() ? null : lanes.get(column).id();
+    }
+
+    private void cellSelected() {
+        String step = selectedStepId(), lane = selectedLaneId();
+        sendStep.setText("Send step to Comparer" + (step == null ? "" : " (" + responses(step).size() + ")"));
+        if (step == null || lane == null) return;
+        if (Objects.equals(step, pairStep) && Objects.equals(lane, pairRight)) return; // same cell (row + column listeners)
+        showPair(referenceId(), lane, step);
+    }
+
+    /** Opens the pair detail for two actors on one step; the diff itself is computed on the worker. */
+    void showPair(String left, String right, String step) {
+        pairStep = step; pairRight = right; pairLeft = Objects.equals(left, referenceId()) ? null : left;
+        schedulePair();
+    }
+
+    private void schedulePair() {
+        String left = pairLeft != null ? pairLeft : referenceId(), right = pairRight, step = pairStep;
+        var a = lane(left); var b = lane(right);
+        long generation = ++pairGeneration;
+        if (a == null || b == null || step == null) { clearPair(); return; }
+        String title = position(step) + " — " + name(left) + " ↔ " + name(right);
+        if (left.equals(right)) { clearPair(); pairTitle.setText(title + ": this is the reference actor; select another actor's cell."); return; }
+        var ea = a.exchanges().get(step); var eb = b.exchanges().get(step);
+        if (ea == null || eb == null) { clearPair(); pairTitle.setText(title + ": " + (ea == null ? name(left) : name(right)) + " has no response for this step."); return; }
+        pairTitle.setText(title + " (computing…)");
+        var stepsNow = steps; var rulesNow = rules;
+        worker.execute(() -> {
+            pairComputations++;
+            var ra = ManualHttpMessage.parse(ea.responseBytes()); var rb = ManualHttpMessage.parse(eb.responseBytes());
+            var computed = new PairDetail(step, left, right, ManualPairDiff.diff(ra, rb, rulesNow), ManualRequestIdentity.compare(ea.request(), eb.request()),
+                    ManualSeenValues.find(ManualSeenValues.candidates(a.variables(), stepsNow, a.exchanges()), rb, eb.request(), b.variables()));
+            edt.execute(() -> { if (generation == pairGeneration) showDetail(computed, title, ea, eb); });
+        });
+    }
+
+    private void showDetail(PairDetail d, String title, ManualLaneMatrix.Exchange ea, ManualLaneMatrix.Exchange eb) {
+        detail = d;
+        pairTitle.setText(title);
+        var diff = d.diff();
+        var cellA = cell(d.step(), d.left()); var cellB = cell(d.step(), d.right());
+        StringBuilder f = new StringBuilder()
+                .append("Status ").append(diff.refStatus()).append(" / ").append(diff.otherStatus())
+                .append(" · Size ").append(diff.refSize()).append(" / ").append(diff.otherSize()).append(" (").append(signed(diff.otherSize() - diff.refSize())).append(')')
+                .append(" · Body groups ").append(cellA == null ? "—" : cellA.group()).append(" / ").append(cellB == null ? "—" : cellB.group())
+                .append(" · Time ").append(ea.durationMillis()).append(" / ").append(eb.durationMillis()).append(" ms");
+        if (diff.json()) f.append(" · JSON ").append(diff.count(ManualPairDiff.Change.CHANGED)).append(" changed · ")
+                .append(diff.count(ManualPairDiff.Change.ADDED)).append(" added · ").append(diff.count(ManualPairDiff.Change.REMOVED)).append(" removed · ")
+                .append(diff.count(ManualPairDiff.Change.SAME)).append(" same · ").append(diff.ignoredCount()).append(" ignored")
+                .append(diff.truncated() ? " (first " + ManualPairDiff.MAX_FIELDS + " fields)" : "");
+        else f.append(" · Body not JSON or over 1 MiB: SHA-256 ").append(diff.refHash()).append(" / ").append(diff.otherHash())
+                .append(diff.bodiesIdentical() ? " (identical bytes)" : " (different bytes); use Send pair to Comparer");
+        facts.setText(f.toString());
+        identity.setText("Request identity: " + (d.identity().isEmpty() ? "no Authorization, session cookie or token parameter in either request"
+                : String.join(" · ", d.identity().stream().map(Object::toString).toList())));
+        fieldModel.set(diff.fields());
+        headerModel.rows = diff.headers(); headerModel.fireTableDataChanged();
+        seenModel.rows = d.seen().seen(); seenModel.fireTableDataChanged();
+        seenModel.other = name(d.right());
+        seenModel.fireTableStructureChanged();
+        long echo = d.seen().seen().stream().filter(ManualSeenValues.Seen::echo).count();
+        seenHint.setText(name(d.left()) + "'s variables and identifiers from " + name(d.left()) + "'s own responses, minus values "
+                + name(d.right()) + " also has. " + d.seen().seen().size() + " seen (" + echo + " also in " + name(d.right())
+                + "'s request, greyed). Skipped: " + d.seen().skipped() + " short, common or shared values. Facts only.");
+        pairTabs.setTitleAt(1, "Headers (" + diff.headers().size() + ")");
+        pairTabs.setTitleAt(2, "Reference values seen (" + d.seen().seen().size() + ")");
+        fieldModel.columns = new String[]{"JSON path", name(d.left()), name(d.right()), "Change"};
+        headerModel.columns = new String[]{"Header", name(d.left()), name(d.right()), "Change"};
+        fieldModel.fireTableStructureChanged(); headerModel.fireTableStructureChanged();
+    }
+
+    private void clearPair() {
+        detail = null;
+        pairTitle.setText("Select an actor's cell to compare it with the reference.");
+        facts.setText(""); identity.setText(""); seenHint.setText("");
+        fieldModel.set(List.of());
+        headerModel.rows = List.of(); headerModel.fireTableDataChanged();
+        seenModel.rows = List.of(); seenModel.fireTableDataChanged();
+    }
+
+    // ── actions ─────────────────────────────────────────────────────────────
+
+    private List<byte[]> responses(String step) {
+        List<byte[]> out = new ArrayList<>();
+        for (var lane : lanes) { var ex = lane.exchanges().get(step); if (ex != null) out.add(ex.responseBytes()); }
+        return out;
+    }
+
+    /** Sends every actor's response of a step to Comparer (actor order). */
+    void sendStep(String step) {
+        if (step == null) { status.setText("Select a step first."); return; }
+        var list = responses(step);
+        if (list.size() < 2) { status.setText("At least two actors need a response for this step."); return; }
+        comparer.accept(list);
+        status.setText("Sent " + list.size() + " responses of " + position(step) + " to Comparer.");
+    }
+
+    private void sendPair() {
+        if (detail == null) { status.setText("Select an actor's cell first."); return; }
+        var a = lane(detail.left()).exchanges().get(detail.step()); var b = lane(detail.right()).exchanges().get(detail.step());
+        comparer.accept(List.of(a.responseBytes(), b.responseBytes()));
         status.setText("Sent both responses to Comparer.");
     }
 
-    private final class Model extends AbstractTableModel {
-        static final int MARK = 7;
-        private final String[] columns = {"Step", "Status A", "Status B", "Size A", "Size B", "Δ length", "Body", "Your mark", "Note"};
-        List<ManualLaneComparison.Row> rows = List.of();
+    private void installCellMenu() {
+        // Right-click selects the cell (row and column) before the row menu opens.
+        matrix.addMouseListener(new MouseAdapter() {
+            @Override public void mousePressed(MouseEvent e) { select(e); }
+            @Override public void mouseReleased(MouseEvent e) { select(e); }
+            private void select(MouseEvent e) {
+                if (!e.isPopupTrigger()) return;
+                int row = matrix.rowAtPoint(e.getPoint()), column = matrix.columnAtPoint(e.getPoint());
+                if (row >= 0 && column >= 0) matrix.changeSelection(row, column, false, false);
+            }
+        });
+        RowActions.on(matrix)
+                .item("Compare with reference", () -> { if (selectedLaneId() != null) showPair(referenceId(), selectedLaneId(), selectedStepId()); })
+                .item("Compare with…", this::compareWith)
+                .separator()
+                .item("Send this step's responses (all actors) to Comparer", () -> sendStep(selectedStepId()))
+                .item("Ignore a JSON path from this response…", () -> ignoreJsonPath(null))
+                .separator()
+                .item("Promote to Access Testing…", () -> promote.accept(selectedStepId()))
+                .install();
+    }
 
+    private void compareWith() {
+        String step = selectedStepId(), right = selectedLaneId();
+        if (step == null || right == null) { status.setText("Select an actor's cell first."); return; }
+        var choices = lanes.stream().filter(l -> !l.id().equals(right)).map(l -> new LaneItem(l.id(), l.name())).toArray(LaneItem[]::new);
+        if (choices.length == 0) return;
+        Object picked = JOptionPane.showInputDialog(this, "Compare " + name(right) + " with", "Compare with", JOptionPane.PLAIN_MESSAGE, null, choices, choices[0]);
+        if (picked instanceof LaneItem item) showPair(item.id(), right, step);
+    }
+
+    private void ignoreJsonPath(String path) {
+        JComboBox<String> paths = new JComboBox<>();
+        paths.setEditable(true);
+        if (path != null) paths.addItem(path);
+        else if (detail != null && Objects.equals(detail.step(), selectedStepId()))
+            detail.diff().fields().stream().map(ManualPairDiff.Field::path).distinct().limit(500).forEach(paths::addItem);
+        if (paths.getItemCount() == 0) paths.addItem("$.");
+        int answer = JOptionPane.showConfirmDialog(this, paths, "Ignore a JSON path (project rule)", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
+        if (answer != JOptionPane.OK_OPTION) return;
+        String chosen = Objects.toString(paths.getEditor().getItem(), "").strip();
+        List<ManualIgnoreRules.Rule> next = new ArrayList<>(rules.userRules());
+        next.add(new ManualIgnoreRules.Rule(ManualIgnoreRules.Where.JSON_PATH, chosen, false));
+        try { applyRules(next); }
+        catch (RuntimeException invalid) { JOptionPane.showMessageDialog(this, invalid.getMessage(), "Ignore rules", JOptionPane.ERROR_MESSAGE); }
+    }
+
+    private void editIgnoreRules() {
+        int[] hits = result == null ? new int[0] : result.hits();
+        ManualIgnoreRulesDialog.show(this, rules.rules(), hits).ifPresent(next -> {
+            try { applyRules(next); }
+            catch (RuntimeException invalid) { JOptionPane.showMessageDialog(this, invalid.getMessage(), "Ignore rules", JOptionPane.ERROR_MESSAGE); }
+        });
+    }
+
+    /** Validates, persists and applies user rules; the cache is cleared on the worker before the next build. */
+    void applyRules(List<ManualIgnoreRules.Rule> userRules) {
+        userRules.forEach(ManualIgnoreRules.Rule::validated);
+        if (projectData != null) ManualIgnoreRules.save(projectData, userRules);
+        rules = new ManualIgnoreRules(userRules);
+        rulesVersion++;
+        worker.execute(cache::clear);
+        scheduleMatrix(true);
+    }
+
+    private void exportSummary() {
+        if (result == null) { status.setText("Nothing to export yet."); return; }
+        var matrixNow = result; var lanesNow = lanes; var stepsNow = steps; var marksNow = Map.copyOf(marks); String flow = flowName;
+        status.setText("Preparing summary…");
+        worker.execute(() -> {
+            var reference = lanesNow.stream().filter(l -> l.id().equals(matrixNow.referenceLaneId())).findFirst().orElse(null);
+            Map<String, Map<String, List<ManualSeenValues.Seen>>> seen = new HashMap<>();
+            if (reference != null) {
+                var candidates = ManualSeenValues.candidates(reference.variables(), stepsNow, reference.exchanges());
+                for (var row : matrixNow.rows()) for (var lane : lanesNow) {
+                    var ex = lane.exchanges().get(row.stepId());
+                    if (lane == reference || ex == null) continue;
+                    var found = ManualSeenValues.find(candidates, ManualHttpMessage.parse(ex.responseBytes()), ex.request(), lane.variables()).seen();
+                    if (!found.isEmpty()) seen.computeIfAbsent(row.stepId(), k -> new HashMap<>()).put(lane.id(), found);
+                }
+            }
+            edt.execute(() -> {
+                status.setText(" ");
+                ExportDialog.show(this, onlyMarked -> ManualCompareSummary.markdown(flow, lanesNow, matrixNow, marksNow, seen, onlyMarked));
+            });
+        });
+    }
+
+    // ── helpers ─────────────────────────────────────────────────────────────
+
+    private ManualLaneMatrix.Lane lane(String id) {
+        return lanes.stream().filter(l -> l.id().equals(id)).findFirst().orElse(null);
+    }
+
+    private String name(String laneId) {
+        for (int i = 0; i < reference.getItemCount(); i++) if (reference.getItemAt(i).id().equals(laneId)) return reference.getItemAt(i).label();
+        var lane = lane(laneId); return lane == null ? "?" : lane.name();
+    }
+
+    private String position(String stepId) {
+        for (int i = 0; i < steps.size(); i++) if (steps.get(i).id().equals(stepId)) return "Step " + (i + 1) + " · " + steps.get(i).name();
+        return "Step";
+    }
+
+    private ManualLaneMatrix.Cell cell(String step, String lane) {
+        if (result == null) return null;
+        return result.rows().stream().filter(r -> r.stepId().equals(step)).findFirst().map(r -> r.cells().get(lane)).orElse(null);
+    }
+
+    private static String signed(int value) { return value > 0 ? "+" + value : String.valueOf(value); }
+
+    static String size(int bytes) {
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1024 * 1024) return String.format(Locale.ROOT, "%.1f KB", bytes / 1024.0);
+        return String.format(Locale.ROOT, "%.1f MB", bytes / (1024.0 * 1024));
+    }
+
+    /** Compact cell text: "200 · 1.3 KB  A  ⚑5", "302 → /login  E", "—". */
+    static String cellText(ManualLaneMatrix.Cell cell) {
+        if (cell == null || cell.missing()) return "—";
+        String text = cell.status() + (cell.redirect().isEmpty() ? " · " + size(cell.size()) : " → " + cell.redirect())
+                + (cell.binary() ? " binary" : "") + "  " + cell.group();
+        return cell.seen() > 0 ? text + "  ⚑" + cell.seen() : text;
+    }
+
+    @Override public void close() { ownWorker.shutdownNow(); }
+
+    // ── models and renderers ────────────────────────────────────────────────
+
+    private final class MatrixModel extends AbstractTableModel {
+        List<ManualLaneMatrix.Row> rows = List.of();
+        int markColumn() { return 2 + lanes.size(); }
         @Override public int getRowCount() { return rows.size(); }
-        @Override public int getColumnCount() { return columns.length; }
-        @Override public String getColumnName(int column) { return columns[column]; }
-        @Override public boolean isCellEditable(int row, int column) { return column >= MARK; }
-
+        @Override public int getColumnCount() { return 4 + lanes.size(); }
+        @Override public String getColumnName(int column) {
+            if (column == 0) return "#";
+            if (column == 1) return "Step";
+            if (column == markColumn()) return "Your mark";
+            if (column == markColumn() + 1) return "Note";
+            var lane = lanes.get(column - 2);
+            long run = lane.lastRun();
+            return name(lane.id()) + (lane.id().equals(referenceId()) ? " (ref)" : "") + (run == 0 ? "" : " · " + CLOCK.format(Instant.ofEpochMilli(run)));
+        }
+        @Override public boolean isCellEditable(int row, int column) { return column >= markColumn(); }
         @Override public Object getValueAt(int row, int column) {
             var r = rows.get(row);
             ManualMark mark = marks.getOrDefault(r.stepId(), ManualMark.NONE);
-            return switch (column) {
-                case 0 -> r.stepName();
-                case 1 -> r.statusA() < 0 ? "—" : r.statusA();
-                case 2 -> r.statusB() < 0 ? "—" : r.statusB();
-                case 3 -> r.sizeA() < 0 ? "—" : r.sizeA();
-                case 4 -> r.sizeB() < 0 ? "—" : r.sizeB();
-                case 5 -> r.deltaLength() == null ? "—" : (r.deltaLength() > 0 ? "+" : "") + r.deltaLength();
-                case 6 -> switch (r.body()) {
-                    case IDENTICAL -> "identical";
-                    case DIFFERENT -> "different";
-                    case MISSING -> "—";
-                };
-                case MARK -> mark.kind();
-                default -> mark.note();
-            };
+            if (column == 0) return r.position();
+            if (column == 1) return r.stepName();
+            if (column == markColumn()) return mark.kind();
+            if (column == markColumn() + 1) return mark.note();
+            return r.cells().get(lanes.get(column - 2).id());
         }
-
         @Override public void setValueAt(Object value, int row, int column) {
             String stepId = rows.get(row).stepId();
             ManualMark old = marks.getOrDefault(stepId, ManualMark.NONE);
-            ManualMark updated = column == MARK ? new ManualMark((ManualMark.Kind) value, old.note()) : new ManualMark(old.kind(), Objects.toString(value, ""));
+            ManualMark updated = column == markColumn() ? new ManualMark((ManualMark.Kind) value, old.note()) : new ManualMark(old.kind(), Objects.toString(value, ""));
             if (updated.isEmpty()) marks.remove(stepId); else marks.put(stepId, updated);
+            marksChanged.run();
             fireTableRowsUpdated(row, row);
+        }
+    }
+
+    private static final Color[] GROUP_LIGHT = {new Color(0xdce9fb), new Color(0xf6dff8), new Color(0xdcf3ea), new Color(0xfbecd2), new Color(0xe9e9e9)};
+    private static final Color[] GROUP_DARK = {new Color(0x2a3b55), new Color(0x4a2f50), new Color(0x264a3e), new Color(0x4d3c1e), new Color(0x3c3c3c)};
+
+    private final class MatrixRenderer extends DefaultTableCellRenderer {
+        @Override public Component getTableCellRendererComponent(JTable table, Object value, boolean selected, boolean focus, int row, int column) {
+            boolean laneCell = column >= 2 && column < matrixModel.markColumn();
+            ManualLaneMatrix.Cell cell = value instanceof ManualLaneMatrix.Cell c ? c : null;
+            super.getTableCellRendererComponent(table, laneCell ? cellText(cell) : value, selected, focus, row, column);
+            setToolTipText(null);
+            if (!laneCell) return this;
+            var lane = lanes.get(column - 2);
+            if (cell != null && !cell.missing()) {
+                int index = cell.group().isEmpty() ? 0 : Math.min(cell.group().charAt(0) - 'A', GROUP_LIGHT.length - 1);
+                if (!selected) setBackground(UiTheme.pick(GROUP_LIGHT[Math.max(0, index)], GROUP_DARK[Math.max(0, index)]));
+                if (!selected) setForeground(cell.status() >= 400 ? UiTheme.pick(new Color(0xa32525), new Color(0xff8a8a))
+                        : cell.status() >= 300 ? UiTheme.pick(new Color(0x7a5800), new Color(0xffd27a)) : table.getForeground());
+                setToolTipText(name(lane.id()) + " · " + matrixModel.rows.get(row).stepName() + ": HTTP " + cell.status() + ", " + cell.size() + " bytes"
+                        + (cell.redirect().isEmpty() ? "" : ", Location " + cell.redirect()) + ", body group " + cell.group()
+                        + ", " + cell.durationMillis() + " ms" + (cell.seen() > 0 ? ", " + cell.seen() + " reference value(s) seen ("
+                        + cell.seenEcho() + " also in its request)" : "") + ". Facts only.");
+            } else if (!selected) {
+                setBackground(table.getBackground()); setForeground(table.getForeground());
+                setToolTipText(name(lane.id()) + " has no retained response for this step.");
+            }
+            return this;
+        }
+    }
+
+    /** Greys out (and strikes through) rows the predicate flags: ignored fields, echoed values. */
+    private static final class IgnoredRenderer extends DefaultTableCellRenderer {
+        private final java.util.function.IntPredicate flagged;
+        IgnoredRenderer(java.util.function.IntPredicate flagged) { this.flagged = flagged; }
+        @Override public Component getTableCellRendererComponent(JTable table, Object value, boolean selected, boolean focus, int row, int column) {
+            super.getTableCellRendererComponent(table, value == null ? "—" : value, selected, focus, row, column);
+            boolean grey = flagged.test(table.convertRowIndexToModel(row));
+            setFont(grey ? table.getFont().deriveFont(Map.of(TextAttribute.STRIKETHROUGH, TextAttribute.STRIKETHROUGH_ON)) : table.getFont());
+            if (!selected) setForeground(grey ? Color.GRAY : table.getForeground());
+            setToolTipText(value == null ? null : value.toString());
+            return this;
+        }
+    }
+
+    private final class FieldModel extends AbstractTableModel {
+        String[] columns = {"JSON path", "Reference", "Other", "Change"};
+        List<ManualPairDiff.Field> all = List.of(), rows = List.of();
+        void set(List<ManualPairDiff.Field> fields) { all = fields; refilter(); }
+        void refilter() {
+            String filter = Objects.toString(fieldFilter.getSelectedItem(), "All");
+            rows = all.stream().filter(f -> switch (filter) {
+                case "Changed" -> !f.ignored() && f.change() != ManualPairDiff.Change.SAME;
+                case "Same" -> !f.ignored() && f.change() == ManualPairDiff.Change.SAME;
+                case "Ignored" -> f.ignored();
+                default -> true;
+            }).toList();
+            fireTableDataChanged();
+        }
+        @Override public int getRowCount() { return rows.size(); }
+        @Override public int getColumnCount() { return 4; }
+        @Override public String getColumnName(int column) { return columns[column]; }
+        @Override public Object getValueAt(int row, int column) {
+            var f = rows.get(row);
+            return switch (column) {
+                case 0 -> f.path(); case 1 -> f.ref(); case 2 -> f.other();
+                default -> f.ignored() ? f.change().name().toLowerCase(Locale.ROOT) + " (ignored)" : f.change().name().toLowerCase(Locale.ROOT);
+            };
+        }
+    }
+
+    private static final class HeaderModel extends AbstractTableModel {
+        String[] columns = {"Header", "Reference", "Other", "Change"};
+        List<ManualPairDiff.HeaderRow> rows = List.of();
+        @Override public int getRowCount() { return rows.size(); }
+        @Override public int getColumnCount() { return 4; }
+        @Override public String getColumnName(int column) { return columns[column]; }
+        @Override public Object getValueAt(int row, int column) {
+            var h = rows.get(row);
+            return switch (column) {
+                case 0 -> h.name(); case 1 -> h.ref(); case 2 -> h.other();
+                default -> h.ignored() ? h.change().name().toLowerCase(Locale.ROOT) + " (ignored)" : h.change().name().toLowerCase(Locale.ROOT);
+            };
+        }
+    }
+
+    private static final class SeenModel extends AbstractTableModel {
+        List<ManualSeenValues.Seen> rows = List.of();
+        String other = "other";
+        @Override public int getRowCount() { return rows.size(); }
+        @Override public int getColumnCount() { return 3; }
+        @Override public String getColumnName(int column) { return switch (column) { case 0 -> "Reference value"; case 1 -> "Source"; default -> "Where in " + other + "'s response"; }; }
+        @Override public Object getValueAt(int row, int column) {
+            var s = rows.get(row);
+            return switch (column) {
+                case 0 -> s.value(); case 1 -> s.source();
+                default -> String.join(", ", s.where()) + (s.echo() ? " (also in " + other + "'s request)" : "");
+            };
+        }
+    }
+
+    /** Markdown export: text area, "Only marked steps", Copy and Save…. */
+    static final class ExportDialog {
+        private ExportDialog() { }
+        static void show(Component parent, java.util.function.Function<Boolean, String> render) {
+            JTextArea text = new JTextArea(render.apply(false), 24, 100);
+            text.setFont(new Font(Font.MONOSPACED, Font.PLAIN, text.getFont().getSize()));
+            JCheckBox onlyMarked = new JCheckBox("Only marked steps");
+            onlyMarked.addActionListener(e -> { text.setText(render.apply(onlyMarked.isSelected())); text.setCaretPosition(0); });
+            JButton copy = StyledButton.neutral("Copy");
+            copy.addActionListener(e -> Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new java.awt.datatransfer.StringSelection(text.getText()), null));
+            JButton save = StyledButton.neutral("Save…");
+            save.addActionListener(e -> {
+                JFileChooser chooser = new JFileChooser();
+                chooser.setSelectedFile(new java.io.File("compare-summary.md"));
+                if (chooser.showSaveDialog(parent) != JFileChooser.APPROVE_OPTION) return;
+                try { java.nio.file.Files.writeString(chooser.getSelectedFile().toPath(), text.getText(), StandardCharsets.UTF_8); }
+                catch (java.io.IOException ex) { JOptionPane.showMessageDialog(parent, "Could not save: " + ex.getMessage(), "Export summary", JOptionPane.ERROR_MESSAGE); }
+            });
+            JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
+            bar.add(onlyMarked); bar.add(new JLabel("Contains raw request/response values (no redaction).")); bar.add(copy); bar.add(save);
+            JPanel content = new JPanel(new BorderLayout(0, 4));
+            content.add(bar, BorderLayout.NORTH);
+            content.add(new JScrollPane(text), BorderLayout.CENTER);
+            text.setCaretPosition(0);
+            JOptionPane.showMessageDialog(parent, content, "Export compare summary · Markdown", JOptionPane.PLAIN_MESSAGE);
         }
     }
 }

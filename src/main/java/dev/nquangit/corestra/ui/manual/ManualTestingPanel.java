@@ -26,12 +26,10 @@ import dev.nquangit.corestra.ui.flowise.*;
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
 import java.awt.*;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.*;
-import java.util.function.BiConsumer;
 
 /** One editable editor pair for all manual drafts, with explicit step/range execution and runtime variables. */
 public final class ManualTestingPanel extends JPanel implements AutoCloseable {
@@ -51,7 +49,8 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     /** Breakpoints and confirmed swaps are runtime-only; neither is written to the manual flow document. */
     private final Map<String, Set<String>> breakpointsByFlow = new ConcurrentHashMap<>();
     private final Map<String, List<ManualSwapModel.SwapEvent>> swapEventsByFlow = new ConcurrentHashMap<>();
-    private final Map<String, Map<String, ManualMark>> marksByFlow = new HashMap<>();
+    /** The tester's own marks and notes, persisted per project (flow + step). */
+    private final ManualMarkStore markStore;
     java.util.function.BiFunction<FlowDefinition, java.util.function.Consumer<List<ManualSwapModel.SwapEvent>>, ManualLaneRunner.PauseHandler> pauseHandlers;
     private final Map<String, List<ManualLane>> laneCache = new HashMap<>();
     private final Map<String, String> selectedLanes = new HashMap<>();
@@ -125,13 +124,14 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     /** Creates the dedicated manual workspace from shared runtime services. */
     public ManualTestingPanel(FlowWorkspaceController controller, FlowWorkspaceController source, ManualTestRunner runner,
                               SessionManager sessions, AccessUiController access, FlowExecutionLog log, MontoyaApi api,
-                              BiConsumer<byte[], byte[]> comparer) {
+                              java.util.function.Consumer<List<byte[]>> comparer) {
         super(new BorderLayout(4, 4));
         this.controller = Objects.requireNonNull(controller); this.source = Objects.requireNonNull(source);
         this.runner = Objects.requireNonNull(runner); this.sessions = Objects.requireNonNull(sessions); this.access = Objects.requireNonNull(access); this.log = Objects.requireNonNull(log);
         request = api.userInterface().createHttpRequestEditor(); response = api.userInterface().createHttpResponseEditor(EditorOptions.READ_ONLY);
-        compareView = new ManualCompareView(comparer);
+        compareView = new ManualCompareView(comparer, stepId -> guarded(() -> promoteStep(stepId)).run(), api.persistence().extensionData());
         laneStore = new ManualLaneStore(api.persistence().extensionData());
+        markStore = new ManualMarkStore(api.persistence().extensionData());
         laneRunner = new ManualLaneRunner(runner);
         pauseHandlers = (flow, onSwaps) -> ManualSwapDialog.handler(this, this::laneName,
                 laneId -> laneColor(flow.id(), laneId), onSwaps);
@@ -595,23 +595,33 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
                 : String.join(" | ", parts));
     }
 
-    /** Refreshes raw lane facts while retaining the tester-owned marks for this runtime. */
+    /**
+     * Hands the displayed flow's retained exchanges to the Compare tab. Cheap: no parsing or diffing here; the view
+     * rebuilds its matrix on a worker only when the exchanges, variables or reference changed.
+     */
     void refreshCompare() {
         var flow = displayedFlow == null ? null : controller.flows().stream()
                 .filter(candidate -> candidate.id().equals(displayedFlow)).findFirst().orElse(null);
         if (flow == null) {
-            compareView.setData(List.of(), List.of(), new HashMap<>());
+            compareView.setData("", List.of(), List.of(), new HashMap<>(), () -> { });
             return;
         }
         var results = laneResults(flow.id());
-        List<ManualCompareView.LaneData> data = new ArrayList<>();
+        List<ManualLaneMatrix.Lane> data = new ArrayList<>();
         for (var lane : lanes(flow.id())) {
-            Map<String, byte[]> responses = new LinkedHashMap<>();
-            results.getOrDefault(lane.id(), Map.of()).forEach((stepId, result) ->
-                    responses.put(stepId, result.response().getBytes(StandardCharsets.ISO_8859_1)));
-            data.add(new ManualCompareView.LaneData(lane.id(), lane.name(), Map.copyOf(responses)));
+            Map<String, ManualLaneMatrix.Exchange> exchanges = new LinkedHashMap<>();
+            results.getOrDefault(lane.id(), Map.of()).forEach((stepId, result) -> exchanges.put(stepId,
+                    new ManualLaneMatrix.Exchange(result.request(), result.response(), result.durationMillis(), result.completedAt())));
+            data.add(new ManualLaneMatrix.Lane(lane.id(), lane.name(), exchanges, laneState(flow.id(), lane.id()).variables()));
         }
-        compareView.setData(flow.steps(), data, marksByFlow.computeIfAbsent(flow.id(), ignored -> new HashMap<>()));
+        compareView.setData(flow.name(), flow.steps(), data, markStore.marks(flow.id()), markStore::save);
+    }
+
+    /** Compare › Promote: selects the step (when given) and opens the promote dialog. */
+    private void promoteStep(String stepId) {
+        var flow = controller.activeFlow();
+        if (stepId != null && flow != null) flow.steps().stream().filter(s -> s.id().equals(stepId)).findFirst().ifPresent(controller::setSelectedStep);
+        promote();
     }
 
     /** Builds the dialog input from the committed manual snapshot; this method never sends traffic. */
@@ -625,7 +635,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         List<ManualPromotionPlanner.Swap> swaps = swapEvents(flow.id()).stream().map(event ->
                 new ManualPromotionPlanner.Swap(event.stepId(), event.key(), event.fromLaneId(), event.toLaneId(), event.value())).toList();
         return new ManualPromotionPlanner.Request(flow, step.id(), promotionLanes, swaps,
-                marksByFlow.getOrDefault(flow.id(), Map.of()), Map.of());
+                markStore.marks(flow.id()), Map.of());
     }
 
     private void promote() {
@@ -668,7 +678,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
             for (var map : List.<Map<LaneKey, ?>>of(states, progressByLane, profileKeys)) map.keySet().removeIf(k -> !ids.contains(k.flowId()));
             runLanes.values().removeIf(k -> !ids.contains(k.flowId()));
             laneCache.keySet().retainAll(ids); selectedLanes.keySet().retainAll(ids); laneStore.retainFlows(ids);
-            marksByFlow.keySet().retainAll(ids);
+            markStore.retainFlows(ids);
             refreshLanes(); showProgress();
             showResponse(); updateSuggestions();
         } catch (RuntimeException e) {
@@ -743,7 +753,6 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         if (displayedFlow == null) return;
         lanes(displayedFlow).forEach(l -> dropRuntime(new LaneKey(displayedFlow, l.id())));
         swapEventsByFlow.remove(displayedFlow);
-        var marks = marksByFlow.remove(displayedFlow); if (marks != null) marks.clear();
         showProgress(); showVariables(Map.of()); showResponse(); refreshLanes();
         status("Runtime cleared. Templates and rules are preserved; the next run obtains a fresh session binding.");
         applyProfileVariables();
@@ -757,7 +766,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     /** A lane of a flow; the key of all per-lane runtime state. */
     record LaneKey(String flowId, String laneId) { }
     /** Latest retained exchange and status of one step for one lane (raw values). */
-    record LaneStepResult(String request, String response, ManualRunProgress.Status status) { }
+    record LaneStepResult(String request, String response, ManualRunProgress.Status status, long durationMillis, long completedAt) { }
 
     List<ManualLane> lanes(String flowId) { return laneCache.computeIfAbsent(flowId, laneStore::lanes); }
     private Optional<ManualLane> lane(String flowId, String laneId) { return lanes(flowId).stream().filter(l -> l.id().equals(laneId)).findFirst(); }
@@ -775,7 +784,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
             var statuses = progress == null ? Map.<String, ManualRunProgress.Status>of() : progress.snapshot();
             Map<String, LaneStepResult> steps = new LinkedHashMap<>();
             for (var e : entries) if (flowId.equals(e.flowId()) && !e.stepId().isEmpty() && key.equals(runLanes.get(e.runId())))
-                steps.putIfAbsent(e.stepId(), new LaneStepResult(e.request(), e.response(), statuses.get(e.stepId())));
+                steps.putIfAbsent(e.stepId(), new LaneStepResult(e.request(), e.response(), statuses.get(e.stepId()), e.durationMillis(), e.completedAtEpochMillis()));
             out.put(lane.id(), steps);
         }
         return out;
@@ -1071,12 +1080,12 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     public void clearWorkspace() {
         assertIdle(); displayedFlow = null; displayedStep = null; displayedLane = null;
         states.clear(); profileKeys.clear(); progressByLane.clear(); runLanes.clear(); selectedLanes.clear();
-        breakpointsByFlow.clear(); swapEventsByFlow.clear(); clearMarks(); log.clear();
+        breakpointsByFlow.clear(); swapEventsByFlow.clear(); markStore.clear(); log.clear();
         controller.replaceAll(List.of()); controller.setActiveFlow(null); showVariables(Map.of()); showProgress();
     }
     /** Drops all actor-specific continuation state after importing/replacing project configuration. */
     public void resetAllRuntime() {
-        assertIdle(); states.clear(); progressByLane.clear(); runLanes.clear(); breakpointsByFlow.clear(); swapEventsByFlow.clear(); clearMarks(); log.clear();
+        assertIdle(); states.clear(); progressByLane.clear(); runLanes.clear(); breakpointsByFlow.clear(); swapEventsByFlow.clear(); log.clear();
         steps.setBreakpointGutter(true, this::isBreakpoint, this::toggleBreakpoint); showProgress();
         boolean was = refreshing; refreshing = true;
         try { restoreOptions(ManualRunOptions.defaults()); } finally { refreshing = was; }
@@ -1086,13 +1095,12 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private void status(String text) { status.setText(text); status.setCaretPosition(0); status.setToolTipText(text); }
     private void error(RuntimeException e) { status(e.getMessage()); JOptionPane.showMessageDialog(this, e.getMessage(), "Manual Testing", JOptionPane.ERROR_MESSAGE); }
     @Override public void close() {
-        closed = true; cancelled.set(true); Thread active = activeThread.get(); if (active != null) active.interrupt(); executor.shutdownNow();
+        closed = true; cancelled.set(true); Thread active = activeThread.get(); if (active != null) active.interrupt(); executor.shutdownNow(); compareView.close();
         KeyboardFocusManager.getCurrentKeyboardFocusManager().removePropertyChangeListener("permanentFocusOwner", focusSaver);
-        Runnable cleanup = () -> { states.clear(); progressByLane.clear(); runLanes.clear(); breakpointsByFlow.clear(); swapEventsByFlow.clear(); clearMarks();
+        Runnable cleanup = () -> { states.clear(); progressByLane.clear(); runLanes.clear(); breakpointsByFlow.clear(); swapEventsByFlow.clear();
             log.clear(); refreshInjectionGate(); status("Manual Testing closed"); };
         if (SwingUtilities.isEventDispatchThread()) cleanup.run(); else SwingUtilities.invokeLater(cleanup);
     }
-    private void clearMarks() { marksByFlow.values().forEach(Map::clear); marksByFlow.clear(); }
     private void showProgress() {
         var flow = controller.activeFlow();
         var lanes = flow == null ? List.<ManualLane>of() : lanes(flow.id());

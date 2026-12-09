@@ -446,7 +446,8 @@ public final class ValueCorrelationService {
 
     // ------------------------------------------------------------------ helpers
 
-    static boolean eligible(String value) {
+    /** True for a value specific enough to correlate: not blank, short, common or a bare decimal/date. */
+    public static boolean eligible(String value) {
         if (value == null) {
             return false;
         }
