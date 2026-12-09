@@ -47,6 +47,10 @@ public final class SessionScopeCriterion {
         if (this.type == SessionCriterionType.HEADER && this.selector.isBlank()) {
             error = "HEADER requires a header name in Selector";
         }
+        if (this.type == SessionCriterionType.JSON_PATH) {
+            error = this.selector.isBlank() ? "JSON_PATH requires a JSON path in Selector"
+                    : dev.nquangit.corestra.access.evaluate.JsonPathSelector.validate(this.selector).orElse(error);
+        }
         this.compiledPattern = compiled;
         this.validationError = error;
     }
@@ -101,6 +105,10 @@ public final class SessionScopeCriterion {
     /** Matches full request attributes, requiring header presence and known port/protocol metadata. */
     public boolean matches(SessionTrafficContext context) {
         if (!validationError.isEmpty()) return false;
+        if (type == SessionCriterionType.JSON_PATH) {
+            return dev.nquangit.corestra.access.evaluate.JsonPathSelector.bodyValues(context.body(), selector).stream()
+                    .anyMatch(value -> pattern.isBlank() || compiledPattern.matcher(value).find());
+        }
         String value = switch (type) {
             case METHOD -> context.method();
             case HOST -> context.host();
@@ -109,6 +117,7 @@ public final class SessionScopeCriterion {
             case PATH -> context.path();
             case HEADER -> headerValue(context.headers(), selector);
             case BODY -> context.body();
+            case JSON_PATH -> null;
         };
         return value != null && (pattern.isBlank() || compiledPattern.matcher(value).find());
     }

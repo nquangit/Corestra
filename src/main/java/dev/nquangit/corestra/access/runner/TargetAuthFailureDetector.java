@@ -1,5 +1,7 @@
 package dev.nquangit.corestra.access.runner;
 
+import dev.nquangit.corestra.access.evaluate.JsonPathSelector;
+
 import dev.nquangit.corestra.access.auth.AuthFailureRule;
 import dev.nquangit.corestra.access.auth.AuthProvider;
 import dev.nquangit.corestra.access.auth.AuthRuleType;
@@ -54,7 +56,8 @@ public final class TargetAuthFailureDetector {
             case HEADER_EXISTS -> headerExists(rawResponse, rule.expression());
             case BODY_CONTAINS -> body(rawResponse).contains(ruleText(rule.expression(), rule.expectedValue()));
             case BODY_NOT_CONTAINS -> !body(rawResponse).contains(ruleText(rule.expression(), rule.expectedValue()));
-            case JSON_PATH, CUSTOM -> false;
+            case JSON_PATH -> JsonPathSelector.bodyMatches(body(rawResponse), rule.expression(), rule.expectedValue());
+            case CUSTOM -> false;
         };
     }
 

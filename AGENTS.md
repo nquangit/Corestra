@@ -80,6 +80,10 @@ large controllers/runners with unrelated responsibilities.
   a new `ExecutionContext`. Error strategies and condition/action rules control continuation,
   retries, sleeps and triggered flows. Preserve existing bounds on retries and trigger depth.
 - `ExecutionContext` is immutable; use its returned replacement after each update.
+- Every JSON value selection (extract, inject, conditions, auth/session outcome rules, Access evaluation,
+  Global Retry, transforms, Watch, Manual ignore rules, Auto Trigger and Session scope criteria) goes through
+  `access.evaluate.JsonPathSelector`: legacy dot/index paths keep their old meaning, other paths are full
+  Jayway JSONPath. New JSON features must reuse it rather than walking paths by hand.
 - Transport is `SessionAwareHttpClient -> RoutingHttpClient -> MontoyaHttpClient` or
   `ProxyPipelineHttpClient`, selected by project settings. Preserve both sending modes.
 - Bootstrap uses a late-bound `SessionManager` reference to resolve its dependency cycle

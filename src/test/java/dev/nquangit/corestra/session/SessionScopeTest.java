@@ -9,6 +9,21 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class SessionScopeTest {
     @Test
+    void jsonPathCriterionMatchesJsonBodyValuesAndRoundTrips() throws Exception {
+        var role = new SessionScopeCriterion(SessionCriterionType.JSON_PATH, "$.users[?(@.active)].role", "^admin$");
+        String body = "{\"users\":[{\"active\":false,\"role\":\"user\"},{\"active\":true,\"role\":\"admin\"}]}";
+        assertTrue(role.matches("POST", "h", "/", List.of(), body));
+        assertFalse(role.matches("POST", "h", "/", List.of(), "{\"users\":[]}"));
+        assertFalse(role.matches("POST", "h", "/", List.of(), "role=admin"));
+        assertTrue(new SessionScopeCriterion(SessionCriterionType.JSON_PATH, "users.1.role", "").matches("POST", "h", "/", List.of(), body));
+        assertTrue(new SessionScopeCriterion(SessionCriterionType.JSON_PATH, "", "x").validationError().isPresent());
+        assertTrue(new SessionScopeCriterion(SessionCriterionType.JSON_PATH, "$.a[?(@.b==", "").validationError().isPresent());
+        var mapper = new ObjectMapper();
+        var scope = new SessionScope(SessionScopeMode.CUSTOM, List.of(role), List.of());
+        assertEquals(scope, mapper.readValue(mapper.writeValueAsString(scope), SessionScope.class));
+    }
+
+    @Test
     void noAlternativesUsesSharedConditionsRegardlessOfOldRequirementFlag() throws Exception {
         var mapper = new ObjectMapper();
         for (List<SessionScopeCriterion> common : List.of(List.<SessionScopeCriterion>of(),

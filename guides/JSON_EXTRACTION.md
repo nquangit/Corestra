@@ -95,9 +95,34 @@ result mode trong lúc preview đang chạy sẽ không hiển thị kết quả
   và `pointer:` không đổi. Mode được giữ khi edit và export/import project.
 - JSON Pointer escape `/` trong key thành `~1`, `~` thành `~0`. Ví dụ key `a/b`
   được chọn bằng `pointer:/a~1b`; dấu chấm trong key không cần escape ở Pointer.
-- Dot path cũ chỉ đi qua object; chọn mảng bằng JSON Pointer hoặc JSONPath. Hành vi
-  chuyển object/array thành text của dot path cũ được giữ nguyên; muốn JSON text đầy
-  đủ hãy dùng Pointer/JSONPath.
+- Dot path cũ đi qua object như trước. Khi cách cũ không tìm thấy, extractor thử thêm
+  cách đọc mảng của bộ chọn chung (`items.0.id`, `items[1].id`); chỉ thành công khi có
+  đúng một giá trị. Hành vi chuyển object/array thành text của dot path cũ được giữ
+  nguyên; muốn JSON text đầy đủ hãy dùng Pointer/JSONPath.
+- Selector không có `$` nhưng dùng cú pháp JSONPath (filter, `..`, `['a.b']`) được tự
+  thêm root `$`, ví dụ `items[?(@.id==1)].name` = `$.items[?(@.id==1)].name`.
 - Session extraction dùng chung engine, với result mode mặc định Require one match.
-- JSON selector của **request injection**, Evaluation Profiles và post-check assertions
-  là các cơ chế riêng; tính năng này nâng cấp **extractor**, không đổi cú pháp của chúng.
+
+## Dùng chung ở mọi nơi
+
+Từ v0.14.0 mọi chỗ chọn giá trị JSON đều dùng **một bộ chọn chung**
+(`JsonPathSelector`, engine Jayway):
+
+| Nơi dùng | Ghi chú |
+| --- | --- |
+| Extract rule `JSON_PATH` (Flowise, Manual Testing, Session Handler) | Như các mục trên |
+| Inject rule `REQUEST_JSON_PATH` | Dot path tạo field thiếu như cũ; JSONPath query (`$..token`, filter) ghi vào **mọi** node khớp, không tạo field mới |
+| Flowise condition/action (`RESPONSE_JSON_PATH`, `REQUEST_JSON_PATH`) | So sánh giá trị khớp đầu tiên |
+| Auth Provider / Session Handler success, failure, keep-alive rule `JSON_PATH` | Expression = path; Expected Value trống = path tồn tại, có giá trị = phải bằng một giá trị khớp |
+| Access Evaluation Profile, Sensitive Fields, Masking Rules, post-check assertions | Trước đây chỉ dot path |
+| Global Retry `JSON path` | |
+| Transform `jsonPath:` , Watch collection (key/value path) | |
+| Manual Testing Compare: ignore rule `JSON path` | Path đơn giản so theo chuỗi như cũ; JSONPath query chọn node trong từng body |
+| Auto Trigger: match rule **JSON body (JSONPath)** | Regex chạy trên từng giá trị được chọn; pattern trống = path tồn tại |
+| Session Handler scope: condition `JSON_PATH` | Selector = path, regex như Auto Trigger |
+
+Path đơn giản (`data.token`, `items.0.id`, `items[*].id`, `items.id` trên mảng,
+`$.a.b`) giữ nguyên nghĩa cũ. Mọi path khác là JSONPath chuẩn: `$..id`,
+`$.items[?(@.role=='admin')].id`, `$['a.b']`, `$.items[-1]`, `$.items[0,1]`, slice.
+`pointer:/a/0` là JSON Pointer. Giá trị `null` và path không tồn tại không được coi là
+có giá trị. Path sai cú pháp bị báo khi lưu ở Auto Trigger, Session scope và ignore rule.

@@ -1,6 +1,7 @@
 package dev.nquangit.corestra.http.inject;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import dev.nquangit.corestra.access.evaluate.JsonPathSelector;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.DeserializationFeature;
@@ -78,6 +79,9 @@ public final class JsonBodyInjector {
         }
 
         List<PathStep> steps = parsePath(jsonPath);
+        if (steps == null && JsonPathSelector.isQuery(jsonPath)) {
+            return injectQuery(root, jsonPath, value, strategy);
+        }
         if (steps == null) {
             return InjectionOutcome.failure("Invalid JSON path '" + jsonPath + "'");
         }
@@ -144,6 +148,41 @@ public final class JsonBodyInjector {
             ((ObjectNode) current).set(leaf.field(), replacement);
         }
 
+        try {
+            return InjectionOutcome.success(mapper.writeValueAsString(root));
+        } catch (Exception e) {
+            return InjectionOutcome.failure("Failed to serialise mutated JSON: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Writes every existing node a JSONPath query ({@code $..token}, filters, {@code ['a.b']})
+     * selects. Queries never create fields: no match is a failure.
+     */
+    private InjectionOutcome injectQuery(JsonNode root, String jsonPath, String value, WriteStrategy strategy) {
+        if (JsonPathSelector.validate(jsonPath).isPresent()) {
+            return InjectionOutcome.failure("Invalid JSON path '" + jsonPath + "'");
+        }
+        List<JsonPathSelector.Location> locations = JsonPathSelector.locations(root, jsonPath).stream()
+                .filter(location -> location.parent() != null).toList();
+        if (locations.isEmpty()) {
+            return InjectionOutcome.failure("JSON path '" + jsonPath + "' matched no existing value");
+        }
+        int written = 0;
+        for (JsonPathSelector.Location location : locations) {
+            JsonNode existing = location.field() == null ? location.parent().get(location.index())
+                    : location.parent().get(location.field());
+            if (strategy != WriteStrategy.OVERWRITE && existing != null && !existing.isNull() && !existing.isMissingNode()) {
+                continue;
+            }
+            JsonNode replacement = typedValue(existing, value);
+            if (location.field() == null) ((ArrayNode) location.parent()).set(location.index(), replacement);
+            else ((ObjectNode) location.parent()).set(location.field(), replacement);
+            written++;
+        }
+        if (written == 0) {
+            return InjectionOutcome.skipped("Path '" + jsonPath + "' already has a value; skipped (" + strategy + " strategy)");
+        }
         try {
             return InjectionOutcome.success(mapper.writeValueAsString(root));
         } catch (Exception e) {

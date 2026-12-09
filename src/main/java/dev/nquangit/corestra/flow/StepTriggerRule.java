@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.flow;
 
+import dev.nquangit.corestra.access.evaluate.JsonPathSelector;
 import dev.nquangit.corestra.session.SessionExecutionBinding;
 import com.fasterxml.jackson.annotation.JsonAutoDetect;
 import com.fasterxml.jackson.annotation.JsonCreator;
@@ -272,11 +273,16 @@ public final class StepTriggerRule {
             /** Matches the value of a query or urlencoded form parameter named by the selector. */
             PARAMETER,
             /** Matches the request Content-Type header. */
-            CONTENT_TYPE;
+            CONTENT_TYPE,
+            /**
+             * Matches values a JSONPath selector (see {@code JsonPathSelector}) picks from a JSON request
+             * body: true when any selected value matches the pattern; empty pattern = the path exists.
+             */
+            JSON_PATH;
 
-            /** Whether this type reads a named header/cookie/parameter from the selector. */
+            /** Whether this type reads a named header/cookie/parameter or a JSON path from the selector. */
             public boolean needsSelector() {
-                return this == HEADER || this == COOKIE || this == PARAMETER;
+                return this == HEADER || this == COOKIE || this == PARAMETER || this == JSON_PATH;
             }
         }
 
@@ -340,6 +346,11 @@ public final class StepTriggerRule {
                 return false;
             }
             List<String> safeHeaders = headers == null ? List.of() : headers;
+            if (type == MatchType.JSON_PATH) {
+                boolean found = JsonPathSelector.bodyValues(body, selector).stream()
+                        .anyMatch(value -> compiled == null || compiled.matcher(value).find());
+                return found != negate;
+            }
             String target = switch (type) {
                 case METHOD       -> method;
                 case HOST         -> host;
@@ -351,6 +362,7 @@ public final class StepTriggerRule {
                 case COOKIE       -> findCookieValue(safeHeaders, selector);
                 case PARAMETER    -> findParameterValue(query, safeHeaders, body, selector);
                 case CONTENT_TYPE -> findHeaderValue(safeHeaders, "Content-Type");
+                case JSON_PATH    -> null;
             };
             boolean found = target != null && (compiled == null || compiled.matcher(target).find());
             return found != negate;
@@ -391,6 +403,7 @@ public final class StepTriggerRule {
                 case COOKIE       -> "Cookie " + selector;
                 case PARAMETER    -> "Parameter " + selector;
                 case CONTENT_TYPE -> "Content-Type";
+                case JSON_PATH    -> "JSON " + selector;
             };
         }
 

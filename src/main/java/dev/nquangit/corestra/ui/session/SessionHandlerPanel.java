@@ -206,7 +206,7 @@ public final class SessionHandlerPanel extends JPanel {
                     case REQUEST_COOKIE -> "Cookie name";
                     case REQUEST_QUERY_PARAMETER -> "Query parameter name";
                     case REQUEST_FORM_FIELD -> "Form field name";
-                    case REQUEST_JSON_PATH -> "JSON path, for example user.token";
+                    case REQUEST_JSON_PATH -> "JSON path, for example user.token or $..token";
                     default -> "Regex to replace";
                 });
         ConditionalCells.install(injectionTable, 4, row -> injectionCellUsed(injectionModel, row, 4), null,
@@ -215,7 +215,7 @@ public final class SessionHandlerPanel extends JPanel {
                 row -> switch (enumValue(ExtractRule.ExtractorType.class, cellText(extractionModel, row, 2), ExtractRule.ExtractorType.HEADER)) {
                     case HEADER -> "Header name";
                     case COOKIE -> "Cookie name";
-                    case JSON_PATH -> "JSON path, for example data.accessToken";
+                    case JSON_PATH -> "JSON path, for example data.accessToken or $.items[?(@.active)].id";
                     default -> "Regex; the Group column picks the capture group";
                 });
         ConditionalCells.install(extractionTable, 4, row -> extractionCellUsed(extractionModel, row, 4), null,

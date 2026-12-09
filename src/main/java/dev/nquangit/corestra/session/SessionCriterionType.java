@@ -33,5 +33,8 @@ public enum SessionCriterionType {
     /**
      * Matches the request body.
      */
-    BODY
+    BODY,
+
+    /** Matches values a JSONPath in Selector picks from a JSON request body (any value; empty pattern = exists). */
+    JSON_PATH
 }

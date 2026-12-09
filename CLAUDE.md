@@ -102,6 +102,15 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
 - `ExtractRule` side REQUEST|RESPONSE; types HEADER, COOKIE, JSON_PATH, REGEX, BODY_TEXT,
   BODY_RAW, STATUS_CODE. REGEX has `RegexSource` BODY | HEADERS (start line + headers) |
   FULL_MESSAGE (start line + headers + blank line + body) on **both** sides.
+- **One JSON selector**: `access.evaluate.JsonPathSelector` (`select`, `bodyValues`/`bodyMatches`, `locations`,
+  `validate`, `isQuery`, `rooted`, shared Jayway config `JAYWAY`). Simple paths (`a.b`, `items.0.id`, `items[*].id`,
+  field-on-array broadcast, `$.a.b`) keep the legacy parser; anything else (`$..x`, filters, `['a.b']`, `[-1]`, `[0,1]`)
+  goes to Jayway, unrooted queries get `$` prepended; `pointer:` = JSON Pointer. Every JSON selection uses it:
+  extract (`JsonBodyExtractor` strict dot path first, array-aware fallback), inject (`JsonBodyInjector`: queries write
+  every existing match via `locations`, never create), step conditions (first match), Auth/Session `AuthRuleType.JSON_PATH`
+  (`AuthRuleEvaluator`, `TargetAuthFailureDetector`), Access evaluation/post-checks, Global Retry, `jsonPath` transform,
+  Watch collections, Manual ignore rules (`ManualIgnoreRules.select` → per-body `Selected`), Auto Trigger
+  `MatchType.JSON_PATH`, Session scope `SessionCriterionType.JSON_PATH`. Don't add another JSON path walker.
 - `HttpMessageSnapshot.regexInput(source)` is the single source of truth for the text a regex
   searches; `ExtractionService` and `RegexSuggestionService` must both use it.
 - Build snapshots from Montoya messages with `integration.HttpMessageSnapshots` so every path

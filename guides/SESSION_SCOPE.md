@@ -91,7 +91,7 @@ Các giá trị `tester-api` và `tester-admin` ở đây chỉ là dấu hiệu
 - `PORT` là port máy chủ đích, không phải port listener của Burp Proxy. API HTTPS thông thường dùng 443 dù Burp listener nằm ở `127.0.0.1:8080`.
 - Tên header không phân biệt hoa/thường; giá trị vẫn theo regex của bạn. Corestra dùng giá trị của header đầu tiên có tên đó. Header phải tồn tại kể cả khi pattern trống hoặc là `.*`. Header tồn tại nhưng giá trị rỗng có thể khớp `^$`.
 - Pattern trống có nghĩa không giới hạn giá trị. Riêng PORT/PROTOCOL vẫn cần metadata thực tế; nếu không biết metadata thì criterion không khớp, không tự đoán 443/https.
-- Selector chỉ dùng cho HEADER. Không cần tạo criterion cho một thuộc tính mà bạn không muốn giới hạn.
+- Selector dùng cho HEADER (tên header) và JSON_PATH (JSON path trong body request, ví dụ `$.user.role` hoặc `$.items[?(@.type=='admin')].id`). Với JSON_PATH, regex chạy trên từng giá trị được chọn, chỉ cần một giá trị khớp; pattern trống nghĩa là path tồn tại; body không phải JSON thì không khớp. Không cần tạo criterion cho một thuộc tính mà bạn không muốn giới hạn.
 
 ## 5. Chuyển scope cũ và kiểm tra cấu hình
 

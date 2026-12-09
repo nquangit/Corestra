@@ -48,6 +48,18 @@ class AuthRuleEvaluatorTest {
     }
 
     @Test
+    void jsonPathSuccessRuleReadsTheFinalResponseBody() {
+        AuthProvider provider = provider(List.of(new AuthSuccessRule("success-1", "Token issued", true,
+                AuthRuleType.JSON_PATH, "$.data.access_token", "")), List.of());
+        AuthFlowRunResult issued = AuthFlowRunResult.executed(true, "ok", 200, Map.of(),
+                "HTTP/1.1 200 OK\r\n\r\n{\"data\":{\"access_token\":\"t\"}}", List.of());
+        AuthFlowRunResult denied = AuthFlowRunResult.executed(true, "ok", 200, Map.of(),
+                "HTTP/1.1 200 OK\r\n\r\n{\"error\":\"bad\"}", List.of());
+        assertTrue(evaluator.evaluate(provider, AuthFlowPurpose.LOGIN, issued).success());
+        assertFalse(evaluator.evaluate(provider, AuthFlowPurpose.LOGIN, denied).success());
+    }
+
+    @Test
     void successRuleMatchSucceeds() {
         AuthProvider provider = provider(
                 List.of(new AuthSuccessRule("success-1", "HTTP 200", true, AuthRuleType.STATUS_CODE, "200", "")),

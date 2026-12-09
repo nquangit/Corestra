@@ -152,11 +152,11 @@ TYPE|EXPRESSION|EXPECTED|NEGATE
 | BODY_NOT_CONTAINS | Để trống | Chuỗi không được xuất hiện |
 | HEADER_EXISTS | Tên header | Để trống |
 | HEADER_VALUE_CONTAINS | Tên header | Chuỗi nằm trong giá trị header |
-| JSON_PATH_EXISTS | Dot path, ví dụ transaction.status | Để trống |
-| JSON_PATH_EQUALS | Dot path | Giá trị literal |
-| JSON_PATH_NOT_EQUALS | Dot path | Giá trị literal |
+| JSON_PATH_EXISTS | JSON path, ví dụ transaction.status | Để trống |
+| JSON_PATH_EQUALS | JSON path | Giá trị literal |
+| JSON_PATH_NOT_EQUALS | JSON path | Giá trị literal |
 
-NEGATE = true đảo kết quả kiểm tra; thông thường để false. JSON selector là dot path đơn giản, không phải đầy đủ cú pháp JSONPath với `$`, wildcard hoặc filter. Expected của assertion là literal, không được template-render từ `{{scenario.*}}`. UI phân tách bằng `|` và `;`, không có escape riêng cho các delimiter đó.
+NEGATE = true đảo kết quả kiểm tra; thông thường để false. JSON selector dùng chung bộ chọn của Corestra: dot path cũ (`transaction.status`, `items.0.id`) vẫn chạy như trước, và có thể dùng JSONPath đầy đủ như `$..status`, `$.items[?(@.id==5)].status` hoặc `$['a.b']` (xem [JSON selector](JSON_EXTRACTION.md#dùng-chung-ở-mọi-nơi)). Expected của assertion là literal, không được template-render từ `{{scenario.*}}`. UI phân tách bằng `|` và `;`, không có escape riêng cho các delimiter đó.
 
 Ví dụ response `{"status":"DRAFT"}`: hai assertions phải cùng pass. Với row Bob/DENY, nếu status trở thành `CONFIRMED` thì verdict có thể thành SUSPICIOUS dù target có response trông như deny. Với row control Alice/ALLOW, đổi assertion sang CONFIRMED hoặc dùng post-check khác; không giữ assertion DRAFT cho cả hai row.
 
@@ -210,7 +210,7 @@ customer.phone|\*+|Phone hidden with stars
 
 Regex dùng Java và phải match **toàn bộ** giá trị field, không chỉ tìm một substring. `****1234` match rule idNumber ở trên; `12345678` không match. Field thiếu/null được coi là không lộ; field có mặt mà không match masking thì bị xem là lộ. Dùng ít nhất một Sensitive Field đúng selector để bài kiểm tra có ý nghĩa.
 
-Selector ở đây là dot path đơn giản. Không dùng `$.customer.idNumber` hoặc filter JSONPath. UI dùng `|` chia cột nên không nhập regex alternation chứa `|` như thể nó được escape riêng.
+Selector dùng chung bộ chọn JSON: dot path như trên, hoặc JSONPath như `$.customers[*].idNumber`, `$..phone`. UI dùng `|` chia cột nên không nhập regex alternation chứa `|` như thể nó được escape riêng.
 
 ## 5. Generator: owner, role, tenant và branch
 

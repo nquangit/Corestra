@@ -341,9 +341,11 @@ public final class TriggerPanel extends JPanel {
     /** Criterion editor: method checkboxes for METHOD, a selector only where needed, NOT / ignore case. */
     static final class CriterionForm {
         private static final MatchType[] TYPES = {MatchType.METHOD, MatchType.HOST, MatchType.PATH, MatchType.QUERY,
-                MatchType.URL, MatchType.HEADER, MatchType.COOKIE, MatchType.PARAMETER, MatchType.CONTENT_TYPE, MatchType.BODY};
+                MatchType.URL, MatchType.HEADER, MatchType.COOKIE, MatchType.PARAMETER, MatchType.CONTENT_TYPE, MatchType.BODY,
+                MatchType.JSON_PATH};
         private static final String[] TYPE_LABELS = {"Method", "Host", "Path", "Query string", "URL (path + query)",
-                "Header", "Cookie", "Parameter (query or form)", "Content-Type", "Body"};
+                "Header", "Cookie", "Parameter (query or form)", "Content-Type", "Body",
+                "JSON body (JSONPath)"};
         private static final String[] METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"};
 
         final JPanel panel = new JPanel(new GridBagLayout());
@@ -410,11 +412,16 @@ public final class TriggerPanel extends JPanel {
             selectorLabel.setText(switch (type) {
                 case COOKIE -> "Cookie name:";
                 case PARAMETER -> "Parameter name:";
+                case JSON_PATH -> "JSON path:";
                 default -> "Header name:";
             });
             patternLabel.setText(method ? "Or custom regex:" : "Pattern (regex):");
-            patternField.setToolTipText(type.needsSelector() ? "Empty = the " + selectorLabel.getText()
+            patternField.setToolTipText(type == MatchType.JSON_PATH
+                    ? "Regex over each selected value (any match counts); empty = the path only has to exist"
+                    : type.needsSelector() ? "Empty = the " + selectorLabel.getText()
                     .replace(" name:", "").toLowerCase() + " only has to be present" : "Empty = matches anything");
+            selectorField.setToolTipText(type == MatchType.JSON_PATH
+                    ? "JSONPath, e.g. $.user.role, $..id, $.items[?(@.type=='admin')], $['a.b'] (a.b also works)" : null);
         }
 
         /** Validates the form; shows the problem inline and returns empty when it is not acceptable. */
@@ -425,6 +432,8 @@ public final class TriggerPanel extends JPanel {
             String error = null;
             if (type.needsSelector() && selector.isEmpty()) {
                 error = selectorLabel.getText().replace(":", "") + " is required";
+            } else if (type == MatchType.JSON_PATH && dev.nquangit.corestra.access.evaluate.JsonPathSelector.validate(selector).isPresent()) {
+                error = dev.nquangit.corestra.access.evaluate.JsonPathSelector.validate(selector).get();
             } else if (type == MatchType.METHOD && pattern.isEmpty()) {
                 error = "Select at least one method or enter a regex";
             } else {

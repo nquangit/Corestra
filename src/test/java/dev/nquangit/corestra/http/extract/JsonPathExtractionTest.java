@@ -31,6 +31,14 @@ class JsonPathExtractionTest {
         assertEquals("javascript Advanced", extractor.extract(BODY, "$.store.book[?(@.id == 20)].title", "out").value());
     }
 
+    @Test void unrootedQueriesAndArrayDotPathsUseTheSharedSelector() {
+        assertEquals("javascript Advanced", extractor.extract(BODY, "store.book[?(@.id == 20)].title", "out").value());
+        assertEquals("Java", extractor.extract(BODY, "store.book.2.title", "out").value());
+        assertEquals("Java", extractor.extract(BODY, "store.book[2].title", "out").value());
+        assertFalse(extractor.extract(BODY, "store.book.title", "out").isSuccess());
+        assertEquals("legacy", extractor.extract(BODY, "$token", "out").value());
+    }
+
     @Test void supportsBracketsRecursiveSearchWildcardsSlicesAndLogicalFilters() {
         assertEquals("special", extractor.extract(BODY, "$['odd.key']['a/b']", "out").value());
         assertEquals("Java", extractor.extract(BODY, "$.store.book[2].title", "out").value());

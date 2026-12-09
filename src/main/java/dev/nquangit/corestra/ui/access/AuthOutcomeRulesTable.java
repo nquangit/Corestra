@@ -68,17 +68,20 @@ public final class AuthOutcomeRulesTable extends JPanel {
                         AuthRuleType.STATUS_CODE,
                         AuthRuleType.HEADER_EXISTS,
                         AuthRuleType.BODY_CONTAINS,
-                        AuthRuleType.BODY_NOT_CONTAINS})));
+                        AuthRuleType.BODY_NOT_CONTAINS,
+                        AuthRuleType.JSON_PATH})));
         table.getColumnModel().removeColumn(table.getColumnModel().getColumn(ID_COLUMN));
         ConditionalCells.install(table, 2, row -> true, null, row -> switch (ruleType(row)) {
             case STATUS_CODE -> "HTTP status code, for example " + (success ? "200" : "401");
             case HEADER_EXISTS -> "Response header that must be present";
             case BODY_CONTAINS -> "Text the response body must contain";
             case BODY_NOT_CONTAINS -> "Text the response body must not contain";
+            case JSON_PATH -> "JSONPath in the response body, for example $.data.token or $.errors[?(@.code=='EXPIRED')]";
             default -> "Unsupported type: choose one from the list";
         });
         ConditionalCells.install(table, 3, this::usesExpectedValue, null,
-                row -> "Optional: when set, used instead of Expression");
+                row -> ruleType(row) == AuthRuleType.JSON_PATH ? "Optional: a match must equal this value (blank = path exists)"
+                        : "Optional: when set, used instead of Expression");
 
         RowActions.on(table).add("Add rule", this::addRow).separator().remove(this::removeSelectedRow)
                 .clearAll("rules", this::clearAllRows).install();

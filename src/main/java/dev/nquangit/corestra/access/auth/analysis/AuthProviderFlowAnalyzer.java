@@ -116,7 +116,9 @@ public final class AuthProviderFlowAnalyzer {
                 } catch (NumberFormatException ignored) { valid = false; }
             }
             case HEADER_EXISTS -> valid = !expression.isBlank();
-            case JSON_PATH, CUSTOM -> valid = false;
+            case JSON_PATH -> valid = !expression.isBlank()
+                    && dev.nquangit.corestra.access.evaluate.JsonPathSelector.validate(expression).isEmpty();
+            case CUSTOM -> valid = false;
             case BODY_CONTAINS, BODY_NOT_CONTAINS -> { }
         }
         if (!valid) {

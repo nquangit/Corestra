@@ -1,5 +1,7 @@
 package dev.nquangit.corestra.access.auth.runtime;
 
+import dev.nquangit.corestra.access.evaluate.JsonPathSelector;
+
 import dev.nquangit.corestra.access.auth.AuthFailureRule;
 import dev.nquangit.corestra.access.auth.AuthProvider;
 import dev.nquangit.corestra.access.auth.AuthRuleType;
@@ -76,9 +78,10 @@ public final class AuthRuleEvaluator {
             case HEADER_EXISTS -> headerExists(runResult.finalResponseRaw(), expression);
             case BODY_CONTAINS -> body(runResult.finalResponseRaw()).contains(ruleText(expression, expectedValue));
             case BODY_NOT_CONTAINS -> !body(runResult.finalResponseRaw()).contains(ruleText(expression, expectedValue));
-            case JSON_PATH, CUSTOM -> {
+            case JSON_PATH -> JsonPathSelector.bodyMatches(body(runResult.finalResponseRaw()), expression, expectedValue);
+            case CUSTOM -> {
                 warnings.add("Auth rule type is not supported: " + ruleType
-                        + "; use STATUS_CODE, HEADER_EXISTS, BODY_CONTAINS, or BODY_NOT_CONTAINS");
+                        + "; use STATUS_CODE, HEADER_EXISTS, BODY_CONTAINS, BODY_NOT_CONTAINS, or JSON_PATH");
                 yield false;
             }
         };
