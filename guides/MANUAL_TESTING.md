@@ -240,6 +240,16 @@ Ví dụ IDOR: Alice và Bob cùng tạo order tới bước 2; breakpoint ở r
 
 Một actor: breakpoint chỉ để sửa biến trước khi gửi. Hạn chế: retry/jump không vượt qua breakpoint. Các lần swap đã xác nhận được nhớ cho **Promote to Access Testing**.
 
+### So sánh actor và đưa sang Access Testing
+
+- Tab **Compare**: chọn hai actor; mỗi request hiện status, kích thước, Δ độ dài và body giống/khác. **Diff selected step** mở hai response trong Burp Comparer.
+- **Your mark** (— / Vulnerable / OK / Note) và ghi chú là đánh giá của bạn, chỉ giữ khi Burp đang chạy. Corestra không tự kết luận.
+- Khi thấy cần kiểm thử lặp lại, chọn request rồi bấm **Promote to Access Testing…**:
+  1. Chọn kết quả mong đợi cho từng actor (mặc định REVIEW).
+  2. Map các biến chỉ có ở Manual (ví dụ giá trị bạn tự gõ) sang key của Data Profile hoặc giá trị tĩnh; chưa map thì không Create được.
+  3. **Create** tạo một Flow Target (đang tắt) render `{{var}}` của manual flow khi gửi, cùng mỗi actor có Auth Profile một matrix row (đang tắt). Actor không có Auth Profile bị loại kèm lý do. Các swap đã xác nhận ở breakpoint thành override; mark/ghi chú của request được thêm vào tên row. Không có request nào được gửi.
+- `{{pkce.*}}` không được sinh khi chạy trong Access, nên hiện ra như một biến cần map.
+
 ### Watch khi gửi request Manual
 
 Tab **Watch** cạnh response chạy các Watch đã định nghĩa quanh request Manual:
