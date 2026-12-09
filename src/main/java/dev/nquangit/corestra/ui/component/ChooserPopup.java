@@ -61,6 +61,15 @@ public final class ChooserPopup {
     private ChooserPopup() {
     }
 
+    /** Longest detail shown in a row; the filter still searches the full text. */
+    public static final int MAX_DETAIL_CHARS = 120;
+
+    /** {@code text} cut to {@code max} characters plus "…" when longer; null becomes empty. */
+    public static String clip(String text, int max) {
+        if (text == null) return "";
+        return text.length() <= max ? text : text.substring(0, max) + "…";
+    }
+
     /** Rows whose label or detail contains every word of {@code query} (case-insensitive); action rows always stay. */
     public static List<Option> filter(List<Option> options, String query) {
         String q = query == null ? "" : query.strip().toLowerCase(Locale.ROOT);
@@ -195,7 +204,7 @@ public final class ChooserPopup {
         JLabel name = new JLabel((option.action() ? "+  " : option.current() ? "●  " : "    ") + option.label());
         name.setForeground(option.onPick() == null ? muted() : option.action() && !selected ? accent() : fg);
         if (option.current() || option.action()) name.setFont(name.getFont().deriveFont(Font.BOLD));
-        WrappedText detail = new WrappedText(option.detail(), 260);
+        WrappedText detail = new WrappedText(clip(option.detail(), MAX_DETAIL_CHARS), 260);
         detail.setForeground(option.onPick() == null ? UiTheme.pick(new Color(0xB00020), new Color(0xFF8A80))
                 : selected ? fg : muted());
         detail.setFont(detail.getFont().deriveFont(detail.getFont().getSize2D() - 1f));

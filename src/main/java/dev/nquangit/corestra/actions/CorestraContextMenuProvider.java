@@ -191,7 +191,8 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
         menu.add(info);
         menu.addSeparator();
         for (InsertVariableAction.Variable variable : offer.variables()) {
-            JMenuItem item = new JMenuItem(variable.placeholder() + "  —  " + variable.detail());
+            JMenuItem item = new JMenuItem(variable.placeholder() + "  —  "
+                    + dev.nquangit.corestra.ui.component.ChooserPopup.clip(variable.detail(), 60));
             item.addActionListener(e -> InsertVariableAction.insert(target, variable.placeholder(), anchor));
             menu.add(item);
         }
@@ -211,7 +212,8 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
         long now = System.currentTimeMillis();
         for (CredentialCopyAction.Entry entry : entries) {
             String detail = CredentialCopyAction.detail(entry, now);
-            JMenuItem item = new JMenuItem(entry.label() + "  —  " + detail);
+            JMenuItem item = new JMenuItem(entry.label() + "  —  "
+                    + dev.nquangit.corestra.ui.component.ChooserPopup.clip(detail, 60));
             item.setEnabled(!entry.totp() || !detail.startsWith("invalid:"));
             // A TOTP code is recomputed on click: the one shown may have rolled over while the menu was open.
             item.addActionListener(e -> Toast.show(anchor,
@@ -238,7 +240,8 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
         JMenu menu = new JMenu(title);
         for (SessionTargeting.Candidate candidate : candidates) {
             String detail = SessionSelectAction.detail(candidate);
-            JMenuItem item = new JMenuItem(SessionSelectAction.label(candidate) + "  \u2014  " + detail);
+            JMenuItem item = new JMenuItem(SessionSelectAction.label(candidate) + "  \u2014  "
+                    + dev.nquangit.corestra.ui.component.ChooserPopup.clip(detail, 60)); // full text in the tooltip
             item.setEnabled(candidate.selectable());
             item.setToolTipText(detail);
             item.addActionListener(e -> SessionSelectAction.apply(editor, candidate, anchor));
