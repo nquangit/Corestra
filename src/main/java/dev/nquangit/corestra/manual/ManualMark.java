@@ -2,7 +2,8 @@ package dev.nquangit.corestra.manual;
 
 import java.util.Objects;
 
-/** The tester's own judgement of one step. Runtime only; Corestra never sets it. */
+/** The tester's own judgement of one step, stored per project by {@link ManualMarkStore}; Corestra never sets it. */
+@com.fasterxml.jackson.annotation.JsonIgnoreProperties(ignoreUnknown = true)
 public record ManualMark(Kind kind, String note) {
     /** Mark choices shown in the Compare table. */
     public enum Kind {
@@ -24,6 +25,7 @@ public record ManualMark(Kind kind, String note) {
     }
 
     /** True when neither a mark nor a note was given. */
+    @com.fasterxml.jackson.annotation.JsonIgnore
     public boolean isEmpty() { return kind == Kind.NONE && note.isEmpty(); }
 
     /** Short text for a row name, e.g. "Vulnerable: reads other user's order"; empty when unmarked. */

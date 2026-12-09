@@ -90,6 +90,22 @@ public final class ObjectIdentifierDetector {
         return found.size() > MAX_RESULTS ? List.copyOf(found.subList(0, MAX_RESULTS)) : List.copyOf(found);
     }
 
+    /**
+     * Detects identifiers in a JSON document (for example a response body); non-JSON text gives an empty list.
+     *
+     * @param body JSON text
+     * @return JSON identifiers; selectors are paths such as {@code a.b[0].c}
+     */
+    public List<IdentifierOccurrence> detectJson(String body) {
+        List<IdentifierOccurrence> found = new ArrayList<>();
+        try {
+            walk(json.readTree(Objects.requireNonNullElse(body, "")), "", "", found, 0);
+        } catch (Exception notJson) {
+            return List.of();
+        }
+        return found.size() > MAX_RESULTS ? List.copyOf(found.subList(0, MAX_RESULTS)) : List.copyOf(found);
+    }
+
     private void walk(JsonNode node, String path, String fieldName, List<IdentifierOccurrence> found, int depth) {
         if (node == null || depth > MAX_JSON_DEPTH || found.size() > MAX_RESULTS) {
             return;

@@ -41,6 +41,7 @@ class ManualTestingPanelTest {
         assertEquals(List.of("Login #1", "Login #2"), ((List<?>) items.invoke(null, flows)).stream().map(Object::toString).toList());
     }
     private final Map<String,String> saved=new HashMap<>();
+    private final List<List<byte[]>> comparerCalls=new java.util.concurrent.CopyOnWriteArrayList<>();
     private final AtomicReference<String> edited=new AtomicReference<>("");
     private final AtomicBoolean modified=new AtomicBoolean();
     private final AtomicInteger editorCount=new AtomicInteger(),sends=new AtomicInteger();
@@ -82,8 +83,9 @@ class ManualTestingPanelTest {
             });
             MontoyaApi api=proxy(MontoyaApi.class,(p,m,a)->switch(m.getName()){case "userInterface"->ui;case "persistence"->persistence;default->null;});
             var accessUi=new AccessUiController(accessRepo);
-            newPanel=()->new ManualTestingPanel(manual,source,new ManualTestRunner(engine,transport),manager,accessUi,log,api,(a,b)->{});
+            newPanel=()->new ManualTestingPanel(manual,source,new ManualTestRunner(engine,transport),manager,accessUi,log,api,responses->comparerCalls.add(responses));
             panel=newPanel.get();
+            var compare=field("compareView",ManualCompareView.class);compare.worker=Runnable::run;compare.edt=Runnable::run;
         });
     }
     @AfterEach void cleanup() throws Exception {SwingUtilities.invokeAndWait(()->{if(panel!=null)panel.close();});ObjectFactoryLocator.FACTORY=old;}
@@ -340,7 +342,7 @@ class ManualTestingPanelTest {
         waitIdle();
         SwingUtilities.invokeAndWait(()->assertEquals(3,sends.get()));
     }
-    @Test void compareReceivesBothLaneResponsesAndMarksSurviveRefreshUntilRuntimeReset() throws Exception {
+    @Test void compareMatrixGroupsLanesPersistsMarksAcrossRuntimeResetAndSendsStepToComparer() throws Exception {
         responder.set(request -> ManualTestMessages.response("HTTP/1.1 " + (sends.get() == 1 ? "201 Created" : "403 Forbidden") + "\r\n\r\nactor-" + sends.get()));
         SwingUtilities.invokeAndWait(()->{twoLanes();invokeRun(0);});
         waitIdle();
@@ -348,15 +350,20 @@ class ManualTestingPanelTest {
             var compare=field("compareView",ManualCompareView.class);
             assertTrue(java.util.stream.IntStream.range(0,field("details",JTabbedPane.class).getTabCount())
                     .anyMatch(i->"Compare".equals(field("details",JTabbedPane.class).getTitleAt(i))));
-            var row=compare.rows().getFirst();
-            assertEquals(201,row.statusA());assertEquals(403,row.statusB());
-            assertEquals(ManualLaneComparison.Body.DIFFERENT,row.body());
-            var mark=new ManualMark(ManualMark.Kind.NOTE,"reviewed by tester");
-            compare.marks().put(row.stepId(),mark);
+            var row=compare.result().rows().getFirst();
+            var cells=List.copyOf(row.cells().values());
+            assertEquals(201,cells.get(0).status());assertEquals(403,cells.get(1).status());
+            assertEquals(List.of("A","B"),cells.stream().map(dev.nquangit.corestra.manual.ManualLaneMatrix.Cell::group).toList());
+            int builds=compare.matrixBuilds;
             panel.refreshCompare();
-            assertEquals(mark,compare.marks().get(row.stepId()));
+            assertEquals(builds,compare.matrixBuilds,"unchanged exchanges are not recomputed on refresh");
+            compare.sendStep(row.stepId());
+            assertEquals(1,comparerCalls.size());assertEquals(2,comparerCalls.getFirst().size());
+            var mark=new ManualMark(ManualMark.Kind.NOTE,"reviewed by tester");
+            compare.marks().put(row.stepId(),mark); field("markStore",ManualMarkStore.class).save();
             invokeResetRuntime();
-            assertTrue(compare.marks().isEmpty());
+            assertEquals(mark,compare.marks().get(row.stepId()),"marks are the tester's and persist across runtime reset");
+            assertTrue(saved.get(ManualMarkStore.STORAGE_KEY).contains("reviewed by tester"));
         });
     }
 

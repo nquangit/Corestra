@@ -28,7 +28,7 @@ public final class ResponseExtractionSuggestionService {
             "access-control-");
 
     /** True for headers auto extract hides; users can still write a HEADER rule for them by hand. */
-    static boolean isNoiseHeader(String name) {
+    public static boolean isNoiseHeader(String name) {
         String lower = name.strip().toLowerCase(Locale.ROOT);
         return NOISE_HEADERS.contains(lower) || NOISE_PREFIXES.stream().anyMatch(lower::startsWith);
     }
