@@ -67,7 +67,11 @@ everything and registers tabs, context menus, the session-handling action and HT
   `ManualSegments` + `ManualLaneRunner.runWithBreakpoints` (pause handler off the EDT, `ManualSwapDialog`,
   `ManualSwapModel.SwapEvent`); `StepListPanel.setBreakpointGutter` is opt-in. Watch on manual sends:
   `manual.ManualWatchHook` late-bound via `ManualSessionHttpClient.setWatchHook` (lane key from `setLaneResolver`).
-  Compare/promote: `ManualLaneComparison`, `ManualMark` (runtime), `ManualPromotionPlanner` →
+  Compare (off-EDT, cached): `ManualLaneMatrix` (steps × actors, equality groups after `ManualIgnoreRules`,
+  key `corestra.manual.compare.ignore`), `ManualPairDiff`, `ManualSeenValues`, `ManualRequestIdentity`,
+  `ManualCompareSummary`; marks persisted by `ManualMarkStore` (`corestra.manual.marks`). Layout: no Save button
+  (focus-loss save + Ctrl+S), ⚙ Options dialog, `LaneBar` wraps chips, flows reorder via `moveFlow`.
+  Promote: `ManualPromotionPlanner` →
   `ManualPromoteDialog`; promoted targets set `AccessFlowTarget.inlineTemplates` (Access runner renders manual
   `{{var}}` itself). No automatic verdict anywhere in Manual Testing. UI shows raw values (no masking);
   only file exports/finding drafts are redacted.
