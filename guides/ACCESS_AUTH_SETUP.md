@@ -94,6 +94,10 @@ Không dùng endpoint thay đổi dữ liệu làm validate flow.
 
 Mở **Authentication > Auth Providers > Add**.
 
+Cách nhanh hơn: chuột phải tab flow login trong **Flowise** > **Create Auth Provider from Flow…**. Hộp thoại tạo Auth Provider mở ra với flow đó đã chọn sẵn làm **Login Flow** và tên provider lấy theo tên flow; chỉ cần điền phần còn lại rồi lưu. Mục này bị tắt khi một Access plan đang chạy.
+
+Body JSON lồng nhau (ví dụ `{"user":{"meta":{}}}`) có `}}` đứng một mình vẫn hợp lệ: Flow Contract chỉ kiểm tra placeholder `{{...}}` thật, nên flow chạy tay được trong Flowise thì cũng lưu được làm login flow.
+
 1. Chọn Login Flow, Refresh Flow và Validate Flow phù hợp.
 2. Xem phần **Flow Contract** để kiểm tra input cần thiết và các Auth State key mà flow thực sự extract. Tên extractor chuẩn không có prefix, ví dụ `accessToken`; khi dùng sẽ là `{{auth.accessToken}}`. Cấu hình thiếu flow bắt buộc, flow bị disable hoặc template sai sẽ chặn lưu.
 3. Chọn fallback policy:
