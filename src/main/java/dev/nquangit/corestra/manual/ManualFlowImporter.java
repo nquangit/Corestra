@@ -5,10 +5,15 @@ import dev.nquangit.corestra.flow.control.*;
 import dev.nquangit.corestra.flow.rule.InjectRule;
 import dev.nquangit.corestra.http.inject.InjectionService;
 import dev.nquangit.corestra.http.inject.RequestMutationResult;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.nquangit.corestra.access.evaluate.JsonPathSelector;
+import dev.nquangit.corestra.http.transform.JsonCast;
 import java.util.*;
 
 /** Copies a flow and its explicit child-flow dependencies into independent, editable manual drafts. */
 public final class ManualFlowImporter {
+    private static final ObjectMapper JSON = new ObjectMapper();
     private final InjectionService injections = new InjectionService();
     /** A completely prepared import; callers persist its drafts together after successful conversion. */
     public record Result(List<FlowDefinition> flows, List<String> notices) {
@@ -81,7 +86,8 @@ public final class ManualFlowImporter {
                 String expression;
                 List<String> encoding = switch (rule.target()) {
                     case REQUEST_QUERY_PARAMETER, REQUEST_FORM_FIELD -> List.of("urlEncode");
-                    case REQUEST_JSON_PATH -> List.of("jsonEscape");
+                    case REQUEST_JSON_PATH -> JsonCast.of(rule.transformChain()).isPresent() ? List.of()
+                            : List.of(jsonEncoding(mutable.body(), rule.targetSelector()));
                     default -> List.of();
                 };
                 if (rule.valueSourceType() == InjectRule.ValueSourceType.VARIABLE) {
@@ -112,6 +118,18 @@ public final class ManualFlowImporter {
                 mutable.headers().stream().filter(h -> !h.regionMatches(true, 0, "Content-Length:", 0, 15)).map(h -> replaceMarkers(h, markers)).toList(),
                 replaceMarkers(mutable.body(), markers));
         return step.withRequestTemplate(request).withInjectRules(remaining);
+    }
+
+    /** The cast keeping the JSON type of the field the rule writes (number, bool, json); strings get jsonEscape. */
+    static String jsonEncoding(String body, String path) {
+        try {
+            List<JsonNode> nodes = JsonPathSelector.select(JSON.readTree(body), path);
+            JsonNode node = nodes.isEmpty() ? null : nodes.getFirst();
+            if (node == null) return "jsonEscape";
+            return node.isNumber() ? "number" : node.isBoolean() ? "bool" : node.isContainerNode() ? "json" : "jsonEscape";
+        } catch (Exception notJson) {
+            return "jsonEscape";
+        }
     }
 
     private String replaceMarkers(String value, Map<String, String> markers) {

@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.session;
 
+import dev.nquangit.corestra.http.transform.JsonCast;
 import dev.nquangit.corestra.http.transform.PlaceholderPipe;
 import dev.nquangit.corestra.http.transform.Totp;
 import dev.nquangit.corestra.http.transform.TotpReplayGuard;
@@ -41,6 +42,7 @@ public final class RequestTemplateRenderer {
         Matcher matcher = PLACEHOLDER.matcher(source);
         StringBuilder output = new StringBuilder();
         boolean changed = false;
+        int last = 0;
         while (matcher.find()) {
             String value = variables.get(matcher.group(2));
             if (value != null && matcher.group(1) != null) {
@@ -50,10 +52,15 @@ public final class RequestTemplateRenderer {
                     value = null;
                 }
             }
-            if (value != null && matcher.group(3) != null) {
+            List<String> transforms = List.of();
+            try {
+                if (matcher.group(3) != null) transforms = PlaceholderPipe.parse("x" + matcher.group(3)).transforms();
+            } catch (IllegalArgumentException blankTransform) {
+                value = null;
+            }
+            if (value != null && !transforms.isEmpty()) {
                 try { // {{key|transform|...}}: a failing chain leaves the placeholder unresolved
-                    value = PlaceholderPipe.apply(matcher.group(2), value,
-                            PlaceholderPipe.parse("x" + matcher.group(3)).transforms(), TRANSFORMS);
+                    value = PlaceholderPipe.apply(matcher.group(2), value, transforms, TRANSFORMS);
                 } catch (IllegalArgumentException failedTransform) {
                     value = null;
                 }
@@ -62,10 +69,17 @@ public final class RequestTemplateRenderer {
                 unresolved.add(matcher.group());
                 continue;
             }
-            matcher.appendReplacement(output, Matcher.quoteReplacement(value));
+            int start = matcher.start();
+            int end = matcher.end();
+            if (JsonCast.of(transforms).isPresent() && JsonCast.quoted(source, start, end)) { // "{{id|number}}" -> 42
+                start--;
+                end++;
+            }
+            output.append(source, last, start).append(value);
+            last = end;
             changed = true;
         }
-        matcher.appendTail(output);
+        output.append(source, last, source.length());
         return new Rendered(output.toString(), List.copyOf(unresolved), changed);
     }
 

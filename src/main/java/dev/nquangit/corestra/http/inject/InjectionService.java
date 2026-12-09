@@ -3,6 +3,7 @@ package dev.nquangit.corestra.http.inject;
 import dev.nquangit.corestra.flow.rule.InjectRule;
 import dev.nquangit.corestra.flow.rule.InjectValueTemplate;
 import dev.nquangit.corestra.flow.rule.InjectRule.WriteStrategy;
+import dev.nquangit.corestra.http.transform.JsonCast;
 import dev.nquangit.corestra.http.transform.ValueTransformResult;
 import dev.nquangit.corestra.http.transform.ValueTransformService;
 import dev.nquangit.corestra.http.transform.DynamicValues;
@@ -187,7 +188,8 @@ public final class InjectionService {
                     }
                     case REQUEST_JSON_PATH -> {
                         JsonBodyInjector.InjectionOutcome outcome =
-                                jsonBodyInjector.inject(body, rule.targetSelector(), value, rule.writeStrategy());
+                                jsonBodyInjector.inject(body, rule.targetSelector(), value, rule.writeStrategy(),
+                                        JsonCast.of(transforms).orElse(null));
                         if (outcome.succeeded()) {
                             body = outcome.body();
                             diagnostics.add("Rule '" + rule.name() + "': injected JSON path '" + rule.targetSelector() + "'");

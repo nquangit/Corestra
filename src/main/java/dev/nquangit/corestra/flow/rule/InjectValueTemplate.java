@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.flow.rule;
 
+import dev.nquangit.corestra.http.transform.JsonCast;
 import dev.nquangit.corestra.http.transform.PlaceholderPipe;
 import dev.nquangit.corestra.http.transform.Totp;
 import dev.nquangit.corestra.http.transform.TotpReplayGuard;
@@ -59,8 +60,13 @@ public final class InjectValueTemplate {
                 if (placeholder.totp()) value = totpCode(placeholder.key(), value);
                 value = PlaceholderPipe.apply(placeholder.key(), value, placeholder.transforms(), TRANSFORMS);
             }
-            result.append(value);
             cursor = placeholder.end();
+            if (resolve && JsonCast.of(placeholder.transforms()).isPresent()
+                    && JsonCast.quoted(template, placeholder.start(), cursor)) { // "{{id|number}}" -> 42
+                result.setLength(result.length() - 1);
+                cursor++;
+            }
+            result.append(value);
         }
         return result.append(template, cursor, template.length()).toString();
     }

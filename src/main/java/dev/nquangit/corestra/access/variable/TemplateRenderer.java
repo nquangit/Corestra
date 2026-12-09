@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.access.variable;
 
+import dev.nquangit.corestra.http.transform.JsonCast;
 import dev.nquangit.corestra.http.transform.PlaceholderPipe;
 
 import java.util.ArrayList;
@@ -103,8 +104,15 @@ public final class TemplateRenderer {
             }
 
             ResolutionResult resolution = resolver.resolveExpression(outcome.expression(), store, mode, runtimeCache);
+            cursor = outcome.endOffset();
             if (resolution.resolved()) {
                 rendered.setLength(rendered.length() - outcome.placeholder().length());
+                if (outcome.expression().indexOf('|') >= 0
+                        && JsonCast.of(PlaceholderPipe.parse(outcome.expression()).transforms()).isPresent()
+                        && JsonCast.quoted(template, outcome.startOffset(), cursor)) { // "{{data.id|number}}" -> 42
+                    rendered.setLength(rendered.length() - 1);
+                    cursor++;
+                }
                 rendered.append(resolution.value().orElseThrow());
                 resolution.ref().ifPresent(resolvedVariables::add);
                 resolution.warning().ifPresent(warnings::add);
@@ -113,7 +121,6 @@ public final class TemplateRenderer {
                         .map(unresolved -> relocate(unresolved, outcome.placeholder(), outcome.startOffset(), outcome.endOffset()))
                         .ifPresent(unresolvedVariables::add);
             }
-            cursor = outcome.endOffset();
         }
 
         return new RenderResult(template, rendered.toString(), resolvedVariables, unresolvedVariables, warnings);

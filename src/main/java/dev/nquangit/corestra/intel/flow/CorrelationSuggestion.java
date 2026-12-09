@@ -57,11 +57,13 @@ public record CorrelationSuggestion(
      * @return display label
      */
     public String displayLabel() {
+        String chain = injectRule.transformChain().isEmpty() ? "" : "|" + String.join("|", injectRule.transformChain());
         String source = reusesExistingExtractor()
                 ? "existing {{" + variableName + "}}"
                 : "new " + (newExtractRule.sourceSide() == ExtractRule.SourceSide.REQUEST ? "request " : "")
                 + newExtractRule.extractorType() + " " + newExtractRule.sourceSelector() + " → {{" + variableName + "}}";
-        return "[" + confidence + "] " + location + "  ←  " + producerStepName + ": " + source
-                + "  (" + valuePreview + ")";
+        // The request holds the same value today; the rule replaces it with the producer's value on every run.
+        return "[" + confidence + "] " + location + "  " + valuePreview + "  →  {{" + variableName + chain + "}}  ←  "
+                + producerStepName + ": " + source;
     }
 }

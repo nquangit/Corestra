@@ -7,6 +7,7 @@ import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
 import dev.nquangit.corestra.flow.rule.ExtractRule;
 import dev.nquangit.corestra.flow.rule.InjectRule;
+import dev.nquangit.corestra.http.transform.JsonCast;
 
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
@@ -56,8 +57,8 @@ public final class InjectionSuggestionService {
             int dot = key.lastIndexOf('.');
             String store = dot < 0 ? "Stored" : key.substring(0, dot);
             variables.putIfAbsent(key.substring(dot + 1).toLowerCase(Locale.ROOT),
-                    new VariableSource(key, store, "name match"));
-            if (valueMatchable(value)) byValue.putIfAbsent(value, new VariableSource(key, store, "value match"));
+                    new VariableSource(key, store, "name match", value));
+            if (valueMatchable(value)) byValue.putIfAbsent(value, new VariableSource(key, store, "value match", value));
         });
         if (variables.isEmpty()) return List.of();
         Matcher matcher = new Matcher(variables, byValue);
@@ -122,7 +123,7 @@ public final class InjectionSuggestionService {
             for (ExtractRule rule : step.extractRules()) {
                 if (rule.enabled()) {
                     result.put(rule.targetVariableName().toLowerCase(Locale.ROOT),
-                            new VariableSource(rule.targetVariableName(), step.name(), rule.name()));
+                            new VariableSource(rule.targetVariableName(), step.name(), rule.name(), null));
                 }
             }
         }
@@ -165,7 +166,7 @@ public final class InjectionSuggestionService {
             String path = prefix.isEmpty() ? entry.getKey() : prefix + "." + entry.getKey();
             JsonNode value = entry.getValue();
             matcher.add(suggestions, entry.getKey(), value.isValueNode() ? value.asText() : "",
-                    InjectRule.Target.REQUEST_JSON_PATH, path);
+                    InjectRule.Target.REQUEST_JSON_PATH, path, value.toString(), JsonCast.forNode(value));
             if (value.isObject()) {
                 walkJsonObject(suggestions, matcher, value, path, depth + 1);
             }
@@ -181,19 +182,28 @@ public final class InjectionSuggestionService {
     private record Matcher(Map<String, VariableSource> byName, Map<String, VariableSource> byValue) {
         void add(List<Suggestion> suggestions, String candidateName, String literalValue,
                  InjectRule.Target target, String selector) {
+            add(suggestions, candidateName, literalValue, target, selector, literalValue, null);
+        }
+
+        /** {@code shown} is the current value as displayed; {@code cast} keeps a typed JSON field typed. */
+        void add(List<Suggestion> suggestions, String candidateName, String literalValue,
+                 InjectRule.Target target, String selector, String shown, String cast) {
             VariableSource source = byName.get(candidateName.toLowerCase(Locale.ROOT));
             if (source == null && valueMatchable(literalValue)) source = byValue.get(literalValue);
-            if (source != null) addRule(suggestions, source, target, selector);
+            if (source != null) addRule(suggestions, source, target, selector, shown, cast);
         }
     }
 
     private static void addRule(List<Suggestion> suggestions, VariableSource source,
-                                InjectRule.Target target, String selector) {
+                                InjectRule.Target target, String selector, String shown, String cast) {
+        // A typed JSON field keeps its type only when the known new value fits it (unknown values: the injector keeps it).
+        List<String> transforms = cast != null && source.value() != null && JsonCast.valid(cast, source.value())
+                ? List.of(cast) : List.of();
         InjectRule rule = new InjectRule(UUID.randomUUID().toString(),
                 "Inject " + source.variableName() + " into " + selector, true, target, selector,
                 InjectRule.ValueSourceType.VARIABLE, source.variableName(), "",
-                InjectRule.WriteStrategy.OVERWRITE);
-        suggestions.add(new Suggestion(rule, source.stepName(), source.ruleName()));
+                InjectRule.WriteStrategy.OVERWRITE, transforms);
+        suggestions.add(new Suggestion(rule, source.stepName(), source.ruleName(), shown, source.value()));
     }
 
     private static boolean looksLikeJson(String body) {
@@ -205,14 +215,31 @@ public final class InjectionSuggestionService {
     }
 
     /** Suggested rule and the extractor that made its variable available. */
-    public record Suggestion(InjectRule rule, String sourceStepName, String sourceRuleName) {
-        /** Human-readable review label. */
+    /**
+     * @param currentValue the value the request holds now, as shown (JSON fields as JSON: {@code 1024}, {@code "abc"})
+     * @param injectedValue the value the rule will write, or null when an earlier step extracts it at run time
+     */
+    public record Suggestion(InjectRule rule, String sourceStepName, String sourceRuleName,
+                             String currentValue, String injectedValue) {
+        public Suggestion(InjectRule rule, String sourceStepName, String sourceRuleName) {
+            this(rule, sourceStepName, sourceRuleName, null, null);
+        }
+
+        /** Human-readable review label: where, current value → new value, and where the new value comes from. */
         public String displayLabel() {
-            return rule.target() + "  " + rule.targetSelector() + "  ←  " + rule.valueSourceKey()
-                    + "  (" + sourceStepName + " / " + sourceRuleName + ")";
+            String chain = rule.transformChain().isEmpty() ? "" : "|" + String.join("|", rule.transformChain());
+            String now = currentValue == null ? "" : "  " + clip(currentValue) + "  →";
+            String next = injectedValue == null ? "" : " = " + clip(injectedValue);
+            return rule.target() + "  " + rule.targetSelector() + now + "  {{" + rule.valueSourceKey() + chain + "}}"
+                    + next + "  (" + sourceStepName + " / " + sourceRuleName + ")";
+        }
+
+        private static String clip(String value) {
+            String line = value.replaceAll("\\s+", " ");
+            return line.isEmpty() ? "(empty)" : line.length() <= 40 ? line : line.substring(0, 40) + "…";
         }
     }
 
-    private record VariableSource(String variableName, String stepName, String ruleName) {
+    private record VariableSource(String variableName, String stepName, String ruleName, String value) {
     }
 }
