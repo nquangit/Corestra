@@ -76,12 +76,12 @@ public final class CorestraHotkeyRegistrar implements AutoCloseable {
                 this::selectSession);
         register(HotKeyContext.HTTP_MESSAGE_EDITOR, "Corestra: insert session variable", hotkeys.insertVariable(),
                 this::insertVariable);
-        // Burp's hotkey API only fires in message contexts; TOTP codes are wanted from any Burp window.
+        // Burp's hotkey API only fires in message contexts; credentials/TOTP codes are wanted from any Burp window.
         try {
-            totpHotkey = GlobalHotkey.register(hotkeys.totpCodes(), anchor -> TotpCodeAction.choose(anchor,
-                    authProfiles, TotpCodeAction::toClipboard, System::currentTimeMillis));
+            totpHotkey = GlobalHotkey.register(hotkeys.totpCodes(), anchor -> CredentialCopyAction.choose(anchor,
+                    authProfiles, CredentialCopyAction::toClipboard, System::currentTimeMillis));
         } catch (RuntimeException exception) {
-            log.accept("Corestra: could not register hotkey " + hotkeys.totpCodes() + " (TOTP codes): " + exception.getMessage());
+            log.accept("Corestra: could not register hotkey " + hotkeys.totpCodes() + " (Copy credential): " + exception.getMessage());
         }
     }
 

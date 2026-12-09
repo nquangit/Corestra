@@ -90,7 +90,7 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
     }
 
     /**
-     * Full constructor: also offers "Copy TOTP code" (from {@code authProfiles}) and, in editable editors,
+     * Full constructor: also offers "Copy credential" (from {@code authProfiles}) and, in editable editors,
      * "Insert session variable" (values from {@code templateValues}).
      */
     public CorestraContextMenuProvider(FlowWorkspaceController controller, AccessUiController accessController,
@@ -199,28 +199,28 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
     }
 
     private JMenuItem totpMenu(Component anchor, String hotkey) {
-        List<TotpCodeAction.Entry> entries = TotpCodeAction.entries(authProfiles.get());
-        String title = TotpCodeAction.TITLE + CorestraHotkeys.suffix(hotkey);
+        List<CredentialCopyAction.Entry> entries = CredentialCopyAction.entries(authProfiles.get());
+        String title = CredentialCopyAction.TITLE + CorestraHotkeys.suffix(hotkey);
         if (entries.isEmpty()) {
-            JMenuItem none = new JMenuItem(title + "  (no TOTP secrets)");
+            JMenuItem none = new JMenuItem(title + "  (no credentials)");
             none.setEnabled(false);
-            none.setToolTipText(TotpCodeAction.NONE);
+            none.setToolTipText(CredentialCopyAction.NONE);
             return none;
         }
         JMenu menu = new JMenu(title);
         long now = System.currentTimeMillis();
-        for (TotpCodeAction.Entry entry : entries) {
-            String detail = TotpCodeAction.detail(entry, now);
+        for (CredentialCopyAction.Entry entry : entries) {
+            String detail = CredentialCopyAction.detail(entry, now);
             JMenuItem item = new JMenuItem(entry.label() + "  —  " + detail);
-            item.setEnabled(!detail.startsWith("invalid:"));
-            // The code is recomputed on click: the one shown may have rolled over while the menu was open.
+            item.setEnabled(!entry.totp() || !detail.startsWith("invalid:"));
+            // A TOTP code is recomputed on click: the one shown may have rolled over while the menu was open.
             item.addActionListener(e -> Toast.show(anchor,
-                    TotpCodeAction.copy(entry, System.currentTimeMillis(), TotpCodeAction::toClipboard)));
+                    CredentialCopyAction.copy(entry, System.currentTimeMillis(), CredentialCopyAction::toClipboard)));
             menu.add(item);
         }
         menu.addSeparator();
         JMenuItem live = new JMenuItem("Live picker…");
-        live.addActionListener(e -> TotpCodeAction.choose(anchor, authProfiles, TotpCodeAction::toClipboard,
+        live.addActionListener(e -> CredentialCopyAction.choose(anchor, authProfiles, CredentialCopyAction::toClipboard,
                 System::currentTimeMillis));
         menu.add(live);
         return menu;

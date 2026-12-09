@@ -204,8 +204,8 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   JTable copy/cut so raw cells (secrets) never reach the clipboard. Feedback via `ui.component.Toast`.
 - Hotkeys (`actions.CorestraHotkeys`/`CorestraHotkeyRegistrar`, user prefs, Project > Extension): Ctrl+Alt+F/J send
   selection via `actions.FlowSender` (shared with the context menu); Ctrl+Alt+H inserts a session header from
-  `session.SessionHeaderChoices`; Ctrl+Alt+O (`actions.TotpCodeAction`, AWT-wide via `actions.GlobalHotkey`, not Burp's hotkey API) copies a live
-  TOTP code from any Burp window; Ctrl+Alt+V (`actions.InsertVariableAction`) inserts `{{auth.*}}`/`{{credentials.*}}`/
+  `session.SessionHeaderChoices`; Ctrl+Alt+O (`actions.CredentialCopyAction`, AWT-wide via `actions.GlobalHotkey`, not Burp's hotkey API) copies any
+  Auth Profile credential raw, or a live TOTP code for otpauth values, from any Burp window (`ChooserPopup.filter` matches every word); Ctrl+Alt+V (`actions.InsertVariableAction`) inserts `{{auth.*}}`/`{{credentials.*}}`/
   `{{session.*}}`/`{{totp:...}}` at the caret. `CorestraSessionHttpHandler` renders those placeholders
   (`session.RequestTemplateRenderer`, values from `SessionManager.requestTemplateValues`) in any request a session
   handles, before injection rules. Ctrl+Alt+S "Select session" (`actions.SessionSelectAction`) lists every Session

@@ -16,40 +16,46 @@ import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
 /**
- * "TOTP codes": lists every Auth Profile TOTP credential (stored as an otpauth URI) with its current
- * code and seconds left; picking one copies a code computed at that moment to the clipboard.
+ * "Copy credential": lists every non-blank Auth Profile credential. Plain values are shown and copied raw;
+ * TOTP secrets (otpauth URIs) show their current code and seconds left, and picking one copies a code
+ * computed at that moment.
  */
-public final class TotpCodeAction {
-    static final String TITLE = "Copy TOTP code";
-    static final String NONE = "Corestra: no TOTP secrets yet. Add one in Access Testing > Auth Profiles > TOTP.";
+public final class CredentialCopyAction {
+    static final String TITLE = "Copy credential";
+    static final String NONE = "Corestra: no credentials yet. Add them in Authentication > Auth Profiles.";
 
-    private TotpCodeAction() {
+    private CredentialCopyAction() {
     }
 
     /**
-     * One TOTP credential.
+     * One credential.
      *
      * @param profile Auth Profile label (duplicate names get a position suffix)
      * @param role Auth Profile role, may be empty
      * @param key credential key
-     * @param secret otpauth URI
+     * @param secret stored value (an otpauth URI for TOTP)
      * @param enabled whether the Auth Profile is enabled
      */
     public record Entry(String profile, String role, String key, String secret, boolean enabled) {
+        /** Whether the value is a TOTP secret (its code is copied, not the value). */
+        public boolean totp() {
+            return Totp.isUri(secret);
+        }
+
         /** Row label: profile (role) · key, marked when the profile is off. */
         public String label() {
             return profile + (role.isBlank() ? "" : " (" + role + ")") + "  ·  " + key + (enabled ? "" : "  (off)");
         }
     }
 
-    /** TOTP credentials of every Auth Profile, in profile order. */
+    /** Non-blank credentials of every Auth Profile, in profile order. */
     public static List<Entry> entries(List<AuthProfile> profiles) {
         List<String> names = UniqueLabels.of(profiles.stream().map(AuthProfile::name).toList());
         List<Entry> entries = new ArrayList<>();
         for (int i = 0; i < profiles.size(); i++) {
             AuthProfile profile = profiles.get(i);
             for (Map.Entry<String, String> credential : profile.credentials().entrySet()) {
-                if (Totp.isUri(credential.getValue())) {
+                if (credential.getValue() != null && !credential.getValue().isBlank()) {
                     entries.add(new Entry(names.get(i), profile.role(), credential.getKey(), credential.getValue(),
                             profile.enabled()));
                 }
@@ -58,8 +64,11 @@ public final class TotpCodeAction {
         return List.copyOf(entries);
     }
 
-    /** Row detail: {@code 123 456 · 17s}, or why the secret is unusable. */
+    /** Row detail: the raw value, or for TOTP {@code 123 456 · 17s} / why the secret is unusable. */
     public static String detail(Entry entry, long epochMillis) {
+        if (!entry.totp()) {
+            return entry.secret();
+        }
         try {
             return spaced(Totp.code(entry.secret(), epochMillis)) + "  ·  "
                     + Totp.secondsRemaining(entry.secret(), epochMillis) + "s";
@@ -73,6 +82,10 @@ public final class TotpCodeAction {
      * less) is still copied, with a warning.
      */
     public static String copy(Entry entry, long epochMillis, Consumer<String> clipboard) {
+        if (!entry.totp()) {
+            clipboard.accept(entry.secret());
+            return "Corestra: copied " + entry.key() + " (" + entry.profile() + ")";
+        }
         try {
             String code = Totp.code(entry.secret(), epochMillis);
             int remaining = Totp.secondsRemaining(entry.secret(), epochMillis);
@@ -89,7 +102,7 @@ public final class TotpCodeAction {
     public static List<ChooserPopup.Option> options(List<Entry> entries, long epochMillis, Consumer<Entry> onPick) {
         return entries.stream().map(entry -> {
             String detail = detail(entry, epochMillis);
-            boolean valid = !detail.startsWith("invalid:");
+            boolean valid = !entry.totp() || !detail.startsWith("invalid:");
             return new ChooserPopup.Option(entry.label(), detail, false, false,
                     valid ? () -> onPick.accept(entry) : null);
         }).toList();
@@ -104,7 +117,7 @@ public final class TotpCodeAction {
             return;
         }
         Consumer<Entry> pick = entry -> Toast.show(anchor, copy(entry, clock.getAsLong(), clipboard));
-        ChooserPopup.show(anchor, TITLE, "Enter copies the current code to the clipboard",
+        ChooserPopup.show(anchor, TITLE, "Type to filter (e.g. alice pass) · Enter copies; TOTP codes are computed on copy",
                 () -> options(entries, clock.getAsLong(), pick), 1000);
     }
 

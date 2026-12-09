@@ -39,7 +39,7 @@ public final class HotkeySettingsPanel extends JPanel {
         // Two compact rows of label + field pairs so the panel fits a ~1280 px Burp window.
         field(0, 0, "Add to Flowise flow…", addToFlow, tip);
         field(0, 1, "Send to Manual flow…", sendToManual, tip);
-        field(0, 2, "TOTP codes (anywhere in Burp)", totpCodes, tip + " Works in every Burp window, not only message editors.");
+        field(0, 2, "Copy credential / TOTP (anywhere in Burp)", totpCodes, tip + " Works in every Burp window, not only message editors.");
         field(1, 0, "Add session header (editor)", sessionHeader, tip);
         field(1, 1, "Select session (editor)", selectSession, tip);
         field(1, 2, "Insert session variable (editor)", insertVariable, tip);

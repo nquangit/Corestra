@@ -61,11 +61,14 @@ public final class ChooserPopup {
     private ChooserPopup() {
     }
 
-    /** Rows matching {@code query} (case-insensitive substring of label or detail); action rows always stay. */
+    /** Rows whose label or detail contains every word of {@code query} (case-insensitive); action rows always stay. */
     public static List<Option> filter(List<Option> options, String query) {
         String q = query == null ? "" : query.strip().toLowerCase(Locale.ROOT);
-        return options.stream().filter(o -> o.action() || q.isEmpty()
-                || o.label().toLowerCase(Locale.ROOT).contains(q) || o.detail().toLowerCase(Locale.ROOT).contains(q)).toList();
+        String[] words = q.isEmpty() ? new String[0] : q.split("\\s+");
+        return options.stream().filter(o -> {
+            String text = (o.label() + "\n" + o.detail()).toLowerCase(Locale.ROOT);
+            return o.action() || java.util.Arrays.stream(words).allMatch(text::contains);
+        }).toList();
     }
 
     /**
