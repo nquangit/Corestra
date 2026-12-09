@@ -118,8 +118,13 @@ class TemplateRendererTest {
     }
 
     @Test
-    void reportsStrayClosingBraces() {
-        assertMalformed("abc }} def", VariableErrorType.MALFORMED_PLACEHOLDER, "}}");
+    void keepsStrayClosingBracesAsLiteralText() {
+        String body = "{\"user\":{\"name\":\"{{auth.token}}\"}}";
+        RenderResult result = renderer(key -> Optional.empty()).render(body, ScopedVariableStore.empty(), RenderMode.STRICT);
+
+        assertEquals(body, result.rendered());
+        assertEquals(1, result.unresolvedVariables().size());
+        assertEquals(VariableErrorType.MISSING_VARIABLE, result.unresolvedVariables().get(0).errorType());
     }
 
     @Test
@@ -128,7 +133,7 @@ class TemplateRendererTest {
     }
 
     @Test
-    void extraClosingBracesResolveValidPlaceholderAndReportStrayClosing() {
+    void extraClosingBracesResolveValidPlaceholderAndKeepStrayClosing() {
         TemplateRenderer renderer = renderer(key -> Optional.empty());
         ScopedVariableStore store = ScopedVariableStore.empty().withAuth("token", "abc");
         String template = "abc {{auth.token}} }} def";
@@ -138,9 +143,7 @@ class TemplateRendererTest {
         assertEquals("abc abc }} def", result.rendered());
         assertEquals(List.of(new ScopedVariableRef(VariableScope.AUTH, "token")),
                 renderer.findVariableRefs(template, RenderMode.STRICT));
-        UnresolvedVariable unresolved = result.unresolvedVariables().getFirst();
-        assertEquals("}}", unresolved.placeholder());
-        assertEquals(unresolved.placeholder(), template.substring(unresolved.startOffset(), unresolved.endOffset()));
+        assertEquals(List.of(), result.unresolvedVariables());
     }
 
     @Test

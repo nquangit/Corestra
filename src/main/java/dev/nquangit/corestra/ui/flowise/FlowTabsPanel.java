@@ -383,6 +383,13 @@ public final class FlowTabsPanel extends JTabbedPane {
             JMenuItem createTemplates = new JMenuItem("Create Templates from Flow Steps");
             createTemplates.addActionListener(e -> createTemplatesFromFlowSteps(flow));
             menu.add(createTemplates);
+
+            JMenuItem createProvider = new JMenuItem("Create Auth Provider from Flow…");
+            createProvider.setToolTipText("Opens the Auth Provider editor with this flow as the login flow");
+            createProvider.addActionListener(e -> currentFlow(flow).ifPresent(current ->
+                    dev.nquangit.corestra.ui.access.AuthProviderEditor.createFromFlow(this, accessController, current)));
+            createProvider.setEnabled(!accessController.isPlanRunning());
+            menu.add(createProvider);
         }
 
         menu.addSeparator();

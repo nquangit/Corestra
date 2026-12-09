@@ -74,12 +74,8 @@ public final class TemplateRenderer {
             int nextOpen = template.indexOf("{{", cursor);
             int nextClose = template.indexOf("}}", cursor);
             if (nextClose >= 0 && (nextOpen < 0 || nextClose < nextOpen)) {
-                rendered.append(template, cursor, nextClose);
-                String placeholder = template.substring(nextClose, nextClose + 2);
-                rendered.append(placeholder);
-                unresolvedVariables.add(unresolved(placeholder, "", Optional.empty(),
-                        VariableErrorType.MALFORMED_PLACEHOLDER,
-                        "Stray closing braces", nextClose, nextClose + 2));
+                // A lone "}}" is literal text (nested JSON such as {"a":{"b":1}}), as in Flowise.
+                rendered.append(template, cursor, nextClose + 2);
                 cursor = nextClose + 2;
                 continue;
             }
