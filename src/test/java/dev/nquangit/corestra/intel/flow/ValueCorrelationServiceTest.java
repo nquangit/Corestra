@@ -57,8 +57,10 @@ class ValueCorrelationServiceTest {
         CorrelationSuggestion path = byLocation(suggestions, "Path segment 3").orElseThrow();
         assertEquals("userId", path.variableName());
         assertEquals(SuggestionConfidence.MEDIUM, path.confidence());
-        CorrelationSuggestion json = byLocation(suggestions, "JSON userId").orElseThrow();
+        CorrelationSuggestion json = byLocation(suggestions, "JSON userId (number)").orElseThrow();
         assertEquals("userId", json.variableName(), "one value gets one variable across locations");
+        assertEquals(List.of("number"), json.injectRule().transformChain(), "a numeric JSON field stays numeric");
+        assertTrue(json.displayLabel().contains("4821  →  {{userId|number}}"), json.displayLabel());
 
         assertTrue(byLocation(suggestions, "Query csrf").isPresent());
         assertTrue(byLocation(suggestions, "Cookie theme").isEmpty());

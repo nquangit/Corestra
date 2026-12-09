@@ -76,6 +76,28 @@ class InjectionSuggestionServiceTest {
         assertEquals(InjectRule.Target.REQUEST_QUERY_PARAMETER, result.getFirst().rule().target());
     }
 
+    @Test
+    void jsonSuggestionsShowCurrentAndNewValuesAndKeepTheFieldType() {
+        FlowStep login = step("login", new StoredRequestTemplate("POST", "https", "example.test", 443, "/login",
+                List.of("Content-Type: application/json"), "{\"tenantId\":7,\"user\":\"bob\",\"otp\":123}"),
+                List.of(), List.of());
+        List<InjectionSuggestionService.Suggestion> result = new InjectionSuggestionService().suggest(flow(login), login,
+                java.util.Map.of("data.tenantId", "42", "credentials.user", "alice", "credentials.otp", "abc"));
+
+        var tenant = result.stream().filter(s -> s.rule().targetSelector().equals("tenantId")).findFirst().orElseThrow();
+        assertEquals(List.of("number"), tenant.rule().transformChain());
+        assertEquals("7", tenant.currentValue());
+        assertEquals("42", tenant.injectedValue());
+        org.junit.jupiter.api.Assertions.assertTrue(tenant.displayLabel().contains("tenantId  7  →  {{data.tenantId|number}} = 42"), tenant.displayLabel());
+
+        var user = result.stream().filter(s -> s.rule().targetSelector().equals("user")).findFirst().orElseThrow();
+        assertEquals(List.of(), user.rule().transformChain());
+        assertEquals("\"bob\"", user.currentValue());
+
+        var otp = result.stream().filter(s -> s.rule().targetSelector().equals("otp")).findFirst().orElseThrow();
+        assertEquals(List.of(), otp.rule().transformChain(), "a non-numeric value cannot be cast to the field's number");
+    }
+
     private static ExtractRule extract(String variable) {
         return new ExtractRule(variable, "Extract " + variable, true, ExtractRule.SourceSide.RESPONSE,
                 ExtractRule.ExtractorType.HEADER, "X-" + variable, variable, List.of());

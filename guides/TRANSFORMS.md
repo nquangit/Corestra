@@ -176,6 +176,23 @@ Viết transform ngay trong placeholder bằng dấu `|`, áp dụng theo thứ 
 - Placeholder lặp lại vẫn dùng chung một giá trị gốc rồi mới transform, nên `{{runtime.uuid}}` và `{{runtime.uuid|uppercase}}` trong cùng request là cùng một UUID.
 - Transform sai tên hoặc lỗi được xử lý như biến thiếu: Repeater để nguyên placeholder trong request và ghi "left unresolved" vào **Extensions > Corestra > Output**; Flowise và Manual Testing dừng, báo lỗi theo tên biến; Access báo `TRANSFORM_FAILED` và chặn template. Thông báo lỗi không chứa giá trị.
 
+### Ép kiểu JSON: `number`, `bool`, `json`
+
+Placeholder chiếm trọn một chuỗi JSON và kết thúc bằng một trong ba transform này sẽ được gửi **không có nháy kép**. Template vẫn là JSON hợp lệ (chế độ Pretty của Burp hiển thị bình thường), còn request gửi đi mang đúng kiểu dữ liệu.
+
+| Viết trong template | Gửi đi |
+| --- | --- |
+| `"userId": "{{data.id\|number}}"` | `"userId": 1024` |
+| `"admin": "{{data.admin\|bool}}"` | `"admin": true` |
+| `"filter": "{{data.f\|json}}"` | `"filter": {"a":[1]}` |
+| `"id": "{{data.raw\|substring:0:4\|number}}"` | kết hợp được với transform khác |
+
+- Giá trị được kiểm tra trước khi gửi: `number` phải là số JSON, `bool` chỉ nhận `true`/`false`, `json` phải parse được. Sai thì báo lỗi và không gửi (Repeater để nguyên placeholder như biến thiếu).
+- Ở nơi khác (query, header, giữa một chuỗi dài) ba transform này chỉ kiểm tra rồi trả nguyên giá trị.
+- Rule JSON path có transform chain kết thúc bằng `number`/`bool`/`json` ghi đúng kiểu đó, kể cả khi field đang là chuỗi hoặc chưa có. Không có ép kiểu thì rule giữ kiểu của giá trị cũ.
+- Chuyển flow sang Manual Testing: Corestra tự chọn ép kiểu theo field gốc (số → `|number`, boolean → `|bool`, object/mảng → `|json`, chuỗi → `|jsonEscape`).
+- Suggest/Analyze của Flowise hiện mỗi gợi ý dạng *giá trị hiện tại → `{{biến}}` = giá trị mới* và tự thêm ép kiểu khi field là số/boolean.
+
 Nếu một transform lỗi (unknown operation, regex/Base64 sai, substring vượt giới hạn…), toàn bộ extract/inject rule bị bỏ qua với diagnostic chỉ rõ operation và vị trí. Giá trị trung gian không được inject/lưu vào biến. Một chain đúng cú pháp vẫn có thể lỗi với dữ liệu runtime có độ dài hoặc định dạng khác mẫu.
 
 Để tránh `Bearer Bearer ...`, giữ token thuần trong state hoặc bỏ một prefix bằng `stripPrefix:Bearer ` trước khi thêm prefix mới. Thứ tự ví dụ:

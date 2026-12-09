@@ -53,6 +53,8 @@ final class ValueTransformHelp {
             group:NAME                        Run a project transform group (Groups menu)
             htmlDecode / htmlEncode           HTML entities (&amp; &#39; &#x27;) ↔ text; encodes & < > " '
             jsonEscape / jsonUnescape         Body of a JSON string (no quotes); \\uXXXX, surrogate pairs
+            number / bool / json              JSON type, last in the chain: "{{id|number}}" sends 42 (quotes dropped);
+                                              a JSON path rule writes that type. Invalid value → error
             unicodeUnescape                   \\uXXXX and \\xHH → characters; \\\\ and other backslashes kept
                                               A run of \\xHH is UTF-8 (\\xE2\\x80\\x99 → ’), else Latin-1
             gunzip / inflate[:raw]            Decompress raw bytes → raw bytes (zlib or raw deflate); max 16 MiB

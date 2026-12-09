@@ -61,6 +61,15 @@ public final class JsonBodyInjector {
      * @return an {@link InjectionOutcome} carrying the mutated JSON or a failure message
      */
     public InjectionOutcome inject(String body, String jsonPath, String value, WriteStrategy strategy) {
+        return inject(body, jsonPath, value, strategy, null);
+    }
+
+    /**
+     * Like {@link #inject(String, String, String, WriteStrategy)}, but {@code cast} ({@code number}, {@code bool},
+     * {@code json}; see {@link dev.nquangit.corestra.http.transform.JsonCast}) fixes the written node's type instead
+     * of keeping the type of the value being replaced; null keeps the existing behaviour.
+     */
+    public InjectionOutcome inject(String body, String jsonPath, String value, WriteStrategy strategy, String cast) {
         Objects.requireNonNull(body, "body");
         Objects.requireNonNull(jsonPath, "jsonPath");
         Objects.requireNonNull(value, "value");
@@ -80,7 +89,7 @@ public final class JsonBodyInjector {
 
         List<PathStep> steps = parsePath(jsonPath);
         if (steps == null && JsonPathSelector.isQuery(jsonPath)) {
-            return injectQuery(root, jsonPath, value, strategy);
+            return injectQuery(root, jsonPath, value, strategy, cast);
         }
         if (steps == null) {
             return InjectionOutcome.failure("Invalid JSON path '" + jsonPath + "'");
@@ -141,7 +150,12 @@ public final class JsonBodyInjector {
             }
         }
 
-        JsonNode replacement = typedValue(existing, value);
+        JsonNode replacement;
+        try {
+            replacement = cast == null ? typedValue(existing, value) : castValue(cast, value);
+        } catch (JsonProcessingException | NumberFormatException e) {
+            return InjectionOutcome.failure("Value is not valid for cast '" + cast + "'");
+        }
         if (leaf.isIndex()) {
             ((ArrayNode) current).set(leaf.index(), replacement);
         } else {
@@ -159,7 +173,7 @@ public final class JsonBodyInjector {
      * Writes every existing node a JSONPath query ({@code $..token}, filters, {@code ['a.b']})
      * selects. Queries never create fields: no match is a failure.
      */
-    private InjectionOutcome injectQuery(JsonNode root, String jsonPath, String value, WriteStrategy strategy) {
+    private InjectionOutcome injectQuery(JsonNode root, String jsonPath, String value, WriteStrategy strategy, String cast) {
         if (JsonPathSelector.validate(jsonPath).isPresent()) {
             return InjectionOutcome.failure("Invalid JSON path '" + jsonPath + "'");
         }
@@ -175,7 +189,12 @@ public final class JsonBodyInjector {
             if (strategy != WriteStrategy.OVERWRITE && existing != null && !existing.isNull() && !existing.isMissingNode()) {
                 continue;
             }
-            JsonNode replacement = typedValue(existing, value);
+            JsonNode replacement;
+        try {
+            replacement = cast == null ? typedValue(existing, value) : castValue(cast, value);
+        } catch (JsonProcessingException | NumberFormatException e) {
+            return InjectionOutcome.failure("Value is not valid for cast '" + cast + "'");
+        }
             if (location.field() == null) ((ArrayNode) location.parent()).set(location.index(), replacement);
             else ((ObjectNode) location.parent()).set(location.field(), replacement);
             written++;
@@ -214,6 +233,17 @@ public final class JsonBodyInjector {
             }
         }
         return TextNode.valueOf(value);
+    }
+
+    /** A node of the cast's type; the value was already validated by the {@code number}/{@code bool}/{@code json} transform. */
+    private JsonNode castValue(String cast, String value) throws JsonProcessingException {
+        String text = value.strip();
+        return switch (cast) {
+            case "number" -> text.matches("-?[0-9]+") ? EXACT_NODES.numberNode(new java.math.BigInteger(text))
+                    : EXACT_NODES.numberNode(new BigDecimal(text));
+            case "bool" -> BooleanNode.valueOf(Boolean.parseBoolean(text));
+            default -> mapper.readTree(text);
+        };
     }
 
     /**

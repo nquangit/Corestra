@@ -403,7 +403,10 @@ public final class ValueCorrelationService {
                 collectJsonLeaves(node.get(index), path + "[" + index + "]", values, depth + 1);
             }
         } else if ((node.isTextual() || node.isNumber()) && !path.isEmpty()) {
-            values.add(RequestValue.exact(Target.REQUEST_JSON_PATH, path, node.asText(), "JSON " + path));
+            values.add(node.isNumber()
+                    ? new RequestValue(RequestKind.EXACT, Target.REQUEST_JSON_PATH, path, node.asText(), -1,
+                    "JSON " + path + " (number)", List.of("number"))
+                    : RequestValue.exact(Target.REQUEST_JSON_PATH, path, node.asText(), "JSON " + path));
         }
     }
 
@@ -658,8 +661,13 @@ public final class ValueCorrelationService {
 
     private enum RequestKind { EXACT, HEADER, PATH }
 
+    /** {@code transforms} are added to an EXACT rule: {@code number} keeps a numeric JSON field numeric. */
     private record RequestValue(RequestKind kind, Target target, String name, String value, int segmentIndex,
-                                String description) {
+                                String description, List<String> transforms) {
+        RequestValue(RequestKind kind, Target target, String name, String value, int segmentIndex, String description) {
+            this(kind, target, name, value, segmentIndex, description, List.of());
+        }
+
         static RequestValue exact(Target target, String name, String value, String description) {
             return new RequestValue(RequestKind.EXACT, target, name, value, -1, description);
         }
@@ -692,7 +700,7 @@ public final class ValueCorrelationService {
             String ruleName = "Inject {{" + variable + "}} into " + description;
             return switch (kind) {
                 case EXACT -> new InjectRule(id, ruleName, true, target, name,
-                        InjectRule.ValueSourceType.VARIABLE, variable, "", InjectRule.WriteStrategy.OVERWRITE);
+                        InjectRule.ValueSourceType.VARIABLE, variable, "", InjectRule.WriteStrategy.OVERWRITE, transforms);
                 case HEADER -> {
                     if (value.equals(matchedValue)) {
                         yield new InjectRule(id, ruleName, true, target, name,

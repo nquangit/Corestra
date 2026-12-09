@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
 import dev.nquangit.corestra.flow.rule.InjectValueTemplate;
+import dev.nquangit.corestra.http.transform.JsonCast;
 import dev.nquangit.corestra.http.transform.PlaceholderPipe;
 import dev.nquangit.corestra.http.transform.ValueTransformService;
 import dev.nquangit.corestra.http.transform.DynamicValues;
@@ -35,6 +36,7 @@ public final class ManualRequestTemplate {
         for (int cursor = 0; cursor < text.length();) {
             if (text.startsWith("\\{{", cursor)) { result.append("{{"); cursor += 3; continue; }
             if (!text.startsWith("{{", cursor)) { result.append(text.charAt(cursor++)); continue; }
+            int start = cursor;
             int end = text.indexOf("}}", cursor + 2);
             if (end < 0) throw new IllegalArgumentException("Unclosed manual template placeholder");
             String expression = text.substring(cursor + 2, end);
@@ -60,7 +62,12 @@ public final class ManualRequestTemplate {
                     value = converted.value();
                 }
             }
-            result.append(value); cursor = end + 2;
+            cursor = end + 2;
+            if (JsonCast.of(parsed.transforms()).isPresent() && JsonCast.quoted(text, start, cursor)) {
+                result.setLength(result.length() - 1); // "{{id|number}}" -> 42: drop the JSON string's quotes
+                cursor++;
+            }
+            result.append(value);
         }
         return result.toString();
     }

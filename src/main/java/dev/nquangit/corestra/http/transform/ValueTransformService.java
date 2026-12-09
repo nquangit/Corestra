@@ -430,6 +430,7 @@ public final class ValueTransformService {
             case "jsonescape" -> jsonEscape(value);
             case "jsonunescape" -> jsonUnescape(value);
             case "unicodeunescape" -> unicodeUnescape(value);
+            case "number", "bool", "json" -> JsonCast.check(operation, value);
             case "hexencode" -> HexFormat.of().formatHex(value.getBytes(StandardCharsets.UTF_8));
             case "md5", "sha1", "sha256", "sha512", "crc32" ->
                     checksum(value.getBytes(StandardCharsets.UTF_8), operation);
