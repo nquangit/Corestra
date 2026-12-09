@@ -104,30 +104,35 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
     }
 
     private void showEditor(AuthProvider existing) {
-        AuthProviderFormPanel form = new AuthProviderFormPanel(existing == null
-                ? null
-                : AuthProviderFormModel.from(existing),
+        if (showEditor(this, controller, existing, existing == null ? null : AuthProviderFormModel.from(existing))) {
+            refresh();
+        }
+    }
+
+    /** Shows the add/edit dialog until saved or cancelled; {@code initial} null = blank form. */
+    static boolean showEditor(Component parent, AccessUiController controller,
+                              AuthProvider existing, AuthProviderFormModel initial) {
+        AuthProviderFormPanel form = new AuthProviderFormPanel(initial,
                 controller.flows(),
                 controller.canUpdateFlows() ? controller::updateFlow : null);
         while (true) {
-            if (!FormDialogs.showForm(this, form, existing == null ? "Add Auth Provider" : "Edit Auth Provider")) {
-                return;
+            if (!FormDialogs.showForm(parent, form, existing == null ? "Add Auth Provider" : "Edit Auth Provider")) {
+                return false;
             }
             try {
                 AuthProviderFlowAnalysis analysis = form.analysis();
                 if (analysis.hasErrors()) {
                     JOptionPane.showMessageDialog(
-                            this,
+                            parent,
                             form.blockingErrors(analysis),
                             "Auth Provider has blocking errors",
                             JOptionPane.ERROR_MESSAGE);
                     continue;
                 }
                 controller.saveAuthProvider(existing == null ? "" : existing.id(), form.toModel());
-                refresh();
-                return;
+                return true;
             } catch (IllegalArgumentException | IllegalStateException exception) {
-                JOptionPane.showMessageDialog(this, exception.getMessage(), "Invalid Auth Provider", JOptionPane.ERROR_MESSAGE);
+                JOptionPane.showMessageDialog(parent, exception.getMessage(), "Invalid Auth Provider", JOptionPane.ERROR_MESSAGE);
             }
         }
     }

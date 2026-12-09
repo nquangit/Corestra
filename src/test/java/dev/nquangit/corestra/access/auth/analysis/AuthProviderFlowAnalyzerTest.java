@@ -71,6 +71,18 @@ class AuthProviderFlowAnalyzerTest {
         assertTrue(valid.issues().stream().anyMatch(issue -> issue.title().contains("Keep-alive input")));
     }
 
+    @Test
+    void nestedJsonBodyIsNotAMalformedPlaceholder() {
+        FlowStep login = step(List.of(extract("token", ExtractRule.ExtractorType.HEADER, "X-Token", "token")), List.of())
+                .withRequestTemplate(new StoredRequestTemplate("POST", "https", "example.test", 443, "/sign-in",
+                        List.of("Content-Type: application/json"),
+                        "{\"user\":{\"email\":\"{{auth.username}}\",\"meta\":{\"os\":\"web\"}}}"));
+        AuthProviderFlowAnalysis analysis = analyzer.analyze(provider("login", List.of()),
+                List.of(flow("login", true, List.of(login))));
+        assertFalse(analysis.issues().stream().anyMatch(issue -> issue.title().equals("Malformed flow placeholder")), analysis.issues().toString());
+        assertTrue(analysis.requiredInputs().contains("auth.username"));
+    }
+
     private static AuthProvider withKeepAlive(AuthProvider p, AuthKeepAliveConfig config) {
         return new AuthProvider(p.id(), p.name(), p.description(), p.enabled(), p.loginFlowId(), p.refreshFlowId(),
                 p.validateFlowId(), p.injectionRules(), p.successRules(), p.failureRules(), p.fallbackPolicy(),
