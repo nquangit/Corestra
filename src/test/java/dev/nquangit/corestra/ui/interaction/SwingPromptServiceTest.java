@@ -4,6 +4,7 @@ import dev.nquangit.corestra.interaction.InteractiveInputConfig;
 import dev.nquangit.corestra.interaction.InteractionAbortedException;
 import dev.nquangit.corestra.session.SessionChoice;
 import dev.nquangit.corestra.session.SessionTrafficContext;
+import dev.nquangit.corestra.ui.component.UiTheme;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
 
@@ -47,6 +48,34 @@ class SwingPromptServiceTest {
                 assertEquals("Alice / admin", find(dialog, JComboBox.class).getSelectedItem().toString());
                 button(dialog, "Cancel").doClick();
             });
+            assertInstanceOf(InteractionAbortedException.class, assertThrows(ExecutionException.class,
+                    () -> value.get(5, TimeUnit.SECONDS)).getCause());
+        } finally { executor.shutdownNow(); }
+    }
+
+    @Test void unselectableSessionStaysOpenAndShowsItsReasonWithoutHtmlOrSecrets() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try (SwingPromptService prompts = new SwingPromptService(() -> null)) {
+            var context = new SessionTrafficContext("REPEATER", true, "GET", "api.test", "/api", List.of(), "", "https", 443);
+            SessionChoice unavailable = new SessionChoice("alice", "Alice / admin", 0,
+                    "not logged in", false);
+            Future<?> value = executor.submit(() -> prompts.choose(context, List.of(unavailable), 10));
+            JDialog dialog = awaitDialog();
+            SwingUtilities.invokeAndWait(() -> {
+                JComboBox<?> choices = find(dialog, JComboBox.class);
+                @SuppressWarnings("unchecked")
+                ListCellRenderer<SessionChoice> renderer = (ListCellRenderer<SessionChoice>) choices.getRenderer();
+                JLabel row = (JLabel) renderer.getListCellRendererComponent(new JList<>(), unavailable, 0, false, false);
+                assertEquals("Alice / admin — not logged in", row.getText());
+                assertFalse(row.getText().contains("<html>"));
+                assertEquals(UiTheme.pick(new Color(0x6B6B6B), new Color(0xA0A0A0)), row.getForeground());
+                button(dialog, "Continue").doClick();
+                assertEquals("Alice / admin: not logged in. Run Auth Now or pick another session.",
+                        label(dialog, "Run Auth Now").getText());
+            });
+            assertFalse(value.isDone(), "An unavailable choice must leave the popup open");
+            SwingUtilities.invokeAndWait(() -> button(dialog, "Cancel").doClick());
             assertInstanceOf(InteractionAbortedException.class, assertThrows(ExecutionException.class,
                     () -> value.get(5, TimeUnit.SECONDS)).getCause());
         } finally { executor.shutdownNow(); }
@@ -110,6 +139,14 @@ class SwingPromptServiceTest {
         for (Component child : parent.getComponents()) {
             if (child instanceof JButton button && button.getText().equals(text)) return button;
             if (child instanceof Container nested) { JButton found = button(nested, text); if (found != null) return found; }
+        }
+        return null;
+    }
+
+    private static JLabel label(Container parent, String text) {
+        for (Component child : parent.getComponents()) {
+            if (child instanceof JLabel label && label.getText().contains(text)) return label;
+            if (child instanceof Container nested) { JLabel found = label(nested, text); if (found != null) return found; }
         }
         return null;
     }

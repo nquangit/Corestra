@@ -511,26 +511,77 @@ public final class SessionManager {
                 SessionProfile current = repository.profile(profile.id()).orElse(null);
                 ExistingSessionSnapshot snapshot = existingUsableState(current, context);
                 if (snapshot == null) continue;
-                String label = names.get(i);
-                if (current.usesLinkedAuthProfile() && accessRepository != null) {
-                    AuthProfile actor = accessRepository.authProfile(current.linkedAuthProfileId()).orElse(null);
-                    if (actor != null) label += " — " + actor.name() + (actor.role().isBlank() ? "" : " / " + actor.role());
-                }
-                choices.add(new SessionChoice(current.id(), label, snapshot.state().expiresAtEpochMillis()));
+                choices.add(new SessionChoice(current.id(), choiceLabel(names.get(i), current),
+                        snapshot.state().expiresAtEpochMillis()));
             } finally { lock.unlock(); }
         }
         return List.copyOf(choices);
     }
 
+    /** Lists every enabled profile for Ask once, including unavailable choices with a safe status note. */
+    public List<SessionChoice> enabledSessionChoices(SessionTrafficContext context) {
+        Objects.requireNonNull(context, "context");
+        ArrayList<SessionChoice> choices = new ArrayList<>();
+        List<SessionProfile> profiles = repository.loadProfiles();
+        List<String> names = dev.nquangit.corestra.ui.component.UniqueLabels.of(
+                profiles.stream().map(SessionProfile::name).toList());
+        for (int i = 0; i < profiles.size(); i++) {
+            SessionProfile profile = profiles.get(i);
+            if (!profile.enabled()) continue;
+            ReentrantLock lock = lockFor(profile.id());
+            if (!lock.tryLock()) {
+                choices.add(new SessionChoice(profile.id(), choiceLabel(names.get(i), profile),
+                        profile.state().expiresAtEpochMillis(), "login in progress", false));
+                continue;
+            }
+            try {
+                SessionProfile current = repository.profile(profile.id()).orElse(null);
+                if (current == null || !current.enabled()) continue;
+                AuthProfile actor = current.usesLinkedAuthProfile() && accessRepository != null
+                        ? accessRepository.authProfile(current.linkedAuthProfileId()).orElse(null) : null;
+                ExistingSessionAssessment assessment = assessExistingSession(
+                        current, context, actor, false, true, true);
+                choices.add(new SessionChoice(current.id(), choiceLabel(names.get(i), current),
+                        assessment.state().expiresAtEpochMillis(), assessment.note(), assessment.snapshot() != null));
+            } finally { lock.unlock(); }
+        }
+        return List.copyOf(choices);
+    }
+
+    private String choiceLabel(String profileLabel, SessionProfile profile) {
+        String label = profileLabel;
+        if (profile.usesLinkedAuthProfile() && accessRepository != null) {
+            AuthProfile actor = accessRepository.authProfile(profile.linkedAuthProfileId()).orElse(null);
+            if (actor != null) label += " — " + actor.name() + (actor.role().isBlank() ? "" : " / " + actor.role());
+        }
+        return label;
+    }
+
     /** Revalidates the chosen existing session and captures its rules atomically, without re-login. */
     public SessionInjectionPlan prepareExistingSession(String id, SessionTrafficContext context) {
+        return prepareExistingSession(id, context, false);
+    }
+
+    /** Revalidates an existing session while allowing complete rules rendered from expired last values. */
+    public SessionInjectionPlan prepareExistingSessionAllowingExpired(String id, SessionTrafficContext context) {
+        return prepareExistingSession(id, context, true);
+    }
+
+    private SessionInjectionPlan prepareExistingSession(
+            String id, SessionTrafficContext context, boolean allowExpiredValues) {
         ReentrantLock lock = lockFor(id);
         if (!lock.tryLock()) throw new InteractionAbortedException("Selected session is being maintained; try again after it finishes");
         try {
             SessionProfile current = repository.profile(id).orElse(null);
-            ExistingSessionSnapshot snapshot = existingUsableState(current, context);
+            AuthProfile actor = current != null && current.usesLinkedAuthProfile() && accessRepository != null
+                    ? accessRepository.authProfile(current.linkedAuthProfileId()).orElse(null) : null;
+            ExistingSessionAssessment assessment = assessExistingSession(
+                    current, context, actor, false, true, allowExpiredValues);
+            ExistingSessionSnapshot snapshot = assessment.snapshot();
             if (snapshot == null) {
-                throw new InteractionAbortedException("Selected session is disabled, expired, or no longer usable");
+                String message = allowExpiredValues ? assessment.note()
+                        : "Selected session is disabled, expired, or no longer usable";
+                throw new InteractionAbortedException(message);
             }
             return new SessionInjectionPlan(id, authenticationGeneration(id), snapshot.rules(), authenticationRevision(current));
         } finally { lock.unlock(); }
@@ -597,36 +648,79 @@ public final class SessionManager {
 
     private ExistingSessionSnapshot existingUsableState(SessionProfile profile, SessionTrafficContext context,
                                                        AuthProfile actor, boolean holdsActorLock, boolean binding) {
-        if (profile == null || !profile.enabled()) return null;
-        SessionState state = profile.state();
+        return assessExistingSession(profile, context, actor, holdsActorLock, binding, false).snapshot();
+    }
+
+    private ExistingSessionAssessment assessExistingSession(
+            SessionProfile profile,
+            SessionTrafficContext context,
+            AuthProfile actor,
+            boolean holdsActorLock,
+            boolean binding,
+            boolean allowExpiredValues) {
+        SessionState state = profile == null ? SessionState.empty() : profile.state();
+        if (profile == null || !profile.enabled()) return ExistingSessionAssessment.unavailable(state, "Session Profile disabled");
         AuthProvider provider = null;
         if (profile.usesLinkedAuthProfile()) {
-            if (accessRepository == null) return null;
-            if (actor == null || !actor.enabled() || authManager == null || (!holdsActorLock && authManager.isAuthenticationInProgress(actor.id()))) return null;
-            if (!AuthProfile.MANUAL_PROVIDER_ID.equals(actor.providerId())) {
-                provider = accessRepository.authProvider(actor.providerId()).orElse(null);
-                if (provider == null || !provider.enabled()) return null;
+            if (accessRepository == null || actor == null || authManager == null) {
+                return ExistingSessionAssessment.unavailable(state, "Auth Profile unavailable");
             }
             state = linkedState(actor);
+            if (!actor.enabled()) return ExistingSessionAssessment.unavailable(state, "Auth Profile disabled");
+            if (!holdsActorLock && authManager.isAuthenticationInProgress(actor.id())) {
+                return ExistingSessionAssessment.unavailable(state, "login in progress");
+            }
+            if (!AuthProfile.MANUAL_PROVIDER_ID.equals(actor.providerId())) {
+                provider = accessRepository.authProvider(actor.providerId()).orElse(null);
+                if (provider == null) return ExistingSessionAssessment.unavailable(state, "Auth Provider unavailable");
+                if (!provider.enabled()) return ExistingSessionAssessment.unavailable(state, "Auth Provider disabled");
+            }
         }
-        if (state.missingOrExpired(clock.millis()) && (binding || hasAuthentication(profile) || !state.values().isEmpty())) return null;
+        long now = clock.millis();
+        boolean expired = state.expiresAtEpochMillis() > 0L && state.expiresAtEpochMillis() <= now;
+        if (state.missingOrExpired(now) && (binding || hasAuthentication(profile) || !state.values().isEmpty())
+                && !(allowExpiredValues && expired && !state.values().isEmpty())) {
+            return ExistingSessionAssessment.unavailable(state,
+                    expired && !state.values().isEmpty() ? "expired" : "not logged in");
+        }
         List<InjectRule> rules = renderedInjectionRules(profile, context.toolTypeName(), actor, provider);
-        if (rules.isEmpty() || rules.stream().anyMatch(rule -> rule.staticValue().isBlank()
-                || (binding && rule.writeStrategy() != InjectRule.WriteStrategy.OVERWRITE))) return null;
+        boolean hasConfiguredRule = profile.injectionRules().stream()
+                .anyMatch(rule -> rule.enabled() && rule.allowsTool(context.toolTypeName()))
+                || provider != null && provider.injectionRules().stream().anyMatch(rule -> rule.enabled())
+                || actor != null && (!actor.state().headers().isEmpty() || !actor.state().cookies().isEmpty());
+        if (rules.isEmpty()) return ExistingSessionAssessment.unavailable(state,
+                hasConfiguredRule ? "injection rule has no value" : "no injection rule for this tool");
+        if (rules.stream().anyMatch(rule -> rule.staticValue().isBlank())) {
+            return ExistingSessionAssessment.unavailable(state, "injection rule has no value");
+        }
+        if (binding && rules.stream().anyMatch(rule -> rule.writeStrategy() != InjectRule.WriteStrategy.OVERWRITE)) {
+            return ExistingSessionAssessment.unavailable(state, "injection rule does not overwrite existing authentication");
+        }
         // Reject partial plans rather than retaining one of the original request's auth fields.
         for (SessionInjectionRule local : profile.injectionRules()) {
             if (local.enabled() && local.allowsTool(context.toolTypeName())
-                    && rules.stream().noneMatch(rule -> rule.id().equals(local.id()))) return null;
+                    && rules.stream().noneMatch(rule -> rule.id().equals(local.id()))) {
+                return ExistingSessionAssessment.unavailable(state, "injection plan is incomplete");
+            }
         }
         if (provider != null) {
             for (var rule : provider.injectionRules()) {
-                if (rule.enabled() && rules.stream().noneMatch(rendered -> rendered.id().equals("linked-provider-" + rule.id()))) return null;
+                if (rule.enabled() && rules.stream().noneMatch(rendered -> rendered.id().equals("linked-provider-" + rule.id()))) {
+                    return ExistingSessionAssessment.unavailable(state, "injection plan is incomplete");
+                }
             }
         }
-        return new ExistingSessionSnapshot(state, rules);
+        return new ExistingSessionAssessment(new ExistingSessionSnapshot(state, rules), state,
+                expired ? "expired — sends the last values" : "");
     }
 
     private record ExistingSessionSnapshot(SessionState state, List<InjectRule> rules) { }
+
+    private record ExistingSessionAssessment(ExistingSessionSnapshot snapshot, SessionState state, String note) {
+        private static ExistingSessionAssessment unavailable(SessionState state, String note) {
+            return new ExistingSessionAssessment(null, state, note);
+        }
+    }
 
     /**
      * Applies response extraction only when the response belongs to the current authentication
