@@ -57,11 +57,11 @@ Ghi đè tham số: `totp:8` (8 chữ số), `totp::60` (chu kỳ 60 s), `totp:6
 
 ## 3. Lấy mã nhanh khi test tay
 
-Nhấn **Ctrl+Alt+O** ở bất kỳ cửa sổ nào của Burp (Repeater, Proxy, dialog, tab Corestra…) hoặc chuột phải → **Corestra → Copy TOTP code**. Popup hiện ngay tại con trỏ, liệt kê mọi secret TOTP của các Auth Profile dạng `Profile (role) · key`, kèm mã hiện tại và số giây còn lại, tự cập nhật mỗi giây.
+Nhấn **Ctrl+Alt+O** ở bất kỳ cửa sổ nào của Burp (Repeater, Proxy, dialog, tab Corestra…) hoặc chuột phải → **Corestra → Copy credential**. Popup hiện ngay tại con trỏ, liệt kê mọi credential (khác rỗng) của các Auth Profile dạng `Profile (role) · key`. Giá trị thường (username, password…) hiện và copy nguyên văn; secret TOTP hiện mã hiện tại và số giây còn lại, tự cập nhật mỗi giây. Nhờ vậy khi đăng nhập web chỉ cần một phím: Ctrl+Alt+O → username, dán; Ctrl+Alt+O → password, dán; Ctrl+Alt+O → OTP, dán.
 
-- Gõ để lọc, ↑↓ để chọn, **Enter** hoặc click: mã được tính lại đúng lúc chọn và copy vào clipboard; thông báo nhỏ cho biết còn bao nhiêu giây (≤3 giây thì vẫn copy kèm cảnh báo).
+- Gõ để lọc (mỗi từ phải khớp profile, key hoặc giá trị, ví dụ `alice pass`), ↑↓ để chọn, **Enter** hoặc click: mã được tính lại đúng lúc chọn và copy vào clipboard; thông báo nhỏ cho biết còn bao nhiêu giây (≤3 giây thì vẫn copy kèm cảnh báo).
 - Submenu chuột phải hiển thị mã tại lúc mở menu (khi click vẫn tính lại), cuối menu có **Live picker…** mở popup tự cập nhật.
-- Đổi phím tắt ở **Project > Extension** (ô *TOTP codes*), để trống để tắt. Phím này hoạt động trong mọi cửa sổ Burp, không chỉ message editor.
+- Đổi phím tắt ở **Project > Extension** (ô *Copy credential / TOTP*), để trống để tắt. Phím này hoạt động trong mọi cửa sổ Burp, không chỉ message editor.
 
 Muốn gửi mã trong request ở Repeater mà không copy tay: viết `{{totp:credentials.otp}}` vào request và gửi qua session (xem [Send with session](SEND_WITH_SESSION.md), mục *Viết template ngay trong Repeater*).
 

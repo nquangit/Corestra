@@ -19,5 +19,6 @@ class ChooserPopupTest {
         assertEquals(List.of(ORDERS, NEW), ChooserPopup.filter(all, "orders"));
         assertEquals(List.of(LOGIN, NEW), ChooserPopup.filter(all, "3 STEPS"));
         assertEquals(List.of(NEW), ChooserPopup.filter(all, "zzz"));
+        assertEquals(List.of(ORDERS, NEW), ChooserPopup.filter(all, "ord 1"), "every word must match, in any order");
     }
 }
