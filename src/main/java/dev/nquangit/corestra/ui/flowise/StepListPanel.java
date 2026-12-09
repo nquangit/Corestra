@@ -77,6 +77,7 @@ public final class StepListPanel extends JPanel {
     // Manual actor lanes: one status per lane per step, drawn as dots ringed in the lane color. Empty = single-run mode.
     private Map<String, List<ManualRunProgress.Status>> laneStatuses = Map.of(), renderedLaneStatuses = Map.of();
     private List<Color> laneColors = List.of();
+    private List<String> laneNames = List.of();
     // Last rendered selection; only refresh() updates it from the controller.
     private String  selectedStepId  = null;
     private String  draggedStepId   = null;
@@ -142,6 +143,17 @@ public final class StepListPanel extends JPanel {
         scroll.getViewport().setOpaque(true);
 
         add(scroll, BorderLayout.CENTER);
+        // Rows have their own listeners, so only presses on the empty area reach these components.
+        MouseAdapter emptyArea = new MouseAdapter() {
+            @Override public void mousePressed(MouseEvent e) { maybeShow(e); }
+            @Override public void mouseReleased(MouseEvent e) { maybeShow(e); }
+            private void maybeShow(MouseEvent e) {
+                if (!e.isPopupTrigger() || addAction == null || !isEnabled()) return;
+                emptyAreaMenu().show(e.getComponent(), e.getX(), e.getY());
+            }
+        };
+        listContainer.addMouseListener(emptyArea);
+        scroll.getViewport().addMouseListener(emptyArea);
 
         controller.addFlowChangeListener(this::refresh);
         refresh();
@@ -170,6 +182,13 @@ public final class StepListPanel extends JPanel {
      * The row tint and label follow the most severe lane. Call on the EDT.
      */
     public void setLaneExecutionStatuses(String flowId, Map<String, List<ManualRunProgress.Status>> statuses, List<Color> laneColors) {
+        setLaneExecutionStatuses(flowId, statuses, laneColors, List.of());
+    }
+
+    /** As {@link #setLaneExecutionStatuses(String, Map, List)}; {@code laneNames} (lane order) label the dot tooltips. */
+    public void setLaneExecutionStatuses(String flowId, Map<String, List<ManualRunProgress.Status>> statuses, List<Color> laneColors,
+                                         List<String> laneNames) {
+        if (!this.laneNames.equals(laneNames)) { this.laneNames = List.copyOf(laneNames); renderedSteps = null; }
         Map<String, ManualRunProgress.Status> summary = new java.util.HashMap<>();
         Map<String, List<ManualRunProgress.Status>> copy = new java.util.HashMap<>();
         statuses.forEach((id, list) -> { if (!list.isEmpty()) { summary.put(id, mostSevere(list)); copy.put(id, List.copyOf(list)); } });
@@ -358,6 +377,7 @@ public final class StepListPanel extends JPanel {
             textBlock.add(title, BorderLayout.NORTH);
         }
         JPanel metadata = new JPanel(new BorderLayout(5, 0)); metadata.setOpaque(false);
+        JPanel dotsLine = null;
         if (roomy) {
             // Line 2: method + host/path; line 3: rule counts and markers.
             JPanel endpointLine = new JPanel(new BorderLayout(5, 0)); endpointLine.setOpaque(false);
@@ -416,15 +436,27 @@ public final class StepListPanel extends JPanel {
             state.setPreferredSize(new java.awt.Dimension(state.getFontMetrics(state.getFont()).stringWidth("Running #10") + 3, state.getPreferredSize().height));
             List<ManualRunProgress.Status> lanes = controller.activeFlow() != null && Objects.equals(executionFlowId, controller.activeFlow().id())
                     ? laneStatuses.get(step.id()) : null;
-            if (lanes == null) metadata.add(state, BorderLayout.EAST);
-            else {
+            metadata.add(state, BorderLayout.EAST);
+            if (lanes != null) {
                 row.putClientProperty("laneExecutionStates", lanes.stream().map(ManualRunProgress.Status::state).toList());
-                JPanel east = new JPanel(new BorderLayout(4, 0)); east.setOpaque(false);
-                east.add(laneDots(lanes, laneColors, dark), BorderLayout.WEST); east.add(state, BorderLayout.EAST);
-                metadata.add(east, BorderLayout.EAST);
+                // Own line under the metadata so many actors never push the method/rules/state out of the row.
+                if (lanes.size() > 1) {
+                    dotsLine = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 0, 0));
+                    dotsLine.setName("laneDotsLine"); dotsLine.setOpaque(false);
+                    dotsLine.add(laneDots(lanes, laneColors, laneNames, dark));
+                }
             }
         }
-        textBlock.add(metadata, BorderLayout.SOUTH);
+        if (dotsLine == null) textBlock.add(metadata, BorderLayout.SOUTH);
+        else {
+            JPanel south = new JPanel(new BorderLayout(0, 2)); south.setOpaque(false);
+            south.add(metadata, BorderLayout.NORTH); south.add(dotsLine, BorderLayout.SOUTH);
+            textBlock.add(south, BorderLayout.SOUTH);
+            int taller = height + dotsLine.getPreferredSize().height + 2;
+            row.setMinimumSize(new java.awt.Dimension(0, taller));
+            row.setPreferredSize(new java.awt.Dimension(row.getPreferredSize().width, taller));
+            row.setMaximumSize(new java.awt.Dimension(Integer.MAX_VALUE, taller));
+        }
 
         // ── Remove button ─────────────────────────────────────────────────────
         // Exclude the remove control from the row's selection/drag listener.
@@ -534,7 +566,7 @@ public final class StepListPanel extends JPanel {
     }
 
     /** One dot per lane: fill = state, ring = lane color. */
-    private static JComponent laneDots(List<ManualRunProgress.Status> statuses, List<Color> colors, boolean dark) {
+    private static JComponent laneDots(List<ManualRunProgress.Status> statuses, List<Color> colors, List<String> names, boolean dark) {
         JComponent dots = new JComponent() {
             @Override protected void paintComponent(Graphics g) {
                 Graphics2D g2 = (Graphics2D) g.create();
@@ -557,7 +589,7 @@ public final class StepListPanel extends JPanel {
         dots.setName("laneStatusDots");
         dots.setPreferredSize(new java.awt.Dimension(statuses.size() * 12 + 1, 12));
         List<String> tips = new ArrayList<>();
-        for (int i = 0; i < statuses.size(); i++) tips.add("Actor " + (i + 1) + ": " + progressTooltip(statuses.get(i)));
+        for (int i = 0; i < statuses.size(); i++) tips.add((i < names.size() ? names.get(i) : "Actor " + (i + 1)) + ": " + progressTooltip(statuses.get(i)));
         dots.setToolTipText(String.join(" | ", tips));
         return dots;
     }
@@ -768,6 +800,12 @@ public final class StepListPanel extends JPanel {
 
     private JPopupMenu buildRowContextMenu(FlowStep step) {
         JPopupMenu menu = new JPopupMenu();
+        if (addAction != null) {
+            JMenuItem addItem = new JMenuItem(addLabel);
+            addItem.addActionListener(e -> addAction.run());
+            menu.add(addItem);
+            menu.addSeparator();
+        }
         JMenuItem renameItem = new JMenuItem("Rename…");
         renameItem.addActionListener(e -> SwingUtilities.invokeLater(() -> renameStep(step)));
         JMenuItem duplicateItem = new JMenuItem("Duplicate");
@@ -800,6 +838,14 @@ public final class StepListPanel extends JPanel {
             menu.add(convertItem);
             menu.add(targetItem);
             menu.add(setupItem);
+            menu.addSeparator();
+        }
+        if (!rowActions.isEmpty()) {
+            for (var extra : rowActions) {
+                JMenuItem item = new JMenuItem(extra.getKey());
+                item.addActionListener(e -> extra.getValue().accept(latest(step)));
+                menu.add(item);
+            }
             menu.addSeparator();
         }
         JMenuItem removeItem = new JMenuItem("Delete…");
@@ -945,6 +991,31 @@ public final class StepListPanel extends JPanel {
         FlowDefinition active = controller.activeFlow();
         int index = active == null ? -1 : indexOf(active, step.id());
         return index < 0 ? step : active.steps().get(index);
+    }
+
+    /**
+     * Opt-in "Add request"-style action: shown first in every row menu and on a right-click in the empty list area.
+     * Off by default (Flowise keeps its own add control). Call on the EDT.
+     */
+    public void setAddAction(String label, Runnable action) {
+        addLabel = Objects.requireNonNull(label, "label"); addAction = Objects.requireNonNull(action, "action");
+        renderedSteps = null; refresh();
+    }
+    private String addLabel;
+    private Runnable addAction;
+
+    /** Extra row-menu action, shown above Delete; it receives the right-clicked request, which is selected first. Call on the EDT. */
+    public void addRowAction(String label, Consumer<FlowStep> action) {
+        rowActions.add(Map.entry(Objects.requireNonNull(label, "label"), Objects.requireNonNull(action, "action")));
+        renderedSteps = null; refresh();
+    }
+    private final List<Map.Entry<String, Consumer<FlowStep>>> rowActions = new ArrayList<>();
+
+    /** Menu for a right-click below the rows; empty unless {@link #setAddAction} was called. */
+    JPopupMenu emptyAreaMenu() {
+        JPopupMenu menu = new JPopupMenu();
+        if (addAction != null) { JMenuItem add = new JMenuItem(addLabel); add.addActionListener(e -> addAction.run()); menu.add(add); }
+        return menu;
     }
 
     /** Hook run before duplicating; returning false aborts (Manual Testing saves its editor first). */

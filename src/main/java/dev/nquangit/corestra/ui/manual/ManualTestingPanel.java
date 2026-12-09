@@ -19,6 +19,7 @@ import dev.nquangit.corestra.ui.access.AccessUiController;
 import dev.nquangit.corestra.ui.component.FormDialogs;
 import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.StyledButton;
+import dev.nquangit.corestra.ui.component.UiTheme;
 import dev.nquangit.corestra.ui.component.WrappedText;
 import dev.nquangit.corestra.ui.component.StableSidebarSplitPane;
 import dev.nquangit.corestra.ui.flowise.*;
@@ -57,8 +58,8 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     /** Run id of every lane run → its lane (registered before sending; read by Watch on send threads). */
     private final Map<String, LaneKey> runLanes = new ConcurrentHashMap<>();
     private final LaneBar laneBar = new LaneBar(new LaneActions());
-    private final JCheckBox runAllLanes = new JCheckBox("Run all actors", true);
-    private final JComboBox<String> laneOrder = new JComboBox<>(new String[]{"Lanes: one after another", "Lanes: in parallel"});
+    /** Which actors a run uses; shown only with two or more actors. Index 0 = all one by one, 1 = all in parallel, 2 = selected only. */
+    private final JComboBox<String> runMode = new JComboBox<>(new String[]{"All actors · one by one", "All actors · in parallel", "Selected actor only"});
     private final JComboBox<LaneItem> responseLane = new JComboBox<>();
     private final JPanel responseLaneRow = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 1));
     private final WrappedText laneSummary = new WrappedText("");
@@ -73,7 +74,13 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private final JTextField origins = new JTextField(18), target = new JTextField(30);
     /** Variable keys that each lane's Auth/Data selection put into its runtime variables. */
     private final Map<LaneKey, Set<String>> profileKeys = new HashMap<>();
-    private final JPanel optionsRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+    /** Shows the Options form and returns true on OK; replaced in headless tests. */
+    java.util.function.Predicate<JComponent> optionsForm = form -> FormDialogs.showForm(this, form, "Manual run options");
+    /** Asks before removing an actor; replaced in headless tests. */
+    java.util.function.Predicate<String> confirmRemove = name -> JOptionPane.showConfirmDialog(this, "Remove actor ‘" + name + "’ and its runtime?",
+            "Remove actor", JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION;
+    /** Saves the request when focus leaves the request editor or Target origin; removed on close. */
+    private final java.beans.PropertyChangeListener focusSaver = e -> focusMoved((Component) e.getOldValue(), (Component) e.getNewValue());
     private final JTextField status = new JTextField("Copy a Flowise flow or create a manual flow. Requests are sent only by Run buttons.");
     private final DefaultTableModel variables = new DefaultTableModel(new String[]{"Variable", "Value"}, 0);
     private final JTable variableTable = new JTable(variables);
@@ -85,7 +92,6 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private final AtomicBoolean cancelled = new AtomicBoolean();
     private final List<JButton> idleButtons = new ArrayList<>();
     private final JButton stop = iconButton(StyledButton.danger(""), RunIcon.STOP, "Stop the run (a request already sent cannot be recalled)");
-    private final JButton promote = StyledButton.primary("Promote to Access Testing…");
     private volatile boolean running, closed;
     private boolean refreshing;
     private String displayedFlow, displayedStep;
@@ -134,6 +140,8 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         steps = new StepListPanel(controller);
         steps.setBreakpointGutter(true, this::isBreakpoint, this::toggleBreakpoint);
         steps.setBeforeDuplicate(() -> commitDisplayed(true)); // the copy must include unsaved editor text
+        steps.setAddAction("Add request", guarded(this::addRequest));
+        steps.addRowAction("Promote to Access Testing…", step -> guarded(this::promote).run());
         flowList = new ManualFlowListPanel(new FlowActions(), id -> lanes(id).stream()
                 .map(l -> progressByLane.get(new LaneKey(id, l.id()))).map(p -> p == null ? null : p.overall()).toList());
         flowList.filterField().setToolTipText("Filter manual flows by name. Ctrl+Alt+P switches flow from anywhere in this tab.");
@@ -148,10 +156,6 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         progressLabel.setToolTipText("Latest run: green = done, yellow = running/preparing, red = failed, gray = not run/skipped/stopped. HTTP status is shown in row tooltips.");
         JPanel stepHeader = new JPanel(new BorderLayout());
         stepHeader.add(progressLabel, BorderLayout.CENTER);
-        JPanel stepActions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 2, 1));
-        JButton addStep = button("+", this::addRequest);
-        addStep.setToolTipText("Add request. Right-click a request to rename, duplicate or delete it.");
-        stepActions.add(addStep); stepHeader.add(stepActions, BorderLayout.EAST);
         stepPane.add(stepHeader, BorderLayout.NORTH);
         JSplitPane left = new JSplitPane(JSplitPane.VERTICAL_SPLIT, flowList, stepPane);
         left.setName("manualFlowStepSplit"); left.setResizeWeight(0); left.setDividerLocation(150); left.setBorder(null);
@@ -161,10 +165,11 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         JPanel address = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
         address.add(new JLabel("Target origin")); address.add(target);
         address.add(new RequestSendModeControl(controller));
-        var saveRequest = button("Save", () -> { if (commitDisplayed(true)) status("Request saved to the manual flow. No request was sent."); });
-        saveRequest.setToolTipText("Save edits without sending. Switching requests or pressing Run also saves automatically."
+        JLabel saveHint = new JLabel("Saved when you leave the editor · Ctrl+S");
+        saveHint.setForeground(UiTheme.pick(new Color(0x6B6B6B), new Color(0x9AA3AD)));
+        saveHint.setToolTipText("Edits are saved when focus leaves the request editor or Target origin, when you switch requests and when you Run; Ctrl+S saves now."
                 + " Inline templates: {{token}}, Bearer {{auth.accessToken}}, {{id|urlEncode}}; replace a placeholder with literal data to override it.");
-        address.add(saveRequest);
+        address.add(saveHint);
         target.setToolTipText("Actual routing destination, independent of Host. Exact scheme://host:port; no placeholders.");
         editors.add(address, BorderLayout.NORTH);
         JPanel requestView = new JPanel(new BorderLayout()); requestView.add(request.uiComponent(), BorderLayout.CENTER);
@@ -207,10 +212,12 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
                 new FlowEditorLogPanel(right, flowLog = new FlowLogPanel(controller, log, api)), 270);
         split.setName("manualRequestListSplit");
         add(split, BorderLayout.CENTER); status.setEditable(false); add(status, BorderLayout.SOUTH);
-        tool.addActionListener(e -> optionsChanged());
-        origins.addActionListener(e -> optionsChanged());
-        origins.setToolTipText("Additional exact origins allowed for a pinned session, comma-separated. Empty = first request origin only.");
         stop.setEnabled(false); stop.addActionListener(e -> cancel());
+        KeyboardFocusManager.getCurrentKeyboardFocusManager().addPropertyChangeListener("permanentFocusOwner", focusSaver);
+        getInputMap(WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(KeyStroke.getKeyStroke("ctrl S"), "manualSave");
+        getActionMap().put("manualSave", new AbstractAction() {
+            @Override public void actionPerformed(java.awt.event.ActionEvent e) { guarded(() -> saveNow()).run(); }
+        });
         controller.addFlowChangeListener(this::refresh);
         refresh();
     }
@@ -225,38 +232,67 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         b.addActionListener(e -> guarded(action).run()); return b;
     }
 
+    /** Run group (WEST), actor chips that wrap to a second line (CENTER), Options (EAST, never cut off). */
     private JPanel toolbar() {
-        JPanel all = new JPanel(); all.setLayout(new BoxLayout(all, BoxLayout.Y_AXIS));
-        JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
-        row.add(runButton(RunIcon.PLAY, "Run the selected request", () -> run(0)));
-        row.add(runButton(RunIcon.PLAY_FROM, "Run from the selected request to the end", () -> run(1)));
-        row.add(runButton(RunIcon.PLAY_ALL, "Run all requests", () -> run(2)));
-        row.add(stop);
+        JPanel all = new JPanel(new BorderLayout(4, 0));
+        JPanel run = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
+        run.add(runButton(RunIcon.PLAY, "Run the selected request", () -> run(0)));
+        run.add(runButton(RunIcon.PLAY_FROM, "Run from the selected request to the end", () -> run(1)));
+        run.add(runButton(RunIcon.PLAY_ALL, "Run all requests", () -> run(2)));
+        run.add(stop);
         JButton reset = iconButton(StyledButton.neutral(""), RunIcon.RESET, "Reset runtime of every actor: clear variables, session binding and progress (templates and rules are kept)");
-        idleButtons.add(reset); reset.addActionListener(e -> guarded(this::resetRuntime).run()); row.add(reset);
-        row.add(Box.createHorizontalStrut(6));
-        row.add(laneBar);
-        runAllLanes.setName("manualRunAllLanes");
-        runAllLanes.setToolTipText("Run every actor; unchecked = only the selected actor");
-        laneOrder.setName("manualLaneOrder");
-        laneOrder.setToolTipText("One after another: each actor runs the whole range in turn. In parallel: all actors at once.");
-        row.add(runAllLanes); row.add(laneOrder);
-        promote.setToolTipText("Create a disabled Access Testing flow target and matrix rows from the selected request; nothing is sent");
-        idleButtons.add(promote); promote.addActionListener(e -> guarded(this::promote).run()); row.add(promote);
-        JButton optionsButton = button("Options ▾", () -> { });
+        idleButtons.add(reset); reset.addActionListener(e -> guarded(this::resetRuntime).run()); run.add(reset);
+        runMode.setName("manualRunMode");
+        runMode.setToolTipText("One by one: each actor runs the whole range in turn. In parallel: all actors at once. Selected actor only: just the selected chip.");
+        runMode.getAccessibleContext().setAccessibleName("Run mode");
+        run.add(runMode);
+        all.add(run, BorderLayout.WEST);
+        all.add(laneBar, BorderLayout.CENTER);
+        JButton optionsButton = button("⚙ Options…", this::showOptions);
+        optionsButton.setName("manualOptions");
         optionsButton.setToolTipText("Rule tool, extra origins and keep-variables options for this runtime");
-        optionsButton.addActionListener(e -> {
-            optionsRow.setVisible(!optionsRow.isVisible()); optionsButton.setText(optionsRow.isVisible() ? "Options ▴" : "Options ▾");
-            all.revalidate(); all.repaint();
-        });
-        row.add(optionsButton); all.add(row);
-        // Rarely changed run options stay collapsed instead of taking a permanent toolbar row.
-        tool.setToolTipText("Tool type that Session Handler rule filters see for manual sends");
-        optionsRow.add(new JLabel("Rule tool")); optionsRow.add(tool);
-        optionsRow.add(new JLabel("Extra origins")); optionsRow.add(origins);
-        optionsRow.add(keepVariables); optionsRow.setVisible(false); all.add(optionsRow);
+        JPanel east = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 2)); east.add(optionsButton);
+        all.add(east, BorderLayout.EAST);
         return all;
     }
+
+    /** ⚙ Options…: edits copies; on OK applies once, and resets the flow's session bindings only if tool or origins changed. */
+    void showOptions() {
+        JComboBox<String> toolChoice = new JComboBox<>(new String[]{"REPEATER", "PROXY", "SCANNER", "INTRUDER"});
+        toolChoice.setName("manualOptionTool"); toolChoice.setSelectedItem(tool.getSelectedItem());
+        JTextField originChoice = new JTextField(origins.getText(), 32); originChoice.setName("manualOptionOrigins");
+        JCheckBox keepChoice = new JCheckBox("Keep variables when an actor's session changes", keepVariables.isSelected());
+        keepChoice.setName("manualOptionKeep");
+        JPanel form = new JPanel(new GridBagLayout());
+        var c = new GridBagConstraints(); c.anchor = GridBagConstraints.WEST; c.insets = new Insets(2, 0, 2, 8); c.fill = GridBagConstraints.HORIZONTAL;
+        Object[][] rows = {
+                {"Rule tool", toolChoice, "Tool type that Session Handler rule filters see for manual sends."},
+                {"Extra origins", originChoice, "Other exact origins (scheme://host:port, comma-separated) a pinned session may be sent to. Empty = only the first request's origin."},
+                {"", keepChoice, "Off: changing an actor's session clears its variables. On: they are kept; review actor-specific values before sending."}};
+        for (int i = 0; i < rows.length; i++) {
+            c.gridy = i * 2; c.gridx = 0; c.weightx = 0; form.add(new JLabel((String) rows[i][0]), c);
+            c.gridx = 1; c.weightx = 1; form.add((Component) rows[i][1], c);
+            c.gridy = i * 2 + 1; form.add(new WrappedText((String) rows[i][2], 420), c);
+        }
+        c.gridy = rows.length * 2; c.gridx = 0; c.gridwidth = 2; c.insets = new Insets(8, 0, 0, 0);
+        form.add(new WrappedText("Changing Rule tool or Extra origins clears the session binding of every actor in this flow when you press OK.", 520), c);
+        if (!optionsForm.test(form)) return;
+        boolean changed = !Objects.equals(toolChoice.getSelectedItem(), tool.getSelectedItem()) || !originChoice.getText().strip().equals(origins.getText().strip());
+        keepVariables.setSelected(keepChoice.isSelected());
+        if (!changed) { status("Options saved. No request was sent."); return; }
+        tool.setSelectedItem(toolChoice.getSelectedItem()); origins.setText(originChoice.getText().strip());
+        optionsChanged();
+    }
+
+    /** Explicit save (Ctrl+S): errors are shown. */
+    private void saveNow() { if (commitDisplayed(true)) status("Request saved to the manual flow. No request was sent."); }
+
+    /** Focus left the request editor or Target origin for somewhere else: save quietly; errors only in the status bar. */
+    void focusMoved(Component from, Component to) {
+        if (from == null || running || refreshing || closed || !inEditor(from) || (to != null && inEditor(to))) return;
+        commitDisplayed(false);
+    }
+    private boolean inEditor(Component c) { return c == target || SwingUtilities.isDescendingFrom(c, request.uiComponent()); }
 
     private JPanel variablePanel() {
         variableTable.setAutoResizeMode(JTable.AUTO_RESIZE_LAST_COLUMN); variableTable.getColumnModel().getColumn(0).setPreferredWidth(190);
@@ -277,7 +313,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         laneSummary.setName("manualLaneSummary");
         lane.add(laneSummary, BorderLayout.CENTER); lane.add(copyVariables, BorderLayout.EAST);
         panel.add(lane, BorderLayout.NORTH);
-        panel.add(EmptyHint.wrap(variableTable, "No runtime variables. Choose an Auth / Data profile with ▾ on the actor chip, or right-click to add one."), BorderLayout.CENTER);
+        panel.add(EmptyHint.wrap(variableTable, "No runtime variables. Double-click the actor chip to choose an Auth / Data profile, or right-click to add one."), BorderLayout.CENTER);
         variables.addTableModelListener(e -> updateSuggestions());
         earlierVariables.setVisible(false);
         panel.add(earlierVariables, BorderLayout.SOUTH); return panel;
@@ -287,14 +323,6 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         JButton button = StyledButton.neutral(label); idleButtons.add(button);
         button.addActionListener(e -> guarded(action).run()); return button;
     }
-    /** "＋ ▾" menu, built on open so "Copy from Flowise…" only shows when there is a Flowise flow. Per-flow actions live on the Flows rows. */
-    JPopupMenu flowMenu() {
-        JPopupMenu menu = new JPopupMenu();
-        menu.add(menuItem("New flow…", this::newDraft));
-        if (!source.flows().isEmpty()) menu.add(menuItem("Copy from Flowise…", this::chooseSource));
-        return menu;
-    }
-
     /** Flows-pane callbacks; each re-reads the flow by id because the row may be stale. */
     private final class FlowActions implements ManualFlowListPanel.Actions {
         @Override public void select(FlowDefinition flow) { if (!running && !closed) current(flow).ifPresent(controller::setActiveFlow); }
@@ -305,7 +333,19 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
             guarded(() -> { if (commitDisplayed(true)) current(flow).ifPresent(f -> dev.nquangit.corestra.ui.flowise.FlowRuleAnalysisAction.run(
                     ManualTestingPanel.this, controller, f, new ManualFlowImporter()::inlineChangedInjectRules)); }).run();
         }
-        @Override public JPopupMenu createMenu() { return flowMenu(); }
+        @Override public void newFlow() { guarded(ManualTestingPanel.this::newDraft).run(); }
+        @Override public void copyFromFlowise() { guarded(ManualTestingPanel.this::chooseSource).run(); }
+        @Override public void move(FlowDefinition flow, int toIndex) { guarded(() -> moveFlow(flow, toIndex)).run(); }
+    }
+    /** Reorders the manual flows (persisted); selection and runtime are unchanged. */
+    void moveFlow(FlowDefinition flow, int toIndex) {
+        if (!commitDisplayed(true)) return;
+        List<FlowDefinition> flows = new ArrayList<>(controller.flows());
+        int from = -1; for (int i = 0; i < flows.size(); i++) if (flows.get(i).id().equals(flow.id())) from = i;
+        if (from < 0 || toIndex < 0 || toIndex >= flows.size() || from == toIndex) return;
+        var moved = flows.remove(from); flows.add(toIndex, moved);
+        controller.replaceAll(flows);
+        status("Moved ‘" + moved.name() + "’ to position " + (toIndex + 1) + ". Nothing was sent.");
     }
     private Optional<FlowDefinition> current(FlowDefinition flow) { return controller.flows().stream().filter(f -> f.id().equals(flow.id())).findFirst(); }
 
@@ -402,14 +442,17 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         var flow = controller.flows().stream().filter(f -> f.id().equals(displayedFlow)).findFirst().orElse(null);
         if (flow == null) return true;
         var step = flow.steps().stream().filter(s -> s.id().equals(displayedStep)).findFirst().orElse(null); if (step == null) return true;
+        var previous = displayedTemplate;
         try {
             if (!request.isModified() && Objects.equals(target.getText(), ManualRequestCodec.origin(step.requestTemplate()))) return true;
             var edited = request.getRequest(); if (edited == null) throw new IllegalArgumentException("No valid request in the editor");
             var template = ManualRequestCodec.parse(target.getText(), edited.toString());
             var updated = step.withRequestTemplate(template);
+            // Set first: the refresh that updateSteps triggers must not rewrite the editor (caret, undo history).
+            displayedTemplate = template;
             if (!updated.equals(step)) updateSteps(flow, flow.steps().stream().map(s -> s.id().equals(updated.id()) ? updated : s).toList());
-            displayedTemplate = template; return true;
-        } catch (RuntimeException e) { status("Template not saved: " + e.getMessage()); if (show) error(e); return false; }
+            return true;
+        } catch (RuntimeException e) { displayedTemplate = previous; status("Template not saved: " + e.getMessage()); if (show) error(e); return false; }
     }
 
     private Map<String, String> editedVariables() {
@@ -434,7 +477,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         if (mode != 2 && index < 0) throw new IllegalArgumentException("Select a request");
         int first = mode == 2 ? 0 : index, last = mode == 0 ? index : flow.steps().size() - 1;
         var all = lanes(flow.id());
-        var chosen = all.size() > 1 && runAllLanes.isSelected() ? all : List.of(selectedLane(flow.id()));
+        var chosen = all.size() > 1 && runMode.getSelectedIndex() != 2 ? all : List.of(selectedLane(flow.id()));
         boolean multi = chosen.size() > 1;
         List<ManualLaneRunner.Lane> inputs = new ArrayList<>();
         Map<String, String> names = new HashMap<>();
@@ -452,7 +495,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         var logged = log.snapshot().stream().map(FlowExecutionLog.Entry::runId).collect(java.util.stream.Collectors.toSet());
         runLanes.keySet().retainAll(logged);
         for (var input : inputs) runLanes.put(input.runId(), new LaneKey(flow.id(), input.laneId()));
-        var order = laneOrder.getSelectedIndex() == 1 ? ManualLaneRunner.Order.PARALLEL : ManualLaneRunner.Order.ONE_AFTER_ANOTHER;
+        var order = runMode.getSelectedIndex() == 1 ?ManualLaneRunner.Order.PARALLEL : ManualLaneRunner.Order.ONE_AFTER_ANOTHER;
         cancelled.set(false); setRunning(true); showProgress(); status("Running ‘" + flow.name() + "’…");
         executor.submit(() -> {
             activeThread.set(Thread.currentThread());
@@ -620,7 +663,6 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
                 displayedTemplate = selected.requestTemplate(); target.setText(ManualRequestCodec.origin(displayedTemplate));
             }
             refreshInjectionGate();
-            refreshPromoteButton();
             flowList.setFlows(controller.flows(), nextFlow);
             var ids = new HashSet<>(controller.flows().stream().map(FlowDefinition::id).toList());
             for (var map : List.<Map<LaneKey, ?>>of(states, progressByLane, profileKeys)) map.keySet().removeIf(k -> !ids.contains(k.flowId()));
@@ -674,11 +716,6 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         boolean valid = flow != null && step != null && flow.hasStep(step.id());
         applyInjectRules.setSelected(!valid || step.manualInjectRulesEnabled());
         applyInjectRules.setEnabled(valid && !running && !closed);
-    }
-
-    private void refreshPromoteButton() {
-        var flow = controller.activeFlow(); var step = controller.selectedStep();
-        promote.setEnabled(!running && !closed && flow != null && step != null && flow.hasStep(step.id()));
     }
 
     private void showVariables(Map<String, String> values) { variables.setRowCount(0); values.entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(e -> variables.addRow(new String[]{e.getKey(), e.getValue()})); }
@@ -787,7 +824,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
             var lanes = displayedFlow == null ? List.<ManualLane>of() : lanes(displayedFlow);
             laneBar.setLanes(lanes, displayedLane, this::sessionLabel, this::laneDescription);
             boolean multi = lanes.size() > 1;
-            runAllLanes.setVisible(multi); laneOrder.setVisible(multi); responseLaneRow.setVisible(multi); copyVariables.setVisible(multi);
+            runMode.setVisible(multi); responseLaneRow.setVisible(multi); copyVariables.setVisible(multi);
             responseLane.removeAllItems();
             var labels = UniqueLabels.of(lanes.stream().map(ManualLane::name).toList());
             List<FlowLogPanel.LaneChoice> choices = new ArrayList<>();
@@ -797,17 +834,18 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
                 choices.add(new FlowLogPanel.LaneChoice(item.id(), "Log: " + item.label()));
             }
             var lane = displayedKey() == null ? null : lane(displayedFlow, displayedLane).orElse(null);
-            laneSummary.setText(lane == null ? "Select a manual flow." : lane.name() + " — " + laneDescription(lane) + ". Change it with ▾ on the actor chip.");
+            laneSummary.setText(lane == null ? "Select a manual flow." : lane.name() + " — " + laneDescription(lane) + ". Double-click the actor chip to change it.");
             flowLog.setLaneFilter(choices, runId -> { var k = runLanes.get(runId); return k == null ? null : k.laneId(); });
             int maxLanes = 1; for (var f : controller.flows()) maxLanes = Math.max(maxLanes, lanes(f.id()).size());
             flowList.setMaxDots(maxLanes);
             refreshCompare();
         } finally { refreshing = was; }
     }
-    private String sessionLabel(ManualLane lane) {
+    /** Short session text shown on chips. */
+    String sessionLabel(ManualLane lane) {
         return switch (lane.sessionMode()) {
-            case SCOPED -> "scoped session";
-            case ASK -> "ask for session";
+            case SCOPED -> "default";
+            case ASK -> "ask once";
             case NONE -> "no session";
             case FIXED -> sessions.profiles().stream().filter(p -> p.id().equals(lane.sessionProfileId())).map(SessionProfile::name).findFirst().orElse("missing session");
         };
@@ -818,7 +856,8 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
                 .map(a -> a.name() + (a.enabled() ? "" : " (disabled)")).orElse("(missing)");
         String data = lane.dataProfileId().isEmpty() ? "none" : datas.stream().filter(d -> d.id().equals(lane.dataProfileId())).findFirst()
                 .map(d -> d.name() + (d.enabled() ? "" : " (disabled)")).orElse("(missing)");
-        return "Auth: " + auth + " · Data: " + data + " · Session: " + sessionLabel(lane);
+        return "Auth: " + auth + " · Data: " + data + " · Session: " + sessionLabel(lane)
+                + (lane.sessionMode() == ManualRunOptions.Mode.SCOPED ? " (Session Handler scope)" : "");
     }
 
     /** ＋ : a new lane for the first enabled Auth Profile no lane uses yet. */
@@ -829,8 +868,10 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         var used = lanes.stream().map(ManualLane::authProfileId).collect(java.util.stream.Collectors.toSet());
         var auth = access.authProfiles().stream().filter(AuthProfile::enabled).filter(a -> !used.contains(a.id())).findFirst();
         var names = lanes.stream().map(ManualLane::name).toList();
-        String name = auth.map(AuthProfile::name).orElse("Actor " + (lanes.size() + 1));
-        if (names.contains(name)) name = dev.nquangit.corestra.util.Duplicates.copyName(name, names);
+        // The suggested Auth Profile's name, else the lowest unused "A<n>", so removals never produce duplicates.
+        String name;
+        if (auth.isPresent()) name = names.contains(auth.get().name()) ? dev.nquangit.corestra.util.Duplicates.copyName(auth.get().name(), names) : auth.get().name();
+        else { int n = 1; while (names.contains("A" + n)) n++; name = "A" + n; }
         insertLane(ManualLane.forAuthProfile(name, auth.map(AuthProfile::id).orElse(""), "", sessions.profiles()), lanes.size(), "Added");
     }
     void duplicateLane(String laneId) {
@@ -848,7 +889,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         catch (IllegalArgumentException conflict) {
             lane = new ManualLane(lane.id(), lane.name(), lane.authProfileId(), lane.dataProfileId(), ManualRunOptions.Mode.NONE, "");
             next.set(index, lane);
-            note = " It starts with no session injection (" + conflict.getMessage() + "); use ▾ to choose its Session Profile.";
+            note = " It starts with no session injection (" + conflict.getMessage() + "); double-click its chip to choose a Session Profile.";
         }
         saveLanes(displayedFlow, next);
         selectLane(lane.id()); refreshLanes(); showProgress();
@@ -925,7 +966,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         menu.show(copyVariables, 0, copyVariables.getHeight());
     }
 
-    /** ▾ on a chip: edit name, profiles and session. Lists are re-read from Access Testing / Session Handler on open. */
+    /** Double-click / Enter / "Edit actor…" on a chip: edit name, profiles and session. Lists are re-read from Access Testing / Session Handler on open. */
     private void editLane(String laneId) {
         selectLane(laneId);
         var lane = lane(displayedFlow, laneId).orElse(null); if (lane == null) return;
@@ -944,7 +985,9 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         grid.add(new JLabel("Name")); grid.add(name); grid.add(new JLabel("Auth profile")); grid.add(auth);
         grid.add(new JLabel("Data profile")); grid.add(data); grid.add(new JLabel("Session")); grid.add(session);
         JPanel form = new JPanel(new BorderLayout(0, 8)); form.add(grid, BorderLayout.NORTH);
-        form.add(new WrappedText("With two or more actors each one needs its own session: pick a different Session Profile per actor, or No session injection.", 380), BorderLayout.CENTER);
+        form.add(new WrappedText("Default = the session Session Handler picks for this request by its scope rules (same as live Burp traffic). "
+                + "Ask once = you choose a Session Profile at the first send; kept until Reset.\n"
+                + "With two or more actors only one may use Default or Ask once; the others need their own Session Profile or No session injection.", 380), BorderLayout.CENTER);
         while (FormDialogs.showForm(this, form, "Edit actor")) {
             try {
                 var s = (SessionItem) session.getSelectedItem();
@@ -968,8 +1011,8 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
                         .map(d -> d.name() + (d.enabled() ? " (other Auth Profile)" : " (disabled)")).orElse("(missing) deleted Data Profile"));
     }
     private List<SessionItem> sessionChoices(ManualLane lane) {
-        List<SessionItem> items = new ArrayList<>(List.of(new SessionItem(ManualRunOptions.Mode.SCOPED, "", "Session Handler scope / selection"),
-                new SessionItem(ManualRunOptions.Mode.ASK, "", "Ask once for this runtime"), new SessionItem(ManualRunOptions.Mode.NONE, "", "No session injection")));
+        List<SessionItem> items = new ArrayList<>(List.of(new SessionItem(ManualRunOptions.Mode.SCOPED, "", "Default — Session Handler scope / selection"),
+                new SessionItem(ManualRunOptions.Mode.ASK, "", "Ask once — choose a session at first send"), new SessionItem(ManualRunOptions.Mode.NONE, "", "No session injection")));
         sessions.profiles().stream().filter(SessionProfile::enabled).forEach(p -> items.add(new SessionItem(ManualRunOptions.Mode.FIXED, p.id(), "Use: " + p.name())));
         // Keep a disabled/deleted selection explicit; never silently fall back to scope.
         if (items.stream().noneMatch(i -> i.mode() == lane.sessionMode() && i.id().equals(lane.sessionProfileId())))
@@ -1014,11 +1057,10 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         } catch (RuntimeException e) { status(e.getMessage()); }
     }
     private void setRunning(boolean value) {
-        running = value; idleButtons.forEach(b -> b.setEnabled(!value)); flowList.setEditable(!value); tool.setEnabled(!value); origins.setEnabled(!value);
-        laneBar.setEditable(!value); runAllLanes.setEnabled(!value); laneOrder.setEnabled(!value); responseLane.setEnabled(!value);
-        target.setEnabled(!value); variableTable.setEnabled(!value); stepLayer.getGlassPane().setVisible(value); keepVariables.setEnabled(!value); stop.setEnabled(value);
+        running = value; idleButtons.forEach(b -> b.setEnabled(!value)); flowList.setEditable(!value);
+        laneBar.setEditable(!value); runMode.setEnabled(!value); responseLane.setEnabled(!value);
+        target.setEnabled(!value); variableTable.setEnabled(!value); stepLayer.getGlassPane().setVisible(value); stop.setEnabled(value);
         refreshInjectionGate();
-        refreshPromoteButton();
         showProgress();
         // Editing the native template is allowed while a run uses its immutable snapshot; it is saved before the next run.
     }
@@ -1045,8 +1087,9 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private void error(RuntimeException e) { status(e.getMessage()); JOptionPane.showMessageDialog(this, e.getMessage(), "Manual Testing", JOptionPane.ERROR_MESSAGE); }
     @Override public void close() {
         closed = true; cancelled.set(true); Thread active = activeThread.get(); if (active != null) active.interrupt(); executor.shutdownNow();
+        KeyboardFocusManager.getCurrentKeyboardFocusManager().removePropertyChangeListener("permanentFocusOwner", focusSaver);
         Runnable cleanup = () -> { states.clear(); progressByLane.clear(); runLanes.clear(); breakpointsByFlow.clear(); swapEventsByFlow.clear(); clearMarks();
-            log.clear(); refreshInjectionGate(); refreshPromoteButton(); status("Manual Testing closed"); };
+            log.clear(); refreshInjectionGate(); status("Manual Testing closed"); };
         if (SwingUtilities.isEventDispatchThread()) cleanup.run(); else SwingUtilities.invokeLater(cleanup);
     }
     private void clearMarks() { marksByFlow.values().forEach(Map::clear); marksByFlow.clear(); }
@@ -1066,7 +1109,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
                 statuses.put(step.id(), list);
             }
             List<Color> colors = new ArrayList<>(); for (int i = 0; i < lanes.size(); i++) colors.add(LaneBar.color(i));
-            steps.setLaneExecutionStatuses(flow.id(), statuses, colors);
+            steps.setLaneExecutionStatuses(flow.id(), statuses, colors, lanes.stream().map(ManualLane::name).toList());
             List<String> parts = new ArrayList<>();
             for (int i = 0; i < lanes.size(); i++) if (perLane.get(i) != null) parts.add(lanes.get(i).name() + " " + perLane.get(i).summary());
             progressLabel.setText(parts.isEmpty() ? "Run progress · not run" : (running ? "Running · " : "Last run · ") + String.join(" · ", parts));
@@ -1093,8 +1136,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         @Override public void remove(String laneId) {
             guarded(() -> {
                 var lane = lane(displayedFlow, laneId).orElse(null); if (lane == null) return;
-                if (JOptionPane.showConfirmDialog(ManualTestingPanel.this, "Remove actor ‘" + lane.name() + "’ and its runtime?", "Remove actor",
-                        JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION) removeLane(laneId);
+                if (confirmRemove.test(lane.name())) removeLane(laneId);
             }).run();
         }
         @Override public void add() { guarded(ManualTestingPanel.this::addLane).run(); }

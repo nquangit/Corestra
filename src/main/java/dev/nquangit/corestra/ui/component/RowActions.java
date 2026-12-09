@@ -115,6 +115,14 @@ public final class RowActions {
         return this;
     }
 
+    /** Adds a selected-row action that is also bound to {@code key} (shown as the menu item's accelerator). */
+    public RowActions item(String label, KeyStroke key, Runnable action) {
+        Item item = new Item(label, action, true, false, java.util.Objects.requireNonNull(key, "key"));
+        items.add(item); keyed.add(item);
+        return this;
+    }
+    private final List<Item> keyed = new ArrayList<>();
+
     /** Adds a menu separator. */
     public RowActions separator() {
         items.add(null);
@@ -211,6 +219,7 @@ public final class RowActions {
         });
         if (edit != null) bindKey(KeyEvent.VK_ENTER, "corestra.rowEdit", edit);
         if (remove != null) bindKey(KeyEvent.VK_DELETE, "corestra.rowRemove", remove);
+        for (Item item : keyed) bindKey(item.accelerator(), "corestra.row." + item.label(), item.action());
         if (copy != null) {
             // The look and feel maps Ctrl+C / Cmd+C / COPY to "copy" and Ctrl+X / Shift+Delete / CUT to "cut";
             // replacing both keeps raw (possibly secret) cells off the clipboard.
@@ -320,7 +329,11 @@ public final class RowActions {
     static final KeyStroke COPY_VALUE_KEY = KeyStroke.getKeyStroke(KeyEvent.VK_C, menuShortcutMask() | InputEvent.SHIFT_DOWN_MASK);
 
     private void bindKey(int key, String name, Runnable action) {
-        target.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(key, 0), name);
+        bindKey(KeyStroke.getKeyStroke(key, 0), name, action);
+    }
+
+    private void bindKey(KeyStroke key, String name, Runnable action) {
+        target.getInputMap(JComponent.WHEN_FOCUSED).put(key, name);
         target.getActionMap().put(name, new AbstractAction() {
             @Override
             public void actionPerformed(ActionEvent event) {

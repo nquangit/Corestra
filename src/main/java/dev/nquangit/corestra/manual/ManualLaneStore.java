@@ -42,7 +42,7 @@ public final class ManualLaneStore {
         var legacy = new ManualProfileSelections(data).get(flowId);
         // Stable id so repeated reads of an unsaved flow refer to the same lane.
         String id = UUID.nameUUIDFromBytes(String.valueOf(flowId).getBytes(StandardCharsets.UTF_8)).toString();
-        return List.of(new ManualLane(id, "Actor 1", legacy.authProfileId(), legacy.dataProfileId(), ManualRunOptions.Mode.SCOPED, ""));
+        return List.of(new ManualLane(id, "A1", legacy.authProfileId(), legacy.dataProfileId(), ManualRunOptions.Mode.SCOPED, ""));
     }
 
     /** Validates then saves; an empty list removes the flow's entry. */
