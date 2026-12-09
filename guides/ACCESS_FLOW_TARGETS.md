@@ -12,6 +12,8 @@
 
 Một Flow Target giữ request và Extract/Inject Rules của các step trong snapshot. Một Template chỉ giữ request, metadata nguồn và placeholder đã có trong request; không mang bộ rules của step sang.
 
+Flow Target tạo bằng **Manual Testing > Promote to Access Testing…** có cờ inline template: khi chạy, các `{{var}}` viết thẳng trong request của manual flow được render từ biến của actor (credentials, auth, Data Profile, override); thiếu biến thì step dừng, không gửi. Flow Target thường không có cờ này và giữ nguyên hành vi cũ.
+
 Vì vậy, nếu request chỉ chạy đúng sau khi mở trang để lấy processorId, đừng dùng Add Step as Matrix Target rồi mong các request mở trang được chạy tự động.
 
 ## 2. Chuẩn bị flow mẫu
