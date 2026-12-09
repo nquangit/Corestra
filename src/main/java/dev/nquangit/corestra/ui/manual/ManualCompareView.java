@@ -73,6 +73,9 @@ public final class ManualCompareView extends JPanel {
         laneA.removeAllItems(); laneB.removeAllItems();
         lanes.forEach(l -> { laneA.addItem(l); laneB.addItem(l); });
         reselect(laneA, a, 0); reselect(laneB, b, 1);
+        // With one actor both combos fall on it; once a second actor exists, never compare an actor with itself.
+        if (laneB.getItemCount() > 1 && laneB.getSelectedIndex() == laneA.getSelectedIndex())
+            laneB.setSelectedIndex(laneA.getSelectedIndex() == 0 ? 1 : 0);
         updating = false;
         refresh();
     }

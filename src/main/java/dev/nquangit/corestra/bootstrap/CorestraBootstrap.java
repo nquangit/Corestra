@@ -307,7 +307,9 @@ public final class CorestraBootstrap {
         FlowExecutionLog manualLog = new FlowExecutionLog(); manualEngine.addExecutionListener(manualLog::record);
         FlowWorkspaceController manualController = new FlowWorkspaceController(manualRepository, manualEngine);
         var manualPanel = new dev.nquangit.corestra.ui.manual.ManualTestingPanel(manualController, controller,
-                new dev.nquangit.corestra.manual.ManualTestRunner(manualEngine, manualTransport), sessionManager, accessUiController, manualLog, api);
+                new dev.nquangit.corestra.manual.ManualTestRunner(manualEngine, manualTransport), sessionManager, accessUiController, manualLog, api,
+                (a, b) -> api.comparer().sendToComparer(burp.api.montoya.core.ByteArray.byteArray(a),
+                        burp.api.montoya.core.ByteArray.byteArray(b)));
         registry.registerCloseable(manualPanel);
         ProjectPanel projectPanel = new ProjectPanel(controller, metadataRepo, projectSerializer,
                 settingsRepo, accessRepository, sessionProfileRepository, () -> {
