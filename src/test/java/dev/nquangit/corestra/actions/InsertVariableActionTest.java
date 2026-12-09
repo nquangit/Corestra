@@ -88,4 +88,17 @@ class InsertVariableActionTest {
     private static String text(byte[] bytes) {
         return new String(bytes, StandardCharsets.UTF_8);
     }
+
+    @Test
+    void runtimeTemplatesAreFoldedIntoOneRowAfterSessionVariables() {
+        java.util.List<InsertVariableAction.Variable> variables = new java.util.ArrayList<>();
+        variables.add(new InsertVariableAction.Variable("{{session.token}}", "abc"));
+        variables.addAll(InsertVariableAction.RUNTIME);
+        InsertVariableAction.Offer offer = new InsertVariableAction.Offer(null, variables);
+        var options = InsertVariableAction.options(offer, v -> { });
+        assertEquals(2, options.size());
+        assertEquals("{{session.token}}", options.get(0).label());
+        assertEquals(InsertVariableAction.RUNTIME.size(), options.get(1).children().size());
+        assertTrue(options.get(1).folder());
+    }
 }

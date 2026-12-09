@@ -66,6 +66,9 @@ public final class InsertVariableAction {
         return new Offer(matched, List.copyOf(variables));
     }
 
+    /** Label of the drill-down row holding {@link #RUNTIME}. */
+    static final String RUNTIME_GROUP = "Runtime values";
+
     /** Generated per send; the same placeholder twice in one request gets one value. */
     static final List<Variable> RUNTIME = List.of(
             new Variable("{{runtime.uuid}}", "Random UUID v4, new per send"),
@@ -190,8 +193,20 @@ public final class InsertVariableAction {
             Toast.show(anchor, NONE);
             return;
         }
-        ChooserPopup.show(anchor, TITLE, offer.subtitle(), offer.variables().stream()
-                .map(v -> new ChooserPopup.Option(v.placeholder(), v.detail(), false, false,
-                        () -> insert(target, v.placeholder(), anchor))).toList());
+        ChooserPopup.show(anchor, TITLE, offer.subtitle(), options(offer, v -> insert(target, v.placeholder(), anchor)));
+    }
+
+    /** Session variables first; the generated {@code {{runtime.*}}} templates folded into one drill-down row. */
+    static List<ChooserPopup.Option> options(Offer offer, java.util.function.Consumer<Variable> onPick) {
+        List<ChooserPopup.Option> options = new ArrayList<>();
+        List<ChooserPopup.Option> runtime = new ArrayList<>();
+        for (Variable v : offer.variables()) {
+            ChooserPopup.Option option = new ChooserPopup.Option(v.placeholder(), v.detail(), false, false, () -> onPick.accept(v));
+            (RUNTIME.contains(v) ? runtime : options).add(option);
+        }
+        if (!runtime.isEmpty()) {
+            options.add(ChooserPopup.Option.folder(RUNTIME_GROUP + " (" + runtime.size() + ")", "uuid, timestamp, random…", runtime));
+        }
+        return options;
     }
 }

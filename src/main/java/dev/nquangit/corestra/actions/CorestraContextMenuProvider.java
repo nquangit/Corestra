@@ -190,11 +190,16 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
         info.setEnabled(false);
         menu.add(info);
         menu.addSeparator();
+        JMenu runtime = new JMenu(InsertVariableAction.RUNTIME_GROUP);
         for (InsertVariableAction.Variable variable : offer.variables()) {
             JMenuItem item = new JMenuItem(variable.placeholder() + "  —  "
                     + dev.nquangit.corestra.ui.component.ChooserPopup.clip(variable.detail(), 60));
             item.addActionListener(e -> InsertVariableAction.insert(target, variable.placeholder(), anchor));
-            menu.add(item);
+            (InsertVariableAction.RUNTIME.contains(variable) ? runtime : menu).add(item);
+        }
+        if (runtime.getItemCount() > 0) {
+            menu.addSeparator();
+            menu.add(runtime);
         }
         return menu;
     }
@@ -210,15 +215,16 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
         }
         JMenu menu = new JMenu(title);
         long now = System.currentTimeMillis();
+        java.util.Map<String, JMenu> users = new java.util.LinkedHashMap<>();
         for (CredentialCopyAction.Entry entry : entries) {
             String detail = CredentialCopyAction.detail(entry, now);
-            JMenuItem item = new JMenuItem(entry.label() + "  —  "
+            JMenuItem item = new JMenuItem(entry.key() + "  —  "
                     + dev.nquangit.corestra.ui.component.ChooserPopup.clip(detail, 60));
             item.setEnabled(!entry.totp() || !detail.startsWith("invalid:"));
             // A TOTP code is recomputed on click: the one shown may have rolled over while the menu was open.
             item.addActionListener(e -> Toast.show(anchor,
                     CredentialCopyAction.copy(entry, System.currentTimeMillis(), CredentialCopyAction::toClipboard)));
-            menu.add(item);
+            users.computeIfAbsent(entry.user(), user -> (JMenu) menu.add(new JMenu(user))).add(item);
         }
         menu.addSeparator();
         JMenuItem live = new JMenuItem("Live picker…");

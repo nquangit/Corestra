@@ -73,8 +73,29 @@ class CredentialCopyActionTest {
         List<ChooserPopup.Option> options = CredentialCopyAction.options(List.of(
                 new CredentialCopyAction.Entry("A", "", "ok", URI, true),
                 new CredentialCopyAction.Entry("B", "", "bad", "otpauth://totp/x?secret=!!", true)), 0, entry -> { });
-        assertNotNull(options.get(0).onPick());
-        assertNull(options.get(1).onPick());
+        assertNotNull(options.get(0).children().get(0).onPick());
+        assertNull(options.get(1).children().get(0).onPick());
+    }
+
+    @Test
+    void valuesAreGroupedUnderTheirUser() {
+        List<ChooserPopup.Option> options = CredentialCopyAction.options(List.of(
+                new CredentialCopyAction.Entry("alice", "user", "username", "a", true),
+                new CredentialCopyAction.Entry("alice", "user", "password", "p", true),
+                new CredentialCopyAction.Entry("bob", "", "username", "b", false)), 0, entry -> { });
+        assertEquals(List.of("alice (user)", "bob  (off)"), options.stream().map(ChooserPopup.Option::label).toList());
+        assertEquals(List.of("username", "password"), options.get(0).children().stream().map(ChooserPopup.Option::label).toList());
+        assertEquals("2 values", options.get(0).detail());
+    }
+
+    @Test
+    void reopensTheLastUserForAFewMinutesOrTheOnlyUser() {
+        List<CredentialCopyAction.Entry> two = List.of(new CredentialCopyAction.Entry("alice", "", "u", "a", true),
+                new CredentialCopyAction.Entry("bob", "", "u", "b", true));
+        assertEquals(List.of("bob"), CredentialCopyAction.openPath(two, "bob", 0, CredentialCopyAction.RECALL_MILLIS));
+        assertEquals(List.of(), CredentialCopyAction.openPath(two, "bob", 0, CredentialCopyAction.RECALL_MILLIS + 1));
+        assertEquals(List.of(), CredentialCopyAction.openPath(two, "gone", 0, 0));
+        assertEquals(List.of("alice"), CredentialCopyAction.openPath(two.subList(0, 1), null, 0, 0));
     }
 
     private static AuthProfile profile(String id, String name, String role, Map<String, String> credentials, boolean enabled) {
