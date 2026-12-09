@@ -91,7 +91,7 @@ class ResponseExtractionSuggestionServiceTest {
         var extractor = new JsonBodyExtractor(); String body = "{\"data\":{\"token\":\"abc\"},\"values\":[1]}";
         assertEquals("abc", extractor.extract(body,"data.token","out").value());
         assertEquals("", extractor.extract(body,"data","out").value());
-        assertFalse(extractor.extract(body,"values.0","out").isSuccess());
+        assertEquals("1", extractor.extract(body,"values.0","out").value(), "array dot paths read like every other JSON selector");
         assertFalse(extractor.extract(body,"pointer:bad","out").isSuccess());
         assertFalse(extractor.extract(body,"pointer:/missing","out").isSuccess());
         assertFalse(extractor.extract("", "data", "out").isSuccess());

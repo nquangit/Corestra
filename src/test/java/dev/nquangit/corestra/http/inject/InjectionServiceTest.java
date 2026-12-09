@@ -525,6 +525,22 @@ class InjectionServiceTest {
         }
 
         @Test
+        void jsonPathQueriesWriteEveryExistingMatch() {
+            InjectRule deep = staticRule("d", Target.REQUEST_JSON_PATH, "$..token", "new", WriteStrategy.OVERWRITE);
+            InjectRule filter = staticRule("f", Target.REQUEST_JSON_PATH, "$.items[?(@.role=='admin')].id", "9",
+                    WriteStrategy.OVERWRITE);
+            InjectRule dotted = staticRule("k", Target.REQUEST_JSON_PATH, "$['a.b']", "x", WriteStrategy.OVERWRITE);
+            InjectionService.MutableHttpRequest req = request("POST /api HTTP/1.1", List.of(),
+                    "{\"token\":\"t1\",\"inner\":{\"token\":\"t2\"},\"items\":[{\"role\":\"user\",\"id\":1},"
+                            + "{\"role\":\"admin\",\"id\":2}],\"a.b\":\"old\"}");
+
+            RequestMutationResult result = service.apply(List.of(deep, filter, dotted), Map.of(), req);
+
+            assertEquals("{\"token\":\"new\",\"inner\":{\"token\":\"new\"},\"items\":[{\"role\":\"user\",\"id\":1},"
+                    + "{\"role\":\"admin\",\"id\":9}],\"a.b\":\"x\"}", result.body());
+        }
+
+        @Test
         void injectsNestedJsonField() {
             InjectRule r = staticRule("r1", Target.REQUEST_JSON_PATH, "data.user.id", "42", WriteStrategy.OVERWRITE);
             InjectionService.MutableHttpRequest req = request("POST /api HTTP/1.1", List.of(), "{\"data\":{\"user\":{}}}");

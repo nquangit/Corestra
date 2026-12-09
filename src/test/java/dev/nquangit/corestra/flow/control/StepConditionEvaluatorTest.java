@@ -16,6 +16,22 @@ class StepConditionEvaluatorTest {
     private final StepConditionEvaluator evaluator = new StepConditionEvaluator();
 
     @Test
+    void jsonConditionsUseFullJsonPath() {
+        StepExecutionRecord record = record("GET / HTTP/1.1\r\n\r\n",
+                "HTTP/1.1 200 OK\r\n\r\n{\"items\":[{\"id\":1,\"role\":\"user\"},{\"id\":2,\"role\":\"admin\"}],\"a.b\":\"x\"}",
+                200);
+        ExecutionContext context = context(Map.of());
+        List<String> warnings = new ArrayList<>();
+        assertTrue(evaluator.matches(condition(StepConditionSource.RESPONSE_JSON_PATH,
+                "$.items[?(@.role=='admin')].id", StepConditionOperator.EQUALS, ConditionValueSource.STATIC, "2"),
+                record, context, warnings));
+        assertTrue(evaluator.matches(condition(StepConditionSource.RESPONSE_JSON_PATH,
+                "items.1.role", StepConditionOperator.EQUALS, ConditionValueSource.STATIC, "admin"), record, context, warnings));
+        assertTrue(evaluator.matches(condition(StepConditionSource.RESPONSE_JSON_PATH,
+                "$['a.b']", StepConditionOperator.EQUALS, ConditionValueSource.STATIC, "x"), record, context, warnings));
+    }
+
+    @Test
     void matchesStatusHeaderJsonFormAndVariableComparisons() {
         StepExecutionRecord record = record(
                 "POST /submit HTTP/1.1\r\nX-Request: visible\r\n\r\nformToken=abc",

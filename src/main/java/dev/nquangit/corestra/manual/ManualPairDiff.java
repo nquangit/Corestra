@@ -46,13 +46,25 @@ public final class ManualPairDiff {
         JsonNode a = ref.binary() ? null : ref.json(), b = other.binary() ? null : other.json();
         List<Field> fields = new ArrayList<>();
         boolean[] truncated = {false};
-        if (a != null && b != null) walk(a, b, "$", "", false, rules, fields, truncated, 0);
+        if (a != null && b != null) walk(a, b, "$", "", false, rules, new Sel(rules.select(a), rules.select(b)), fields, truncated, 0);
         return new Result(a != null && b != null, List.copyOf(fields), truncated[0], headers(ref, other, rules),
                 ref.status(), other.status(), ref.body().length, other.body().length, ref.bodyHash(), other.bodyHash());
     }
 
+    /** Fields full-JSONPath ignore rules select on each side; a child counts as ignored when either side selects it. */
+    private record Sel(ManualIgnoreRules.Selected a, ManualIgnoreRules.Selected b) {
+        boolean hit(JsonNode parentA, JsonNode parentB, String childA, String childB) {
+            return a.rule(parentA, childA) >= 0 || b.rule(parentB, childB) >= 0;
+        }
+    }
+
+    private static String position(JsonNode array, JsonNode element) {
+        if (array != null) for (int i = 0; i < array.size(); i++) if (array.get(i) == element) return "[" + i + "]";
+        return "";
+    }
+
     private static void walk(JsonNode a, JsonNode b, String path, String key, boolean ignored, ManualIgnoreRules rules,
-                             List<Field> out, boolean[] truncated, int depth) {
+                             Sel sel, List<Field> out, boolean[] truncated, int depth) {
         if (out.size() >= MAX_FIELDS) { truncated[0] = true; return; }
         ignored = ignored || rules.jsonRule(path, key) >= 0;
         boolean deep = depth > ManualLaneMatrix.MAX_DEPTH;
@@ -62,7 +74,7 @@ public final class ManualPairDiff {
             if (b != null) b.fieldNames().forEachRemaining(names::add);
             for (String name : names)
                 walk(a == null ? null : a.get(name), b == null ? null : b.get(name), ManualLaneMatrix.childPath(path, name), name,
-                        ignored, rules, out, truncated, depth + 1);
+                        ignored || sel.hit(a, b, name, name), rules, sel, out, truncated, depth + 1);
             return;
         }
         if (!deep && isArray(a, b)) {
@@ -71,11 +83,13 @@ public final class ManualPairDiff {
                 Map<String, JsonNode> left = byId(a, idKey), right = byId(b, idKey);
                 Set<String> ids = new LinkedHashSet<>(left.keySet()); ids.addAll(right.keySet());
                 for (String id : ids)
-                    walk(left.get(id), right.get(id), path + "[" + idKey + "=" + id + "]", "", ignored, rules, out, truncated, depth + 1);
+                    walk(left.get(id), right.get(id), path + "[" + idKey + "=" + id + "]", "",
+                            ignored || sel.hit(a, b, position(a, left.get(id)), position(b, right.get(id))), rules, sel, out, truncated, depth + 1);
             } else {
                 int size = Math.max(a == null ? 0 : a.size(), b == null ? 0 : b.size());
                 for (int i = 0; i < size; i++)
-                    walk(a == null ? null : a.get(i), b == null ? null : b.get(i), path + "[" + i + "]", "", ignored, rules, out, truncated, depth + 1);
+                    walk(a == null ? null : a.get(i), b == null ? null : b.get(i), path + "[" + i + "]", "",
+                            ignored || sel.hit(a, b, "[" + i + "]", "[" + i + "]"), rules, sel, out, truncated, depth + 1);
             }
             return;
         }

@@ -22,6 +22,27 @@ class StepTriggerRuleTest {
     }
 
     @Test
+    void jsonPathCriterionMatchesSelectedBodyValues() throws Exception {
+        String body = "{\"user\":{\"role\":\"admin\"},\"items\":[{\"type\":\"a\",\"id\":7}]}";
+        MatchCriterion role = new MatchCriterion(MatchType.JSON_PATH, "$.user.role", "^admin$");
+        MatchCriterion filtered = new MatchCriterion(MatchType.JSON_PATH, "$.items[?(@.type=='a')].id", "");
+        MatchCriterion legacy = new MatchCriterion(MatchType.JSON_PATH, "items.0.id", "^7$");
+        MatchCriterion absent = new MatchCriterion(MatchType.JSON_PATH, "$..missing", "", true, false);
+        for (MatchCriterion c : List.of(role, filtered, legacy, absent)) {
+            assertTrue(c.matchesRequest("POST", "h", "/", "", List.of(), body), c.toString());
+        }
+        assertFalse(role.matchesRequest("POST", "h", "/", "", List.of(), "not json"));
+        assertFalse(new MatchCriterion(MatchType.JSON_PATH, "$..id", "^8$").matchesRequest("POST", "h", "/", "", List.of(), body));
+        assertTrue(MatchType.JSON_PATH.needsSelector());
+        assertEquals("JSON $.user.role ~ ^admin$", role.describe());
+
+        StepTriggerRule rule = new StepTriggerRule(true, List.of(), List.of(role, filtered));
+        ObjectMapper mapper = new ObjectMapper();
+        assertEquals(rule, mapper.readValue(mapper.writeValueAsString(rule), StepTriggerRule.class));
+        assertEquals(MatchType.JSON_PATH, MatchType.values()[MatchType.values().length - 1], "appended last");
+    }
+
+    @Test
     void fromTemplatePrePopulatesHostAndPathCriteria() {
         StoredRequestTemplate template = new StoredRequestTemplate(
                 "GET", "https", "api.example.com", 443, "/v1/login?t=1", List.of(), "");

@@ -3,11 +3,9 @@ package dev.nquangit.corestra.http.extract;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.core.JsonPointer;
-import com.jayway.jsonpath.Configuration;
 import com.jayway.jsonpath.JsonPath;
 import com.jayway.jsonpath.PathNotFoundException;
-import com.jayway.jsonpath.spi.json.JacksonJsonNodeJsonProvider;
-import com.jayway.jsonpath.spi.mapper.JacksonMappingProvider;
+import dev.nquangit.corestra.access.evaluate.JsonPathSelector;
 import dev.nquangit.corestra.flow.rule.ExtractRule.JsonResultMode;
 
 import java.util.Objects;
@@ -23,19 +21,20 @@ import java.util.Optional;
 public final class JsonBodyExtractor {
 
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
-    private static final Configuration JSON_PATH = Configuration.builder()
-            .jsonProvider(new JacksonJsonNodeJsonProvider(OBJECT_MAPPER))
-            .mappingProvider(new JacksonMappingProvider(OBJECT_MAPPER)).build();
-
-    /** Detects explicit JSONPath roots without changing legacy property names such as $token. */
+    /**
+     * Detects selectors evaluated as JSONPath queries: explicit {@code $} roots, plus unrooted
+     * paths the simple dot-path syntax cannot express (filters, {@code ..}, quoted brackets).
+     * Legacy property names such as {@code $token} stay dot paths.
+     */
     public static boolean isJsonPath(String selector) {
-        return selector != null && (selector.equals("$") || selector.startsWith("$.") || selector.startsWith("$["));
+        return selector != null && (selector.equals("$") || selector.startsWith("$.") || selector.startsWith("$[")
+                || JsonPathSelector.isQuery(selector));
     }
 
     /** Validates query or pointer syntax without requiring a response or sending HTTP. */
     public static Optional<String> validateSelector(String selector) {
         try {
-            if (isJsonPath(selector)) JsonPath.compile(selector);
+            if (isJsonPath(selector)) JsonPath.compile(JsonPathSelector.rooted(selector));
             else if (selector != null && selector.startsWith("pointer:")) JsonPointer.compile(selector.substring(8));
             return Optional.empty();
         } catch (RuntimeException invalid) {
@@ -84,7 +83,7 @@ public final class JsonBodyExtractor {
     }
 
     private ExtractionResult extractTree(JsonNode root, String dotPath, String targetVariable, JsonResultMode mode) {
-        if (isJsonPath(dotPath)) return extractQuery(root, dotPath, targetVariable, mode);
+        if (isJsonPath(dotPath)) return extractQuery(root, JsonPathSelector.rooted(dotPath), targetVariable, mode);
         if (dotPath.startsWith("pointer:")) {
             try {
                 JsonNode selected = root == null ? null : root.at(dotPath.substring("pointer:".length()));
@@ -104,13 +103,12 @@ public final class JsonBodyExtractor {
 
         for (String segment : segments) {
             if (!current.isObject()) {
-                return ExtractionResult.failure(targetVariable,
+                return arrayAwareFallback(root, dotPath, targetVariable,
                         "Path segment '" + segment + "' cannot be resolved: node is not an object");
             }
             JsonNode next = current.get(segment);
             if (next == null || next.isMissingNode()) {
-                return ExtractionResult.failure(targetVariable,
-                        "JSON path '" + dotPath + "' not found");
+                return arrayAwareFallback(root, dotPath, targetVariable, "JSON path '" + dotPath + "' not found");
             }
             current = next;
         }
@@ -123,6 +121,16 @@ public final class JsonBodyExtractor {
         return ExtractionResult.success(targetVariable, current.asText());
     }
 
+    /**
+     * Strict object-only dot paths failed: retry with the shared selector's array-aware reading
+     * ({@code items.0.id}, {@code items[1].id}), keeping the original error when it is ambiguous.
+     */
+    private ExtractionResult arrayAwareFallback(JsonNode root, String dotPath, String targetVariable, String error) {
+        var matches = JsonPathSelector.select(root, dotPath);
+        return matches.size() == 1 ? ExtractionResult.success(targetVariable, JsonPathSelector.comparableText(matches.get(0)))
+                : ExtractionResult.failure(targetVariable, error);
+    }
+
     private ExtractionResult extractQuery(JsonNode root, String selector, String targetVariable, JsonResultMode mode) {
         if (root == null) return ExtractionResult.failure(targetVariable, "Body is empty");
         JsonPath query;
@@ -131,7 +139,7 @@ public final class JsonBodyExtractor {
             return ExtractionResult.failure(targetVariable, "Invalid JSONPath: " + invalid.getMessage());
         }
         try {
-            Object result = query.read(root, JSON_PATH);
+            Object result = query.read(root, JsonPathSelector.JAYWAY);
             JsonNode value = result instanceof JsonNode node ? node : OBJECT_MAPPER.valueToTree(result);
             if (value == null || value.isNull()) return ExtractionResult.failure(targetVariable, "JSONPath resolved to null");
             // A definite path selecting an array selects one node; a filter/wildcard selects a match list.

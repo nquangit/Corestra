@@ -38,9 +38,19 @@ class TargetAuthFailureDetectorTest {
 
     @Test
     void ignoresUnsupportedFailureRuleType() {
-        assertFalse(detector.isAuthFailure(provider(rule(AuthRuleType.JSON_PATH, "$.error", "unauthorized")),
+        assertFalse(detector.isAuthFailure(provider(rule(AuthRuleType.CUSTOM, "$.error", "unauthorized")),
                 401,
                 "HTTP/1.1 401 Unauthorized\n\n{\"error\":\"unauthorized\"}"));
+    }
+
+    @Test
+    void matchesJsonPathFailureRule() {
+        String raw = "HTTP/1.1 200 OK\n\n{\"errors\":[{\"code\":\"TOKEN_EXPIRED\"}]}";
+        assertTrue(detector.isAuthFailure(provider(rule(AuthRuleType.JSON_PATH,
+                "$.errors[?(@.code=='TOKEN_EXPIRED')]", "")), 200, raw));
+        assertTrue(detector.isAuthFailure(provider(rule(AuthRuleType.JSON_PATH, "$..code", "TOKEN_EXPIRED")), 200, raw));
+        assertFalse(detector.isAuthFailure(provider(rule(AuthRuleType.JSON_PATH, "$..code", "OTHER")), 200, raw));
+        assertFalse(detector.isAuthFailure(provider(rule(AuthRuleType.JSON_PATH, "$.missing", "")), 200, raw));
     }
 
     private static AuthProvider provider(AuthFailureRule rule) {

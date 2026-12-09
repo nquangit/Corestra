@@ -120,6 +120,27 @@ class ManualCompareModelTest {
         assertEquals(ManualPairDiff.Change.CHANGED, diff.headers().getFirst().change());
     }
 
+    @Test void fullJsonPathIgnoreRulesSelectNodesInEachBody() {
+        var rules = new ManualIgnoreRules(List.of(
+                new ManualIgnoreRules.Rule(ManualIgnoreRules.Where.JSON_PATH, "$..etag", false),
+                new ManualIgnoreRules.Rule(ManualIgnoreRules.Where.JSON_PATH, "$.items[?(@.kind=='ad')]", false),
+                new ManualIgnoreRules.Rule(ManualIgnoreRules.Where.JSON_PATH, "$['x.y']", false)));
+        var ref = ManualHttpMessage.parse(response("200 OK", "",
+                "{\"a\":{\"etag\":1},\"x.y\":1,\"items\":[{\"id\":1,\"v\":1},{\"id\":2,\"kind\":\"ad\",\"v\":5}]}"));
+        var other = ManualHttpMessage.parse(response("200 OK", "",
+                "{\"a\":{\"etag\":2},\"x.y\":2,\"items\":[{\"id\":2,\"kind\":\"ad\",\"v\":6},{\"id\":1,\"v\":1}]}"));
+        var diff = ManualPairDiff.diff(ref, other, rules);
+        assertEquals(0, diff.count(ManualPairDiff.Change.CHANGED), diff.fields().toString());
+        assertTrue(diff.ignoredCount() >= 3);
+
+        var lanes = List.of(lane("a", Map.of("s", response("200 OK", "", new String(ref.body(), StandardCharsets.ISO_8859_1))), Map.of()),
+                lane("b", Map.of("s", response("200 OK", "", "{\"a\":{\"etag\":9},\"x.y\":3,\"items\":[{\"id\":1,\"v\":1}]}")), Map.of()));
+        var result = ManualLaneMatrix.build(List.of(step("s", "S")), lanes, "a", rules, new ManualLaneMatrix.Cache());
+        assertTrue(result.rows().getFirst().allEqual(), "selected fields and array elements are removed before grouping");
+        assertThrows(IllegalArgumentException.class,
+                () -> new ManualIgnoreRules.Rule(ManualIgnoreRules.Where.JSON_PATH, "$.items[?(@.kind==", false).validated());
+    }
+
     @Test void pairDiffComparesArraysWithoutIdByIndexAndNonJsonByHash() {
         var diff = ManualPairDiff.diff(ManualHttpMessage.parse(response("200 OK", "", "[1,2]")),
                 ManualHttpMessage.parse(response("200 OK", "", "[1,3,4]")), ManualIgnoreRules.builtIn());

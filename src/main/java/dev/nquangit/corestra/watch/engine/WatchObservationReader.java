@@ -11,6 +11,7 @@ import com.jayway.jsonpath.spi.json.JacksonJsonNodeJsonProvider;
 import com.jayway.jsonpath.spi.mapper.JacksonMappingProvider;
 import dev.nquangit.corestra.flow.rule.ExtractRule.JsonResultMode;
 import dev.nquangit.corestra.http.extract.ExtractionResult;
+import dev.nquangit.corestra.access.evaluate.JsonPathSelector;
 import dev.nquangit.corestra.http.extract.JsonBodyExtractor;
 import dev.nquangit.corestra.watch.WatchObservation;
 import dev.nquangit.corestra.watch.WatchProbeClient.ProbeResponse;
@@ -40,9 +41,10 @@ public final class WatchObservationReader {
     private static final ObjectMapper MAPPER = new ObjectMapper()
             .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
             .setNodeFactory(JsonNodeFactory.withExactBigDecimals(true));
-    private static final Configuration JSON_PATH = Configuration.builder()
+    // Derived from the shared configuration so Jayway's safe defaults are installed first; exact decimals kept.
+    private static final Configuration JSON_PATH = JsonPathSelector.JAYWAY
             .jsonProvider(new JacksonJsonNodeJsonProvider(MAPPER))
-            .mappingProvider(new JacksonMappingProvider(MAPPER)).build();
+            .mappingProvider(new JacksonMappingProvider(MAPPER));
 
     private final WatchNumberParser parser;
     private final JsonBodyExtractor jsonExtractor = new JsonBodyExtractor();
@@ -203,19 +205,9 @@ public final class WatchObservationReader {
         return items;
     }
 
-    private static JsonNode relative(JsonNode element, String dotPath) {
-        JsonNode current = element;
-        for (String segment : dotPath.strip().split("\\.", -1)) {
-            if (current == null) return null;
-            if (current.isObject()) {
-                current = current.get(segment);
-            } else if (current.isArray() && segment.chars().allMatch(Character::isDigit) && !segment.isEmpty()) {
-                current = current.get(Integer.parseInt(segment));
-            } else {
-                return null;
-            }
-        }
-        return current == null || current.isMissingNode() ? null : current;
+    /** First value the shared selector picks inside one element (dot path or JSONPath relative to it). */
+    private static JsonNode relative(JsonNode element, String path) {
+        return JsonPathSelector.select(element, path).stream().findFirst().orElse(null);
     }
 
     private void readRegex(String body, WatchObservation observation, Sink sink) {

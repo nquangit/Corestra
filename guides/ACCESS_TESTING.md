@@ -335,7 +335,7 @@ STATUS_CODE_IN||401,403,404|HTTP deny
 6. **Matrix > Edit Row** cả hai row, chọn **Evaluation Profile = Account permission**.
 7. Chạy lại và kiểm tra reason.
 
-Cú pháp mỗi dòng: `TYPE|SELECTOR|EXPECTED_VALUE|NAME`. Dùng đúng tên enum, không thêm `{{...}}` để mong evaluator tự render Expected. JSON path của Evaluation Profile là dot path như `result.success`, không phải JSONPath đầy đủ `$..`, filter hay wildcard.
+Cú pháp mỗi dòng: `TYPE|SELECTOR|EXPECTED_VALUE|NAME`. Dùng đúng tên enum, không thêm `{{...}}` để mong evaluator tự render Expected. JSON path của Evaluation Profile dùng chung bộ chọn JSON: dot path như `result.success` vẫn chạy như trước, và JSONPath đầy đủ (`$..code`, `$.items[?(@.owner=='bob')]`, `['a.b']`) cũng được hỗ trợ.
 
 | TYPE | SELECTOR | EXPECTED_VALUE |
 | --- | --- | --- |
@@ -343,8 +343,8 @@ Cú pháp mỗi dòng: `TYPE|SELECTOR|EXPECTED_VALUE|NAME`. Dùng đúng tên en
 | BODY_CONTAINS / BODY_NOT_CONTAINS | Để trống | Chuỗi cần tìm/không tìm |
 | HEADER_EXISTS | Tên header | Để trống |
 | HEADER_VALUE_CONTAINS | Tên header | Chuỗi cần có trong header |
-| JSON_PATH_EQUALS | Dot path | Giá trị text/number/boolean dạng văn bản |
-| JSON_PATH_EXISTS / JSON_PATH_NOT_EXISTS | Dot path | Để trống |
+| JSON_PATH_EQUALS | Dot path hoặc JSONPath | Giá trị text/number/boolean dạng văn bản |
+| JSON_PATH_EXISTS / JSON_PATH_NOT_EXISTS | Dot path hoặc JSONPath | Để trống |
 
 Trong mỗi nhóm, chỉ cần **một indicator match**; các dòng không phải điều kiện AND. Khi cả Deny và Allow match, Deny được xét trước. Vì vậy không dùng `STATUS_CODE_IN||200|...` làm Allow duy nhất nếu response deny cũng trả 200; dùng dấu hiệu nghiệp vụ.
 

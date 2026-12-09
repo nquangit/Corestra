@@ -2,12 +2,17 @@ package dev.nquangit.corestra.manual;
 
 import burp.api.montoya.persistence.PersistedObject;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.databind.JsonNode;
+import dev.nquangit.corestra.access.evaluate.JsonPathSelector;
 import com.fasterxml.jackson.core.type.TypeReference;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.regex.Pattern;
 
@@ -49,6 +54,7 @@ public final class ManualIgnoreRules {
             if (pattern.isEmpty()) throw new IllegalArgumentException("Pattern is required");
             if (where == Where.JSON_KEY || where == Where.BODY_REGEX) Pattern.compile(pattern);
             if (where == Where.JSON_PATH && !pattern.startsWith("$")) throw new IllegalArgumentException("A JSON path starts with $, e.g. $.meta.serverTime");
+            if (where == Where.JSON_PATH) JsonPathSelector.validate(pattern).ifPresent(error -> { throw new IllegalArgumentException(error); });
             return this;
         }
 
@@ -94,6 +100,34 @@ public final class ManualIgnoreRules {
                     || wildcard.startsWith(rule.pattern() + ".") || wildcard.startsWith(rule.pattern() + "["))) return i;
         }
         return -1;
+    }
+
+    /**
+     * Fields that full-JSONPath rules (filters, {@code ..}, {@code ['a.b']}) select in one document.
+     * Simple paths stay with {@link #jsonRule}, which needs no document.
+     */
+    public Selected select(JsonNode root) {
+        Map<JsonNode, Map<String, Integer>> byParent = new IdentityHashMap<>();
+        for (int i = 0; i < rules.size(); i++) {
+            Rule rule = rules.get(i);
+            if (rule.where() != Where.JSON_PATH || !JsonPathSelector.isQuery(rule.pattern())) continue;
+            for (JsonPathSelector.Location at : JsonPathSelector.locations(root, rule.pattern())) {
+                if (at.parent() != null) byParent.computeIfAbsent(at.parent(), p -> new HashMap<>())
+                        .putIfAbsent(at.field() == null ? "[" + at.index() + "]" : at.field(), i);
+            }
+        }
+        return new Selected(byParent);
+    }
+
+    /** Result of {@link #select}: parent container (by identity) → child key or {@code [i]} → rule index. */
+    public record Selected(Map<JsonNode, Map<String, Integer>> byParent) {
+        public static final Selected NONE = new Selected(Map.of());
+
+        /** Rule index ignoring {@code parent}'s child (field name, or {@code [i]}), or -1. */
+        public int rule(JsonNode parent, String child) {
+            Map<String, Integer> children = parent == null ? null : byParent.get(parent);
+            return children == null ? -1 : children.getOrDefault(child, -1);
+        }
     }
 
     /** Index of the first rule ignoring this header, or -1. */

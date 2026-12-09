@@ -26,7 +26,7 @@ public enum StepConditionSource {
     RESPONSE_BODY,
 
     /**
-     * Reads a response JSON body value through Corestra's dot-path selector.
+     * Reads a response JSON body value through Corestra's shared JSON selector (dot path or JSONPath).
      */
     RESPONSE_JSON_PATH,
 
@@ -46,7 +46,7 @@ public enum StepConditionSource {
     REQUEST_BODY,
 
     /**
-     * Reads a rendered request JSON body value through Corestra's dot-path selector.
+     * Reads a rendered request JSON body value through Corestra's shared JSON selector (dot path or JSONPath).
      */
     REQUEST_JSON_PATH,
 

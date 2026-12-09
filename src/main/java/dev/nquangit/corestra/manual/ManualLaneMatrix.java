@@ -134,7 +134,7 @@ public final class ManualLaneMatrix {
         String bodyKey;
         JsonNode json = binary ? null : message.json();
         if (json != null) {
-            JsonNode stripped = strip(json, "$", "", rules, hits, 0);
+            JsonNode stripped = strip(json, "$", "", rules, rules.select(json), hits, 0);
             try {
                 Object plain = ManualHttpMessage.JSON.treeToValue(stripped, Object.class);
                 bodyKey = sha256(ManualHttpMessage.JSON.writer(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS).writeValueAsBytes(plain));
@@ -148,21 +148,27 @@ public final class ManualLaneMatrix {
     }
 
     /** Copy of the node without ignored fields (counted into {@code hits}); deeper than {@link #MAX_DEPTH} is kept as is. */
-    static JsonNode strip(JsonNode node, String path, String key, ManualIgnoreRules rules, int[] hits, int depth) {
+    static JsonNode strip(JsonNode node, String path, String key, ManualIgnoreRules rules, ManualIgnoreRules.Selected selected,
+                          int[] hits, int depth) {
         if (depth > MAX_DEPTH) return node;
         if (node.isObject()) {
             ObjectNode copy = ManualHttpMessage.JSON.createObjectNode();
             for (var field : node.properties()) {
                 String child = childPath(path, field.getKey());
                 int rule = rules.jsonRule(child, field.getKey());
+                if (rule < 0) rule = selected.rule(node, field.getKey());
                 if (rule >= 0) { hits[rule]++; continue; }
-                copy.set(field.getKey(), strip(field.getValue(), child, field.getKey(), rules, hits, depth + 1));
+                copy.set(field.getKey(), strip(field.getValue(), child, field.getKey(), rules, selected, hits, depth + 1));
             }
             return copy;
         }
         if (node.isArray()) {
             ArrayNode copy = ManualHttpMessage.JSON.createArrayNode();
-            for (int i = 0; i < node.size(); i++) copy.add(strip(node.get(i), path + "[" + i + "]", "", rules, hits, depth + 1));
+            for (int i = 0; i < node.size(); i++) {
+                int rule = selected.rule(node, "[" + i + "]");
+                if (rule >= 0) { hits[rule]++; continue; }
+                copy.add(strip(node.get(i), path + "[" + i + "]", "", rules, selected, hits, depth + 1));
+            }
             return copy;
         }
         return node;

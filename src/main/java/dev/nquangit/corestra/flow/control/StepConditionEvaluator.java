@@ -3,6 +3,7 @@ package dev.nquangit.corestra.flow.control;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
+import dev.nquangit.corestra.access.evaluate.JsonPathSelector;
 import dev.nquangit.corestra.flow.execution.ExecutionContext;
 import dev.nquangit.corestra.flow.execution.StepExecutionRecord;
 
@@ -238,13 +239,9 @@ public final class StepConditionEvaluator {
             warnings.add("JSON condition could not parse body: " + exception.getMessage());
             return Optional.empty();
         }
-        for (String segment : dotPath.split("\\.")) {
-            if (segment.isBlank() || node == null || node.isMissingNode() || node.isNull()) {
-                return Optional.empty();
-            }
-            node = node.get(segment.strip());
-        }
-        if (node == null || node.isMissingNode() || node.isNull()) {
+        // shortcut: a multi-match JSONPath compares its first match; a filter picks another one.
+        node = JsonPathSelector.select(node, dotPath).stream().findFirst().orElse(null);
+        if (node == null) {
             return Optional.empty();
         }
         if (node.isTextual() || node.isNumber() || node.isBoolean()) {

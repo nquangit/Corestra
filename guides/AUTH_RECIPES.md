@@ -165,7 +165,7 @@ Khi auth material bắt buộc nằm ở body hoặc path:
 - Đưa nó vào Access Template dưới dạng `{{auth.variableName}}`; hoặc
 - Dùng Flow Target với Flowise Inject Rule phù hợp.
 
-Auth success/failure rule hiện thực thi `STATUS_CODE`, `HEADER_EXISTS`, `BODY_CONTAINS`, `BODY_NOT_CONTAINS`. `JSON_PATH` và `CUSTOM` trong dữ liệu cũ chưa được evaluator thực thi.
+Auth success/failure rule thực thi `STATUS_CODE`, `HEADER_EXISTS`, `BODY_CONTAINS`, `BODY_NOT_CONTAINS` và `JSON_PATH`. Với `JSON_PATH`: Expression là JSON path trong body response (ví dụ `$.data.access_token`, `$.errors[?(@.code=='TOKEN_EXPIRED')]`); Expected Value để trống nghĩa là path tồn tại với giá trị khác null, nếu điền thì phải có một giá trị khớp đúng bằng nó. `CUSTOM` trong dữ liệu cũ vẫn không được thực thi.
 
 ## 13. Chẩn đoán nhanh
 

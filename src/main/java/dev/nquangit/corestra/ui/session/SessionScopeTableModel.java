@@ -17,12 +17,13 @@ final class SessionScopeTableModel extends DefaultTableModel {
     static final int RULE_COLUMN = 3;
 
     SessionScopeTableModel() {
-        super(new String[]{"Type", "Selector (header name)", "Regex pattern", "Scope rule"}, 0);
+        super(new String[]{"Type", "Selector (header name / JSON path)", "Regex pattern", "Scope rule"}, 0);
     }
 
-    /** Header name applies to HEADER rows only. */
+    /** Selector applies to HEADER (header name) and JSON_PATH (JSON path) rows only. */
     boolean usesSelector(int row) {
-        return SessionCriterionType.HEADER.toString().equals(text(row, 0));
+        return SessionCriterionType.HEADER.toString().equals(text(row, 0))
+                || SessionCriterionType.JSON_PATH.toString().equals(text(row, 0));
     }
 
     @Override
@@ -156,7 +157,8 @@ final class SessionScopeTableModel extends DefaultTableModel {
                 String type = text(row, 0);
                 String pattern = text(row, 2);
                 String subject = SessionCriterionType.HEADER.toString().equals(type)
-                        ? "Header " + text(row, 1) + " must exist; value" : type;
+                        ? "Header " + text(row, 1) + " must exist; value"
+                        : SessionCriterionType.JSON_PATH.toString().equals(type) ? "JSON " + text(row, 1) + " must exist; a value" : type;
                 conditions.add(subject + ("(?!)".equals(pattern) ? " is not configured (matches no traffic)"
                         : pattern.isBlank() ? " (any value)" : " matches /" + pattern + "/"));
                 try {
