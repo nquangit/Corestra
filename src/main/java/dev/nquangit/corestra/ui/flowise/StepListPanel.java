@@ -21,6 +21,7 @@ import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JCheckBox;
+import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
@@ -50,6 +51,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /**
  * Displays the ordered list of {@link FlowStep} instances for the active flow.
@@ -82,6 +85,9 @@ public final class StepListPanel extends JPanel {
     // Name label of each rendered row, so Rename can edit it in place.
     private final Map<String, JLabel> nameLabels = new java.util.HashMap<>();
     private InlineEditor renameEditor;
+    private boolean breakpointGutterEnabled;
+    private Predicate<String> isBreakpoint = ignored -> false;
+    private Consumer<String> breakpointToggle = ignored -> { };
 
     /** Chooses roomier Flowise rows or the existing compact manual-testing layout. */
     public enum Presentation { COMPACT, FLOWISE }
@@ -148,6 +154,15 @@ public final class StepListPanel extends JPanel {
     /** Applies transient progress to this workspace only; no controller updates or persistence writes occur. Call on the EDT. */
     public void setExecutionStatuses(String flowId, Map<String, ManualRunProgress.Status> statuses) {
         setStatuses(flowId, statuses, Map.of(), List.of());
+    }
+
+    /** Enables the optional breakpoint gutter and context actions; disabled by default. Call on the EDT. */
+    public void setBreakpointGutter(boolean enabled, Predicate<String> isBreakpoint, Consumer<String> toggle) {
+        breakpointGutterEnabled = enabled;
+        this.isBreakpoint = enabled ? Objects.requireNonNull(isBreakpoint, "isBreakpoint") : ignored -> false;
+        breakpointToggle = enabled ? Objects.requireNonNull(toggle, "toggle") : ignored -> { };
+        renderedSteps = null;
+        refresh();
     }
 
     /**
@@ -438,10 +453,18 @@ public final class StepListPanel extends JPanel {
         eastPanel.setAlignmentY(Component.CENTER_ALIGNMENT);
         eastPanel.add(removeBtn);
 
-        // Align the checkbox with the name; the row and its text already support dragging.
+        // Align request controls with the name; the row and its text already support dragging.
         JPanel leftPanel = new JPanel(new BorderLayout());
         leftPanel.setOpaque(false);
-        leftPanel.add(enableBox, BorderLayout.NORTH);
+        JButton breakpoint = breakpointGutterEnabled ? breakpointButton(step) : null;
+        if (breakpoint == null) leftPanel.add(enableBox, BorderLayout.NORTH);
+        else {
+            JPanel leftControls = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 0, 0));
+            leftControls.setOpaque(false);
+            leftControls.add(breakpoint);
+            leftControls.add(enableBox);
+            leftPanel.add(leftControls, BorderLayout.NORTH);
+        }
 
         row.add(leftPanel,  BorderLayout.WEST);
         row.add(textBlock,  BorderLayout.CENTER);
@@ -450,7 +473,9 @@ public final class StepListPanel extends JPanel {
         // ── Interaction: click to select + drag to reorder + right-click menu ─
         // enableBox and removeBtn are excluded: each handles its own events via its own listener.
         JPopupMenu contextMenu = buildRowContextMenu(step);
-        attachRowListeners(row, step, index, contextMenu, Set.of(enableBox, removeBtn));
+        Set<Component> excluded = new java.util.HashSet<>(Set.of(enableBox, removeBtn));
+        if (breakpoint != null) excluded.add(breakpoint);
+        attachRowListeners(row, step, index, contextMenu, excluded);
         if (roomy) {
             int nameHeight = nameLabel.getPreferredSize().height;
             if (base != null) nameHeight = Math.max(row.getFontMetrics(base.deriveFont(Font.BOLD, base.getSize2D() + 1)).getHeight(),
@@ -463,6 +488,49 @@ public final class StepListPanel extends JPanel {
             row.setMaximumSize(new java.awt.Dimension(Integer.MAX_VALUE, fitHeight));
         }
         return row;
+    }
+
+    private JButton breakpointButton(FlowStep step) {
+        boolean active = isBreakpoint.test(step.id());
+        Color on = UiTheme.pick(new Color(0xDC2626), new Color(0xF87171));
+        Color off = UiTheme.pick(new Color(0x94A3B8), new Color(0x64748B));
+        JButton button = new JButton() {
+            @Override protected void paintComponent(Graphics graphics) {
+                Graphics2D g = (Graphics2D) graphics.create();
+                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                int size = 7, x = (getWidth() - size) / 2, y = (getHeight() - size) / 2;
+                g.setColor(active ? on : off);
+                if (active) g.fillOval(x, y, size, size); else g.drawOval(x, y, size, size);
+                if (isFocusOwner()) g.drawRect(1, 1, getWidth() - 3, getHeight() - 3);
+                g.dispose();
+            }
+        };
+        button.setName("stepBreakpointGutter");
+        button.putClientProperty("breakpointActive", active);
+        button.setToolTipText("Pause before this request");
+        button.getAccessibleContext().setAccessibleName("Pause before this request");
+        button.setPreferredSize(new java.awt.Dimension(16, 16));
+        button.setMinimumSize(button.getPreferredSize());
+        button.setMaximumSize(button.getPreferredSize());
+        button.setBorderPainted(false);
+        button.setContentAreaFilled(false);
+        button.setOpaque(false);
+        button.setMargin(new java.awt.Insets(0, 0, 0, 0));
+        button.addActionListener(event -> toggleBreakpoint(step.id()));
+        return button;
+    }
+
+    private void toggleBreakpoint(String stepId) {
+        breakpointToggle.accept(stepId);
+        renderedSteps = null;
+        refresh();
+    }
+
+    private void clearBreakpoints() {
+        FlowDefinition active = controller.activeFlow();
+        if (active != null) active.steps().stream().map(FlowStep::id).filter(isBreakpoint).toList().forEach(breakpointToggle);
+        renderedSteps = null;
+        refresh();
     }
 
     /** One dot per lane: fill = state, ring = lane color. */
@@ -710,6 +778,16 @@ public final class StepListPanel extends JPanel {
         menu.add(renameItem);
         menu.add(duplicateItem);
         menu.add(enableItem);
+        if (breakpointGutterEnabled) {
+            JMenuItem breakpointItem = new JMenuItem("Toggle breakpoint");
+            breakpointItem.addActionListener(e -> toggleBreakpoint(step.id()));
+            JMenuItem clearItem = new JMenuItem("Clear all breakpoints");
+            FlowDefinition active = controller.activeFlow();
+            clearItem.setEnabled(active != null && active.steps().stream().map(FlowStep::id).anyMatch(isBreakpoint));
+            clearItem.addActionListener(e -> clearBreakpoints());
+            menu.add(breakpointItem);
+            menu.add(clearItem);
+        }
         menu.add(RequestSendModeControl.menu(controller, step));
         menu.addSeparator();
         if (accessController != null) {

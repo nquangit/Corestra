@@ -53,6 +53,12 @@ public final class ManualRunProgress {
         State state = switch (event.phase()) { case STARTED -> State.RUNNING; case COMPLETED -> State.COMPLETED; case FAILED -> State.FAILED; };
         states.put(event.stepId(), new Status(state, event.attempt(), event.statusCode(), Objects.requireNonNullElse(event.message(), "")));
     }
+    /** Marks an unstarted scheduled request deliberately skipped at a breakpoint. */
+    public void markSkipped(String stepId) {
+        Status current = states.get(stepId);
+        if (finished || current == null || !scheduled.contains(stepId) || current.state() != State.NOT_RUN) return;
+        states.put(stepId, new Status(State.SKIPPED, 0, 0, "Skipped at breakpoint"));
+    }
     /** Prevents stale events changing a completed run; unstarted steps remain gray. */
     public void finish(boolean cancelled) {
         if (finished) return; finished = true;

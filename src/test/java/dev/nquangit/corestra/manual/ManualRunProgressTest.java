@@ -69,4 +69,14 @@ class ManualRunProgressTest {
         progress.finish(true);
         assertEquals(STOPPED, progress.snapshot().get("one").state()); assertEquals(NOT_RUN, progress.snapshot().get("two").state());
     }
+
+    @Test void breakpointSkipMarksOnlyTheScheduledUnstartedStep() {
+        var progress = new ManualRunProgress(flow(), 0, 1, false);
+        progress.markSkipped("two");
+        progress.markSkipped("off");
+        assertEquals(SKIPPED, progress.snapshot().get("two").state());
+        assertEquals("Skipped at breakpoint", progress.snapshot().get("two").detail());
+        assertEquals(SKIPPED, progress.snapshot().get("off").state(), "outside-range state stays unchanged");
+        assertEquals("Disabled or outside the selected range", progress.snapshot().get("off").detail());
+    }
 }
