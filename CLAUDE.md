@@ -147,6 +147,10 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
 - `{{runtime.*}}` (`http.transform.DynamicValues`: uuid, timestamp, epoch, isoTime, nonce, randomAlnum[.N],
   randomHex.N, randomDigits.N, randomInt.MIN.MAX; extra segment = label) resolve via `DynamicValues.overlay`, one
   overlay per send (InjectionService, ManualRequestTemplate, session RequestTemplateRenderer); never "missing" vars.
+- Pipe transforms `{{key | t1 | t2:arg}}` (`http.transform.PlaceholderPipe`: parse with `\|` escape, args keep spaces;
+  apply via `ValueTransformService`, errors name the key only) in all four renderers: session `RequestTemplateRenderer`
+  (failure → unresolved), `InjectValueTemplate` (rename keeps the pipe suffix), `ManualRequestTemplate`, Access
+  `VariableResolver` (`VariableErrorType.TRANSFORM_FAILED`; preview resolvers use the unguarded service).
 - AWS SigV4: `InjectRule.Target.REQUEST_AWS_SIGV4` (value = `key=value` block parsed by `http.inject.AwsSigV4Config`,
   signed by `AwsSigV4Signer` with an injectable `Clock`); `InjectionService` defers these rules after all other rules of the
   call. Stored templates pass `StoredRequestTemplate.authority()` as `MutableHttpRequest.defaultAuthority` for the Host.

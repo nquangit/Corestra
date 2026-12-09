@@ -159,6 +159,23 @@ Sinh ra đúng lúc gửi request. Dùng được trong Inject template của Fl
 
 Cùng một placeholder lặp lại trong một request nhận cùng một giá trị (UUID ở header và body khớp nhau). Cần giá trị khác nhau thì thêm nhãn: `{{runtime.uuid.a}}`, `{{runtime.uuid.b}}`. Ví dụ email không trùng cho setup flow: `user+{{runtime.randomAlnum.6}}@example.test`. Trong Repeater, **Ctrl+Alt+V** liệt kê sẵn các giá trị này.
 
+### Pipe transform ngay trong placeholder
+
+Viết transform ngay trong placeholder bằng dấu `|`, áp dụng theo thứ tự sau khi lấy giá trị. Dùng được ở mọi nơi có placeholder: request Repeater gửi qua session, Manual Testing, Inject template của Flowise và template Access Testing.
+
+| Viết | Gửi đi |
+| --- | --- |
+| `{{runtime.randomHex.16\|uppercase}}` | `9F3A0C1BD27E4A55` |
+| `{{credentials.password\|urlEncode}}` | `P%40ss%21` |
+| `{{session.token\|prefix:Bearer }}` | `Bearer eyJ…` |
+| `{{runtime.uuid\|sha256\|substring:0:12}}` | 12 ký tự đầu của SHA-256 |
+| `{{credentials.user\|group:SignedUser}}` | chạy transform group của project |
+
+- Mọi transform trong bảng cú pháp ở mục 4 đều dùng được, kể cả `group:NAME`.
+- Khoảng trắng quanh tên transform được bỏ qua; tham số giữ nguyên khoảng trắng (`prefix:Bearer ` có dấu cách cuối). Cần ký tự `|` trong tham số thì viết `\|`.
+- Placeholder lặp lại vẫn dùng chung một giá trị gốc rồi mới transform, nên `{{runtime.uuid}}` và `{{runtime.uuid|uppercase}}` trong cùng request là cùng một UUID.
+- Transform sai tên hoặc lỗi được xử lý như biến thiếu: Repeater để nguyên placeholder trong request và ghi "left unresolved" vào **Extensions > Corestra > Output**; Flowise và Manual Testing dừng, báo lỗi theo tên biến; Access báo `TRANSFORM_FAILED` và chặn template. Thông báo lỗi không chứa giá trị.
+
 Nếu một transform lỗi (unknown operation, regex/Base64 sai, substring vượt giới hạn…), toàn bộ extract/inject rule bị bỏ qua với diagnostic chỉ rõ operation và vị trí. Giá trị trung gian không được inject/lưu vào biến. Một chain đúng cú pháp vẫn có thể lỗi với dữ liệu runtime có độ dài hoặc định dạng khác mẫu.
 
 Để tránh `Bearer Bearer ...`, giữ token thuần trong state hoặc bỏ một prefix bằng `stripPrefix:Bearer ` trước khi thêm prefix mới. Thứ tự ví dụ:

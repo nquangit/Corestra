@@ -1,7 +1,9 @@
 package dev.nquangit.corestra.access.variable;
 
+import dev.nquangit.corestra.http.transform.PlaceholderPipe;
 import dev.nquangit.corestra.http.transform.Totp;
 import dev.nquangit.corestra.http.transform.TotpReplayGuard;
+import dev.nquangit.corestra.http.transform.ValueTransformService;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -14,6 +16,8 @@ import java.util.Optional;
 public final class VariableResolver {
     /** Placeholder prefix rendering the current TOTP code of a stored secret, e.g. {@code {{totp:data.otpSecret}}}. */
     public static final String TOTP_PREFIX = "totp:";
+    private static final ValueTransformService TRANSFORMS = new ValueTransformService();
+    private static final ValueTransformService PREVIEW_TRANSFORMS = ValueTransformService.preview();
     private final RuntimeValueProvider runtimeValueProvider;
     private final boolean guardTotp;
 
@@ -72,6 +76,9 @@ public final class VariableResolver {
             return unresolved(expression, "", Optional.empty(), VariableErrorType.MALFORMED_PLACEHOLDER,
                     "Placeholder expression must not be blank");
         }
+        if (trimmed.indexOf('|') >= 0) {
+            return resolvePiped(expression, expression.stripLeading(), store, mode, runtimeCache);
+        }
         if (trimmed.startsWith(TOTP_PREFIX)) {
             return resolveTotp(expression, trimmed, store, mode, runtimeCache);
         }
@@ -100,6 +107,28 @@ public final class VariableResolver {
 
         ScopedVariableRef ref = new ScopedVariableRef(scope.get(), key);
         return resolveRef(expression, trimmed, ref, store, runtimeCache, Optional.empty());
+    }
+
+    /** {@code {{scope.key | transform | ...}}}: resolves the key, then applies the transforms in order. */
+    private ResolutionResult resolvePiped(String expression, String trimmed, ScopedVariableStore store,
+                                          RenderMode mode, Map<String, String> runtimeCache) {
+        PlaceholderPipe.Expression piped;
+        try {
+            piped = PlaceholderPipe.parse(trimmed);
+        } catch (IllegalArgumentException blank) {
+            return unresolved(expression, trimmed, Optional.empty(), VariableErrorType.TRANSFORM_FAILED, blank.getMessage());
+        }
+        ResolutionResult base = resolveExpression(piped.key(), store, mode, runtimeCache);
+        if (!base.resolved()) {
+            return base;
+        }
+        try {
+            String value = PlaceholderPipe.apply(piped.key(), base.value().orElseThrow(), piped.transforms(),
+                    guardTotp ? TRANSFORMS : PREVIEW_TRANSFORMS);
+            return ResolutionResult.resolved(value, base.ref().orElseThrow(), base.warning());
+        } catch (IllegalArgumentException failed) {
+            return unresolved(expression, trimmed, base.ref(), VariableErrorType.TRANSFORM_FAILED, failed.getMessage());
+        }
     }
 
     /** {@code {{totp:scope.key}}}: resolves the stored secret, then renders its current code (never cached). */

@@ -1,7 +1,9 @@
 package dev.nquangit.corestra.session;
 
+import dev.nquangit.corestra.http.transform.PlaceholderPipe;
 import dev.nquangit.corestra.http.transform.Totp;
 import dev.nquangit.corestra.http.transform.TotpReplayGuard;
+import dev.nquangit.corestra.http.transform.ValueTransformService;
 
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -16,7 +18,8 @@ public final class RequestTemplateRenderer {
     public static final List<String> NAMESPACES = List.of("auth", "session", "credentials", "data", "runtime");
 
     private static final Pattern PLACEHOLDER = Pattern.compile(
-            "\\{\\{\\s*(totp:)?((?:auth|session|credentials|data|runtime)\\.[A-Za-z0-9_.-]+)\\s*\\}\\}");
+            "\\{\\{\\s*(totp:)?((?:auth|session|credentials|data|runtime)\\.[A-Za-z0-9_.-]+)\\s*(\\|[^{}]*)?\\}\\}");
+    private static final ValueTransformService TRANSFORMS = new ValueTransformService();
 
     private RequestTemplateRenderer() { }
 
@@ -44,6 +47,14 @@ public final class RequestTemplateRenderer {
                 try {
                     value = Totp.code(value, TotpReplayGuard.sendTime(value, epochMillis));
                 } catch (IllegalArgumentException invalidSecret) {
+                    value = null;
+                }
+            }
+            if (value != null && matcher.group(3) != null) {
+                try { // {{key|transform|...}}: a failing chain leaves the placeholder unresolved
+                    value = PlaceholderPipe.apply(matcher.group(2), value,
+                            PlaceholderPipe.parse("x" + matcher.group(3)).transforms(), TRANSFORMS);
+                } catch (IllegalArgumentException failedTransform) {
                     value = null;
                 }
             }

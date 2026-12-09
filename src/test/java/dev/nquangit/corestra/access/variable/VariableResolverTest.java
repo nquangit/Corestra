@@ -21,6 +21,20 @@ class VariableResolverTest {
     }
 
     @Test
+    void appliesPipedTransformsAfterResolving() {
+        VariableResolver resolver = new VariableResolver(key -> Optional.empty());
+        ScopedVariableStore store = ScopedVariableStore.empty().withAuth("accessToken", "abc");
+
+        ResolutionResult piped = resolver.resolveExpression("auth.accessToken | uppercase | prefix:Bearer ", store, RenderMode.STRICT);
+        assertEquals(Optional.of("Bearer ABC"), piped.value());
+
+        ResolutionResult failed = resolver.resolveExpression("auth.accessToken|nope", store, RenderMode.STRICT);
+        assertEquals(VariableErrorType.TRANSFORM_FAILED, failed.unresolved().orElseThrow().errorType());
+        ResolutionResult missing = resolver.resolveExpression("auth.other|uppercase", store, RenderMode.STRICT);
+        assertEquals(VariableErrorType.MISSING_VARIABLE, missing.unresolved().orElseThrow().errorType());
+    }
+
+    @Test
     void reportsMissingScopedValuesWithoutThrowing() {
         VariableResolver resolver = new VariableResolver(key -> Optional.empty());
 

@@ -29,6 +29,18 @@ class RequestTemplateRendererTest {
     }
 
     @Test
+    void appliesPipedTransformsAndKeepsFailingOnesUnresolved() {
+        RequestTemplateRenderer.Rendered rendered = RequestTemplateRenderer.render(
+                "X-Id: {{runtime.randomHex.4 | uppercase}} P={{credentials.password|urlEncode}} T={{session.t|prefix:Bearer }}",
+                Map.of("runtime.randomHex.4", "9f3a", "credentials.password", "P@ss", "session.t", "abc"), 0);
+        assertEquals("X-Id: 9F3A P=P%40ss T=Bearer abc", rendered.text());
+
+        RequestTemplateRenderer.Rendered failed = RequestTemplateRenderer.render(
+                "{{session.t|noSuchTransform}}", Map.of("session.t", "abc"), 0);
+        assertEquals(List.of("{{session.t|noSuchTransform}}"), failed.unresolved());
+    }
+
+    @Test
     void rendersTotpAtTheSuppliedTime() {
         RequestTemplateRenderer.Rendered rendered = RequestTemplateRenderer.render(
                 "X-OTP: {{totp:credentials.otp}}",

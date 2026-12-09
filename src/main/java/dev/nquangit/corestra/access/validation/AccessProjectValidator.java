@@ -296,7 +296,8 @@ public final class AccessProjectValidator {
                     || type == VariableErrorType.NESTED_PLACEHOLDER
                     || type == VariableErrorType.INVALID_SCOPE
                     || type == VariableErrorType.INVALID_KEY
-                    || type == VariableErrorType.AMBIGUOUS_VARIABLE) {
+                    || type == VariableErrorType.AMBIGUOUS_VARIABLE
+                    || type == VariableErrorType.TRANSFORM_FAILED) {
                 state.add(AccessValidationSeverity.ERROR, AccessValidationCategory.TEMPLATE,
                         "Template placeholder is invalid",
                         "Template '" + template.name() + "' has invalid placeholder at "

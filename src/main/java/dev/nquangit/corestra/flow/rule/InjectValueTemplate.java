@@ -1,7 +1,9 @@
 package dev.nquangit.corestra.flow.rule;
 
+import dev.nquangit.corestra.http.transform.PlaceholderPipe;
 import dev.nquangit.corestra.http.transform.Totp;
 import dev.nquangit.corestra.http.transform.TotpReplayGuard;
+import dev.nquangit.corestra.http.transform.ValueTransformService;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -17,6 +19,7 @@ import java.util.function.Function;
 public final class InjectValueTemplate {
     /** Placeholder prefix that turns a stored TOTP secret into its current code at render time. */
     public static final String TOTP_PREFIX = "totp:";
+    private static final ValueTransformService TRANSFORMS = new ValueTransformService();
 
     private InjectValueTemplate() { }
 
@@ -51,9 +54,10 @@ public final class InjectValueTemplate {
             result.append(template, cursor, placeholder.start());
             String value = replacement.apply(placeholder.key());
             if (!resolve) {
-                value = "{{" + (placeholder.totp() ? TOTP_PREFIX : "") + value + "}}";
-            } else if (placeholder.totp()) {
-                value = totpCode(placeholder.key(), value);
+                value = "{{" + (placeholder.totp() ? TOTP_PREFIX : "") + value + placeholder.suffix() + "}}";
+            } else {
+                if (placeholder.totp()) value = totpCode(placeholder.key(), value);
+                value = PlaceholderPipe.apply(placeholder.key(), value, placeholder.transforms(), TRANSFORMS);
             }
             result.append(value);
             cursor = placeholder.end();
@@ -87,7 +91,11 @@ public final class InjectValueTemplate {
             if (close < 0) {
                 throw new IllegalArgumentException("Template contains an unclosed placeholder at " + open);
             }
-            String key = template.substring(open + 2, close).strip();
+            String inner = template.substring(open + 2, close);
+            PlaceholderPipe.Expression expression = PlaceholderPipe.parse(inner); // {{key|transform|...}}
+            int pipe = inner.indexOf('|');
+            String suffix = pipe < 0 ? "" : inner.substring(inner.substring(0, pipe).stripTrailing().length());
+            String key = expression.key();
             if (key.isEmpty() || key.chars().anyMatch(ch -> Character.isWhitespace(ch) || ch == '{' || ch == '}')
                     || (close + 2 < template.length() && template.charAt(close + 2) == '}')) {
                 throw new IllegalArgumentException("Template needs {{variableKey}}; blank, nested or malformed placeholders are not supported");
@@ -99,11 +107,11 @@ public final class InjectValueTemplate {
                     throw new IllegalArgumentException("Template needs {{totp:variableKey}}; the secret's variable key is missing");
                 }
             }
-            result.add(new Placeholder(open, close + 2, key, totp));
+            result.add(new Placeholder(open, close + 2, key, totp, expression.transforms(), suffix));
             cursor = close + 2;
         }
         return result;
     }
 
-    private record Placeholder(int start, int end, String key, boolean totp) { }
+    private record Placeholder(int start, int end, String key, boolean totp, List<String> transforms, String suffix) { }
 }
