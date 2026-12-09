@@ -103,7 +103,8 @@ public final class InsertVariableAction {
     }
 
     static String preview(String key, String value) {
-        return value.isEmpty() ? "(empty)" : value;
+        // Tokens can be kilobytes long: show only the start so the chooser stays readable.
+        return value.isEmpty() ? "(empty)" : ChooserPopup.clip(value, 8);
     }
 
     private static String totpPreview(String secret, long epochMillis) {

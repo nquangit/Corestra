@@ -42,10 +42,10 @@ class InsertVariableActionTest {
     }
 
     @Test
-    void previewPreservesRawValues() {
+    void previewShowsOnlyTheStartOfLongValues() {
         assertEquals("a\n b", InsertVariableAction.preview("session.x", "a\n b"));
         assertEquals("(empty)", InsertVariableAction.preview("session.x", ""));
-        assertEquals("y".repeat(60), InsertVariableAction.preview("session.x", "y".repeat(60)));
+        assertEquals("yyyyyyyy…", InsertVariableAction.preview("session.x", "y".repeat(60)));
         assertEquals("secret", InsertVariableAction.preview("credentials.password", "secret"));
     }
 

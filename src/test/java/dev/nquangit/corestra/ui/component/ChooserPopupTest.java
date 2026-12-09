@@ -12,6 +12,13 @@ class ChooserPopupTest {
     private static final ChooserPopup.Option NEW = new ChooserPopup.Option("New Flowise flow…", "", false, true, () -> { });
 
     @Test
+    void clipShortensLongTextWithAnEllipsis() {
+        assertEquals("abc", ChooserPopup.clip("abc", 3));
+        assertEquals("ab…", ChooserPopup.clip("abcd", 2));
+        assertEquals("", ChooserPopup.clip(null, 5));
+    }
+
+    @Test
     void filtersByLabelOrDetailCaseInsensitivelyAndKeepsActionRows() {
         List<ChooserPopup.Option> all = List.of(LOGIN, ORDERS, NEW);
 
