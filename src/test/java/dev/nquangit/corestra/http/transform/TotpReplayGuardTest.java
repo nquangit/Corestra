@@ -49,6 +49,17 @@ class TotpReplayGuardTest {
     }
 
     @Test
+    void unguardedPreviewNeitherWaitsNorReserves() {
+        TotpReplayGuard.setEnabled(true);
+        assertEquals(31_000L, TotpReplayGuard.sendTime(SECRET, 31_000L));
+        assertEquals(32_000L, (long) TotpReplayGuard.unguarded(() -> TotpReplayGuard.sendTime(SECRET, 32_000L)));
+        assertEquals(List.of(), sleeps);
+        assertEquals(61_000L, TotpReplayGuard.unguarded(() -> TotpReplayGuard.sendTime(SECRET, 61_000L)));
+        assertEquals(61_000L, TotpReplayGuard.sendTime(SECRET, 61_000L), "the preview did not consume the 60 s window");
+        assertEquals(List.of(), sleeps);
+    }
+
+    @Test
     void clockOffsetIsBounded() {
         org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
                 () -> Totp.setClockOffsetSeconds(Totp.MAX_CLOCK_OFFSET_SECONDS + 1));

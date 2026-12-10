@@ -25,6 +25,8 @@ public final class TotpReplayGuard {
     private static volatile Sleeper sleeper = DEFAULT_SLEEPER;
     private static volatile Function<String, TotpReuse> policy = DEFAULT_POLICY;
     private static long wakeGeneration;
+    /** Set while a render-only step is prepared: its codes are never sent, so they reserve nothing and never wait. */
+    private static final ThreadLocal<Boolean> PREVIEW = ThreadLocal.withInitial(() -> false);
 
     private TotpReplayGuard() { }
 
@@ -60,6 +62,14 @@ public final class TotpReplayGuard {
         WaitListener required = Objects.requireNonNull(listener, "listener");
         WAIT_LISTENERS.add(required);
         return () -> WAIT_LISTENERS.remove(required);
+    }
+
+    /** Runs {@code action} on this thread with the guard off (render-only previews: the code is shown, not sent). */
+    public static <T> T unguarded(java.util.function.Supplier<T> action) {
+        boolean previous = PREVIEW.get();
+        PREVIEW.set(true);
+        try { return action.get(); }
+        finally { PREVIEW.set(previous); }
     }
 
     /** Wakes every current waiter so it sends with the code valid at wake time. */
@@ -193,6 +203,7 @@ public final class TotpReplayGuard {
     }
 
     private static boolean guarded(String secretOrUri) {
+        if (PREVIEW.get()) return false;
         TotpReuse reuse;
         try {
             reuse = policy.apply(secretOrUri);

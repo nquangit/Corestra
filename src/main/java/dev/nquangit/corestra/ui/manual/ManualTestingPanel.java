@@ -50,6 +50,10 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private final JLabel renderedInfoLeft = new JLabel(), renderedInfoRight = new JLabel();
     private final JPanel leftCards = new JPanel(new CardLayout()), rightCards = new JPanel(new CardLayout());
     private final JButton targetButton = new JButton("Target…");
+    /** Shown while a manual send waits for a fresh TOTP code; sends now with the current code instead. */
+    private final JButton totpSendNow = StyledButton.primary("Send now");
+    private int totpWaits;
+    private final Runnable removeTotpListener;
     private final burp.api.montoya.persistence.Preferences prefs;
     static final String LEFT_VIEW_PREF = "corestra.manual.view.left", RIGHT_VIEW_PREF = "corestra.manual.view.right";
     private final ManualFlowListPanel flowList;
@@ -234,7 +238,27 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         JSplitPane split = new StableSidebarSplitPane(left,
                 new FlowEditorLogPanel(right, flowLog = new FlowLogPanel(controller, log, api)), 270);
         split.setName("manualRequestListSplit");
-        add(split, BorderLayout.CENTER); status.setEditable(false); add(status, BorderLayout.SOUTH);
+        add(split, BorderLayout.CENTER); status.setEditable(false);
+        JPanel statusRow = new JPanel(new BorderLayout(4, 0)); statusRow.add(status, BorderLayout.CENTER); statusRow.add(totpSendNow, BorderLayout.EAST);
+        add(statusRow, BorderLayout.SOUTH);
+        totpSendNow.setName("manualTotpSendNow"); totpSendNow.setVisible(false);
+        totpSendNow.setToolTipText("Stop waiting and send with the TOTP code that is valid now (the server may reject a reused code)");
+        totpSendNow.addActionListener(e -> dev.nquangit.corestra.http.transform.TotpReplayGuard.sendNow());
+        removeTotpListener = dev.nquangit.corestra.http.transform.TotpReplayGuard.addWaitListener(new dev.nquangit.corestra.http.transform.TotpReplayGuard.WaitListener() {
+            @Override public void started(dev.nquangit.corestra.http.transform.TotpReplayGuard.Wait wait) {
+                if (!running) return; // waits of other tools (Repeater, Session Handler) are not this tab's business
+                long seconds = Math.max(1, Math.floorDiv(wait.untilEpochMillis() - System.currentTimeMillis() + 999, 1000));
+                SwingUtilities.invokeLater(() -> {
+                    if (closed) return;
+                    totpWaits++; totpSendNow.setVisible(true); revalidate();
+                    status("Waiting " + seconds + " s for a fresh TOTP code: this secret's code was already used in this " + wait.periodSeconds()
+                            + " s window. Send now uses the current code. Change it per Auth Profile (TOTP tab → Code reuse) or in Project > Extension.");
+                });
+            }
+            @Override public void ended(dev.nquangit.corestra.http.transform.TotpReplayGuard.Wait wait) {
+                SwingUtilities.invokeLater(() -> { if (totpWaits > 0 && --totpWaits == 0) { totpSendNow.setVisible(false); revalidate(); } });
+            }
+        });
         stop.setEnabled(false); stop.addActionListener(e -> cancel());
         KeyboardFocusManager.getCurrentKeyboardFocusManager().addPropertyChangeListener("permanentFocusOwner", focusSaver);
         getInputMap(WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(KeyStroke.getKeyStroke("ctrl S"), "manualSave");
@@ -1224,7 +1248,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private void status(String text) { status.setText(text); status.setCaretPosition(0); status.setToolTipText(text); }
     private void error(RuntimeException e) { status(e.getMessage()); MessageDialogs.showMessageDialog(this, e.getMessage(), "Manual Testing", JOptionPane.ERROR_MESSAGE); }
     @Override public void close() {
-        closed = true; cancelled.set(true); Thread active = activeThread.get(); if (active != null) active.interrupt(); executor.shutdownNow(); compareView.close();
+        closed = true; removeTotpListener.run(); cancelled.set(true); Thread active = activeThread.get(); if (active != null) active.interrupt(); executor.shutdownNow(); compareView.close();
         KeyboardFocusManager.getCurrentKeyboardFocusManager().removePropertyChangeListener("permanentFocusOwner", focusSaver);
         Runnable cleanup = () -> { states.clear(); progressByLane.clear(); runLanes.clear(); breakpointsByFlow.clear(); swapEventsByFlow.clear();
             log.clear(); refreshInjectionGate(); status("Manual Testing closed"); };

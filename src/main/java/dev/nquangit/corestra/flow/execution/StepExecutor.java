@@ -81,6 +81,12 @@ public class StepExecutor {
         Objects.requireNonNull(step, "step");
         Objects.requireNonNull(context, "context");
         Objects.requireNonNull(httpClient, "httpClient");
+        if (step.id().equals(context.metadata().get(RENDER_ONLY_STEP)))
+            return dev.nquangit.corestra.http.transform.TotpReplayGuard.unguarded(() -> executeChecked(step, context, httpClient));
+        return executeChecked(step, context, httpClient);
+    }
+
+    private StepExecutionRecord executeChecked(FlowStep step, ExecutionContext context, HttpClient httpClient) {
 
         long startedAt = System.currentTimeMillis();
         // This gate is local to Manual Testing, including child flows. Keep the saved rules intact.
