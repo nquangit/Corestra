@@ -113,7 +113,7 @@ class ManualTestingPanelTest {
             var flows=field("flowList",ManualFlowListPanel.class);
             assertEquals(List.of("New flow…","Copy from Flowise…"),menuLabels(flows.menu())); // empty pane: right-click still creates
             copy();
-            assertEquals(List.of("Rename","Duplicate","Analyze & apply rules…","-","Move up","Move down","-","New flow…","Copy from Flowise…","-","Delete"),menuLabels(flows.menu()));
+            assertEquals(List.of("Duplicate","New flow…","Copy from Flowise…","-","Rename","Move up","Move down","-","Analyze & apply rules…","-","Delete"),menuLabels(flows.menu()));
             assertNull(findNamed(panel,"manualSave"));
             try{
                 var steps=field("steps",dev.nquangit.corestra.ui.flowise.StepListPanel.class);

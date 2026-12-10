@@ -61,6 +61,18 @@ Nếu đã dùng nút **Disable injects for this request** của bản cũ, các
 lưu với Enabled tắt. Bản mới giữ nguyên trạng thái; cần Edit và bật Enabled cho các
 rule muốn khôi phục một lần, sau đó dùng checkbox để tạm ngưng/bật lại.
 
+
+### Copy rule sang step khác và qua clipboard
+
+Có trong cả **Flowise → Rules** và **Manual Testing → Extract / Inject Rules**:
+
+1. Chọn một hoặc nhiều rule (Ctrl/Shift+click). Edit vẫn chỉ mở một rule; Delete xoá mọi rule đang chọn.
+2. Chuột phải → **Copy rule(s) to steps…**: hộp thoại liệt kê các rule, ô **All steps (except source)** và danh sách các step còn lại của flow. Khi step đích đã có rule cùng target + selector (inject; tên header không phân biệt hoa thường) hoặc cùng biến đích (extract), chọn **Skip that rule** (mặc định), **Replace the existing rule** hoặc **Add anyway as "(copy)"**. Dòng xem trước (vd. "Adds to 3 steps, skips 1 on 1 step (Get orders)") cập nhật theo lựa chọn; OK áp dụng tất cả một lần. Bản copy có id mới, giữ trạng thái bật/tắt của rule gốc; tên đã có trong step đích thì thêm `(copy)`. Muốn thêm một rule cho mọi step thì dùng đúng hộp thoại này.
+3. **Copy rule(s) to clipboard** (**Ctrl+Alt+C**) ghi rule đang chọn ra JSON dễ đọc (`{"corestra": "rules", "version": 1, "extract": […], "inject": […]}`, không có id, tiếng Việt giữ nguyên) để lưu ghi chú hoặc gửi cho người khác. **Paste rules** (**Ctrl+V**, dùng được cả khi bảng trống) thêm vào step đang chọn: bảng Extract chỉ lấy phần `extract`, bảng Inject chỉ lấy `inject` (phần còn lại được báo), danh sách step lấy cả hai. Ở danh sách step: chuột phải request → **Copy all rules of step** / **Paste rules** (cùng phím khi danh sách đang focus).
+4. Paste chấp nhận BOM ở đầu và khối ```` ```json ````, bỏ qua trường lạ, thêm mọi rule hợp lệ và liệt kê rule lỗi theo tên kèm lý do. JSON hỏng (vd. ngoặc kép cong “ ” do Word/Slack tự đổi) bị từ chối, báo dòng/cột, không thêm gì.
+5. Giá trị được copy nguyên văn: nếu inject rule có giá trị STATIC hoặc khối AWS SigV4, Corestra hỏi xác nhận trước khi đưa ra clipboard. Phím tắt chỉ chạy khi bảng rule hoặc danh sách step đang được focus, nên editor của Burp vẫn giữ Ctrl+V.
+
+Menu chuột phải được chia nhóm (không có tiêu đề), cách nhau bằng đường kẻ, có vạch màu mảnh bên trái: Tạo (xanh dương: Add…, Duplicate), Sửa (chữ thường: Edit, Rename, Enable/Disable, Move, Send via), Copy/Paste (tím), Chạy/Gửi (xanh lá: Run, breakpoint), Gợi ý/chuyển (vàng cam: Suggest…, Auto-extract…, Analyze & apply, Convert/Promote sang Access), Xoá (chữ đỏ trên nền đỏ rất nhạt: Remove, Delete…, Clear all…). Màu có bản sáng/tối; nếu theme của Burp bỏ qua màu chữ menu thì vạch màu và đường kẻ vẫn phân nhóm.
 ### Tự gợi ý extractor từ response
 
 Tính năng này có trong cả **Flowise → Rules → Extract Rules** và **Manual Testing → Extract / Inject Rules → Extract Rules**:

@@ -58,8 +58,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
                 .edit(whenEditable(() -> selectedProfile().ifPresent(this::showEditor)))
                 .item("Duplicate", whenEditable(() -> duplicate(false)))
                 .item("Duplicate as blank template", whenEditable(() -> duplicate(true)))
-                .item("Clear auth state", whenEditable(() -> selectedProfile().ifPresent(this::clearState)))
-                .separator()
+                .item("Clear auth state", whenEditable(() -> selectedProfile().ifPresent(this::clearState))).group(dev.nquangit.corestra.ui.component.MenuGroup.DELETE)
                 .remove("Delete", whenEditable(() -> selectedProfile().ifPresent(this::deleteProfile)))
                 .clearAll("auth profiles", whenEditable(this::deleteAllProfiles))
                 .install();

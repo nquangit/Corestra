@@ -260,13 +260,10 @@ public final class SessionHandlerPanel extends JPanel {
                 .add("Add profile", this::addProfile)
                 .edit("Rename", this::focusNameField)
                 .item("Duplicate", this::duplicateSelectedProfile)
-                .separator()
                 .item("Bind to session…", this::openBindSelector)
                 .item("Unbind / back to own session", this::unbindSelectedProfile)
-                .separator()
                 .item("Move up", KeyStroke.getKeyStroke(KeyEvent.VK_UP, InputEvent.ALT_DOWN_MASK), () -> moveSelectedProfile(-1))
                 .item("Move down", KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, InputEvent.ALT_DOWN_MASK), () -> moveSelectedProfile(1))
-                .separator()
                 .remove("Delete profile", this::deleteSelectedProfile)
                 .clearAll("session profiles", this::deleteAllProfiles)
                 .install();
@@ -417,7 +414,6 @@ public final class SessionHandlerPanel extends JPanel {
         RowActions.on(table)
                 .add("Add rule", addAction)
                 .item("Duplicate", () -> duplicateSelectedRow(table))
-                .separator()
                 .remove(removeAction)
                 .clearAll("rules", () -> {
                     stopEditing(table);

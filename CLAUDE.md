@@ -227,6 +227,16 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   index → entry; groups are pruned only on explicit edits. No "run group". Manual Testing grouping is a planned phase 2.
 - Table copy: `RowActions.copy` (Ctrl+C, usually the `{{placeholder}}`) / `copyValue` (Ctrl+Shift+C); replaces
   JTable copy/cut so raw cells (secrets) never reach the clipboard. Feedback via `ui.component.Toast`.
+- Context menus: every item has a `ui.component.MenuGroup` (CREATE blue, EDIT plain, CLIPBOARD purple, RUN green,
+  SUGGEST amber, DELETE red + light red background); `MenuGroup.popup` sorts by group and inserts separators (no titles).
+  `RowActions` defaults: `add` CREATE, `edit`/`item` EDIT ("Duplicate…" → CREATE), `copy*` CLIPBOARD, `remove`/`clearAll`
+  DELETE; override with `.group(...)` after the item. `add(label, key, action)` binds a key that works without a selection.
+  `StepListPanel` menus use `MenuGroup` directly (`addRowAction(label, group, action)`).
+- Rule copy/paste: `flow.rule.RuleClipboard` (JSON `{"corestra":"rules","version":1,"extract","inject"}`, one Jackson mapper,
+  ids dropped, fresh ids on read, invalid rules reported by name) and `flow.rule.RuleCopy` (copy to steps in one update;
+  conflict = same inject target+selector / extract target variable → SKIP/REPLACE/ADD_COPY). UI: `ui.flowise.RuleTransfer`
+  (Ctrl+Alt+C / Ctrl+V on rule tables and the step list, focus-scoped; asks before copying STATIC/SigV4 values;
+  `RuleSummaryPanel.setBeforeBulkEdit` lets Manual Testing save its editor first).
 - Hotkeys (`actions.CorestraHotkeys`/`CorestraHotkeyRegistrar`, user prefs, Project > Extension): Ctrl+Alt+F/J send
   selection via `actions.FlowSender` (shared with the context menu); Ctrl+Alt+H inserts a session header from
   `session.SessionHeaderChoices`; Ctrl+Alt+O (`actions.CredentialCopyAction`, AWT-wide via `actions.GlobalHotkey`, not Burp's hotkey API) copies any

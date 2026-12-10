@@ -98,8 +98,7 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
                 .item("Preview with selected auth/data", this::renderPreview)
                 .item("Enable", () -> setSelectedEnabled(true))
                 .item("Disable", () -> setSelectedEnabled(false))
-                .item("Create owner-vs-others Matrix rows…", this::createOwnerVsOthersRows)
-                .separator()
+                .item("Create owner-vs-others Matrix rows…", this::createOwnerVsOthersRows).group(dev.nquangit.corestra.ui.component.MenuGroup.SUGGEST)
                 .remove("Delete", this::deleteSelectedTemplates)
                 .clearAll("templates", this::deleteAllTemplates)
                 .install();

@@ -120,14 +120,11 @@ final class ManualFlowListPanel extends JPanel {
         rowActions = RowActions.on(table)
                 .edit("Rename", () -> { int row = table.getSelectedRow(); if (row >= 0 && editable) { table.editCellAt(row, NAME); focusEditor(); } })
                 .item("Duplicate", () -> ifSelected(actions::duplicate))
-                .item("Analyze & apply rules…", () -> ifSelected(actions::analyze))
-                .separator()
+                .item("Analyze & apply rules…", () -> ifSelected(actions::analyze)).group(dev.nquangit.corestra.ui.component.MenuGroup.SUGGEST)
                 .item("Move up", KeyStroke.getKeyStroke(KeyEvent.VK_UP, InputEvent.ALT_DOWN_MASK), () -> moveSelected(-1))
                 .item("Move down", KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, InputEvent.ALT_DOWN_MASK), () -> moveSelected(1))
-                .separator()
                 .add("New flow…", () -> { if (editable) actions.newFlow(); })
                 .add("Copy from Flowise…", () -> { if (editable) actions.copyFromFlowise(); })
-                .separator()
                 .remove("Delete", () -> ifSelected(actions::delete));
         rowActions.install();
         // TransferHandler, not a mouse listener: a press must keep selecting (and opening) the flow.

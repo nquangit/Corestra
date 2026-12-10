@@ -48,7 +48,6 @@ final class LiveExtractRulesTable extends JPanel {
                 .add("Add rule", () -> addRow(ExtractRule.ExtractorType.COOKIE))
                 .add("Add header rule", () -> addRow(ExtractRule.ExtractorType.HEADER))
                 .add("Add JSON path rule", () -> addRow(ExtractRule.ExtractorType.JSON_PATH))
-                .separator()
                 .remove(this::removeSelectedRow)
                 .clearAll("live extract rules", () -> {
                     AccessTables.commit(table);

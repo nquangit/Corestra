@@ -189,6 +189,11 @@ Templates, Flow Targets, Evaluation Profiles, Matrix and Results tabs.
   feedback is a `Toast`, and `clipboard(sink)` injects a fake clipboard for headless tests.
 - Row actions live in right-click menus via `ui.component.RowActions` (double-click/Enter edits,
   Delete removes); keep only primary workflow buttons (Run, Generate, Import) in toolbars.
+- Menu items belong to a `ui.component.MenuGroup` (Create, Edit, Copy/Paste, Run, Suggest, Delete); menus are sorted
+  by group with separators between groups and colored bars/text (light/dark). Give non-default `RowActions` items a
+  `.group(...)`; there is no `separator()` any more.
+- Rule clipboard/copy: `flow.rule.RuleClipboard` + `flow.rule.RuleCopy`, UI in `ui.flowise.RuleTransfer`. Read and
+  write rule JSON only through `RuleClipboard` (never concatenate strings).
 - Form dialogs go through `ui.component.FormDialogs.showForm`; inline-editable tables must commit
   on focus loss and on OK. Layouts must work in a ~1280x720 Burp window (`WrapLayout` toolbars,
   `StableSidebarSplitPane`, no large fixed preferred sizes).

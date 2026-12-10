@@ -79,8 +79,7 @@ final class FlowTargetsPanel extends JPanel implements AccessTabPanel {
                 .item("Duplicate", () -> selectedTarget().ifPresent(target -> AccessTables.duplicate(
                         table, 7, "Flow Target",
                         () -> controller.duplicateFlowTarget(target.id()).id(), this::refresh)))
-                .item("Add as Matrix row…", () -> selectedTarget().ifPresent(this::showMatrixDialog))
-                .separator()
+                .item("Add as Matrix row…", () -> selectedTarget().ifPresent(this::showMatrixDialog)).group(dev.nquangit.corestra.ui.component.MenuGroup.SUGGEST)
                 .remove("Delete", () -> selectedTarget().ifPresent(this::deleteTarget))
                 .clearAll("flow targets", this::deleteAllTargets)
                 .install();

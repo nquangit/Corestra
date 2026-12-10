@@ -15,6 +15,7 @@ import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
 import dev.nquangit.corestra.ui.access.AccessUiController;
 import dev.nquangit.corestra.ui.component.InlineEditor;
+import dev.nquangit.corestra.ui.component.MenuGroup;
 import dev.nquangit.corestra.ui.component.UiTheme;
 import dev.nquangit.corestra.manual.ManualRunProgress;
 
@@ -139,6 +140,9 @@ public final class StepListPanel extends JPanel {
         };
         listContainer.setLayout(new BoxLayout(listContainer, BoxLayout.Y_AXIS));
         listContainer.setOpaque(true);
+        listContainer.setFocusable(true);
+        transfer = new RuleTransfer(controller);
+        installRuleKeys();
 
         JScrollPane scroll = new JScrollPane(listContainer);
         scroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
@@ -697,6 +701,7 @@ public final class StepListPanel extends JPanel {
                     return;
                 }
                 if (!SwingUtilities.isLeftMouseButton(e)) return;
+                listContainer.requestFocusInWindow(); // rule copy/paste keys work while the list has focus
                 dragging = false;
                 // Do NOT select or refresh here — that would destroy this row panel
                 // mid-operation and break coordinate conversion during drag.
@@ -813,59 +818,67 @@ public final class StepListPanel extends JPanel {
     // ─────────────────────────────────────────────────────────────────────────
 
     private JPopupMenu buildRowContextMenu(FlowStep step) {
-        JPopupMenu menu = new JPopupMenu();
-        if (addAction != null) {
-            JMenuItem addItem = new JMenuItem(addLabel);
-            addItem.addActionListener(e -> addAction.run());
-            menu.add(addItem);
-            menu.addSeparator();
-        }
-        JMenuItem renameItem = new JMenuItem("Rename…");
-        renameItem.addActionListener(e -> SwingUtilities.invokeLater(() -> renameStep(step)));
-        JMenuItem duplicateItem = new JMenuItem("Duplicate");
+        List<MenuGroup.Entry> entries = new ArrayList<>();
+        if (addAction != null) entries.add(entry(MenuGroup.CREATE, addLabel, null, addAction));
+        JMenuItem duplicateItem = entry(MenuGroup.CREATE, "Duplicate", null, () -> duplicateStep(step)).item();
         duplicateItem.setToolTipText("Adds a copy below this step; it starts disabled only when this step has an enabled auto-trigger");
-        duplicateItem.addActionListener(e -> duplicateStep(step));
-        JMenuItem enableItem = new JMenuItem(step.enabled() ? "Disable" : "Enable");
-        enableItem.addActionListener(e -> toggleStepEnabled(step, !step.enabled()));
-        menu.add(renameItem);
-        menu.add(duplicateItem);
-        menu.add(enableItem);
+        entries.add(new MenuGroup.Entry(MenuGroup.CREATE, duplicateItem));
+        entries.add(entry(MenuGroup.EDIT, "Rename…", null, () -> SwingUtilities.invokeLater(() -> renameStep(step))));
+        entries.add(entry(MenuGroup.EDIT, step.enabled() ? "Disable" : "Enable", null, () -> toggleStepEnabled(step, !step.enabled())));
+        entries.add(new MenuGroup.Entry(MenuGroup.EDIT, RequestSendModeControl.menu(controller, step)));
+        entries.add(entry(MenuGroup.CLIPBOARD, "Copy all rules of step", RuleSummaryPanel.COPY_RULES_KEY, () -> copyStepRules(latest(step))));
+        entries.add(entry(MenuGroup.CLIPBOARD, "Paste rules", RuleSummaryPanel.PASTE_RULES_KEY, () -> pasteStepRules(step.id())));
         if (breakpointGutterEnabled) {
-            JMenuItem breakpointItem = new JMenuItem("Toggle breakpoint");
-            breakpointItem.addActionListener(e -> toggleBreakpoint(step.id()));
-            JMenuItem clearItem = new JMenuItem("Clear all breakpoints");
+            entries.add(entry(MenuGroup.RUN, "Toggle breakpoint", null, () -> toggleBreakpoint(step.id())));
+            JMenuItem clearItem = entry(MenuGroup.DELETE, "Clear all breakpoints", null, this::clearBreakpoints).item();
             FlowDefinition active = controller.activeFlow();
             clearItem.setEnabled(active != null && active.steps().stream().map(FlowStep::id).anyMatch(isBreakpoint));
-            clearItem.addActionListener(e -> clearBreakpoints());
-            menu.add(breakpointItem);
-            menu.add(clearItem);
+            entries.add(new MenuGroup.Entry(MenuGroup.DELETE, clearItem));
         }
-        menu.add(RequestSendModeControl.menu(controller, step));
-        menu.addSeparator();
         if (accessController != null) {
-            JMenuItem convertItem = new JMenuItem("Convert Step to Access Template");
-            convertItem.addActionListener(e -> convertToAccessTemplate(step));
-            JMenuItem targetItem = new JMenuItem("Add Step as Matrix Target");
-            targetItem.addActionListener(e -> addAsMatrixTarget(step));
-            JMenuItem setupItem = new JMenuItem("Suggest Setup from This Step");
-            setupItem.addActionListener(e -> suggestSetupFromStep(step));
-            menu.add(convertItem);
-            menu.add(targetItem);
-            menu.add(setupItem);
-            menu.addSeparator();
+            entries.add(entry(MenuGroup.SUGGEST, "Convert Step to Access Template", null, () -> convertToAccessTemplate(step)));
+            entries.add(entry(MenuGroup.SUGGEST, "Add Step as Matrix Target", null, () -> addAsMatrixTarget(step)));
+            entries.add(entry(MenuGroup.SUGGEST, "Suggest Setup from This Step", null, () -> suggestSetupFromStep(step)));
         }
-        if (!rowActions.isEmpty()) {
-            for (var extra : rowActions) {
-                JMenuItem item = new JMenuItem(extra.getKey());
-                item.addActionListener(e -> extra.getValue().accept(latest(step)));
-                menu.add(item);
-            }
-            menu.addSeparator();
+        for (var extra : rowActions) {
+            entries.add(entry(extra.group(), extra.label(), null, () -> extra.action().accept(latest(step))));
         }
-        JMenuItem removeItem = new JMenuItem("Delete…");
-        removeItem.addActionListener(e -> removeStep(step));
-        menu.add(removeItem);
-        return menu;
+        entries.add(entry(MenuGroup.DELETE, "Delete…", null, () -> removeStep(step)));
+        return MenuGroup.popup(entries);
+    }
+
+    private static MenuGroup.Entry entry(MenuGroup group, String label, javax.swing.KeyStroke key, Runnable action) {
+        JMenuItem item = new JMenuItem(label);
+        if (key != null) item.setAccelerator(key); // display only; the binding lives on this panel
+        item.addActionListener(e -> action.run());
+        return new MenuGroup.Entry(group, item);
+    }
+
+    /** Rule clipboard shared with the rule tables; package-private for tests. */
+    final RuleTransfer transfer;
+    void copyStepRules(FlowStep step) {
+        if (step != null) transfer.copy(this, step.extractRules(), step.injectRules());
+    }
+
+    void pasteStepRules(String stepId) {
+        if (locked || !isEnabled() || !beforeDuplicate.getAsBoolean()) return;
+        transfer.paste(this, stepId, true, true);
+    }
+
+    private void installRuleKeys() {
+        bindKey(RuleSummaryPanel.COPY_RULES_KEY, "corestra.steps.copyRules", () -> copyStepRules(controller.selectedStep()));
+        bindKey(RuleSummaryPanel.PASTE_RULES_KEY, "corestra.steps.pasteRules", () -> {
+            FlowStep step = controller.selectedStep();
+            if (step != null) pasteStepRules(step.id());
+        });
+    }
+
+    private void bindKey(javax.swing.KeyStroke key, String name, Runnable action) {
+        // Ancestor-of-focused, never global: Burp editors elsewhere keep Ctrl+V.
+        getInputMap(WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(key, name);
+        getActionMap().put(name, new javax.swing.AbstractAction() {
+            @Override public void actionPerformed(java.awt.event.ActionEvent event) { action.run(); }
+        });
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -1018,21 +1031,24 @@ public final class StepListPanel extends JPanel {
     private String addLabel;
     private Runnable addAction;
 
-    /** Extra row-menu action, shown above Delete; it receives the right-clicked request, which is selected first. Call on the EDT. */
-    public void addRowAction(String label, Consumer<FlowStep> action) {
-        rowActions.add(Map.entry(Objects.requireNonNull(label, "label"), Objects.requireNonNull(action, "action")));
+    /**
+     * Extra row-menu action in {@code group} (which sets its color and position); it receives the right-clicked request,
+     * which is selected first. Call on the EDT.
+     */
+    public void addRowAction(String label, MenuGroup group, Consumer<FlowStep> action) {
+        rowActions.add(new RowAction(Objects.requireNonNull(label, "label"), Objects.requireNonNull(group, "group"),
+                Objects.requireNonNull(action, "action")));
         renderedSteps = null; refresh();
     }
-    private final List<Map.Entry<String, Consumer<FlowStep>>> rowActions = new ArrayList<>();
+    private record RowAction(String label, MenuGroup group, Consumer<FlowStep> action) { }
+    private final List<RowAction> rowActions = new ArrayList<>();
 
     /** Menu for a right-click below the rows; empty unless {@link #setAddAction} was called. */
     JPopupMenu emptyAreaMenu() {
-        JPopupMenu menu = new JPopupMenu();
-        if (addAction != null) { JMenuItem add = new JMenuItem(addLabel); add.addActionListener(e -> addAction.run()); menu.add(add); }
-        return menu;
+        return MenuGroup.popup(addAction == null ? List.of() : List.of(entry(MenuGroup.CREATE, addLabel, null, addAction)));
     }
 
-    /** Hook run before duplicating; returning false aborts (Manual Testing saves its editor first). */
+    /** Hook run before duplicating or pasting rules; returning false aborts (Manual Testing saves its editor first). */
     public void setBeforeDuplicate(java.util.function.BooleanSupplier hook) { beforeDuplicate = java.util.Objects.requireNonNull(hook); }
     private java.util.function.BooleanSupplier beforeDuplicate = () -> true;
 

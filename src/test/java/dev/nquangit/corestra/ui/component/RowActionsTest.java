@@ -140,7 +140,7 @@ class RowActionsTest {
     @Test
     void menuHidesRowActionsWithoutSelection() {
         JTable table = table(false);
-        RowActions actions = RowActions.on(table).add("Add", () -> { }).separator()
+        RowActions actions = RowActions.on(table).add("Add", () -> { })
                 .edit(() -> { }).remove(() -> { });
         actions.install();
 
@@ -150,7 +150,38 @@ class RowActionsTest {
 
         table.setRowSelectionInterval(0, 0);
         JPopupMenu selected = actions.menu();
-        assertEquals(4, selected.getComponentCount());
-        assertTrue(((JMenuItem) selected.getComponent(3)).isEnabled());
+        assertEquals(5, selected.getComponentCount());
+        assertTrue(((JMenuItem) selected.getComponent(4)).isEnabled());
+    }
+
+    @Test
+    void menuSortsItemsByGroupWithSeparatorsAndColorsThem() {
+        JTable table = table(false);
+        RowActions actions = RowActions.on(table).remove(() -> { }).add("Add", () -> { }).edit(() -> { })
+                .item("Duplicate", () -> { }).item("Run", () -> { }).group(MenuGroup.RUN).copy("Copy", row -> "x");
+        table.setRowSelectionInterval(0, 0);
+        JPopupMenu menu = actions.menu();
+        java.util.List<String> labels = new java.util.ArrayList<>();
+        for (java.awt.Component c : menu.getComponents()) labels.add(c instanceof JMenuItem item ? item.getText() : "-");
+        assertEquals(java.util.List.of("Add", "Duplicate", "-", "Edit", "-", "Copy", "-", "Run", "-", "Remove"), labels);
+        JMenuItem remove = (JMenuItem) menu.getComponent(9);
+        assertEquals(MenuGroup.DELETE, MenuGroup.of(remove));
+        assertTrue(remove.isOpaque(), "delete items get a light red background");
+        assertEquals(MenuGroup.CREATE, MenuGroup.of((JMenuItem) menu.getComponent(1)));
+        assertTrue(menu.getComponent(0).getForeground().getRGB() != ((JMenuItem) menu.getComponent(3)).getForeground().getRGB(),
+                "create is tinted, edit keeps the default text color");
+    }
+
+    @Test
+    void keyedAddWorksWithoutSelectionAndIsNotGlobal() {
+        JTable table = table(false);
+        AtomicInteger pastes = new AtomicInteger();
+        javax.swing.KeyStroke key = RowActions.menuShortcut(java.awt.event.KeyEvent.VK_V, 0);
+        RowActions.on(table).add("Paste", key, pastes::incrementAndGet).install();
+        Object name = table.getInputMap(javax.swing.JComponent.WHEN_FOCUSED).get(key);
+        assertTrue(name != null);
+        assertEquals(null, table.getInputMap(javax.swing.JComponent.WHEN_IN_FOCUSED_WINDOW).get(key));
+        run(table, (String) name);
+        assertEquals(1, pastes.get());
     }
 }

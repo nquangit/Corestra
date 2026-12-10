@@ -14,6 +14,7 @@ import dev.nquangit.corestra.intel.flow.CorrelationSuggestion;
 import dev.nquangit.corestra.intel.flow.ValueCorrelationService;
 
 import dev.nquangit.corestra.ui.component.FormDialogs;
+import dev.nquangit.corestra.ui.component.MenuGroup;
 import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.component.WrappedText;
@@ -59,6 +60,12 @@ public final class RuleSummaryPanel extends JPanel {
     private final AccessUiController accessController;
     private final Supplier<Optional<burp.api.montoya.http.message.responses.HttpResponse>> responseSupplier;
 
+    /** Copy selected rules as clipboard JSON (Ctrl/Cmd+Alt+C); also used by the step list. */
+    static final javax.swing.KeyStroke COPY_RULES_KEY = RowActions.menuShortcut(java.awt.event.KeyEvent.VK_C, java.awt.event.InputEvent.ALT_DOWN_MASK);
+    /** Paste clipboard rules (Ctrl/Cmd+V); also used by the step list. */
+    static final javax.swing.KeyStroke PASTE_RULES_KEY = RowActions.menuShortcut(java.awt.event.KeyEvent.VK_V, 0);
+    final RuleTransfer transfer;
+    private java.util.function.BooleanSupplier beforeBulkEdit = () -> true;
     private final DefaultTableModel extractModel;
     private final DefaultTableModel injectModel;
     private final JTable extractTable;
@@ -104,6 +111,7 @@ public final class RuleSummaryPanel extends JPanel {
         this.regexSelectionSupplier = Objects.requireNonNull(regexSelectionSupplier, "regexSelectionSupplier");
         this.accessController = accessController;
         this.responseSupplier = Objects.requireNonNull(responseSupplier, "responseSupplier");
+        this.transfer = new RuleTransfer(controller);
 
         extractModel = readOnlyModel(EXTRACT_COLUMNS);
         injectModel  = readOnlyModel(INJECT_COLUMNS);
@@ -122,14 +130,20 @@ public final class RuleSummaryPanel extends JPanel {
         RowActions.on(extractTable).add("Add extract rule", this::addExtractRule).edit(this::editSelectedExtractRule)
                 .copy("Copy placeholder", row -> cellText(extractModel, row, 6).isBlank() ? null : "{{" + cellText(extractModel, row, 6) + "}}")
                 .copyValue("Copy selector", row -> cellText(extractModel, row, 4))
+                .item("Copy rule(s) to clipboard", COPY_RULES_KEY, () -> copySelectedRules(true)).group(MenuGroup.CLIPBOARD)
+                .add("Paste rules", PASTE_RULES_KEY, () -> pasteRules(true)).group(MenuGroup.CLIPBOARD)
+                .item("Copy rule(s) to steps…", () -> copySelectedToSteps(true)).group(MenuGroup.CLIPBOARD)
                 .item("Duplicate", () -> duplicateSelected(extractTable, true))
-                .add("Auto-extract from response…", this::suggestExtractRules)
-                .separator().remove(this::removeSelectedExtractRule)
+                .add("Auto-extract from response…", this::suggestExtractRules).group(MenuGroup.SUGGEST)
+                .remove(this::removeSelectedExtractRule)
                 .clearAll("extract rules", this::clearAllExtractRules).install();
         RowActions.on(injectTable).add("Add inject rule", this::addInjectRule).edit(this::editSelectedInjectRule)
+                .item("Copy rule(s) to clipboard", COPY_RULES_KEY, () -> copySelectedRules(false)).group(MenuGroup.CLIPBOARD)
+                .add("Paste rules", PASTE_RULES_KEY, () -> pasteRules(false)).group(MenuGroup.CLIPBOARD)
+                .item("Copy rule(s) to steps…", () -> copySelectedToSteps(false)).group(MenuGroup.CLIPBOARD)
                 .item("Duplicate", () -> duplicateSelected(injectTable, false))
-                .add("Suggest from earlier steps…", this::suggestInjectRules)
-                .separator().remove(this::removeSelectedInjectRule)
+                .add("Suggest from earlier steps…", this::suggestInjectRules).group(MenuGroup.SUGGEST)
+                .remove(this::removeSelectedInjectRule)
                 .clearAll("inject rules", this::clearAllInjectRules).install();
 
         JPanel extractSection = buildSection("Extract Rules", extractTable, this::suggestExtractRules,
@@ -174,7 +188,7 @@ public final class RuleSummaryPanel extends JPanel {
 
     private static JTable buildTable(DefaultTableModel model) {
         JTable table = new JTable(model);
-        table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        table.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
         table.setFillsViewportHeight(true);
         table.getTableHeader().setReorderingAllowed(false);
         table.setPreferredScrollableViewportSize(new java.awt.Dimension(0, 80));
@@ -187,7 +201,7 @@ public final class RuleSummaryPanel extends JPanel {
 
         JLabel titleLabel = new JLabel(title, SwingConstants.LEFT);
         titleLabel.setBorder(BorderFactory.createEmptyBorder(0, 2, 0, 0));
-        titleLabel.setToolTipText("Right-click the table to add, edit or remove; double-click or Enter edits; Delete removes");
+        titleLabel.setToolTipText("Right-click the table to add, edit, copy or remove; double-click or Enter edits; Delete removes; Ctrl+Alt+C copies the selected rules, Ctrl+V pastes rules");
 
         boolean extract = title.equals("Extract Rules");
         StyledButton suggestBtn = StyledButton.neutral(extract ? "Auto extract" : "Suggest");
@@ -250,6 +264,43 @@ public final class RuleSummaryPanel extends JPanel {
     }
 
     // -------------------------------------------------------------------------
+    // Copy / paste
+    // -------------------------------------------------------------------------
+    /** Hook run before paste and "Copy rules to steps…"; returning false aborts (Manual Testing saves its editor first). */
+    public void setBeforeBulkEdit(java.util.function.BooleanSupplier hook) {
+        beforeBulkEdit = Objects.requireNonNull(hook, "hook");
+    }
+
+    private <T> List<T> selected(JTable table, List<T> rules) {
+        return java.util.Arrays.stream(table.getSelectedRows()).filter(row -> row < rules.size()).mapToObj(rules::get).toList();
+    }
+
+    void copySelectedRules(boolean extract) {
+        FlowStep step = controller.selectedStep();
+        if (step == null) return;
+        transfer.copy(this, extract ? selected(extractTable, step.extractRules()) : List.of(),
+                extract ? List.of() : selected(injectTable, step.injectRules()));
+    }
+
+    void pasteRules(boolean extract) {
+        FlowStep step = controller.selectedStep();
+        if (step == null || !beforeBulkEdit.getAsBoolean()) return;
+        transfer.paste(this, step.id(), extract, !extract);
+    }
+
+    private void copySelectedToSteps(boolean extract) {
+        FlowStep step = controller.selectedStep();
+        if (step == null || !beforeBulkEdit.getAsBoolean()) return;
+        step = controller.selectedStep();
+        transfer.openCopyToSteps(this, step, extract ? selected(extractTable, step.extractRules()) : List.of(),
+                extract ? List.of() : selected(injectTable, step.injectRules()));
+    }
+
+    /** Selects the given rows of the extract (or inject) table; for tests. */
+    void selectRows(boolean extract, int first, int last) {
+        (extract ? extractTable : injectTable).setRowSelectionInterval(first, last);
+    }
+    // -------------------------------------------------------------------------
     // Extract rule actions
     // -------------------------------------------------------------------------
 
@@ -265,7 +316,7 @@ public final class RuleSummaryPanel extends JPanel {
 
     private void editSelectedExtractRule() {
         FlowStep step = controller.selectedStep();
-        int row = extractTable.getSelectedRow();
+        int row = extractTable.getSelectedRowCount() == 1 ? extractTable.getSelectedRow() : -1;
         if (step == null || row < 0) return;
 
         ExtractRule rule = step.extractRules().get(row);
@@ -293,10 +344,9 @@ public final class RuleSummaryPanel extends JPanel {
 
     private void removeSelectedExtractRule() {
         FlowStep step = controller.selectedStep();
-        int row = extractTable.getSelectedRow();
-        if (step == null || row < 0) return;
+        if (step == null || extractTable.getSelectedRowCount() == 0) return;
 
-        List<ExtractRule> updated = removeAt(step.extractRules(), row);
+        List<ExtractRule> updated = removeRows(step.extractRules(), extractTable.getSelectedRows());
         saveStep(withExtractRules(step, updated));
     }
 
@@ -316,7 +366,7 @@ public final class RuleSummaryPanel extends JPanel {
 
     private void editSelectedInjectRule() {
         FlowStep step = controller.selectedStep();
-        int row = injectTable.getSelectedRow();
+        int row = injectTable.getSelectedRowCount() == 1 ? injectTable.getSelectedRow() : -1;
         if (step == null || row < 0) return;
 
         InjectRule rule = step.injectRules().get(row);
@@ -334,10 +384,9 @@ public final class RuleSummaryPanel extends JPanel {
 
     private void removeSelectedInjectRule() {
         FlowStep step = controller.selectedStep();
-        int row = injectTable.getSelectedRow();
-        if (step == null || row < 0) return;
+        if (step == null || injectTable.getSelectedRowCount() == 0) return;
 
-        List<InjectRule> updated = removeAt(step.injectRules(), row);
+        List<InjectRule> updated = removeRows(step.injectRules(), injectTable.getSelectedRows());
         saveStep(withInjectRules(step, updated));
     }
 
@@ -525,9 +574,10 @@ public final class RuleSummaryPanel extends JPanel {
         return result;
     }
 
-    private static <T> List<T> removeAt(List<T> existing, int index) {
-        List<T> result = new ArrayList<>(existing);
-        result.remove(index);
+    private static <T> List<T> removeRows(List<T> existing, int[] rows) {
+        java.util.Set<Integer> drop = java.util.Arrays.stream(rows).boxed().collect(java.util.stream.Collectors.toSet());
+        List<T> result = new ArrayList<>();
+        for (int i = 0; i < existing.size(); i++) if (!drop.contains(i)) result.add(existing.get(i));
         return result;
     }
     private void suggestExtractRules() {
