@@ -197,7 +197,7 @@ Chọn profile ở chế độ **Linked Auth Profile**, rồi chọn linked prof
 - Nguồn phải ở chế độ Linked Auth Profile, đích phải có Auth Profile; một bước (đích không được bind tiếp, nguồn không được làm đích); nhiều profile có thể cùng trỏ về một đích.
 - Linked profile tạo tự động mặc định tắt nhưng vẫn làm đích được (đích được coi là bật, kể cả scheduler/keep-alive, khi có profile đang bật bind vào nó).
 - Chỉ giữ khi Burp đang chạy: không lưu vào project, mất khi unload/restart; xoá profile hoặc chuyển sang standalone thì bind tự tháo.
-- Khi đang bind, tên profile có ghi chú ở mọi nơi: danh sách Session Handler (`General  → Alice`, `Alice  ← General`) và banner, **Ctrl+Alt+S**, danh sách **Send with session…**, **Ctrl+Alt+H**, **Ctrl+Alt+V**, Manual Testing (chip actor, lựa chọn session).
+- Khi đang bind, tên profile nguồn có ghi chú đích ở mọi nơi: danh sách Session Handler (`General  → Alice`; profile đích `Alice` không có ghi chú, chỉ dải ⇄ của nó liệt kê ai đang dùng), **Ctrl+Alt+S**, danh sách **Send with session…**, **Ctrl+Alt+H**, **Ctrl+Alt+V**, Manual Testing (chip actor, lựa chọn session).
 - Request đã chuẩn bị xong lúc bind/tháo bind vẫn gửi bằng session cũ.
 - Session dùng chung: re-login do traffic qua General làm mới state của Auth Profile Alice cho cả Access Testing và Manual Testing.
 - Manual Testing không cho chạy hai actor rơi vào cùng một session (vd. actor scoped khi General → Alice cùng actor cố định Alice). Access Testing không bị ảnh hưởng vì không đi qua Session Handler.

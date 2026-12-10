@@ -394,13 +394,33 @@ class SessionHandlerPanelTest {
         assertEquals("alice", manager.boundTarget(SessionProfile.GENERAL_ID).orElseThrow().id());
         runOnEdt(() -> { });
         assertEquals("General  → Alice", cellText(profileList, 0));
-        assertEquals("[off] Alice  ← General", cellText(profileList, 1));
+        assertEquals("[off] Alice", cellText(profileList, 1));
 
         JButton reset = field(panel, "resetBindButton", JButton.class);
         runOnEdt(reset::doClick);
         runOnEdt(() -> { }); // let the queued BINDING_CHANGED refresh finish
         assertTrue(manager.bindings().isEmpty());
         assertEquals(0, bind.getSelectedIndex());
+    }
+
+    @Test
+    void switchingToLinkedEnablesTheBindSelectorAtOnce() throws Exception {
+        SessionProfileRepository repository = new SessionProfileRepository();
+        repository.saveProfile(new SessionProfile(SessionProfile.GENERAL_ID, "General", true, true,
+                SessionScope.burpTargetScope(), SessionAuthSource.STANDALONE, "", SessionAuthConfig.defaults(),
+                SessionSchedulerConfig.disabled(), SessionState.empty(), List.of(), List.of()));
+        repository.saveProfile(new SessionProfile("alice", "Alice", false, false, SessionScope.burpTargetScope(),
+                "auth-alice", SessionAuthConfig.defaults(), SessionSchedulerConfig.disabled(), SessionState.empty(),
+                List.of(), List.of()));
+        SessionHandlerPanel panel = panel(manager(repository));
+        JComboBox<?> bind = field(panel, "bindCombo", JComboBox.class);
+        JComboBox<?> authSource = field(panel, "authSourceCombo", JComboBox.class);
+        assertFalse(bind.isEnabled());
+
+        runOnEdt(() -> authSource.setSelectedIndex(0)); // Linked Auth Profile
+
+        assertTrue(bind.isEnabled());
+        assertEquals(2, bind.getItemCount());
     }
 
     private static String cellText(JList<SessionProfile> list, int index) throws Exception {

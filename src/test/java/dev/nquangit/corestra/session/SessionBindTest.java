@@ -78,7 +78,7 @@ class SessionBindTest {
         assertEquals("Bearer alice-token", authorization(bound));
         assertEquals("alice", manager.requestTemplateValues(SessionProfile.GENERAL_ID).get("credentials.username"));
         assertEquals("→ Alice", manager.bindingNote(SessionProfile.GENERAL_ID));
-        assertEquals("← General", manager.bindingNote("s-alice"));
+        assertEquals("", manager.bindingNote("s-alice"), "a target carries no note outside its own bind strip");
         assertEquals(List.of(), logins);
 
         assertTrue(manager.unbind(SessionProfile.GENERAL_ID));
@@ -121,7 +121,7 @@ class SessionBindTest {
         assertThrows(IllegalArgumentException.class, () -> manager.bind("s-alice", "s-bob"));
         assertThrows(IllegalArgumentException.class, () -> manager.bind("s-bob", SessionProfile.GENERAL_ID));
         manager.bind("s-bob", "s-alice");
-        assertEquals("← Bob, General", manager.bindingNote("s-alice"));
+        assertEquals("→ Alice", manager.bindingNote("s-bob"));
         manager.bind(SessionProfile.GENERAL_ID, "s-alice"); // rebinding to the same target is a no-op
         assertEquals(Map.of(SessionProfile.GENERAL_ID, "s-alice", "s-bob", "s-alice"), manager.bindings());
     }

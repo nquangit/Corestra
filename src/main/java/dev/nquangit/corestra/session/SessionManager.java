@@ -223,14 +223,14 @@ public final class SessionManager {
         return Map.copyOf(bindings);
     }
 
-    /** Note shown after a profile name: "→ Alice" for a bound source, "← General" for a target, else empty. */
+    /**
+     * Note shown after a profile name: "→ Alice" for a bound source, else empty. A target gets no note;
+     * only its own bind strip lists the profiles that use it.
+     */
     public String bindingNote(String profileId) {
         if (profileId == null) return "";
         String target = bindings.get(profileId);
-        if (target != null) return "→ " + repository.profile(target).map(SessionProfile::name).orElse("(missing)");
-        List<String> sources = bindings.entrySet().stream().filter(e -> e.getValue().equals(profileId))
-                .map(e -> repository.profile(e.getKey()).map(SessionProfile::name).orElse("(missing)")).sorted().toList();
-        return sources.isEmpty() ? "" : "← " + String.join(", ", sources);
+        return target == null ? "" : "→ " + repository.profile(target).map(SessionProfile::name).orElse("(missing)");
     }
 
     /** The id a request for {@code profileId} actually uses. */
