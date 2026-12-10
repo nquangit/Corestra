@@ -404,6 +404,42 @@ class SessionHandlerPanelTest {
     }
 
     @Test
+    void boundProfileRowPaintsItsBindNoteEvenWhenNarrow() throws Exception {
+        SessionProfileRepository repository = new SessionProfileRepository();
+        repository.saveProfile(new SessionProfile(SessionProfile.GENERAL_ID, "General", true, true,
+                SessionScope.burpTargetScope(), SessionAuthSource.LINKED, "", SessionAuthConfig.defaults(),
+                SessionSchedulerConfig.disabled(), SessionState.empty(), List.of(), List.of()));
+        repository.saveProfile(new SessionProfile("alice", "Alice", false, false, SessionScope.burpTargetScope(),
+                "auth-alice", SessionAuthConfig.defaults(), SessionSchedulerConfig.disabled(), SessionState.empty(),
+                List.of(), List.of()));
+        SessionManager manager = manager(repository);
+        SessionHandlerPanel panel = panel(manager);
+        JList<SessionProfile> profileList = field(panel, "profileList", JList.class);
+        manager.bind(SessionProfile.GENERAL_ID, "alice");
+        runOnEdt(() -> { });
+        StringBuilder out = new StringBuilder();
+        runOnEdt(() -> {
+            for (int width : new int[]{270, 120}) for (boolean selected : new boolean[]{false, true}) {
+                java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(width, 28,
+                        java.awt.image.BufferedImage.TYPE_INT_RGB);
+                java.awt.Component cell = profileList.getCellRenderer().getListCellRendererComponent(
+                        profileList, profileList.getModel().getElementAt(0), 0, selected, false);
+                cell.setSize(width, 28);
+                java.awt.Graphics2D g = image.createGraphics();
+                cell.paint(g);
+                g.dispose();
+                int accent = 0;
+                for (int x = 0; x < width; x++) for (int y = 0; y < 28; y++) {
+                    java.awt.Color c = new java.awt.Color(image.getRGB(x, y));
+                    if (c.getRed() > 140 && c.getGreen() > 50 && c.getGreen() < 190 && c.getBlue() < 90) accent++;
+                }
+                if (accent == 0) out.append(" width=").append(width).append(" selected=").append(selected);
+            }
+        });
+        assertEquals("", out.toString(), "bind note not painted for");
+    }
+
+    @Test
     void switchingToLinkedEnablesTheBindSelectorAtOnce() throws Exception {
         SessionProfileRepository repository = new SessionProfileRepository();
         repository.saveProfile(new SessionProfile(SessionProfile.GENERAL_ID, "General", true, true,
@@ -426,11 +462,9 @@ class SessionHandlerPanelTest {
     private static String cellText(JList<SessionProfile> list, int index) throws Exception {
         AtomicReference<String> text = new AtomicReference<>();
         runOnEdt(() -> {
-            java.awt.Container cell = (java.awt.Container) list.getCellRenderer()
+            java.awt.Component cell = list.getCellRenderer()
                     .getListCellRendererComponent(list, list.getModel().getElementAt(index), index, false, false);
-            StringBuilder out = new StringBuilder();
-            for (java.awt.Component c : cell.getComponents()) out.append(((javax.swing.JLabel) c).getText());
-            text.set(out.toString());
+            text.set(((SessionHandlerPanel.ProfileCellRenderer) cell).text());
         });
         return text.get();
     }
