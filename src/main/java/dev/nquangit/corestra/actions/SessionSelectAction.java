@@ -31,7 +31,7 @@ public final class SessionSelectAction {
 
     /** Row label: the profile name, marked when the profile is off. */
     public static String label(SessionTargeting.Candidate candidate) {
-        return candidate.profile().name() + (candidate.profile().enabled() ? "" : "  (off)");
+        return candidate.profile().displayName() + (candidate.profile().enabled() ? "" : "  (off)");
     }
 
     /** Row detail: why it can't be picked, or the headers it sets, plus any warning. */
@@ -58,7 +58,7 @@ public final class SessionSelectAction {
     public static void apply(MessageEditorHttpRequestResponse editor, SessionTargeting.Candidate candidate, Component anchor) {
         String off = candidate.profile().enabled() ? "" : " (profile is off)";
         if (candidate.headers().isEmpty()) {
-            Toast.show(anchor, "Corestra: request already matches " + candidate.profile().name() + off);
+            Toast.show(anchor, "Corestra: request already matches " + candidate.profile().displayName() + off);
             return;
         }
         HttpRequest request = editor.requestResponse().request();
@@ -71,6 +71,6 @@ public final class SessionSelectAction {
             Toast.show(anchor, "Corestra: this editor is read-only");
             return;
         }
-        Toast.show(anchor, "Corestra: " + candidate.profile().name() + off + " — " + detail(candidate));
+        Toast.show(anchor, "Corestra: " + candidate.profile().displayName() + off + " — " + detail(candidate));
     }
 }

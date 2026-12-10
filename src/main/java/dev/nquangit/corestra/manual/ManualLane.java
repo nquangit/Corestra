@@ -37,6 +37,14 @@ public record ManualLane(@JsonProperty("id") String id, @JsonProperty("name") St
 
     /** Rejects lane sets that exceed MAX_LANES, repeat an id, or would resolve two lanes to the same session. */
     public static void validate(List<ManualLane> lanes) {
+        validate(lanes, Map.of());
+    }
+
+    /**
+     * Like {@link #validate(List)}, also comparing sessions after runtime Session Handler binds
+     * (source → target): two lanes that end up on one session conflict.
+     */
+    public static void validate(List<ManualLane> lanes, Map<String, String> binds) {
         if (lanes.size() > MAX_LANES) throw new IllegalArgumentException("At most " + MAX_LANES + " actors per flow");
         Map<String, ManualLane> ids = new HashMap<>();
         Map<String, ManualLane> fixed = new HashMap<>();
@@ -47,14 +55,24 @@ public record ManualLane(@JsonProperty("id") String id, @JsonProperty("name") St
             if (lanes.size() < 2) continue;
             switch (lane.sessionMode()) {
                 case FIXED -> {
-                    other = fixed.putIfAbsent(lane.sessionProfileId(), lane);
-                    if (other != null) throw conflict(other, lane, "use the same Session Profile");
+                    String session = binds.getOrDefault(lane.sessionProfileId(), lane.sessionProfileId());
+                    other = fixed.putIfAbsent(session, lane);
+                    if (other != null) throw conflict(other, lane, other.sessionProfileId().equals(lane.sessionProfileId())
+                            ? "use the same Session Profile" : "use the same session (a Session Profile is bound to another)");
                 }
                 case SCOPED, ASK -> {
                     if (shared != null) throw conflict(shared, lane, "would both use the scoped session; pick a Session Profile for each");
                     shared = lane;
                 }
                 case NONE -> { }
+            }
+        }
+        if (shared != null) {
+            for (ManualLane lane : lanes) {
+                if (lane.sessionMode() == ManualRunOptions.Mode.FIXED
+                        && binds.containsValue(binds.getOrDefault(lane.sessionProfileId(), lane.sessionProfileId()))) {
+                    throw conflict(shared, lane, "may use the same session (a scoped Session Profile is bound to it); unbind or pick another Session Profile");
+                }
             }
         }
     }

@@ -1,6 +1,7 @@
 package dev.nquangit.corestra.ui.session;
 
 import dev.nquangit.corestra.ui.component.MessageDialogs;
+import dev.nquangit.corestra.ui.component.ChooserPopup;
 import dev.nquangit.corestra.ui.component.ConditionalCells;
 import dev.nquangit.corestra.ui.component.AwsSigV4Form;
 import dev.nquangit.corestra.ui.component.EmptyHint;
@@ -97,9 +98,9 @@ public final class SessionHandlerPanel extends JPanel {
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss z");
 
     private static final String INJECTION_TAB_TIP =
-            "Optional traffic-specific rules applied after linked Auth Provider injection rules.";
+            "Rules that write this profile's session into matching requests.";
     private static final String EXTRACTION_TAB_TIP =
-            "Can update standalone state or the linked actor's auth variables from live traffic.";
+            "Rules that update this profile's session state from live traffic.";
 
     private final SessionManager sessionManager;
     private final Supplier<List<FlowDefinition>> flowsSupplier;
@@ -133,8 +134,9 @@ public final class SessionHandlerPanel extends JPanel {
     private final JTable extractionTable = new JTable(extractionModel);
     private final JTable stateTable = new JTable(stateModel);
     private final JTabbedPane editorTabs = new JTabbedPane();
-    private final WrappedText injectionLockNote = new WrappedText("");
-    private final WrappedText extractionLockNote = new WrappedText("");
+    private final WrappedText bindNote = new WrappedText("");
+    private final JButton unbindButton = StyledButton.primary("Unbind");
+    private final JPanel bindRow = new JPanel(new BorderLayout(8, 0));
     private JPanel injectionTab;
     private JPanel extractionTab;
     private final JLabel statusLabel = new JLabel(" ");
@@ -240,7 +242,8 @@ public final class SessionHandlerPanel extends JPanel {
                     JList<?> list, Object value, int index, boolean isSelected, boolean cellHasFocus) {
                 JLabel label = (JLabel) super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
                 if (value instanceof SessionProfile profile) {
-                    label.setText(profile.toString());
+                    String note = sessionManager.bindingNote(profile.id());
+                    label.setText(note.isEmpty() ? profile.toString() : profile + "  " + note);
                 }
                 return label;
             }
@@ -251,6 +254,9 @@ public final class SessionHandlerPanel extends JPanel {
                 .add("Add profile", this::addProfile)
                 .edit("Rename", this::focusNameField)
                 .item("Duplicate", this::duplicateSelectedProfile)
+                .separator()
+                .item("Bind to session…", this::bindSelectedProfile)
+                .item("Unbind", this::unbindSelectedProfile)
                 .separator()
                 .remove("Delete profile", this::deleteSelectedProfile)
                 .clearAll("session profiles", this::deleteAllProfiles)
@@ -266,9 +272,9 @@ public final class SessionHandlerPanel extends JPanel {
     private JPanel buildEditor() {
         JTabbedPane tabs = editorTabs;
         injectionTab = buildRuleTab(injectionTable, injectionModel, this::addInjectionRule,
-                this::removeSelectedInjectionRule, injectionLockNote);
+                this::removeSelectedInjectionRule);
         extractionTab = buildRuleTab(extractionTable, extractionModel, this::addExtractionRule,
-                this::removeSelectedExtractionRule, extractionLockNote);
+                this::removeSelectedExtractionRule);
         tabs.addTab("General", buildGeneralTab());
         tabs.addTab("Scope", buildScopeTab());
         tabs.addTab("Injection", injectionTab);
@@ -298,8 +304,15 @@ public final class SessionHandlerPanel extends JPanel {
         }
         statusLabel.setMinimumSize(new Dimension(0, 0));
 
+        unbindButton.addActionListener(event -> unbindSelectedProfile());
+        bindRow.add(bindNote, BorderLayout.CENTER);
+        bindRow.add(unbindButton, BorderLayout.EAST);
+        bindRow.setVisible(false);
+        JPanel north = new JPanel(new BorderLayout(0, 4));
+        north.add(actions, BorderLayout.NORTH);
+        north.add(bindRow, BorderLayout.SOUTH);
         JPanel editor = new JPanel(new BorderLayout(0, 4));
-        editor.add(actions, BorderLayout.NORTH);
+        editor.add(north, BorderLayout.NORTH);
         editor.add(tabs, BorderLayout.CENTER);
         return editor;
     }
@@ -386,8 +399,7 @@ public final class SessionHandlerPanel extends JPanel {
         scopeLogicHint.setText(hint);
     }
 
-    private JPanel buildRuleTab(JTable table, DefaultTableModel model, Runnable addAction, Runnable removeAction,
-                                WrappedText lockNote) {
+    private JPanel buildRuleTab(JTable table, DefaultTableModel model, Runnable addAction, Runnable removeAction) {
         table.putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
         RowActions.on(table)
                 .add("Add rule", addAction)
@@ -402,65 +414,25 @@ public final class SessionHandlerPanel extends JPanel {
         JPanel panel = new JPanel(new BorderLayout(0, 6));
         panel.add(EmptyHint.wrap(table, "No rules. Right-click to add one."), BorderLayout.CENTER);
         panel.setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
-        JButton removeLocal = StyledButton.danger("Remove local rules");
-        removeLocal.addActionListener(event -> {
-            if (MessageDialogs.showConfirmDialog(this, "Remove every local rule in this tab? This cannot be undone.",
-                    "Remove local rules", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE)
-                    == JOptionPane.OK_OPTION) {
-                removeLocalRules(table, model);
-            }
-        });
-        JPanel lockRow = new JPanel(new BorderLayout(8, 0));
-        lockRow.add(lockNote, BorderLayout.CENTER);
-        lockRow.add(removeLocal, BorderLayout.EAST);
-        lockRow.setVisible(false);
-        panel.add(lockRow, BorderLayout.NORTH);
         return panel;
     }
 
-    private void removeLocalRules(JTable table, DefaultTableModel model) {
-        stopEditing(table);
-        model.setRowCount(0);
-        updateRuleTabs();
-    }
-
-    /**
-     * Linked profiles take injection/extraction from the Auth Provider, so their rule tabs are hidden. Local
-     * rules saved earlier still run at runtime, so a non-empty tab stays visible read-only until removed.
-     */
+    /** Linked profiles take injection/extraction from the Auth Profile only, so their rule tabs are hidden. */
     private void updateRuleTabs() {
         boolean linked = authSourceCombo.getSelectedItem() == AuthSourceMode.LINKED_AUTH_PROFILE;
-        String note = linked ? linkedRulesNote() : "";
-        updateRuleTab(injectionTab, "Injection", 2, INJECTION_TAB_TIP,
-                injectionTable, injectionModel, injectionLockNote, linked, note);
+        updateRuleTab(injectionTab, "Injection", 2, INJECTION_TAB_TIP, linked);
         updateRuleTab(extractionTab, "Extraction", editorTabs.indexOfComponent(injectionTab) < 0 ? 2 : 3,
-                EXTRACTION_TAB_TIP, extractionTable, extractionModel, extractionLockNote, linked, note);
+                EXTRACTION_TAB_TIP, linked);
     }
 
-    private void updateRuleTab(JPanel tab, String title, int index, String tip, JTable table, DefaultTableModel model,
-                               WrappedText lockNote, boolean linked, String note) {
+    private void updateRuleTab(JPanel tab, String title, int index, String tip, boolean linked) {
         if (tab == null) return;
-        boolean locked = linked && model.getRowCount() > 0;
-        if (locked) stopEditing(table);
-        table.setEnabled(!locked);
-        lockNote.setText(note + " These local rules still apply on top; they are read-only here.");
-        lockNote.getParent().setVisible(locked);
         int at = editorTabs.indexOfComponent(tab);
-        if (linked && !locked) {
+        if (linked) {
             if (at >= 0) editorTabs.removeTabAt(at);
         } else if (at < 0) {
             editorTabs.insertTab(title, null, tab, tip, Math.min(index, editorTabs.getTabCount()));
         }
-    }
-
-    private String linkedRulesNote() {
-        AuthProfileOption option = (AuthProfileOption) linkedAuthProfileCombo.getSelectedItem();
-        String id = option == null ? "" : option.id();
-        String actor = sessionManager.linkedAuthProfiles().stream().filter(profile -> profile.id().equals(id))
-                .map(AuthProfile::name).findFirst().orElse("(missing)");
-        String provider = sessionManager.linkedAuthProviderName(id);
-        return "Injection and extraction come from "
-                + (provider.isBlank() ? "" : "Auth Provider '" + provider + "' / ") + "Auth Profile '" + actor + "'.";
     }
 
     private JPanel buildSchedulerTab() {
@@ -523,6 +495,11 @@ public final class SessionHandlerPanel extends JPanel {
         failureRulesTable.addChangeListener(() -> SwingUtilities.invokeLater(this::saveCurrentProfileAfterStoppingEditors));
         enabledCheck.addActionListener(event -> saveCurrentProfileAfterStoppingEditors());
         authSourceCombo.addActionListener(event -> {
+            if (!refreshing && !confirmDropLocalRules()) {
+                refreshing = true;
+                try { authSourceCombo.setSelectedItem(AuthSourceMode.STANDALONE_FLOW); } finally { refreshing = false; }
+                return;
+            }
             if (!refreshing
                     && authSourceCombo.getSelectedItem() == AuthSourceMode.LINKED_AUTH_PROFILE
                     && linkedAuthProfileCombo.getItemCount() > 1
@@ -555,7 +532,108 @@ public final class SessionHandlerPanel extends JPanel {
         extractionModel.addTableModelListener(event -> saveCurrentProfileFromUi());
     }
 
+    /** Switching to Linked deletes local rules (linked profiles never keep them); false when the user cancels. */
+    private boolean confirmDropLocalRules() {
+        if (authSourceCombo.getSelectedItem() != AuthSourceMode.LINKED_AUTH_PROFILE) return true;
+        int count = injectionModel.getRowCount() + extractionModel.getRowCount();
+        if (count == 0) return true;
+        if (MessageDialogs.showConfirmDialog(this, "Linked profiles take injection and extraction from the Auth Profile."
+                        + " Delete this profile's " + count + " local rule(s)? Set per-user injection in the Auth Profile instead.",
+                "Switch to linked Auth Profile", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE)
+                != JOptionPane.OK_OPTION) {
+            return false;
+        }
+        stopEditing(injectionTable);
+        stopEditing(extractionTable);
+        refreshing = true; // the combo listener saves once afterwards, with the Auth Profile picked
+        try {
+            injectionModel.setRowCount(0);
+            extractionModel.setRowCount(0);
+        } finally {
+            refreshing = false;
+        }
+        return true;
+    }
+
+    private void bindSelectedProfile() {
+        SessionProfile source = profileList.getSelectedValue();
+        if (source == null) return;
+        if (!source.usesLinkedAuthProfile()) {
+            setStatus("Only profiles linked to an Auth Profile can be bound.");
+            return;
+        }
+        String current = sessionManager.boundTarget(source.id()).map(SessionProfile::id).orElse("");
+        List<ChooserPopup.Option> options = new ArrayList<>();
+        List<SessionProfile> profiles = sessionManager.profiles();
+        List<String> names = UniqueLabels.of(profiles.stream().map(SessionProfile::name).toList());
+        for (int i = 0; i < profiles.size(); i++) {
+            SessionProfile target = profiles.get(i);
+            if (target.id().equals(source.id()) || !target.usesLinkedAuthProfile()) continue;
+            String problem = sessionManager.bindProblem(source.id(), target.id()).orElse("");
+            String actor = sessionManager.linkedAuthProfiles().stream()
+                    .filter(a -> a.id().equals(target.linkedAuthProfileId())).map(AuthProfile::name).findFirst().orElse("");
+            String detail = problem.isEmpty() ? actor + (target.enabled() ? "" : " (off)") : problem;
+            options.add(new ChooserPopup.Option(names.get(i), detail, target.id().equals(current), false,
+                    problem.isEmpty() ? () -> bindTo(source, target) : null));
+        }
+        if (options.isEmpty()) {
+            setStatus("No other profile is linked to an Auth Profile.");
+            return;
+        }
+        if (!ChooserPopup.show(profileList, "Bind " + source.name() + " to session",
+                "Its scope stays; requests use the chosen session until you unbind.", options)) {
+            setStatus("Cannot show the session list.");
+        }
+    }
+
+    private void bindTo(SessionProfile source, SessionProfile target) {
+        try {
+            sessionManager.bind(source.id(), target.id());
+            setStatus(source.name() + " is bound to " + target.name() + " until you unbind or Burp restarts.");
+        } catch (IllegalArgumentException refused) {
+            setStatus("Cannot bind: " + refused.getMessage());
+        }
+    }
+
+    private void unbindSelectedProfile() {
+        SessionProfile selected = profileList.getSelectedValue();
+        if (selected == null) return;
+        if (sessionManager.unbind(selected.id())) {
+            setStatus(selected.name() + " uses its own session again.");
+            return;
+        }
+        // Selected profile is a target: release every source bound to it.
+        List<String> sources = sessionManager.bindings().entrySet().stream()
+                .filter(e -> e.getValue().equals(selected.id())).map(java.util.Map.Entry::getKey).toList();
+        sources.forEach(sessionManager::unbind);
+        setStatus(sources.isEmpty() ? selected.name() + " is not bound." : "Released the binds to " + selected.name() + ".");
+    }
+
+    private void updateBindRow() {
+        SessionProfile selected = profileList.getSelectedValue();
+        String note = selected == null ? "" : sessionManager.bindingNote(selected.id());
+        if (note.isEmpty()) {
+            bindRow.setVisible(false);
+            return;
+        }
+        boolean source = sessionManager.boundTarget(selected.id()).isPresent();
+        bindNote.setText(source
+                ? "Bound " + note + ". Requests in this profile's scope use that session (login, re-login, injection);"
+                        + " this profile's own state is unchanged. Runtime only."
+                : "In use " + note + ": those profiles send their requests with this session.");
+        unbindButton.setText(source ? "Unbind" : "Release");
+        bindRow.setVisible(true);
+        bindRow.revalidate();
+    }
+
     private void handleProfileChange(SessionProfileChangeEvent event) {
+        if (event != null && event.type() == SessionProfileChangeType.BINDING_CHANGED) {
+            SwingUtilities.invokeLater(() -> {
+                profileList.repaint();
+                updateBindRow();
+            });
+            return;
+        }
         if (event == null
                 || (event.type() != SessionProfileChangeType.STATE_UPDATED
                 && event.type() != SessionProfileChangeType.STATE_CLEARED)) {
@@ -743,11 +821,10 @@ public final class SessionHandlerPanel extends JPanel {
         linkedReloginHint.setVisible(linked);
         authSourceCombo.setToolTipText(linked
                 ? "Uses the selected actor's credentials, auth state, provider flows and injection rules."
-                        + " Local injection rules stay available as traffic-specific overrides."
+                        + " Per-user injection belongs in the Auth Profile."
                 : "Uses this profile's own flow, state, TTL and injection rules.");
         injectionTable.setToolTipText(linked
-                ? "Provider rules run automatically. Local overrides can use {{auth.key}},"
-                        + " {{auth.header.Name}}, or {{auth.cookie.Name}}."
+                ? "Injection comes from the linked Auth Provider / Auth Profile."
                 : "Use {{session.key}} from standalone Session state or an enabled extractor.");
         updateRuleTabs();
     }
@@ -783,6 +860,7 @@ public final class SessionHandlerPanel extends JPanel {
             fillState(profile);
             loadedProfileId = profile.id();
             updateAuthSourceControls();
+            updateBindRow();
             updateCriteriaEditingState();
             setStatus(" ");
         } finally {

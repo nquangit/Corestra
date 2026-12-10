@@ -36,10 +36,10 @@ contentSha256=false
 
 ## 3. Session Handler
 
-Trong profile, thêm injection rule với **Target** `REQUEST_AWS_SIGV4`, double-click ô **Value Template** để mở form
-**AWS SigV4 signing**. Bảng hiện nguyên cấu hình đã nhập (giá trị dài tự xuống dòng). Profile linked Auth Profile
-dùng `{{credentials.*}}` (credential của Auth Profile được liên kết); profile standalone dùng `{{session.*}}`
-(`{{credentials.*}}` ở profile standalone làm rule bị bỏ qua). Rule này được phép cho session binding vì ký lại
+Trong profile standalone, thêm injection rule với **Target** `REQUEST_AWS_SIGV4`, double-click ô **Value Template** để mở form
+**AWS SigV4 signing**. Bảng hiện nguyên cấu hình đã nhập (giá trị dài tự xuống dòng). Giá trị lấy từ `{{session.*}}`
+(`{{credentials.*}}` ở profile standalone làm rule bị bỏ qua). Profile linked Auth Profile không giữ rule riêng
+(chuyển sang Linked là xoá rule), nên Session Handler chưa ký SigV4 theo từng actor. Rule này được phép cho session binding vì ký lại
 lần nữa chỉ thay thế header ký cũ, không nhân đôi.
 
 ## 4. Rule ký luôn chạy cuối

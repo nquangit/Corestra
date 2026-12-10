@@ -101,11 +101,6 @@ class LinkedSessionKeepAliveTest {
         assertEquals(before.authenticationGeneration(), after.authenticationGeneration());
         assertEquals(List.of(AuthFlowPurpose.KEEP_ALIVE), f.runs);
         assertEquals(61_000, f.repository.profile(binding.id()).orElseThrow().state().lastAuthenticatedAtEpochMillis());
-
-        f.manager.applyExtractionRulesIfCurrent(binding.id(), before.authenticationGeneration(), context(),
-                new HttpMessageSnapshot("GET /api HTTP/1.1", List.of(), ""),
-                new HttpMessageSnapshot("HTTP/1.1 200 OK", List.of("X-Token: rotated"), ""));
-        assertEquals("rotated", f.access.authProfile("alice").orElseThrow().state().variables().get("token"));
     }
 
     @Test

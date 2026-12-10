@@ -46,6 +46,7 @@ import dev.nquangit.corestra.persistence.ProjectDataMaintenanceService;
 import dev.nquangit.corestra.persistence.ProjectSerializer;
 import dev.nquangit.corestra.persistence.ProjectSettingsRepository;
 import dev.nquangit.corestra.session.SessionManager;
+import dev.nquangit.corestra.session.SessionProfile;
 import dev.nquangit.corestra.session.SessionProfileRepository;
 import dev.nquangit.corestra.session.SessionSchedulerService;
 import dev.nquangit.corestra.access.auth.runtime.AuthFlowExecutor;
@@ -223,6 +224,8 @@ public final class CorestraBootstrap {
                 authManager,
                 new AuthInjectionRuleRenderer());
         sessionManagerRef.set(sessionManager);  // close the loop — SessionAwareHttpClient can now resolve the manager
+        SessionProfile.installBindingNotes(sessionManager::bindingNote);
+        registry.registerCloseable(() -> SessionProfile.installBindingNotes(null));
         SessionSchedulerService sessionSchedulerService = new SessionSchedulerService(sessionManager, Clock.systemUTC());
         registry.registerCloseable(sessionSchedulerService);
         api.extension().registerUnloadingHandler(registry::close);

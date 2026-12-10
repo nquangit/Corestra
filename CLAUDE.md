@@ -193,6 +193,13 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   the linked provider's failure rules + `targetRetryPolicy` (or a standalone profile's re-login
   status/body conditions), re-authenticates once per generation with a 30 s failure cooldown, and
   `CorestraSessionHttpHandler` resends the request once via a Corestra-origin sender.
+- Session bind (runtime only): `SessionManager.bind(source, target)` between linked profiles (one hop, no cycles;
+  pruned on delete/unlink). Source keeps its scope; `prepareInjectionRules`/`prepareExisting*`/`prepareBound`/`prepareScoped`
+  and `requestTemplateValues` resolve to the target, so `plan.profileId()` (extraction, re-login, templates) is the target.
+  A target counts as enabled while an enabled source is bound to it. Labels: `SessionProfile.displayName()` (bind note
+  installed by bootstrap from `SessionManager.bindingNote`); event `BINDING_CHANGED`; `ManualLane.validate(lanes, binds)`.
+  Linked profiles never keep local injection/extraction rules (dropped in the `SessionProfile` constructor; switching to
+  Linked in the UI confirms and deletes them).
 - `apply(...)` skips unresolved rules with diagnostics; `applyRequired(...)` throws. Paths that
   must not send half-rendered requests (auth flows, auto-trigger, teardown) use the required mode
   or `FlowInputValidator.missingStepVariables`.

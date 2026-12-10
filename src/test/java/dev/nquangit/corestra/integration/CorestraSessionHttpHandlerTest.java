@@ -191,11 +191,7 @@ class CorestraSessionHttpHandlerTest {
         repository.saveProfile(new SessionProfile(SessionProfile.GENERAL_ID, "General", true, true,
                 SessionScope.custom(List.of()), "alice", SessionAuthConfig.defaults(),
                 new SessionSchedulerConfig(true, 60, false),
-                new SessionState(Map.of(), 1_000, 1_000_000, 1_000),
-                List.of(new SessionInjectionRule("override-token", true, InjectRule.Target.REQUEST_COOKIE,
-                        "token", "{{auth.token}}", InjectRule.WriteStrategy.OVERWRITE, List.of("PROXY"))),
-                List.of(new SessionExtractionRule("extract-token", true, ExtractRule.SourceSide.RESPONSE,
-                        ExtractRule.ExtractorType.COOKIE, "token", "token", List.of("PROXY")))));
+                new SessionState(Map.of(), 1_000, 1_000_000, 1_000), List.of(), List.of()));
         CountDownLatch loginStarted = new CountDownLatch(1);
         CountDownLatch finishLogin = new CountDownLatch(1);
         AtomicInteger loginRuns = new AtomicInteger();
@@ -240,8 +236,6 @@ class CorestraSessionHttpHandlerTest {
             // An unmarked internal response arriving after publication must also remain excluded.
             handler.handleHttpResponseReceived(cookieResponse(301, request(301, "/login", List.of()), "late-login"));
             assertEquals(newPair, accessRepository.authProfile("alice").orElseThrow().state().variables());
-            handler.handleHttpResponseReceived(cookieResponse(302, request(302, "/api", List.of()), "rotated-token"));
-            assertEquals("rotated-token", accessRepository.authProfile("alice").orElseThrow().state().variables().get("token"));
         } finally {
             finishLogin.countDown();
             executor.shutdownNow();

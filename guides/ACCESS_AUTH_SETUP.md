@@ -178,9 +178,22 @@ Không cần tạo `Login - Alice`, `Login - Bob` và thêm một bản login kh
 3. Chọn Alice, Bob hoặc actor cần dùng trong Burp Proxy/Repeater/Scanner.
 4. Cấu hình Scope và Scheduler của Session Handler.
 
-Session Handler gọi chung auth runtime của Authentication. Login/refresh/validate flow, credentials, token, cookie, expiry và provider injection rules đều thuộc actor đã chọn. Các Injection Rule cục bộ của Session Handler chạy sau provider rules và phù hợp cho override riêng theo tool hoặc traffic. Extraction Rule từ live response cập nhật Auth Variables của actor được liên kết.
+Session Handler gọi chung auth runtime của Authentication. Login/refresh/validate flow, credentials, token, cookie, expiry và provider injection rules đều thuộc actor đã chọn. Linked profile không có tab Injection/Extraction và không giữ rule riêng: chuyển một profile sang **Linked Auth Profile** sẽ xoá rule cục bộ (có hỏi xác nhận), rule cục bộ do bản cũ lưu trên linked profile bị bỏ khi mở project. Muốn inject gì cho từng user thì cấu hình trong Auth Provider / Auth Profile.
 
-Trong Injection Rule cục bộ của linked profile, dùng `{{auth.accessToken}}`. Dropdown **Value Template** gợi ý output của login/refresh/validate flow kể cả trước lần login đầu tiên, đồng thời gợi ý Auth State hiện có như `{{auth.csrfToken}}`, `{{auth.header.Authorization}}` và `{{auth.cookie.SESSION}}`. Không cần tạo lại rule Authorization/Cookie nếu Auth Provider đã có rule tương ứng, vì provider rule được áp dụng tự động trước local Session rule.
+Placeholder `{{auth.accessToken}}`, `{{auth.header.Authorization}}`, `{{auth.cookie.SESSION}}`, `{{credentials.*}}` vẫn dùng được trực tiếp trong request Repeater gửi qua session.
+
+### Tạm dùng session của user khác (bind)
+
+Chuột phải một linked profile trong danh sách **Session Handler** → **Bind to session…** → chọn linked profile khác (vd. General → Alice). Profile được bind giữ nguyên scope của nó, nên traffic Proxy/Repeater/Flowise/Manual Testing vẫn rơi vào nó như cũ, nhưng mọi xử lý sau đó giống hệt Alice: injection, giá trị `{{auth.*}}`/`{{credentials.*}}`/`{{session.*}}`, login khi cần, re-login khi mất session, cập nhật state. State của General không bị đụng, nên **Unbind** (chuột phải, hoặc nút **Unbind** trên banner phía trên editor) quay về ngay, không cần **Run auth now**.
+
+- Chỉ áp dụng cho profile linked Auth Profile; một bước (đích không được bind tiếp, nguồn không được làm đích); nhiều profile có thể cùng trỏ về một đích.
+- Linked profile tạo tự động mặc định tắt nhưng vẫn làm đích được (đích được coi là bật, kể cả scheduler/keep-alive, khi có profile đang bật bind vào nó).
+- Chỉ giữ khi Burp đang chạy: không lưu vào project, mất khi unload/restart; xoá profile hoặc chuyển sang standalone thì bind tự tháo.
+- Khi đang bind, tên profile có ghi chú ở mọi nơi: danh sách Session Handler (`General  → Alice`, `Alice  ← General`) và banner, **Ctrl+Alt+S**, danh sách **Send with session…**, **Ctrl+Alt+H**, **Ctrl+Alt+V**, Manual Testing (chip actor, lựa chọn session).
+- Request đã chuẩn bị xong lúc bind/tháo bind vẫn gửi bằng session cũ.
+- Session dùng chung: re-login do traffic qua General làm mới state của Auth Profile Alice cho cả Access Testing và Manual Testing.
+- Manual Testing không cho chạy hai actor rơi vào cùng một session (vd. actor scoped khi General → Alice cùng actor cố định Alice). Access Testing không bị ảnh hưởng vì không đi qua Session Handler.
+
 
 TTL và Scheduler có vai trò khác nhau. TTL chỉ đánh dấu Auth State đã cũ và không tự gửi request. Khi Scheduler tắt, request phù hợp sau khi TTL hết sẽ kiểm tra auth theo nhu cầu. Bật Scheduler nếu cần giữ session sống khi idle. Nếu provider chọn **Keep-alive Flow**, scheduler ưu tiên duy trì session hiện tại; nếu không chọn, scheduled run giữ hành vi chạy provider policy cũ. Xem [hướng dẫn Keep-alive](KEEP_ALIVE.md) để cấu hình flow dùng chung nhiều actor, outcome rules riêng và backoff khi lỗi mạng.
 

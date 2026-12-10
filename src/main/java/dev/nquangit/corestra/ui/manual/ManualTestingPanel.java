@@ -580,6 +580,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         var all = lanes(flow.id());
         var chosen = all.size() > 1 && runMode.getSelectedIndex() != 2 ? all : List.of(selectedLane(flow.id()));
         boolean multi = chosen.size() > 1;
+        if (multi) ManualLane.validate(chosen, sessions.bindings()); // binds may have changed since the lanes were saved
         List<ManualLaneRunner.Lane> inputs = new ArrayList<>();
         Map<String, String> names = new HashMap<>();
         for (var lane : chosen) {
@@ -1016,10 +1017,10 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     /** Short session text shown on chips. */
     String sessionLabel(ManualLane lane) {
         return switch (lane.sessionMode()) {
-            case SCOPED -> "default";
+            case SCOPED -> sessions.boundTarget(SessionProfile.GENERAL_ID).map(t -> "default (General → " + t.name() + ")").orElse("default");
             case ASK -> "ask once";
             case NONE -> "no session";
-            case FIXED -> sessions.profiles().stream().filter(p -> p.id().equals(lane.sessionProfileId())).map(SessionProfile::name).findFirst().orElse("missing session");
+            case FIXED -> sessions.profiles().stream().filter(p -> p.id().equals(lane.sessionProfileId())).map(SessionProfile::displayName).findFirst().orElse("missing session");
         };
     }
     private String laneDescription(ManualLane lane) {
@@ -1185,7 +1186,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private List<SessionItem> sessionChoices(ManualLane lane) {
         List<SessionItem> items = new ArrayList<>(List.of(new SessionItem(ManualRunOptions.Mode.SCOPED, "", "Default — Session Handler scope / selection"),
                 new SessionItem(ManualRunOptions.Mode.ASK, "", "Ask once — choose a session at first send"), new SessionItem(ManualRunOptions.Mode.NONE, "", "No session injection")));
-        sessions.profiles().stream().filter(SessionProfile::enabled).forEach(p -> items.add(new SessionItem(ManualRunOptions.Mode.FIXED, p.id(), "Use: " + p.name())));
+        sessions.profiles().stream().filter(SessionProfile::enabled).forEach(p -> items.add(new SessionItem(ManualRunOptions.Mode.FIXED, p.id(), "Use: " + p.displayName())));
         // Keep a disabled/deleted selection explicit; never silently fall back to scope.
         if (items.stream().noneMatch(i -> i.mode() == lane.sessionMode() && i.id().equals(lane.sessionProfileId())))
             items.add(new SessionItem(lane.sessionMode(), lane.sessionProfileId(), "Unavailable: " + sessionLabel(lane)));

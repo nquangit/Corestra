@@ -353,42 +353,24 @@ class SessionHandlerPanelTest {
     }
 
     @Test
-    void linkedProfilesHideEmptyRuleTabsAndLockExistingLocalRulesUntilRemoved() throws Exception {
+    void linkedProfilesHideRuleTabsAndNeverKeepLocalRules() throws Exception {
         SessionProfileRepository repository = new SessionProfileRepository();
         SessionProfile withRules = generalWithRules();
         repository.saveProfile(new SessionProfile("linked-rules", "Legacy", false, false, SessionScope.burpTargetScope(),
                 "auth-1", SessionAuthConfig.defaults(), SessionSchedulerConfig.disabled(), SessionState.empty(),
-                withRules.injectionRules(), List.of()));
-        repository.saveProfile(new SessionProfile("linked-empty", "Fresh", false, false, SessionScope.burpTargetScope(),
-                "auth-2", SessionAuthConfig.defaults(), SessionSchedulerConfig.disabled(), SessionState.empty(),
-                List.of(), List.of()));
+                withRules.injectionRules(), withRules.extractionRules()));
+        assertTrue(repository.profile("linked-rules").orElseThrow().injectionRules().isEmpty());
+        assertTrue(repository.profile("linked-rules").orElseThrow().extractionRules().isEmpty());
         SessionHandlerPanel panel = panel(repository);
         JList<?> profileList = field(panel, "profileList", JList.class);
         javax.swing.JTabbedPane tabs = field(panel, "editorTabs", javax.swing.JTabbedPane.class);
-        JTable injection = field(panel, "injectionTable", JTable.class);
 
         assertEquals(6, tabs.getTabCount());
         runOnEdt(() -> profileList.setSelectedIndex(1));
-        assertEquals(List.of("General", "Scope", "Injection", "Scheduler", "State"), tabTitles(tabs));
-        assertFalse(injection.isEnabled());
-        assertTrue(field(panel, "injectionLockNote", javax.swing.JTextArea.class).getText()
-                .startsWith("Injection and extraction come from Auth Profile '(missing)'."));
-
-        runOnEdt(() -> profileList.setSelectedIndex(2));
         assertEquals(List.of("General", "Scope", "Scheduler", "State"), tabTitles(tabs));
 
         runOnEdt(() -> profileList.setSelectedIndex(0));
         assertEquals(List.of("General", "Scope", "Injection", "Extraction", "Scheduler", "State"), tabTitles(tabs));
-        assertTrue(injection.isEnabled());
-
-        runOnEdt(() -> profileList.setSelectedIndex(1));
-        java.lang.reflect.Method remove = SessionHandlerPanel.class.getDeclaredMethod("removeLocalRules",
-                JTable.class, javax.swing.table.DefaultTableModel.class);
-        remove.setAccessible(true);
-        runOnEdt(() -> remove.invoke(panel, injection, injection.getModel()));
-        assertTrue(repository.profile("linked-rules").orElseThrow().injectionRules().isEmpty());
-        assertEquals("auth-1", repository.profile("linked-rules").orElseThrow().linkedAuthProfileId());
-        assertEquals(List.of("General", "Scope", "Scheduler", "State"), tabTitles(tabs));
     }
 
     private static List<String> tabTitles(javax.swing.JTabbedPane tabs) {
