@@ -67,8 +67,10 @@ public final class SessionProfile {
         this.authConfig = authConfig == null ? SessionAuthConfig.defaults() : authConfig;
         this.scheduler = scheduler == null ? SessionSchedulerConfig.disabled() : scheduler;
         this.state = state == null ? SessionState.empty() : state;
-        this.injectionRules = copyInjectionRules(injectionRules);
-        this.extractionRules = copyExtractionRules(extractionRules);
+        // Linked profiles take injection/extraction from the Auth Profile only; legacy local rules are dropped.
+        boolean linked = !this.linkedAuthProfileId.isEmpty();
+        this.injectionRules = linked ? List.of() : copyInjectionRules(injectionRules);
+        this.extractionRules = linked ? List.of() : copyExtractionRules(extractionRules);
     }
 
     /**
@@ -338,11 +340,22 @@ public final class SessionProfile {
                 state, injectionRules, extractionRules);
     }
 
-    /**
-     * Returns the profile display name used by Swing lists and combo boxes.
-     *
-     * @return display name
-     */
+    /** Runtime bind notes by profile id ("→ Alice"); installed by bootstrap from {@link SessionManager#bindingNote}. */
+    private static volatile java.util.function.Function<String, String> bindingNotes = id -> "";
+
+    /** Installs the bind-note source; null restores "no binds" (extension unload). */
+    public static void installBindingNotes(java.util.function.Function<String, String> notes) {
+        bindingNotes = notes == null ? id -> "" : notes;
+    }
+
+    /** Name plus its runtime bind note, e.g. "General → Alice" or "Alice ← General". */
+    @JsonIgnore
+    public String displayName() {
+        String note = bindingNotes.apply(id);
+        return note == null || note.isEmpty() ? name : name + " " + note;
+    }
+
+    /** Returns the profile display name used by Swing lists and combo boxes. */
     @Override
     public String toString() {
         return enabled ? name : "[off] " + name;

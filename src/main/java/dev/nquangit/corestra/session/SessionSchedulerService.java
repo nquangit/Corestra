@@ -113,7 +113,7 @@ public final class SessionSchedulerService implements AutoCloseable {
             if (closed.get()) status = SessionScheduledJob.Status.STOPPED;
             else if (job.phase() == Phase.RUNNING) status = SessionScheduledJob.Status.RUNNING;
             else if (job.phase() == Phase.QUEUED) status = SessionScheduledJob.Status.QUEUED;
-            else if (!profile.enabled() || !profile.scheduler().enabled()) status = SessionScheduledJob.Status.DISABLED;
+            else if (!sessionManager.effectivelyEnabled(profile) || !profile.scheduler().enabled()) status = SessionScheduledJob.Status.DISABLED;
             else if (!sessionManager.hasAuthentication(profile)) status = SessionScheduledJob.Status.NO_AUTH;
             else if (!started.get()) status = SessionScheduledJob.Status.NOT_STARTED;
             else {
@@ -162,7 +162,7 @@ public final class SessionSchedulerService implements AutoCloseable {
                 if (closed.get()) {
                     return;
                 }
-                if (profile.enabled()
+                if (sessionManager.effectivelyEnabled(profile)
                         && profile.scheduler().enabled()
                         && profile.scheduler().runAtStartup()
                         && sessionManager.hasAuthentication(profile)) {
@@ -191,7 +191,7 @@ public final class SessionSchedulerService implements AutoCloseable {
                 if (closed.get()) {
                     return;
                 }
-                if (!profile.enabled()
+                if (!sessionManager.effectivelyEnabled(profile)
                         || !profile.scheduler().enabled()
                         || !sessionManager.hasAuthentication(profile)) {
                     continue;
@@ -242,7 +242,7 @@ public final class SessionSchedulerService implements AutoCloseable {
                 return;
             }
             before = sessionManager.profile(profileId).orElse(null);
-            if (before == null || !before.enabled() || !before.scheduler().enabled()
+            if (before == null || !sessionManager.effectivelyEnabled(before) || !before.scheduler().enabled()
                     || !sessionManager.hasAuthentication(before)
                     || (startup && !before.scheduler().runAtStartup())
                     || !Objects.equals(actorKey, before.usesLinkedAuthProfile()

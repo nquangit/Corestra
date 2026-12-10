@@ -22,5 +22,10 @@ public enum SessionProfileChangeType {
     /**
      * Profile state values were cleared.
      */
-    STATE_CLEARED
+    STATE_CLEARED,
+
+    /**
+     * A runtime bind to another profile's session was added or removed.
+     */
+    BINDING_CHANGED
 }

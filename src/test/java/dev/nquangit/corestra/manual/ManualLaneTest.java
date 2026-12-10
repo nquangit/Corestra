@@ -37,6 +37,20 @@ class ManualLaneTest {
         assertEquals("", scoped.sessionProfileId());
     }
 
+    @Test void validateComparesSessionsAfterRuntimeBinds() {
+        var binds = Map.of("general", "alice");
+        var lanes = List.of(lane("a", "Default", FIXED, "general"), lane("b", "Alice", FIXED, "alice"));
+        ManualLane.validate(lanes);
+        var same = assertThrows(IllegalArgumentException.class, () -> ManualLane.validate(lanes, binds));
+        assertTrue(same.getMessage().contains("Default") && same.getMessage().contains("Alice"), same.getMessage());
+        assertTrue(same.getMessage().contains("bound"), same.getMessage());
+
+        var scoped = List.of(lane("a", "Default", SCOPED, ""), lane("b", "Alice", FIXED, "alice"));
+        ManualLane.validate(scoped);
+        assertThrows(IllegalArgumentException.class, () -> ManualLane.validate(scoped, binds));
+        ManualLane.validate(List.of(lane("a", "Default", SCOPED, ""), lane("b", "Bob", FIXED, "bob")), binds);
+    }
+
     @Test void validateRejectsConflictsAndNamesLanes() {
         ManualLane.validate(List.of(lane("a", "A", SCOPED, "")));
         ManualLane.validate(List.of(lane("a", "A", NONE, ""), lane("b", "B", NONE, ""), lane("c", "C", SCOPED, ""),

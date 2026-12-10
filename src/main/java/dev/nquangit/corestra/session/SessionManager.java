@@ -66,6 +66,8 @@ public final class SessionManager {
     private final ConcurrentHashMap<String, Long> liveReauthFailedAt = new ConcurrentHashMap<>();
     private final dev.nquangit.corestra.access.runner.TargetAuthFailureDetector failureDetector =
             new dev.nquangit.corestra.access.runner.TargetAuthFailureDetector();
+    /** Runtime-only binds, source profile id → target profile id; never persisted (lost on unload). */
+    private final ConcurrentHashMap<String, String> bindings = new ConcurrentHashMap<>();
 
     /**
      * Creates a session manager.
@@ -155,6 +157,107 @@ public final class SessionManager {
         return repository.profile(profileId);
     }
 
+    /**
+     * Temporarily binds a linked profile to another linked profile's session. The source keeps its scope;
+     * every request it handles then uses the target (injection, templates, login, re-login, extraction).
+     * Runtime only, one hop: a target cannot itself be bound and a source cannot be a target.
+     *
+     * @throws IllegalArgumentException with a user-facing reason when the bind is not allowed
+     */
+    public synchronized void bind(String sourceId, String targetId) {
+        Optional<String> problem = bindProblem(sourceId, targetId);
+        if (problem.isPresent()) throw new IllegalArgumentException(problem.get());
+        String previous = bindings.put(sourceId, targetId);
+        notifyBinding(sourceId, targetId);
+        if (previous != null && !previous.equals(targetId)) notifyBinding(previous);
+    }
+
+    /** Removes the bind of {@code sourceId}; returns false when it was not bound. */
+    public synchronized boolean unbind(String sourceId) {
+        String target = sourceId == null ? null : bindings.remove(sourceId);
+        if (target == null) return false;
+        notifyBinding(sourceId, target);
+        return true;
+    }
+
+    /** Why {@code sourceId} cannot be bound to {@code targetId}, or empty when it can. */
+    public Optional<String> bindProblem(String sourceId, String targetId) {
+        SessionProfile source = sourceId == null ? null : repository.profile(sourceId).orElse(null);
+        SessionProfile target = targetId == null ? null : repository.profile(targetId).orElse(null);
+        if (source == null || target == null) return Optional.of("Session Profile not found");
+        if (source.id().equals(target.id())) return Optional.of("A profile cannot be bound to itself");
+        if (!source.usesLinkedAuthProfile() || !target.usesLinkedAuthProfile()) {
+            return Optional.of("Only profiles linked to an Auth Profile can be bound");
+        }
+        if (bindings.containsKey(target.id())) return Optional.of("'" + target.name() + "' is bound itself (one hop only)");
+        if (bindings.containsValue(source.id())) {
+            return Optional.of("'" + source.name() + "' is the target of another bind (one hop only)");
+        }
+        return Optional.empty();
+    }
+
+    /** The profile {@code sourceId} is bound to, if any. */
+    public Optional<SessionProfile> boundTarget(String sourceId) {
+        String target = sourceId == null ? null : bindings.get(sourceId);
+        return target == null ? Optional.empty() : repository.profile(target);
+    }
+
+    /** Current binds, source id → target id. */
+    public Map<String, String> bindings() {
+        return Map.copyOf(bindings);
+    }
+
+    /** Note shown after a profile name: "→ Alice" for a bound source, "← General" for a target, else empty. */
+    public String bindingNote(String profileId) {
+        if (profileId == null) return "";
+        String target = bindings.get(profileId);
+        if (target != null) return "→ " + repository.profile(target).map(SessionProfile::name).orElse("(missing)");
+        List<String> sources = bindings.entrySet().stream().filter(e -> e.getValue().equals(profileId))
+                .map(e -> repository.profile(e.getKey()).map(SessionProfile::name).orElse("(missing)")).sorted().toList();
+        return sources.isEmpty() ? "" : "← " + String.join(", ", sources);
+    }
+
+    /** The id a request for {@code profileId} actually uses. */
+    private String resolve(String profileId) {
+        String target = profileId == null ? null : bindings.get(profileId);
+        if (target == null) return profileId;
+        // Project import writes the repository directly; drop a bind it made invalid instead of following it.
+        if (repository.profile(profileId).filter(SessionProfile::usesLinkedAuthProfile).isEmpty()
+                || repository.profile(target).filter(SessionProfile::usesLinkedAuthProfile).isEmpty()) {
+            pruneBindings();
+            return profileId;
+        }
+        return target;
+    }
+
+    /** Refuses an explicitly chosen profile that is off while bound (it must not keep sending as its target). */
+    private void requireEnabledSource(String chosenId, String resolvedId, RuntimeException refusal) {
+        if (!chosenId.equals(resolvedId) && repository.profile(chosenId).map(p -> !p.enabled()).orElse(true)) throw refusal;
+    }
+
+    /** A bind target counts as enabled while an enabled profile is bound to it (linked profiles start disabled). */
+    boolean effectivelyEnabled(SessionProfile profile) {
+        return profile.enabled() || bindings.entrySet().stream().anyMatch(e -> e.getValue().equals(profile.id())
+                && repository.profile(e.getKey()).map(SessionProfile::enabled).orElse(false));
+    }
+
+    /** Drops binds whose source or target was deleted or is no longer linked to an Auth Profile. */
+    private void pruneBindings() {
+        List<String> gone = new ArrayList<>();
+        synchronized (this) {
+            bindings.forEach((source, target) -> {
+                boolean valid = repository.profile(source).filter(SessionProfile::usesLinkedAuthProfile).isPresent()
+                        && repository.profile(target).filter(SessionProfile::usesLinkedAuthProfile).isPresent();
+                if (!valid && bindings.remove(source, target)) { gone.add(source); gone.add(target); }
+            });
+        }
+        gone.forEach(this::notifyBinding);
+    }
+
+    private void notifyBinding(String... ids) {
+        for (String id : ids) notifyProfileChanged(new SessionProfileChangeEvent(id, SessionProfileChangeType.BINDING_CHANGED));
+    }
+
     ScheduledAuthInfo scheduledAuthInfo(SessionProfile profile) {
         if (!profile.usesLinkedAuthProfile() || accessRepository == null) {
             return new ScheduledAuthInfo("Standalone", "Authentication", profile.authConfig().mainAuthFlowId(),
@@ -199,6 +302,7 @@ public final class SessionManager {
     public SessionProfile saveProfile(SessionProfile profile) {
         SessionProfile saved = repository.saveProfile(profile);
         notifyProfileChanged(new SessionProfileChangeEvent(saved.id(), SessionProfileChangeType.PROFILE_SAVED));
+        pruneBindings();
         return saved;
     }
 
@@ -304,6 +408,7 @@ public final class SessionManager {
         boolean deleted = repository.deleteProfile(id);
         if (deleted) {
             notifyProfileChanged(new SessionProfileChangeEvent(id, SessionProfileChangeType.PROFILE_DELETED));
+            pruneBindings();
         }
         return deleted;
     }
@@ -322,6 +427,7 @@ public final class SessionManager {
                 acquired.add(lock);
             }
             repository.clear();
+            bindings.clear();
             ids.forEach(id -> notifyProfileChanged(
                     new SessionProfileChangeEvent(id, SessionProfileChangeType.PROFILE_DELETED)));
         } finally {
@@ -479,13 +585,13 @@ public final class SessionManager {
             SessionTrafficContext context) {
         Objects.requireNonNull(selectedProfile, "selectedProfile");
         Objects.requireNonNull(context, "context");
-        ReentrantLock lock = lockFor(selectedProfile.id());
+        String id = resolve(selectedProfile.id());
+        ReentrantLock lock = lockFor(id);
         lock.lock();
         try {
-            SessionProfile current = repository.profile(selectedProfile.id()).orElse(null);
+            SessionProfile current = repository.profile(id).orElse(null);
             if (current == null) {
-                return new SessionInjectionPlan(selectedProfile.id(),
-                        authenticationGeneration(selectedProfile.id()), List.of());
+                return new SessionInjectionPlan(id, authenticationGeneration(id), List.of());
             }
             SessionProfile ready = ensureAuthenticated(current, context);
             return new SessionInjectionPlan(
@@ -505,13 +611,15 @@ public final class SessionManager {
                 profiles.stream().map(SessionProfile::name).toList());
         for (int i = 0; i < profiles.size(); i++) {
             SessionProfile profile = profiles.get(i);
-            ReentrantLock lock = lockFor(profile.id());
+            String effectiveId = resolve(profile.id());
+            if (!effectiveId.equals(profile.id()) && !profile.enabled()) continue;
+            ReentrantLock lock = lockFor(effectiveId);
             if (!lock.tryLock()) continue;
             try {
-                SessionProfile current = repository.profile(profile.id()).orElse(null);
+                SessionProfile current = repository.profile(effectiveId).orElse(null);
                 ExistingSessionSnapshot snapshot = existingUsableState(current, context);
                 if (snapshot == null) continue;
-                choices.add(new SessionChoice(current.id(), choiceLabel(names.get(i), current),
+                choices.add(new SessionChoice(profile.id(), choiceLabel(names.get(i), profile),
                         snapshot.state().expiresAtEpochMillis()));
             } finally { lock.unlock(); }
         }
@@ -528,20 +636,21 @@ public final class SessionManager {
         for (int i = 0; i < profiles.size(); i++) {
             SessionProfile profile = profiles.get(i);
             if (!profile.enabled()) continue;
-            ReentrantLock lock = lockFor(profile.id());
+            String effectiveId = resolve(profile.id());
+            ReentrantLock lock = lockFor(effectiveId);
             if (!lock.tryLock()) {
                 choices.add(new SessionChoice(profile.id(), choiceLabel(names.get(i), profile),
                         profile.state().expiresAtEpochMillis(), "login in progress", false));
                 continue;
             }
             try {
-                SessionProfile current = repository.profile(profile.id()).orElse(null);
-                if (current == null || !current.enabled()) continue;
+                SessionProfile current = repository.profile(effectiveId).orElse(null);
+                if (current == null || !effectivelyEnabled(current)) continue;
                 AuthProfile actor = current.usesLinkedAuthProfile() && accessRepository != null
                         ? accessRepository.authProfile(current.linkedAuthProfileId()).orElse(null) : null;
                 ExistingSessionAssessment assessment = assessExistingSession(
                         current, context, actor, false, true, true);
-                choices.add(new SessionChoice(current.id(), choiceLabel(names.get(i), current),
+                choices.add(new SessionChoice(profile.id(), choiceLabel(names.get(i), profile),
                         assessment.state().expiresAtEpochMillis(), assessment.note(), assessment.snapshot() != null));
             } finally { lock.unlock(); }
         }
@@ -549,7 +658,9 @@ public final class SessionManager {
     }
 
     private String choiceLabel(String profileLabel, SessionProfile profile) {
-        String label = profileLabel;
+        String note = bindingNote(profile.id());
+        String label = note.isEmpty() ? profileLabel : profileLabel + " " + note;
+        profile = boundTarget(profile.id()).orElse(profile);
         if (profile.usesLinkedAuthProfile() && accessRepository != null) {
             AuthProfile actor = accessRepository.authProfile(profile.linkedAuthProfileId()).orElse(null);
             if (actor != null) label += " — " + actor.name() + (actor.role().isBlank() ? "" : " / " + actor.role());
@@ -568,7 +679,9 @@ public final class SessionManager {
     }
 
     private SessionInjectionPlan prepareExistingSession(
-            String id, SessionTrafficContext context, boolean allowExpiredValues) {
+            String chosenId, SessionTrafficContext context, boolean allowExpiredValues) {
+        String id = resolve(chosenId);
+        requireEnabledSource(chosenId, id, new InteractionAbortedException("Selected session is disabled, expired, or no longer usable"));
         ReentrantLock lock = lockFor(id);
         if (!lock.tryLock()) throw new InteractionAbortedException("Selected session is being maintained; try again after it finishes");
         try {
@@ -597,14 +710,16 @@ public final class SessionManager {
         return prepareSessionSnapshot(id, context, false);
     }
 
-    private SessionInjectionPlan prepareSessionSnapshot(String id, SessionTrafficContext context, boolean binding) {
+    private SessionInjectionPlan prepareSessionSnapshot(String chosenId, SessionTrafficContext context, boolean binding) {
+        String id = resolve(chosenId);
+        requireEnabledSource(chosenId, id, new SessionBindingException("Bound Session Profile is disabled or missing"));
         ReentrantLock lock = lockFor(id);
         boolean acquired = false;
         try {
             acquired = lock.tryLock(5, TimeUnit.SECONDS);
             if (!acquired) throw new SessionBindingException("Session maintenance did not finish within five seconds");
             SessionProfile profile = repository.profile(id).orElse(null);
-            if (profile == null || !profile.enabled()) throw new SessionBindingException("Bound Session Profile is disabled or missing");
+            if (profile == null || !effectivelyEnabled(profile)) throw new SessionBindingException("Bound Session Profile is disabled or missing");
             if (profile.usesLinkedAuthProfile()) {
                 if (authManager == null || accessRepository == null) throw new SessionBindingException("Shared authentication is unavailable");
                 return authManager.inspectExistingProfile(profile.linkedAuthProfileId(), actor -> boundPlan(profile, context, actor, binding));
@@ -659,7 +774,7 @@ public final class SessionManager {
             boolean binding,
             boolean allowExpiredValues) {
         SessionState state = profile == null ? SessionState.empty() : profile.state();
-        if (profile == null || !profile.enabled()) return ExistingSessionAssessment.unavailable(state, "Session Profile disabled");
+        if (profile == null || !effectivelyEnabled(profile)) return ExistingSessionAssessment.unavailable(state, "Session Profile disabled");
         AuthProvider provider = null;
         if (profile.usesLinkedAuthProfile()) {
             if (accessRepository == null || actor == null || authManager == null) {
@@ -783,7 +898,7 @@ public final class SessionManager {
     public LiveAuthRecovery recoverFromLiveFailure(
             String profileId, long expectedAuthenticationGeneration, int statusCode, String rawResponse) {
         Optional<SessionProfile> stored = repository.profile(profileId);
-        if (stored.isEmpty() || !stored.get().enabled() || !hasAuthentication(stored.get())) {
+        if (stored.isEmpty() || !effectivelyEnabled(stored.get()) || !hasAuthentication(stored.get())) {
             return LiveAuthRecovery.notAuthFailure();
         }
         SessionProfile profile = stored.get();
@@ -1002,6 +1117,7 @@ public final class SessionManager {
     /** Same as {@link #requestTemplateValues(String)} for a profile already at hand. */
     public Map<String, String> requestTemplateValues(SessionProfile profile) {
         Objects.requireNonNull(profile, "profile");
+        profile = boundTarget(profile.id()).orElse(profile);
         LinkedHashMap<String, String> values = new LinkedHashMap<>();
         if (profile.usesLinkedAuthProfile() && accessRepository != null) {
             values.putAll(displayStateValues(profile));
@@ -1117,7 +1233,7 @@ public final class SessionManager {
             if (mode == AuthRunMode.SCHEDULED) {
                 long last = profile.state().lastAuthenticatedAtEpochMillis();
                 long intervalMillis = TimeUnit.SECONDS.toMillis(profile.scheduler().intervalSeconds());
-                if (!profile.enabled() || !profile.scheduler().enabled()
+                if (!effectivelyEnabled(profile) || !profile.scheduler().enabled()
                         || (last > 0L && now - last < intervalMillis && !profile.state().missingOrExpired(now))) {
                     return SessionAuthenticationResult.skipped(profile,
                             "Scheduled authentication is disabled or is not due yet.");

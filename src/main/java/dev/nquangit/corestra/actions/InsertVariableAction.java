@@ -46,7 +46,7 @@ public final class InsertVariableAction {
     public record Offer(SessionProfile matched, List<Variable> variables) {
         /** Subtitle telling the user which session will resolve the placeholders. */
         public String subtitle() {
-            return matched != null ? "Session: " + matched.name() + " (resolved when sent)"
+            return matched != null ? "Session: " + matched.displayName() + " (resolved when sent)"
                     : "No session matches this request yet: select one (session header) before sending";
         }
     }

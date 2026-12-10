@@ -343,7 +343,10 @@ class SessionFlowBindingTest {
         var injection = new AuthInjectionRule("header", "Auth", true, AuthInjectionLocation.HEADER, "Authorization",
                 "Bearer {{auth.token}}", AuthInjectionMode.OVERRIDE);
         var alive = new AuthSuccessRule("alive", "Alive", true, AuthRuleType.STATUS_CODE, "200", "");
-        var provider = new AuthProvider("provider", "Provider", "", true, "login", "", "", List.of(injection),
+        // Linked profiles keep no local rules, so the provider injects the cookie too.
+        var cookie = new AuthInjectionRule("cookie", "Token", true, AuthInjectionLocation.COOKIE, "token",
+                "{{auth.token}}", AuthInjectionMode.OVERRIDE);
+        var provider = new AuthProvider("provider", "Provider", "", true, "login", "", "", List.of(injection, cookie),
                 List.of(), List.of(), AuthFallbackPolicy.LOGIN_ONLY, AuthRetryPolicy.NO_RETRY, 300L,
                 new AuthKeepAliveConfig("keepalive", List.of(alive), List.of()));
         access.saveAuthProvider(provider);

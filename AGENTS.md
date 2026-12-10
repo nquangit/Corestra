@@ -99,6 +99,10 @@ large controllers/runners with unrelated responsibilities.
 2. `CorestraSessionHttpHandler` and `SessionAwareHttpClient` use project `SessionManager`
    profiles for scoped authentication and extraction/injection. `SessionGuard` prevents
    recursive session work; `SessionSchedulerService` handles scheduled authentication.
+   Runtime binds (`SessionManager.bind/unbind`, linked profiles only, one hop, never persisted): a
+   bound profile keeps its scope but every `prepare*` resolves to the target, so the plan's
+   `profileId` (extraction, re-login, templates) is the target's. Linked profiles keep no local
+   injection/extraction rules (`SessionProfile` constructor drops them).
 3. `AutoTriggerHttpHandler` applies per-step trigger rules to matching Burp traffic. It runs
    prerequisites before the live request, applies the trigger step's request rules, then
    extracts from the live response before running downstream steps and aggregation.

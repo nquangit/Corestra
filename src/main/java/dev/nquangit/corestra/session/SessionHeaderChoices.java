@@ -30,7 +30,7 @@ public final class SessionHeaderChoices {
         }
         for (SessionProfile profile : profiles == null ? List.<SessionProfile>of() : profiles) {
             if (profile.enabled() && !profile.isGeneral()) {
-                addScope(choices, profile.name(), profile.scope());
+                addScope(choices, profile.displayName(), profile.scope());
             }
         }
         Set<String> seen = new HashSet<>();
