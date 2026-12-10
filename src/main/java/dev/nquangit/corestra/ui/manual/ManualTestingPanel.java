@@ -164,10 +164,6 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
                 .map(l -> progressByLane.get(new LaneKey(id, l.id()))).map(p -> p == null ? null : p.overall()).toList());
         flowList.filterField().setToolTipText("Filter manual flows by name. Ctrl+Alt+P switches flow from anywhere in this tab.");
         stepLayer = new JLayer<>(steps);
-        JPanel shield = new JPanel(); shield.setOpaque(false);
-        shield.addMouseListener(new java.awt.event.MouseAdapter() {});
-        shield.addMouseMotionListener(new java.awt.event.MouseMotionAdapter() {});
-        stepLayer.setGlassPane(shield); shield.setVisible(false);
         add(toolbar(), BorderLayout.NORTH);
         JPanel stepPane = new JPanel(new BorderLayout()); stepPane.add(stepLayer, BorderLayout.CENTER);
         progressLabel.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 4));
@@ -212,7 +208,10 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
             }
         });
         responseLane.addActionListener(e -> {
-            if (!refreshing && responseLane.getSelectedItem() instanceof LaneItem item) guarded(() -> selectLane(item.id())).run();
+            // Not guarded(): switching whose response is shown also works during a run.
+            if (!refreshing && responseLane.getSelectedItem() instanceof LaneItem item) {
+                try { selectLane(item.id()); } catch (RuntimeException ex) { error(ex); }
+            }
         });
         responseLaneRow.add(new JLabel("Actor")); responseLaneRow.add(responseLane); responseLaneRow.setVisible(false);
         JPanel rightHeader = new JPanel(new BorderLayout());
@@ -291,21 +290,14 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         JPanel run = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
         run.add(runButton(RunIcon.PLAY, "Run the selected request · Ctrl+Enter", () -> run(0)));
         run.add(runButton(RunIcon.PLAY_FROM, "Run from the selected request to the end · Ctrl+Shift+Enter", () -> run(1)));
+        run.add(runButton(RunIcon.PLAY_TO, "Run from the first request to the selected one · Ctrl+Alt+Shift+Enter", () -> run(3)));
         run.add(runButton(RunIcon.PLAY_ALL, "Run all requests · Ctrl+Alt+Enter", () -> run(2)));
         run.add(stop);
-        JButton render = StyledButton.neutral("Render ▾");
+        JButton render = StyledButton.neutral("Render");
         render.setName("manualRender");
-        render.setToolTipText("Prepare the selected request with every variable, rule and session applied, without sending it");
-        render.addActionListener(e -> {
-            JPopupMenu menu = new JPopupMenu();
-            JMenuItem only = new JMenuItem("Render the selected request with current variables (sends nothing)   Ctrl+Alt+Shift+R");
-            only.setToolTipText("Uses this actor's current variables; a session that needs to log in may still authenticate.");
-            only.addActionListener(a -> guarded(() -> run(3)).run());
-            JMenuItem toHere = new JMenuItem("Run earlier requests, then render the selected one   Ctrl+Alt+R");
-            toHere.setToolTipText("Sends every enabled request before the selected one, then prepares the selected request and stops without sending it.");
-            toHere.addActionListener(a -> guarded(() -> run(4)).run());
-            menu.add(only); menu.add(toHere); menu.show(render, 0, render.getHeight());
-        });
+        render.setToolTipText("Send every enabled request before the selected one, then prepare the selected request with every variable,"
+                + " rule and session applied and stop without sending it · Ctrl+Alt+R");
+        render.addActionListener(e -> guarded(() -> run(4)).run());
         idleButtons.add(render); run.add(render);
         JButton reset = iconButton(StyledButton.neutral(""), RunIcon.RESET, "Reset runtime of every actor: clear variables, session binding and progress (templates and rules are kept)");
         idleButtons.add(reset); reset.addActionListener(e -> guarded(this::resetRuntime).run()); run.add(reset);
@@ -358,8 +350,8 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         keys.put("ctrl shift ENTER", () -> run(1));
         keys.put("ctrl alt ENTER", () -> run(2));
         keys.put("ctrl alt X", () -> { if (running) cancel(); });
+        keys.put("ctrl alt shift ENTER", () -> run(3));
         keys.put("ctrl alt R", () -> run(4));
-        keys.put("ctrl alt shift R", () -> run(3));
         keys.put("ctrl alt L", this::cycleView);
         keys.put("F9", () -> { var step = controller.selectedStep(); if (step != null) { toggleBreakpoint(step.id()); steps.repaint(); } });
         keys.put("ctrl alt LEFT", () -> stepLane(-1));
@@ -567,16 +559,16 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private ManualRunOptions base() {
         return new ManualRunOptions(ManualRunOptions.Mode.SCOPED, "", (String)tool.getSelectedItem(), Arrays.stream(origins.getText().split(",")).map(String::strip).filter(s -> !s.isBlank()).toList());
     }
-    /** Modes: 0 selected, 1 from selected, 2 all, 3 render selected only (no send), 4 run earlier requests then render selected. */
+    /** Modes: 0 selected, 1 from selected, 2 all, 3 first to selected (sent), 4 run earlier requests then render selected (not sent). */
     private void run(int mode) {
         if (running) return;
         if (!commitDisplayed(true)) return;
         var flow = controller.activeFlow(); if (flow == null || flow.steps().isEmpty()) throw new IllegalArgumentException("Add a request first");
         var selected = controller.selectedStep(); int index = selected == null ? -1 : flow.steps().indexOf(selected);
         if (mode != 2 && index < 0) throw new IllegalArgumentException("Select a request");
-        int first = mode == 2 || mode == 4 ? 0 : index, last = mode == 0 || mode >= 3 ? index : flow.steps().size() - 1;
-        boolean singleStep = mode == 0 || mode == 3;
-        String renderStep = mode >= 3 ? selected.id() : null;
+        int first = mode == 0 || mode == 1 ? index : 0, last = mode == 0 || mode >= 3 ? index : flow.steps().size() - 1;
+        boolean singleStep = mode == 0;
+        String renderStep = mode == 4 ? selected.id() : null;
         var all = lanes(flow.id());
         var chosen = all.size() > 1 && runMode.getSelectedIndex() != 2 ? all : List.of(selectedLane(flow.id()));
         boolean multi = chosen.size() > 1;
@@ -599,7 +591,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         for (var input : inputs) runLanes.put(input.runId(), new LaneKey(flow.id(), input.laneId()));
         var order = runMode.getSelectedIndex() == 1 ?ManualLaneRunner.Order.PARALLEL : ManualLaneRunner.Order.ONE_AFTER_ANOTHER;
         cancelled.set(false); setRunning(true); showProgress();
-        status(renderStep == null ? "Running ‘" + flow.name() + "’…" : mode == 3 ? "Rendering the selected request (not sent)…" : "Running earlier requests, then rendering the selected one (not sent)…");
+        status(renderStep == null ? "Running ‘" + flow.name() + "’…" : "Running earlier requests, then rendering the selected one (not sent)…");
         executor.submit(() -> {
             activeThread.set(Thread.currentThread());
             try {
@@ -615,11 +607,18 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
                 SwingUtilities.invokeLater(() -> {
                     if (closed) return;
                     finishRun(flow, outcomes, progress, names, multi);
-                    if (renderStep != null && !"Rendered".equals(leftView.getSelectedItem()) && !"Rendered".equals(rightView.getSelectedItem())) setView("Template", "Rendered");
+                    if (renderStep != null && rendered(outcomes) && !"Rendered".equals(leftView.getSelectedItem()) && !"Rendered".equals(rightView.getSelectedItem()))
+                        setView("Rendered", "Response");
                 });
             } catch (Exception e) { SwingUtilities.invokeLater(() -> { if (!closed) { progress.values().forEach(p -> p.finish(cancelled.get())); showProgress(); status("Stopped: " + e.getMessage()); } }); }
             finally { activeThread.set(null); Thread.interrupted(); SwingUtilities.invokeLater(() -> { if (!closed) setRunning(false); }); }
         });
+    }
+
+    /** True when some lane reached the render step (an earlier failure or Stop leaves the view alone). */
+    static boolean rendered(List<ManualLaneRunner.LaneOutcome> outcomes) {
+        return outcomes.stream().filter(o -> o.outcome() != null).flatMap(o -> o.outcome().result().stepRecords().stream())
+                .anyMatch(r -> r.failureType() == dev.nquangit.corestra.flow.execution.ExecutionFailureType.RENDERED);
     }
 
     /** The only runner call site, so a segmented (pause/swap) run can replace it. Runs off the EDT. */
@@ -985,7 +984,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     }
     /** Click on a chip or the response switch. */
     void selectLane(String laneId) {
-        if (running || closed || displayedFlow == null || Objects.equals(laneId, displayedLane) || lane(displayedFlow, laneId).isEmpty()) return;
+        if (closed || displayedFlow == null || Objects.equals(laneId, displayedLane) || lane(displayedFlow, laneId).isEmpty()) return;
         stashDisplayedLane();
         selectedLanes.put(displayedFlow, laneId);
         showLane(); showProgress(); showResponse(); updateSuggestions();
@@ -1231,8 +1230,9 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     }
     private void setRunning(boolean value) {
         running = value; idleButtons.forEach(b -> b.setEnabled(!value)); flowList.setEditable(!value);
-        laneBar.setEditable(!value); runMode.setEnabled(!value); responseLane.setEnabled(!value);
-        target.setEnabled(!value); targetButton.setEnabled(!value); variableTable.setEnabled(!value); stepLayer.getGlassPane().setVisible(value); stop.setEnabled(value);
+        laneBar.setEditable(!value); runMode.setEnabled(!value);
+        // Requests stay selectable and the response actor switchable during a run (view only); the list itself is locked.
+        target.setEnabled(!value); targetButton.setEnabled(!value); variableTable.setEnabled(!value); steps.setLocked(value); stop.setEnabled(value);
         refreshInjectionGate();
         showProgress();
         // Editing the native template is allowed while a run uses its immutable snapshot; it is saved before the next run.

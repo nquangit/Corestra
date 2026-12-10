@@ -10,7 +10,7 @@ import java.awt.geom.*;
  * foreground, so StyledButton variants colour it and disabled buttons fade it.
  */
 enum RunIcon implements Icon {
-    PLAY, PLAY_FROM, PLAY_ALL, STOP, RESET;
+    PLAY, PLAY_FROM, PLAY_TO, PLAY_ALL, STOP, RESET;
 
     private static final int SIZE = 14;
 
@@ -28,6 +28,7 @@ enum RunIcon implements Icon {
             switch (this) {
                 case PLAY -> g2.fill(triangle(3, 2, 12));
                 case PLAY_FROM -> { g2.fillRect(2, 2, 2, 10); g2.fill(triangle(6, 2, 12)); }
+                case PLAY_TO -> { g2.fill(triangle(2, 2, 8)); g2.fillRect(10, 2, 2, 10); }
                 case PLAY_ALL -> { g2.fill(triangle(1, 2, 7)); g2.fill(triangle(7, 2, 13)); }
                 case STOP -> g2.fillRect(3, 3, 8, 8);
                 case RESET -> {
