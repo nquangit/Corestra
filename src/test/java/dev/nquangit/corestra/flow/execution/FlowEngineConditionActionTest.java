@@ -203,6 +203,21 @@ class FlowEngineConditionActionTest {
     }
 
     @Test
+    void failureMessagesNameStepsNotIdsAndNumberDuplicateNames() {
+        QueueStepExecutor executor = new QueueStepExecutor();
+        executor.add("4b9f35c2-id", new StepExecutionRecord("4b9f35c2-id", "", "", 0, false, "boom",
+                1_000L, 1_001L, Map.of()));
+        FlowDefinition flow = flow("flow-1", step("a-id").withName("Login"), step("4b9f35c2-id").withName("Login"));
+
+        ExecutionResult result = engine(executor).execute(flow, context("flow-1"));
+
+        assertFalse(result.success());
+        assertTrue(result.failureMessage().contains("Step 'Login (#2)' failed: boom"), result.failureMessage());
+        assertFalse(result.failureMessage().contains("4b9f35c2"), result.failureMessage());
+        assertEquals("Login", flow("f", step("x").withName("Login")).stepLabel(step("x").withName("Login")));
+    }
+
+    @Test
     void missingTriggeredFlowFailsCleanly() {
         QueueStepExecutor executor = new QueueStepExecutor();
         executor.add("step-1", record("step-1", 200, Map.of()));

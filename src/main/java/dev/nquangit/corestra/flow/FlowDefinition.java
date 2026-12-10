@@ -105,6 +105,13 @@ public final class FlowDefinition {
         return steps;
     }
 
+    /** Step name for messages; duplicate names get their 1-based position ("Login (#2)"). IDs are never shown. */
+    public String stepLabel(FlowStep step) {
+        int index = steps.indexOf(step);
+        long same = steps.stream().filter(other -> other.name().equals(step.name())).count();
+        return same > 1 && index >= 0 ? step.name() + " (#" + (index + 1) + ")" : step.name();
+    }
+
     /**
      * Returns the optional flow-wide rules.
      *
