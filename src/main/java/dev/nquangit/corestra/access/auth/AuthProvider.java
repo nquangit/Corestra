@@ -4,6 +4,8 @@ import com.fasterxml.jackson.annotation.JsonAutoDetect;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
+import dev.nquangit.corestra.flow.rule.ExtractRule;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -31,6 +33,7 @@ public final class AuthProvider {
     private final AuthRetryPolicy targetRetryPolicy;
     private final long stateTtlSeconds;
     private final AuthKeepAliveConfig keepAlive;
+    private final List<ExtractRule> liveExtractRules;
 
     /**
      * Creates an auth provider configuration.
@@ -87,6 +90,20 @@ public final class AuthProvider {
     }
 
     /** Creates a provider with optional independent keep-alive configuration. */
+    public AuthProvider(
+            String id, String name, String description, boolean enabled,
+            String loginFlowId, String refreshFlowId, String validateFlowId,
+            List<AuthInjectionRule> injectionRules, List<AuthSuccessRule> successRules,
+            List<AuthFailureRule> failureRules, AuthFallbackPolicy fallbackPolicy,
+            AuthRetryPolicy targetRetryPolicy, Long stateTtlSeconds, AuthKeepAliveConfig keepAlive) {
+        this(id, name, description, enabled, loginFlowId, refreshFlowId, validateFlowId, injectionRules,
+                successRules, failureRules, fallbackPolicy, targetRetryPolicy, stateTtlSeconds, keepAlive, List.of());
+    }
+
+    /**
+     * Creates a provider with live extraction rules: run on Session Handler responses of linked users,
+     * each match is stored as {@code auth.<targetVariableName>} of that user.
+     */
     @JsonCreator
     public AuthProvider(
             @JsonProperty("id") String id, @JsonProperty("name") String name,
@@ -99,7 +116,8 @@ public final class AuthProvider {
             @JsonProperty("fallbackPolicy") AuthFallbackPolicy fallbackPolicy,
             @JsonProperty("targetRetryPolicy") AuthRetryPolicy targetRetryPolicy,
             @JsonProperty("stateTtlSeconds") Long stateTtlSeconds,
-            @JsonProperty("keepAlive") AuthKeepAliveConfig keepAlive) {
+            @JsonProperty("keepAlive") AuthKeepAliveConfig keepAlive,
+            @JsonProperty("liveExtractRules") List<ExtractRule> liveExtractRules) {
         this.id = normalizeRequiredText(id, "id");
         this.name = normalizeRequiredText(name, "name");
         this.description = normalizeOptionalText(description);
@@ -118,6 +136,7 @@ public final class AuthProvider {
         }
         this.stateTtlSeconds = ttl;
         this.keepAlive = Objects.requireNonNullElseGet(keepAlive, AuthKeepAliveConfig::disabled);
+        this.liveExtractRules = copyList(liveExtractRules, "liveExtractRules");
     }
 
     /**
@@ -238,6 +257,18 @@ public final class AuthProvider {
         return keepAlive;
     }
 
+    /** Returns extraction rules applied to linked users' live Session Handler responses. */
+    public List<ExtractRule> liveExtractRules() {
+        return liveExtractRules;
+    }
+
+    /** Returns a copy with other live extraction rules. */
+    public AuthProvider withLiveExtractRules(List<ExtractRule> rules) {
+        return new AuthProvider(id, name, description, enabled, loginFlowId, refreshFlowId, validateFlowId,
+                injectionRules, successRules, failureRules, fallbackPolicy, targetRetryPolicy, stateTtlSeconds,
+                keepAlive, rules);
+    }
+
     /**
      * Compares this provider to another object.
      *
@@ -264,6 +295,7 @@ public final class AuthProvider {
                 && Objects.equals(successRules, that.successRules)
                 && Objects.equals(failureRules, that.failureRules)
                 && Objects.equals(keepAlive, that.keepAlive)
+                && Objects.equals(liveExtractRules, that.liveExtractRules)
                 && fallbackPolicy == that.fallbackPolicy
                 && targetRetryPolicy == that.targetRetryPolicy;
     }
@@ -276,7 +308,7 @@ public final class AuthProvider {
     @Override
     public int hashCode() {
         return Objects.hash(id, name, description, enabled, loginFlowId, refreshFlowId, validateFlowId,
-                injectionRules, successRules, failureRules, fallbackPolicy, targetRetryPolicy, stateTtlSeconds, keepAlive);
+                injectionRules, successRules, failureRules, fallbackPolicy, targetRetryPolicy, stateTtlSeconds, keepAlive, liveExtractRules);
     }
 
     /**
@@ -299,6 +331,7 @@ public final class AuthProvider {
                 ", fallbackPolicy=" + fallbackPolicy +
                 ", targetRetryPolicy=" + targetRetryPolicy +
                 ", stateTtlSeconds=" + stateTtlSeconds +
+                ", liveExtractRules=" + liveExtractRules.size() +
                 '}';
     }
 

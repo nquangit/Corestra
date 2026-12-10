@@ -110,7 +110,7 @@ Body JSON lồng nhau (ví dụ `{"user":{"meta":{}}}`) có `}}` đứng một m
 | `MANUAL_ONLY` | Không tự chạy auth flow. |
 
 4. Đặt **Auth State TTL**. TTL chỉ được dùng khi flow không extract expiry. Giá trị mặc định là 300 giây; có thể đặt `180` nếu muốn coi state là stale sau 3 phút. TTL không phải lịch gửi keep-alive. Đặt `0` nếu muốn auth state lập tức stale. Cấu hình duy trì session tại [Keep-alive](KEEP_ALIVE.md).
-5. Trong tab Injection, chọn trực tiếp value template được gợi ý từ extractor hoặc bấm **Generate from flow**. Nút này chỉ thêm các gợi ý Bearer/Cookie/CSRF chưa tồn tại và không ghi đè rule hiện có. Provider injection hiện hỗ trợ `HEADER`, `COOKIE` và `QUERY`.
+5. Trong tab Injection, chọn trực tiếp value template được gợi ý từ extractor hoặc bấm **Generate from flow**. Nút này chỉ thêm các gợi ý Bearer/Cookie/CSRF chưa tồn tại và không ghi đè rule hiện có. Provider injection hiện hỗ trợ `HEADER`, `COOKIE`, `QUERY` và `AWS_SIGV4` (chuột phải → **Add AWS SigV4 signing…**, ký theo credential của từng user, xem [AWS SigV4](AWS_SIGV4.md#3b-ký-theo-từng-user-trong-auth-provider)).
 6. Thêm success/failure rule. Các loại đang thực thi là `STATUS_CODE`, `HEADER_EXISTS`, `BODY_CONTAINS`, `BODY_NOT_CONTAINS`.
 7. Chỉ bật target retry nếu failure rule phân biệt được auth failure với authorization denial của bài test.
 
@@ -179,6 +179,12 @@ Không cần tạo `Login - Alice`, `Login - Bob` và thêm một bản login kh
 4. Cấu hình Scope và Scheduler của Session Handler.
 
 Session Handler gọi chung auth runtime của Authentication. Login/refresh/validate flow, credentials, token, cookie, expiry và provider injection rules đều thuộc actor đã chọn. Linked profile không có tab Injection/Extraction và không giữ rule riêng: chuyển một profile sang **Linked Auth Profile** sẽ xoá rule cục bộ (có hỏi xác nhận), rule cục bộ do bản cũ lưu trên linked profile bị bỏ khi mở project. Muốn inject gì cho từng user thì cấu hình trong Auth Provider / Auth Profile.
+
+**Live extract** (tab của Auth Provider): khi server xoay vòng cookie/token trong response bình thường, thêm rule ở đây
+(chuột phải → Add rule / Add header rule / Add JSON path rule; cột **Save to auth.** là tên biến). Rule chạy trên mọi
+response Session Handler xử lý cho user linked của provider, sau failure rules, và ghi vào `auth.<key>` của đúng user đó;
+injection rule dùng `{{auth.<key>}}` sẽ gửi giá trị mới ở request kế tiếp. Không khớp hoặc rỗng thì giữ giá trị cũ. Response
+của request gửi trước lần login lại bị bỏ qua, không ghi đè token mới. Access Testing run không dùng Live extract.
 
 Placeholder `{{auth.accessToken}}`, `{{auth.header.Authorization}}`, `{{auth.cookie.SESSION}}`, `{{credentials.*}}` vẫn dùng được trực tiếp trong request Repeater gửi qua session.
 

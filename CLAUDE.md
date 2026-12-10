@@ -199,7 +199,11 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   A target counts as enabled while an enabled source is bound to it. Labels: `SessionProfile.displayName()` (bind note
   installed by bootstrap from `SessionManager.bindingNote`); event `BINDING_CHANGED`; `ManualLane.validate(lanes, binds)`.
   Linked profiles never keep local injection/extraction rules (dropped in the `SessionProfile` constructor; switching to
-  Linked in the UI confirms and deletes them).
+  Linked in the UI confirms and deletes them). Per-user replacements live on the Auth Provider:
+  `AuthInjectionLocation.AWS_SIGV4` (block rendered with the actor's `{{credentials.*}}`/`{{auth.*}}` by
+  `AuthInjectionRuleRenderer.renderSigV4Config`; Session Handler → `REQUEST_AWS_SIGV4` rule, Access runs →
+  `AuthProviderRequestApplier.sign` after actor auth) and `AuthProvider.liveExtractRules` (tab "Live extract"; run in
+  `SessionManager.applyExtractionRules` for linked profiles, listed by `liveExtractionRules(profileId, tool)`; not in Access runs).
 - `apply(...)` skips unresolved rules with diagnostics; `applyRequired(...)` throws. Paths that
   must not send half-rendered requests (auth flows, auto-trigger, teardown) use the required mode
   or `FlowInputValidator.missingStepVariables`.

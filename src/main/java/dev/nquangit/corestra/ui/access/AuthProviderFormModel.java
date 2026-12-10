@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.flow.rule.ExtractRule;
 import dev.nquangit.corestra.access.auth.AuthFailureRule;
 import dev.nquangit.corestra.access.auth.AuthFallbackPolicy;
 import dev.nquangit.corestra.access.auth.AuthInjectionRule;
@@ -26,6 +27,7 @@ final class AuthProviderFormModel {
     private final List<AuthSuccessRule> successRules;
     private final List<AuthFailureRule> failureRules;
     private final AuthKeepAliveConfig keepAlive;
+    private final List<ExtractRule> liveExtractRules;
 
     AuthProviderFormModel(
             String name,
@@ -67,6 +69,16 @@ final class AuthProviderFormModel {
                          AuthRetryPolicy targetRetryPolicy, long stateTtlSeconds,
                          List<AuthInjectionRule> injectionRules, List<AuthSuccessRule> successRules,
                          List<AuthFailureRule> failureRules, AuthKeepAliveConfig keepAlive) {
+        this(name, description, enabled, loginFlowId, refreshFlowId, validateFlowId, fallbackPolicy,
+                targetRetryPolicy, stateTtlSeconds, injectionRules, successRules, failureRules, keepAlive, List.of());
+    }
+
+    AuthProviderFormModel(String name, String description, boolean enabled, String loginFlowId,
+                         String refreshFlowId, String validateFlowId, AuthFallbackPolicy fallbackPolicy,
+                         AuthRetryPolicy targetRetryPolicy, long stateTtlSeconds,
+                         List<AuthInjectionRule> injectionRules, List<AuthSuccessRule> successRules,
+                         List<AuthFailureRule> failureRules, AuthKeepAliveConfig keepAlive,
+                         List<ExtractRule> liveExtractRules) {
         this.name = normalizeRequiredText(name, "name");
         this.description = normalizeOptionalText(description);
         this.enabled = enabled;
@@ -84,6 +96,7 @@ final class AuthProviderFormModel {
         this.successRules = copyList(successRules, "successRules");
         this.failureRules = copyList(failureRules, "failureRules");
         this.keepAlive = Objects.requireNonNullElseGet(keepAlive, AuthKeepAliveConfig::disabled);
+        this.liveExtractRules = copyList(liveExtractRules, "liveExtractRules");
     }
 
     static AuthProviderFormModel from(AuthProvider provider) {
@@ -100,7 +113,7 @@ final class AuthProviderFormModel {
                 provider.stateTtlSeconds(),
                 provider.injectionRules(),
                 provider.successRules(),
-                provider.failureRules(), provider.keepAlive());
+                provider.failureRules(), provider.keepAlive(), provider.liveExtractRules());
     }
 
     AuthProvider toAuthProvider(String id) {
@@ -117,7 +130,7 @@ final class AuthProviderFormModel {
                 failureRules,
                 fallbackPolicy,
                 targetRetryPolicy,
-                stateTtlSeconds, keepAlive);
+                stateTtlSeconds, keepAlive, liveExtractRules);
     }
 
     String name() {
@@ -154,6 +167,10 @@ final class AuthProviderFormModel {
 
     long stateTtlSeconds() {
         return stateTtlSeconds;
+    }
+
+    List<ExtractRule> liveExtractRules() {
+        return liveExtractRules;
     }
 
     List<AuthInjectionRule> injectionRules() {

@@ -246,11 +246,8 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                 return ResponseReceivedAction.continueWith(responseReceived);
             }
 
-            List<ExtractRule> binaryRules = sessionManager.profiles().stream()
-                    .filter(profile -> profile.id().equals(marker.profileId()))
-                    .flatMap(profile -> profile.extractionRules().stream())
-                    .filter(rule -> rule.enabled() && rule.extractorType() == ExtractRule.ExtractorType.BODY_RAW)
-                    .map(rule -> rule.toExtractRule()).toList();
+            List<ExtractRule> binaryRules = sessionManager.liveExtractionRules(marker.profileId(), marker.toolTypeName())
+                    .stream().filter(rule -> rule.extractorType() == ExtractRule.ExtractorType.BODY_RAW).toList();
             HttpMessageSnapshot liveResponse = responseSnapshot(responseReceived, binaryRules);
             SessionTrafficContext context = requestContext(initiating, marker.toolTypeName());
 

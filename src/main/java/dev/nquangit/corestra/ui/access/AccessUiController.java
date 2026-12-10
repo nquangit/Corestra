@@ -1325,7 +1325,7 @@ public final class AccessUiController {
                 Duplicates.copyName(p.name(), repository.authProviders().stream().map(AuthProvider::name).toList()),
                 p.description(), p.enabled(), p.loginFlowId(), p.refreshFlowId(), p.validateFlowId(),
                 p.injectionRules(), p.successRules(), p.failureRules(), p.fallbackPolicy(), p.targetRetryPolicy(),
-                p.stateTtlSeconds(), p.keepAlive());
+                p.stateTtlSeconds(), p.keepAlive(), p.liveExtractRules());
         repository.insertAuthProviderAfter(p.id(), copy);
         return copy;
     }

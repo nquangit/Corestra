@@ -1052,6 +1052,10 @@ public final class SingleAccessTestRunner {
             warnings.addAll(providerResult.warnings());
         }
         request = authApplier.apply(request, authProfile.state(), store, mode);
+        AuthProviderApplicationResult signed = providerAuthApplier.sign(
+                request, isManual(authProfile) ? null : authProvider, authProfile);
+        request = signed.request();
+        warnings.addAll(signed.warnings());
         return new StepPreparation(request, requestAdapter.rawRequest(request));
     }
 
@@ -1416,6 +1420,10 @@ public final class SingleAccessTestRunner {
             preparedWarnings.addAll(providerResult.warnings());
         }
         request = authApplier.apply(request, authProfile.state(), store, mode);
+        AuthProviderApplicationResult signed = providerAuthApplier.sign(
+                request, isManual(authProfile) ? null : authProvider, authProfile);
+        request = signed.request();
+        preparedWarnings.addAll(signed.warnings());
         return PreparedTargetRequest.success(request, requestAdapter.rawRequest(request), preparedWarnings);
     }
 

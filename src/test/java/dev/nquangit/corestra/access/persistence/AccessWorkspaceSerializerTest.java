@@ -128,6 +128,33 @@ class AccessWorkspaceSerializerTest {
     }
 
     @Test
+    void authProviderLiveExtractRulesAndSigV4LocationRoundTrip() {
+        AuthProvider provider = new AuthProvider(
+                "provider", "Provider", "", true, "", "", "",
+                List.of(new AuthInjectionRule("sign", "Sign", true, AuthInjectionLocation.AWS_SIGV4, "",
+                        "accessKey={{credentials.ak}}\nsecretKey=hardcoded-sigv4-secret\nregion=us-east-1\nservice=s3",
+                        AuthInjectionMode.OVERRIDE)),
+                List.of(), List.of(), AuthFallbackPolicy.MANUAL_ONLY, AuthRetryPolicy.NO_RETRY, 300L,
+                dev.nquangit.corestra.access.auth.AuthKeepAliveConfig.disabled(),
+                List.of(new dev.nquangit.corestra.flow.rule.ExtractRule("live", "Live", true,
+                        dev.nquangit.corestra.flow.rule.ExtractRule.SourceSide.RESPONSE,
+                        dev.nquangit.corestra.flow.rule.ExtractRule.ExtractorType.COOKIE, "session", "session",
+                        List.of())));
+        AccessWorkspace workspace = AccessWorkspace.builder().authProvider(provider).build();
+
+        var full = serializer.serialize(workspace, List.of(), ExportMode.FULL_EXPORT);
+        assertEquals(provider, serializer.deserialize(full).workspace().authProviders().get("provider"));
+
+        var safeNode = serializer.serialize(workspace, List.of(), ExportMode.SANITIZED_EXPORT);
+        String safe = serializer.writeJson(safeNode);
+        AuthProvider exported = serializer.deserialize(safeNode).workspace().authProviders().get("provider");
+        assertFalse(safe.contains("hardcoded-sigv4-secret"));
+        assertTrue(exported.injectionRules().getFirst().valueTemplate().contains("accessKey={{credentials.ak}}"));
+        assertTrue(exported.injectionRules().getFirst().valueTemplate().contains("region=us-east-1"));
+        assertEquals(provider.liveExtractRules(), exported.liveExtractRules());
+    }
+
+    @Test
     void safeExportRemovesHardcodedSecretsFromRulesOverridesAndCapturedResponses() {
         AuthProvider provider = new AuthProvider(
                 "provider", "Provider", "", true, "", "", "",

@@ -3,6 +3,7 @@ package dev.nquangit.corestra.access.validation;
 import dev.nquangit.corestra.access.auth.AuthFallbackPolicy;
 import dev.nquangit.corestra.access.auth.AuthInjectionLocation;
 import dev.nquangit.corestra.access.auth.AuthInjectionRule;
+import dev.nquangit.corestra.access.auth.runtime.AuthInjectionRuleRenderer;
 import dev.nquangit.corestra.access.auth.AuthProfile;
 import dev.nquangit.corestra.access.auth.AuthProvider;
 import dev.nquangit.corestra.access.auth.AuthRetryPolicy;
@@ -204,7 +205,7 @@ public final class AccessProjectValidator {
             if (!rule.enabled()) {
                 continue;
             }
-            if (rule.target().isBlank()) {
+            if (rule.target().isBlank() && rule.location() != AuthInjectionLocation.AWS_SIGV4) {
                 state.add(AccessValidationSeverity.ERROR, AccessValidationCategory.AUTH_PROVIDER,
                         "Auth injection target is blank",
                         "Enabled auth injection rule '" + rule.name() + "' has no target.",
@@ -221,7 +222,7 @@ public final class AccessProjectValidator {
                         "AuthProvider", provider.id(),
                         "Use HEADER, COOKIE, or QUERY for target auth injection in this version.");
             }
-            malformedPlaceholders(rule.valueTemplate()).forEach(unresolved ->
+            malformedPlaceholders(AuthInjectionRuleRenderer.checkableValueTemplate(rule)).forEach(unresolved ->
                     state.add(AccessValidationSeverity.ERROR, AccessValidationCategory.AUTH_PROVIDER,
                             "Auth injection template is malformed",
                             "Rule '" + rule.name() + "' has invalid placeholder "

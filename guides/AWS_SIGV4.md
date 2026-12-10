@@ -39,8 +39,22 @@ contentSha256=false
 Trong profile standalone, thêm injection rule với **Target** `REQUEST_AWS_SIGV4`, double-click ô **Value Template** để mở form
 **AWS SigV4 signing**. Bảng hiện nguyên cấu hình đã nhập (giá trị dài tự xuống dòng). Giá trị lấy từ `{{session.*}}`
 (`{{credentials.*}}` ở profile standalone làm rule bị bỏ qua). Profile linked Auth Profile không giữ rule riêng
-(chuyển sang Linked là xoá rule), nên Session Handler chưa ký SigV4 theo từng actor. Rule này được phép cho session binding vì ký lại
+(chuyển sang Linked là xoá rule); muốn ký theo từng user thì dùng mục 3b. Rule này được phép cho session binding vì ký lại
 lần nữa chỉ thay thế header ký cũ, không nhân đôi.
+
+## 3b. Ký theo từng user trong Auth Provider
+
+1. Mở **Authentication › Auth Providers**, sửa provider, tab **Injection**.
+2. Chuột phải bảng → **Add AWS SigV4 signing…**. Form mở sẵn `accessKey={{credentials.accessKey}}` và
+   `secretKey={{credentials.secretKey}}`; đổi Region/Service, thêm Session token (vd. `{{auth.sessionToken}}` do login flow
+   extract) nếu cần. Sửa lại bằng **Edit AWS SigV4 signing…**. Cột Target và Mode không dùng cho dòng `AWS_SIGV4`.
+3. Mỗi Auth Profile dùng provider này khai báo credential cùng tên (`accessKey`, `secretKey`). Alice ký bằng key của Alice,
+   Bob ký bằng key của Bob.
+
+Phạm vi: traffic Session Handler của profile linked (kể cả khi bind sang user khác: ký bằng key của user đích) và Access
+Testing run. Trong Access Testing, ký là bước cuối cùng, sau actor auth, nên header/cookie của actor nằm trong chữ ký.
+Placeholder không resolve được: Session Handler coi session là không dùng được ("injection plan is incomplete"), Access
+Testing ghi cảnh báo và gửi không ký. Export sanitized chỉ che các dòng credential ghi cứng, giữ nguyên `{{credentials.*}}`.
 
 ## 4. Rule ký luôn chạy cuối
 
