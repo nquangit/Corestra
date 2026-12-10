@@ -116,7 +116,7 @@ class FlowisePerformanceTest {
         assertSame(firstHeader, tabs.getTabComponentAt(0));
         for(int i=0;i<20;i++){var f=flow("temporary-"+i);controller.addFlow(f);controller.setActiveFlow(f);controller.removeFlow(f);}
         assertEquals(listeners, count(controller,"changeListeners"));
-        assertEquals(1, count(log,"listeners"));
+        assertEquals(2, count(log,"listeners"));
         assertEquals(4, created);
         requests=responses=0;
         controller.setLastExecutionResult(null);
@@ -137,7 +137,7 @@ class FlowisePerformanceTest {
       var flow=flow("A");controller.addFlow(flow);controller.setActiveFlow(flow);
       var api=api(persistence);
       new RequestResponseController(controller,api.userInterface().createHttpRequestEditor(),
-          api.userInterface().createHttpResponseEditor(),api);
+          api.userInterface().createHttpResponseEditor(),api,new FlowExecutionLog(),label -> { });
       requests=responses=0;
       var step=flow.steps().getFirst().withNotes("Only metadata changed");
       controller.updateFlow(new FlowDefinition(flow.id(),flow.name(),flow.description(),flow.enabled(),List.of(step),

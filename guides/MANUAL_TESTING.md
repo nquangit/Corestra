@@ -19,7 +19,7 @@ Danh sách request dùng item hai dòng: tên request và method/số rule/trạ
 
 Sidebar Manual Testing gồm hai ngăn: **Flows** ở trên (mặc định khoảng 150 px, kéo divider ngang để đổi) và danh sách request của flow đang mở ở dưới. Sidebar mặc định khoảng 270 px và kéo divider dọc để đổi chiều rộng. Chiều rộng này dùng chung khi chuyển flow trong cùng workspace, không tự tăng theo tên request, response, màu tiến trình hoặc khi đổi sang Flow Log. Khi tăng kích thước cửa sổ, phần rộng thêm dành cho editor; nếu cửa sổ tạm quá hẹp, sidebar sẽ trở về chiều rộng đã chọn khi có đủ chỗ. Thiết lập này chỉ giữ trong phiên UI, không ghi thêm dữ liệu vào Burp project.
 
-Flowise dùng cùng cơ chế giữ chiều rộng nhưng có bố cục danh sách riêng: mặc định khoảng 320 px, tên request và item lớn hơn một chút. Extract/Inject/Conditions có badge `E`, `I`, `C` nhỏ hơn method; hover để xem tên đầy đủ và số rule. Manual Testing giữ kiểu compact ở trên.
+Flowise dùng cùng cơ chế giữ chiều rộng nhưng có bố cục danh sách riêng: mặc định khoảng 320 px, tên request và item lớn hơn một chút. Trên hai editor read-only, **Template/Saved** là nội dung đã lưu; chọn **Last sent/Last run** để xem request/response mới nhất của step trong Flow Log mà không render, gửi hay lưu lại gì. Lựa chọn này được giữ khi đổi step/flow và tự cập nhật khi Flow Log có entry mới. Extract/Inject/Conditions có badge `E`, `I`, `C` nhỏ hơn method; hover để xem tên đầy đủ và số rule. Manual Testing giữ kiểu compact ở trên.
 
 “Template” chỉ request text có thể chứa `{{biến}}`; không phải một loại dữ liệu cần lưu ở nơi khác. Ví dụ bạn sửa body thành `id={{objectId}}`, Corestra lưu đúng chuỗi này; khi nhấn Run mới thay biến và gửi.
 
