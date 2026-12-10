@@ -3,14 +3,20 @@ package dev.nquangit.corestra.access.runner;
 import dev.nquangit.corestra.access.auth.AuthInjectionLocation;
 import dev.nquangit.corestra.access.auth.AuthInjectionMode;
 import dev.nquangit.corestra.access.auth.AuthInjectionRule;
+import dev.nquangit.corestra.access.auth.AuthProfile;
 import dev.nquangit.corestra.access.auth.AuthProvider;
+import dev.nquangit.corestra.access.auth.runtime.AuthInjectionRuleRenderer;
 import dev.nquangit.corestra.access.variable.RenderMode;
 import dev.nquangit.corestra.access.variable.RenderResult;
 import dev.nquangit.corestra.access.variable.ScopedVariableStore;
 import dev.nquangit.corestra.access.variable.TemplateRenderer;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
 import dev.nquangit.corestra.flow.rule.InjectRule.WriteStrategy;
+import dev.nquangit.corestra.http.inject.AwsSigV4Config;
+import dev.nquangit.corestra.http.inject.AwsSigV4Signer;
 import dev.nquangit.corestra.http.inject.QueryParameterInjector;
+
+import java.time.Clock;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -43,8 +49,8 @@ final class AuthProviderRequestApplier {
         StoredRequestTemplate current = request;
         List<String> warnings = new ArrayList<>();
         for (AuthInjectionRule rule : provider.injectionRules()) {
-            if (!rule.enabled()) {
-                continue;
+            if (!rule.enabled() || rule.location() == AuthInjectionLocation.AWS_SIGV4) {
+                continue; // signed by sign(...) once the request is final
             }
             RenderedRuleText target = renderRuleText(rule, "target", rule.target(), store, mode, warnings);
             if (target.hasUnresolvedVariables() || target.value().isBlank()) {
@@ -54,6 +60,41 @@ final class AuthProviderRequestApplier {
 
             RenderedRuleText value = renderRuleText(rule, "value", rule.valueTemplate(), store, mode, warnings);
             current = applyRule(current, rule, target.value().strip(), value.value(), warnings);
+        }
+        return new AuthProviderApplicationResult(current, warnings);
+    }
+
+    /**
+     * Signs the final request with every enabled {@link AuthInjectionLocation#AWS_SIGV4} rule, rendered with the
+     * actor's {@code {{credentials.*}}} and {@code {{auth.*}}}. Call it after every other request change.
+     */
+    AuthProviderApplicationResult sign(StoredRequestTemplate request, AuthProvider provider, AuthProfile actor) {
+        Objects.requireNonNull(request, "request");
+        StoredRequestTemplate current = request;
+        List<String> warnings = new ArrayList<>();
+        if (provider == null || actor == null || !provider.enabled()) {
+            return new AuthProviderApplicationResult(current, warnings);
+        }
+        for (AuthInjectionRule rule : provider.injectionRules()) {
+            if (!rule.enabled() || rule.location() != AuthInjectionLocation.AWS_SIGV4) {
+                continue;
+            }
+            String config = AuthInjectionRuleRenderer.renderSigV4Config(rule, actor).orElse(null);
+            if (config == null) {
+                warnings.add("Auth injection rule '" + rule.name()
+                        + "': AWS SigV4 signing skipped — a credentials/auth placeholder is unresolved");
+                continue;
+            }
+            try {
+                AwsSigV4Signer.Result signed = new AwsSigV4Signer(Clock.systemUTC()).sign(
+                        current.method() + " " + current.pathAndQuery() + " HTTP/1.1",
+                        current.headerLines(), current.body(), current.authority(), AwsSigV4Config.parse(config));
+                current = copyWithHeaders(current, signed.headers());
+            } catch (IllegalArgumentException failure) {
+                // Parser and signer messages never contain the config text or secrets.
+                warnings.add("Auth injection rule '" + rule.name() + "': AWS SigV4 signing skipped — "
+                        + failure.getMessage());
+            }
         }
         return new AuthProviderApplicationResult(current, warnings);
     }
@@ -69,7 +110,7 @@ final class AuthProviderRequestApplier {
             case HEADER -> withHeader(request, target, value, rule.mode());
             case COOKIE -> withCookie(request, target, value, rule.mode());
             case QUERY -> withQueryParameter(request, target, value, rule.mode());
-            case BODY_JSON, BODY_FORM, PATH -> {
+            case BODY_JSON, BODY_FORM, PATH, AWS_SIGV4 -> {
                 warnings.add("Auth injection rule '" + rule.name() + "': " + location
                         + " injection is not supported; use HEADER, COOKIE, or QUERY");
                 yield request;

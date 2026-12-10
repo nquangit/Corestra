@@ -11,7 +11,9 @@ import dev.nquangit.corestra.access.auth.AuthProfile;
 import dev.nquangit.corestra.access.auth.AuthKeepAliveConfig;
 import dev.nquangit.corestra.access.auth.AuthProvider;
 import dev.nquangit.corestra.access.auth.AuthFailureRule;
+import dev.nquangit.corestra.access.auth.AuthInjectionLocation;
 import dev.nquangit.corestra.access.auth.AuthInjectionRule;
+import dev.nquangit.corestra.flow.rule.InjectRule;
 import dev.nquangit.corestra.access.auth.AuthState;
 import dev.nquangit.corestra.access.auth.AuthSuccessRule;
 import dev.nquangit.corestra.access.data.DataProfile;
@@ -257,14 +259,18 @@ public final class AccessWorkspaceSerializer {
                         provider.keepAlive().successRules().stream()
                                 .map(rule -> transformAuthSuccessRule(rule, excludeSecrets)).toList(),
                         provider.keepAlive().expiredRules().stream()
-                                .map(rule -> transformAuthFailureRule(rule, excludeSecrets)).toList()));
+                                .map(rule -> transformAuthFailureRule(rule, excludeSecrets)).toList()),
+                provider.liveExtractRules());
     }
 
     private AuthInjectionRule transformAuthInjectionRule(AuthInjectionRule rule, boolean excludeSecrets) {
         return new AuthInjectionRule(
                 rule.id(), rule.name(), rule.enabled(), rule.location(), rule.target(),
-                flowExportSanitizer.sanitizeConfiguredValue(
-                        rule.target(), rule.valueTemplate(), excludeSecrets, true),
+                rule.location() == AuthInjectionLocation.AWS_SIGV4
+                        ? flowExportSanitizer.sanitizeInjectValue(InjectRule.Target.REQUEST_AWS_SIGV4,
+                                rule.target(), rule.valueTemplate(), excludeSecrets)
+                        : flowExportSanitizer.sanitizeConfiguredValue(
+                                rule.target(), rule.valueTemplate(), excludeSecrets, true),
                 rule.mode());
     }
 

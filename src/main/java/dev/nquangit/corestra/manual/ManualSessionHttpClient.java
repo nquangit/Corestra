@@ -136,8 +136,7 @@ public final class ManualSessionHttpClient implements HttpClient {
             SessionInjectionPlan plan = sentPlan;
             if (plan != null) {
                 try {
-                    var rules = manager.profiles().stream().filter(p -> p.id().equals(plan.profileId())).flatMap(p -> p.extractionRules().stream())
-                            .filter(r -> r.enabled() && r.allowsTool(run.options.tool())).map(SessionExtractionRule::toExtractRule).toList();
+                    var rules = manager.liveExtractionRules(plan.profileId(), run.options.tool());
                     if (rules.isEmpty() || Thread.currentThread().isInterrupted()) return response;
                     if (!plan.rules().isEmpty()) {
                         var current = manager.prepareScopedSession(plan.profileId(), SessionTrafficContexts.fromRequest(request, run.options.tool()));

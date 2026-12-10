@@ -1004,6 +1004,23 @@ public final class SessionManager {
     }
 
     /**
+     * Enabled extraction rules for a profile's live responses: its own rules allowed for the tool plus, when it is
+     * linked, the Auth Provider's live extract rules.
+     */
+    public List<ExtractRule> liveExtractionRules(String profileId, String toolTypeName) {
+        SessionProfile profile = repository.profile(profileId).orElse(null);
+        if (profile == null) return List.of();
+        ArrayList<ExtractRule> rules = new ArrayList<>();
+        profile.extractionRules().stream().filter(rule -> rule.enabled() && rule.allowsTool(toolTypeName))
+                .map(SessionExtractionRule::toExtractRule).forEach(rules::add);
+        if (profile.usesLinkedAuthProfile()) {
+            linkedProvider(profile).filter(AuthProvider::enabled).ifPresent(provider ->
+                    provider.liveExtractRules().stream().filter(ExtractRule::enabled).forEach(rules::add));
+        }
+        return List.copyOf(rules);
+    }
+
+    /**
      * Applies enabled extraction rules and immediately updates the selected profile state.
      *
      * @param profile selected profile
@@ -1027,6 +1044,19 @@ public final class SessionManager {
             ExtractionResult result = extractionService.extract(rule.toExtractRule(), requestSnapshot, responseSnapshot);
             if (result.isSuccess() && result.value() != null && !result.value().isEmpty()) {
                 updates.put(rule.targetKey(), result.value());
+            }
+        }
+        if (profile.usesLinkedAuthProfile()) {
+            // The Auth Provider's live extract rules update the linked user's auth.* state.
+            for (ExtractRule rule : linkedProvider(profile).filter(AuthProvider::enabled)
+                    .map(AuthProvider::liveExtractRules).orElse(List.of())) {
+                if (!rule.enabled()) continue;
+                ExtractionResult result = extractionService.extract(rule, requestSnapshot, responseSnapshot);
+                String key = rule.targetVariableName().strip();
+                if (key.startsWith("auth.")) key = key.substring("auth.".length());
+                if (result.isSuccess() && result.value() != null && !result.value().isEmpty() && !key.isEmpty()) {
+                    updates.put(key, result.value());
+                }
             }
         }
         if (updates.isEmpty()) {

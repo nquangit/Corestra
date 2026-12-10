@@ -118,6 +118,10 @@ public final class AccessTargetRequestPreparer {
         }
         AuthState authState = authProfile.state();
         request = manualAuthApplier.apply(request, authState, store, renderMode);
+        AuthProviderApplicationResult signed = providerAuthApplier.sign(
+                request, isManual(authProfile) ? null : authProvider, authProfile);
+        request = signed.request();
+        preparedWarnings.addAll(signed.warnings());
         return PreparedAccessRequest.success(request, requestAdapter.rawRequest(request), preparedWarnings);
     }
 

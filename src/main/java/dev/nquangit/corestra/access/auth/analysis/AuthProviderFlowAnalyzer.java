@@ -3,6 +3,7 @@ package dev.nquangit.corestra.access.auth.analysis;
 import dev.nquangit.corestra.access.auth.AuthFallbackPolicy;
 import dev.nquangit.corestra.access.auth.AuthInjectionLocation;
 import dev.nquangit.corestra.access.auth.AuthInjectionRule;
+import dev.nquangit.corestra.access.auth.runtime.AuthInjectionRuleRenderer;
 import dev.nquangit.corestra.access.auth.AuthProvider;
 import dev.nquangit.corestra.access.auth.AuthRetryPolicy;
 import dev.nquangit.corestra.access.auth.AuthState;
@@ -283,7 +284,7 @@ public final class AuthProviderFlowAnalyzer {
             if (!rule.enabled()) {
                 continue;
             }
-            if (rule.target().isBlank()) {
+            if (rule.target().isBlank() && rule.location() != AuthInjectionLocation.AWS_SIGV4) {
                 issues.add(new AuthProviderFlowIssue(Severity.ERROR, "Injection target is blank",
                         "Rule '" + rule.name() + "' needs a header, cookie, or query target."));
             }
@@ -292,14 +293,15 @@ public final class AuthProviderFlowAnalyzer {
                         "Rule '" + rule.name() + "' needs a value template."));
                 continue;
             }
-            templateRenderer.render(rule.valueTemplate(), ScopedVariableStore.empty(), RenderMode.STRICT)
+            String valueTemplate = AuthInjectionRuleRenderer.checkableValueTemplate(rule);
+            templateRenderer.render(valueTemplate, ScopedVariableStore.empty(), RenderMode.STRICT)
                     .unresolvedVariables().stream()
                     .filter(unresolved -> unresolved.errorType() != VariableErrorType.MISSING_VARIABLE)
                     .forEach(unresolved -> issues.add(new AuthProviderFlowIssue(
                             Severity.ERROR,
                             "Invalid injection template",
                             "Rule '" + rule.name() + "': " + unresolved.message() + ".")));
-            for (ScopedVariableRef ref : templateRenderer.findVariableRefs(rule.valueTemplate(), RenderMode.STRICT)) {
+            for (ScopedVariableRef ref : templateRenderer.findVariableRefs(valueTemplate, RenderMode.STRICT)) {
                 if (ref.scope() == VariableScope.AUTH && !producedKeys.contains(ref.key())) {
                     issues.add(new AuthProviderFlowIssue(
                             Severity.WARNING,

@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.AwsSigV4Form;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.UniqueLabels;
 
@@ -238,6 +239,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
         private final AuthOutcomeRulesTable failureRules;
         private final AuthOutcomeRulesTable keepAliveSuccessRules;
         private final AuthOutcomeRulesTable keepAliveExpiredRules;
+        private final LiveExtractRulesTable liveExtractRules;
 
         AuthProviderFormPanel(AuthProviderFormModel model, List<FlowDefinition> flows) {
             this(model, flows, null);
@@ -282,6 +284,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
             failureRules = new AuthOutcomeRulesTable("Failure Rules", initial.failureRules(), false);
             keepAliveSuccessRules = new AuthOutcomeRulesTable("Keep-alive Success", initial.keepAlive().successRules(), true);
             keepAliveExpiredRules = new AuthOutcomeRulesTable("Session Expired", initial.keepAlive().expiredRules(), false);
+            liveExtractRules = new LiveExtractRulesTable(initial.liveExtractRules());
 
             add(buildTopSection(), BorderLayout.NORTH);
             add(buildRuleTabs(), BorderLayout.CENTER);
@@ -303,7 +306,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                     ((Number) stateTtlSeconds.getValue()).longValue(),
                     injectionRules.rules(),
                     successRules.successRules(),
-                    failureRules.failureRules(), keepAliveConfig());
+                    failureRules.failureRules(), keepAliveConfig(), liveExtractRules.rules());
         }
 
         private JPanel buildFields() {
@@ -582,6 +585,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
             keepAliveExpiredRules.setBorder(BorderFactory.createTitledBorder("Session Expired"));
             keepAlivePanel.add(split, BorderLayout.CENTER);
             tabs.addTab("Keep-alive", keepAlivePanel);
+            tabs.addTab("Live extract", liveExtractRules);
             tabs.setToolTipTextAt(3, "Separate from login/refresh. Any Success rule confirms keep-alive; any Session Expired "
                     + "rule (checked first) permits re-authentication. Timeouts and unknown responses keep the state "
                     + "and retry with backoff (30s to 5min).");
@@ -621,6 +625,9 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
 
     private static final class InjectionRulesTablePanel extends JPanel {
         private static final int ID_COLUMN = 5;
+        /** Each user signs with their own Auth Profile credentials. */
+        private static final String SIGV4_TEMPLATE = "accessKey={{credentials.accessKey}}\n"
+                + "secretKey={{credentials.secretKey}}\nregion=us-east-1\nservice=execute-api";
 
         private final DefaultTableModel model;
         private final JTable table;
@@ -647,7 +654,8 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                     .setCellEditor(new DefaultCellEditor(new JComboBox<>(new AuthInjectionLocation[]{
                             AuthInjectionLocation.HEADER,
                             AuthInjectionLocation.COOKIE,
-                            AuthInjectionLocation.QUERY})));
+                            AuthInjectionLocation.QUERY,
+                            AuthInjectionLocation.AWS_SIGV4})));
             JComboBox<String> values = new JComboBox<>();
             values.setEditable(true);
             // One editor for the table's lifetime: suggestions refresh its items when an edit starts,
@@ -668,6 +676,9 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                     .add("Add session cookie", () -> addPreset(AuthInjectionLocation.COOKIE, "SESSION", "{{auth.sessionId}}"))
                     .add("Add CSRF header", () -> addPreset(AuthInjectionLocation.HEADER, "X-CSRF-Token", "{{auth.csrfToken}}"))
                     .add("Generate from flow", this::addSuggestedRules)
+                    .add("Add AWS SigV4 signing…", () -> AwsSigV4Form.edit(this, SIGV4_TEMPLATE)
+                            .ifPresent(config -> addPreset(AuthInjectionLocation.AWS_SIGV4, "", config)))
+                    .item("Edit AWS SigV4 signing…", this::editSigV4)
                     .separator()
                     .remove(this::removeSelectedRow)
                     .clearAll("injection rules", this::clearAllRows)
@@ -677,6 +688,19 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
             add(buttons(), BorderLayout.SOUTH);
             setRules(rules);
             model.addTableModelListener(event -> changeListener.run());
+        }
+
+        private void editSigV4() {
+            int row = table.getSelectedRow();
+            if (row < 0) return;
+            int modelRow = table.convertRowIndexToModel(row);
+            if (enumAt(modelRow, 1, AuthInjectionLocation.class, AuthInjectionLocation.HEADER) != AuthInjectionLocation.AWS_SIGV4) {
+                MessageDialogs.showMessageDialog(this, "Select an AWS_SIGV4 row first.", "AWS SigV4",
+                        javax.swing.JOptionPane.INFORMATION_MESSAGE);
+                return;
+            }
+            AccessTables.commit(table);
+            AwsSigV4Form.edit(this, stringAt(modelRow, 3)).ifPresent(config -> model.setValueAt(config, modelRow, 3));
         }
 
         void setChangeListener(Runnable listener) {
@@ -707,11 +731,13 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                 if (target.isBlank() && valueTemplate.isBlank()) {
                     continue;
                 }
+                AuthInjectionLocation location = enumAt(row, 1, AuthInjectionLocation.class, AuthInjectionLocation.HEADER);
                 rules.add(new AuthInjectionRule(
                         idAt(row, "injection"),
-                        nameFor("Injection", target, valueTemplate),
+                        // The SigV4 block may hold a hard-coded secret; rule names reach logs and warnings.
+                        location == AuthInjectionLocation.AWS_SIGV4 ? "AWS SigV4" : nameFor("Injection", target, valueTemplate),
                         booleanAt(row, 0),
-                        enumAt(row, 1, AuthInjectionLocation.class, AuthInjectionLocation.HEADER),
+                        location,
                         target,
                         valueTemplate,
                         enumAt(row, 4, AuthInjectionMode.class, AuthInjectionMode.OVERRIDE)));

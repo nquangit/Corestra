@@ -4,7 +4,9 @@ import dev.nquangit.corestra.access.auth.AuthFallbackPolicy;
 import dev.nquangit.corestra.access.auth.AuthInjectionLocation;
 import dev.nquangit.corestra.access.auth.AuthInjectionMode;
 import dev.nquangit.corestra.access.auth.AuthInjectionRule;
+import dev.nquangit.corestra.access.auth.AuthProfile;
 import dev.nquangit.corestra.access.auth.AuthProvider;
+import dev.nquangit.corestra.access.auth.AuthState;
 import dev.nquangit.corestra.access.auth.AuthRetryPolicy;
 import dev.nquangit.corestra.access.variable.RenderMode;
 import dev.nquangit.corestra.access.variable.ScopedVariableStore;
@@ -15,6 +17,7 @@ import dev.nquangit.corestra.flow.StoredRequestTemplate;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -118,6 +121,34 @@ class AuthProviderRequestApplierTest {
         assertEquals(request, result.request());
         assertTrue(result.warnings().stream().anyMatch(warning ->
                 warning.contains("not supported") && warning.contains("HEADER, COOKIE, or QUERY")));
+    }
+
+    @Test
+    void awsSigV4RuleSignsWithTheActorsCredentialsAfterOtherRules() {
+        AuthProvider provider = provider(rule(AuthInjectionLocation.AWS_SIGV4, "",
+                "accessKey={{credentials.ak}}\nsecretKey={{credentials.sk}}\nsessionToken={{auth.sts}}\n"
+                        + "region=us-east-1\nservice=execute-api",AuthInjectionMode.OVERRIDE));
+        StoredRequestTemplate request = request(List.of("Host: example.test"), "/accounts", "");
+        AuthProfile alice = new AuthProfile("alice", "Alice", "USER", provider.id(),
+                Map.of("ak", "AKIAALICE", "sk", "secret"), new AuthState(Map.of("sts", "sts-alice"),
+                Map.of(), Map.of(), 0, 0), true);
+
+        var applied = applier.apply(request, provider, store(), RenderMode.STRICT);
+        assertEquals(request, applied.request(), "signing waits for the final request");
+        assertTrue(applied.warnings().isEmpty());
+
+        var signed = applier.sign(request, provider, alice);
+        assertTrue(signed.warnings().isEmpty(), signed.warnings().toString());
+        assertTrue(signed.request().headerLines().stream().anyMatch(h ->
+                h.startsWith("Authorization: AWS4-HMAC-SHA256 Credential=AKIAALICE/")), signed.request().headerLines().toString());
+        assertTrue(signed.request().headerLines().contains("X-Amz-Security-Token: sts-alice"));
+
+        AuthProfile bob = new AuthProfile("bob", "Bob", "USER", provider.id(), Map.of("ak", "AKIABOB"),
+                AuthState.empty(), true);
+        var unsigned = applier.sign(request, provider, bob);
+        assertEquals(request, unsigned.request());
+        assertTrue(unsigned.warnings().stream().anyMatch(w -> w.contains("AWS SigV4") && !w.contains("AKIABOB")),
+                unsigned.warnings().toString());
     }
 
     private static ScopedVariableStore store() {
