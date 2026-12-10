@@ -6,6 +6,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.util.Objects;
 import java.util.List;
+import dev.nquangit.corestra.flow.FlowGroup;
 import dev.nquangit.corestra.http.transform.TransformGroup;
 import dev.nquangit.corestra.http.retry.LegacyGlobalRetryPolicy;
 import dev.nquangit.corestra.http.retry.RetryConfig;
@@ -32,6 +33,7 @@ public final class ProjectSettings {
     private final SessionSelectionConfig sessionSelection;
     private final RetryConfig retry;
     private final List<TransformGroup> transformGroups;
+    private final List<FlowGroup> flowGroups;
 
     /**
      * Creates project settings.
@@ -44,7 +46,7 @@ public final class ProjectSettings {
      */
     public ProjectSettings(HttpSendMode sendMode, String proxyHost, int proxyPort,
                            SessionSelectionConfig sessionSelection, RetryConfig retry) {
-        this(sendMode, proxyHost, proxyPort, sessionSelection, retry, List.of(), null);
+        this(sendMode, proxyHost, proxyPort, sessionSelection, retry, List.of(), List.of(), null);
     }
 
     /**
@@ -59,13 +61,15 @@ public final class ProjectSettings {
             @JsonProperty("sessionSelection") SessionSelectionConfig sessionSelection,
             @JsonProperty("retry") RetryConfig retry,
             @JsonProperty("transformGroups") List<TransformGroup> transformGroups,
+            @JsonProperty("flowGroups") List<FlowGroup> flowGroups,
             @JsonProperty("globalRetry") LegacyGlobalRetryPolicy legacyRetry) {
-        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, legacyRetry);
+        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups, legacyRetry);
     }
 
     private ProjectSettings(HttpSendMode sendMode, String proxyHost, int proxyPort,
                             SessionSelectionConfig sessionSelection, RetryConfig retry,
                             List<TransformGroup> transformGroups,
+                            List<FlowGroup> flowGroups,
                             LegacyGlobalRetryPolicy legacyRetry) {
         this.sendMode = sendMode == null ? HttpSendMode.STANDARD : sendMode;
         this.proxyHost = normalizeHost(proxyHost);
@@ -73,6 +77,7 @@ public final class ProjectSettings {
         this.sessionSelection = Objects.requireNonNullElseGet(sessionSelection, SessionSelectionConfig::disabled);
         this.retry = retry != null ? retry : legacyRetry != null ? legacyRetry.toConfig() : RetryConfig.defaults();
         this.transformGroups = transformGroups == null ? List.of() : List.copyOf(transformGroups);
+        this.flowGroups = flowGroups == null ? List.of() : List.copyOf(flowGroups);
     }
 
     /** Creates settings compatible with projects saved before the global retry policy existed. */
@@ -91,7 +96,7 @@ public final class ProjectSettings {
 
     /** Returns a copy with updated interactive selection conditions. */
     public ProjectSettings withSessionSelection(SessionSelectionConfig config) {
-        return new ProjectSettings(sendMode, proxyHost, proxyPort, config, retry, transformGroups, null);
+        return new ProjectSettings(sendMode, proxyHost, proxyPort, config, retry, transformGroups, flowGroups, null);
     }
 
     /** Returns the project-wide live-traffic retry profiles. */
@@ -99,7 +104,7 @@ public final class ProjectSettings {
 
     /** Returns a copy with updated live-traffic retry profiles. */
     public ProjectSettings withRetry(RetryConfig config) {
-        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, config, transformGroups, null);
+        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, config, transformGroups, flowGroups, null);
     }
 
     /** Returns project-scoped reusable transform groups. */
@@ -107,7 +112,15 @@ public final class ProjectSettings {
 
     /** Returns a copy with replacement project-scoped transform groups. */
     public ProjectSettings withTransformGroups(List<TransformGroup> groups) {
-        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, groups, null);
+        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, groups, flowGroups, null);
+    }
+
+    /** Returns the Flowise flow groups. */
+    public List<FlowGroup> flowGroups() { return flowGroups; }
+
+    /** Returns a copy with replacement Flowise flow groups. */
+    public ProjectSettings withFlowGroups(List<FlowGroup> groups) {
+        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, groups, null);
     }
 
     /**
@@ -153,7 +166,7 @@ public final class ProjectSettings {
      * @return updated settings
      */
     public ProjectSettings withSendMode(HttpSendMode sendMode) {
-        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, null);
+        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups, null);
     }
 
     /**
@@ -163,7 +176,7 @@ public final class ProjectSettings {
      * @return updated settings
      */
     public ProjectSettings withProxyHost(String proxyHost) {
-        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, null);
+        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups, null);
     }
 
     /**
@@ -173,7 +186,7 @@ public final class ProjectSettings {
      * @return updated settings
      */
     public ProjectSettings withProxyPort(int proxyPort) {
-        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, null);
+        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups, null);
     }
 
     @Override
@@ -189,12 +202,13 @@ public final class ProjectSettings {
                 && Objects.equals(proxyHost, that.proxyHost)
                 && Objects.equals(sessionSelection, that.sessionSelection)
                 && Objects.equals(retry, that.retry)
-                && Objects.equals(transformGroups, that.transformGroups);
+                && Objects.equals(transformGroups, that.transformGroups)
+                && Objects.equals(flowGroups, that.flowGroups);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups);
+        return Objects.hash(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups);
     }
 
     @Override

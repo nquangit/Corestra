@@ -268,8 +268,8 @@ class FlowisePerformanceTest {
         assertNull(((java.awt.BorderLayout) panel.getLayout()).getLayoutComponent(java.awt.BorderLayout.NORTH));
         var tabsField = FlowisePanel.class.getDeclaredField("flowTabsPanel"); tabsField.setAccessible(true);
         var tabs = (FlowTabsPanel) tabsField.get(panel);
-        var method = FlowTabsPanel.class.getDeclaredMethod("buildTabContextMenu", FlowDefinition.class); method.setAccessible(true);
-        var menu = (JPopupMenu) method.invoke(tabs, b);
+        var method = FlowTabsPanel.class.getDeclaredMethod("buildTabContextMenu", FlowDefinition.class, dev.nquangit.corestra.flow.FlowGroup.class); method.setAccessible(true);
+        var menu = (JPopupMenu) method.invoke(tabs, b, null);
         var changed = new FlowDefinition(b.id(), "B updated", b.description(), b.enabled(), b.steps(), b.rules(), b.aggregation(), b.triggerConfig());
         controller.updateFlow(changed);
         for (java.awt.Component item : menu.getComponents()) if (item instanceof JMenuItem action && action.getText().equals("Copy to Manual Testing")) action.doClick();

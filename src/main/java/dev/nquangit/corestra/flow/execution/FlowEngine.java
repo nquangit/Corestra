@@ -456,39 +456,35 @@ public final class FlowEngine {
         if (targetFlowId.isBlank()) {
             return failed(flow, step, rule, action, currentContext, "Trigger flow action requires flowId");
         }
-        if (controlState.flowStack.contains(targetFlowId)) {
-            return failed(flow, step, rule, action, currentContext, "Triggered flow cycle detected for " + targetFlowId);
-        }
         Optional<FlowDefinition> resolved = flowResolver.resolve(targetFlowId);
         if (resolved.isEmpty()) {
             return failed(flow, step, rule, action, currentContext, "Triggered flow not found: " + targetFlowId);
+        }
+        String targetName = resolved.get().name();
+        if (controlState.flowStack.contains(targetFlowId)) {
+            return failed(flow, step, rule, action, currentContext, "Triggered flow cycle detected for '" + targetName + "'");
         }
 
         ExecutionContext triggerContext = contextForTriggeredFlow(currentContext, resolved.get());
         long startedAt = System.currentTimeMillis();
         ExecutionResult triggered = executeInternal(resolved.get(), triggerContext, controlState);
-        if ("true".equals(currentContext.metadata().get(dev.nquangit.corestra.manual.ManualRequestTemplate.ENABLED))) {
-            for (Consumer<ExecutionResult> listener : executionListeners) {
-                try { listener.accept(triggered); } catch (RuntimeException ignored) { }
-            }
+        // The parent result keeps only action records, so the child gets its own Flow Log entry.
+        for (Consumer<ExecutionResult> listener : executionListeners) {
+            try { listener.accept(triggered); } catch (RuntimeException ignored) { }
         }
         List<StepActionExecutionRecord> records = new ArrayList<>(triggered.actionRecords());
         if (!triggered.success()) {
-            records.add(record(flow, step, rule, action, StepActionStatus.FAILED,
-                    "Triggered flow failed: " + Objects.requireNonNullElse(triggered.failureMessage(), "unknown failure"),
-                    startedAt));
-            return new ActionOutcome(ActionControl.FAIL_FLOW, currentContext, List.copyOf(records),
-                    "Triggered flow failed: " + targetFlowId
-                            + (InteractionAbortedException.isAborted(triggered.failureMessage())
-                            || SessionBindingException.isAborted(triggered.failureMessage())
-                            ? ": " + triggered.failureMessage() : ""));
+            String reason = "Triggered flow '" + targetName + "' failed: "
+                    + Objects.requireNonNullElse(triggered.failureMessage(), "unknown failure");
+            records.add(record(flow, step, rule, action, StepActionStatus.FAILED, reason, startedAt));
+            return new ActionOutcome(ActionControl.FAIL_FLOW, currentContext, List.copyOf(records), reason);
         }
 
         ExecutionContext mergedContext = triggered.finalContext()
                 .map(finalContext -> mergeVariables(currentContext, finalContext.variables()))
                 .orElse(currentContext);
         records.add(record(flow, step, rule, action, StepActionStatus.COMPLETED,
-                "Triggered flow completed: " + targetFlowId, startedAt));
+                "Triggered flow '" + targetName + "' completed", startedAt));
         return new ActionOutcome(ActionControl.NONE, mergedContext, List.copyOf(records), "");
     }
 
