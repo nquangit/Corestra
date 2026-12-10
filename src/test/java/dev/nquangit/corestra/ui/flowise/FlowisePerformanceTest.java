@@ -316,8 +316,8 @@ class FlowisePerformanceTest {
         split.setSize(1000, 600); split.doLayout(); split.setDividerLocation(310); split.doLayout();
         controller.setActiveFlow(b); split.setSize(1200, 600); split.doLayout(); assertEquals(310, split.getLeftComponent().getWidth());
         split.setDividerLocation(350); split.doLayout(); controller.setActiveFlow(a); split.doLayout(); assertEquals(350, split.getLeftComponent().getWidth());
-        ((FlowEditorLogPanel) split.getRightComponent()).showLog(true); split.doLayout(); assertEquals(350, split.getLeftComponent().getWidth());
-        ((FlowEditorLogPanel) split.getRightComponent()).showLog(false); split.doLayout(); assertEquals(350, split.getLeftComponent().getWidth());
+        ((FlowEditorLogPanel) ((java.awt.Container) split.getRightComponent()).getComponent(0)).showLog(true); split.doLayout(); assertEquals(350, split.getLeftComponent().getWidth());
+        ((FlowEditorLogPanel) ((java.awt.Container) split.getRightComponent()).getComponent(0)).showLog(false); split.doLayout(); assertEquals(350, split.getLeftComponent().getWidth());
         assertEquals(4, created);
       } catch (Exception e) { throw new RuntimeException(e); }
     });

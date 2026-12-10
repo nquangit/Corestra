@@ -5,7 +5,6 @@ import dev.nquangit.corestra.access.data.DataProfile;
 import dev.nquangit.corestra.access.variable.RenderMode;
 import dev.nquangit.corestra.flow.AggregationPlan;
 import dev.nquangit.corestra.flow.FlowDefinition;
-import dev.nquangit.corestra.flow.FlowRuleSet;
 import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.flow.FlowTriggerConfig;
 import dev.nquangit.corestra.flow.execution.ExecutionContext;
@@ -117,7 +116,7 @@ public class ScenarioSetupFlowRunner {
                 flow.description(),
                 flow.enabled(),
                 selectedSteps,
-                FlowRuleSet.empty(),
+                flow.rules(),
                 AggregationPlan.disabled(),
                 FlowTriggerConfig.none());
     }

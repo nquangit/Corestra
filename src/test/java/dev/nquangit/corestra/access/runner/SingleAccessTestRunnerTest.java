@@ -846,6 +846,33 @@ class SingleAccessTestRunnerTest {
     }
 
     @Test
+    void flowTargetAndTeardownApplyFlowSettings() {
+        dev.nquangit.corestra.flow.FlowRuleSet settings = new dev.nquangit.corestra.flow.FlowRuleSet(List.of(),
+                List.of(new InjectRule("app", "App", true, InjectRule.Target.REQUEST_HEADER, "X-App",
+                        InjectRule.ValueSourceType.TEMPLATE, "", "app-{{device}}", InjectRule.WriteStrategy.OVERWRITE)),
+                null, Map.of("device", "pixel"));
+        CountingHttpClient httpClient = new CountingHttpClient(403, "{}", 200);
+        FlowDefinition original = flowWithOverrideableTarget();
+        AccessFlowTarget target = flowTarget(new FlowDefinition(original.id(), original.name(), original.description(), true,
+                original.steps(), settings, original.aggregation(), original.triggerConfig()));
+        AccessRunResult result = runner(httpClient).run(flowTargetTestCase(target.id(), ExpectedResult.ALLOW),
+                workspace(true, true, true).withFlowTarget(target), Map.of(), Map.of(), Map.of(), RenderMode.STRICT);
+        assertEquals(RunStatus.COMPLETED, result.result().runStatus());
+        assertTrue(httpClient.request(0).contains("X-App: app-pixel"), httpClient.request(0));
+        assertTrue(httpClient.request(1).contains("X-App: app-pixel"), httpClient.request(1));
+
+        CountingHttpClient teardownClient = new CountingHttpClient(403, 200);
+        FlowDefinition cleanup = teardownFlow();
+        cleanup = new FlowDefinition(cleanup.id(), cleanup.name(), cleanup.description(), true,
+                cleanup.steps(), settings, cleanup.aggregation(), cleanup.triggerConfig());
+        runnerWithTeardown(teardownClient, List.of(cleanup)).run(
+                testCaseWithTeardown(teardownConfig(true, false, false, TeardownAuthBinding.TARGET_ACTOR)),
+                workspace(true, true, true), Map.of(), Map.of(), Map.of(), RenderMode.STRICT);
+        assertEquals(2, teardownClient.count());
+        assertTrue(teardownClient.request(1).contains("X-App: app-pixel"), teardownClient.request(1));
+    }
+
+    @Test
     void flowTargetExecutesSnapshotThroughTargetStepAndUsesTargetResponseForEvaluation() {
         CountingHttpClient httpClient = new CountingHttpClient(403, "{\"accessToken\":\"flow-secret\"}", 200);
         AccessFlowTarget flowTarget = flowTarget(flowWithOverrideableTarget());

@@ -140,6 +140,16 @@ public final class InjectionService {
                 }
             }
 
+            if (rule.target() == InjectRule.Target.REQUEST_REMOVE_HEADER) {
+                String name = Objects.requireNonNullElse(rule.targetSelector(), "").strip();
+                int before = headers.size();
+                headers.removeIf(header -> {
+                    int colon = header.indexOf(':');
+                    return colon > 0 && header.substring(0, colon).strip().equalsIgnoreCase(name);
+                });
+                diagnostics.add("Rule '" + rule.name() + "': removed " + (before - headers.size()) + " header(s) '" + name + "'");
+                continue;
+            }
             try {
                 String value = resolveValue(rule, context, diagnostics);
                 if (value == null) {
@@ -240,6 +250,7 @@ public final class InjectionService {
                         body = value;
                         diagnostics.add("Rule '" + rule.name() + "': replaced raw body content");
                     }
+                    case REQUEST_REMOVE_HEADER -> { } // handled before value resolution
                     case REQUEST_AWS_SIGV4 -> {
                         AwsSigV4Signer.Result signed;
                         try {

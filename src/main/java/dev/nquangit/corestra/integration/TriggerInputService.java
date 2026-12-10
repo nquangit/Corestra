@@ -83,12 +83,16 @@ public final class TriggerInputService {
     public static List<Input> analyze(FlowDefinition flow, int matchedIndex, int stopIndex,
                                       Map<String, String> variables) {
         LinkedHashMap<String, String> available = new LinkedHashMap<>();
+        flow.rules().defaultVariables().forEach((key, value) -> {
+            if (!value.isBlank()) available.put(key, "Flow settings default");
+        });
         variables.forEach((key, value) -> {
             if (!value.isBlank()) available.put(key, "Selected profile");
         });
         List<Input> inputs = new ArrayList<>();
+        FlowDefinition effective = dev.nquangit.corestra.flow.FlowStepEffective.materialize(flow);
         for (int i = 0; i <= stopIndex; i++) {
-            FlowStep step = flow.steps().get(i);
+            FlowStep step = effective.steps().get(i);
             if (!step.enabled()) continue;
             if (i == matchedIndex) addOutputs(available, step, true);
             for (var rule : step.injectRules()) {

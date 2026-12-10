@@ -380,7 +380,10 @@ public final class InjectRule {
          * {@code AwsSigV4Config} {@code key=value} block; {@code InjectionService} applies these rules
          * after every other rule of the same call.
          */
-        REQUEST_AWS_SIGV4;
+        REQUEST_AWS_SIGV4,
+
+        /** Removes every request header named by the selector (case-insensitive); the value is ignored. */
+        REQUEST_REMOVE_HEADER;
 
         /** Returns whether this target reads the selector (name, JSON path or regex); raw body and signing targets do not. */
         public boolean usesTargetSelector() {

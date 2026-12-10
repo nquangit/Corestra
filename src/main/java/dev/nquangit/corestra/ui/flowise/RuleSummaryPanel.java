@@ -65,6 +65,7 @@ public final class RuleSummaryPanel extends JPanel {
     /** Paste clipboard rules (Ctrl/Cmd+V); also used by the step list. */
     static final javax.swing.KeyStroke PASTE_RULES_KEY = RowActions.menuShortcut(java.awt.event.KeyEvent.VK_V, 0);
     final RuleTransfer transfer;
+    private final WrappedText sharedNote = new WrappedText("", 640);
     private java.util.function.BooleanSupplier beforeBulkEdit = () -> true;
     private final DefaultTableModel extractModel;
     private final DefaultTableModel injectModel;
@@ -164,6 +165,9 @@ public final class RuleSummaryPanel extends JPanel {
         splitPane.setBorder(BorderFactory.createEmptyBorder());
 
         add(splitPane, BorderLayout.CENTER);
+        sharedNote.setName("sharedRulesNote");
+        sharedNote.setBorder(BorderFactory.createEmptyBorder(2, 8, 4, 8));
+        add(sharedNote, BorderLayout.SOUTH);
 
         controller.addFlowChangeListener(this::refresh);
         refresh();
@@ -227,6 +231,9 @@ public final class RuleSummaryPanel extends JPanel {
         injectModel.setRowCount(0);
 
         FlowStep step = controller.selectedStep();
+        String note = step == null || controller.activeFlow() == null ? "" : sharedRulesNote(controller.activeFlow(), step);
+        sharedNote.setText(note);
+        sharedNote.setVisible(!note.isEmpty());
         if (step == null) {
             return;
         }
@@ -251,16 +258,36 @@ public final class RuleSummaryPanel extends JPanel {
                     rule.name(),
                     rule.target(),
                     rule.target().usesTargetSelector() ? rule.targetSelector() : "",
-                    rule.target() == InjectRule.Target.REQUEST_AWS_SIGV4
-                            ? dev.nquangit.corestra.ui.component.AwsSigV4Form.displaySummary(rule.staticValue())
-                            : rule.valueSourceType() == InjectRule.ValueSourceType.INTERACTIVE
-                            ? "Interactive input" : rule.valueSourceType() != InjectRule.ValueSourceType.VARIABLE
-                            ? "\"" + rule.staticValue() + "\""
-                            : "$" + rule.valueSourceKey(),
+                    valueText(rule),
                     String.join(" → ", rule.transformChain()),
                     rule.target().usesWriteStrategy() ? rule.writeStrategy() : ""
             });
         }
+    }
+
+    /** Read-only summary of the Flow settings rules that apply to {@code step}; empty when none do. */
+    static String sharedRulesNote(FlowDefinition flow, FlowStep step) {
+        FlowStep effective = dev.nquangit.corestra.flow.FlowStepEffective.of(flow, step);
+        List<String> inject = effective.injectRules().stream().filter(rule -> !step.injectRules().contains(rule))
+                .map(rule -> rule.name() + " (" + rule.target() + (rule.target().usesTargetSelector() ? " " + rule.targetSelector() : "") + ")")
+                .toList();
+        List<String> extract = effective.extractRules().stream().filter(rule -> !step.extractRules().contains(rule))
+                .map(rule -> rule.name() + " → " + rule.targetVariableName()).toList();
+        if (inject.isEmpty() && extract.isEmpty()) return "";
+        return "From Flow settings (edit via ⚙ Flow settings): "
+                + (inject.isEmpty() ? "" : "inject before this step's rules: " + String.join(", ", inject))
+                + (inject.isEmpty() || extract.isEmpty() ? "" : "; ")
+                + (extract.isEmpty() ? "" : "extract after this step's extractors: " + String.join(", ", extract));
+    }
+
+    /** How an inject rule's value reads in rule tables. */
+    static String valueText(InjectRule rule) {
+        if (rule.target() == InjectRule.Target.REQUEST_AWS_SIGV4)
+            return dev.nquangit.corestra.ui.component.AwsSigV4Form.displaySummary(rule.staticValue());
+        if (rule.target() == InjectRule.Target.REQUEST_REMOVE_HEADER) return "(removes header)";
+        if (rule.valueSourceType() == InjectRule.ValueSourceType.INTERACTIVE) return "Interactive input";
+        return rule.valueSourceType() != InjectRule.ValueSourceType.VARIABLE
+                ? "\"" + rule.staticValue() + "\"" : "$" + rule.valueSourceKey();
     }
 
     // -------------------------------------------------------------------------

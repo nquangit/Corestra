@@ -256,8 +256,10 @@ public final class ExecutionPanel extends JPanel {
             FlowStep onlyStep,
             Map<String, String> initialVariables) {
         LinkedHashSet<String> available = new LinkedHashSet<>(initialVariables.keySet());
+        available.addAll(flow.rules().defaultVariables().keySet());
         LinkedHashSet<String> missing = new LinkedHashSet<>();
-        List<FlowStep> steps = onlyStep == null ? flow.steps() : List.of(onlyStep);
+        List<FlowStep> steps = onlyStep == null ? dev.nquangit.corestra.flow.FlowStepEffective.materialize(flow).steps()
+                : List.of(dev.nquangit.corestra.flow.FlowStepEffective.of(flow, onlyStep));
         for (FlowStep step : steps) {
             if (onlyStep == null && !step.enabled()) {
                 continue;

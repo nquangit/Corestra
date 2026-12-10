@@ -99,6 +99,13 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
   `sendModeOverride`, `manualInjectRulesEnabled`). Prefer the `with…` copy methods; if you use a
   constructor, use the full one so nothing is dropped.
 - `ExecutionContext` is immutable — always use the returned instance.
+- Flow settings: `FlowDefinition.rules()` = `FlowRuleSet` (shared inject rules run before the step's own, a step rule
+  with the same target+selector wins; shared extract rules run after, a step extractor of the same variable wins;
+  `excludedSteps` per rule id; `defaultVariables` < run/lane values < extracted). Apply only via `flow.FlowStepEffective`
+  (`of`/`materialize`/`withDefaults`); copies of a flow keep `flow.rules()`. UI: pinned "⚙ Flow settings" row in
+  `StepListPanel` (outside `listContainer`, so component index == step index), `FlowWorkspaceController.selectFlowSettings()`
+  (then `selectedStep()` is null), `ui.flowise.FlowSettingsPanel.withStepDetail` swaps the detail area.
+  `InjectRule.Target.REQUEST_REMOVE_HEADER` removes headers by name (no value; refused for session binding).
 - `FlowEngine` limits: retries ≤ 10, sleep ≤ 300 s, triggered-flow depth ≤ 5 with cycle detection.
 
 ## Extraction / injection rules (`http.extract`, `http.inject`)

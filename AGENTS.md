@@ -80,6 +80,11 @@ large controllers/runners with unrelated responsibilities.
   a new `ExecutionContext`. Error strategies and condition/action rules control continuation,
   retries, sleeps and triggered flows. Preserve existing bounds on retries and trigger depth.
 - `ExecutionContext` is immutable; use its returned replacement after each update.
+- Flow settings live in `FlowDefinition.rules()` (`flow.FlowRuleSet`: shared inject/extract rules, per-rule
+  `excludedSteps`, ordered `defaultVariables`). Any path that applies a step's rules must go through
+  `flow.FlowStepEffective` (`of(flow, step)`, `materialize(flow)`, `withDefaults(flow, vars)`): `FlowEngine`,
+  Auto Trigger's live step, Access Flow Targets, teardown, validators, hasher and analyzers already do. Copies of a
+  flow (slices, setup prefixes) must keep `flow.rules()`.
 - Every JSON value selection (extract, inject, conditions, auth/session outcome rules, Access evaluation,
   Global Retry, transforms, Watch, Manual ignore rules, Auto Trigger and Session scope criteria) goes through
   `access.evaluate.JsonPathSelector`: legacy dot/index paths keep their old meaning, other paths are full

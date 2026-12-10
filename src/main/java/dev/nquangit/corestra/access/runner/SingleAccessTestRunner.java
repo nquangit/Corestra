@@ -742,7 +742,8 @@ public final class SingleAccessTestRunner {
                     Objects.requireNonNullElse(scenario, Map.of()));
         }
 
-        LinkedHashMap<String, String> context = initialFlowVariables(env, authProfile, dataProfile, scenario, legacy);
+        LinkedHashMap<String, String> context = new LinkedHashMap<>(dev.nquangit.corestra.flow.FlowStepEffective.withDefaults(
+                flow, initialFlowVariables(env, authProfile, dataProfile, scenario, legacy)));
         Map<String, String> inlineOverrides = Map.of();
         if (flowTarget.inlineTemplates()) {
             addInlineProfileVariables(context, authProfile);
@@ -881,11 +882,13 @@ public final class SingleAccessTestRunner {
             ScopedVariableStore store,
             RenderMode mode,
             List<String> warnings) {
+        // Flow settings are merged first so overrides can also target shared inject rules.
+        FlowDefinition snapshot = dev.nquangit.corestra.flow.FlowStepEffective.materialize(flowTarget.flowSnapshot());
         if (flowTarget.injectionOverrides().stream().noneMatch(FlowInjectionOverride::enabled)) {
-            return flowTarget.flowSnapshot();
+            return snapshot;
         }
         ArrayList<FlowStep> steps = new ArrayList<>();
-        for (FlowStep step : flowTarget.flowSnapshot().steps()) {
+        for (FlowStep step : snapshot.steps()) {
             ArrayList<InjectRule> rules = new ArrayList<>();
             for (InjectRule rule : step.injectRules()) {
                 InjectRule current = rule;
@@ -918,15 +921,8 @@ public final class SingleAccessTestRunner {
             steps.add(step.withInjectRules(rules));
         }
         warnUnmatchedOverrides(flowTarget, warnings);
-        return new FlowDefinition(
-                flowTarget.flowSnapshot().id(),
-                flowTarget.flowSnapshot().name(),
-                flowTarget.flowSnapshot().description(),
-                flowTarget.flowSnapshot().enabled(),
-                steps,
-                flowTarget.flowSnapshot().rules(),
-                flowTarget.flowSnapshot().aggregation(),
-                flowTarget.flowSnapshot().triggerConfig());
+        return new FlowDefinition(snapshot.id(), snapshot.name(), snapshot.description(), snapshot.enabled(),
+                steps, snapshot.rules(), snapshot.aggregation(), snapshot.triggerConfig());
     }
 
     private boolean matchesOverride(FlowInjectionOverride override, InjectRule rule) {
@@ -943,7 +939,7 @@ public final class SingleAccessTestRunner {
                     && override.targetType() == FlowInjectionOverrideTarget.VALUE_SOURCE_KEY) {
                 continue; // inline targets apply key overrides as template variables
             }
-            boolean matched = flowTarget.flowSnapshot().steps().stream()
+            boolean matched = dev.nquangit.corestra.flow.FlowStepEffective.materialize(flowTarget.flowSnapshot()).steps().stream()
                     .flatMap(step -> step.injectRules().stream())
                     .anyMatch(rule -> matchesOverride(override, rule));
             if (!matched) {

@@ -4,6 +4,7 @@ import dev.nquangit.corestra.session.SessionBindingException;
 import dev.nquangit.corestra.interaction.InteractionAbortedException;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowStep;
+import dev.nquangit.corestra.flow.FlowStepEffective;
 import dev.nquangit.corestra.flow.FlowStep.StepErrorStrategy;
 import dev.nquangit.corestra.flow.control.StepAction;
 import dev.nquangit.corestra.flow.control.StepActionExecutionRecord;
@@ -187,6 +188,11 @@ public final class FlowEngine {
         List<StepExecutionRecord> allRecords = new ArrayList<>();
         List<StepActionExecutionRecord> actionRecords = new ArrayList<>();
         ExecutionContext currentContext = context;
+        // Flow settings: default variables fill only keys the caller did not supply.
+        for (Map.Entry<String, String> entry : FlowStepEffective.withDefaults(flow, context.variables()).entrySet()) {
+            if (!Objects.equals(currentContext.variables().get(entry.getKey()), entry.getValue()))
+                currentContext = currentContext.withVariable(entry.getKey(), entry.getValue());
+        }
 
         int stepIndex = 0;
         boolean observing = controlState.progress != NO_PROGRESS;
@@ -204,7 +210,8 @@ public final class FlowEngine {
             if (observing) report(controlState, new StepExecutionProgress(context.runId(), flow.id(), flow.name(), step.id(), step.name(),
                     StepExecutionProgress.Phase.STARTED, attempt, 0, ""));
             StepExecutionRecord record;
-            try { record = stepExecutor.execute(step, currentContext, httpClient); }
+            FlowStep effective = FlowStepEffective.of(flow, step);
+            try { record = stepExecutor.execute(effective, currentContext, httpClient); }
             catch (RuntimeException failure) {
                 if (observing) report(controlState, new StepExecutionProgress(context.runId(), flow.id(), flow.name(), step.id(), step.name(),
                         StepExecutionProgress.Phase.FAILED, attempt, 0, Objects.requireNonNullElse(failure.getMessage(), "Step failed")));
@@ -225,7 +232,7 @@ public final class FlowEngine {
                     && record.errorMessage().startsWith(FlowInputValidator.FAILURE_PREFIX)))) {
                 String reason = record.errorMessage();
                 if (reason.startsWith(FlowInputValidator.FAILURE_PREFIX)) {
-                    String dependencies = FlowInputDiagnostics.describe(flow, step, currentContext);
+                    String dependencies = FlowInputDiagnostics.describe(flow, effective, currentContext);
                     if (!dependencies.isBlank()) reason += "; " + dependencies;
                 }
                 return ExecutionResult.failure(flow.id(), flow.name(), List.copyOf(allRecords),

@@ -61,6 +61,19 @@ class ScenarioSetupFlowRunnerTest {
     }
 
     @Test
+    void setupPrefixKeepsFlowSettings() {
+        CapturingSetupExecutor executor = new CapturingSetupExecutor(Map.of());
+        FlowDefinition base = flow(List.of(step("step-1", "scenario.first"), step("step-2", "scenario.second")));
+        var settings = new dev.nquangit.corestra.flow.FlowRuleSet(List.of(), List.of(), null, Map.of("device", "pixel"));
+        FlowDefinition flow = new FlowDefinition(base.id(), base.name(), "", true, base.steps(), settings, null, null);
+
+        runner(executor).runSetup(flow, "step-2", AuthProfile.manual("auth-1", "Owner", "admin"), dataProfile(),
+                Map.of(), Map.of(), RenderMode.STRICT);
+
+        assertEquals(settings, executor.executed.rules());
+    }
+
+    @Test
     void runPrefixFailsWhenTargetStepIsNotFound() {
         CapturingSetupExecutor executor = new CapturingSetupExecutor(Map.of());
         ScenarioSetupRunResult result = runner(executor).runSetup(
@@ -187,6 +200,7 @@ class ScenarioSetupFlowRunnerTest {
     private static final class CapturingSetupExecutor implements ScenarioSetupFlowRunner.SetupFlowExecutor {
         private final Map<String, Map<String, String>> extractedByStepId;
         private List<String> stepIds = List.of();
+        private FlowDefinition executed;
         private int count;
 
         private CapturingSetupExecutor(Map<String, Map<String, String>> extractedByStepId) {
@@ -196,6 +210,7 @@ class ScenarioSetupFlowRunnerTest {
         @Override
         public ExecutionResult execute(FlowDefinition flow, ExecutionContext context) {
             count++;
+            executed = flow;
             stepIds = flow.steps().stream().map(FlowStep::id).toList();
             List<StepExecutionRecord> records = flow.steps().stream()
                     .map(step -> record(step.id(), extractedByStepId.getOrDefault(step.id(), Map.of())))
