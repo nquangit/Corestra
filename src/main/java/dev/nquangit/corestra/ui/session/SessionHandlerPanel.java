@@ -750,35 +750,87 @@ public final class SessionHandlerPanel extends JPanel {
         }
     }
 
-    /** Profile name plus its bind note in an accent colour ("→ Alice") or "(no user)". */
-    private final class ProfileCellRenderer extends JPanel implements ListCellRenderer<SessionProfile> {
-        private final JLabel name = new JLabel();
-        private final JLabel note = new JLabel();
-
-        ProfileCellRenderer() {
-            // Note in EAST: a narrow list truncates the name instead of wrapping the note out of the row.
-            super(new BorderLayout(0, 0));
-            add(name, BorderLayout.CENTER);
-            add(note, BorderLayout.EAST);
-            setBorder(BorderFactory.createEmptyBorder(1, 4, 1, 4));
-        }
+    /**
+     * Profile name plus its bind note in an accent colour ("→ Alice") or "(no user)". Painted by hand in one
+     * component: two laid-out labels depended on Swing re-validating a renderer, and in Burp the note never showed.
+     * The note is drawn right-aligned first; the name gets the remaining width and is clipped with "…".
+     */
+    final class ProfileCellRenderer extends JComponent implements ListCellRenderer<SessionProfile> {
+        private static final int PAD = 4;
+        private String nameText = "";
+        private String noteText = "";
+        private Color nameColor = Color.BLACK;
+        private Color noteColor = Color.GRAY;
+        private Color background = Color.WHITE;
+        private java.awt.Font noteFont;
 
         @Override
         public java.awt.Component getListCellRendererComponent(JList<? extends SessionProfile> list,
                 SessionProfile profile, int index, boolean isSelected, boolean cellHasFocus) {
             String bindNoteText = profile == null ? "" : sessionManager.bindingNote(profile.id());
-            name.setText(profile == null ? "" : profile.toString());
-            note.setText(!bindNoteText.isEmpty() ? "  " + bindNoteText
-                    : profile != null && profile.idleLinked() ? "  (no user)" : "");
-            setBackground(isSelected ? list.getSelectionBackground() : list.getBackground());
-            setOpaque(true);
-            name.setForeground(isSelected ? list.getSelectionForeground() : list.getForeground());
-            note.setForeground(!bindNoteText.isEmpty() ? UiTheme.pick(new Color(0xB25E00), new Color(0xF0A030))
-                    : isSelected ? list.getSelectionForeground() : UiTheme.pick(Color.GRAY, new Color(0x9AA0A8)));
-            name.setFont(list.getFont());
-            note.setFont(list.getFont().deriveFont(java.awt.Font.BOLD));
-            setToolTipText(profile == null ? null : name.getText() + note.getText());
+            nameText = profile == null ? "" : profile.toString();
+            noteText = !bindNoteText.isEmpty() ? bindNoteText
+                    : profile != null && profile.idleLinked() ? "(no user)" : "";
+            background = isSelected ? list.getSelectionBackground() : list.getBackground();
+            nameColor = isSelected ? list.getSelectionForeground() : list.getForeground();
+            noteColor = !bindNoteText.isEmpty() ? UiTheme.pick(new Color(0xB25E00), new Color(0xF0A030))
+                    : isSelected ? list.getSelectionForeground() : UiTheme.pick(Color.GRAY, new Color(0x9AA0A8));
+            setFont(list.getFont());
+            noteFont = list.getFont().deriveFont(java.awt.Font.BOLD);
+            setToolTipText(profile == null ? null : text());
             return this;
+        }
+
+        /** Name and note as shown, e.g. "General  → Alice". */
+        String text() {
+            return noteText.isEmpty() ? nameText : nameText + "  " + noteText;
+        }
+
+        @Override
+        public Dimension getPreferredSize() {
+            java.awt.FontMetrics name = getFontMetrics(getFont());
+            int width = PAD * 2 + name.stringWidth(nameText);
+            if (!noteText.isEmpty()) width += getFontMetrics(noteFont).stringWidth("  " + noteText);
+            return new Dimension(width, name.getHeight() + 2);
+        }
+
+        @Override
+        protected void paintComponent(java.awt.Graphics graphics) {
+            java.awt.Graphics2D g = (java.awt.Graphics2D) graphics.create();
+            try {
+                g.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING,
+                        java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+                g.setColor(background);
+                g.fillRect(0, 0, getWidth(), getHeight());
+                int right = getWidth() - PAD;
+                if (!noteText.isEmpty()) {
+                    java.awt.FontMetrics metrics = g.getFontMetrics(noteFont);
+                    int noteWidth = metrics.stringWidth(noteText);
+                    g.setFont(noteFont);
+                    g.setColor(noteColor);
+                    g.drawString(noteText, Math.max(PAD, right - noteWidth), baseline(metrics));
+                    right = Math.max(PAD, right - noteWidth - metrics.stringWidth("  "));
+                }
+                java.awt.FontMetrics metrics = g.getFontMetrics(getFont());
+                g.setFont(getFont());
+                g.setColor(nameColor);
+                g.drawString(clip(nameText, metrics, right - PAD), PAD, baseline(metrics));
+            } finally {
+                g.dispose();
+            }
+        }
+
+        private int baseline(java.awt.FontMetrics metrics) {
+            return (getHeight() - metrics.getHeight()) / 2 + metrics.getAscent();
+        }
+
+        private static String clip(String text, java.awt.FontMetrics metrics, int width) {
+            if (metrics.stringWidth(text) <= width) return text;
+            for (int end = text.length() - 1; end > 0; end--) {
+                String candidate = text.substring(0, end) + "…";
+                if (metrics.stringWidth(candidate) <= width) return candidate;
+            }
+            return "";
         }
     }
 
