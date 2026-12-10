@@ -21,6 +21,7 @@ import dev.nquangit.corestra.session.SessionScope;
 import dev.nquangit.corestra.session.SessionScopeMode;
 import dev.nquangit.corestra.session.SessionState;
 import dev.nquangit.corestra.session.SessionTrafficContext;
+import dev.nquangit.corestra.session.SessionAuthSource;
 import org.junit.jupiter.api.Test;
 
 import javax.swing.DefaultCellEditor;
@@ -57,10 +58,10 @@ class SessionHandlerPanelTest {
         @SuppressWarnings("rawtypes")
         JList list = field(panel, "profileList", JList.class);
 
-        String general = ((JLabel) list.getCellRenderer().getListCellRendererComponent(
-                list, list.getModel().getElementAt(0), 0, false, false)).getText();
-        String owner = ((JLabel) list.getCellRenderer().getListCellRendererComponent(
-                list, list.getModel().getElementAt(1), 1, false, false)).getText();
+        @SuppressWarnings("unchecked")
+        String general = cellText(list, 0);
+        @SuppressWarnings("unchecked")
+        String owner = cellText(list, 1);
 
         assertEquals("General", general);
         assertEquals("[off] Owner", owner);
@@ -371,6 +372,47 @@ class SessionHandlerPanelTest {
 
         runOnEdt(() -> profileList.setSelectedIndex(0));
         assertEquals(List.of("General", "Scope", "Injection", "Extraction", "Scheduler", "State"), tabTitles(tabs));
+    }
+
+    @Test
+    void profileListShowsBindNotesAndTheStripBindsAndResets() throws Exception {
+        SessionProfileRepository repository = new SessionProfileRepository();
+        repository.saveProfile(new SessionProfile(SessionProfile.GENERAL_ID, "General", true, true,
+                SessionScope.burpTargetScope(), SessionAuthSource.LINKED, "", SessionAuthConfig.defaults(),
+                SessionSchedulerConfig.disabled(), SessionState.empty(), List.of(), List.of()));
+        repository.saveProfile(new SessionProfile("alice", "Alice", false, false, SessionScope.burpTargetScope(),
+                "auth-alice", SessionAuthConfig.defaults(), SessionSchedulerConfig.disabled(), SessionState.empty(),
+                List.of(), List.of()));
+        SessionManager manager = manager(repository);
+        SessionHandlerPanel panel = panel(manager);
+        JList<SessionProfile> profileList = field(panel, "profileList", JList.class);
+        JComboBox<?> bind = field(panel, "bindCombo", JComboBox.class);
+
+        assertEquals("General  (no user)", cellText(profileList, 0));
+        assertEquals("None — no user", bind.getItemAt(0).toString());
+        runOnEdt(() -> bind.setSelectedIndex(1));
+        assertEquals("alice", manager.boundTarget(SessionProfile.GENERAL_ID).orElseThrow().id());
+        runOnEdt(() -> { });
+        assertEquals("General  → Alice", cellText(profileList, 0));
+        assertEquals("[off] Alice  ← General", cellText(profileList, 1));
+
+        JButton reset = field(panel, "resetBindButton", JButton.class);
+        runOnEdt(reset::doClick);
+        runOnEdt(() -> { }); // let the queued BINDING_CHANGED refresh finish
+        assertTrue(manager.bindings().isEmpty());
+        assertEquals(0, bind.getSelectedIndex());
+    }
+
+    private static String cellText(JList<SessionProfile> list, int index) throws Exception {
+        AtomicReference<String> text = new AtomicReference<>();
+        runOnEdt(() -> {
+            java.awt.Container cell = (java.awt.Container) list.getCellRenderer()
+                    .getListCellRendererComponent(list, list.getModel().getElementAt(index), index, false, false);
+            StringBuilder out = new StringBuilder();
+            for (java.awt.Component c : cell.getComponents()) out.append(((javax.swing.JLabel) c).getText());
+            text.set(out.toString());
+        });
+        return text.get();
     }
 
     private static List<String> tabTitles(javax.swing.JTabbedPane tabs) {

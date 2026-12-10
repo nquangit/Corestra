@@ -1,7 +1,6 @@
 package dev.nquangit.corestra.ui.session;
 
 import dev.nquangit.corestra.ui.component.MessageDialogs;
-import dev.nquangit.corestra.ui.component.ChooserPopup;
 import dev.nquangit.corestra.ui.component.ConditionalCells;
 import dev.nquangit.corestra.ui.component.AwsSigV4Form;
 import dev.nquangit.corestra.ui.component.EmptyHint;
@@ -20,6 +19,7 @@ import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.rule.ExtractRule;
 import dev.nquangit.corestra.flow.rule.InjectRule;
 import dev.nquangit.corestra.session.SessionAuthConfig;
+import dev.nquangit.corestra.session.SessionAuthSource;
 import dev.nquangit.corestra.session.SessionAuthenticationResult;
 import dev.nquangit.corestra.session.SessionCriterionType;
 import dev.nquangit.corestra.session.SessionExtractionRule;
@@ -34,6 +34,16 @@ import dev.nquangit.corestra.session.SessionScopeMode;
 import dev.nquangit.corestra.session.SessionState;
 import dev.nquangit.corestra.ui.component.StyledButton;
 
+import javax.swing.DropMode;
+import javax.swing.Icon;
+import javax.swing.JComponent;
+import javax.swing.KeyStroke;
+import javax.swing.ListCellRenderer;
+import javax.swing.TransferHandler;
+import java.awt.Color;
+import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
+import dev.nquangit.corestra.ui.component.UiTheme;
 import javax.swing.AbstractCellEditor;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -134,9 +144,13 @@ public final class SessionHandlerPanel extends JPanel {
     private final JTable extractionTable = new JTable(extractionModel);
     private final JTable stateTable = new JTable(stateModel);
     private final JTabbedPane editorTabs = new JTabbedPane();
-    private final WrappedText bindNote = new WrappedText("");
-    private final JButton unbindButton = StyledButton.primary("Unbind");
-    private final JPanel bindRow = new JPanel(new BorderLayout(8, 0));
+    private final JComboBox<BindChoice> bindCombo = new JComboBox<>();
+    private final JButton resetBindButton = new JButton(new ResetIcon());
+    private final JButton releaseButton = StyledButton.neutral("Release");
+    private final JLabel bindLabel = new JLabel("Session");
+    private final JLabel bindStatus = new JLabel(" ");
+    private final JPanel bindStrip = new JPanel(new BorderLayout(8, 0));
+    private boolean bindUpdating;
     private JPanel injectionTab;
     private JPanel extractionTab;
     private final JLabel statusLabel = new JLabel(" ");
@@ -236,27 +250,22 @@ public final class SessionHandlerPanel extends JPanel {
 
     private JPanel buildProfileSide() {
         profileList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        profileList.setCellRenderer(new DefaultListCellRenderer() {
-            @Override
-            public java.awt.Component getListCellRendererComponent(
-                    JList<?> list, Object value, int index, boolean isSelected, boolean cellHasFocus) {
-                JLabel label = (JLabel) super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
-                if (value instanceof SessionProfile profile) {
-                    String note = sessionManager.bindingNote(profile.id());
-                    label.setText(note.isEmpty() ? profile.toString() : profile + "  " + note);
-                }
-                return label;
-            }
-        });
-
-        profileList.setToolTipText("Right-click to add, rename or delete profiles.");
+        profileList.setCellRenderer(new ProfileCellRenderer());
+        profileList.setToolTipText("Right-click to add, rename, bind or delete profiles. Drag to reorder.");
+        // TransferHandler, not a mouse listener: a press must keep selecting the profile.
+        if (!java.awt.GraphicsEnvironment.isHeadless()) profileList.setDragEnabled(true);
+        profileList.setDropMode(DropMode.INSERT);
+        profileList.setTransferHandler(new ProfileReorderHandler());
         RowActions.on(profileList)
                 .add("Add profile", this::addProfile)
                 .edit("Rename", this::focusNameField)
                 .item("Duplicate", this::duplicateSelectedProfile)
                 .separator()
-                .item("Bind to session…", this::bindSelectedProfile)
-                .item("Unbind", this::unbindSelectedProfile)
+                .item("Bind to session…", this::openBindSelector)
+                .item("Unbind / back to own session", this::unbindSelectedProfile)
+                .separator()
+                .item("Move up", KeyStroke.getKeyStroke(KeyEvent.VK_UP, InputEvent.ALT_DOWN_MASK), () -> moveSelectedProfile(-1))
+                .item("Move down", KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, InputEvent.ALT_DOWN_MASK), () -> moveSelectedProfile(1))
                 .separator()
                 .remove("Delete profile", this::deleteSelectedProfile)
                 .clearAll("session profiles", this::deleteAllProfiles)
@@ -266,6 +275,8 @@ public final class SessionHandlerPanel extends JPanel {
         side.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 4));
         side.add(new JLabel("Session profiles"), BorderLayout.NORTH);
         side.add(new JScrollPane(profileList), BorderLayout.CENTER);
+        side.add(new WrappedText("Drag to reorder (Alt+↑/↓): the first enabled profile whose scope matches wins."
+                + " General stays on top as the fallback."), BorderLayout.SOUTH);
         return side;
     }
 
@@ -304,13 +315,9 @@ public final class SessionHandlerPanel extends JPanel {
         }
         statusLabel.setMinimumSize(new Dimension(0, 0));
 
-        unbindButton.addActionListener(event -> unbindSelectedProfile());
-        bindRow.add(bindNote, BorderLayout.CENTER);
-        bindRow.add(unbindButton, BorderLayout.EAST);
-        bindRow.setVisible(false);
         JPanel north = new JPanel(new BorderLayout(0, 4));
         north.add(actions, BorderLayout.NORTH);
-        north.add(bindRow, BorderLayout.SOUTH);
+        north.add(buildBindStrip(), BorderLayout.SOUTH);
         JPanel editor = new JPanel(new BorderLayout(0, 4));
         editor.add(north, BorderLayout.NORTH);
         editor.add(tabs, BorderLayout.CENTER);
@@ -349,8 +356,14 @@ public final class SessionHandlerPanel extends JPanel {
         reload.setToolTipText("Reload shared profiles from Authentication.");
         reload.addActionListener(event -> {
             AuthProfileOption selected = (AuthProfileOption) linkedAuthProfileCombo.getSelectedItem();
-            refreshLinkedAuthProfileOptions(selected == null ? "" : selected.id());
+            refreshing = true; // rebuilding the items must not save a transient "None" (it would drop binds)
+            try {
+                refreshLinkedAuthProfileOptions(selected == null ? "" : selected.id());
+            } finally {
+                refreshing = false;
+            }
             updateAuthSourceControls();
+            saveCurrentProfileFromUi();
         });
         JPanel row = new JPanel(new BorderLayout(6, 0));
         row.add(linkedAuthProfileCombo, BorderLayout.CENTER);
@@ -500,12 +513,6 @@ public final class SessionHandlerPanel extends JPanel {
                 try { authSourceCombo.setSelectedItem(AuthSourceMode.STANDALONE_FLOW); } finally { refreshing = false; }
                 return;
             }
-            if (!refreshing
-                    && authSourceCombo.getSelectedItem() == AuthSourceMode.LINKED_AUTH_PROFILE
-                    && linkedAuthProfileCombo.getItemCount() > 1
-                    && ((AuthProfileOption) linkedAuthProfileCombo.getSelectedItem()).id().isBlank()) {
-                linkedAuthProfileCombo.setSelectedIndex(1);
-            }
             updateAuthSourceControls();
             saveCurrentProfileAfterStoppingEditors();
         });
@@ -555,44 +562,75 @@ public final class SessionHandlerPanel extends JPanel {
         return true;
     }
 
-    private void bindSelectedProfile() {
-        SessionProfile source = profileList.getSelectedValue();
-        if (source == null) return;
-        if (!source.usesLinkedAuthProfile()) {
-            setStatus("Only profiles linked to an Auth Profile can be bound.");
-            return;
-        }
-        String current = sessionManager.boundTarget(source.id()).map(SessionProfile::id).orElse("");
-        List<ChooserPopup.Option> options = new ArrayList<>();
-        List<SessionProfile> profiles = sessionManager.profiles();
-        List<String> names = UniqueLabels.of(profiles.stream().map(SessionProfile::name).toList());
-        for (int i = 0; i < profiles.size(); i++) {
-            SessionProfile target = profiles.get(i);
-            if (target.id().equals(source.id()) || !target.usesLinkedAuthProfile()) continue;
-            String problem = sessionManager.bindProblem(source.id(), target.id()).orElse("");
-            String actor = sessionManager.linkedAuthProfiles().stream()
-                    .filter(a -> a.id().equals(target.linkedAuthProfileId())).map(AuthProfile::name).findFirst().orElse("");
-            String detail = problem.isEmpty() ? actor + (target.enabled() ? "" : " (off)") : problem;
-            options.add(new ChooserPopup.Option(names.get(i), detail, target.id().equals(current), false,
-                    problem.isEmpty() ? () -> bindTo(source, target) : null));
-        }
-        if (options.isEmpty()) {
-            setStatus("No other profile is linked to an Auth Profile.");
-            return;
-        }
-        if (!ChooserPopup.show(profileList, "Bind " + source.name() + " to session",
-                "Its scope stays; requests use the chosen session until you unbind.", options)) {
-            setStatus("Cannot show the session list.");
+    private JPanel buildBindStrip() {
+        bindCombo.setRenderer(new DefaultListCellRenderer() {
+            @Override
+            public java.awt.Component getListCellRendererComponent(
+                    JList<?> list, Object value, int index, boolean isSelected, boolean cellHasFocus) {
+                JLabel label = (JLabel) super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
+                if (value instanceof BindChoice choice && !choice.problem().isEmpty()) {
+                    label.setText(choice.label() + "  — " + choice.problem());
+                    if (!isSelected) label.setForeground(UiTheme.pick(Color.GRAY, new Color(0x80858C)));
+                }
+                return label;
+            }
+        });
+        bindCombo.setPrototypeDisplayValue(new BindChoice("", "None — own session (Auth Profile)", ""));
+        bindCombo.putClientProperty("JComboBox.isTableCellEditor", Boolean.TRUE); // arrow keys browse, Enter/click commits
+        bindCombo.setToolTipText("Send this profile's requests with another linked profile's session. Runtime only.");
+        bindCombo.addActionListener(event -> onBindChoice());
+        resetBindButton.setToolTipText("Back to own session (None)");
+        resetBindButton.setMargin(new java.awt.Insets(2, 4, 2, 4));
+        resetBindButton.addActionListener(event -> {
+            if (bindCombo.getItemCount() > 0) bindCombo.setSelectedIndex(0);
+        });
+        releaseButton.setToolTipText("Release every profile bound to this session");
+        releaseButton.addActionListener(event -> unbindSelectedProfile());
+        JPanel controls = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        controls.setOpaque(false);
+        bindLabel.setText("⇄ Session");
+        controls.add(bindLabel);
+        controls.add(bindCombo);
+        controls.add(resetBindButton);
+        controls.add(releaseButton);
+        bindStrip.add(controls, BorderLayout.WEST);
+        bindStrip.add(bindStatus, BorderLayout.CENTER);
+        bindStatus.setMinimumSize(new Dimension(0, 0));
+        return bindStrip;
+    }
+
+    /** Right-click "Bind to session…": open the strip's selector for the selected profile. */
+    private void openBindSelector() {
+        updateBindStrip();
+        if (bindCombo.isVisible() && bindCombo.isEnabled() && bindCombo.isShowing()) {
+            bindCombo.requestFocusInWindow();
+            bindCombo.showPopup();
+        } else {
+            setStatus(bindStatus.getText());
         }
     }
 
-    private void bindTo(SessionProfile source, SessionProfile target) {
-        try {
-            sessionManager.bind(source.id(), target.id());
-            setStatus(source.name() + " is bound to " + target.name() + " until you unbind or Burp restarts.");
-        } catch (IllegalArgumentException refused) {
-            setStatus("Cannot bind: " + refused.getMessage());
+    private void onBindChoice() {
+        if (bindUpdating) return;
+        SessionProfile source = profileList.getSelectedValue();
+        BindChoice choice = (BindChoice) bindCombo.getSelectedItem();
+        if (source == null || choice == null) return;
+        String current = sessionManager.boundTarget(source.id()).map(SessionProfile::id).orElse("");
+        if (choice.id().equals(current)) return;
+        if (!choice.problem().isEmpty()) {
+            setStatus("Cannot bind: " + choice.problem());
+        } else if (choice.id().isEmpty()) {
+            sessionManager.unbind(source.id());
+            setStatus(source.name() + " uses its own session again.");
+        } else {
+            try {
+                sessionManager.bind(source.id(), choice.id());
+                setStatus(source.name() + " → " + choice.label() + " until you pick None or Burp restarts.");
+            } catch (IllegalArgumentException refused) {
+                setStatus("Cannot bind: " + refused.getMessage());
+            }
         }
+        updateBindStrip(); // reverts a refused choice
     }
 
     private void unbindSelectedProfile() {
@@ -609,28 +647,169 @@ public final class SessionHandlerPanel extends JPanel {
         setStatus(sources.isEmpty() ? selected.name() + " is not bound." : "Released the binds to " + selected.name() + ".");
     }
 
-    private void updateBindRow() {
+    private void updateBindStrip() {
         SessionProfile selected = profileList.getSelectedValue();
-        String note = selected == null ? "" : sessionManager.bindingNote(selected.id());
-        if (note.isEmpty()) {
-            bindRow.setVisible(false);
-            return;
+        bindUpdating = true;
+        try {
+            bindCombo.removeAllItems();
+            bindStrip.setVisible(selected != null);
+            if (selected == null) return;
+            List<String> sources = sessionManager.bindings().entrySet().stream()
+                    .filter(e -> e.getValue().equals(selected.id()))
+                    .map(e -> sessionManager.profiles().stream().filter(p -> p.id().equals(e.getKey()))
+                            .map(SessionProfile::name).findFirst().orElse("(missing)"))
+                    .sorted().toList();
+            SessionProfile target = sessionManager.boundTarget(selected.id()).orElse(null);
+            boolean usedBy = !sources.isEmpty();
+            bindLabel.setText(usedBy ? "⇄ Used by" : "⇄ Session");
+            bindCombo.setVisible(!usedBy);
+            resetBindButton.setVisible(!usedBy);
+            releaseButton.setVisible(usedBy);
+            String status;
+            if (usedBy) {
+                status = String.join(", ", sources) + " send their requests with this session.";
+            } else {
+                bindCombo.addItem(new BindChoice("", selected.idleLinked() ? "None — no user" : "None — own session", ""));
+                if (selected.linkedMode()) {
+                    List<SessionProfile> profiles = sessionManager.profiles();
+                    List<String> names = UniqueLabels.of(profiles.stream().map(SessionProfile::name).toList());
+                    for (int i = 0; i < profiles.size(); i++) {
+                        SessionProfile candidate = profiles.get(i);
+                        if (candidate.id().equals(selected.id()) || !candidate.usesLinkedAuthProfile()) continue;
+                        String problem = sessionManager.bindProblem(selected.id(), candidate.id()).orElse("");
+                        BindChoice choice = new BindChoice(candidate.id(), names.get(i), problem);
+                        bindCombo.addItem(choice);
+                        if (target != null && candidate.id().equals(target.id())) bindCombo.setSelectedItem(choice);
+                    }
+                }
+                bindCombo.setEnabled(selected.linkedMode());
+                resetBindButton.setEnabled(target != null);
+                status = !selected.linkedMode() ? "Set Authentication to Linked Auth Profile to bind this profile."
+                        : target != null ? "Requests in this profile's scope use " + target.name()
+                                + "'s session (login, re-login, injection). Own session kept; runtime only."
+                        : selected.idleLinked() ? "No user: requests in this profile's scope pass through unchanged."
+                        : "Requests use this profile's own session.";
+            }
+            bindStatus.setText(status);
+            bindStatus.setToolTipText(status);
+            boolean highlight = usedBy || target != null;
+            bindStrip.setOpaque(highlight);
+            bindStrip.setBackground(UiTheme.pick(new Color(0xFFF1D6), new Color(0x3F3420)));
+            bindStrip.setBorder(highlight
+                    ? BorderFactory.createCompoundBorder(
+                            BorderFactory.createMatteBorder(0, 4, 0, 0, new Color(0xF0A030)),
+                            BorderFactory.createEmptyBorder(3, 6, 3, 6))
+                    : BorderFactory.createEmptyBorder(3, 10, 3, 6));
+            bindStrip.revalidate();
+            bindStrip.repaint();
+        } finally {
+            bindUpdating = false;
         }
-        boolean source = sessionManager.boundTarget(selected.id()).isPresent();
-        bindNote.setText(source
-                ? "Bound " + note + ". Requests in this profile's scope use that session (login, re-login, injection);"
-                        + " this profile's own state is unchanged. Runtime only."
-                : "In use " + note + ": those profiles send their requests with this session.");
-        unbindButton.setText(source ? "Unbind" : "Release");
-        bindRow.setVisible(true);
-        bindRow.revalidate();
+    }
+
+    private void moveSelectedProfile(int delta) {
+        int index = profileList.getSelectedIndex();
+        if (index < 0) return;
+        moveProfile(index, index + delta);
+    }
+
+    /** Moves the profile at {@code from} to list position {@code to}; General stays first. */
+    private boolean moveProfile(int from, int to) {
+        if (from <= 0 || from >= profileListModel.size()) return false;
+        int target = Math.max(1, Math.min(to, profileListModel.size() - 1));
+        if (target == from) return false;
+        if (!saveCurrentProfileAfterStoppingEditors()) return false;
+        String id = profileListModel.get(from).id();
+        sessionManager.moveProfile(id, target);
+        refreshProfiles(id);
+        setStatus("Moved. The first enabled profile whose scope matches wins.");
+        return true;
+    }
+
+    /** Drag a profile to a new position; the payload is its list index. General cannot move. */
+    private final class ProfileReorderHandler extends TransferHandler {
+        private String draggedId; // only drags started in this list move a profile; MOVE-only also disables Ctrl+C
+        @Override public int getSourceActions(JComponent c) {
+            return profileList.getSelectedIndex() > 0 ? MOVE : NONE;
+        }
+        @Override protected java.awt.datatransfer.Transferable createTransferable(JComponent c) {
+            SessionProfile selected = profileList.getSelectedValue();
+            if (selected == null || selected.isGeneral()) return null;
+            draggedId = selected.id();
+            return new java.awt.datatransfer.StringSelection(selected.name());
+        }
+        @Override protected void exportDone(JComponent source, java.awt.datatransfer.Transferable data, int action) {
+            draggedId = null;
+        }
+        @Override public boolean canImport(TransferSupport support) {
+            return support.isDrop() && support.getComponent() == profileList && draggedId != null;
+        }
+        @Override public boolean importData(TransferSupport support) {
+            if (!canImport(support)) return false;
+            int from = -1; // looked up by id: the list may have been refreshed during the drag
+            for (int i = 0; i < profileListModel.size(); i++) if (profileListModel.get(i).id().equals(draggedId)) from = i;
+            if (from < 0) return false;
+            int drop = ((JList.DropLocation) support.getDropLocation()).getIndex();
+            return moveProfile(from, drop > from ? drop - 1 : drop);
+        }
+    }
+
+    /** Profile name plus its bind note in an accent colour ("→ Alice", "← General") or "(no user)". */
+    private final class ProfileCellRenderer extends JPanel implements ListCellRenderer<SessionProfile> {
+        private final JLabel name = new JLabel();
+        private final JLabel note = new JLabel();
+
+        ProfileCellRenderer() {
+            super(new FlowLayout(FlowLayout.LEFT, 0, 0));
+            add(name);
+            add(note);
+            setBorder(BorderFactory.createEmptyBorder(1, 4, 1, 4));
+        }
+
+        @Override
+        public java.awt.Component getListCellRendererComponent(JList<? extends SessionProfile> list,
+                SessionProfile profile, int index, boolean isSelected, boolean cellHasFocus) {
+            String bindNoteText = profile == null ? "" : sessionManager.bindingNote(profile.id());
+            name.setText(profile == null ? "" : profile.toString());
+            note.setText(!bindNoteText.isEmpty() ? "  " + bindNoteText
+                    : profile != null && profile.idleLinked() ? "  (no user)" : "");
+            setBackground(isSelected ? list.getSelectionBackground() : list.getBackground());
+            setOpaque(true);
+            name.setForeground(isSelected ? list.getSelectionForeground() : list.getForeground());
+            note.setForeground(!bindNoteText.isEmpty() ? UiTheme.pick(new Color(0xB25E00), new Color(0xF0A030))
+                    : isSelected ? list.getSelectionForeground() : UiTheme.pick(Color.GRAY, new Color(0x9AA0A8)));
+            name.setFont(list.getFont());
+            note.setFont(list.getFont().deriveFont(java.awt.Font.BOLD));
+            setToolTipText(profile == null ? null : name.getText() + note.getText());
+            return this;
+        }
+    }
+
+    /** Selector row: a linked profile to bind to, or None (empty id); {@code problem} explains a refused one. */
+    private record BindChoice(String id, String label, String problem) {
+        @Override public String toString() { return label; }
+    }
+
+    /** Counter-clockwise arrow drawn with Java2D, so it does not depend on Burp's font having a glyph. */
+    private static final class ResetIcon implements Icon {
+        @Override public void paintIcon(java.awt.Component c, java.awt.Graphics g, int x, int y) {
+            java.awt.Graphics2D g2 = (java.awt.Graphics2D) g.create();
+            g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setColor(c.isEnabled() ? c.getForeground() : UiTheme.pick(Color.LIGHT_GRAY, Color.GRAY));
+            g2.setStroke(new java.awt.BasicStroke(1.6f));
+            g2.drawArc(x + 3, y + 3, 10, 10, 90, 270);
+            g2.fillPolygon(new int[]{x + 8, x + 12, x + 8}, new int[]{y + 0, y + 3, y + 6}, 3);
+            g2.dispose();
+        }
+        @Override public int getIconWidth() { return 16; }
+        @Override public int getIconHeight() { return 16; }
     }
 
     private void handleProfileChange(SessionProfileChangeEvent event) {
         if (event != null && event.type() == SessionProfileChangeType.BINDING_CHANGED) {
             SwingUtilities.invokeLater(() -> {
                 profileList.repaint();
-                updateBindRow();
+                updateBindStrip();
             });
             return;
         }
@@ -790,7 +969,7 @@ public final class SessionHandlerPanel extends JPanel {
 
     private void refreshLinkedAuthProfileOptions(String selectedProfileId) {
         linkedAuthProfileCombo.removeAllItems();
-        linkedAuthProfileCombo.addItem(new AuthProfileOption("", "(select an Auth Profile)"));
+        linkedAuthProfileCombo.addItem(new AuthProfileOption("", "None — no user (does nothing until bound)"));
         List<AuthProfile> profiles = sessionManager.linkedAuthProfiles();
         List<String> labels = UniqueLabels.of(profiles.stream().map(profile -> profile.role() == null
                 || profile.role().isBlank() ? profile.name() : profile.name() + " — " + profile.role()).toList());
@@ -842,7 +1021,7 @@ public final class SessionHandlerPanel extends JPanel {
             nameField.setText(profile.name());
             nameField.setEnabled(!profile.isGeneral());
             enabledCheck.setSelected(profile.enabled());
-            AuthSourceMode sourceMode = profile.usesLinkedAuthProfile()
+            AuthSourceMode sourceMode = profile.linkedMode()
                     ? AuthSourceMode.LINKED_AUTH_PROFILE : AuthSourceMode.STANDALONE_FLOW;
             authSourceCombo.setSelectedItem(sourceMode);
             refreshLinkedAuthProfileOptions(profile.linkedAuthProfileId());
@@ -860,7 +1039,7 @@ public final class SessionHandlerPanel extends JPanel {
             fillState(profile);
             loadedProfileId = profile.id();
             updateAuthSourceControls();
-            updateBindRow();
+            updateBindStrip();
             updateCriteriaEditingState();
             setStatus(" ");
         } finally {
@@ -1014,6 +1193,8 @@ public final class SessionHandlerPanel extends JPanel {
                     enabledCheck.isSelected(),
                     existing.systemProfile(),
                     readScope(),
+                    authSourceCombo.getSelectedItem() == AuthSourceMode.LINKED_AUTH_PROFILE
+                            ? SessionAuthSource.LINKED : SessionAuthSource.STANDALONE,
                     selectedLinkedAuthProfileId(),
                     readAuthConfig(),
                     readSchedulerConfig(),
@@ -1053,10 +1234,7 @@ public final class SessionHandlerPanel extends JPanel {
             return "";
         }
         AuthProfileOption option = (AuthProfileOption) linkedAuthProfileCombo.getSelectedItem();
-        if (option == null || option.id().isBlank()) {
-            throw new IllegalArgumentException("Select a shared Auth Profile");
-        }
-        return option.id();
+        return option == null ? "" : option.id(); // blank = idle linked slot
     }
 
     private SessionSchedulerConfig readSchedulerConfig() {
