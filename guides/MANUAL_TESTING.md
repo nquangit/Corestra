@@ -11,9 +11,9 @@ Bản sao có ID riêng, không sửa flow gốc và không được dùng làm 
 1. Trong **Flowise**, nháy chuột phải vào **tab của flow → Copy to Manual Testing**. Menu dùng đúng flow vừa nháy phải, kể cả đó không phải tab đang chọn. Hoặc nháy chuột phải trong ngăn **Flows** của Manual Testing → **Copy from Flowise…**. Từ Proxy/Repeater/Logger, nháy chuột phải → **Corestra → Send to Manual Testing** → chọn manual flow có sẵn hoặc **New manual flow…** (hỏi tên, mặc định `METHOD /path`). Phím tắt: **Ctrl+Alt+J** (Manual Testing) và **Ctrl+Alt+F** (Flowise) mở danh sách chọn flow ngay tại con trỏ (flow đang mở đứng đầu, cuối là **New … flow…**), dùng mũi tên + Enter để chọn; đổi phím trong **Project > Extension**. Chọn nhiều request cùng lúc thì mỗi request thành một bước và Corestra tự phân tích, áp extract/inject rule an toàn (kể cả giá trị từ request trước dùng lại ở request sau); xem lại trong **Extract / Inject Rules**. Với bước thêm từng cái một, nháy chuột phải flow trong ngăn **Flows** → **Analyze & apply rules…**: nếu rule mới có thể đè/trùng rule đang có, Corestra liệt kê và hỏi xác nhận.
 2. Chọn flow trong ngăn **Flows** ở đầu sidebar (gõ vào **Filter flows…** để lọc theo tên, hoặc nhấn **Ctrl+Alt+P** ở bất kỳ đâu trong tab Manual Testing để mở bộ chuyển flow nhanh). Khi mở flow, request đầu tiên được chọn. Chuột phải (cả vùng trống) → **New flow…** tạo flow thử tay từ đầu. Nháy đúp hoặc F2 để đổi tên ngay tại dòng; chuột phải: **Duplicate** (gồm cả nội dung editor chưa lưu và lựa chọn Auth/Data profile; biến runtime và session binding không được copy), **Analyze & apply rules…**, **Move up/down** (Alt+↑/↓), **Delete**. Kéo thả flow để sắp xếp lại danh sách (tắt khi đang lọc hoặc đang chạy). Thêm request: chuột phải vào request hoặc vùng trống bên dưới → **Add request**. Chấm màu bên trái là kết quả lần chạy gần nhất trong phiên: xanh lá = xong, đỏ = lỗi, vàng = đang chạy, xám = chưa chạy/đã dừng.
 3. Danh sách bên trái cho chọn request, bật/tắt và đổi thứ tự như Flowise. Nút **+** thêm request; Rename/Duplicate/Delete ở menu chuột phải. Đổi tên trực tiếp: nháy đúp vào tên bước, gõ, Enter hoặc bấm ra ngoài để lưu, Esc để huỷ (tab flow trong Flowise cũng vậy).
-4. Trên editor, sửa **Target origin**, ví dụ `https://api.example.test:443`. Target là nơi kết nối thực tế; sửa `Host:` trong message không tự đổi target.
+4. Nút **Target…** ở hàng trên editor mở hộp sửa **Target origin**, ví dụ `https://api.example.test:443` (hover nút để xem giá trị hiện tại). Target là nơi kết nối thực tế; sửa `Host:` trong message không tự đổi target. Cạnh đó là **Send via**: `default` = dùng Project settings (danh sách xổ xuống ghi đầy đủ), hoặc Standard / Proxy Pipeline cho riêng request này.
 5. Sửa method, path, headers và body ngay trong editor request. Response bên phải là kết quả nhận được, chỉ đọc.
-6. Không có nút Save: method/path/headers/body và target được tự lưu vào manual flow khi bạn rời editor request hoặc ô **Target**, chuyển request/manual flow, hoặc nhấn Run; **Ctrl+S** lưu ngay. Lưu **không gửi request**. Template không parse được thì báo ở status bar và không lưu; khi chuyển request/flow thì việc chuyển bị chặn để giữ nội dung chưa lưu.
+6. Không có nút Save: method/path/headers/body được tự lưu vào manual flow khi bạn rời editor request, chuyển request/manual flow, hoặc nhấn Run; target được lưu khi bấm OK ở hộp **Target…**; **Ctrl+S** lưu ngay. Lưu **không gửi request**. Template không parse được thì báo ở status bar và không lưu; khi chuyển request/flow thì việc chuyển bị chặn để giữ nội dung chưa lưu.
 
 Danh sách request dùng item hai dòng: tên request và method/số rule/trạng thái. Không hiển thị thêm dòng host/path; hover item hoặc method để xem endpoint đầy đủ. Tên bạn đã đặt được giữ nguyên; tên dài hiển thị dấu `…`. Kéo trực tiếp trên item hoặc tên để đổi thứ tự, không cần biểu tượng kéo riêng. Checkbox bật/tắt và menu chuột phải vẫn dùng như trước.
 
@@ -125,6 +125,43 @@ Không tự encode giá trị nhập tay. Bạn quyết định chỗ nào dùng
 Kết quả extract tự cập nhật Variables sau mỗi lần chạy. Bạn có thể sửa nó trước lần chạy tiếp theo. Biến runtime của mỗi manual flow được giữ riêng; muốn bắt đầu một biến thể độc lập, copy thành manual flow khác.
 
 ## 4. Các cách chạy
+
+### Xem request đã render (Template / Rendered / Response)
+
+Mỗi bên editor có dropdown ở góc trên trái chọn nội dung hiển thị:
+
+| Bên trái | Bên phải | Dùng khi |
+|---|---|---|
+| Template | Response | Mặc định: sửa template và xem response |
+| Template | Rendered | So template với request đã render (biến nào ra giá trị nào) |
+| Rendered | Response | Xem cặp request thật ↔ response như Repeater |
+
+**Rendered** là request gần nhất của actor đang chọn sau khi đã thay mọi `{{biến}}`, chạy inject rules và session injection, chỉ đọc. Nhãn cạnh dropdown cho biết nguồn: `Sent 10:42:07 · 200` (đã gửi) hoặc `Rendered, not sent` (từ Render). Đây là bản Corestra đưa cho Burp; header marker `X-Corestra-User` bị bỏ sau đó, và nếu Send via là Proxy Pipeline thì Burp/extension khác có thể sửa thêm: bytes cuối cùng xem ở Logger. Lựa chọn được nhớ giữa các lần mở Burp; **Ctrl+Alt+L** xoay vòng 3 bố cục trên. Request lớn hơn giới hạn của Flow Log thì không được giữ lại.
+
+### Render mà không gửi
+
+Nút **Render ▾** trên thanh công cụ:
+
+- **Render the selected request with current variables** (**Ctrl+Alt+Shift+R**): chuẩn bị request đang chọn bằng biến hiện có của actor rồi dừng, request đó không được gửi. Nếu session của actor cần đăng nhập thì việc đăng nhập vẫn có thể xảy ra.
+- **Run earlier requests, then render the selected one** (**Ctrl+Alt+R**): gửi thật các request bật trước request đang chọn (lấy biến từ response như chạy thường), rồi render request đang chọn và dừng. Biến và session binding được giữ, nên bấm Run request đó ngay sau là chạy tiếp bình thường.
+
+Kết quả hiện ở **Rendered** (nếu chưa bên nào đang hiện Rendered thì bên phải tự chuyển sang). Trong danh sách request, bước được render có màu xám, Flow Log ghi `Rendered, not sent`. Giá trị tính lúc gửi (`{{totp:…}}`, `{{runtime.*}}`, timestamp) sẽ khác khi gửi thật sau đó. Breakpoint vẫn áp dụng; nhiều actor thì mỗi actor render một bản (theo Run mode).
+
+### Phím tắt (khi focus đang ở trong tab Manual Testing)
+
+| Phím | Việc |
+|---|---|
+| Ctrl+Enter | Run request đang chọn |
+| Ctrl+Shift+Enter | Run từ request đang chọn tới hết |
+| Ctrl+Alt+Enter | Run all |
+| Ctrl+Alt+X | Stop |
+| Ctrl+Alt+R / Ctrl+Alt+Shift+R | Chạy tới đây rồi render / chỉ render |
+| Ctrl+Alt+L | Đổi bố cục Template / Rendered / Response |
+| F9 | Bật/tắt breakpoint ở request đang chọn |
+| Ctrl+Alt+← / → | Actor trước / sau |
+| Ctrl+S, Ctrl+Alt+P | Lưu, chuyển flow nhanh |
+
+Editor của Burp có thể giữ lại phím mà chính nó dùng; khi đó bấm ra ngoài editor (danh sách request) rồi bấm phím.
 
 Các nút chạy là icon trên toolbar (rê chuột để xem tooltip): ▶ Run selected, |▶ Run from here, ▶▶ Run all, ■ Stop (đỏ), ↻ Reset runtime. **Rule tool**, **Extra origins** và **Keep variables when changing session** nằm trong hộp thoại **⚙ Options…** ở góc phải toolbar, chỉ áp dụng khi bấm OK. Add/Rename/Duplicate/Delete request và **Promote to Access Testing…** nằm ở menu chuột phải trong danh sách request.
 

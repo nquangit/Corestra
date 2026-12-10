@@ -1197,7 +1197,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private void setRunning(boolean value) {
         running = value; idleButtons.forEach(b -> b.setEnabled(!value)); flowList.setEditable(!value);
         laneBar.setEditable(!value); runMode.setEnabled(!value); responseLane.setEnabled(!value);
-        target.setEnabled(!value); variableTable.setEnabled(!value); stepLayer.getGlassPane().setVisible(value); stop.setEnabled(value);
+        target.setEnabled(!value); targetButton.setEnabled(!value); variableTable.setEnabled(!value); stepLayer.getGlassPane().setVisible(value); stop.setEnabled(value);
         refreshInjectionGate();
         showProgress();
         // Editing the native template is allowed while a run uses its immutable snapshot; it is saved before the next run.
