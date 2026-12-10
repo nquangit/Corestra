@@ -1,11 +1,15 @@
 package dev.nquangit.corestra.http.transform;
 
+import dev.nquangit.corestra.access.auth.TotpReuse;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -64,11 +68,94 @@ class TotpReplayGuardTest {
 
         assertEquals(59_000L, TotpReplayGuard.sendTime(SECRET, 59_000L));
         assertEquals(60_250L, TotpReplayGuard.sendTime(SECRET, 59_000L));
+        assertEquals(90_250L, TotpReplayGuard.sendTime(SECRET, 59_000L));
 
-        assertEquals(List.of(1_250L), sleeps);
-        assertEquals(1, notices.size());
+        assertEquals(List.of(1_250L, 31_250L), sleeps);
+        assertEquals(2, notices.size());
         assertTrue(notices.getFirst().contains("30 s window"));
         assertTrue(notices.getFirst().contains("waiting 1 s"));
+    }
+
+    @Test
+    void listenersSeeWaitStartAndEnd() {
+        TotpReplayGuard.setEnabled(true);
+        List<String> events = new ArrayList<>();
+        TotpReplayGuard.addWaitListener(new TotpReplayGuard.WaitListener() {
+            @Override
+            public void started(TotpReplayGuard.Wait wait) {
+                events.add("started:" + wait.periodSeconds() + ":" + wait.untilEpochMillis());
+            }
+
+            @Override
+            public void ended(TotpReplayGuard.Wait wait) {
+                events.add("ended:" + wait.periodSeconds() + ":" + wait.untilEpochMillis());
+            }
+        });
+
+        TotpReplayGuard.sendTime(SECRET, 59_000L);
+        TotpReplayGuard.sendTime(SECRET, 59_000L);
+
+        assertEquals(List.of("started:30:60250", "ended:30:60250"), events);
+    }
+
+    @Test
+    void sendNowWakesCurrentWaitersWithTheCurrentTime() throws Exception {
+        TotpReplayGuard.reset();
+        TotpReplayGuard.setEnabled(true);
+        String longPeriod = "otpauth://totp/Corestra?secret=" + SECRET + "&period=300";
+        long initialNow = System.currentTimeMillis();
+        TotpReplayGuard.sendTime(longPeriod, initialNow);
+        CountDownLatch started = new CountDownLatch(2);
+        TotpReplayGuard.addWaitListener(new TotpReplayGuard.WaitListener() {
+            @Override
+            public void started(TotpReplayGuard.Wait wait) {
+                started.countDown();
+            }
+
+            @Override
+            public void ended(TotpReplayGuard.Wait wait) { }
+        });
+        CompletableFuture<Long> firstWaiting = CompletableFuture.supplyAsync(
+                () -> TotpReplayGuard.sendTime(longPeriod, initialNow));
+        CompletableFuture<Long> secondWaiting = CompletableFuture.supplyAsync(
+                () -> TotpReplayGuard.sendTime(longPeriod, initialNow));
+        assertTrue(started.await(1, TimeUnit.SECONDS));
+
+        long beforeSendNow = System.currentTimeMillis();
+        TotpReplayGuard.sendNow();
+        long firstReturned = firstWaiting.get(1, TimeUnit.SECONDS);
+        long secondReturned = secondWaiting.get(1, TimeUnit.SECONDS);
+        long afterWake = System.currentTimeMillis();
+
+        assertTrue(firstReturned >= beforeSendNow && firstReturned <= afterWake);
+        assertTrue(secondReturned >= beforeSendNow && secondReturned <= afterWake);
+
+        TotpReplayGuard.setSleeper(sleeps::add);
+        long afterSendNow = Math.max(firstReturned, secondReturned);
+        assertTrue(TotpReplayGuard.sendTime(longPeriod, afterSendNow) > afterSendNow,
+                "a send started after sendNow must wait normally");
+        assertEquals(1, sleeps.size());
+    }
+
+    @Test
+    void waitForFreshPolicyOverridesDisabledProjectSetting() {
+        TotpReplayGuard.setEnabled(false);
+        TotpReplayGuard.setPolicy(secret -> TotpReuse.WAIT_FOR_FRESH);
+
+        assertEquals(59_000L, TotpReplayGuard.sendTime(SECRET, 59_000L));
+        assertEquals(60_250L, TotpReplayGuard.sendTime(SECRET, 59_000L));
+        assertEquals(List.of(1_250L), sleeps);
+    }
+
+    @Test
+    void allowReusePolicyOverridesEnabledProjectSettingWithoutTracking() {
+        TotpReplayGuard.setEnabled(true);
+        TotpReplayGuard.setPolicy(secret -> TotpReuse.ALLOW_REUSE);
+
+        TotpReplayGuard.markUsed(SECRET, 59_000L);
+        assertEquals(59_000L, TotpReplayGuard.sendTime(SECRET, 59_000L));
+        assertEquals(59_000L, TotpReplayGuard.sendTime(SECRET, 59_000L));
+        assertTrue(sleeps.isEmpty());
     }
 
     @Test

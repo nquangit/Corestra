@@ -2,6 +2,7 @@ package dev.nquangit.corestra.ui.access;
 
 import dev.nquangit.corestra.access.auth.AuthProfile;
 import dev.nquangit.corestra.access.auth.AuthState;
+import dev.nquangit.corestra.access.auth.TotpReuse;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -18,6 +19,7 @@ final class AuthProfileFormModel {
     private final Map<String, String> cookies;
     private final long expiresAtEpochMillis;
     private final long lastUpdatedAtEpochMillis;
+    private final TotpReuse totpReuse;
 
     AuthProfileFormModel(
             String name,
@@ -51,6 +53,22 @@ final class AuthProfileFormModel {
             Map<String, String> cookies,
             long expiresAtEpochMillis,
             long lastUpdatedAtEpochMillis) {
+        this(name, role, providerId, enabled, credentials, variables, headers, cookies,
+                expiresAtEpochMillis, lastUpdatedAtEpochMillis, TotpReuse.PROJECT_DEFAULT);
+    }
+
+    AuthProfileFormModel(
+            String name,
+            String role,
+            String providerId,
+            boolean enabled,
+            Map<String, String> credentials,
+            Map<String, String> variables,
+            Map<String, String> headers,
+            Map<String, String> cookies,
+            long expiresAtEpochMillis,
+            long lastUpdatedAtEpochMillis,
+            TotpReuse totpReuse) {
         this.name = normalizeRequiredText(name, "name");
         this.role = normalizeOptionalText(role);
         this.providerId = normalizeProviderId(providerId);
@@ -61,6 +79,7 @@ final class AuthProfileFormModel {
         this.cookies = copyMap(cookies, "cookies");
         this.expiresAtEpochMillis = Math.max(0L, expiresAtEpochMillis);
         this.lastUpdatedAtEpochMillis = Math.max(0L, lastUpdatedAtEpochMillis);
+        this.totpReuse = totpReuse == null ? TotpReuse.PROJECT_DEFAULT : totpReuse;
     }
 
     static AuthProfileFormModel from(AuthProfile profile) {
@@ -75,7 +94,8 @@ final class AuthProfileFormModel {
                 profile.state().headers(),
                 profile.state().cookies(),
                 profile.state().expiresAtEpochMillis(),
-                profile.state().lastUpdatedAtEpochMillis());
+                profile.state().lastUpdatedAtEpochMillis(),
+                profile.totpReuse());
     }
 
     AuthProfile toAuthProfile(String id) {
@@ -87,7 +107,8 @@ final class AuthProfileFormModel {
                 credentials,
                 new AuthState(variables, headers, cookies, expiresAtEpochMillis,
                         lastUpdatedAtEpochMillis == 0L ? System.currentTimeMillis() : lastUpdatedAtEpochMillis),
-                enabled);
+                enabled,
+                totpReuse);
     }
 
     String name() {
@@ -128,6 +149,10 @@ final class AuthProfileFormModel {
 
     long lastUpdatedAtEpochMillis() {
         return lastUpdatedAtEpochMillis;
+    }
+
+    TotpReuse totpReuse() {
+        return totpReuse;
     }
 
     private static Map<String, String> copyMap(Map<String, String> values, String fieldName) {

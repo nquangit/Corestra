@@ -5,6 +5,7 @@ import dev.nquangit.corestra.ui.component.UniqueLabels;
 
 import dev.nquangit.corestra.access.auth.AuthProfile;
 import dev.nquangit.corestra.access.auth.AuthProvider;
+import dev.nquangit.corestra.access.auth.TotpReuse;
 import dev.nquangit.corestra.ui.component.FormDialogs;
 import dev.nquangit.corestra.ui.component.BulkDelete;
 import dev.nquangit.corestra.ui.component.RowActions;
@@ -23,6 +24,7 @@ import javax.swing.ListSelectionModel;
 import javax.swing.table.DefaultTableModel;
 import java.awt.BorderLayout;
 import java.awt.Dimension;
+import java.awt.FlowLayout;
 import java.awt.GridLayout;
 import java.util.ArrayList;
 import java.util.List;
@@ -220,6 +222,8 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         private final KeyValueTablePanel variables;
         private final KeyValueTablePanel headers;
         private final KeyValueTablePanel cookies;
+        private final JComboBox<String> totpReuse = new JComboBox<>(new String[]{
+                "Project default", "Wait for a fresh code", "Allow reuse"});
         private final long expiresAtEpochMillis;
         private final long lastUpdatedAtEpochMillis;
 
@@ -231,6 +235,9 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
             name.setText(initial.name());
             role.setText(initial.role());
             enabled.setSelected(initial.enabled());
+            totpReuse.setSelectedItem(totpReuseLabel(initial.totpReuse()));
+            totpReuse.setToolTipText("Wait when a server blocks an already-used code; allow reuse when it accepts "
+                    + "the same code within the current time window.");
             configureProviderOptions(providerOptions, initial.providerId());
             java.util.Map<Boolean, java.util.Map<String, String>> split = splitTotp(initial.credentials());
             credentials = new KeyValueTablePanel(split.get(false), "credentials.");
@@ -267,7 +274,8 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
                     headers.values(),
                     cookies.values(),
                     expiresAtEpochMillis,
-                    lastUpdatedAtEpochMillis);
+                    lastUpdatedAtEpochMillis,
+                    selectedTotpReuse());
         }
 
         private JTabbedPane buildValueTabs() {
@@ -279,14 +287,38 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
             tabs.addTab("Credentials", credentials);
             tabs.setToolTipTextAt(0, "Per-user login inputs. Auth flows can read them as credentials.username, credentials.password, and similar keys.");
             totpCredentials.setBorder(BorderFactory.createEmptyBorder(8, 0, 0, 0));
-            tabs.addTab("TOTP", totpCredentials);
+            JPanel totpTab = new JPanel(new BorderLayout(0, 6));
+            JPanel reuseRow = new JPanel(new FlowLayout(FlowLayout.LEADING, 6, 0));
+            JLabel reuseLabel = new JLabel("Code reuse");
+            reuseLabel.setLabelFor(totpReuse);
+            reuseLabel.setToolTipText(totpReuse.getToolTipText());
+            reuseRow.add(reuseLabel);
+            reuseRow.add(totpReuse);
+            totpTab.add(reuseRow, BorderLayout.NORTH);
+            totpTab.add(totpCredentials, BorderLayout.CENTER);
+            tabs.addTab("TOTP", totpTab);
             tabs.setToolTipTextAt(1, "Time-based one-time password secrets; live codes are shown only while this tab is open.");
-            tabs.addChangeListener(event -> totpCredentials.setLive(tabs.getSelectedComponent() == totpCredentials));
+            tabs.addChangeListener(event -> totpCredentials.setLive(tabs.getSelectedComponent() == totpTab));
             tabs.addTab("Auth Variables", variables);
             tabs.setToolTipTextAt(2, "Cached/extracted auth state such as accessToken, refreshToken, csrfToken, or sessionId.");
             tabs.addTab("Headers", headers);
             tabs.addTab("Cookies", cookies);
             return tabs;
+        }
+
+        private TotpReuse selectedTotpReuse() {
+            String selected = (String) totpReuse.getSelectedItem();
+            if ("Wait for a fresh code".equals(selected)) return TotpReuse.WAIT_FOR_FRESH;
+            if ("Allow reuse".equals(selected)) return TotpReuse.ALLOW_REUSE;
+            return TotpReuse.PROJECT_DEFAULT;
+        }
+
+        private static String totpReuseLabel(TotpReuse value) {
+            return switch (value) {
+                case WAIT_FOR_FRESH -> "Wait for a fresh code";
+                case ALLOW_REUSE -> "Allow reuse";
+                case PROJECT_DEFAULT -> "Project default";
+            };
         }
 
         private void configureProviderOptions(List<AuthProviderOption> providerOptions, String selectedProviderId) {

@@ -6,6 +6,7 @@ import dev.nquangit.corestra.access.auth.AuthProfile;
 import dev.nquangit.corestra.access.auth.AuthProvider;
 import dev.nquangit.corestra.access.auth.AuthRetryPolicy;
 import dev.nquangit.corestra.access.auth.AuthState;
+import dev.nquangit.corestra.access.auth.TotpReuse;
 import dev.nquangit.corestra.access.data.DataProfile;
 import dev.nquangit.corestra.access.evaluate.EvaluationProfile;
 import dev.nquangit.corestra.access.flow.AccessFlowTarget;
@@ -50,7 +51,8 @@ class AccessUiControllerDuplicateTest {
     void authProfileDuplicateKeepsCredentialsDropsProviderTokensAndStartsDisabled() {
         AuthState state = new AuthState(Map.of("accessToken", "t"), Map.of("X-A", "1"), Map.of("S", "c"), 5L, 7L);
         AuthProfile source = new AuthProfile("auth-a", "Alice", "user", "prov-1",
-                Map.of("username", "alice", "otp", "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP"), state, true);
+                Map.of("username", "alice", "otp", "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP"), state, true)
+                .withTotpReuse(TotpReuse.WAIT_FOR_FRESH);
         repository.saveAuthProfile(source);
         repository.saveAuthProfile(AuthProfile.manual("auth-b", "Bob", ""));
 
@@ -61,7 +63,8 @@ class AccessUiControllerDuplicateTest {
         assertNotEquals(copy.id(), second.id());
         assertEquals("Alice (copy)", copy.name());
         assertEquals("Alice (copy 2)", second.name());
-        assertEquals(new AuthProfile(copy.id(), copy.name(), "user", "prov-1", source.credentials(), AuthState.empty(), false), copy);
+        assertEquals(new AuthProfile(copy.id(), copy.name(), "user", "prov-1", source.credentials(),
+                AuthState.empty(), false, TotpReuse.WAIT_FOR_FRESH), copy);
         assertEquals(List.of("auth-a", second.id(), copy.id(), "auth-b"),
                 controller.authProfiles().stream().map(AuthProfile::id).toList());
         assertEquals(source, repository.authProfile("auth-a").orElseThrow());
@@ -75,7 +78,8 @@ class AccessUiControllerDuplicateTest {
         credentials.put("password", "s3cret");
         credentials.put("otp", "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP");
         repository.saveAuthProfile(new AuthProfile("auth-a", "Alice", "user", "prov-1", credentials,
-                new AuthState(Map.of("accessToken", "t"), Map.of(), Map.of(), 5L, 7L), true));
+                new AuthState(Map.of("accessToken", "t"), Map.of(), Map.of(), 5L, 7L), true,
+                TotpReuse.ALLOW_REUSE));
 
         AuthProfile copy = controller.duplicateAuthProfile("auth-a", true);
 
@@ -84,10 +88,12 @@ class AccessUiControllerDuplicateTest {
         assertEquals("prov-1", copy.providerId());
         assertEquals(Map.of("username", "", "password", "", "otp", ""), copy.credentials());
         assertEquals(AuthState.empty(), copy.state());
+        assertEquals(TotpReuse.ALLOW_REUSE, copy.totpReuse());
         assertFalse(copy.enabled(), "blank actors stay out of matrix generation until filled in");
         // The blank copy round-trips through the editor form model and saves unchanged.
         AuthProfile resaved = controller.saveAuthProfile(copy.id(), AuthProfileFormModel.from(copy));
         assertEquals(copy.credentials(), resaved.credentials());
+        assertEquals(TotpReuse.ALLOW_REUSE, resaved.totpReuse());
     }
 
     @Test

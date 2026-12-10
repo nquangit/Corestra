@@ -297,7 +297,7 @@ public final class AccessWorkspaceSerializer {
                 ? Map.of()
                 : redactionService.redactMap(profile.credentials());
         return new AuthProfile(profile.id(), profile.name(), profile.role(), profile.providerId(),
-                credentials, state, profile.enabled());
+                credentials, state, profile.enabled(), profile.totpReuse());
     }
 
     private DataProfile transformDataProfile(DataProfile profile, boolean excludeSecrets) {

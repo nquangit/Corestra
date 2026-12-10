@@ -25,6 +25,7 @@ public final class AuthProfile {
     private final Map<String, String> credentials;
     private final AuthState state;
     private final boolean enabled;
+    private final TotpReuse totpReuse;
 
     /**
      * Creates an auth profile.
@@ -37,7 +38,6 @@ public final class AuthProfile {
      * @param state current auth state
      * @param enabled whether the profile is enabled
      */
-    @JsonCreator
     public AuthProfile(
             @JsonProperty("id") String id,
             @JsonProperty("name") String name,
@@ -46,6 +46,31 @@ public final class AuthProfile {
             @JsonProperty("credentials") Map<String, String> credentials,
             @JsonProperty("state") AuthState state,
             @JsonProperty("enabled") boolean enabled) {
+        this(id, name, role, providerId, credentials, state, enabled, TotpReuse.PROJECT_DEFAULT);
+    }
+
+    /**
+     * Creates an auth profile with a per-profile TOTP reuse policy.
+     *
+     * @param id stable profile identifier
+     * @param name display name
+     * @param role optional role label
+     * @param providerId provider identifier, defaulting to manual when blank
+     * @param credentials provider credentials for the profile
+     * @param state current auth state
+     * @param enabled whether the profile is enabled
+     * @param totpReuse TOTP code reuse policy, defaulting to the project setting
+     */
+    @JsonCreator
+    public AuthProfile(
+            @JsonProperty("id") String id,
+            @JsonProperty("name") String name,
+            @JsonProperty("role") String role,
+            @JsonProperty("providerId") String providerId,
+            @JsonProperty("credentials") Map<String, String> credentials,
+            @JsonProperty("state") AuthState state,
+            @JsonProperty("enabled") boolean enabled,
+            @JsonProperty("totpReuse") TotpReuse totpReuse) {
         this.id = normalizeRequiredText(id, "id");
         this.name = normalizeRequiredText(name, "name");
         this.role = normalizeOptionalText(role);
@@ -53,6 +78,7 @@ public final class AuthProfile {
         this.credentials = copyMap(credentials);
         this.state = state == null ? AuthState.empty() : state;
         this.enabled = enabled;
+        this.totpReuse = totpReuse == null ? TotpReuse.PROJECT_DEFAULT : totpReuse;
     }
 
     /**
@@ -131,6 +157,25 @@ public final class AuthProfile {
     }
 
     /**
+     * Returns the TOTP code reuse policy.
+     *
+     * @return TOTP code reuse policy
+     */
+    public TotpReuse totpReuse() {
+        return totpReuse;
+    }
+
+    /**
+     * Returns a copy with the requested TOTP code reuse policy.
+     *
+     * @param value TOTP code reuse policy
+     * @return updated profile
+     */
+    public AuthProfile withTotpReuse(TotpReuse value) {
+        return new AuthProfile(id, name, role, providerId, credentials, state, enabled, value);
+    }
+
+    /**
      * Compares this profile to another object.
      *
      * @param other the candidate object
@@ -150,7 +195,8 @@ public final class AuthProfile {
                 && Objects.equals(role, that.role)
                 && Objects.equals(providerId, that.providerId)
                 && Objects.equals(credentials, that.credentials)
-                && Objects.equals(state, that.state);
+                && Objects.equals(state, that.state)
+                && totpReuse == that.totpReuse;
     }
 
     /**
@@ -160,7 +206,7 @@ public final class AuthProfile {
      */
     @Override
     public int hashCode() {
-        return Objects.hash(id, name, role, providerId, credentials, state, enabled);
+        return Objects.hash(id, name, role, providerId, credentials, state, enabled, totpReuse);
     }
 
     /**
@@ -178,6 +224,7 @@ public final class AuthProfile {
                 ", credentialKeys=" + credentials.keySet() +
                 ", state=" + state +
                 ", enabled=" + enabled +
+                ", totpReuse=" + totpReuse +
                 '}';
     }
 

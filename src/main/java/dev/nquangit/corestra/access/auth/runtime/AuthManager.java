@@ -559,7 +559,8 @@ public final class AuthManager {
                 profile.providerId(),
                 profile.credentials(),
                 updatedState,
-                profile.enabled());
+                profile.enabled(),
+                profile.totpReuse());
     }
 
     private Optional<Long> parseExpiresAt(String value) {

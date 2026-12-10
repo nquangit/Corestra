@@ -52,6 +52,7 @@ import dev.nquangit.corestra.access.auth.runtime.AuthFlowExecutor;
 import dev.nquangit.corestra.access.auth.runtime.AuthInjectionRuleRenderer;
 import dev.nquangit.corestra.access.auth.runtime.AuthManager;
 import dev.nquangit.corestra.access.auth.runtime.AuthRuleEvaluator;
+import dev.nquangit.corestra.access.auth.TotpReuse;
 import dev.nquangit.corestra.access.evaluate.BasicResultEvaluator;
 import dev.nquangit.corestra.access.persistence.AccessWorkspaceProjectRepository;
 import dev.nquangit.corestra.access.repository.InMemoryAccessRepository;
@@ -196,6 +197,15 @@ public final class CorestraBootstrap {
         InMemoryAccessRepository accessRepository = new InMemoryAccessRepository(
                 accessProjectRepository.load(),
                 accessProjectRepository::save);
+        dev.nquangit.corestra.http.transform.TotpReplayGuard.setPolicy(secret -> {
+            TotpReuse selected = TotpReuse.PROJECT_DEFAULT;
+            for (var profile : accessRepository.authProfiles()) {
+                if (!profile.credentials().containsValue(secret)) continue;
+                if (profile.totpReuse() == TotpReuse.WAIT_FOR_FRESH) return TotpReuse.WAIT_FOR_FRESH;
+                if (profile.totpReuse() == TotpReuse.ALLOW_REUSE) selected = TotpReuse.ALLOW_REUSE;
+            }
+            return selected;
+        });
         Clock authClock = Clock.systemUTC();
         AuthManager authManager = new AuthManager(
                 accessRepository,
