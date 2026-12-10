@@ -261,7 +261,7 @@ public final class TeardownFlowRunner {
                     renderMode,
                     variables);
             warnings.addAll(rendered.warnings().stream()
-                    .map(warning -> "Teardown dry run step '" + step.id() + "': " + warning)
+                    .map(warning -> "Teardown dry run step '" + flow.stepLabel(step) + "': " + warning)
                     .toList());
             steps.add(new TeardownStepEvidence(
                     step.id(),

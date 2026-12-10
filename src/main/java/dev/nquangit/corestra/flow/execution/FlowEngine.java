@@ -227,7 +227,7 @@ public final class FlowEngine {
                     if (!dependencies.isBlank()) reason += "; " + dependencies;
                 }
                 return ExecutionResult.failure(flow.id(), flow.name(), List.copyOf(allRecords),
-                        List.copyOf(actionRecords), "Step '" + step.name() + "' (" + step.id() + ") failed: " + reason,
+                        List.copyOf(actionRecords), "Step '" + flow.stepLabel(step) + "' failed: " + reason,
                         complete(currentContext.withStepRecord(record)));
             }
 
@@ -281,7 +281,7 @@ public final class FlowEngine {
             // Handle step failure
             if (!record.success()) {
                 if (step.errorStrategy() == StepErrorStrategy.FAIL_FLOW) {
-                    String failureMessage = "Step '" + step.id() + "' failed: " + record.errorMessage();
+                    String failureMessage = "Step '" + flow.stepLabel(step) + "' failed: " + record.errorMessage();
                     return ExecutionResult.failure(
                             flow.id(),
                             flow.name(),
@@ -371,7 +371,7 @@ public final class FlowEngine {
                     action,
                     currentContext,
                     ActionControl.BREAK_FLOW,
-                    "Flow stopped by action '" + action.name() + "' on step '" + step.id() + "'");
+                    "Flow stopped by action '" + action.name() + "' on step '" + flow.stepLabel(step) + "'");
             case SLEEP -> sleep(flow, step, rule, action, currentContext);
             case RETRY_CURRENT_STEP -> retryCurrentStep(flow, step, rule, action, currentContext, beforeStepContext, controlState);
             case RETRY_FLOW_FROM_START -> retryFlowFromStart(flow, step, rule, action, currentContext, initialContext, controlState);
@@ -422,7 +422,7 @@ public final class FlowEngine {
         }
         controlState.stepRetryCounts.put(key, attempts + 1);
         return completed(flow, step, rule, action, beforeStepContext, ActionControl.RETRY_CURRENT_STEP,
-                "Retrying current step '" + step.id() + "' (" + (attempts + 1) + "/" + maxAttempts + ")");
+                "Retrying current step '" + flow.stepLabel(step) + "' (" + (attempts + 1) + "/" + maxAttempts + ")");
     }
 
     private ActionOutcome retryFlowFromStart(
