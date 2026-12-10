@@ -62,6 +62,31 @@ class ManualLaneRunnerTest {
         return lanes.run(flow(), 0, 1, false, List.of(input), order, new AtomicBoolean(), events::add);
     }
 
+    @Test void renderingRunsEarlierStepsAndPreparesTheTargetWithoutSendingIt() {
+        var outcome = lanes.rendering("two").run(flow(), 0, 1, false, List.of(lane("alice")), ManualLaneRunner.Order.ONE_AFTER_ANOTHER,
+                new AtomicBoolean(), e -> { }).getFirst();
+        assertEquals(1, sent.size(), "only the earlier request is sent");
+        var records = outcome.outcome().result().stepRecords();
+        var last = records.getLast();
+        assertEquals(ExecutionFailureType.RENDERED, last.failureType());
+        assertEquals(StepExecutor.RENDERED_MESSAGE, last.errorMessage());
+        assertTrue(last.renderedRequest().contains("X-Who: alice"), last.renderedRequest());
+        assertTrue(last.renderedRequest().endsWith("alice"), "body rendered from the earlier step's extracted variable");
+        assertEquals("alice", outcome.outcome().state().variables().get("me"), "state keeps variables for a following real send");
+        var entry = log.snapshot().getFirst();
+        assertEquals("two", entry.stepId()); assertTrue(entry.errorMessage().startsWith(StepExecutor.RENDERED_MESSAGE));
+    }
+
+    @Test void renderingASingleDisabledStepStillRendersIt() {
+        var flow = flow(); var disabled = flow.steps().get(1).withEnabled(false);
+        var edited = new FlowDefinition(flow.id(), flow.name(), "", true, List.of(flow.steps().get(0), disabled), null, null, null);
+        var input = new ManualLaneRunner.Lane("alice", Map.of("who", "alice", "me", "x"), ManualTestRunner.State.empty(), NONE);
+        var outcome = lanes.rendering("two").run(edited, 0, 1, false, List.of(input), ManualLaneRunner.Order.ONE_AFTER_ANOTHER,
+                new AtomicBoolean(), e -> { }).getFirst();
+        assertEquals(1, sent.size());
+        assertEquals(ExecutionFailureType.RENDERED, outcome.outcome().result().stepRecords().getLast().failureType());
+    }
+
     @Test void singleLaneIsTheDirectRunWithATraceableRunId() {
         var events = Collections.synchronizedList(new ArrayList<ManualLaneRunner.Event>());
         var caller = Thread.currentThread(); var base = respond;

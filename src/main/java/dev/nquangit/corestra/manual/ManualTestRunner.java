@@ -40,6 +40,13 @@ public final class ManualTestRunner {
     public Outcome run(String runId, FlowDefinition flow, int first, int last, boolean singleStep, Map<String, String> variables,
                        State previous, ManualRunOptions options, AtomicBoolean cancelled,
                        java.util.function.Consumer<StepExecutionProgress> progress) {
+        return run(runId, flow, first, last, singleStep, variables, previous, options, cancelled, progress, null);
+    }
+
+    /** Same; when {@code renderStepId} is set that step is prepared (variables, rules, session) and recorded but never sent. */
+    public Outcome run(String runId, FlowDefinition flow, int first, int last, boolean singleStep, Map<String, String> variables,
+                       State previous, ManualRunOptions options, AtomicBoolean cancelled,
+                       java.util.function.Consumer<StepExecutionProgress> progress, String renderStepId) {
         if (cancelled.get() || Thread.currentThread().isInterrupted()) throw new dev.nquangit.corestra.session.SessionBindingException("Manual run cancelled");
         if (first < 0 || last >= flow.steps().size() || first > last) throw new IllegalArgumentException("Select a valid request range");
         if (!flow.enabled()) throw new IllegalArgumentException("Manual draft is disabled");
@@ -47,7 +54,7 @@ public final class ManualTestRunner {
         for (int i = 0; i < steps.size(); i++) {
             FlowStep s = steps.get(i);
             // Preserve IDs and precondition references; disable steps outside the requested range.
-            s = s.withEnabled(i >= first && i <= last && (singleStep || s.enabled()));
+            s = s.withEnabled(i >= first && i <= last && (singleStep || s.enabled() || s.id().equals(renderStepId)));
             if (singleStep) s = s.withConditionActionRules(List.of());
             steps.set(i, s);
         }
@@ -66,7 +73,8 @@ public final class ManualTestRunner {
         }
         var runnable = new FlowDefinition(flow.id(), flow.name(), flow.description(), true, steps, flow.rules(), AggregationPlan.disabled(), FlowTriggerConfig.none());
         boolean same = options.equals(previous.options());
-        Map<String, String> metadata = Map.of(ManualRequestTemplate.ENABLED, "true", FlowInputValidator.REQUIRE_INPUTS, "true");
+        Map<String, String> metadata = new HashMap<>(Map.of(ManualRequestTemplate.ENABLED, "true", FlowInputValidator.REQUIRE_INPUTS, "true"));
+        if (renderStepId != null) metadata.put(StepExecutor.RENDER_ONLY_STEP, renderStepId);
         var context = new ExecutionContext(Objects.requireNonNull(runId), flow.id(), metadata, variables, "",
                 same ? previous.history() : Map.of(), System.currentTimeMillis(), 0);
         try (var active = transport.begin(context.runId(), options, same ? previous.binding() : Map.of(), cancelled)) {

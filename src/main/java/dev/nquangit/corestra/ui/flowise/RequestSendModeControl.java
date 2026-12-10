@@ -30,6 +30,30 @@ public final class RequestSendModeControl extends JPanel {
         setOpaque(false);
         choices.setName("requestSendMode");
         choices.setToolTipText(TOOLTIP);
+        // Closed box stays short ("default", the item's toString); only open-list rows (index >= 0) get the full explanation.
+        javax.swing.ListCellRenderer<? super Choice> base = choices.getRenderer();
+        choices.setRenderer((list, value, index, selected, focus) -> {
+            java.awt.Component c = base.getListCellRendererComponent(list, value, index, selected, focus);
+            if (index >= 0 && value != null && c instanceof JLabel label) label.setText(value.label);
+            return c;
+        });
+        choices.addPopupMenuListener(new javax.swing.event.PopupMenuListener() {
+            // The popup is as wide as the closed box by default; widen it so full labels are not clipped.
+            @Override public void popupMenuWillBecomeVisible(javax.swing.event.PopupMenuEvent e) {
+                Object popup = choices.getUI().getAccessibleChild(choices, 0);
+                if (!(popup instanceof javax.swing.JPopupMenu menu)) return;
+                int width = 0;
+                for (int i = 0; i < choices.getItemCount(); i++)
+                    width = Math.max(width, new JLabel(choices.getItemAt(i).label).getPreferredSize().width);
+                java.awt.Component scroll = menu.getComponentCount() > 0 ? menu.getComponent(0) : null;
+                if (scroll != null) {
+                    Dimension size = scroll.getPreferredSize();
+                    scroll.setPreferredSize(new Dimension(Math.max(size.width, width + 24), size.height));
+                }
+            }
+            @Override public void popupMenuWillBecomeInvisible(javax.swing.event.PopupMenuEvent e) { }
+            @Override public void popupMenuCanceled(javax.swing.event.PopupMenuEvent e) { }
+        });
         JLabel label = new JLabel("Send via");
         label.setLabelFor(choices);
         label.setForeground(UIManager.getColor("Label.disabledForeground"));
@@ -95,13 +119,13 @@ public final class RequestSendModeControl extends JPanel {
     }
 
     private enum Choice {
-        PROJECT("Use Project settings", null),
-        STANDARD("Standard", HttpSendMode.STANDARD),
-        PROXY("Proxy Pipeline", HttpSendMode.PROXY_PIPELINE);
+        PROJECT("default (= Use Project settings)", "default", null),
+        STANDARD("Standard", "Standard", HttpSendMode.STANDARD),
+        PROXY("Proxy Pipeline", "Proxy Pipeline", HttpSendMode.PROXY_PIPELINE);
 
-        private final String label;
+        private final String label, shortLabel;
         private final HttpSendMode mode;
-        Choice(String label, HttpSendMode mode) { this.label = label; this.mode = mode; }
-        @Override public String toString() { return label; }
+        Choice(String label, String shortLabel, HttpSendMode mode) { this.label = label; this.shortLabel = shortLabel; this.mode = mode; }
+        @Override public String toString() { return shortLabel; }
     }
 }

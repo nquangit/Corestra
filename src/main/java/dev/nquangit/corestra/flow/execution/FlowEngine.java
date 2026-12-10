@@ -214,6 +214,7 @@ public final class FlowEngine {
             allRecords.add(record);
 
             if (!record.success() && (record.failureType() == ExecutionFailureType.CANCELLED
+                    || record.failureType() == ExecutionFailureType.RENDERED
                     || record.failureType() == ExecutionFailureType.SESSION_BINDING
                     || record.failureType() == ExecutionFailureType.INPUT_ERROR
                     || InteractionAbortedException.isAborted(record.errorMessage())

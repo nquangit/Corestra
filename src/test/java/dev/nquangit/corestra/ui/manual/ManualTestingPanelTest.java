@@ -41,6 +41,7 @@ class ManualTestingPanelTest {
         assertEquals(List.of("Login #1", "Login #2"), ((List<?>) items.invoke(null, flows)).stream().map(Object::toString).toList());
     }
     private final Map<String,String> saved=new HashMap<>();
+    private final Map<String,String> prefs=new HashMap<>();
     private final List<List<byte[]>> comparerCalls=new java.util.concurrent.CopyOnWriteArrayList<>();
     private final AtomicReference<String> edited=new AtomicReference<>("");
     private final AtomicBoolean modified=new AtomicBoolean();
@@ -58,7 +59,10 @@ class ManualTestingPanelTest {
                 case "getString"->saved.get(a[0]);case "setString"->{saved.put((String)a[0],(String)a[1]);yield null;}
                 case "deleteString"->{saved.remove(a[0]);yield null;}case "stringKeys"->Set.copyOf(saved.keySet());default->null;
             });
-            var persistence=proxy(Persistence.class,(p,m,a)->m.getName().equals("extensionData")?data:null);
+            var preferences=proxy(burp.api.montoya.persistence.Preferences.class,(p,m,a)->switch(m.getName()){
+                case "getString"->prefs.get(a[0]);case "setString"->{prefs.put((String)a[0],(String)a[1]);yield null;}default->null;
+            });
+            var persistence=proxy(Persistence.class,(p,m,a)->switch(m.getName()){case "extensionData"->data;case "preferences"->preferences;default->null;});
             source=new FlowWorkspaceController(new FlowRepository(persistence,new FlowSerializer(),new PersistenceMigrationService()));
             manualRepo=new FlowRepository(persistence,new FlowSerializer(),new PersistenceMigrationService(),"corestra.manual.flows.document");
             var extraction=new ExtractionService();var injection=new InjectionService();var sessions=new SessionProfileRepository();sessions.saveProfile(SessionProfile.general().withEnabled(false));
@@ -169,7 +173,7 @@ class ManualTestingPanelTest {
         SwingUtilities.invokeAndWait(()->{copy();var first=manual.activeFlow();field("variables",DefaultTableModel.class).addRow(new String[]{"runtime","private-runtime-secret"});
             panel.copyFrom(source.flows().getFirst());var second=manual.activeFlow();assertEquals(0,field("variables",DefaultTableModel.class).getRowCount());
             for(int i=0;i<20;i++){manual.setActiveFlow(first);manual.setActiveFlow(second);}manual.setActiveFlow(first);
-            assertEquals("private-runtime-secret",field("variables",DefaultTableModel.class).getValueAt(0,1));assertEquals(4,editorCount.get());
+            assertEquals("private-runtime-secret",field("variables",DefaultTableModel.class).getValueAt(0,1));assertEquals(6,editorCount.get());
             assertTrue(saved.values().stream().noneMatch(v->v.contains("private-runtime-secret")));assertEquals(0,sends.get());});
     }
     @Test void changingSessionClearsVariablesByDefaultAndExplicitKeepOptionPreservesThem() throws Exception {
@@ -551,7 +555,7 @@ class ManualTestingPanelTest {
             FlowEditorLogPanel view = findView(panel); assertNotNull(view);
             for (int i = 0; i < 20; i++) { view.showLog(true); assertTrue(view.isLogVisible()); view.showLog(false); }
             assertTrue(modified.get()); assertTrue(edited.get().contains("unsaved-test-value"));
-            assertEquals(4, editorCount.get()); assertEquals(0, sends.get());
+            assertEquals(6, editorCount.get()); assertEquals(0, sends.get());
             manual.setSelectedStep(manual.activeFlow().steps().get(1));
             assertEquals("unsaved-test-value", manualRepo.loadAll().getFirst().steps().getFirst().requestTemplate().body());
         });
@@ -588,7 +592,7 @@ class ManualTestingPanelTest {
                 assertEquals(ManualRunProgress.State.COMPLETED, rowState(0)); assertEquals(ManualRunProgress.State.RUNNING, rowState(1));
                 assertEquals("302", rowCode(0)); assertEquals("", rowCode(1));
                 assertEquals(selection.get(), manual.selectedStep().id()); assertTrue(edited.get().contains("prepared-for-next-run"));
-                assertEquals(persisted, saved); assertEquals(4, editorCount.get());
+                assertEquals(persisted, saved); assertEquals(6, editorCount.get());
             });
             releaseSecond.countDown(); waitIdle();
             SwingUtilities.invokeAndWait(() -> {
@@ -681,6 +685,35 @@ class ManualTestingPanelTest {
         assertEquals(1, sends.get());
     }
 
+    @Test void renderToHereSendsEarlierRequestsShowsTheRenderedOneAndViewsCycle() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            copy(); manual.setSelectedStep(manual.activeFlow().steps().get(1));
+            invokeRun(4);
+        });
+        waitIdle();
+        assertEquals(1, sends.get(), "only the earlier request was sent");
+        SwingUtilities.invokeAndWait(() -> {
+            assertTrue(field("renderedRight", HttpRequestEditor.class).getRequest().toString().startsWith("GET /two"));
+            assertEquals("Template", field("leftView", JComboBox.class).getSelectedItem());
+            assertEquals("Rendered", field("rightView", JComboBox.class).getSelectedItem(), "render switches a side to Rendered");
+            assertTrue(field("renderedInfoRight", JLabel.class).getText().startsWith("Rendered, not sent"));
+            field("leftView", JComboBox.class).setSelectedItem("Rendered");
+            assertEquals("Response", field("rightView", JComboBox.class).getSelectedItem(), "Rendered moves sides instead of showing twice");
+            field("rightView", JComboBox.class).setSelectedItem("Rendered");
+            assertEquals("Template", field("leftView", JComboBox.class).getSelectedItem());
+            panel.cycleView();
+            assertEquals("Rendered", field("leftView", JComboBox.class).getSelectedItem());
+            assertEquals("Response", field("rightView", JComboBox.class).getSelectedItem());
+            assertEquals("Rendered", prefs.get(ManualTestingPanel.LEFT_VIEW_PREF));
+            panel.cycleView();
+            assertEquals("Template", field("leftView", JComboBox.class).getSelectedItem());
+            assertEquals("Response", field("rightView", JComboBox.class).getSelectedItem());
+            invokeRun(3);
+        });
+        waitIdle();
+        assertEquals(1, sends.get(), "render-only of the selected request sends nothing");
+    }
+
     @Test void flowWithoutBreakpointUsesTheUnpausedRunPath() throws Exception {
         AtomicInteger pauses = new AtomicInteger();
         SwingUtilities.invokeAndWait(() -> {
@@ -743,7 +776,7 @@ class ManualTestingPanelTest {
             manual.setActiveFlow(first); split.setSize(1400, 700); split.doLayout(); assertEquals(320, split.getLeftComponent().getWidth());
             var view = (FlowEditorLogPanel) split.getRightComponent(); view.showLog(true); split.doLayout(); assertEquals(320, split.getLeftComponent().getWidth());
             view.showLog(false); split.doLayout(); assertEquals(320, split.getLeftComponent().getWidth());
-            assertEquals(4, editorCount.get());
+            assertEquals(6, editorCount.get());
         });
     }
     private void invokeRun(int mode) { try { Method run=ManualTestingPanel.class.getDeclaredMethod("run",int.class);run.setAccessible(true);run.invoke(panel,mode); } catch(Exception e) { throw new AssertionError(e); } }

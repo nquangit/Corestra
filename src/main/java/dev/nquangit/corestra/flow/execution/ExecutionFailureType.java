@@ -15,5 +15,6 @@ public enum ExecutionFailureType {
     /** Required injection input or rendering was invalid. */ INPUT_ERROR,
     /** The selected session binding was invalid. */ SESSION_BINDING,
     /** Execution was cancelled or interrupted. */ CANCELLED,
-    /** A legacy or unclassified failure. */ UNKNOWN
+    /** A legacy or unclassified failure. */ UNKNOWN,
+    /** Render-only run: the request was fully prepared and deliberately not sent. */ RENDERED
 }
