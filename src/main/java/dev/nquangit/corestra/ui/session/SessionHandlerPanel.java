@@ -754,15 +754,16 @@ public final class SessionHandlerPanel extends JPanel {
         }
     }
 
-    /** Profile name plus its bind note in an accent colour ("→ Alice", "← General") or "(no user)". */
+    /** Profile name plus its bind note in an accent colour ("→ Alice") or "(no user)". */
     private final class ProfileCellRenderer extends JPanel implements ListCellRenderer<SessionProfile> {
         private final JLabel name = new JLabel();
         private final JLabel note = new JLabel();
 
         ProfileCellRenderer() {
-            super(new FlowLayout(FlowLayout.LEFT, 0, 0));
-            add(name);
-            add(note);
+            // Note in EAST: a narrow list truncates the name instead of wrapping the note out of the row.
+            super(new BorderLayout(0, 0));
+            add(name, BorderLayout.CENTER);
+            add(note, BorderLayout.EAST);
             setBorder(BorderFactory.createEmptyBorder(1, 4, 1, 4));
         }
 
@@ -1203,6 +1204,7 @@ public final class SessionHandlerPanel extends JPanel {
                     readExtractionRules());
             sessionManager.saveProfile(saved);
             updateProfileListElement(saved);
+            updateBindStrip(); // the list update above fires no selection event, so the strip would keep the old mode
             setStatus("Saved");
             return true;
         } catch (RuntimeException exception) {

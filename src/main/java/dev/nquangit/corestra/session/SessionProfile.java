@@ -391,7 +391,7 @@ public final class SessionProfile {
         bindingNotes = notes == null ? id -> "" : notes;
     }
 
-    /** Name plus its runtime bind note ("General → Alice", "Alice ← General") or "(no user)" for an idle slot. */
+    /** Name plus its runtime bind note ("General → Alice"; a bind target gets none) or "(no user)" for an idle slot. */
     @JsonIgnore
     public String displayName() {
         String note = bindingNotes.apply(id);
