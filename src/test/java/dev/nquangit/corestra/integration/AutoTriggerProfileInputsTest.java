@@ -360,6 +360,31 @@ class AutoTriggerProfileInputsTest {
         assertFalse(errors.getLast().contains("old-attempt-otp"));
     }
 
+    @Test void flowSettingsApplyToPrerequisitesLiveRequestAndDownstream() throws Exception {
+        var target = triggered(step("target"), TriggerInputBindings.none(), true);
+        var shared = new InjectRule("app", "App", true, InjectRule.Target.REQUEST_HEADER, "X-App",
+                InjectRule.ValueSourceType.TEMPLATE, "", "app-{{device}}", InjectRule.WriteStrategy.OVERWRITE);
+        var base = flow(step("login"), target, step("downstream", "shared"));
+        FlowDefinition flow = new FlowDefinition(base.id(), base.name(), "", true, base.steps(),
+                new FlowRuleSet(List.of(extract("shared", ExtractRule.SourceSide.RESPONSE)), List.of(shared),
+                        Map.of("extract-shared", List.of("login")), Map.of("device", "pixel")), null, null);
+        var done = new CountDownLatch(1);
+        wire(flow, request -> {
+            if (request.path().equals("/downstream")) done.countDown();
+            return response("HTTP/1.1 200 OK\r\nX-Value: " + request.path().substring(1) + "-output\r\n\r\n");
+        });
+
+        var action = handler.handleHttpRequestToBeSent(live(1, "payload"));
+        assertEquals(RequestAction.CONTINUE, action.action(), errors.toString());
+        assertEquals("app-pixel", sent.getFirst().headerValue("X-App"), "prerequisite through FlowEngine");
+        assertEquals("app-pixel", action.request().headerValue("X-App"), "live request");
+        handler.handleHttpResponseReceived(received(1, action.request(), "HTTP/1.1 200 OK\r\nX-Value: live-output\r\n\r\n"));
+        assertTrue(done.await(5, TimeUnit.SECONDS));
+        assertEquals("live-output", sent.getLast().headerValue("X-shared"), "shared extract ran on the live response");
+        assertEquals("app-pixel", sent.getLast().headerValue("X-App"));
+        assertTrue(errors.isEmpty(), errors.toString());
+    }
+
     private static ExtractRule jsonExtract(String key) {
         return new ExtractRule("extract-" + key, key, true, ExtractRule.SourceSide.RESPONSE,
                 ExtractRule.ExtractorType.JSON_PATH, key, key, List.of());

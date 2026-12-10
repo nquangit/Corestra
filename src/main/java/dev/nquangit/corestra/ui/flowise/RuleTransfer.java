@@ -105,6 +105,31 @@ final class RuleTransfer {
         feedback(parent, result.added() == 0 ? "Nothing pasted" : "Pasted " + result.added() + (result.added() == 1 ? " rule" : " rules"));
     }
 
+    /** Pastes clipboard rules into the active flow's Flow settings (shared extract or inject rules), appended in order. */
+    void pasteToSettings(Component parent, boolean extract) {
+        FlowDefinition flow = controller.activeFlow();
+        if (flow == null) return;
+        RuleClipboard.Parsed parsed;
+        try {
+            parsed = RuleClipboard.read(clipboardReader.get());
+        } catch (IllegalArgumentException invalid) {
+            problems.accept(parent, invalid.getMessage());
+            feedback(parent, "Nothing pasted");
+            return;
+        }
+        List<ExtractRule> extractRules = new ArrayList<>(flow.rules().sharedExtractRules());
+        List<InjectRule> injectRules = new ArrayList<>(flow.rules().sharedInjectRules());
+        int added = extract ? parsed.extract().size() : parsed.inject().size();
+        if (extract) extractRules.addAll(parsed.extract()); else injectRules.addAll(parsed.inject());
+        if (added > 0) controller.updateActiveFlowRules(flow.rules().withSharedRules(extractRules, injectRules));
+        List<String> notes = new ArrayList<>(parsed.errors().stream().map(error -> "Not pasted: " + error).toList());
+        int ignored = extract ? parsed.inject().size() : parsed.extract().size();
+        if (ignored > 0) notes.add(ignored + " " + (extract ? "inject" : "extract") + " rule(s) ignored here; paste them in the "
+                + (extract ? "inject" : "extract") + " table.");
+        if (!notes.isEmpty()) problems.accept(parent, String.join("\n", notes));
+        feedback(parent, added == 0 ? "Nothing pasted" : "Pasted " + added + (added == 1 ? " rule" : " rules"));
+    }
+
     /** Opens "Copy rules to steps…" for rules of {@code source}; applies the choice to the current flow in one update. */
     void openCopyToSteps(Component parent, FlowStep source, List<ExtractRule> extract, List<InjectRule> inject) {
         FlowDefinition flow = controller.activeFlow();

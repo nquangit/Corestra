@@ -569,7 +569,9 @@ public final class RuleEditorDialog extends JDialog {
         }
 
         Runnable updateSourceFields = () -> {
-            boolean isAwsSigV4 = targetCombo.getSelectedItem() == InjectRule.Target.REQUEST_AWS_SIGV4;
+            // Signing and header removal take no value: hide every value field.
+            boolean isAwsSigV4 = targetCombo.getSelectedItem() == InjectRule.Target.REQUEST_AWS_SIGV4
+                    || targetCombo.getSelectedItem() == InjectRule.Target.REQUEST_REMOVE_HEADER;
             boolean isStatic = sourceTypeCombo.getSelectedItem() == InjectRule.ValueSourceType.STATIC;
             boolean isTemplate = sourceTypeCombo.getSelectedItem() == InjectRule.ValueSourceType.TEMPLATE;
             boolean isInteractive = sourceTypeCombo.getSelectedItem() == InjectRule.ValueSourceType.INTERACTIVE;
@@ -617,16 +619,17 @@ public final class RuleEditorDialog extends JDialog {
 
         Runnable updateTargetFields = () -> {
             boolean isAwsSigV4 = targetCombo.getSelectedItem() == InjectRule.Target.REQUEST_AWS_SIGV4;
+            boolean noValue = isAwsSigV4 || targetCombo.getSelectedItem() == InjectRule.Target.REQUEST_REMOVE_HEADER;
             selectorLabel.setVisible(!isAwsSigV4);
             selectorField.setVisible(!isAwsSigV4);
-            valueSourceLabel.setVisible(!isAwsSigV4);
-            sourceTypeCombo.setVisible(!isAwsSigV4);
-            writeLabel.setVisible(!isAwsSigV4);
-            strategyCombo.setVisible(!isAwsSigV4);
-            valueSourceRow.setVisible(!isAwsSigV4);
-            transformsLabel.setVisible(!isAwsSigV4);
-            transformsScroll.setVisible(!isAwsSigV4);
-            transformControls.setVisible(!isAwsSigV4);
+            valueSourceLabel.setVisible(!noValue);
+            sourceTypeCombo.setVisible(!noValue);
+            writeLabel.setVisible(!noValue);
+            strategyCombo.setVisible(!noValue);
+            valueSourceRow.setVisible(!noValue);
+            transformsLabel.setVisible(!noValue);
+            transformsScroll.setVisible(!noValue);
+            transformControls.setVisible(!noValue);
             sigV4Form.setVisible(isAwsSigV4);
             updateSourceFields.run();
         };
@@ -699,6 +702,13 @@ public final class RuleEditorDialog extends JDialog {
 
             if (target.usesTargetSelector() && selector.isEmpty()) {
                 errorLabel.setText("Selector required for " + target + ".");
+                return;
+            }
+            if (target == InjectRule.Target.REQUEST_REMOVE_HEADER) {
+                onSave.accept(new InjectRule(existing != null ? existing.id() : UUID.randomUUID().toString(), name,
+                        enabledBox.isSelected(), target, selector, InjectRule.ValueSourceType.STATIC, "", "",
+                        InjectRule.WriteStrategy.OVERWRITE));
+                closeDialog(okButton);
                 return;
             }
 

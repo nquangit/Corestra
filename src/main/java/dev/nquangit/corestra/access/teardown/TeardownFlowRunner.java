@@ -169,7 +169,8 @@ public final class TeardownFlowRunner {
         }
         FlowDefinition flow = plan.flow().orElseThrow();
         AuthProfile teardownAuth = plan.authProfile().orElseThrow();
-        Map<String, String> variables = initialVariables(teardownAuth, targetDataProfile, env, scenario, legacy);
+        Map<String, String> variables = dev.nquangit.corestra.flow.FlowStepEffective.withDefaults(flow,
+                initialVariables(teardownAuth, targetDataProfile, env, scenario, legacy));
         if (canRunDirectly()) {
             return runDirect(
                     flow,
@@ -244,7 +245,8 @@ public final class TeardownFlowRunner {
         }
         FlowDefinition flow = plan.flow().orElseThrow();
         AuthProfile teardownAuth = plan.authProfile().orElseThrow();
-        Map<String, String> variables = initialVariables(teardownAuth, targetDataProfile, env, scenario, legacy);
+        Map<String, String> variables = dev.nquangit.corestra.flow.FlowStepEffective.withDefaults(flow,
+                initialVariables(teardownAuth, targetDataProfile, env, scenario, legacy));
         ArrayList<TeardownStepEvidence> steps = new ArrayList<>();
         ArrayList<String> warnings = new ArrayList<>(plan.warnings());
         for (FlowStep step : flow.steps()) {
@@ -335,7 +337,8 @@ public final class TeardownFlowRunner {
         }
         return flowSupplier.get().stream()
                 .filter(candidate -> candidate.id().equals(normalized))
-                .findFirst();
+                .findFirst()
+                .map(dev.nquangit.corestra.flow.FlowStepEffective::materialize);
     }
 
     private Optional<AuthProfile> resolveAuthProfile(

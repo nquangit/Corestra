@@ -69,6 +69,9 @@ public final class StepListPanel extends JPanel {
     private final AccessUiController accessController;
     private final Presentation presentation;
     private final JPanel listContainer;
+    private final JPanel settingsRow;
+    private final JLabel settingsLabel = new JLabel("\u2699 Flow settings");
+    private final JLabel settingsBadge = new JLabel();
 
     private List<FlowStep> renderedSteps;
     private boolean renderedDark;
@@ -150,6 +153,10 @@ public final class StepListPanel extends JPanel {
         scroll.getViewport().setOpaque(true);
 
         add(scroll, BorderLayout.CENTER);
+        // Pinned above the steps but outside listContainer, so component index == step index stays true
+        // and the row can never be dragged, dropped on or deleted.
+        settingsRow = buildSettingsRow();
+        add(settingsRow, BorderLayout.NORTH);
         // Rows have their own listeners, so only presses on the empty area reach these components.
         MouseAdapter emptyArea = new MouseAdapter() {
             @Override public void mousePressed(MouseEvent e) { maybeShow(e); }
@@ -250,6 +257,7 @@ public final class StepListPanel extends JPanel {
 
         Color listBg = UIManager.getColor("List.background");
         if (listBg == null) listBg = dark ? new Color(0x1A2030) : new Color(0xF8FAFC);
+        refreshSettingsRow(active, dark, listBg);
         if (steps.equals(renderedSteps) && dark == renderedDark && Objects.equals(listBg, renderedBackground)) {
             boolean selectionChanged = !Objects.equals(previousSelection, selectedStepId);
             if (!selectionChanged && renderedStatuses.equals(executionStatuses) && renderedLaneStatuses.equals(laneStatuses)) return;
@@ -286,6 +294,44 @@ public final class StepListPanel extends JPanel {
     // ─────────────────────────────────────────────────────────────────────────
     // Row builder
     // ─────────────────────────────────────────────────────────────────────────
+
+    private JPanel buildSettingsRow() {
+        JPanel row = new JPanel(new BorderLayout(8, 0));
+        row.setName("flowSettingsRow");
+        row.setOpaque(true);
+        settingsLabel.setFont(settingsLabel.getFont().deriveFont(Font.BOLD));
+        settingsBadge.setOpaque(true);
+        settingsBadge.setBorder(BorderFactory.createEmptyBorder(1, 6, 1, 6));
+        row.add(settingsLabel, BorderLayout.CENTER);
+        row.add(settingsBadge, BorderLayout.EAST);
+        row.setToolTipText("Header & rules applied to every step, and default variables of each run");
+        row.addMouseListener(new MouseAdapter() {
+            @Override public void mousePressed(MouseEvent e) {
+                if (SwingUtilities.isLeftMouseButton(e) && controller.activeFlow() != null) controller.selectFlowSettings();
+            }
+        });
+        return row;
+    }
+
+    private void refreshSettingsRow(FlowDefinition active, boolean dark, Color listBg) {
+        settingsRow.setVisible(active != null);
+        if (active == null) return;
+        boolean selected = controller.flowSettingsSelected();
+        Color sep = dark ? new Color(0x1E293B) : new Color(0xE9EEF5);
+        boolean roomy = presentation == Presentation.FLOWISE;
+        settingsRow.setBackground(selected ? (dark ? new Color(0x173D66) : new Color(0xD0E3FF)) : listBg);
+        settingsRow.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, selected ? 4 : 0, 2, 0, selected ? (dark ? new Color(0x79B8FF) : new Color(0x2563BE)) : sep),
+                BorderFactory.createEmptyBorder(roomy ? 9 : 6, (roomy ? 10 : 8) - (selected ? 4 : 0), roomy ? 9 : 6, roomy ? 9 : 7)));
+        int count = active.rules().activeCount();
+        settingsBadge.setText(Integer.toString(count));
+        settingsBadge.setVisible(count > 0);
+        settingsBadge.setToolTipText(count + " enabled shared rule(s) and default variable(s)");
+        settingsBadge.setBackground(dark ? new Color(0x1E3A5F) : new Color(0xDBEAFE));
+        settingsBadge.setForeground(dark ? new Color(0xBFDBFE) : new Color(0x1E40AF));
+        settingsRow.revalidate();
+        settingsRow.repaint();
+    }
 
     private JPanel buildRow(FlowStep step, int index, boolean dark, Color listBg) {
         boolean selected = step.id().equals(selectedStepId);

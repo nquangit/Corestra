@@ -29,7 +29,8 @@ public final class FlowTargetHasher {
         update(digest, flow.name());
         update(digest, flow.description());
         update(digest, Boolean.toString(flow.enabled()));
-        for (FlowStep step : flow.steps()) {
+        // Shared rules are hashed as part of each step they apply to; flows without settings hash as before.
+        for (FlowStep step : dev.nquangit.corestra.flow.FlowStepEffective.materialize(flow).steps()) {
             update(digest, step.id());
             update(digest, step.name());
             update(digest, Boolean.toString(step.enabled()));
@@ -63,6 +64,10 @@ public final class FlowTargetHasher {
                 update(digest, rule.targetVariableName());
             }
         }
+        flow.rules().defaultVariables().forEach((key, value) -> {
+            update(digest, "default:" + key);
+            update(digest, value);
+        });
         return HexFormat.of().formatHex(digest.digest());
     }
 

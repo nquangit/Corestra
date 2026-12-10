@@ -112,7 +112,8 @@ public final class FlowWorkspacePanel extends JPanel {
         // Send via shares the Editor/Flow Log strip instead of taking its own row.
         editorLog = new FlowEditorLogPanel(rightSplit, new FlowLogPanel(controller, executionLog, api),
                 new RequestSendModeControl(controller));
-        mainSplit = new StableSidebarSplitPane(stepList, editorLog, SIDEBAR_WIDTH);
+        mainSplit = new StableSidebarSplitPane(stepList,
+                FlowSettingsPanel.withStepDetail(controller, editorLog, new FlowSettingsPanel(controller, accessController)), SIDEBAR_WIDTH);
         mainSplit.setMaxSidebarRatio(MAX_SIDEBAR_RATIO);
         mainSplit.setName("flowRequestListSplit");
 

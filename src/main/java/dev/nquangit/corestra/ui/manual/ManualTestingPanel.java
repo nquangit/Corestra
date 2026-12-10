@@ -241,8 +241,9 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         details.addTab("Extract / Inject Rules", rules);
         details.addTab("Conditions & Actions", new ConditionActionPanel(controller));
         JSplitPane right = new JSplitPane(JSplitPane.VERTICAL_SPLIT, editors, details); right.setResizeWeight(.75); right.setOneTouchExpandable(true);
-        JSplitPane split = new StableSidebarSplitPane(left,
-                new FlowEditorLogPanel(right, flowLog = new FlowLogPanel(controller, log, api), new RequestSendModeControl(controller)), 270);
+        JSplitPane split = new StableSidebarSplitPane(left, dev.nquangit.corestra.ui.flowise.FlowSettingsPanel.withStepDetail(controller,
+                new FlowEditorLogPanel(right, flowLog = new FlowLogPanel(controller, log, api), new RequestSendModeControl(controller)),
+                new dev.nquangit.corestra.ui.flowise.FlowSettingsPanel(controller, access)), 270);
         split.setName("manualRequestListSplit");
         add(split, BorderLayout.CENTER); status.setEditable(false);
         JPanel statusRow = new JPanel(new BorderLayout(4, 0)); statusRow.add(status, BorderLayout.CENTER); statusRow.add(totpSendNow, BorderLayout.EAST);

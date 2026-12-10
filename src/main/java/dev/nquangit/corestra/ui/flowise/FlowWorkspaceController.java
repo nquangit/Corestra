@@ -36,6 +36,8 @@ public final class FlowWorkspaceController {
 
     private FlowDefinition activeFlow;
     private FlowStep selectedStep;
+    // The pinned "Flow settings" row is selected instead of a step (selectedStep is then null).
+    private boolean flowSettingsSelected;
     private ExecutionResult lastExecutionResult;
     // Transient per-step responses captured from Burp context menus (not persisted).
     private final Map<String, HttpResponse> capturedResponses = new HashMap<>();
@@ -102,6 +104,7 @@ public final class FlowWorkspaceController {
      */
     public void setActiveFlow(FlowDefinition flow) {
         this.activeFlow = flow;
+        this.flowSettingsSelected = false;
         this.selectedStep = flow == null || flow.steps().isEmpty()
                 ? null
                 : flow.steps().getFirst();
@@ -138,7 +141,28 @@ public final class FlowWorkspaceController {
      */
     public void setSelectedStep(FlowStep step) {
         this.selectedStep = step;
+        this.flowSettingsSelected = false;
         notifyListeners();
+    }
+
+    /** Selects the active flow's pinned "Flow settings" row; clears the step selection. */
+    public void selectFlowSettings() {
+        if (activeFlow == null) return;
+        this.selectedStep = null;
+        this.flowSettingsSelected = true;
+        notifyListeners();
+    }
+
+    /** Whether the "Flow settings" row of the active flow is selected (then {@link #selectedStep()} is null). */
+    public boolean flowSettingsSelected() {
+        return flowSettingsSelected && activeFlow != null;
+    }
+
+    /** Saves new Flow settings for the active flow. */
+    public void updateActiveFlowRules(dev.nquangit.corestra.flow.FlowRuleSet rules) {
+        if (activeFlow == null) return;
+        updateFlow(new FlowDefinition(activeFlow.id(), activeFlow.name(), activeFlow.description(), activeFlow.enabled(),
+                activeFlow.steps(), rules, activeFlow.aggregation(), activeFlow.triggerConfig()));
     }
 
     /**

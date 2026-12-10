@@ -36,9 +36,10 @@ public final class FlowInputValidator {
      */
     public static List<String> missingExternalVariables(FlowDefinition flow, Map<String, String> variables, String outputScope) {
         LinkedHashSet<String> available = new LinkedHashSet<>();
-        variables.forEach((key, value) -> { if (value != null && !value.isBlank()) available.add(key); });
+        dev.nquangit.corestra.flow.FlowStepEffective.withDefaults(flow, variables)
+                .forEach((key, value) -> { if (value != null && !value.isBlank()) available.add(key); });
         LinkedHashSet<String> missing = new LinkedHashSet<>();
-        for (FlowStep step : flow.steps()) {
+        for (FlowStep step : dev.nquangit.corestra.flow.FlowStepEffective.materialize(flow).steps()) {
             if (!step.enabled()) continue;
             for (String key : referencedKeys(step)) {
                 if (!available.contains(key)) missing.add(key);

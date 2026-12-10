@@ -53,7 +53,7 @@ public final class AuthProviderFlowAnalyzer {
         if (flows != null) {
             for (FlowDefinition flow : flows) {
                 if (flow != null) {
-                    byId.put(flow.id(), flow);
+                    byId.put(flow.id(), dev.nquangit.corestra.flow.FlowStepEffective.materialize(flow));
                 }
             }
         }

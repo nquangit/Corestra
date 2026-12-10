@@ -14,6 +14,7 @@ public final class FlowInputDiagnostics {
 
     /** Returns producer names and statuses for missing keys; never includes captured bodies or resolved values. */
     public static String describe(FlowDefinition flow, FlowStep consumer, ExecutionContext context) {
+        flow = dev.nquangit.corestra.flow.FlowStepEffective.materialize(flow);
         List<String> descriptions = new ArrayList<>();
         for (String key : FlowInputValidator.missingStepVariables(consumer, context.variables())) {
             descriptions.add(describeKey(flow, consumer, context, key));

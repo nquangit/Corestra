@@ -95,6 +95,9 @@ Rule đã có cùng nguồn sẽ được bỏ qua, kể cả khi tên variable 
 
 ## 3. Placeholder, biến và transform
 
+Header/rule dùng chung và biến mặc định cho cả flow: chọn mục **⚙ Flow settings** ở đầu danh sách
+request (xem [Flow settings](FLOW_SETTINGS.md)). Biến của lane (khác rỗng) thắng biến mặc định.
+
 Cú pháp cơ bản:
 
 ```http

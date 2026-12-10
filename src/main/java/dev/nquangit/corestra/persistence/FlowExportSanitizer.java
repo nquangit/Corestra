@@ -38,11 +38,17 @@ public final class FlowExportSanitizer {
      * @return sanitized flow
      */
     public FlowDefinition sanitizeFlow(FlowDefinition flow, boolean excludeSecrets) {
+        java.util.LinkedHashMap<String, String> defaults = new java.util.LinkedHashMap<>();
+        // Default variables are literal values like credentials: always treated as sensitive.
+        flow.rules().defaultVariables().forEach((key, value) ->
+                defaults.put(key, sanitizeConfiguredValue(key, value, excludeSecrets, true)));
         FlowRuleSet rules = new FlowRuleSet(
                 flow.rules().sharedExtractRules(),
                 flow.rules().sharedInjectRules().stream()
                         .map(rule -> sanitizeInjectRule(rule, excludeSecrets))
-                        .toList());
+                        .toList(),
+                flow.rules().excludedSteps(),
+                defaults);
         return new FlowDefinition(
                 flow.id(),
                 flow.name(),

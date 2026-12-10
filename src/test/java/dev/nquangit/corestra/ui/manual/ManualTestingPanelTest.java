@@ -800,7 +800,7 @@ class ManualTestingPanelTest {
             field("response", HttpResponseEditor.class).uiComponent().setMinimumSize(new java.awt.Dimension(1800, 800));
             panel.copyFrom(source.flows().getFirst()); split.doLayout(); assertEquals(320, split.getLeftComponent().getWidth());
             manual.setActiveFlow(first); split.setSize(1400, 700); split.doLayout(); assertEquals(320, split.getLeftComponent().getWidth());
-            var view = (FlowEditorLogPanel) split.getRightComponent(); view.showLog(true); split.doLayout(); assertEquals(320, split.getLeftComponent().getWidth());
+            var view = (FlowEditorLogPanel) ((java.awt.Container) split.getRightComponent()).getComponent(0); view.showLog(true); split.doLayout(); assertEquals(320, split.getLeftComponent().getWidth());
             view.showLog(false); split.doLayout(); assertEquals(320, split.getLeftComponent().getWidth());
             assertEquals(6, editorCount.get());
         });

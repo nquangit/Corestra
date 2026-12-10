@@ -48,7 +48,7 @@ public final class FlowDependencyAnalyzer {
             FlowDefinition flow,
             List<AccessRequestTemplate> accessTemplates,
             RenderMode mode) {
-        Objects.requireNonNull(flow, "flow");
+        flow = dev.nquangit.corestra.flow.FlowStepEffective.materialize(Objects.requireNonNull(flow, "flow"));
         RenderMode renderMode = Objects.requireNonNullElse(mode, RenderMode.STRICT);
         List<String> warnings = new ArrayList<>();
         List<FlowStepVariableMetadata> metadata = new ArrayList<>();

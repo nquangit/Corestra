@@ -280,7 +280,7 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
             // workspace changed in flight. Endpoint keys cannot distinguish concurrent scans.
             FlowDefinition flow = pending.flow;
             List<FlowStep> steps = flow.steps();
-            FlowStep triggeredStep = steps.get(pending.matchedStepIndex);
+            FlowStep triggeredStep = dev.nquangit.corestra.flow.FlowStepEffective.of(flow, steps.get(pending.matchedStepIndex));
             HttpMessageSnapshot liveResponseSnapshot = HttpMessageSnapshots.response(responseReceived, triggeredStep.extractRules());
             ExecutionContext updatedCtx = applyExtractRulesToContext(
                     triggeredStep, pending.requestSnapshot, liveResponseSnapshot, pending.ctx, ExtractRule.SourceSide.RESPONSE);
@@ -382,10 +382,11 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
 
         flow = TriggerInputService.applyTargetExclusions(flow, matchedIndex, rule.inputBindings());
         steps = flow.steps();
-        matchedStep = steps.get(matchedIndex);
+        matchedStep = dev.nquangit.corestra.flow.FlowStepEffective.of(flow, steps.get(matchedIndex));
 
         // Phase 1: run prerequisite steps with stored templates.
-        Map<String, String> inputs = triggerInputs.resolve(rule.inputBindings());
+        Map<String, String> inputs = dev.nquangit.corestra.flow.FlowStepEffective.withDefaults(flow,
+                triggerInputs.resolve(rule.inputBindings()));
         TriggerInputService.requireInputs(flow, matchedIndex, stopIdx, inputs);
         ExecutionContext ctx = new ExecutionContext(UUID.randomUUID().toString(), flow.id(),
                 Map.of(dev.nquangit.corestra.flow.execution.FlowInputValidator.REQUIRE_INPUTS, "true",
