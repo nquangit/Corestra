@@ -1,19 +1,24 @@
 package dev.nquangit.corestra.ui.flowise;
 
 import burp.api.montoya.MontoyaApi;
-import burp.api.montoya.ui.editor.EditorOptions;
-import burp.api.montoya.ui.editor.HttpRequestEditor;
-import burp.api.montoya.ui.editor.HttpResponseEditor;
-import dev.nquangit.corestra.flow.rule.ExtractRule;
-import dev.nquangit.corestra.http.extract.RegexSelection;
 import burp.api.montoya.core.ByteArray;
 import burp.api.montoya.http.message.HttpMessage;
 import burp.api.montoya.ui.Selection;
+import burp.api.montoya.ui.editor.EditorOptions;
+import burp.api.montoya.ui.editor.HttpRequestEditor;
+import burp.api.montoya.ui.editor.HttpResponseEditor;
+import dev.nquangit.corestra.flow.execution.FlowExecutionLog;
+import dev.nquangit.corestra.flow.rule.ExtractRule;
+import dev.nquangit.corestra.http.extract.RegexSelection;
+
 import javax.swing.BorderFactory;
+import javax.swing.JComboBox;
+import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JSplitPane;
 import java.awt.BorderLayout;
 import java.awt.Dimension;
+import java.awt.FlowLayout;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -27,16 +32,32 @@ public final class RequestResponsePanel extends JPanel {
     private final RequestResponseController reqRespController;
     private final HttpRequestEditor requestEditor;
     private final HttpResponseEditor responseEditor;
+    private final JComboBox<String> requestView = new JComboBox<>(new String[]{"Template", "Last sent"});
+    private final JComboBox<String> responseView = new JComboBox<>(new String[]{"Saved", "Last run"});
+    private final JLabel lastRunLabel = new JLabel();
 
-    public RequestResponsePanel(FlowWorkspaceController workspaceController, MontoyaApi api) {
+    public RequestResponsePanel(
+            FlowWorkspaceController workspaceController,
+            MontoyaApi api,
+            FlowExecutionLog executionLog) {
         super(new BorderLayout());
         Objects.requireNonNull(workspaceController, "workspaceController");
         Objects.requireNonNull(api, "api");
+        Objects.requireNonNull(executionLog, "executionLog");
 
         requestEditor = api.userInterface().createHttpRequestEditor(EditorOptions.READ_ONLY);
         responseEditor = api.userInterface().createHttpResponseEditor(EditorOptions.READ_ONLY);
 
-        reqRespController = new RequestResponseController(workspaceController, requestEditor, responseEditor, api);
+        reqRespController = new RequestResponseController(
+                workspaceController, requestEditor, responseEditor, api, executionLog, lastRunLabel::setText);
+        requestView.addActionListener(event -> {
+            reqRespController.setShowLastSent("Last sent".equals(requestView.getSelectedItem()));
+            updateLastRunLabelVisibility();
+        });
+        responseView.addActionListener(event -> {
+            reqRespController.setShowLastRun("Last run".equals(responseView.getSelectedItem()));
+            updateLastRunLabelVisibility();
+        });
 
         // Wrap both editors in panels with equal preferred widths.
         // JSplitPane.resetToPreferredSizes() places the divider at:
@@ -58,7 +79,24 @@ public final class RequestResponsePanel extends JPanel {
         splitPane.setResizeWeight(0.5);
         splitPane.setBorder(BorderFactory.createEmptyBorder());
 
+        JPanel selectors = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+        selectors.add(new JLabel("Request:"));
+        selectors.add(requestView);
+        selectors.add(new JLabel("Response:"));
+        selectors.add(responseView);
+        JPanel previewBar = new JPanel(new BorderLayout(8, 0));
+        previewBar.setBorder(BorderFactory.createEmptyBorder(2, 4, 2, 4));
+        previewBar.add(selectors, BorderLayout.WEST);
+        previewBar.add(lastRunLabel, BorderLayout.CENTER);
+        updateLastRunLabelVisibility();
+
+        add(previewBar, BorderLayout.NORTH);
         add(splitPane, BorderLayout.CENTER);
+    }
+
+    private void updateLastRunLabelVisibility() {
+        lastRunLabel.setVisible("Last sent".equals(requestView.getSelectedItem())
+                || "Last run".equals(responseView.getSelectedItem()));
     }
 
     /**

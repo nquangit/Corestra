@@ -9,9 +9,13 @@ import burp.api.montoya.ui.editor.HttpRequestEditor;
 import burp.api.montoya.ui.editor.HttpResponseEditor;
 import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
+import dev.nquangit.corestra.flow.execution.FlowExecutionLog;
 
+import javax.swing.SwingUtilities;
+import java.time.ZoneId;
 import java.util.Base64;
 import java.util.Objects;
+import java.util.function.Consumer;
 
 /**
  * Keeps the {@link HttpRequestEditor} and {@link HttpResponseEditor} in sync with the step
@@ -33,10 +37,18 @@ public final class RequestResponseController {
     private final HttpRequestEditor requestEditor;
     private final HttpResponseEditor responseEditor;
     private final MontoyaApi api;
+    private final FlowExecutionLog executionLog;
+    private final Consumer<String> previewLabel;
     private boolean initialized;
+    private boolean showLastSent;
+    private boolean showLastRun;
+    private boolean displayedLastSent;
+    private boolean displayedLastRun;
     private StoredRequestTemplate displayedRequest;
     private HttpResponse displayedCaptured;
     private String displayedResponseRaw;
+    private String displayedLastRequest;
+    private String displayedLastResponse;
 
     /**
      * Creates a controller that wires the supplied editors to the workspace controller.
@@ -45,19 +57,44 @@ public final class RequestResponseController {
      * @param requestEditor       the Burp-native request editor to keep in sync
      * @param responseEditor      the Burp-native response editor to keep in sync
      * @param api                 the Montoya API used for Repeater integration
+     * @param executionLog        shared Flow Log used for last-run previews
+     * @param previewLabel        receives the last-run status label
      * @throws NullPointerException if any argument is {@code null}
      */
     public RequestResponseController(
             FlowWorkspaceController workspaceController,
             HttpRequestEditor requestEditor,
             HttpResponseEditor responseEditor,
-            MontoyaApi api) {
+            MontoyaApi api,
+            FlowExecutionLog executionLog,
+            Consumer<String> previewLabel) {
         this.workspaceController = Objects.requireNonNull(workspaceController, "workspaceController");
         this.requestEditor = Objects.requireNonNull(requestEditor, "requestEditor");
         this.responseEditor = Objects.requireNonNull(responseEditor, "responseEditor");
         this.api = Objects.requireNonNull(api, "api");
+        this.executionLog = Objects.requireNonNull(executionLog, "executionLog");
+        this.previewLabel = Objects.requireNonNull(previewLabel, "previewLabel");
 
         workspaceController.addFlowChangeListener(this::refresh);
+        executionLog.addListener(() -> {
+            if (SwingUtilities.isEventDispatchThread()) {
+                refresh();
+            } else {
+                SwingUtilities.invokeLater(this::refresh);
+            }
+        });
+        refresh();
+    }
+
+    /** Chooses whether the request editor shows the last sent request or the stored template. */
+    public void setShowLastSent(boolean showLastSent) {
+        this.showLastSent = showLastSent;
+        refresh();
+    }
+
+    /** Chooses whether the response editor shows the last run response or the saved response. */
+    public void setShowLastRun(boolean showLastRun) {
+        this.showLastRun = showLastRun;
         refresh();
     }
 
@@ -81,23 +118,40 @@ public final class RequestResponseController {
     // -------------------------------------------------------------------------
 
     private void refresh() {
+        var flow = workspaceController.activeFlow();
         FlowStep step = workspaceController.selectedStep();
+        LastRunPreview lastRun = LastRunPreview.select(executionLog.snapshot(),
+                flow == null ? null : flow.id(), step == null ? null : step.id(), ZoneId.systemDefault());
+        String lastRequest = lastRun.entry().map(FlowExecutionLog.Entry::request).orElse("");
+        String lastResponse = lastRun.entry().map(FlowExecutionLog.Entry::response).orElse("");
         StoredRequestTemplate request = step == null ? null : step.requestTemplate();
         HttpResponse captured = step == null ? null : workspaceController.getCapturedResponse(step.id());
         String raw = step == null ? null : step.lastResponseRaw();
-        if (!initialized || !Objects.equals(displayedRequest, request)) {
-            requestEditor.setRequest(request == null
-                    ? HttpRequest.httpRequest("GET / HTTP/1.1\r\nHost: example.com\r\n\r\n")
-                    : templateToMontoyaRequest(request));
+        if (!initialized || displayedLastSent != showLastSent
+                || (showLastSent ? !Objects.equals(displayedLastRequest, lastRequest)
+                : !Objects.equals(displayedRequest, request))) {
+            requestEditor.setRequest(showLastSent
+                    ? HttpRequest.httpRequest(lastRequest)
+                    : request == null
+                            ? HttpRequest.httpRequest("GET / HTTP/1.1\r\nHost: example.com\r\n\r\n")
+                            : templateToMontoyaRequest(request));
             displayedRequest = request;
+            displayedLastRequest = lastRequest;
         }
-        if (!initialized || displayedCaptured != captured
-                || (captured == null && !Objects.equals(displayedResponseRaw, raw))) {
-            HttpResponse response = captured != null ? captured : decodeResponse(raw);
-            responseEditor.setResponse(response != null ? response : HttpResponse.httpResponse(""));
+        if (!initialized || displayedLastRun != showLastRun
+                || (showLastRun ? !Objects.equals(displayedLastResponse, lastResponse)
+                : displayedCaptured != captured || (captured == null && !Objects.equals(displayedResponseRaw, raw)))) {
+            HttpResponse response = showLastRun
+                    ? HttpResponse.httpResponse(lastResponse)
+                    : captured != null ? captured : decodeResponse(raw);
+            responseEditor.setResponse(response == null ? HttpResponse.httpResponse("") : response);
             displayedCaptured = captured;
             displayedResponseRaw = raw;
+            displayedLastResponse = lastResponse;
         }
+        displayedLastSent = showLastSent;
+        displayedLastRun = showLastRun;
+        previewLabel.accept(lastRun.label());
         initialized = true;
     }
 

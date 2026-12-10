@@ -87,7 +87,7 @@ public final class FlowWorkspacePanel extends JPanel {
         Objects.requireNonNull(api, "api");
 
         StepListPanel stepList = new StepListPanel(controller, accessController, StepListPanel.Presentation.FLOWISE);
-        RequestResponsePanel reqResp = new RequestResponsePanel(controller, api);
+        RequestResponsePanel reqResp = new RequestResponsePanel(controller, api, executionLog);
         detailTabs = buildDetailTabs(controller, api, reqResp, accessController,
                 Objects.requireNonNull(executionLog, "executionLog"));
 

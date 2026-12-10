@@ -214,6 +214,8 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
 ## UI conventions (`ui.*`)
 
 - `FlowWorkspaceController` owns active flow / selected step / results; publish via its listeners.
+- Flowise request/response editors (`RequestResponsePanel`): Template/Last sent and Saved/Last run combos; last-run
+  views read the shared Flow Log via `LastRunPreview` (view only: no render, never rewrites `lastResponseRaw`).
   `setActiveFlow()` clears `selectedStep` — validate step membership before refreshing fields.
 - `StepListPanel` drag listener: pass interactive children (checkboxes) as `excluded` to
   `installOnTree(c, ma, excluded)`.
