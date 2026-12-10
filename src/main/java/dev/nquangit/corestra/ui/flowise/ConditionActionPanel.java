@@ -70,7 +70,7 @@ public final class ConditionActionPanel extends JPanel {
         table.getTableHeader().setReorderingAllowed(false);
         RowActions.on(table).add("Add rule", this::addRule).edit(this::editRule)
                 .item("Duplicate", this::duplicateRule)
-                .item("Enable / disable", this::toggleRule).separator().remove(this::removeRule)
+                .item("Enable / disable", this::toggleRule).remove(this::removeRule)
                 .clearAll("rules", this::clearAllRules).install();
 
         add(EmptyHint.wrap(table, "No rules. Right-click to add one; rules run after this step's response."),
@@ -367,7 +367,7 @@ public final class ConditionActionPanel extends JPanel {
                     "200",
                     false,
                     false,
-                    UUID.randomUUID().toString()})).separator().remove(() -> removeSelected(table, model))
+                    UUID.randomUUID().toString()})).remove(() -> removeSelected(table, model))
                     .clearAll("conditions", this::clearAll).install();
             add(EmptyHint.wrap(table, "No conditions. Right-click to add one."), BorderLayout.CENTER);
         }
@@ -500,7 +500,7 @@ public final class ConditionActionPanel extends JPanel {
                             "",
                             UUID.randomUUID().toString()}))
                     .item("Move up", () -> moveSelected(-1)).item("Move down", () -> moveSelected(1))
-                    .separator().remove(() -> removeSelected(table, model))
+                    .remove(() -> removeSelected(table, model))
                     .clearAll("actions", this::clearAll).install();
             add(EmptyHint.wrap(table, "No actions. Right-click to add one."), BorderLayout.CENTER);
         }

@@ -83,7 +83,7 @@ public final class AuthOutcomeRulesTable extends JPanel {
                 row -> ruleType(row) == AuthRuleType.JSON_PATH ? "Optional: a match must equal this value (blank = path exists)"
                         : "Optional: when set, used instead of Expression");
 
-        RowActions.on(table).add("Add rule", this::addRow).separator().remove(this::removeSelectedRow)
+        RowActions.on(table).add("Add rule", this::addRow).remove(this::removeSelectedRow)
                 .clearAll("rules", this::clearAllRows).install();
         add(new JScrollPane(table), BorderLayout.CENTER);
         setRules(rules);

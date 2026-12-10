@@ -272,7 +272,6 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
                     nameField.requestFocusInWindow();
                 })
                 .item("Duplicate", this::duplicateWatch)
-                .separator()
                 .remove("Delete", this::deleteWatch)
                 .clearAll("watches", this::deleteAllWatches)
                 .install();
@@ -422,7 +421,6 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
                 })
                 .item("Move up", () -> move(table, model, -1))
                 .item("Move down", () -> move(table, model, 1))
-                .separator()
                 .remove(() -> {
                     stopEditing(table);
                     int row = table.getSelectedRow();
@@ -448,7 +446,7 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
             history.clear();
             resultsModel.fireTableDataChanged();
             showResultDetail();
-        }).install();
+        }).group(dev.nquangit.corestra.ui.component.MenuGroup.DELETE).install();
         resultsTable.setPreferredScrollableViewportSize(new Dimension(300, 120));
         JTable detailTable = new JTable(detailModel);
         detailTable.setPreferredScrollableViewportSize(new Dimension(300, 80));

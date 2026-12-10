@@ -185,7 +185,6 @@ public final class GlobalRetryPanel extends JPanel {
                 }))
                 .item("Move up", () -> mutateProfiles(() -> move(profiles, profileIndex, -1)))
                 .item("Move down", () -> mutateProfiles(() -> move(profiles, profileIndex, 1)))
-                .separator()
                 .remove(() -> mutateProfiles(() -> {
                     if (profileIndex < 0) return profileIndex;
                     profiles.remove(profileIndex);
@@ -264,7 +263,6 @@ public final class GlobalRetryPanel extends JPanel {
                 }))
                 .item("Move up", () -> mutateRules(() -> move(rules, ruleIndex, -1)))
                 .item("Move down", () -> mutateRules(() -> move(rules, ruleIndex, 1)))
-                .separator()
                 .remove(() -> mutateRules(() -> {
                     if (ruleIndex < 0) return ruleIndex;
                     rules.remove(ruleIndex);
@@ -335,7 +333,6 @@ public final class GlobalRetryPanel extends JPanel {
                 }))
                 .add("Add OR group", () -> editConditions(() -> conditionModel.add(
                         new ConditionRow(Math.min(RetryCondition.MAX_GROUP, conditionModel.lastGroup() + 1)))))
-                .separator()
                 .remove("Remove condition", () -> editConditions(() -> {
                     int row = conditionTable.getSelectedRow();
                     if (row >= 0) conditionModel.remove(row);

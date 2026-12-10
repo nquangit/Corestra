@@ -52,7 +52,6 @@ final class DataProfilesPanel extends JPanel implements AccessTabPanel {
                 .edit(() -> selectedProfile().ifPresent(this::showEditor))
                 .item("Duplicate", () -> duplicate(false))
                 .item("Duplicate as blank template", () -> duplicate(true))
-                .separator()
                 .remove("Delete", () -> selectedProfile().ifPresent(this::deleteProfile))
                 .clearAll("data profiles", this::deleteAllProfiles)
                 .install();

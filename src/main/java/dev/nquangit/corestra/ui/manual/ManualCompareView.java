@@ -401,11 +401,9 @@ public final class ManualCompareView extends JPanel implements AutoCloseable {
         RowActions.on(matrix)
                 .item("Compare with reference", () -> { if (selectedLaneId() != null) showPair(referenceId(), selectedLaneId(), selectedStepId()); })
                 .item("Compare with…", this::compareWith)
-                .separator()
-                .item("Send this step's responses (all actors) to Comparer", () -> sendStep(selectedStepId()))
+                .item("Send this step's responses (all actors) to Comparer", () -> sendStep(selectedStepId())).group(dev.nquangit.corestra.ui.component.MenuGroup.RUN)
                 .item("Ignore a JSON path from this response…", () -> ignoreJsonPath(null))
-                .separator()
-                .item("Promote to Access Testing…", () -> promote.accept(selectedStepId()))
+                .item("Promote to Access Testing…", () -> promote.accept(selectedStepId())).group(dev.nquangit.corestra.ui.component.MenuGroup.SUGGEST)
                 .install();
     }
 

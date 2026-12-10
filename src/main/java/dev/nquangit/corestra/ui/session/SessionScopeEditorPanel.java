@@ -89,7 +89,6 @@ final class SessionScopeEditorPanel extends JPanel {
         RowActions.on(ruleList)
                 .add("Add scope rule", this::addRuleAction)
                 .edit("Rename rule…", this::renameSelectedRule)
-                .separator()
                 .remove("Remove rule", this::removeRuleAction)
                 .clearAll("scope rules", this::clearRulesAction)
                 .install();
@@ -97,7 +96,6 @@ final class SessionScopeEditorPanel extends JPanel {
                 .add("Add condition", this::addConditionAction)
                 .add("Add scope rule", this::addRuleAction)
                 .item("Move condition to…", this::moveSelectedCondition)
-                .separator()
                 .remove("Remove condition", this::removeConditionAction)
                 .clearAll("conditions", this::clearConditionsAction)
                 .install();

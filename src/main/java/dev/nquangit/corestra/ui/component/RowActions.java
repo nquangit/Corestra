@@ -35,12 +35,14 @@ import java.util.function.IntPredicate;
  * Row-level actions for tables and lists, replacing Add/Edit/Remove button bars:
  * right-click opens a context menu (rows are selected first), double-click or Enter runs Edit,
  * Delete runs Remove, Ctrl+C / Ctrl+Shift+C run the copy actions. Right-clicking empty space still offers actions that need no selection.
+ * Menu items are ordered and colored by {@link MenuGroup}; separators fall between groups.
  *
  * <pre>RowActions.on(table).add("Add provider", this::add).edit(this::edit).remove(this::remove).install();</pre>
  */
 public final class RowActions {
-    private record Item(String label, Runnable action, boolean needsSelection, boolean needsRows, KeyStroke accelerator) {
-        Item(String label, Runnable action, boolean needsSelection) { this(label, action, needsSelection, false, null); }
+    private record Item(String label, Runnable action, boolean needsSelection, boolean needsRows, KeyStroke accelerator, MenuGroup group) {
+        Item(String label, Runnable action, boolean needsSelection, MenuGroup group) { this(label, action, needsSelection, false, null, group); }
+        Item withGroup(MenuGroup value) { return new Item(label, action, needsSelection, needsRows, accelerator, value); }
     }
 
     /** Text to put on the clipboard for one row, and the feedback shown after copying it. */
@@ -91,9 +93,25 @@ public final class RowActions {
                 list::getSelectedIndices);
     }
 
-    /** Adds an action that needs no selection (for example "Add provider"). */
+    /** Adds an action that needs no selection (for example "Add provider"); group {@link MenuGroup#CREATE}. */
     public RowActions add(String label, Runnable action) {
-        items.add(new Item(label, action, false));
+        items.add(new Item(label, action, false, MenuGroup.CREATE));
+        return this;
+    }
+
+    /**
+     * Adds an action that needs no selection and is also bound to {@code key} while the component has focus, so it
+     * works on an empty table (for example "Paste rules").
+     */
+    public RowActions add(String label, KeyStroke key, Runnable action) {
+        Item item = new Item(label, action, false, false, java.util.Objects.requireNonNull(key, "key"), MenuGroup.CREATE);
+        items.add(item); keyed.add(item);
+        return this;
+    }
+
+    /** Puts the item added last into {@code group}, which decides its color and position in the menu. */
+    public RowActions group(MenuGroup group) {
+        items.set(items.size() - 1, items.getLast().withGroup(java.util.Objects.requireNonNull(group, "group")));
         return this;
     }
 
@@ -105,28 +123,29 @@ public final class RowActions {
     /** Adds a labelled edit action; also bound to double-click and Enter. */
     public RowActions edit(String label, Runnable action) {
         edit = action;
-        items.add(new Item(label, action, true));
+        items.add(new Item(label, action, true, MenuGroup.EDIT));
         return this;
     }
 
-    /** Adds an action that applies to the selected row(s). */
+    /**
+     * Adds an action that applies to the selected row(s); group {@link MenuGroup#EDIT}, or {@link MenuGroup#CREATE}
+     * for labels starting with "Duplicate". Use {@link #group} for anything else.
+     */
     public RowActions item(String label, Runnable action) {
-        items.add(new Item(label, action, true));
+        items.add(new Item(label, action, true, defaultGroup(label)));
         return this;
     }
 
     /** Adds a selected-row action that is also bound to {@code key} (shown as the menu item's accelerator). */
     public RowActions item(String label, KeyStroke key, Runnable action) {
-        Item item = new Item(label, action, true, false, java.util.Objects.requireNonNull(key, "key"));
+        Item item = new Item(label, action, true, false, java.util.Objects.requireNonNull(key, "key"), defaultGroup(label));
         items.add(item); keyed.add(item);
         return this;
     }
     private final List<Item> keyed = new ArrayList<>();
 
-    /** Adds a menu separator. */
-    public RowActions separator() {
-        items.add(null);
-        return this;
+    private static MenuGroup defaultGroup(String label) {
+        return label.startsWith("Duplicate") ? MenuGroup.CREATE : MenuGroup.EDIT;
     }
 
     /** Adds "Remove"; also bound to the Delete key. */
@@ -137,7 +156,7 @@ public final class RowActions {
     /** Adds a labelled remove action; also bound to the Delete key. */
     public RowActions remove(String label, Runnable action) {
         remove = action;
-        items.add(new Item(label, action, true));
+        items.add(new Item(label, action, true, MenuGroup.DELETE));
         return this;
     }
 
@@ -165,7 +184,7 @@ public final class RowActions {
     public RowActions copyReported(String label, boolean value, IntFunction<Copied> rowCopy) {
         Runnable action = () -> copySelection(rowCopy, value);
         if (value) copyValue = action; else copy = action;
-        items.add(new Item(label, action, true, false, value ? COPY_VALUE_KEY : COPY_KEY));
+        items.add(new Item(label, action, true, false, value ? COPY_VALUE_KEY : COPY_KEY, MenuGroup.CLIPBOARD));
         return this;
     }
 
@@ -186,11 +205,10 @@ public final class RowActions {
      * @param what plural noun for the confirmation, e.g. "rules"
      */
     public RowActions clearAll(String what, Runnable action) {
-        items.add(null);
         items.add(new Item("Clear all…", () -> {
             int count = rowCount.getAsInt();
             if (count > 0 && confirmClear.test(count + " " + what)) action.run();
-        }, false, true, null));
+        }, false, true, null, MenuGroup.DELETE));
         return this;
     }
 
@@ -219,7 +237,7 @@ public final class RowActions {
         });
         if (edit != null) bindKey(KeyEvent.VK_ENTER, "corestra.rowEdit", edit);
         if (remove != null) bindKey(KeyEvent.VK_DELETE, "corestra.rowRemove", remove);
-        for (Item item : keyed) bindKey(item.accelerator(), "corestra.row." + item.label(), item.action());
+        for (Item item : keyed) bindKey(item.accelerator(), "corestra.row." + item.label(), item.action(), item.needsSelection());
         if (copy != null) {
             // The look and feel maps Ctrl+C / Cmd+C / COPY to "copy" and Ctrl+X / Shift+Delete / CUT to "cut";
             // replacing both keeps raw (possibly secret) cells off the clipboard.
@@ -234,23 +252,16 @@ public final class RowActions {
 
     /** Builds the context menu as it would appear with the current selection. */
     public JPopupMenu menu() {
-        JPopupMenu menu = new JPopupMenu();
         boolean selected = hasSelection.getAsBoolean();
-        boolean pendingSeparator = false;
+        List<MenuGroup.Entry> entries = new ArrayList<>();
         for (Item item : items) {
-            if (item == null) {
-                pendingSeparator = menu.getComponentCount() > 0;
-                continue;
-            }
             if (item.needsSelection() && !selected || item.needsRows() && rowCount.getAsInt() == 0) continue; // hidden, not greyed: users read greyed items as available
-            if (pendingSeparator) menu.addSeparator();
-            pendingSeparator = false;
             JMenuItem menuItem = new JMenuItem(item.label());
             if (item.accelerator() != null) menuItem.setAccelerator(item.accelerator()); // display only; the binding lives on the target
             menuItem.addActionListener(event -> item.action().run());
-            menu.add(menuItem);
+            entries.add(new MenuGroup.Entry(item.group(), menuItem));
         }
-        return menu;
+        return MenuGroup.popup(entries);
     }
 
     private void maybePopup(MouseEvent event) {
@@ -325,19 +336,24 @@ public final class RowActions {
         return GraphicsEnvironment.isHeadless() ? InputEvent.CTRL_DOWN_MASK : Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
     }
 
+    /** Ctrl (Cmd on macOS) + {@code key} + {@code extraModifiers}, as menu accelerators are shown. */
+    public static KeyStroke menuShortcut(int key, int extraModifiers) {
+        return KeyStroke.getKeyStroke(key, menuShortcutMask() | extraModifiers);
+    }
+
     static final KeyStroke COPY_KEY = KeyStroke.getKeyStroke(KeyEvent.VK_C, menuShortcutMask());
     static final KeyStroke COPY_VALUE_KEY = KeyStroke.getKeyStroke(KeyEvent.VK_C, menuShortcutMask() | InputEvent.SHIFT_DOWN_MASK);
 
     private void bindKey(int key, String name, Runnable action) {
-        bindKey(KeyStroke.getKeyStroke(key, 0), name, action);
+        bindKey(KeyStroke.getKeyStroke(key, 0), name, action, true);
     }
 
-    private void bindKey(KeyStroke key, String name, Runnable action) {
+    private void bindKey(KeyStroke key, String name, Runnable action, boolean needsSelection) {
         target.getInputMap(JComponent.WHEN_FOCUSED).put(key, name);
         target.getActionMap().put(name, new AbstractAction() {
             @Override
             public void actionPerformed(ActionEvent event) {
-                if (target.isEnabled() && hasSelection.getAsBoolean()) action.run();
+                if (target.isEnabled() && (!needsSelection || hasSelection.getAsBoolean())) action.run();
             }
         });
     }

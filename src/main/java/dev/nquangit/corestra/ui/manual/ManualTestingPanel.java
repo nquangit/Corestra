@@ -159,7 +159,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         steps.setBreakpointGutter(true, this::isBreakpoint, this::toggleBreakpoint);
         steps.setBeforeDuplicate(() -> commitDisplayed(true)); // the copy must include unsaved editor text
         steps.setAddAction("Add request", guarded(this::addRequest));
-        steps.addRowAction("Promote to Access Testing…", step -> guarded(this::promote).run());
+        steps.addRowAction("Promote to Access Testing…", dev.nquangit.corestra.ui.component.MenuGroup.SUGGEST, step -> guarded(this::promote).run());
         flowList = new ManualFlowListPanel(new FlowActions(), id -> lanes(id).stream()
                 .map(l -> progressByLane.get(new LaneKey(id, l.id()))).map(p -> p == null ? null : p.overall()).toList());
         flowList.filterField().setToolTipText("Filter manual flows by name. Ctrl+Alt+P switches flow from anywhere in this tab.");
@@ -235,7 +235,9 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         });
         ruleControls.add(applyInjectRules);
         rules.add(ruleControls, BorderLayout.NORTH);
-        rules.add(new RuleSummaryPanel(controller, Optional::empty, access, () -> ResponseExtractionDialog.available(response.getResponse())), BorderLayout.CENTER);
+        RuleSummaryPanel ruleTables = new RuleSummaryPanel(controller, Optional::empty, access, () -> ResponseExtractionDialog.available(response.getResponse()));
+        ruleTables.setBeforeBulkEdit(() -> commitDisplayed(true)); // paste/copy-to-steps rewrite the flow; save editor text first
+        rules.add(ruleTables, BorderLayout.CENTER);
         details.addTab("Extract / Inject Rules", rules);
         details.addTab("Conditions & Actions", new ConditionActionPanel(controller));
         JSplitPane right = new JSplitPane(JSplitPane.VERTICAL_SPLIT, editors, details); right.setResizeWeight(.75); right.setOneTouchExpandable(true);
@@ -392,7 +394,6 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
                 .copy("Copy placeholder", row -> { String key = Objects.toString(variables.getValueAt(row, 0), "").strip(); return key.isEmpty() ? null : "{{" + key + "}}"; })
                 .copyValue("Copy value", row -> Objects.toString(variables.getValueAt(row, 1), ""))
                 .clipboard(text -> clipboard.accept(text))
-                .separator()
                 .remove(guarded(() -> { int row = variableTable.getSelectedRow(); if (row >= 0) variables.removeRow(variableTable.convertRowIndexToModel(row)); }))
                 .clearAll("variables", guarded(() -> { FormDialogs.commitEdits(variableTable); variables.setRowCount(0); }))
                 .install();

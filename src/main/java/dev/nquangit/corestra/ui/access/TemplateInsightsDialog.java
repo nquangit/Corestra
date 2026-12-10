@@ -87,7 +87,7 @@ final class TemplateInsightsDialog extends JDialog {
         table.setToolTipText("Scores are explainable heuristics from the request, its captured response and"
                 + " the workspace. Review before applying; nothing is sent.");
         RowActions.on(table)
-                .item("Apply inferred operation", () -> selected().ifPresent(this::applyOperation))
+                .item("Apply inferred operation", () -> selected().ifPresent(this::applyOperation)).group(dev.nquangit.corestra.ui.component.MenuGroup.SUGGEST)
                 .edit("Parameterize identifiers…", () -> selected().ifPresent(this::parameterize))
                 .install();
 

@@ -88,7 +88,6 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                 .item("Duplicate", whenEditable(() -> selectedProvider().ifPresent(provider -> AccessTables.duplicate(
                         table, 9, "Auth Provider",
                         () -> controller.duplicateAuthProvider(provider.id()).id(), this::refresh))))
-                .separator()
                 .remove("Delete", whenEditable(() -> selectedProvider().ifPresent(this::deleteProvider)))
                 .clearAll("auth providers", whenEditable(this::deleteAllProviders))
                 .install();
@@ -675,11 +674,10 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                             "Authorization", "Bearer {{auth.accessToken}}"))
                     .add("Add session cookie", () -> addPreset(AuthInjectionLocation.COOKIE, "SESSION", "{{auth.sessionId}}"))
                     .add("Add CSRF header", () -> addPreset(AuthInjectionLocation.HEADER, "X-CSRF-Token", "{{auth.csrfToken}}"))
-                    .add("Generate from flow", this::addSuggestedRules)
+                    .add("Generate from flow", this::addSuggestedRules).group(dev.nquangit.corestra.ui.component.MenuGroup.SUGGEST)
                     .add("Add AWS SigV4 signing…", () -> AwsSigV4Form.edit(this, SIGV4_TEMPLATE)
                             .ifPresent(config -> addPreset(AuthInjectionLocation.AWS_SIGV4, "", config)))
                     .item("Edit AWS SigV4 signing…", this::editSigV4)
-                    .separator()
                     .remove(this::removeSelectedRow)
                     .clearAll("injection rules", this::clearAllRows)
                     .install();

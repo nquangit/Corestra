@@ -100,7 +100,7 @@ final class TotpCredentialsPanel extends JPanel {
                 })
                 .copyReported("Copy placeholder", true, row -> new RowActions.Copied(
                         text(row, KEY).isBlank() ? null : "{{totp:credentials." + text(row, KEY) + "}}", null))
-                .separator().remove(this::removeSelectedRow)
+                .remove(this::removeSelectedRow)
                 .clearAll("TOTP secrets", this::clearAllRows).clipboard(clipboard);
         actions.install();
         table.getInputMap(JComponent.WHEN_FOCUSED).put(

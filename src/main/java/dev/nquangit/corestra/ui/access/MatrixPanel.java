@@ -126,11 +126,9 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                 .edit("Edit…", whenIdle(() -> selectedTestCase().ifPresent(this::showEditor)))
                 .item("Duplicate", whenIdle(() -> selectedTestCase().ifPresent(testCase -> AccessTables.duplicate(
                         table, 7, "Matrix row", () -> controller.duplicateTestCase(testCase.id()).id(), this::refresh))))
-                .item("Suggest setup from flow…", whenIdle(() -> selectedTestCase().ifPresent(this::showSuggestSetupDialog)))
-                .separator()
-                .item("Run", whenIdle(() -> selectedTestCase().ifPresent(this::runSelected)))
-                .item("Run race…", whenIdle(() -> selectedTestCase().ifPresent(this::showRaceDialog)))
-                .separator()
+                .item("Suggest setup from flow…", whenIdle(() -> selectedTestCase().ifPresent(this::showSuggestSetupDialog))).group(dev.nquangit.corestra.ui.component.MenuGroup.SUGGEST)
+                .item("Run", whenIdle(() -> selectedTestCase().ifPresent(this::runSelected))).group(dev.nquangit.corestra.ui.component.MenuGroup.RUN)
+                .item("Run race…", whenIdle(() -> selectedTestCase().ifPresent(this::showRaceDialog))).group(dev.nquangit.corestra.ui.component.MenuGroup.RUN)
                 .remove("Delete", whenIdle(() -> selectedTestCase().ifPresent(this::deleteTestCase)))
                 .clearAll("Matrix rows", whenIdle(this::deleteAllTestCases))
                 .install();

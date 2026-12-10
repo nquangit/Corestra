@@ -30,7 +30,7 @@ final class KeyValueTablePanel extends JPanel {
         RowActions.on(table).add("Add row", this::addRow)
                 .copy("Copy placeholder", row -> valueAt(row, 0).isBlank() ? null : "{{" + placeholderPrefix + valueAt(row, 0) + "}}")
                 .copyValue("Copy value", row -> valueAt(row, 1))
-                .separator().remove(this::removeSelectedRow)
+                .remove(this::removeSelectedRow)
                 .clearAll("rows", this::clearAllRows).install();
 
         add(new JScrollPane(table), BorderLayout.CENTER);
