@@ -21,8 +21,6 @@ import dev.nquangit.corestra.flow.execution.ThreadSleeper;
 import dev.nquangit.corestra.http.extract.ExtractionService;
 import dev.nquangit.corestra.http.inject.InjectionService;
 import dev.nquangit.corestra.http.transform.TransformGroups;
-import dev.nquangit.corestra.http.discovery.ParameterDictionary;
-import dev.nquangit.corestra.http.discovery.ParameterDiscoveryHandler;
 import dev.nquangit.corestra.integration.AutoTriggerHttpHandler;
 import dev.nquangit.corestra.integration.watch.MontoyaWatchProbeClient;
 import dev.nquangit.corestra.integration.watch.RepeaterWatchHttpHandler;
@@ -80,7 +78,6 @@ import dev.nquangit.corestra.ui.access.AccessUiController;
 import dev.nquangit.corestra.ui.flowise.FlowWorkspaceController;
 import dev.nquangit.corestra.ui.flowise.FlowisePanel;
 import dev.nquangit.corestra.ui.project.ProjectPanel;
-import dev.nquangit.corestra.ui.project.ParameterDictionaryPanel;
 import dev.nquangit.corestra.ui.session.SessionHandlerPanel;
 
 import java.time.Clock;
@@ -349,16 +346,8 @@ public final class CorestraBootstrap {
                 }, sessionSchedulerService);
         projectPanel.configureManualWorkspace(manualController, manualPanel::assertIdle);
         registry.registerCloseable(projectPanel);
-        ParameterDictionary parameterDictionary = new ParameterDictionary();
-        ParameterDiscoveryHandler parameterDiscoveryHandler =
-                new ParameterDiscoveryHandler(parameterDictionary, redactionService);
-        ParameterDictionaryPanel parameterDictionaryPanel =
-                new ParameterDictionaryPanel(parameterDictionary, parameterDiscoveryHandler, api);
-        registry.registerCloseable(parameterDiscoveryHandler);
-        registry.registerCloseable(parameterDictionaryPanel);
         CorestraRootPanel rootPanel = new CorestraRootPanel(
-                flowisePanel, projectPanel, authenticationPanel, sessionHandlerPanel, accessTestingPanel,
-                parameterDictionaryPanel, api);
+                flowisePanel, projectPanel, authenticationPanel, sessionHandlerPanel, accessTestingPanel, api);
 
         rootPanel.installManualTesting(manualPanel, api);
 
@@ -487,10 +476,6 @@ public final class CorestraBootstrap {
         sessionHttpHandler.setRetrySender(new MontoyaHttpClient(api, trafficOrigin));
         registry.registerCloseable(sessionHttpHandler);
         api.http().registerHttpHandler(sessionHttpHandler);
-
-        // Observe the pipeline marker before AutoTrigger removes it from requests reaching Burp.
-        // This keeps extension-origin proxy traffic out of the passive parameter dictionary.
-        api.http().registerHttpHandler(parameterDiscoveryHandler);
 
         var sessionBindings = new SessionFlowBindingService(
                 sessionManager, injectionService, sessionHttpHandler::takeSessionForRequest);

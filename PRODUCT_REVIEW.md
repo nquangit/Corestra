@@ -33,7 +33,7 @@ hiện tại.
 | Access Testing: luồng UX | **Đứt gãy** | Template capture không bật lên được nên Generate Matrix ra 0 dòng (B9); Results khó đọc |
 | Manual Testing | **Ổn về an toàn** | Kiểm tra fingerprint session trước khi gửi, chặn origin lạ. UI quá dày |
 | Project import/export | **Có rủi ro dữ liệu** | Export Flow(s) không sanitize (B11); Merge vẫn thay hết dữ liệu khác (B12); không tương thích ngược (B13) |
-| Parameters / wordlist | **Ổn** | Có giới hạn kích thước, redact ví dụ, ghi file kiểu atomic |
+| Parameters / wordlist | **Đã tách** | Chuyển sang extension riêng Assec |
 | Kỹ thuật | **Trung bình** | ~1000 test nhưng UI phủ ít; 5 god class; log chủ yếu qua `System.err` hoặc nuốt lỗi |
 
 ---

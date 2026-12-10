@@ -5,7 +5,6 @@ import dev.nquangit.corestra.ui.access.AccessTestingPanel;
 import dev.nquangit.corestra.ui.access.AuthenticationPanel;
 import dev.nquangit.corestra.ui.flowise.FlowisePanel;
 import dev.nquangit.corestra.ui.project.ProjectPanel;
-import dev.nquangit.corestra.ui.project.ParameterDictionaryPanel;
 import dev.nquangit.corestra.ui.session.SessionHandlerPanel;
 import dev.nquangit.corestra.ui.component.UiPolish;
 
@@ -40,19 +39,7 @@ public final class CorestraRootPanel extends JPanel {
             SessionHandlerPanel sessionHandlerPanel,
             AccessTestingPanel accessTestingPanel,
             MontoyaApi api) {
-        this(flowisePanel, projectPanel, sessionHandlerPanel, accessTestingPanel, null, api);
-    }
-
-    /** Creates the root panel with the optional runtime parameter dictionary tab. */
-    public CorestraRootPanel(
-            FlowisePanel flowisePanel,
-            ProjectPanel projectPanel,
-            SessionHandlerPanel sessionHandlerPanel,
-            AccessTestingPanel accessTestingPanel,
-            ParameterDictionaryPanel parameterDictionaryPanel,
-            MontoyaApi api) {
-        this(flowisePanel, projectPanel, null, sessionHandlerPanel, accessTestingPanel,
-                parameterDictionaryPanel, api);
+        this(flowisePanel, projectPanel, null, sessionHandlerPanel, accessTestingPanel, api);
     }
 
     /** Creates the root panel with a shared Authentication tab. */
@@ -62,7 +49,6 @@ public final class CorestraRootPanel extends JPanel {
             AuthenticationPanel authenticationPanel,
             SessionHandlerPanel sessionHandlerPanel,
             AccessTestingPanel accessTestingPanel,
-            ParameterDictionaryPanel parameterDictionaryPanel,
             MontoyaApi api) {
         super(new BorderLayout());
         Objects.requireNonNull(flowisePanel, "flowisePanel");
@@ -83,10 +69,6 @@ public final class CorestraRootPanel extends JPanel {
         tabs.setToolTipTextAt(tabs.getTabCount() - 1, "Apply scoped authentication and session state to Burp traffic.");
         tabs.addTab("Access Testing", accessTestingPanel);
         tabs.setToolTipTextAt(tabs.getTabCount() - 1, "Build and execute access-control test matrices.");
-        if (parameterDictionaryPanel != null) {
-            tabs.addTab("Parameters", parameterDictionaryPanel);
-            tabs.setToolTipTextAt(tabs.getTabCount() - 1, "Collect categorized wordlists, export files and rescan saved Proxy History.");
-        }
         tabs.addTab("Project", projectPanel);
         tabs.setToolTipTextAt(tabs.getTabCount() - 1, "Project metadata, transport settings, import/export, and storage.");
         tabs.addChangeListener(event -> {
