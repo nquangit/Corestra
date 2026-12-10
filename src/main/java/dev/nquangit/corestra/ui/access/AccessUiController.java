@@ -546,7 +546,7 @@ public final class AccessUiController {
                         true)
                 : new AuthProfile(
                         current.id(), current.name(), current.role(), current.providerId(), credentials,
-                        current.state(), current.enabled());
+                        current.state(), current.enabled(), current.totpReuse());
         repository.saveAuthProfile(saved);
         if (current == null) notifyAuthProfileCreated(saved);
         return saved;
@@ -563,7 +563,7 @@ public final class AccessUiController {
                 .orElseThrow(() -> new IllegalArgumentException("Auth profile not found: " + id));
         AuthProfile cleared = new AuthProfile(
                 current.id(), current.name(), current.role(), current.providerId(), current.credentials(),
-                dev.nquangit.corestra.access.auth.AuthState.empty(), current.enabled());
+                dev.nquangit.corestra.access.auth.AuthState.empty(), current.enabled(), current.totpReuse());
         repository.saveAuthProfile(cleared);
         return cleared;
     }
@@ -1347,11 +1347,13 @@ public final class AccessUiController {
                                 ? new AuthState(blank(p.state().variables()), blank(p.state().headers()),
                                         blank(p.state().cookies()), 0L, 0L)
                                 : AuthState.empty(),
-                        false)
+                        false,
+                        p.totpReuse())
                 // provider tokens stay with the source (manual profiles' state is user data and is kept);
                 // disabled so the same account isn't a second matrix actor
                 : new AuthProfile(idGenerator.newId("auth"), name, p.role(), p.providerId(), p.credentials(),
-                        AuthProfile.MANUAL_PROVIDER_ID.equals(p.providerId()) ? p.state() : AuthState.empty(), false);
+                        AuthProfile.MANUAL_PROVIDER_ID.equals(p.providerId()) ? p.state() : AuthState.empty(), false,
+                        p.totpReuse());
         repository.insertAuthProfileAfter(p.id(), copy);
         notifyAuthProfileCreated(copy);
         return copy;

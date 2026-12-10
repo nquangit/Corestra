@@ -1314,7 +1314,7 @@ public final class SessionManager {
                 variables, old.headers(), old.cookies(), old.expiresAtEpochMillis(), clock.millis());
         accessRepository.saveAuthProfile(new AuthProfile(
                 authProfile.id(), authProfile.name(), authProfile.role(), authProfile.providerId(),
-                authProfile.credentials(), updated, authProfile.enabled()));
+                authProfile.credentials(), updated, authProfile.enabled(), authProfile.totpReuse()));
         return true;
     }
 
@@ -1325,7 +1325,7 @@ public final class SessionManager {
         accessRepository.authProfile(profile.linkedAuthProfileId()).ifPresent(authProfile ->
                 accessRepository.saveAuthProfile(new AuthProfile(
                         authProfile.id(), authProfile.name(), authProfile.role(), authProfile.providerId(),
-                        authProfile.credentials(), AuthState.empty(), authProfile.enabled())));
+                        authProfile.credentials(), AuthState.empty(), authProfile.enabled(), authProfile.totpReuse())));
     }
 
     private void notifyProfileChanged(SessionProfileChangeEvent event) {

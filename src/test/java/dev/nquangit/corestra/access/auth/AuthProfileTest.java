@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.access.auth;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
 import java.util.LinkedHashMap;
@@ -10,6 +11,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AuthProfileTest {
+    private final ObjectMapper mapper = new ObjectMapper();
+
     @Test
     void authStateDefensivelyCopiesMapsAndExposesUnmodifiableMaps() {
         Map<String, String> variables = new LinkedHashMap<>();
@@ -59,5 +62,29 @@ class AuthProfileTest {
         assertEquals(AuthState.empty(), profile.state());
         assertTrue(profile.credentials().isEmpty());
         assertTrue(profile.enabled());
+    }
+
+    @Test
+    void totpReuseRoundTripsThroughJson() throws Exception {
+        AuthProfile profile = new AuthProfile(
+                "auth-target", "Target", "viewer", "manual", Map.of("totp", "secret"),
+                AuthState.empty(), true, TotpReuse.WAIT_FOR_FRESH);
+
+        AuthProfile restored = mapper.readValue(mapper.writeValueAsString(profile), AuthProfile.class);
+
+        assertEquals(profile, restored);
+        assertEquals(TotpReuse.WAIT_FOR_FRESH, restored.totpReuse());
+    }
+
+    @Test
+    void missingOrNullTotpReuseDefaultsToProjectSetting() throws Exception {
+        String legacy = """
+                {"id":"auth-target","name":"Target","role":"viewer","providerId":"manual",
+                 "credentials":{},"state":null,"enabled":true}
+                """;
+        String explicitNull = legacy.replace("\"enabled\":true", "\"enabled\":true,\"totpReuse\":null");
+
+        assertEquals(TotpReuse.PROJECT_DEFAULT, mapper.readValue(legacy, AuthProfile.class).totpReuse());
+        assertEquals(TotpReuse.PROJECT_DEFAULT, mapper.readValue(explicitNull, AuthProfile.class).totpReuse());
     }
 }
