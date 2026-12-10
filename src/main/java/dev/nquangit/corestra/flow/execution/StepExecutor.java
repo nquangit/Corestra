@@ -50,6 +50,10 @@ import java.util.stream.Collectors;
  * to substitute an alternative bridge without requiring the full Montoya runtime.
  */
 public class StepExecutor {
+    /** Context metadata: id of the step to prepare fully and record without sending (render-only runs). */
+    public static final String RENDER_ONLY_STEP = "corestra.renderOnlyStep";
+    /** Error message of a render-only record. */
+    public static final String RENDERED_MESSAGE = "Rendered, not sent";
 
     private final ExtractionService extractionService;
     private final InjectionService injectionService;
@@ -138,6 +142,11 @@ public class StepExecutor {
         try {
             montoyaRequest = buildMontoyaRequest(template, renderedRequestLine, renderedHeaders, renderedBody);
             montoyaRequest = httpClient.prepareForExecution(montoyaRequest, context);
+            if (step.id().equals(context.metadata().get(RENDER_ONLY_STEP))) {
+                long completedAt = System.currentTimeMillis();
+                return new StepExecutionRecord(step.id(), montoyaRequest.toString(), "", 0, false, RENDERED_MESSAGE,
+                        startedAt, Math.max(completedAt, startedAt), Map.of(), ExecutionFailureType.RENDERED);
+            }
             // Record and extract from the prepared native message, including its updated framing.
             renderedRequest = montoyaRequest.toString();
             renderedRequestLine = montoyaRequest.method() + " " + montoyaRequest.path() + " " + montoyaRequest.httpVersion();

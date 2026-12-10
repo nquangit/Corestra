@@ -51,6 +51,8 @@ public final class ManualRunProgress {
             lastStarted = event.stepId();
         }
         State state = switch (event.phase()) { case STARTED -> State.RUNNING; case COMPLETED -> State.COMPLETED; case FAILED -> State.FAILED; };
+        // A render-only step was prepared on purpose and not sent: gray, not a failure.
+        if (state == State.FAILED && dev.nquangit.corestra.flow.execution.StepExecutor.RENDERED_MESSAGE.equals(event.message())) state = State.SKIPPED;
         states.put(event.stepId(), new Status(state, event.attempt(), event.statusCode(), Objects.requireNonNullElse(event.message(), "")));
     }
     /** Marks an unstarted scheduled request deliberately skipped at a breakpoint. */

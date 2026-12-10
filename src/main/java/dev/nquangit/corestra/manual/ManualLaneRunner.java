@@ -66,8 +66,13 @@ public final class ManualLaneRunner {
     @FunctionalInterface public interface PauseHandler { Decision onPause(Pause pause) throws InterruptedException; }
 
     private final ManualTestRunner runner;
+    private final String renderStepId;
 
-    public ManualLaneRunner(ManualTestRunner runner) { this.runner = Objects.requireNonNull(runner); }
+    public ManualLaneRunner(ManualTestRunner runner) { this(runner, null); }
+    private ManualLaneRunner(ManualTestRunner runner, String renderStepId) { this.runner = Objects.requireNonNull(runner); this.renderStepId = renderStepId; }
+
+    /** A runner whose runs prepare {@code stepId} (variables, rules, session) and stop there without sending it. */
+    public ManualLaneRunner rendering(String stepId) { return new ManualLaneRunner(runner, Objects.requireNonNull(stepId)); }
 
     /**
      * Runs every lane and returns one outcome per started lane, in input order. A lane failure does not stop the
@@ -202,7 +207,7 @@ public final class ManualLaneRunner {
                                 AtomicBoolean cancelled, Consumer<Event> progress) {
         try {
             var outcome = runner.run(runId, flow, first, last, singleStep, lane.variables(), lane.previous(), lane.options(), cancelled,
-                    event -> progress.accept(new Event(lane.laneId(), event)));
+                    event -> progress.accept(new Event(lane.laneId(), event)), renderStepId);
             return new LaneOutcome(lane.laneId(), runId, outcome, null);
         } catch (RuntimeException failure) {
             return new LaneOutcome(lane.laneId(), runId, null, failure);

@@ -104,14 +104,14 @@ class FlowWorkspaceControllerTest {
             RequestSendModeControl control = new RequestSendModeControl(controller);
             JComboBox<?> combo = (JComboBox<?>) control.getComponent(1);
             assertTrue(combo.isEnabled());
-            assertEquals("Use Project settings", combo.getSelectedItem().toString());
+            assertEquals("default (= Use Project settings)", combo.getSelectedItem().toString());
             combo.setSelectedIndex(2);
             assertEquals(HttpSendMode.PROXY_PIPELINE, controller.selectedStep().sendModeOverride());
             assertNull(controller.activeFlow().steps().get(1).sendModeOverride());
             FlowDefinition restored = flowRepository(persistence).loadAll().getFirst();
             assertEquals(HttpSendMode.PROXY_PIPELINE, restored.steps().getFirst().sendModeOverride());
             controller.setSelectedStep(controller.activeFlow().steps().get(1));
-            assertEquals("Use Project settings", combo.getSelectedItem().toString());
+            assertEquals("default (= Use Project settings)", combo.getSelectedItem().toString());
             combo.setSelectedIndex(1);
             assertEquals(HttpSendMode.STANDARD, controller.selectedStep().sendModeOverride());
             controller.setSelectedStep(controller.activeFlow().steps().getFirst());

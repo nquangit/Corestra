@@ -30,6 +30,14 @@ public final class RequestSendModeControl extends JPanel {
         setOpaque(false);
         choices.setName("requestSendMode");
         choices.setToolTipText(TOOLTIP);
+        // Closed box stays short ("default"); the open list keeps the full explanation.
+        choices.setRenderer(new javax.swing.DefaultListCellRenderer() {
+            @Override public java.awt.Component getListCellRendererComponent(javax.swing.JList<?> list, Object value, int index, boolean selected, boolean focus) {
+                super.getListCellRendererComponent(list, value, index, selected, focus);
+                if (index < 0 && value instanceof Choice choice) setText(choice.shortLabel);
+                return this;
+            }
+        });
         JLabel label = new JLabel("Send via");
         label.setLabelFor(choices);
         label.setForeground(UIManager.getColor("Label.disabledForeground"));
@@ -95,13 +103,13 @@ public final class RequestSendModeControl extends JPanel {
     }
 
     private enum Choice {
-        PROJECT("Use Project settings", null),
-        STANDARD("Standard", HttpSendMode.STANDARD),
-        PROXY("Proxy Pipeline", HttpSendMode.PROXY_PIPELINE);
+        PROJECT("default (= Use Project settings)", "default", null),
+        STANDARD("Standard", "Standard", HttpSendMode.STANDARD),
+        PROXY("Proxy Pipeline", "Proxy Pipeline", HttpSendMode.PROXY_PIPELINE);
 
-        private final String label;
+        private final String label, shortLabel;
         private final HttpSendMode mode;
-        Choice(String label, HttpSendMode mode) { this.label = label; this.mode = mode; }
+        Choice(String label, String shortLabel, HttpSendMode mode) { this.label = label; this.shortLabel = shortLabel; this.mode = mode; }
         @Override public String toString() { return label; }
     }
 }
