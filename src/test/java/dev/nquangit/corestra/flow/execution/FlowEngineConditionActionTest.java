@@ -177,6 +177,32 @@ class FlowEngineConditionActionTest {
     }
 
     @Test
+    void failedTriggeredFlowReportsChildNameAndReasonAndIsLogged() {
+        QueueStepExecutor executor = new QueueStepExecutor();
+        executor.add("main-1", record("main-1", 200, Map.of()));
+        executor.add("helper-1", new StepExecutionRecord("helper-1", "", "", 0, false, "boom",
+                1_000L, 1_001L, Map.of()));
+
+        FlowDefinition helper = new FlowDefinition("helper-flow", "Helper login", "", true,
+                List.of(step("helper-1")), FlowRuleSet.empty(), null, FlowTriggerConfig.none());
+        FlowStep main1 = step("main-1").withConditionActionRules(List.of(rule(
+                action(StepActionType.TRIGGER_FLOW, Map.of("flowId", "helper-flow")),
+                statusCondition("200"))));
+        FlowEngine engine = engine(executor,
+                id -> "helper-flow".equals(id) ? Optional.of(helper) : Optional.empty(), ignored -> { });
+        List<ExecutionResult> logged = new ArrayList<>();
+        engine.addExecutionListener(logged::add);
+
+        ExecutionResult result = engine.execute(flow("main-flow", main1), context("main-flow"));
+
+        assertFalse(result.success());
+        assertTrue(result.failureMessage().contains("Helper login"), result.failureMessage());
+        assertTrue(result.failureMessage().contains("boom"), result.failureMessage());
+        assertFalse(result.failureMessage().contains("helper-flow"), result.failureMessage());
+        assertEquals(List.of("helper-flow", "main-flow"), logged.stream().map(ExecutionResult::flowId).toList());
+    }
+
+    @Test
     void missingTriggeredFlowFailsCleanly() {
         QueueStepExecutor executor = new QueueStepExecutor();
         executor.add("step-1", record("step-1", 200, Map.of()));
