@@ -94,7 +94,7 @@ public final class AuthFlowExecutor implements AuthFlowRunner {
                     clock.millis(),
                     0L);
             ExecutionResult result = flowEngine.execute(flow.get(), context);
-            return toRunResult(result);
+            return toRunResult(result, variables);
         } catch (RuntimeException exception) {
             return AuthFlowRunResult.executed(
                     false,
@@ -106,8 +106,13 @@ public final class AuthFlowExecutor implements AuthFlowRunner {
         }
     }
 
-    private AuthFlowRunResult toRunResult(ExecutionResult result) {
+    private AuthFlowRunResult toRunResult(ExecutionResult result, Map<String, String> inputs) {
         LinkedHashMap<String, String> extracted = new LinkedHashMap<>();
+        // Triggered child flows keep no step records in the parent result; their outputs only live in the
+        // final context. Anything there that is new or changed versus the inputs was produced by an extractor.
+        result.finalContext().ifPresent(context -> context.variables().forEach((key, value) -> {
+            if (!Objects.equals(inputs.get(key), value)) extracted.put(key, value);
+        }));
         int statusCode = 0;
         String finalResponse = "";
         for (StepExecutionRecord record : result.stepRecords()) {

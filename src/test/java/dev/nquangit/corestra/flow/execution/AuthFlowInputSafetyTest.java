@@ -194,6 +194,18 @@ class AuthFlowInputSafetyTest {
         assertEquals(List.of("POST /start HTTP/1.1", "POST /producer HTTP/1.1", "POST /login HTTP/1.1"), fixture.sentLines);
     }
 
+    @Test
+    void valuesExtractedByTriggeredChildFlowAreStoredInAuthState() {
+        Fixture fixture = new Fixture(List.of(refresh(variable("auth.refresh_token")),
+                flow("login", triggerProducer()),
+                flow("child", step("producer", List.of(), List.of(extract("refresh_token", "refresh_token"))))));
+        AuthEnsureResult result = fixture.ensure(Map.of());
+        assertEquals(AuthEnsureStatus.LOGGED_IN, result.status());
+        AuthState state = result.updatedProfile().orElseThrow().state();
+        assertEquals("alice-refresh", state.variables().get("refresh_token"));
+        assertFalse(state.variables().containsKey("authProfileId"), state.variables().toString());
+    }
+
     private static FlowStep triggerProducer() {
         StepAction action = new StepAction("trigger", "Produce token", true, StepActionType.TRIGGER_FLOW, Map.of("flowId", "child"));
         StepConditionActionRule rule = new StepConditionActionRule("condition", "Always", true,
