@@ -193,6 +193,9 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   the linked provider's failure rules + `targetRetryPolicy` (or a standalone profile's re-login
   status/body conditions), re-authenticates once per generation with a 30 s failure cooldown, and
   `CorestraSessionHttpHandler` resends the request once via a Corestra-origin sender.
+- `SessionProfile.authSource` (`SessionAuthSource` STANDALONE/LINKED; derived from the Auth Profile id when absent): LINKED
+  without an Auth Profile = idle slot (`idleLinked()`: matches scope, does nothing; bind source only). List order = match
+  priority; `SessionManager.moveProfile` keeps General first. UI: "⇄ Session" strip (`bindCombo`, ↺ reset) above the tabs.
 - Session bind (runtime only): `SessionManager.bind(source, target)` between linked profiles (one hop, no cycles;
   pruned on delete/unlink). Source keeps its scope; `prepareInjectionRules`/`prepareExisting*`/`prepareBound`/`prepareScoped`
   and `requestTemplateValues` resolve to the target, so `plan.profileId()` (extraction, re-login, templates) is the target.

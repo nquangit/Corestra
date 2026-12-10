@@ -160,6 +160,55 @@ class SessionBindTest {
     }
 
     @Test
+    void idleLinkedSlotDoesNothingUntilBoundAndIsNeverATarget() {
+        sessions.saveProfile(new SessionProfile(SessionProfile.GENERAL_ID, "General", true, true,
+                SessionScope.custom(List.of()), SessionAuthSource.LINKED, "", SessionAuthConfig.defaults(),
+                SessionSchedulerConfig.disabled(), SessionState.empty(), List.of(), List.of()));
+        assertTrue(general().idleLinked());
+        SessionInjectionPlan idle = manager.prepareInjectionRules(general(), context());
+        assertTrue(idle.rules().isEmpty());
+        assertEquals(List.of(), logins);
+        assertEquals("General (no user)", general().displayName());
+        assertTrue(manager.bindProblem("s-alice", SessionProfile.GENERAL_ID).isPresent(), "an idle slot has no session");
+
+        manager.bind(SessionProfile.GENERAL_ID, "s-alice");
+        assertEquals("Bearer alice-token", authorization(manager.prepareInjectionRules(general(), context())));
+        manager.unbind(SessionProfile.GENERAL_ID);
+        assertTrue(manager.prepareInjectionRules(general(), context()).rules().isEmpty());
+    }
+
+    @Test
+    void idleSlotWithALeftoverStandaloneFlowNeverLogsIn() {
+        sessions.saveProfile(new SessionProfile("slot", "Slot", true, false, SessionScope.custom(List.of()),
+                SessionAuthSource.LINKED, "", new SessionAuthConfig("login-flow", 60, List.of()), new SessionSchedulerConfig(true, 60, true),
+                SessionState.empty(), List.of(), List.of()));
+        SessionProfile slot = sessions.profile("slot").orElseThrow();
+        assertFalse(manager.hasAuthentication(slot));
+        assertFalse(manager.forceAuthenticateWithResult("slot").succeeded());
+        assertTrue(manager.prepareInjectionRules(slot, context()).rules().isEmpty());
+        var refused = assertThrows(SessionBindingException.class, () -> manager.prepareBoundSession("slot", context()));
+        assertTrue(refused.getMessage().contains("no user"), refused.getMessage());
+        assertEquals(List.of(), logins);
+    }
+
+    @Test
+    void moveProfileReordersPriorityAndKeepsGeneralFirst() {
+        sessions.saveProfile(sessions.profile("s-alice").orElseThrow().withEnabled(true));
+        sessions.saveProfile(sessions.profile("s-bob").orElseThrow().withEnabled(true));
+        assertEquals("s-alice", manager.selectProfile(context()).profile().orElseThrow().id());
+        manager.moveProfile("s-bob", 1);
+        assertEquals(List.of(SessionProfile.GENERAL_ID, "s-bob", "s-alice", "s-legacy"),
+                manager.profiles().stream().map(SessionProfile::id).toList());
+        assertEquals("s-bob", manager.selectProfile(context()).profile().orElseThrow().id());
+        manager.moveProfile("s-bob", 0);
+        assertEquals("s-bob", manager.profiles().get(1).id(), "nothing moves above General");
+        manager.moveProfile(SessionProfile.GENERAL_ID, 3);
+        assertEquals(SessionProfile.GENERAL_ID, manager.profiles().getFirst().id());
+        manager.moveProfile("s-bob", 99);
+        assertEquals("s-bob", manager.profiles().getLast().id());
+    }
+
+    @Test
     void linkedProfilesNeverKeepLocalRules() {
         SessionInjectionRule header = new SessionInjectionRule("h", true, InjectRule.Target.REQUEST_HEADER, "X-Tenant",
                 "t1", InjectRule.WriteStrategy.OVERWRITE, List.of(), List.of());

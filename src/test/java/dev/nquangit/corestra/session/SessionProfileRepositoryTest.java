@@ -174,6 +174,29 @@ class SessionProfileRepositoryTest {
     }
 
     @Test
+    void idleLinkedModeRoundTripsAndOldDocumentsDeriveTheSourceFromTheId() {
+        FakePersistence persistence = new FakePersistence();
+        SessionProfileRepository repository = new SessionProfileRepository(persistence.persistence());
+        SessionProfile idle = new SessionProfile("slot", "Slot", true, false, SessionScope.custom(List.of()),
+                SessionAuthSource.LINKED, "", SessionAuthConfig.defaults(), SessionSchedulerConfig.disabled(),
+                SessionState.empty(), List.of(), List.of());
+        repository.saveProfile(idle);
+        repository.saveProfiles(repository.loadProfiles()); // General is rebuilt by ensureGeneral: keep its mode too
+        SessionProfile reloaded = new SessionProfileRepository(persistence.persistence()).profile("slot").orElseThrow();
+        assertEquals(SessionAuthSource.LINKED, reloaded.authSource());
+        assertTrue(reloaded.idleLinked());
+        assertFalse(reloaded.usesLinkedAuthProfile());
+        assertEquals(idle, reloaded);
+
+        persistence.state().seed(CorestraSettingsKeys.SESSION_PROFILES_DOCUMENT, persistence.state()
+                .getString(CorestraSettingsKeys.SESSION_PROFILES_DOCUMENT).replace("\"authSource\":\"LINKED\",", ""));
+        SessionProfile legacy = new SessionProfileRepository(persistence.persistence()).profile("slot").orElseThrow();
+        assertEquals(SessionAuthSource.STANDALONE, legacy.authSource(), "documents without the field stay standalone");
+        assertEquals(SessionAuthSource.LINKED, new SessionProfile("x", "X", true, false, null, "auth-1", null, null,
+                null, null, null).authSource(), "an Auth Profile id always means linked");
+    }
+
+    @Test
     void invalidStoredJsonIsQuarantinedAndDefaultsAreReturned() {
         FakePersistence persistence = new FakePersistence();
         persistence.state().seed(CorestraSettingsKeys.SESSION_PROFILES_DOCUMENT, "not-json{{");

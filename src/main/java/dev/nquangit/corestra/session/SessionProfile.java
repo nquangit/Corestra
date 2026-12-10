@@ -25,6 +25,7 @@ public final class SessionProfile {
     private final boolean systemProfile;
     private final SessionScope scope;
     private final String linkedAuthProfileId;
+    private final SessionAuthSource authSource;
     private final SessionAuthConfig authConfig;
     private final SessionSchedulerConfig scheduler;
     private final SessionState state;
@@ -45,6 +46,27 @@ public final class SessionProfile {
      * @param injectionRules request injection rules
      * @param extractionRules request/response extraction rules
      */
+    public SessionProfile(
+            String id,
+            String name,
+            boolean enabled,
+            boolean systemProfile,
+            SessionScope scope,
+            String linkedAuthProfileId,
+            SessionAuthConfig authConfig,
+            SessionSchedulerConfig scheduler,
+            SessionState state,
+            List<SessionInjectionRule> injectionRules,
+            List<SessionExtractionRule> extractionRules) {
+        this(id, name, enabled, systemProfile, scope, null, linkedAuthProfileId, authConfig, scheduler, state,
+                injectionRules, extractionRules);
+    }
+
+    /**
+     * Creates a session profile with an explicit authentication source. A linked Auth Profile id always means
+     * {@link SessionAuthSource#LINKED}; {@code LINKED} without one is an idle slot; null derives the source
+     * from the id (documents written before this field existed).
+     */
     @JsonCreator
     public SessionProfile(
             @JsonProperty("id") String id,
@@ -52,6 +74,7 @@ public final class SessionProfile {
             @JsonProperty("enabled") boolean enabled,
             @JsonProperty("systemProfile") boolean systemProfile,
             @JsonProperty("scope") SessionScope scope,
+            @JsonProperty("authSource") SessionAuthSource authSource,
             @JsonProperty("linkedAuthProfileId") String linkedAuthProfileId,
             @JsonProperty("authConfig") SessionAuthConfig authConfig,
             @JsonProperty("scheduler") SessionSchedulerConfig scheduler,
@@ -64,11 +87,13 @@ public final class SessionProfile {
         this.systemProfile = systemProfile || GENERAL_ID.equals(this.id);
         this.scope = scope == null ? SessionScope.burpTargetScope() : scope;
         this.linkedAuthProfileId = normalizeOptionalText(linkedAuthProfileId);
+        this.authSource = !this.linkedAuthProfileId.isEmpty() ? SessionAuthSource.LINKED
+                : authSource == null ? SessionAuthSource.STANDALONE : authSource;
         this.authConfig = authConfig == null ? SessionAuthConfig.defaults() : authConfig;
         this.scheduler = scheduler == null ? SessionSchedulerConfig.disabled() : scheduler;
         this.state = state == null ? SessionState.empty() : state;
         // Linked profiles take injection/extraction from the Auth Profile only; legacy local rules are dropped.
-        boolean linked = !this.linkedAuthProfileId.isEmpty();
+        boolean linked = this.authSource == SessionAuthSource.LINKED;
         this.injectionRules = linked ? List.of() : copyInjectionRules(injectionRules);
         this.extractionRules = linked ? List.of() : copyExtractionRules(extractionRules);
     }
@@ -176,6 +201,23 @@ public final class SessionProfile {
         return !linkedAuthProfileId.isBlank();
     }
 
+    /** Where this profile's authentication comes from. */
+    public SessionAuthSource authSource() {
+        return authSource;
+    }
+
+    /** Linked mode, with or without an Auth Profile: no local rules, may be a bind source. */
+    @JsonIgnore
+    public boolean linkedMode() {
+        return authSource == SessionAuthSource.LINKED;
+    }
+
+    /** Linked mode with no Auth Profile: matches its scope but does nothing until bound. */
+    @JsonIgnore
+    public boolean idleLinked() {
+        return linkedMode() && linkedAuthProfileId.isBlank();
+    }
+
     /**
      * Returns auth configuration.
      *
@@ -258,8 +300,8 @@ public final class SessionProfile {
      * @return updated profile
      */
     public SessionProfile withState(SessionState state) {
-        return new SessionProfile(id, name, enabled, systemProfile, scope, linkedAuthProfileId, authConfig, scheduler,
-                state, injectionRules, extractionRules);
+        return new SessionProfile(id, name, enabled, systemProfile, scope, authSource, linkedAuthProfileId, authConfig,
+                scheduler, state, injectionRules, extractionRules);
     }
 
     /**
@@ -269,8 +311,8 @@ public final class SessionProfile {
      * @return updated profile
      */
     public SessionProfile withEnabled(boolean enabled) {
-        return new SessionProfile(id, name, enabled, systemProfile, scope, linkedAuthProfileId, authConfig, scheduler,
-                state, injectionRules, extractionRules);
+        return new SessionProfile(id, name, enabled, systemProfile, scope, authSource, linkedAuthProfileId, authConfig,
+                scheduler, state, injectionRules, extractionRules);
     }
 
     /**
@@ -292,11 +334,11 @@ public final class SessionProfile {
             List<SessionInjectionRule> injectionRules,
             List<SessionExtractionRule> extractionRules) {
         return new SessionProfile(id, isGeneral() ? "General" : name, enabled, systemProfile, scope,
-                linkedAuthProfileId, authConfig,
+                authSource, linkedAuthProfileId, authConfig,
                 scheduler, state, injectionRules, extractionRules);
     }
 
-    /** Returns a copy configured to use the supplied shared Access Auth Profile. */
+    /** Returns a copy configured to use the supplied shared Access Auth Profile; blank means standalone. */
     public SessionProfile withLinkedAuthProfileId(String authProfileId) {
         return new SessionProfile(id, name, enabled, systemProfile, scope, authProfileId, authConfig,
                 scheduler, state, injectionRules, extractionRules);
@@ -322,6 +364,7 @@ public final class SessionProfile {
                 && Objects.equals(name, that.name)
                 && Objects.equals(scope, that.scope)
                 && Objects.equals(linkedAuthProfileId, that.linkedAuthProfileId)
+                && authSource == that.authSource
                 && Objects.equals(authConfig, that.authConfig)
                 && Objects.equals(scheduler, that.scheduler)
                 && Objects.equals(state, that.state)
@@ -336,7 +379,7 @@ public final class SessionProfile {
      */
     @Override
     public int hashCode() {
-        return Objects.hash(id, name, enabled, systemProfile, scope, linkedAuthProfileId, authConfig, scheduler,
+        return Objects.hash(id, name, enabled, systemProfile, scope, authSource, linkedAuthProfileId, authConfig, scheduler,
                 state, injectionRules, extractionRules);
     }
 
@@ -348,11 +391,12 @@ public final class SessionProfile {
         bindingNotes = notes == null ? id -> "" : notes;
     }
 
-    /** Name plus its runtime bind note, e.g. "General → Alice" or "Alice ← General". */
+    /** Name plus its runtime bind note ("General → Alice", "Alice ← General") or "(no user)" for an idle slot. */
     @JsonIgnore
     public String displayName() {
         String note = bindingNotes.apply(id);
-        return note == null || note.isEmpty() ? name : name + " " + note;
+        if (note != null && !note.isEmpty()) return name + " " + note;
+        return idleLinked() ? name + " (no user)" : name;
     }
 
     /** Returns the profile display name used by Swing lists and combo boxes. */

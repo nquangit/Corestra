@@ -141,6 +141,7 @@ public final class SessionManager {
     /** Returns whether a profile has either linked or standalone authentication configured. */
     public boolean hasAuthentication(SessionProfile profile) {
         Objects.requireNonNull(profile, "profile");
+        if (profile.idleLinked()) return false; // a leftover standalone flow must never log in an idle slot
         return profile.usesLinkedAuthProfile() || !profile.authConfig().mainAuthFlowId().isBlank();
     }
 
@@ -180,15 +181,30 @@ public final class SessionManager {
         return true;
     }
 
+    /**
+     * Moves a profile to list position {@code index}. The list order is the match priority (the first enabled
+     * profile whose scope matches wins); General is only the fallback and stays first.
+     */
+    public void moveProfile(String id, int index) {
+        synchronized (repository) {
+            List<SessionProfile> profiles = new ArrayList<>(repository.loadProfiles());
+            SessionProfile moving = profiles.stream().filter(p -> p.id().equals(id)).findFirst().orElse(null);
+            if (moving == null || moving.isGeneral()) return;
+            profiles.remove(moving);
+            profiles.add(Math.max(1, Math.min(index, profiles.size())), moving);
+            repository.saveProfiles(profiles);
+        }
+        notifyProfileChanged(new SessionProfileChangeEvent(id, SessionProfileChangeType.PROFILE_SAVED));
+    }
+
     /** Why {@code sourceId} cannot be bound to {@code targetId}, or empty when it can. */
     public Optional<String> bindProblem(String sourceId, String targetId) {
         SessionProfile source = sourceId == null ? null : repository.profile(sourceId).orElse(null);
         SessionProfile target = targetId == null ? null : repository.profile(targetId).orElse(null);
         if (source == null || target == null) return Optional.of("Session Profile not found");
         if (source.id().equals(target.id())) return Optional.of("A profile cannot be bound to itself");
-        if (!source.usesLinkedAuthProfile() || !target.usesLinkedAuthProfile()) {
-            return Optional.of("Only profiles linked to an Auth Profile can be bound");
-        }
+        if (!source.linkedMode()) return Optional.of("Only profiles in Linked Auth Profile mode can be bound");
+        if (!target.usesLinkedAuthProfile()) return Optional.of("'" + target.name() + "' has no Auth Profile");
         if (bindings.containsKey(target.id())) return Optional.of("'" + target.name() + "' is bound itself (one hop only)");
         if (bindings.containsValue(source.id())) {
             return Optional.of("'" + source.name() + "' is the target of another bind (one hop only)");
@@ -222,7 +238,7 @@ public final class SessionManager {
         String target = profileId == null ? null : bindings.get(profileId);
         if (target == null) return profileId;
         // Project import writes the repository directly; drop a bind it made invalid instead of following it.
-        if (repository.profile(profileId).filter(SessionProfile::usesLinkedAuthProfile).isEmpty()
+        if (repository.profile(profileId).filter(SessionProfile::linkedMode).isEmpty()
                 || repository.profile(target).filter(SessionProfile::usesLinkedAuthProfile).isEmpty()) {
             pruneBindings();
             return profileId;
@@ -246,7 +262,7 @@ public final class SessionManager {
         List<String> gone = new ArrayList<>();
         synchronized (this) {
             bindings.forEach((source, target) -> {
-                boolean valid = repository.profile(source).filter(SessionProfile::usesLinkedAuthProfile).isPresent()
+                boolean valid = repository.profile(source).filter(SessionProfile::linkedMode).isPresent()
                         && repository.profile(target).filter(SessionProfile::usesLinkedAuthProfile).isPresent();
                 if (!valid && bindings.remove(source, target)) { gone.add(source); gone.add(target); }
             });
@@ -326,7 +342,7 @@ public final class SessionManager {
         SessionProfile source = profiles.get(index);
         copy = new SessionProfile(UUID.randomUUID().toString(),
                 Duplicates.copyName(source.name(), profiles.stream().map(SessionProfile::name).toList()),
-                false, false, source.scope(), source.linkedAuthProfileId(), source.authConfig(), source.scheduler(),
+                false, false, source.scope(), source.authSource(), source.linkedAuthProfileId(), source.authConfig(), source.scheduler(),
                 SessionState.empty(), source.injectionRules(), source.extractionRules());
         repository.saveProfiles(Duplicates.insertAfter(profiles, index, copy));
         }
@@ -720,6 +736,7 @@ public final class SessionManager {
             if (!acquired) throw new SessionBindingException("Session maintenance did not finish within five seconds");
             SessionProfile profile = repository.profile(id).orElse(null);
             if (profile == null || !effectivelyEnabled(profile)) throw new SessionBindingException("Bound Session Profile is disabled or missing");
+            if (profile.idleLinked()) throw new SessionBindingException("'" + profile.name() + "' has no user; bind it to a session first");
             if (profile.usesLinkedAuthProfile()) {
                 if (authManager == null || accessRepository == null) throw new SessionBindingException("Shared authentication is unavailable");
                 return authManager.inspectExistingProfile(profile.linkedAuthProfileId(), actor -> boundPlan(profile, context, actor, binding));
