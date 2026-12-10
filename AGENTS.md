@@ -179,7 +179,7 @@ local Javadocs before implementation.
 ## UI conventions
 
 The root `CorestraRootPanel` uses **`JTabbedPane.TOP`** with tabs in this order:
-Flowise, Authentication, Session Handler, Access Testing, Parameters (when available), Project.
+Flowise, Authentication, Session Handler, Access Testing, Project.
 Do not restore the historical left-tab
 layout unless the requested UI change calls for it.
 
