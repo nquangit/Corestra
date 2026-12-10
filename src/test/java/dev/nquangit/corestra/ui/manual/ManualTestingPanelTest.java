@@ -697,6 +697,10 @@ class ManualTestingPanelTest {
             assertEquals("Template", field("leftView", JComboBox.class).getSelectedItem());
             assertEquals("Rendered", field("rightView", JComboBox.class).getSelectedItem(), "render switches a side to Rendered");
             assertTrue(field("renderedInfoRight", JLabel.class).getText().startsWith("Rendered, not sent"));
+            field("leftView", JComboBox.class).setSelectedItem("Rendered");
+            assertEquals("Response", field("rightView", JComboBox.class).getSelectedItem(), "Rendered moves sides instead of showing twice");
+            field("rightView", JComboBox.class).setSelectedItem("Rendered");
+            assertEquals("Template", field("leftView", JComboBox.class).getSelectedItem());
             panel.cycleView();
             assertEquals("Rendered", field("leftView", JComboBox.class).getSelectedItem());
             assertEquals("Response", field("rightView", JComboBox.class).getSelectedItem());

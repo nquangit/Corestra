@@ -189,12 +189,17 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         rightView.setToolTipText("Right side: the latest response, or the latest prepared request. Ctrl+Alt+L cycles layouts.");
         leftView.setSelectedItem(Objects.requireNonNullElse(prefs.getString(LEFT_VIEW_PREF), "Template"));
         rightView.setSelectedItem(Objects.requireNonNullElse(prefs.getString(RIGHT_VIEW_PREF), "Response"));
-        leftView.addActionListener(e -> viewChanged()); rightView.addActionListener(e -> viewChanged());
+        if ("Rendered".equals(leftView.getSelectedItem()) && "Rendered".equals(rightView.getSelectedItem())) rightView.setSelectedItem("Response");
+        // Rendered is shown on one side only: picking it on one side puts the other side back on its own message.
+        leftView.addActionListener(e -> { if ("Rendered".equals(leftView.getSelectedItem())) rightView.setSelectedItem("Response"); viewChanged(); });
+        rightView.addActionListener(e -> { if ("Rendered".equals(rightView.getSelectedItem())) leftView.setSelectedItem("Template"); viewChanged(); });
         for (JLabel info : List.of(renderedInfoLeft, renderedInfoRight)) info.setForeground(UiTheme.pick(new Color(0x6B6B6B), new Color(0x9AA3AD)));
         leftCards.add(request.uiComponent(), "Template"); leftCards.add(renderedLeft.uiComponent(), "Rendered");
         rightCards.add(response.uiComponent(), "Response"); rightCards.add(renderedRight.uiComponent(), "Rendered");
-        JPanel leftHeader = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 1));
-        leftHeader.add(leftView); leftHeader.add(renderedInfoLeft); leftHeader.add(new RequestSendModeControl(controller)); leftHeader.add(targetButton);
+        JPanel leftHeader = new JPanel(new BorderLayout());
+        JPanel leftViewRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 1)); leftViewRow.add(leftView); leftViewRow.add(renderedInfoLeft);
+        JPanel targetRow = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 1)); targetRow.add(targetButton);
+        leftHeader.add(leftViewRow, BorderLayout.CENTER); leftHeader.add(targetRow, BorderLayout.EAST);
         JPanel requestView = new JPanel(new BorderLayout()); requestView.add(leftCards, BorderLayout.CENTER); requestView.add(leftHeader, BorderLayout.NORTH);
         JPanel responseView = new JPanel(new BorderLayout()); responseView.add(rightCards, BorderLayout.CENTER);
         responseLane.setName("manualResponseLane");
@@ -236,7 +241,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         details.addTab("Conditions & Actions", new ConditionActionPanel(controller));
         JSplitPane right = new JSplitPane(JSplitPane.VERTICAL_SPLIT, editors, details); right.setResizeWeight(.75); right.setOneTouchExpandable(true);
         JSplitPane split = new StableSidebarSplitPane(left,
-                new FlowEditorLogPanel(right, flowLog = new FlowLogPanel(controller, log, api)), 270);
+                new FlowEditorLogPanel(right, flowLog = new FlowLogPanel(controller, log, api), new RequestSendModeControl(controller)), 270);
         split.setName("manualRequestListSplit");
         add(split, BorderLayout.CENTER); status.setEditable(false);
         JPanel statusRow = new JPanel(new BorderLayout(4, 0)); statusRow.add(status, BorderLayout.CENTER); statusRow.add(totpSendNow, BorderLayout.EAST);
@@ -874,7 +879,12 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         for (int i = 0; i < layouts.length; i++) if (layouts[i][0].equals(leftView.getSelectedItem()) && layouts[i][1].equals(rightView.getSelectedItem())) current = i;
         setView(layouts[(current + 1) % layouts.length][0], layouts[(current + 1) % layouts.length][1]);
     }
-    private void setView(String left, String right) { leftView.setSelectedItem(left); rightView.setSelectedItem(right); viewChanged(); }
+    private void setView(String left, String right) {
+        // Set the non-Rendered side first so the exclusivity listeners never undo the requested layout.
+        if ("Rendered".equals(left)) { rightView.setSelectedItem(right); leftView.setSelectedItem(left); }
+        else { leftView.setSelectedItem(left); rightView.setSelectedItem(right); }
+        viewChanged();
+    }
     /** Target origin lives behind a button: it is only where the request connects, rarely edited. */
     private void editTarget() {
         if (running || controller.selectedStep() == null) return;

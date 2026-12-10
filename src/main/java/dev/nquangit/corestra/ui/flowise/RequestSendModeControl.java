@@ -30,13 +30,29 @@ public final class RequestSendModeControl extends JPanel {
         setOpaque(false);
         choices.setName("requestSendMode");
         choices.setToolTipText(TOOLTIP);
-        // Closed box stays short ("default"); the open list keeps the full explanation.
-        choices.setRenderer(new javax.swing.DefaultListCellRenderer() {
-            @Override public java.awt.Component getListCellRendererComponent(javax.swing.JList<?> list, Object value, int index, boolean selected, boolean focus) {
-                super.getListCellRendererComponent(list, value, index, selected, focus);
-                if (index < 0 && value instanceof Choice choice) setText(choice.shortLabel);
-                return this;
+        // Closed box stays short ("default", the item's toString); only open-list rows (index >= 0) get the full explanation.
+        javax.swing.ListCellRenderer<? super Choice> base = choices.getRenderer();
+        choices.setRenderer((list, value, index, selected, focus) -> {
+            java.awt.Component c = base.getListCellRendererComponent(list, value, index, selected, focus);
+            if (index >= 0 && value != null && c instanceof JLabel label) label.setText(value.label);
+            return c;
+        });
+        choices.addPopupMenuListener(new javax.swing.event.PopupMenuListener() {
+            // The popup is as wide as the closed box by default; widen it so full labels are not clipped.
+            @Override public void popupMenuWillBecomeVisible(javax.swing.event.PopupMenuEvent e) {
+                Object popup = choices.getUI().getAccessibleChild(choices, 0);
+                if (!(popup instanceof javax.swing.JPopupMenu menu)) return;
+                int width = 0;
+                for (int i = 0; i < choices.getItemCount(); i++)
+                    width = Math.max(width, new JLabel(choices.getItemAt(i).label).getPreferredSize().width);
+                java.awt.Component scroll = menu.getComponentCount() > 0 ? menu.getComponent(0) : null;
+                if (scroll != null) {
+                    Dimension size = scroll.getPreferredSize();
+                    scroll.setPreferredSize(new Dimension(Math.max(size.width, width + 24), size.height));
+                }
             }
+            @Override public void popupMenuWillBecomeInvisible(javax.swing.event.PopupMenuEvent e) { }
+            @Override public void popupMenuCanceled(javax.swing.event.PopupMenuEvent e) { }
         });
         JLabel label = new JLabel("Send via");
         label.setLabelFor(choices);
@@ -110,6 +126,6 @@ public final class RequestSendModeControl extends JPanel {
         private final String label, shortLabel;
         private final HttpSendMode mode;
         Choice(String label, String shortLabel, HttpSendMode mode) { this.label = label; this.shortLabel = shortLabel; this.mode = mode; }
-        @Override public String toString() { return label; }
+        @Override public String toString() { return shortLabel; }
     }
 }
