@@ -338,7 +338,7 @@ public final class SessionManager {
         for (int i = 0; i < profiles.size() && index < 0; i++) {
             if (profiles.get(i).id().equals(id)) index = i;
         }
-        if (index < 0) throw new IllegalArgumentException("Session profile not found: " + id);
+        if (index < 0) throw new IllegalArgumentException("Session profile not found (deleted)");
         SessionProfile source = profiles.get(index);
         copy = new SessionProfile(UUID.randomUUID().toString(),
                 Duplicates.copyName(source.name(), profiles.stream().map(SessionProfile::name).toList()),
@@ -1266,7 +1266,7 @@ public final class SessionManager {
             Optional<SessionProfile> current = repository.profile(profileId);
             if (current.isEmpty()) {
                 return SessionAuthenticationResult.failed(profileId,
-                        "Session Profile not found: " + profileId, Optional.empty(), List.of());
+                        "Session Profile not found (deleted)", Optional.empty(), List.of());
             }
             SessionProfile storedProfile = current.orElseThrow();
             // Another binding for the same actor may already have maintained its state.

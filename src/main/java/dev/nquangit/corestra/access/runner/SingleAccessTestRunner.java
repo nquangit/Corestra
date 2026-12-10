@@ -326,19 +326,19 @@ public final class SingleAccessTestRunner {
         AccessRequestTemplate template = workspace.templates().get(testCase.templateId());
         if (template == null) {
             return notSent(testCase, RunStatus.INVALID, Verdict.ERROR,
-                    "Template not found: " + testCase.templateId(), startedAt, List.of());
+                    "Template not found (deleted)", startedAt, List.of());
         }
         AuthProfile authProfile = workspace.authProfiles().get(testCase.target().targetAuthProfileId());
         if (authProfile == null) {
             return notSent(testCase, RunStatus.INVALID, Verdict.ERROR,
-                    "Auth profile not found: " + testCase.target().targetAuthProfileId(), startedAt, List.of());
+                    "Auth profile not found (deleted)", startedAt, List.of());
         }
         DataProfile dataProfile = null;
         if (!testCase.target().dataProfileId().isBlank()) {
             dataProfile = workspace.dataProfiles().get(testCase.target().dataProfileId());
             if (dataProfile == null) {
                 return notSent(testCase, RunStatus.INVALID, Verdict.ERROR,
-                        "Data profile not found: " + testCase.target().dataProfileId(), startedAt, List.of());
+                        "Data profile not found (deleted)", startedAt, List.of());
             }
         }
 
@@ -474,19 +474,19 @@ public final class SingleAccessTestRunner {
         AccessRequestTemplate template = workspace.templates().get(testCase.templateId());
         if (template == null) {
             return notSent(testCase, RunStatus.INVALID, Verdict.ERROR,
-                    "Dry run: template not found: " + testCase.templateId(), startedAt, List.of());
+                    "Dry run: template not found (deleted)", startedAt, List.of());
         }
         AuthProfile authProfile = workspace.authProfiles().get(testCase.target().targetAuthProfileId());
         if (authProfile == null) {
             return notSent(testCase, RunStatus.INVALID, Verdict.ERROR,
-                    "Dry run: auth profile not found: " + testCase.target().targetAuthProfileId(), startedAt, List.of());
+                    "Dry run: auth profile not found (deleted)", startedAt, List.of());
         }
         DataProfile dataProfile = null;
         if (!testCase.target().dataProfileId().isBlank()) {
             dataProfile = workspace.dataProfiles().get(testCase.target().dataProfileId());
             if (dataProfile == null) {
                 return notSent(testCase, RunStatus.INVALID, Verdict.ERROR,
-                        "Dry run: data profile not found: " + testCase.target().dataProfileId(), startedAt, List.of());
+                        "Dry run: data profile not found (deleted)", startedAt, List.of());
             }
         }
 
@@ -498,9 +498,9 @@ public final class SingleAccessTestRunner {
         List<String> dryRunWarnings = new ArrayList<>(dryRunScenario.warnings());
         AuthProvider authProvider = providerFor(authProfile, workspace);
         if (!isManual(authProfile)) {
-            dryRunWarnings.add("Dry run did not refresh or validate non-manual auth profile: " + authProfile.id());
+            dryRunWarnings.add("Dry run did not refresh or validate non-manual auth profile: " + authProfile.name());
             if (authProvider == null) {
-                dryRunWarnings.add("Dry run could not resolve auth provider: " + authProfile.providerId());
+                dryRunWarnings.add("Dry run could not resolve auth provider (deleted)");
             }
         }
 
@@ -581,19 +581,19 @@ public final class SingleAccessTestRunner {
         AccessFlowTarget flowTarget = workspace.flowTargets().get(testCase.flowTargetId());
         if (flowTarget == null) {
             return notSent(testCase, RunStatus.INVALID, Verdict.ERROR,
-                    "Flow target not found: " + testCase.flowTargetId(), startedAt, List.of());
+                    "Flow target not found (deleted)", startedAt, List.of());
         }
         AuthProfile authProfile = workspace.authProfiles().get(testCase.target().targetAuthProfileId());
         if (authProfile == null) {
             return notSent(testCase, RunStatus.INVALID, Verdict.ERROR,
-                    "Auth profile not found: " + testCase.target().targetAuthProfileId(), startedAt, List.of());
+                    "Auth profile not found (deleted)", startedAt, List.of());
         }
         DataProfile dataProfile = null;
         if (!testCase.target().dataProfileId().isBlank()) {
             dataProfile = workspace.dataProfiles().get(testCase.target().dataProfileId());
             if (dataProfile == null) {
                 return notSent(testCase, RunStatus.INVALID, Verdict.ERROR,
-                        "Data profile not found: " + testCase.target().dataProfileId(), startedAt, List.of());
+                        "Data profile not found (deleted)", startedAt, List.of());
             }
         }
 
@@ -671,19 +671,19 @@ public final class SingleAccessTestRunner {
         AccessFlowTarget flowTarget = workspace.flowTargets().get(testCase.flowTargetId());
         if (flowTarget == null) {
             return notSent(testCase, RunStatus.INVALID, Verdict.ERROR,
-                    "Dry run: flow target not found: " + testCase.flowTargetId(), startedAt, List.of());
+                    "Dry run: flow target not found (deleted)", startedAt, List.of());
         }
         AuthProfile authProfile = workspace.authProfiles().get(testCase.target().targetAuthProfileId());
         if (authProfile == null) {
             return notSent(testCase, RunStatus.INVALID, Verdict.ERROR,
-                    "Dry run: auth profile not found: " + testCase.target().targetAuthProfileId(), startedAt, List.of());
+                    "Dry run: auth profile not found (deleted)", startedAt, List.of());
         }
         DataProfile dataProfile = null;
         if (!testCase.target().dataProfileId().isBlank()) {
             dataProfile = workspace.dataProfiles().get(testCase.target().dataProfileId());
             if (dataProfile == null) {
                 return notSent(testCase, RunStatus.INVALID, Verdict.ERROR,
-                        "Dry run: data profile not found: " + testCase.target().dataProfileId(), startedAt, List.of());
+                        "Dry run: data profile not found (deleted)", startedAt, List.of());
             }
         }
 
@@ -695,9 +695,9 @@ public final class SingleAccessTestRunner {
         List<String> dryRunWarnings = new ArrayList<>(dryRunScenario.warnings());
         AuthProvider authProvider = providerFor(authProfile, workspace);
         if (!isManual(authProfile)) {
-            dryRunWarnings.add("Dry run did not refresh or validate non-manual auth profile: " + authProfile.id());
+            dryRunWarnings.add("Dry run did not refresh or validate non-manual auth profile: " + authProfile.name());
             if (authProvider == null) {
-                dryRunWarnings.add("Dry run could not resolve auth provider: " + authProfile.providerId());
+                dryRunWarnings.add("Dry run could not resolve auth provider (deleted)");
             }
         }
 
@@ -735,7 +735,7 @@ public final class SingleAccessTestRunner {
         List<FlowStep> steps = stepsForFlowTarget(flow, flowTarget);
         if (steps.isEmpty()) {
             return FlowTargetExecution.failed(
-                    "Flow target has no enabled steps through target step: " + flowTarget.targetStepId(),
+                    "Flow target has no enabled steps through target step: " + flow.stepLabel(flowTarget.targetStepId()),
                     warnings,
                     List.of(),
                     false,
@@ -861,7 +861,7 @@ public final class SingleAccessTestRunner {
         }
         if (targetSent == null) {
             return FlowTargetExecution.failed(
-                    "Flow target step was not executed: " + flowTarget.targetStepId(),
+                    "Flow target step was not executed: " + flow.stepLabel(flowTarget.targetStepId()),
                     warnings,
                     evidence,
                     requestSent,
@@ -1576,7 +1576,7 @@ public final class SingleAccessTestRunner {
             ScenarioInstance instance = workspace.scenarios().get(testCase.target().scenarioInstanceId());
             if (instance == null) {
                 return DryRunScenario.failed(
-                        "Dry run: scenario not found: " + testCase.target().scenarioInstanceId(),
+                        "Dry run: scenario not found (deleted)",
                         List.of());
             }
             return DryRunScenario.success(
@@ -1590,7 +1590,7 @@ public final class SingleAccessTestRunner {
             }
             ScenarioInstance instance = workspace.scenarios().get(scenarioId);
             if (instance == null) {
-                return DryRunScenario.failed("Dry run: scenario not found: " + scenarioId, List.of());
+                return DryRunScenario.failed("Dry run: scenario not found (deleted)", List.of());
             }
             return DryRunScenario.success(
                     scenarioVariables(baseScenario, Optional.of(instance)),
@@ -1650,7 +1650,7 @@ public final class SingleAccessTestRunner {
         long capturedAt = System.currentTimeMillis();
         AccessRequestTemplate template = workspace.templates().get(postCheck.templateId());
         if (template == null) {
-            return postCheckError(postCheck, "Dry run: post-check template not found: " + postCheck.templateId(), capturedAt);
+            return postCheckError(postCheck, "Dry run: post-check template not found (deleted)", capturedAt);
         }
         DataProfile dataProfile = resolvePostCheckDataProfile(postCheck, targetDataProfile, workspace).orElse(null);
         AuthProfile authProfile = resolvePostCheckAuthProfile(postCheck, targetAuthProfile, dataProfile, workspace)
@@ -1665,7 +1665,7 @@ public final class SingleAccessTestRunner {
         Optional<Map<String, String>> postScenario = dryRunPostCheckScenario(postCheck, scenario, workspace);
         if (postScenario.isEmpty()) {
             return postCheckError(postCheck,
-                    "Dry run: post-check scenario not found: " + postCheck.scenarioInstanceId(),
+                    "Dry run: post-check scenario not found (deleted)",
                     capturedAt);
         }
 
@@ -1675,7 +1675,7 @@ public final class SingleAccessTestRunner {
             baseWarnings.add("Dry run did not refresh or validate non-manual post-check auth profile: "
                     + authProfile.id());
             if (authProvider == null) {
-                baseWarnings.add("Dry run could not resolve post-check auth provider: " + authProfile.providerId());
+                baseWarnings.add("Dry run could not resolve post-check auth provider (deleted)");
             }
         }
         PreparedTargetRequest prepared = prepareTargetRequest(
@@ -1752,7 +1752,7 @@ public final class SingleAccessTestRunner {
         long capturedAt = System.currentTimeMillis();
         AccessRequestTemplate template = workspace.templates().get(postCheck.templateId());
         if (template == null) {
-            return postCheckError(postCheck, "Post-check template not found: " + postCheck.templateId(), capturedAt);
+            return postCheckError(postCheck, "Post-check template not found (deleted)", capturedAt);
         }
         DataProfile dataProfile = resolvePostCheckDataProfile(postCheck, targetDataProfile, workspace).orElse(null);
         AuthProfile authProfile = resolvePostCheckAuthProfile(postCheck, targetAuthProfile, dataProfile, workspace)

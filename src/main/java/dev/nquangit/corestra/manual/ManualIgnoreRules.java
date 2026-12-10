@@ -161,6 +161,7 @@ public final class ManualIgnoreRules {
             List<Rule> loaded = ManualHttpMessage.JSON.readValue(raw, new TypeReference<List<Rule>>() { });
             return loaded == null ? List.of() : loaded.stream().filter(Objects::nonNull).map(r -> new Rule(r.where(), r.pattern(), false)).toList();
         } catch (Exception malformed) {
+            dev.nquangit.corestra.diagnostics.ErrorLog.reportQuarantine("Manual Testing compare ignore rules", STORAGE_KEY + ".quarantine");
             data.setString(STORAGE_KEY + ".quarantine", raw);
             data.deleteString(STORAGE_KEY);
             return List.of();

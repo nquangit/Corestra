@@ -215,6 +215,8 @@ class FlowEngineConditionActionTest {
         assertTrue(result.failureMessage().contains("Step 'Login (#2)' failed: boom"), result.failureMessage());
         assertFalse(result.failureMessage().contains("4b9f35c2"), result.failureMessage());
         assertEquals("Login", flow("f", step("x").withName("Login")).stepLabel(step("x").withName("Login")));
+        assertEquals("Login", flow("f", step("x").withName("Login")).stepLabel("x"));
+        assertEquals("(deleted)", flow("f", step("x")).stepLabel("gone"));
     }
 
     @Test
@@ -230,6 +232,7 @@ class FlowEngineConditionActionTest {
 
         assertFalse(result.success());
         assertTrue(result.failureMessage().contains("Triggered flow not found"));
+        assertFalse(result.failureMessage().contains("missing-flow"), result.failureMessage());
     }
 
     private static FlowEngine engine(QueueStepExecutor executor) {

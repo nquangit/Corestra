@@ -299,6 +299,17 @@ The Burp tool receives the final response; history still shows the original requ
 
 Limits: requests that get no response at all (timeouts, dropped connections) cannot be retried. Scanner is excluded by default because retry waits add to measured response time and can cause false positives in time-based checks. Retrying non-idempotent methods on `5xx` can repeat a side effect — restrict methods or use a separate profile. See [Global retry](guides/GLOBAL_RETRY.md).
 
+### Errors tab
+
+The **Errors** tab (before Project) collects runtime errors from every feature in one place, so failures on live traffic or background work are not lost in Burp's extension output: failed Flowise, Manual Testing and auth/setup flow runs, Auto Trigger requests that were stopped, Session Handler problems (unresolved request templates, stopped requests, failed scheduled re-authentication), Global Retry resend failures, Watch probe errors, hotkeys Burp refused, and saved data that could not be read and was moved to a quarantine key. Informational messages are not listed, and form validation errors stay in their dialogs.
+
+- Columns: time (`HH:mm:ss.SSS`), area, source (flow › step, profile or provider name), message and **×N**. Identical errors in a row collapse into one row whose count and time update.
+- Filter by **Area** or **Search** text; select a row to read the full message with its full date (and first time, for repeated errors) below the table.
+- The tab title shows how many errors arrived since you last opened it, e.g. `Errors (3)`.
+- The log keeps the newest 2,000 rows, each message up to 16 KB, in memory only: it is never saved with the project and **Clear** empties it. Errors still go to Burp's extension error output as before.
+
+See [Errors tab](guides/ERRORS.md).
+
 ## 6. Scoped Variables
 
 Corestra uses scoped placeholders:

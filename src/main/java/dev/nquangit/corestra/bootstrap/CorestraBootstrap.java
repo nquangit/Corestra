@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.bootstrap;
 
+import dev.nquangit.corestra.diagnostics.ErrorLog;
 import dev.nquangit.corestra.integration.SessionFlowBindingService;
 import dev.nquangit.corestra.integration.CorestraTrafficOrigin;
 import dev.nquangit.corestra.integration.GlobalRetryHttpHandler;
@@ -100,6 +101,9 @@ public final class CorestraBootstrap {
      * @return the shared service registry for the running extension instance
      */
     public ServiceRegistry initialize(MontoyaApi api) {
+        // Runtime errors from every feature (in memory only); installed first so storage recovery is logged.
+        ErrorLog errorLog = new ErrorLog();
+        ErrorLog.install(errorLog);
         // Persistence layer
         FlowSerializer serializer = new FlowSerializer();
         PersistenceMigrationService migration = new PersistenceMigrationService();
@@ -142,7 +146,7 @@ public final class CorestraBootstrap {
                 new dev.nquangit.corestra.http.retry.LiveRetryEngine(Clock.systemUTC(), retryWaiter, retryGate),
                 retryGate, retryWaiter, trafficOrigin);
         globalRetryHandler.setSender(new MontoyaHttpClient(api, trafficOrigin));
-        globalRetryHandler.setDiagnostics(api.logging()::logToError);
+        globalRetryHandler.setDiagnostics(errorLog.sink(ErrorLog.Area.GLOBAL_RETRY, api.logging()::logToError));
         api.http().registerHttpHandler(globalRetryHandler);
         HttpClient routingHttpClient = new RoutingHttpClient(
                 settingsRepo::load,
@@ -179,8 +183,12 @@ public final class CorestraBootstrap {
         FlowExecutionLog executionLog = new FlowExecutionLog();
         flowEngine.addExecutionListener(executionLog::record);
         accessFlowEngine.addExecutionListener(executionLog::record);
+        flowEngine.addExecutionListener(failedRuns(errorLog, ErrorLog.Area.FLOWISE));
+        // Access engine runs auth-provider login flows and scenario setup flows.
+        accessFlowEngine.addExecutionListener(failedRuns(errorLog, ErrorLog.Area.AUTH));
 
         ServiceRegistry registry = new ServiceRegistry(api, flowRepository, flowEngine);
+        registry.registerCloseable(() -> ErrorLog.install(null));
         registry.registerCloseable(TransformGroups::reset);
         registry.registerCloseable(dev.nquangit.corestra.http.transform.TotpReplayGuard::reset);
         registry.registerCloseable(() -> dev.nquangit.corestra.http.transform.Totp.setClockOffsetSeconds(0));
@@ -318,6 +326,7 @@ public final class CorestraBootstrap {
         FlowEngine manualEngine = new FlowEngine(extractionService, injectionService, manualTransport,
                 id -> manualRepository.loadAll().stream().filter(f -> f.id().equals(id)).findFirst(), new ThreadSleeper());
         FlowExecutionLog manualLog = new FlowExecutionLog(); manualEngine.addExecutionListener(manualLog::record);
+        manualEngine.addExecutionListener(failedRuns(errorLog, ErrorLog.Area.MANUAL_TESTING));
         FlowWorkspaceController manualController = new FlowWorkspaceController(manualRepository, manualEngine);
         var manualPanel = new dev.nquangit.corestra.ui.manual.ManualTestingPanel(manualController, controller,
                 new dev.nquangit.corestra.manual.ManualTestRunner(manualEngine, manualTransport), sessionManager, accessUiController, manualLog, api,
@@ -368,6 +377,9 @@ public final class CorestraBootstrap {
         projectPanel.configureWatches(watchRepository);
         rootPanel.installWatch(watchPanel, api);
         rootPanel.installGlobalRetry(new dev.nquangit.corestra.ui.retry.GlobalRetryPanel(settingsRepo), api);
+        var errorsPanel = new dev.nquangit.corestra.ui.errors.ErrorLogPanel(errorLog);
+        registry.registerCloseable(errorsPanel);
+        rootPanel.installErrors(errorsPanel, api);
         flowisePanel.setManualTestingAction(flow -> {
             try { manualPanel.copyFrom(flow); rootPanel.showManualTesting(); }
             catch (RuntimeException exception) {
@@ -419,7 +431,7 @@ public final class CorestraBootstrap {
                         settingsRepo.load().sessionSelection(), sessionManager.profiles());
         var hotkeys = new dev.nquangit.corestra.actions.CorestraHotkeyRegistrar(api.userInterface(), flowSender,
                 sessionHeaders, sessionManager::profiles, sessionManager::linkedAuthProfiles,
-                sessionManager::requestTemplateValues, api.logging()::logToError);
+                sessionManager::requestTemplateValues, errorLog.sink(ErrorLog.Area.HOTKEYS, api.logging()::logToError));
         hotkeys.apply(dev.nquangit.corestra.actions.CorestraHotkeys.load(api.persistence().preferences()));
         registry.registerCloseable(hotkeys);
         javax.swing.JPanel extensionSettings = new javax.swing.JPanel();
@@ -465,7 +477,8 @@ public final class CorestraBootstrap {
         // Project-level Session Handler: scoped extraction/injection for live Burp/Corestra traffic.
         CorestraSessionHttpHandler sessionHttpHandler = new CorestraSessionHttpHandler(sessionManager, injectionService,
                 new SessionSelectionService(sessionManager,
-                        () -> settingsRepo.load().sessionSelection(), prompts), api.logging()::logToError, traffic -> controller.flows().stream().filter(FlowDefinition::enabled)
+                        () -> settingsRepo.load().sessionSelection(), prompts),
+                errorLog.sink(ErrorLog.Area.SESSION, api.logging()::logToError), traffic -> controller.flows().stream().filter(FlowDefinition::enabled)
                         .flatMap(flow -> flow.steps().stream()).filter(FlowStep::enabled).map(FlowStep::triggerRule)
                         .anyMatch(rule -> rule.enabled() && rule.inheritSession() && rule.matchesRequest(traffic.toolTypeName(),
                                 traffic.method(), traffic.host(), traffic.path(), null, traffic.headers(), traffic.body())), trafficOrigin); // query unknown here: query-based criteria pass, so capture stays permissive
@@ -493,12 +506,21 @@ public final class CorestraBootstrap {
         // trigger prerequisites and AFTER runs once downstream steps and aggregation are done.
         RepeaterWatchHttpHandler repeaterWatchHttpHandler = new RepeaterWatchHttpHandler(
                 watchRepository::load, watchEngine, extractionService, autoTriggerHttpHandler,
-                trafficOrigin, watchPanel::showResult, api.logging()::logToError);
+                trafficOrigin, watchPanel::showResult, errorLog.sink(ErrorLog.Area.WATCH, api.logging()::logToError));
         registry.registerCloseable(repeaterWatchHttpHandler);
         api.http().registerHttpHandler(repeaterWatchHttpHandler);
 
         registry.registerCloseable(prompts);
         return registry;
+    }
+
+    /** Records failed flow runs (not user-cancelled prompts) in the Errors tab. */
+    static java.util.function.Consumer<dev.nquangit.corestra.flow.execution.ExecutionResult> failedRuns(
+            ErrorLog errorLog, ErrorLog.Area area) {
+        return result -> {
+            if (result.success() || InteractionAbortedException.isAborted(result.failureMessage())) return;
+            errorLog.add(area, result.flowName(), result.failureMessage());
+        };
     }
 
     private static void seedDefaultFlow(FlowWorkspaceController controller) {

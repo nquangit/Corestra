@@ -232,6 +232,12 @@ public final class SessionSchedulerService implements AutoCloseable {
         }
     }
 
+    private static void reportFailure(SessionProfile profile, String reason) {
+        dev.nquangit.corestra.diagnostics.ErrorLog.report(dev.nquangit.corestra.diagnostics.ErrorLog.Area.SESSION,
+                profile == null ? "" : profile.name(),
+                "Scheduled re-authentication failed" + (reason == null || reason.isBlank() ? "" : ": " + reason));
+    }
+
     private void refreshProfileSafely(String profileId, String actorKey, boolean startup) {
         SessionProfile before = null;
         boolean attempted = false;
@@ -257,9 +263,13 @@ public final class SessionSchedulerService implements AutoCloseable {
             SessionAuthenticationResult result = startup ? sessionManager.maintainAuthenticationWithResult(profileId)
                     : sessionManager.refreshScheduledProfileWithResult(profileId);
             outcome = result.outcome().name();
-        } catch (RuntimeException ignored) {
+            if (result.outcome() == SessionAuthenticationResult.Outcome.FAILED) {
+                reportFailure(before, result.reason());
+            }
+        } catch (RuntimeException failure) {
             // One broken scheduled auth flow must not stop other scheduled profiles.
             outcome = "FAILED";
+            reportFailure(before, failure.getMessage());
         } finally {
             try {
                 if (!closed.get() && attempted) {

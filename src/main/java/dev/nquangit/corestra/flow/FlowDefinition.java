@@ -106,6 +106,12 @@ public final class FlowDefinition {
     }
 
     /** Step name for messages; duplicate names get their 1-based position ("Login (#2)"). IDs are never shown. */
+    public String stepLabel(String stepId) {
+        return steps.stream().filter(step -> step.id().equals(stepId)).findFirst()
+                .map(this::stepLabel).orElse("(deleted)");
+    }
+
+    /** Step name for messages; duplicate names get their 1-based position ("Login (#2)"). IDs are never shown. */
     public String stepLabel(FlowStep step) {
         int index = steps.indexOf(step);
         long same = steps.stream().filter(other -> other.name().equals(step.name())).count();

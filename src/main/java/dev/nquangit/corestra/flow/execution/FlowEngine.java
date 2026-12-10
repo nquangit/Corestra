@@ -168,7 +168,9 @@ public final class FlowEngine {
                     flow.name(),
                     List.of(),
                     List.of(),
-                    "Triggered flow cycle detected: " + String.join(" -> ", controlState.flowStack) + " -> " + flow.id(),
+                    "Triggered flow cycle detected: " + String.join(" -> ", controlState.flowStack.stream()
+                            .map(id -> flowResolver.resolve(id).map(FlowDefinition::name).orElse("(deleted)")).toList())
+                            + " -> " + flow.name(),
                     context);
         }
         if (controlState.flowStack.size() >= MAX_TRIGGER_DEPTH) {
@@ -458,7 +460,7 @@ public final class FlowEngine {
         }
         Optional<FlowDefinition> resolved = flowResolver.resolve(targetFlowId);
         if (resolved.isEmpty()) {
-            return failed(flow, step, rule, action, currentContext, "Triggered flow not found: " + targetFlowId);
+            return failed(flow, step, rule, action, currentContext, "Triggered flow not found (deleted)");
         }
         String targetName = resolved.get().name();
         if (controlState.flowStack.contains(targetFlowId)) {

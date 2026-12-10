@@ -58,4 +58,14 @@ class AutoTriggerStopIndexTest {
         List<FlowStep> steps = List.of(stepWithId("a"), stepWithId("b"), stepWithId("c"));
         assertEquals(1, AutoTriggerHttpHandler.resolveStopIndex(steps, 1, ExecutionScope.STOP_AT_STEP, "b"));
     }
+
+    @Test
+    void fallbackWarningsNameStepsInsteadOfIds() {
+        List<FlowStep> steps = List.of(stepWithId("a"), stepWithId("b"), stepWithId("c"));
+        List<String> warnings = new java.util.ArrayList<>();
+        assertEquals(1, AutoTriggerHttpHandler.resolveStopIndex(steps, 1, ExecutionScope.STOP_AT_STEP, "a", warnings::add));
+        assertEquals(1, AutoTriggerHttpHandler.resolveStopIndex(steps, 1, ExecutionScope.STOP_AT_STEP, "gone-id", warnings::add));
+        assertEquals(List.of("Stop-at step 'name' is before the matched step; ran the matched step only",
+                "Stop-at step (deleted) no longer exists; ran the matched step only"), warnings);
+    }
 }

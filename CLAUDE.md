@@ -47,7 +47,11 @@ Corestra (`dev.nquangit.corestra`) is a Burp Suite extension with four feature a
 4. **Manual Testing** — editable request templates (`{{var}}`) run with session selection.
 
 Root UI (`CorestraRootPanel`) uses `JTabbedPane.TOP`: Flowise, Authentication, Session Handler,
-Access Testing, Parameters, Watch, Global Retry, Project (+ Manual Testing).
+Access Testing, Parameters, Watch, Global Retry, Errors, Project (+ Manual Testing).
+- **Errors** tab (`ui.errors.ErrorLogPanel`) shows `diagnostics.ErrorLog`: in-memory ring buffer (2000 rows, 16 KB/message,
+  consecutive repeats collapse ×N, never persisted). Bootstrap installs it process-wide (`ErrorLog.report`, `reportQuarantine`)
+  and wraps handler diagnostic sinks with `errorLog.sink(area, burpLog)`; flow engines report failed runs (`failedRuns`).
+  Runtime errors only — no info messages, no validation dialogs. Error text shows names, never ids ("(deleted)" when gone).
 
 ## Wiring (read `bootstrap/CorestraBootstrap.java` first)
 

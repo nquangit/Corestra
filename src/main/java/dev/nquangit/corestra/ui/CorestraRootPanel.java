@@ -71,7 +71,7 @@ public final class CorestraRootPanel extends JPanel {
         Objects.requireNonNull(accessTestingPanel, "accessTestingPanel");
         Objects.requireNonNull(api, "api");
 
-        // Up to nine top-level tabs: scroll instead of stacking rows on small windows.
+        // Up to ten top-level tabs: scroll instead of stacking rows on small windows.
         tabs = new JTabbedPane(JTabbedPane.TOP, JTabbedPane.SCROLL_TAB_LAYOUT);
         tabs.addTab("Flowise", flowisePanel);
         tabs.setToolTipTextAt(tabs.getTabCount() - 1, "Build and run reusable multi-step HTTP flows.");
@@ -142,6 +142,27 @@ public final class CorestraRootPanel extends JPanel {
         tabs.insertTab("Global Retry", null, panel,
                 "Retry rate-limited / WAF-blocked responses on live Proxy, Repeater, Intruder and Scanner traffic.",
                 Math.max(0, tabs.getTabCount() - 1));
+        ThemeCoordinator.applyTheme(panel, api); UiPolish.apply(panel);
+    }
+
+    /**
+     * Installs the Errors tab immediately before the last (Project) tab. Its title shows the
+     * number of errors reported since the tab was last shown.
+     *
+     * @param panel Errors panel
+     * @param api   Montoya API used for theming
+     */
+    public void installErrors(dev.nquangit.corestra.ui.errors.ErrorLogPanel panel, MontoyaApi api) {
+        Objects.requireNonNull(panel);
+        tabs.insertTab("Errors", null, panel, "Runtime errors from every Corestra feature (kept in memory only).",
+                Math.max(0, tabs.getTabCount() - 1));
+        panel.setUnseenListener(unseen -> {
+            int index = tabs.indexOfComponent(panel);
+            if (index >= 0) tabs.setTitleAt(index, unseen > 0 ? "Errors (" + unseen + ")" : "Errors");
+        });
+        tabs.addChangeListener(event -> {
+            if (tabs.getSelectedComponent() == panel) panel.markSeen();
+        });
         ThemeCoordinator.applyTheme(panel, api); UiPolish.apply(panel);
     }
 

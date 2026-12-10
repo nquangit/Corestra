@@ -71,10 +71,10 @@ public final class AuthFlowExecutor implements AuthFlowRunner {
                 .filter(candidate -> candidate.id().equals(flowId.strip()))
                 .findFirst();
         if (flow.isEmpty()) {
-            return AuthFlowRunResult.notExecuted("Auth flow not found: " + flowId.strip());
+            return AuthFlowRunResult.notExecuted("Auth flow not found (deleted)");
         }
         if (!flow.get().enabled()) {
-            return AuthFlowRunResult.notExecuted("Auth flow is disabled: " + flowId.strip());
+            return AuthFlowRunResult.notExecuted("Auth flow is disabled: " + flow.get().name());
         }
 
         try {
@@ -135,8 +135,13 @@ public final class AuthFlowExecutor implements AuthFlowRunner {
     private List<String> warnings(ExecutionResult result) {
         return result.stepRecords().stream()
                 .filter(record -> !record.success())
-                .map(record -> "Step " + record.stepId() + " failed: " + record.errorMessage())
+                .map(record -> "Step '" + stepLabel(result.flowId(), record.stepId()) + "' failed: " + record.errorMessage())
                 .toList();
+    }
+
+    private String stepLabel(String flowId, String stepId) {
+        return flowRepository.loadAll().stream().filter(flow -> flow.id().equals(flowId)).findFirst()
+                .map(flow -> flow.stepLabel(stepId)).orElse("(deleted)");
     }
 
     private Map<String, String> metadata(AuthProfile profile, AuthProvider provider, AuthFlowPurpose purpose) {
