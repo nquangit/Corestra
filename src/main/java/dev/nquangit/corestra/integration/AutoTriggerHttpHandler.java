@@ -104,7 +104,7 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
     private SessionFlowBindingService sessionBindings;
     private TriggerInputService triggerInputs = new TriggerInputService(
             dev.nquangit.corestra.access.workspace.AccessWorkspace::empty, Clock.systemUTC());
-    private java.util.function.Consumer<String> errors = message -> System.err.println("[Corestra] " + message);
+    private java.util.function.Consumer<String> errors = message -> { };
     private final long pendingTtlMillis;
     private final AtomicBoolean closed = new AtomicBoolean();
     private volatile long syncDownstreamTimeoutMillis = DEFAULT_SYNC_DOWNSTREAM_TIMEOUT_MILLIS;
@@ -238,7 +238,7 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
                     reportInputFailure(flow, step, req.messageId(), invalid.getMessage());
                     return RequestToBeSentAction.drop();
                 } catch (SessionBindingException aborted) {
-                    System.err.println("[Corestra] Trigger stopped: " + aborted.getMessage());
+                    report(flow, step, "Trigger stopped: " + aborted.getMessage());
                     return RequestToBeSentAction.drop();
                 } catch (InteractionAbortedException aborted) {
                     return RequestToBeSentAction.drop();
@@ -248,7 +248,7 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
                         return RequestToBeSentAction.drop();
                     }
                     if (rule.inheritSession()) {
-                        System.err.println("[Corestra] Trigger stopped: [SESSION_BINDING_ABORTED] Bound request preparation failed; request was not sent");
+                        report(flow, step, "Trigger stopped: [SESSION_BINDING_ABORTED] Bound request preparation failed; request was not sent");
                         return RequestToBeSentAction.drop();
                     }
                     // Never block the live request due to a trigger failure.
@@ -375,7 +375,10 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
 
         FlowStep matchedStep = steps.get(matchedIndex);
         StepTriggerRule rule = matchedStep.triggerRule();
-        int stopIdx = resolveStopIndex(steps, matchedIndex, rule.scope(), rule.stopAtStepId());
+        FlowDefinition matchedFlow = flow;
+        FlowStep triggerStep = matchedStep;
+        int stopIdx = resolveStopIndex(steps, matchedIndex, rule.scope(), rule.stopAtStepId(),
+                warning -> report(matchedFlow, triggerStep, warning));
 
         flow = TriggerInputService.applyTargetExclusions(flow, matchedIndex, rule.inputBindings());
         steps = flow.steps();
@@ -473,6 +476,19 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
     private void reportInputFailure(FlowDefinition flow, FlowStep step, int messageId, String reason) {
         try { errors.accept("Auto-trigger stopped [" + flow.name() + " / " + step.name() + "] [messageId=" + messageId + "]: " + reason); }
         catch (RuntimeException ignored) { /* Logging must not allow an unsafe request through. */ }
+        dev.nquangit.corestra.diagnostics.ErrorLog.report(dev.nquangit.corestra.diagnostics.ErrorLog.Area.AUTO_TRIGGER,
+                source(flow, step), "Request stopped [messageId=" + messageId + "]: " + reason);
+    }
+
+    private void report(FlowDefinition flow, FlowStep step, String message) {
+        try { errors.accept("Auto-trigger [" + flow.name() + " / " + step.name() + "]: " + message); }
+        catch (RuntimeException ignored) { /* Logging must never change the live request outcome. */ }
+        dev.nquangit.corestra.diagnostics.ErrorLog.report(dev.nquangit.corestra.diagnostics.ErrorLog.Area.AUTO_TRIGGER,
+                source(flow, step), message);
+    }
+
+    private static String source(FlowDefinition flow, FlowStep step) {
+        return flow.name() + " › " + step.name();
     }
 
     /**
@@ -775,6 +791,11 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
 
     static int resolveStopIndex(List<FlowStep> steps, int matchedIdx,
                                  StepTriggerRule.ExecutionScope scope, String stopAtStepId) {
+        return resolveStopIndex(steps, matchedIdx, scope, stopAtStepId, warning -> { });
+    }
+
+    static int resolveStopIndex(List<FlowStep> steps, int matchedIdx, StepTriggerRule.ExecutionScope scope,
+                                String stopAtStepId, java.util.function.Consumer<String> warnings) {
         return switch (scope) {
             case MATCHED_STEP -> matchedIdx;
             case FULL_FLOW    -> steps.size() - 1;
@@ -782,15 +803,14 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
                 for (int i = 0; i < steps.size(); i++) {
                     if (steps.get(i).id().equals(stopAtStepId)) {
                         if (i < matchedIdx) {
-                            System.err.println("[Corestra] Auto-trigger: stopAtStepId '" + stopAtStepId
-                                    + "' is before matched step — falling back to MATCHED_STEP");
+                            warnings.accept("Stop-at step '" + steps.get(i).name()
+                                    + "' is before the matched step; ran the matched step only");
                             yield matchedIdx;
                         }
                         yield i;
                     }
                 }
-                System.err.println("[Corestra] Auto-trigger: stopAtStepId '" + stopAtStepId
-                        + "' not found — falling back to MATCHED_STEP");
+                warnings.accept("Stop-at step (deleted) no longer exists; ran the matched step only");
                 yield matchedIdx;
             }
         };

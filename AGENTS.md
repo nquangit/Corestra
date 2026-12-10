@@ -120,6 +120,14 @@ holds WAF/rate-limit templates; `LegacyGlobalRetryPolicy` only migrates the firs
 `globalRetry` format. It must stay before the Session Handler so session-lost detection and Auto
 Trigger see the final response. No-response failures never reach a response handler.
 
+Runtime errors go to `diagnostics.ErrorLog` (Errors tab, `ui.errors.ErrorLogPanel`): created and
+installed first in bootstrap so storage quarantine (`ErrorLog.reportQuarantine`) is captured;
+handler diagnostic sinks are wrapped with `errorLog.sink(area, burpLog)` (still logged to Burp);
+the three FlowEngines report failed runs via `CorestraBootstrap.failedRuns`; Auto Trigger and
+`SessionSchedulerService` call `ErrorLog.report` with flow › step / profile names. In memory only,
+2000 rows, 16 KB per message, consecutive repeats collapse; the panel refreshes on a 250 ms Swing
+timer. Report runtime errors only (no info, no input-validation dialogs) and never put ids in text.
+
 Global HTTP handlers are already part of the implementation. Preserve scope matching,
 recursion guards, Corestra-origin traffic exclusion in auto-trigger, execution stop bounds,
 and pending request/response context. In particular, do not move downstream execution ahead

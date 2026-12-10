@@ -36,7 +36,7 @@ public final class FlowInputDiagnostics {
             }
         }
         if (producer == null) return key + ": no earlier enabled extractor declares this key; check input bindings and variable names";
-        String source = key + ": producer '" + producer.name() + "' (" + producer.id() + "), extractor " + extractor.extractorType();
+        String source = key + ": producer '" + producer.name() + "', extractor " + extractor.extractorType();
         var history = context.stepHistory().get(producer.id());
         if (history == null || history.isEmpty()) return source + " has no recorded execution in this context";
         var latest = history.getLast();

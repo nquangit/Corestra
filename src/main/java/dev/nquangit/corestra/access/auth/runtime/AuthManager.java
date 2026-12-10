@@ -74,7 +74,7 @@ public final class AuthManager {
         String normalizedId = normalizeRequiredText(authProfileId, "authProfileId");
         AuthProfile initialProfile = accessRepository.authProfile(normalizedId).orElse(null);
         if (initialProfile == null) {
-            return AuthEnsureResult.failed(normalizedId, "Auth profile not found: " + normalizedId,
+            return AuthEnsureResult.failed(normalizedId, "Auth profile not found (deleted)",
                     Optional.empty(), List.of());
         }
         if (isManual(initialProfile)) {
@@ -84,13 +84,13 @@ public final class AuthManager {
         AuthProvider initialProvider = accessRepository.authProvider(initialProfile.providerId()).orElse(null);
         if (initialProvider == null) {
             return AuthEnsureResult.failed(normalizedId,
-                    "Auth provider not found: " + initialProfile.providerId(),
+                    "Auth provider not found (deleted)",
                     Optional.of(initialProfile),
                     List.of());
         }
         if (!initialProvider.enabled()) {
             return AuthEnsureResult.failed(normalizedId,
-                    "Auth provider is disabled: " + initialProvider.id(),
+                    "Auth provider is disabled: " + initialProvider.name(),
                     Optional.of(initialProfile),
                     List.of());
         }
@@ -104,7 +104,7 @@ public final class AuthManager {
         try {
             AuthProfile profile = accessRepository.authProfile(normalizedId).orElse(null);
             if (profile == null) {
-                return AuthEnsureResult.failed(normalizedId, "Auth profile not found: " + normalizedId,
+                return AuthEnsureResult.failed(normalizedId, "Auth profile not found (deleted)",
                         Optional.empty(), List.of());
             }
             if (isManual(profile)) {
@@ -114,13 +114,13 @@ public final class AuthManager {
             AuthProvider provider = accessRepository.authProvider(profile.providerId()).orElse(null);
             if (provider == null) {
                 return AuthEnsureResult.failed(normalizedId,
-                        "Auth provider not found: " + profile.providerId(),
+                        "Auth provider not found (deleted)",
                         Optional.of(profile),
                         List.of());
             }
             if (!provider.enabled()) {
                 return AuthEnsureResult.failed(normalizedId,
-                        "Auth provider is disabled: " + provider.id(),
+                        "Auth provider is disabled: " + provider.name(),
                         Optional.of(profile),
                         List.of());
             }
@@ -331,7 +331,7 @@ public final class AuthManager {
         try {
             AuthProfile profile = accessRepository.authProfile(normalizedId).orElse(null);
             if (profile == null) {
-                return AuthEnsureResult.failed(normalizedId, "Auth profile not found: " + normalizedId,
+                return AuthEnsureResult.failed(normalizedId, "Auth profile not found (deleted)",
                         Optional.empty(), List.of());
             }
             if (isManual(profile)) {
@@ -341,11 +341,11 @@ public final class AuthManager {
             AuthProvider provider = accessRepository.authProvider(profile.providerId()).orElse(null);
             if (provider == null) {
                 return AuthEnsureResult.failed(normalizedId,
-                        "Auth provider not found: " + profile.providerId(), Optional.of(profile), List.of());
+                        "Auth provider not found (deleted)", Optional.of(profile), List.of());
             }
             if (!provider.enabled()) {
                 return AuthEnsureResult.failed(normalizedId,
-                        "Auth provider is disabled: " + provider.id(), Optional.of(profile), List.of());
+                        "Auth provider is disabled: " + provider.name(), Optional.of(profile), List.of());
             }
             return ensureWithProvider(profile, provider, environmentVariables(environmentId, env),
                     Objects.requireNonNullElse(renderMode, RenderMode.STRICT));
@@ -377,7 +377,7 @@ public final class AuthManager {
         AuthRetryPolicy policy = Objects.requireNonNullElse(retryPolicy, AuthRetryPolicy.NO_RETRY);
         AuthProfile initialProfile = accessRepository.authProfile(normalizedId).orElse(null);
         if (initialProfile == null) {
-            return AuthEnsureResult.failed(normalizedId, "Auth profile not found: " + normalizedId,
+            return AuthEnsureResult.failed(normalizedId, "Auth profile not found (deleted)",
                     Optional.empty(), List.of());
         }
         if (policy == AuthRetryPolicy.NO_RETRY) {
@@ -394,7 +394,7 @@ public final class AuthManager {
         try {
             AuthProfile profile = accessRepository.authProfile(normalizedId).orElse(null);
             if (profile == null) {
-                return AuthEnsureResult.failed(normalizedId, "Auth profile not found: " + normalizedId,
+                return AuthEnsureResult.failed(normalizedId, "Auth profile not found (deleted)",
                         Optional.empty(), List.of());
             }
             if (isManual(profile)) {
@@ -404,13 +404,13 @@ public final class AuthManager {
             AuthProvider provider = accessRepository.authProvider(profile.providerId()).orElse(null);
             if (provider == null) {
                 return AuthEnsureResult.failed(normalizedId,
-                        "Auth provider not found: " + profile.providerId(),
+                        "Auth provider not found (deleted)",
                         Optional.of(profile),
                         List.of());
             }
             if (!provider.enabled()) {
                 return AuthEnsureResult.failed(normalizedId,
-                        "Auth provider is disabled: " + provider.id(),
+                        "Auth provider is disabled: " + provider.name(),
                         Optional.of(profile),
                         List.of());
             }

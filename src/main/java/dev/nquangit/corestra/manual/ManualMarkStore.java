@@ -34,6 +34,7 @@ public final class ManualMarkStore {
                 if (!kept.isEmpty()) marks.put(flow, kept);
             });
         } catch (Exception malformed) {
+            dev.nquangit.corestra.diagnostics.ErrorLog.reportQuarantine("Manual Testing marks", STORAGE_KEY + ".quarantine");
             data.setString(STORAGE_KEY + ".quarantine", raw);
             data.deleteString(STORAGE_KEY);
         }

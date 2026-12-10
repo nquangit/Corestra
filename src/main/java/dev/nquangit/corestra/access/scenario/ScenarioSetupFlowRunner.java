@@ -95,7 +95,7 @@ public class ScenarioSetupFlowRunner {
             }
 
             List<String> warnings = new ArrayList<>(scenarioVariables.warnings());
-            warnings.addAll(stepWarnings(result));
+            warnings.addAll(stepWarnings(setupFlow, result));
             if (scenarioVariables.variables().isEmpty()) {
                 warnings.add("Setup flow completed but produced no scenario variables");
             }
@@ -244,10 +244,10 @@ public class ScenarioSetupFlowRunner {
                 || key.startsWith("runtime.");
     }
 
-    private List<String> stepWarnings(ExecutionResult result) {
+    private List<String> stepWarnings(FlowDefinition setupFlow, ExecutionResult result) {
         return result.stepRecords().stream()
                 .filter(record -> !record.success())
-                .map(record -> "Setup step " + record.stepId() + " failed: " + record.errorMessage())
+                .map(record -> "Setup step '" + setupFlow.stepLabel(record.stepId()) + "' failed: " + record.errorMessage())
                 .toList();
     }
 

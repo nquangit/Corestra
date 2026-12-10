@@ -305,13 +305,13 @@ public final class TeardownFlowRunner {
         FlowDefinition flow = flow(testCase.teardown().teardownFlowId()).orElse(null);
         if (flow == null) {
             return TeardownPlan.failed(
-                    "Teardown flow not found: " + testCase.teardown().teardownFlowId(),
-                    List.of("Teardown flow not found: " + testCase.teardown().teardownFlowId()));
+                    "Teardown flow not found (deleted)",
+                    List.of("Teardown flow not found (deleted)"));
         }
         if (!flow.enabled()) {
             return TeardownPlan.failed(
-                    "Teardown flow is disabled: " + flow.id(),
-                    List.of("Teardown flow is disabled: " + flow.id()));
+                    "Teardown flow is disabled: " + flow.name(),
+                    List.of("Teardown flow is disabled: " + flow.name()));
         }
         AuthProfile authProfile = resolveAuthProfile(testCase, workspace, targetAuthProfile, targetDataProfile)
                 .orElse(null);
@@ -322,8 +322,8 @@ public final class TeardownFlowRunner {
         }
         if (flow.steps().stream().noneMatch(FlowStep::enabled)) {
             return TeardownPlan.failed(
-                    "Teardown flow has no enabled steps: " + flow.id(),
-                    List.of("Teardown flow has no enabled steps: " + flow.id()));
+                    "Teardown flow has no enabled steps: " + flow.name(),
+                    List.of("Teardown flow has no enabled steps: " + flow.name()));
         }
         return TeardownPlan.ready(flow, authProfile, List.of());
     }
