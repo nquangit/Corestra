@@ -90,6 +90,8 @@ public final class StepListPanel extends JPanel {
     private boolean breakpointGutterEnabled;
     private Predicate<String> isBreakpoint = ignored -> false;
     private Consumer<String> breakpointToggle = ignored -> { };
+    // Run in progress: rows still select (to view a request) but nothing that edits the list works.
+    private boolean locked;
 
     /** Chooses roomier Flowise rows or the existing compact manual-testing layout. */
     public enum Presentation { COMPACT, FLOWISE }
@@ -149,7 +151,7 @@ public final class StepListPanel extends JPanel {
             @Override public void mousePressed(MouseEvent e) { maybeShow(e); }
             @Override public void mouseReleased(MouseEvent e) { maybeShow(e); }
             private void maybeShow(MouseEvent e) {
-                if (!e.isPopupTrigger() || addAction == null || !isEnabled()) return;
+                if (!e.isPopupTrigger() || addAction == null || !isEnabled() || locked) return;
                 emptyAreaMenu().show(e.getComponent(), e.getX(), e.getY());
             }
         };
@@ -167,6 +169,14 @@ public final class StepListPanel extends JPanel {
     /** Applies transient progress to this workspace only; no controller updates or persistence writes occur. Call on the EDT. */
     public void setExecutionStatuses(String flowId, Map<String, ManualRunProgress.Status> statuses) {
         setStatuses(flowId, statuses, Map.of(), List.of());
+    }
+
+    /** Locks reorder, enable toggles, remove, rename, breakpoints and the context menus; selection keeps working. Call on the EDT. */
+    public void setLocked(boolean value) {
+        if (locked == value) return;
+        locked = value;
+        renderedSteps = null;
+        refresh();
     }
 
     /** Enables the optional breakpoint gutter and context actions; disabled by default. Call on the EDT. */
@@ -327,6 +337,7 @@ public final class StepListPanel extends JPanel {
         enableBox.setOpaque(false);
         enableBox.setFocusPainted(false);
         enableBox.setToolTipText(step.enabled() ? "Step enabled — click to disable" : "Step disabled — click to enable");
+        enableBox.setEnabled(!locked);
         enableBox.addActionListener(e -> toggleStepEnabled(step, enableBox.isSelected()));
 
         // ── Method badge ──────────────────────────────────────────────────────
@@ -471,7 +482,7 @@ public final class StepListPanel extends JPanel {
         if (base != null) removeBtn.setFont(base.deriveFont(base.getSize2D() + 2f));
         removeBtn.addMouseListener(new MouseAdapter() {
             @Override public void mouseClicked(MouseEvent e) {
-                if (SwingUtilities.isLeftMouseButton(e)) removeStep(step);
+                if (SwingUtilities.isLeftMouseButton(e) && !locked) removeStep(step);
             }
             @Override public void mouseEntered(MouseEvent e) { removeBtn.setForeground(new Color(0xEF4444)); }
             @Override public void mouseExited(MouseEvent e)  {
@@ -549,6 +560,7 @@ public final class StepListPanel extends JPanel {
         button.setContentAreaFilled(false);
         button.setOpaque(false);
         button.setMargin(new java.awt.Insets(0, 0, 0, 0));
+        button.setEnabled(!locked);
         button.addActionListener(event -> toggleBreakpoint(step.id()));
         return button;
     }
@@ -674,6 +686,7 @@ public final class StepListPanel extends JPanel {
                 dropTargetIndex = -1;
                 dropIndicatorY = -1;
                 controller.setSelectedStep(step);
+                if (locked) return;
                 // Selection can replace the clicked row; anchor the menu to the stable container.
                 contextMenu.show(listContainer, location.x, location.y);
             }
@@ -690,7 +703,7 @@ public final class StepListPanel extends JPanel {
             }
 
             @Override public void mouseDragged(MouseEvent e) {
-                if (!SwingUtilities.isLeftMouseButton(e)) return;
+                if (!SwingUtilities.isLeftMouseButton(e) || locked) return;
                 if (!dragging) {
                     dragging = true;
                     draggedStepId = step.id();
@@ -722,7 +735,7 @@ public final class StepListPanel extends JPanel {
                     // Plain click (no drag) selects; a double-click renames.
                     // Latest version: a rename committed by this click may have replaced the captured step.
                     controller.setSelectedStep(latest(step));
-                    if (e.getClickCount() == 2) SwingUtilities.invokeLater(() -> renameStep(step));
+                    if (e.getClickCount() == 2 && !locked) SwingUtilities.invokeLater(() -> renameStep(step));
                 }
                 dragging        = false;
                 draggedStepId   = null;

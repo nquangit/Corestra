@@ -693,25 +693,51 @@ class ManualTestingPanelTest {
         waitIdle();
         assertEquals(1, sends.get(), "only the earlier request was sent");
         SwingUtilities.invokeAndWait(() -> {
-            assertTrue(field("renderedRight", HttpRequestEditor.class).getRequest().toString().startsWith("GET /two"));
-            assertEquals("Template", field("leftView", JComboBox.class).getSelectedItem());
-            assertEquals("Rendered", field("rightView", JComboBox.class).getSelectedItem(), "render switches a side to Rendered");
-            assertTrue(field("renderedInfoRight", JLabel.class).getText().startsWith("Rendered, not sent"));
-            field("leftView", JComboBox.class).setSelectedItem("Rendered");
-            assertEquals("Response", field("rightView", JComboBox.class).getSelectedItem(), "Rendered moves sides instead of showing twice");
+            assertTrue(field("renderedLeft", HttpRequestEditor.class).getRequest().toString().startsWith("GET /two"));
+            assertEquals("Rendered", field("leftView", JComboBox.class).getSelectedItem(), "render switches the left side to Rendered");
+            assertEquals("Response", field("rightView", JComboBox.class).getSelectedItem());
+            assertTrue(field("renderedInfoLeft", JLabel.class).getText().startsWith("Rendered, not sent"));
+            assertEquals("Rendered", prefs.get(ManualTestingPanel.LEFT_VIEW_PREF));
             field("rightView", JComboBox.class).setSelectedItem("Rendered");
-            assertEquals("Template", field("leftView", JComboBox.class).getSelectedItem());
+            assertEquals("Template", field("leftView", JComboBox.class).getSelectedItem(), "Rendered moves sides instead of showing twice");
+            invokeRun(4);
+        });
+        waitIdle();
+        assertEquals(2, sends.get());
+        SwingUtilities.invokeAndWait(() -> {
+            assertEquals("Template", field("leftView", JComboBox.class).getSelectedItem(), "a side already on Rendered is kept");
+            assertEquals("Rendered", field("rightView", JComboBox.class).getSelectedItem());
             panel.cycleView();
             assertEquals("Rendered", field("leftView", JComboBox.class).getSelectedItem());
-            assertEquals("Response", field("rightView", JComboBox.class).getSelectedItem());
-            assertEquals("Rendered", prefs.get(ManualTestingPanel.LEFT_VIEW_PREF));
-            panel.cycleView();
-            assertEquals("Template", field("leftView", JComboBox.class).getSelectedItem());
             assertEquals("Response", field("rightView", JComboBox.class).getSelectedItem());
             invokeRun(3);
         });
         waitIdle();
-        assertEquals(1, sends.get(), "render-only of the selected request sends nothing");
+        assertEquals(4, sends.get(), "run to here sends the first request and the selected one");
+    }
+
+    @Test void requestsStaySelectableWhileARunIsInProgress() throws Exception {
+        CountDownLatch paused = new CountDownLatch(1), resume = new CountDownLatch(1);
+        SwingUtilities.invokeAndWait(() -> {
+            copy(); breakpointButton(1).doClick();
+            panel.pauseHandlers = (flow, onSwaps) -> pause -> {
+                paused.countDown();
+                resume.await(5, TimeUnit.SECONDS);
+                return ManualLaneRunner.Decision.of(ManualLaneRunner.Action.STOP);
+            };
+            manual.setSelectedStep(manual.activeFlow().steps().get(1));
+            invokeRun(2);
+        });
+        assertTrue(paused.await(5, TimeUnit.SECONDS));
+        SwingUtilities.invokeAndWait(() -> {
+            assertFalse(breakpointButton(1).isEnabled(), "the step list is locked during a run");
+            String first = manual.activeFlow().steps().get(0).id();
+            manual.setSelectedStep(manual.activeFlow().steps().get(0));
+            assertEquals(first, field("displayedStep", String.class), "the clicked request is shown mid-run");
+        });
+        resume.countDown();
+        waitIdle();
+        SwingUtilities.invokeAndWait(() -> assertTrue(breakpointButton(1).isEnabled()));
     }
 
     @Test void flowWithoutBreakpointUsesTheUnpausedRunPath() throws Exception {

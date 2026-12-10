@@ -142,12 +142,9 @@ Rendered chỉ hiện ở một bên: chọn Rendered ở bên này thì bên ki
 
 ### Render mà không gửi
 
-Nút **Render ▾** trên thanh công cụ:
+Nút **Render** (**Ctrl+Alt+R**) trên thanh công cụ gửi thật các request bật trước request đang chọn (lấy biến từ response như chạy thường), rồi render request đang chọn và dừng; request đó không được gửi. Request đang chọn là request đầu tiên thì render luôn. Biến và session binding được giữ, nên bấm Run request đó ngay sau là chạy tiếp bình thường. Nếu session của actor cần đăng nhập thì việc đăng nhập vẫn có thể xảy ra.
 
-- **Render the selected request with current variables** (**Ctrl+Alt+Shift+R**): chuẩn bị request đang chọn bằng biến hiện có của actor rồi dừng, request đó không được gửi. Nếu session của actor cần đăng nhập thì việc đăng nhập vẫn có thể xảy ra.
-- **Run earlier requests, then render the selected one** (**Ctrl+Alt+R**): gửi thật các request bật trước request đang chọn (lấy biến từ response như chạy thường), rồi render request đang chọn và dừng. Biến và session binding được giữ, nên bấm Run request đó ngay sau là chạy tiếp bình thường.
-
-Kết quả hiện ở **Rendered** (nếu chưa bên nào đang hiện Rendered thì bên phải tự chuyển sang). Trong danh sách request, bước được render có màu xám, Flow Log ghi `Rendered, not sent`. Giá trị tính lúc gửi (`{{totp:…}}`, `{{runtime.*}}`, timestamp) sẽ khác khi gửi thật sau đó. Breakpoint vẫn áp dụng; nhiều actor thì mỗi actor render một bản (theo Run mode).
+Kết quả hiện ở **Rendered**: nếu chưa bên nào đang hiện Rendered thì ô bên trái tự chuyển sang Rendered; bên nào đã là Rendered thì giữ nguyên. Nếu một request trước đó lỗi hoặc bạn bấm Stop trước khi tới bước render thì view không đổi. Trong danh sách request, bước được render có màu xám, Flow Log ghi `Rendered, not sent`. Giá trị tính lúc gửi (`{{totp:…}}`, `{{runtime.*}}`, timestamp) sẽ khác khi gửi thật sau đó. Breakpoint vẫn áp dụng; nhiều actor thì mỗi actor render một bản (theo Run mode).
 
 ### Phím tắt (khi focus đang ở trong tab Manual Testing)
 
@@ -155,9 +152,10 @@ Kết quả hiện ở **Rendered** (nếu chưa bên nào đang hiện Rendered
 |---|---|
 | Ctrl+Enter | Run request đang chọn |
 | Ctrl+Shift+Enter | Run từ request đang chọn tới hết |
+| Ctrl+Alt+Shift+Enter | Run từ request đầu tới request đang chọn |
 | Ctrl+Alt+Enter | Run all |
 | Ctrl+Alt+X | Stop |
-| Ctrl+Alt+R / Ctrl+Alt+Shift+R | Chạy tới đây rồi render / chỉ render |
+| Ctrl+Alt+R | Render: gửi các request trước rồi render request đang chọn |
 | Ctrl+Alt+L | Đổi bố cục Template / Rendered / Response |
 | F9 | Bật/tắt breakpoint ở request đang chọn |
 | Ctrl+Alt+← / → | Actor trước / sau |
@@ -165,19 +163,20 @@ Kết quả hiện ở **Rendered** (nếu chưa bên nào đang hiện Rendered
 
 Editor của Burp có thể giữ lại phím mà chính nó dùng; khi đó bấm ra ngoài editor (danh sách request) rồi bấm phím.
 
-Các nút chạy là icon trên toolbar (rê chuột để xem tooltip): ▶ Run selected, |▶ Run from here, ▶▶ Run all, ■ Stop (đỏ), ↻ Reset runtime. **Rule tool**, **Extra origins** và **Keep variables when changing session** nằm trong hộp thoại **⚙ Options…** ở góc phải toolbar, chỉ áp dụng khi bấm OK. Add/Rename/Duplicate/Delete request và **Promote to Access Testing…** nằm ở menu chuột phải trong danh sách request.
+Các nút chạy là icon trên toolbar (rê chuột để xem tooltip): ▶ Run selected, |▶ Run from here, ▶| Run to here, ▶▶ Run all, ■ Stop (đỏ), Render, ↻ Reset runtime. **Rule tool**, **Extra origins** và **Keep variables when changing session** nằm trong hộp thoại **⚙ Options…** ở góc phải toolbar, chỉ áp dụng khi bấm OK. Add/Rename/Duplicate/Delete request và **Promote to Access Testing…** nằm ở menu chuột phải trong danh sách request.
 
 | Nút | Hành vi |
 | --- | --- |
 | **Run selected** | Chạy đúng request đang chọn, kể cả request đang tắt. Không chạy Conditions & Actions của nó, nên retry/child flow không làm phát sinh request bất ngờ. Vẫn extract và cập nhật biến. Giữ focus để xem response. |
 | **Run from here** | Chạy các bước bật từ request đang chọn đến cuối; dùng các biến đang có. Conditions & Actions hoạt động theo cấu hình. |
+| **Run to here** | Chạy các bước bật từ request đầu tới request đang chọn, gửi cả request đang chọn. Conditions & Actions hoạt động theo cấu hình. |
 | **Run all** | Chạy các bước bật từ đầu đến cuối; dùng bảng Variables hiện tại. Conditions & Actions hoạt động theo cấu hình. |
 | **Reset runtime** | Xoá biến và ràng buộc session của manual flow hiện tại. Template/rule không bị xoá. Response cũ vẫn tra được trong Flow Log nhưng không còn hiển thị như response của runtime mới. |
 | **Stop** | Yêu cầu dừng, đóng prompt đang chờ và ngăn gửi bước tiếp theo. Một request đã gửi hoặc thao tác login đang chờ network không thể thu hồi; chờ job kết thúc mới chạy tiếp hoặc clean project. |
 
 `Run all` không ngầm xoá Variables: đây là workspace thử tay. Dùng Reset runtime trước nếu cần chạy từ đầu mà không tái dùng bất kỳ biến cũ nào.
 
-Mỗi lần Run dùng snapshot immutable của manual flow lúc bắt đầu. Editor vẫn cho chuẩn bị sửa template; nội dung đó có hiệu lực ở lần chạy tiếp. Chỉ có một job manual đang chạy trong workspace. Các child flow vẫn có giới hạn cycle/retry như engine hiện tại.
+Mỗi lần Run dùng snapshot immutable của manual flow lúc bắt đầu. Trong lúc chạy vẫn bấm chọn được request để xem Template / Rendered / Response và đổi actor ở ô **Actor** bên Response; kéo thả, bật/tắt, thêm/xoá/đổi tên request, breakpoint, menu chuột phải và đổi flow bị khoá tới khi chạy xong. Danh sách không tự nhảy theo bước đang chạy. Editor vẫn cho chuẩn bị sửa template; nội dung đó có hiệu lực ở lần chạy tiếp. Chỉ có một job manual đang chạy trong workspace. Các child flow vẫn có giới hạn cycle/retry như engine hiện tại.
 
 ### Tiến trình từng request
 
