@@ -8,10 +8,14 @@ import dev.nquangit.corestra.access.flow.AccessFlowTarget;
 import dev.nquangit.corestra.access.matrix.ExpectedResult;
 import dev.nquangit.corestra.flow.AggregationPlan;
 import dev.nquangit.corestra.flow.FlowDefinition;
+import dev.nquangit.corestra.flow.FlowGroup;
+import dev.nquangit.corestra.flow.FlowGroups;
 import dev.nquangit.corestra.flow.FlowRuleSet;
 import dev.nquangit.corestra.flow.FlowTriggerConfig;
 import dev.nquangit.corestra.flow.execution.FlowExecutionLog;
 import dev.nquangit.corestra.ui.access.AccessUiController;
+import dev.nquangit.corestra.persistence.ProjectSettingsRepository;
+import dev.nquangit.corestra.ui.component.ChooserPopup;
 import dev.nquangit.corestra.ui.component.InlineEditor;
 import dev.nquangit.corestra.ui.component.UiTheme;
 
@@ -94,7 +98,9 @@ public final class FlowTabsPanel extends JTabbedPane {
     private FlowWorkspacePanel workspace;
     private final Map<String, FlowWorkspacePanel.ViewState> viewStates = new LinkedHashMap<>();
     private String workspaceFlowId;
-    private List<FlowDefinition> renderedFlows = List.of();
+    // What the tab strip shows, by tab index; the "+" pseudo-tab follows the last entry.
+    private List<FlowGroups.Entry> entries = List.of();
+    private final ProjectSettingsRepository settingsRepo;
     private boolean refreshing = false;
     private java.util.function.Consumer<FlowDefinition> manualTestingAction;
     private InlineEditor renameEditor;
@@ -128,6 +134,7 @@ public final class FlowTabsPanel extends JTabbedPane {
         this.api        = Objects.requireNonNull(api, "api");
         this.accessController = accessController;
         this.executionLog = Objects.requireNonNull(executionLog, "executionLog");
+        this.settingsRepo = new ProjectSettingsRepository(api.persistence());
 
         // Small insets → visible gap between adjacent coloured boxes.
         putClientProperty("JTabbedPane.tabInsets", new Insets(3, 4, 3, 4));
@@ -152,24 +159,23 @@ public final class FlowTabsPanel extends JTabbedPane {
             if (refreshing) return;
             int idx = getSelectedIndex();
             if (idx < 0) return;
-            List<FlowDefinition> flows = controller.flows();
-            if (idx == flows.size()) {
-                // "+" pseudo-tab — revert selection then open the add dialog
-                SwingUtilities.invokeLater(() -> {
-                    FlowDefinition active = controller.activeFlow();
-                    int prev = active != null ? indexOfFlow(flows, active.id()) : -1;
-                    if (prev >= 0) setSelectedIndex(prev);
-                    else if (!flows.isEmpty()) setSelectedIndex(0);
-                    addFlow();
-                });
+            if (idx < entries.size() && entries.get(idx) instanceof FlowGroups.Tab tab) {
+                if (!Objects.equals(tab.flow(), controller.activeFlow())) controller.setActiveFlow(tab.flow());
                 return;
             }
-            if (idx >= flows.size()) return;
-            FlowDefinition selected = flows.get(idx);
-            if (!Objects.equals(selected, controller.activeFlow())) {
-                controller.setActiveFlow(selected);
-            }
+            // Group label or "+" pseudo-tab (keyboard selection): return to the active flow.
+            boolean plus = idx == entries.size();
+            SwingUtilities.invokeLater(() -> {
+                selectActiveTab();
+                if (plus) addFlow();
+            });
         };
+    }
+
+    private void selectActiveTab() {
+        FlowDefinition active = controller.activeFlow();
+        int i = active == null ? -1 : indexOfFlowTab(active.id());
+        if (i >= 0) setSelectedIndex(i);
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -181,7 +187,13 @@ public final class FlowTabsPanel extends JTabbedPane {
         refreshing = true;
         try {
             List<FlowDefinition> flows = controller.flows();
-            boolean rebuild = getTabCount() == 0 || !renderedFlows.equals(flows);
+            FlowDefinition active = controller.activeFlow();
+            if (active == null && !flows.isEmpty()) {
+                active = flows.getFirst();
+                controller.setActiveFlow(active);
+            }
+            List<FlowGroups.Entry> layout = FlowGroups.layout(flows, groups(), active == null ? null : active.id());
+            boolean rebuild = getTabCount() == 0 || !entries.equals(layout);
             if (workspace == null && !flows.isEmpty()) {
                 workspace = new FlowWorkspacePanel(controller, api, accessController, executionLog);
             }
@@ -191,10 +203,14 @@ public final class FlowTabsPanel extends JTabbedPane {
                 }
                 panelCache.keySet().retainAll(flows.stream().map(FlowDefinition::id).toList());
                 removeAll();
-                for (int i = 0; i < flows.size(); i++) {
-                    FlowDefinition flow = flows.get(i);
-                    addTab(flow.name(), panelCache.get(flow.id()));
-                    setTabComponentAt(i, buildFlowTabComponent(flow));
+                for (int i = 0; i < layout.size(); i++) {
+                    if (layout.get(i) instanceof FlowGroups.Tab tab) {
+                        addTab(tab.flow().name(), panelCache.get(tab.flow().id()));
+                        setTabComponentAt(i, buildFlowTabComponent(tab.flow(), tab.group()));
+                    } else if (layout.get(i) instanceof FlowGroups.Label label) {
+                        addTab(label.group().name(), new JPanel());
+                        setTabComponentAt(i, buildGroupLabel(label));
+                    }
                 }
 
                 // Keep the "+" pseudo-tab after all flow tabs.
@@ -212,14 +228,9 @@ public final class FlowTabsPanel extends JTabbedPane {
                     }
                 });
                 setTabComponentAt(getTabCount() - 1, addLabel);
-                renderedFlows = flows;
+                entries = layout;
             }
 
-            FlowDefinition active = controller.activeFlow();
-            if (active == null && !flows.isEmpty()) {
-                active = flows.getFirst();
-                controller.setActiveFlow(active);
-            }
             JPanel target = active == null ? null : panelCache.get(active.id());
             if (workspace != null && workspace.getParent() != target) {
                 Container previous = workspace.getParent();
@@ -232,7 +243,7 @@ public final class FlowTabsPanel extends JTabbedPane {
                 }
             }
             if (active != null) {
-                int idx = indexOfFlow(flows, active.id());
+                int idx = indexOfFlowTab(active.id());
                 if (idx >= 0) setSelectedIndex(idx);
             }
             viewStates.keySet().retainAll(panelCache.keySet());
@@ -247,8 +258,8 @@ public final class FlowTabsPanel extends JTabbedPane {
     // Tab component builder
     // ─────────────────────────────────────────────────────────────────────────
 
-    private Component buildFlowTabComponent(FlowDefinition flow) {
-        final Color accent = resolveAccent(flow);
+    private Component buildFlowTabComponent(FlowDefinition flow, FlowGroup group) {
+        final Color accent = group == null ? resolveAccent(flow) : palette()[group.color()];
 
         JLabel name = new JLabel(flow.name());
         Font base = UIManager.getFont("Label.font");
@@ -298,7 +309,7 @@ public final class FlowTabsPanel extends JTabbedPane {
         panel.add(name);
         panel.add(close);
 
-        JPopupMenu menu = buildTabContextMenu(flow);
+        JPopupMenu menu = buildTabContextMenu(flow, group);
         MouseAdapter handler = buildTabHandler(panel, menu, flow);
         installHandler(panel, handler, close);
 
@@ -311,7 +322,7 @@ public final class FlowTabsPanel extends JTabbedPane {
             public void mouseClicked(MouseEvent e) {
                 if (!SwingUtilities.isLeftMouseButton(e) || refreshing) return;
                 // By id: a rename committed by this click rebuilds the tabs and detaches this panel.
-                int i = indexOfFlow(renderedFlows, flow.id());
+                int i = indexOfFlowTab(flow.id());
                 if (i >= 0) setSelectedIndex(i);
                 if (e.getClickCount() == 2) SwingUtilities.invokeLater(() -> renameFlow(flow));
             }
@@ -340,10 +351,10 @@ public final class FlowTabsPanel extends JTabbedPane {
     /** Installs the copy action in flow tab context menus, without a workspace toolbar. */
     public void setManualTestingAction(java.util.function.Consumer<FlowDefinition> action) {
         manualTestingAction = Objects.requireNonNull(action, "action");
-        renderedFlows = List.of(); refresh();
+        entries = List.of(); refresh();
     }
 
-    private JPopupMenu buildTabContextMenu(FlowDefinition flow) {
+    private JPopupMenu buildTabContextMenu(FlowDefinition flow, FlowGroup group) {
         JPopupMenu menu = new JPopupMenu();
 
         JMenuItem rename = new JMenuItem("Rename…");
@@ -394,20 +405,15 @@ public final class FlowTabsPanel extends JTabbedPane {
         }
 
         menu.addSeparator();
-
-        JMenu colorMenu = new JMenu("Change Color");
-        ButtonGroup group = new ButtonGroup();
-        int current = resolveColorIndex(flow);
-        for (int i = 0; i < COLOR_NAMES.length; i++) {
-            JRadioButtonMenuItem item = new JRadioButtonMenuItem(COLOR_NAMES[i]);
-            item.setIcon(colorSwatch(ACCENT_LIGHT[i]));
-            item.setSelected(i == current);
-            final int colorIdx = i;
-            item.addActionListener(e -> { saveColorIndex(flow.id(), colorIdx); renderedFlows = List.of(); refresh(); });
-            group.add(item);
-            colorMenu.add(item);
+        menu.add(addToGroupMenu(flow));
+        if (group != null) {
+            JMenuItem remove = new JMenuItem("Remove from group");
+            remove.addActionListener(e -> saveGroups(FlowGroups.unassign(groups(), flow.id())));
+            menu.add(remove);
+        } else {
+            // A grouped flow takes its group's colour.
+            menu.add(colorMenu(resolveColorIndex(flow), i -> { saveColorIndex(flow.id(), i); entries = List.of(); refresh(); }));
         }
-        menu.add(colorMenu);
 
         menu.addSeparator();
         JMenuItem delete = new JMenuItem("Delete…");
@@ -415,6 +421,138 @@ public final class FlowTabsPanel extends JTabbedPane {
         menu.add(delete);
 
         return menu;
+    }
+
+    private static JMenu colorMenu(int current, java.util.function.IntConsumer onPick) {
+        JMenu colorMenu = new JMenu("Change Color");
+        ButtonGroup buttons = new ButtonGroup();
+        for (int i = 0; i < COLOR_NAMES.length; i++) {
+            JRadioButtonMenuItem item = new JRadioButtonMenuItem(COLOR_NAMES[i]);
+            item.setIcon(colorSwatch(ACCENT_LIGHT[i]));
+            item.setSelected(i == current);
+            final int colorIdx = i;
+            item.addActionListener(e -> onPick.accept(colorIdx));
+            buttons.add(item);
+            colorMenu.add(item);
+        }
+        return colorMenu;
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Flow groups (Burp Repeater style; stored in ProjectSettings.flowGroups)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    private List<FlowGroup> groups() {
+        return settingsRepo.load().flowGroups();
+    }
+
+    private void saveGroups(List<FlowGroup> groups) {
+        // Pruned only on explicit edits: an empty or failed flow load must never wipe stored groups.
+        List<FlowGroup> pruned = FlowGroups.prune(groups, controller.flows().stream().map(FlowDefinition::id).toList());
+        settingsRepo.save(settingsRepo.load().withFlowGroups(pruned));
+        entries = List.of();
+        refresh();
+    }
+
+    private JMenu addToGroupMenu(FlowDefinition flow) {
+        JMenu menu = new JMenu("Add to group");
+        JMenuItem create = new JMenuItem("New group…");
+        create.addActionListener(e -> SwingUtilities.invokeLater(() -> newGroup(flow)));
+        menu.add(create);
+        List<FlowGroup> others = groups().stream().filter(g -> !g.contains(flow.id())).toList();
+        if (!others.isEmpty()) menu.addSeparator();
+        for (FlowGroup g : others) {
+            JMenuItem item = new JMenuItem(ChooserPopup.clip(g.name(), 60), colorSwatch(ACCENT_LIGHT[g.color()]));
+            item.setToolTipText(g.name());
+            item.addActionListener(e -> saveGroups(FlowGroups.assign(groups(), flow.id(), g.id())));
+            menu.add(item);
+        }
+        return menu;
+    }
+
+    private void newGroup(FlowDefinition flow) {
+        String name = MessageDialogs.showInputDialog(this, "Group name:", "New Group", JOptionPane.PLAIN_MESSAGE);
+        if (name == null || name.isBlank()) return;
+        List<FlowGroup> groups = groups();
+        saveGroups(FlowGroups.add(groups, new FlowGroup(UUID.randomUUID().toString(), name,
+                groups.size() % FlowGroup.COLORS, false, List.of(flow.id()))));
+    }
+
+    private void updateGroup(String groupId, java.util.function.UnaryOperator<FlowGroup> change) {
+        List<FlowGroup> groups = groups();
+        groups.stream().filter(g -> g.id().equals(groupId)).findFirst()
+                .ifPresent(g -> saveGroups(FlowGroups.replace(groups, change.apply(g))));
+    }
+
+    /** A group label: click toggles collapse, right-click offers rename/colour/ungroup. */
+    private Component buildGroupLabel(FlowGroups.Label label) {
+        FlowGroup group = label.group();
+        Color accent = palette()[group.color()];
+        JLabel arrow = new JLabel(group.collapsed() ? "▸ " : "▾ ");
+        JLabel name = new JLabel(group.name());
+        JLabel count = new JLabel("  " + label.size());
+        Font base = UIManager.getFont("Label.font");
+        if (base != null) {
+            name.setFont(base.deriveFont(Font.BOLD));
+            arrow.setFont(base);
+            count.setFont(base);
+        }
+        count.setForeground(UIManager.getColor("Label.disabledForeground"));
+
+        JPanel panel = new JPanel() {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(new Color(accent.getRed(), accent.getGreen(), accent.getBlue(), 90));
+                g2.fillRoundRect(0, 0, getWidth(), getHeight(), getHeight(), getHeight());
+                g2.setColor(accent);
+                g2.setStroke(new BasicStroke(1.5f));
+                g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, getHeight(), getHeight());
+                g2.dispose();
+            }
+        };
+        panel.setOpaque(false);
+        panel.setLayout(new BoxLayout(panel, BoxLayout.X_AXIS));
+        panel.setBorder(BorderFactory.createEmptyBorder(3, 10, 3, 10));
+        panel.add(arrow);
+        panel.add(name);
+        panel.add(count);
+        panel.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        panel.setToolTipText(group.name() + " (" + label.size() + " flows) - click to "
+                + (group.collapsed() ? "expand" : "collapse"));
+
+        JPopupMenu menu = new JPopupMenu();
+        JMenuItem rename = new JMenuItem("Rename…");
+        rename.addActionListener(e -> SwingUtilities.invokeLater(() -> {
+            if (renameEditor != null) renameEditor.commit();
+            renameEditor = InlineEditor.start(name, value -> updateGroup(group.id(), g -> g.withName(value)));
+        }));
+        menu.add(rename);
+        JMenuItem toggle = new JMenuItem(group.collapsed() ? "Expand" : "Collapse");
+        toggle.addActionListener(e -> updateGroup(group.id(), g -> g.withCollapsed(!g.collapsed())));
+        menu.add(toggle);
+        menu.add(colorMenu(group.color(), i -> updateGroup(group.id(), g -> g.withColor(i))));
+        menu.addSeparator();
+        JMenuItem ungroup = new JMenuItem("Ungroup");
+        ungroup.setToolTipText("Keeps the flows, removes only the group");
+        ungroup.addActionListener(e -> saveGroups(FlowGroups.ungroup(groups(), group.id())));
+        menu.add(ungroup);
+
+        MouseAdapter handler = new MouseAdapter() {
+            @Override public void mouseClicked(MouseEvent e) {
+                if (SwingUtilities.isLeftMouseButton(e) && !refreshing)
+                    updateGroup(group.id(), g -> g.withCollapsed(!g.collapsed()));
+            }
+            @Override public void mousePressed(MouseEvent e)  { if (e.isPopupTrigger()) menu.show(e.getComponent(), e.getX(), e.getY()); }
+            @Override public void mouseReleased(MouseEvent e) { if (e.isPopupTrigger()) menu.show(e.getComponent(), e.getX(), e.getY()); }
+        };
+        installHandler(panel, handler, null);
+        return panel;
+    }
+
+    private static Color[] palette() {
+        return UiTheme.isDark() ? ACCENT_DARK : ACCENT_LIGHT;
     }
 
     private java.util.Optional<FlowDefinition> currentFlow(FlowDefinition flow) {
@@ -459,7 +597,7 @@ public final class FlowTabsPanel extends JTabbedPane {
 
     private Color resolveAccent(FlowDefinition flow) {
         int idx = resolveColorIndex(flow);
-        return (UiTheme.isDark() ? ACCENT_DARK : ACCENT_LIGHT)[idx];
+        return palette()[idx];
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -480,7 +618,7 @@ public final class FlowTabsPanel extends JTabbedPane {
     /** Edits the tab title in place (Burp Repeater style); an in-progress edit commits if the tabs are rebuilt. */
     void renameFlow(FlowDefinition stale) {
         if (renameEditor != null) renameEditor.commit();
-        int idx = indexOfFlow(renderedFlows, stale.id());
+        int idx = indexOfFlowTab(stale.id());
         if (idx < 0 || !(getTabComponentAt(idx) instanceof Container tab) || tab.getComponentCount() == 0
                 || !(tab.getComponent(0) instanceof JLabel label)) return;
         renameEditor = InlineEditor.start(label, name -> currentFlow(stale).ifPresent(flow -> controller.updateFlow(
@@ -495,6 +633,7 @@ public final class FlowTabsPanel extends JTabbedPane {
                 flow.steps(), flow.rules(), AggregationPlan.disabled(), FlowTriggerConfig.none());
         saveColorIndex(copy.id(), controller.flows().size() % ACCENT_LIGHT.length);
         controller.addFlow(copy);
+        FlowGroups.groupOf(groups(), flow.id()).ifPresent(g -> saveGroups(FlowGroups.assign(groups(), copy.id(), g.id())));
         controller.setActiveFlow(copy);
     }
 
@@ -574,9 +713,9 @@ public final class FlowTabsPanel extends JTabbedPane {
         }
     }
 
-    private static int indexOfFlow(List<FlowDefinition> flows, String flowId) {
-        for (int i = 0; i < flows.size(); i++) {
-            if (flows.get(i).id().equals(flowId)) return i;
+    private int indexOfFlowTab(String flowId) {
+        for (int i = 0; i < entries.size(); i++) {
+            if (entries.get(i) instanceof FlowGroups.Tab tab && tab.flow().id().equals(flowId)) return i;
         }
         return -1;
     }

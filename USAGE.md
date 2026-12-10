@@ -108,6 +108,8 @@ For steps you added one at a time, right-click the flow tab (or the flow in Manu
 
 Rename a flow tab or a step inline: double-click the name (or right-click → **Rename…**), type, then Enter or click elsewhere to save; Esc cancels. Record tables offer **Duplicate** in their right-click menu (the copy lands below the source with a unique `(copy)` name); A duplicated Auth Profile drops cached provider tokens and starts disabled; a duplicated Flowise/Manual step stays enabled unless it carries an enabled Auto Trigger. Auth and Data Profiles also offer **Duplicate as blank template**, which keeps every key and setting but clears all values (a Data Profile template also clears its owner) and is saved disabled until you fill it in. Request-sent words without digits (route segments, client names) are only suggested at low confidence and never auto-applied.
 
+**Flow groups:** group related Flowise flows like Burp Repeater tab groups. Right-click a flow tab → **Add to group ▸ New group…** (name it) or pick an existing group; **Remove from group** takes it out. A group shows as a coloured label before its tabs, and its flows take the group's colour. Click the label to collapse or expand the group (a collapsed group still shows the flow you are working on); right-click it for **Rename…**, **Expand/Collapse**, **Change Color** and **Ungroup** (keeps the flows). A flow belongs to one group at most; **Duplicate** keeps the copy in the same group, and a group disappears when its last flow is removed. Groups are saved in the Burp project (and in Project export), not in single-flow export.
+
 Choose how an individual request is sent:
 
 1. Select its step in the flow.
