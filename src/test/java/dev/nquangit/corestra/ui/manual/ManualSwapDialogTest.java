@@ -36,6 +36,72 @@ class ManualSwapDialogTest {
         return all(root).filter(c -> c instanceof JTextArea a && a.isEditable()).map(JTextArea.class::cast).toList();
     }
 
+    private static List<JTextArea> requestEditors(Container root) {
+        return all(root).filter(c -> c instanceof JPanel p && "requestSide".equals(p.getName())).flatMap(p -> all((Container) p))
+                .filter(c -> c instanceof JTextArea).map(JTextArea.class::cast).toList();
+    }
+    private static void settle() throws Exception {
+        for (int i = 0; i < 200; i++) { SwingUtilities.invokeAndWait(() -> { }); Thread.sleep(5); }
+    }
+
+    @Test void requestTabShowsThePairSideBySideRendersLazilyAndContinueSendsOnlyEditedRequests() throws Exception {
+        var model = model("alice", "bob", "carol");
+        List<Decision> decisions = new ArrayList<>(); List<String> rendered = Collections.synchronizedList(new ArrayList<>());
+        ManualSwapDialog.Renderer renderer = (draft, lane) -> {
+            rendered.add(lane);
+            String to = draft.variables().getOrDefault(lane, Map.of()).getOrDefault("to", "?");
+            return "POST /t HTTP/1.1\r\nX-Lane: " + lane + "\r\n\r\n{\"to\":\"" + to + "\"}";
+        };
+        var dialog = new ManualSwapDialog(model, "Paused", id -> id, id -> Color.RED, decisions::add, renderer, ManualSwapDialog.RequestEditor::plain);
+        settle();
+        assertTrue(rendered.isEmpty(), "nothing is rendered until the Request tab is opened");
+        var tabs = all(dialog).filter(c -> c instanceof JTabbedPane).map(JTabbedPane.class::cast).findFirst().orElseThrow();
+        assertEquals(List.of("Variables", "Request"), List.of(tabs.getTitleAt(0), tabs.getTitleAt(1)));
+        SwingUtilities.invokeAndWait(() -> tabs.setSelectedIndex(1)); settle();
+        var editors = requestEditors(dialog);
+        assertEquals(2, editors.size(), "one tab, the Left/Right pair side by side");
+        assertTrue(editors.get(0).getText().contains("X-Lane: alice") && editors.get(1).getText().contains("X-Lane: bob"));
+        assertEquals(List.of("alice", "bob"), rendered);
+
+        SwingUtilities.invokeAndWait(() -> editors.get(0).setText(editors.get(0).getText().replace("/t", "/admin")));
+        SwingUtilities.invokeAndWait(() -> { tabs.setSelectedIndex(0); model.edit("bob", "to", "mallory"); model.edit("alice", "to", "x"); tabs.setSelectedIndex(1); });
+        settle();
+        assertEquals(List.of("alice", "bob", "bob"), rendered, "only the unedited actor is rendered again");
+        assertTrue(requestEditors(dialog).get(1).getText().contains("mallory"));
+        assertTrue(requestEditors(dialog).get(0).getText().contains("/admin"), "a hand edit is kept");
+
+        // Choosing another pair shows that actor; edits of actors outside the pair are kept.
+        var combos = all(dialog).filter(c -> c instanceof JComboBox).map(JComboBox.class::cast).toList();
+        SwingUtilities.invokeAndWait(() -> combos.get(1).setSelectedItem("carol")); settle();
+        assertTrue(requestEditors(dialog).get(1).getText().contains("X-Lane: carol"));
+
+        SwingUtilities.invokeAndWait(() -> button(dialog, "Continue").doClick());
+        var decision = decisions.getFirst();
+        assertEquals(Set.of("alice"), decision.requests().keySet());
+        assertTrue(decision.requests().get("alice").startsWith("POST /admin"));
+        SwingUtilities.invokeAndWait(() -> button(dialog, "Skip step").doClick());
+        assertTrue(decisions.get(1).requests().isEmpty(), "edited requests only apply to Continue");
+    }
+
+    @Test void renderFailureIsShownAndNothingIsOverridden() throws Exception {
+        List<Decision> decisions = new ArrayList<>();
+        var dialog = new ManualSwapDialog(model("alice"), "Paused", id -> id, id -> Color.RED, decisions::add,
+                (draft, lane) -> { throw new IllegalStateException("missing variables: token"); }, ManualSwapDialog.RequestEditor::plain);
+        var tabs = all(dialog).filter(c -> c instanceof JTabbedPane).map(JTabbedPane.class::cast).findFirst().orElseThrow();
+        SwingUtilities.invokeAndWait(() -> tabs.setSelectedIndex(1)); settle();
+        assertTrue(all(dialog).anyMatch(c -> c instanceof JLabel l && l.getText().equals("Not rendered: missing variables: token")));
+        assertEquals(1, requestEditors(dialog).size());
+        SwingUtilities.invokeAndWait(() -> button(dialog, "Continue").doClick());
+        assertTrue(decisions.getFirst().requests().isEmpty());
+    }
+
+    @Test void requestTabFitsA1280x720BurpWindow() throws Exception {
+        var dialog = new ManualSwapDialog(model("alice", "bob"), "Paused", id -> id, id -> Color.RED, d -> { },
+                (draft, lane) -> "GET / HTTP/1.1\r\n\r\n", ManualSwapDialog.RequestEditor::plain);
+        var size = dialog.getPreferredSize();
+        assertTrue(size.width <= 1240 && size.height <= 680, size.toString());
+    }
+
     @Test void twoLanesSwapAllEditUndoAndContinue() {
         var model = model("alice", "bob");
         List<Decision> decisions = new ArrayList<>();

@@ -289,7 +289,8 @@ Hai actor dùng chung một TOTP secret sẽ chờ mã mới của nhau (khoản
 2. Chạy như bình thường. Tới breakpoint, mọi actor dừng và dialog hiện các biến request kế tiếp dùng (lọc: chỉ biến được dùng, có/không `auth.*`), mỗi actor một cột (từ 3 actor trở lên chọn cặp trái/phải ở header).
 3. **→** / **←** chép một giá trị sang actor kia, **⇄** đổi chỗ một giá trị, **⇄ Swap all** đổi tất cả giá trị đang hiện. Có thể sửa trực tiếp; ô đã đổi được tô màu; **Undo changes** trả lại như cũ.
 4. **Swap sessions**: hai actor dùng session của nhau cho phần còn lại của lần chạy (thử Bob cầm session Alice mà giữ biến của Bob).
-5. **Continue** gửi request kế tiếp, **Skip step** bỏ qua request đó cho mọi actor, **Stop** dừng, không gửi thêm.
+5. Tab **Request**: request kế tiếp của cặp actor trái/phải, đặt cạnh nhau trong editor HTTP của Burp (cặp chọn ở header như tab Variables; 1 actor thì một editor). Request được dựng (biến, inject rule, session) khi mở tab, không gửi gì. Không sửa tay: lúc Continue request được dựng lại nên mã TOTP, nonce, chữ ký luôn mới; đổi biến/session thì tab dựng lại. Đã sửa tay (dòng trạng thái "● Edited"): Continue gửi **đúng bản đó** cho actor đó, không áp lại biến, inject rule và session (rule AWS SigV4 vẫn ký lại); sửa header Host không đổi nơi kết nối (theo **Target…**). **↺ Re-render** bỏ phần sửa tay. Chỉ áp cho lần gửi này, template không đổi, không mang sang Promote; Skip/Stop bỏ phần sửa.
+6. **Continue** gửi request kế tiếp, **Skip step** bỏ qua request đó cho mọi actor, **Stop** dừng, không gửi thêm.
 
 Ví dụ IDOR: Alice và Bob cùng tạo order tới bước 2; breakpoint ở request "GET /orders/{{orderId}}"; trong dialog bấm **⇄** ở hàng `orderId`, Continue; mỗi actor đọc order của người kia; bạn so sánh response.
 

@@ -111,6 +111,26 @@ class ManualBreakpointRunTest {
                 models.getFirst().events());
     }
 
+    @Test void renderShowsTheDraftWithoutSendingAndContinueSendsAnEditedRequestOnlyForItsLane() {
+        var outcomes = run(Set.of("three"), pause -> {
+            int before = sent.size();
+            var model = new ManualSwapModel(pause);
+            model.edit("bob", "who", "mallory");
+            String bob = lanes.render(pause, model.decision(Action.CONTINUE), "bob", new AtomicBoolean());
+            assertTrue(bob.startsWith("GET /three"), bob);
+            assertTrue(bob.contains("X-Who: mallory") && bob.contains("X-Actor: bob"), "variables and session applied: " + bob);
+            assertEquals(before, sent.size(), "rendering sends nothing");
+            // Alice's request is edited by hand: sent exactly, without session injection; Bob is rendered normally.
+            String edited = "DELETE /three?edited=1 HTTP/1.1\r\nHost: api.test\r\nX-Who: hand\r\n\r\n";
+            var decision = model.decision(Action.CONTINUE);
+            return new Decision(decision.action(), decision.variables(), decision.sessionFrom(), Map.of("alice", edited));
+        }, new AtomicBoolean(), new ArrayList<>(), lane("alice"), lane("bob"));
+        assertEquals(List.of("/one:alice:alice:", "/two:alice:null:alice", "/one:bob:bob:", "/two:bob:null:bob",
+                "/three?edited=1:null:hand:", "/three:bob:mallory:"), trace());
+        assertEquals("DELETE", sent.get(4).method());
+        assertTrue(outcomes.stream().allMatch(o -> o.outcome().result().success()));
+    }
+
     @Test void skipStepSkipsTheNextStepForEveryLane() {
         run(Set.of("two"), pause -> Decision.of(Action.SKIP_STEP), new AtomicBoolean(), new ArrayList<>(), lane("alice"), lane("bob"));
         assertEquals(List.of("/one:alice:alice:", "/one:bob:bob:", "/three:alice:alice:", "/three:bob:bob:"), trace());

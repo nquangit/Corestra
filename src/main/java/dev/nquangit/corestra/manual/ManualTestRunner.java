@@ -47,6 +47,18 @@ public final class ManualTestRunner {
     public Outcome run(String runId, FlowDefinition flow, int first, int last, boolean singleStep, Map<String, String> variables,
                        State previous, ManualRunOptions options, AtomicBoolean cancelled,
                        java.util.function.Consumer<StepExecutionProgress> progress, String renderStepId) {
+        return run(runId, flow, first, last, singleStep, variables, previous, options, cancelled, progress, renderStepId, null);
+    }
+
+    /** A raw request edited at a breakpoint, sent as-is for {@code stepId} (see {@link StepExecutor#REQUEST_OVERRIDE_STEP}). */
+    public record RequestOverride(String stepId, String raw) {
+        public RequestOverride { Objects.requireNonNull(stepId); Objects.requireNonNull(raw); }
+    }
+
+    /** Same; {@code override} (nullable) replaces one step's request with the tester's edited raw request. */
+    public Outcome run(String runId, FlowDefinition flow, int first, int last, boolean singleStep, Map<String, String> variables,
+                       State previous, ManualRunOptions options, AtomicBoolean cancelled,
+                       java.util.function.Consumer<StepExecutionProgress> progress, String renderStepId, RequestOverride override) {
         if (cancelled.get() || Thread.currentThread().isInterrupted()) throw new dev.nquangit.corestra.session.SessionBindingException("Manual run cancelled");
         if (first < 0 || last >= flow.steps().size() || first > last) throw new IllegalArgumentException("Select a valid request range");
         if (!flow.enabled()) throw new IllegalArgumentException("Manual draft is disabled");
@@ -75,6 +87,7 @@ public final class ManualTestRunner {
         boolean same = options.equals(previous.options());
         Map<String, String> metadata = new HashMap<>(Map.of(ManualRequestTemplate.ENABLED, "true", FlowInputValidator.REQUIRE_INPUTS, "true"));
         if (renderStepId != null) metadata.put(StepExecutor.RENDER_ONLY_STEP, renderStepId);
+        if (override != null) { metadata.put(StepExecutor.REQUEST_OVERRIDE_STEP, override.stepId()); metadata.put(StepExecutor.REQUEST_OVERRIDE, override.raw()); }
         var context = new ExecutionContext(Objects.requireNonNull(runId), flow.id(), metadata, variables, "",
                 same ? previous.history() : Map.of(), System.currentTimeMillis(), 0);
         try (var active = transport.begin(context.runId(), options, same ? previous.binding() : Map.of(), cancelled)) {

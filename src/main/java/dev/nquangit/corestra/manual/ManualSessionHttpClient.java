@@ -120,9 +120,11 @@ public final class ManualSessionHttpClient implements HttpClient {
 
     @Override public HttpResponse send(HttpRequest request, HttpSendMode mode, ExecutionContext context) {
         Run run = run(context);
-        SessionInjectionPlan sentPlan = run.currentPlan;
-        if (!run.binding.isEmpty()) sentPlan = bindings.validate(run.bound(context), request);
-        else if (run.currentPlan != null && !run.currentPlan.rules().isEmpty()) {
+        // A request edited at a breakpoint is sent as the tester wrote it: no session check, no live extraction.
+        boolean exact = "true".equals(context.metadata().get(dev.nquangit.corestra.flow.execution.StepExecutor.SEND_EXACT));
+        SessionInjectionPlan sentPlan = exact ? null : run.currentPlan;
+        if (!exact && !run.binding.isEmpty()) sentPlan = bindings.validate(run.bound(context), request);
+        else if (!exact && run.currentPlan != null && !run.currentPlan.rules().isEmpty()) {
             var actual = manager.prepareScopedSession(run.currentPlan.profileId(), SessionTrafficContexts.fromRequest(request, run.options.tool()));
             if (!SessionInjectionFingerprint.of(actual).equals(SessionInjectionFingerprint.of(run.currentPlan)))
                 throw new SessionBindingException("Session changed while preparing the manual request");
