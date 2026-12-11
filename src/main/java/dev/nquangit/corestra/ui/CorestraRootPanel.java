@@ -128,19 +128,19 @@ public final class CorestraRootPanel extends JPanel {
     }
 
     /**
-     * Installs the Errors tab immediately before the last (Project) tab. Its title shows the
-     * number of errors reported since the tab was last shown.
+     * Installs the Log tab immediately before the last (Project) tab. Its title shows the
+     * number of errors and warnings reported since the tab was last shown.
      *
-     * @param panel Errors panel
+     * @param panel Log panel
      * @param api   Montoya API used for theming
      */
-    public void installErrors(dev.nquangit.corestra.ui.errors.ErrorLogPanel panel, MontoyaApi api) {
+    public void installLog(dev.nquangit.corestra.ui.log.LogPanel panel, MontoyaApi api) {
         Objects.requireNonNull(panel);
-        tabs.insertTab("Errors", null, panel, "Runtime errors from every Corestra feature (kept in memory only).",
+        tabs.insertTab("Log", null, panel, "Everything Corestra did at runtime (kept in memory only, never saved).",
                 Math.max(0, tabs.getTabCount() - 1));
         panel.setUnseenListener(unseen -> {
             int index = tabs.indexOfComponent(panel);
-            if (index >= 0) tabs.setTitleAt(index, unseen > 0 ? "Errors (" + unseen + ")" : "Errors");
+            if (index >= 0) tabs.setTitleAt(index, unseen > 0 ? "Log (" + unseen + ")" : "Log");
         });
         tabs.addChangeListener(event -> {
             if (tabs.getSelectedComponent() == panel) panel.markSeen();
