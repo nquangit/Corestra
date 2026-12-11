@@ -48,15 +48,18 @@ public final class ManualLaneRunner {
      * Answer to a pause. {@code variables}: laneId to that lane's full new variable map (absent = unchanged).
      * {@code sessionFrom}: laneId to the lane whose session (run options + session binding) it uses for the rest of the
      * run (absent = its own); it must be a permutation of paused lanes. Both apply for CONTINUE and SKIP_STEP.
+     * {@code requests}: laneId to a raw request edited by hand, sent exactly for the paused step on CONTINUE (absent = rendered as usual).
      */
-    public record Decision(Action action, Map<String, Map<String, String>> variables, Map<String, String> sessionFrom) {
+    public record Decision(Action action, Map<String, Map<String, String>> variables, Map<String, String> sessionFrom, Map<String, String> requests) {
         public Decision {
             Objects.requireNonNull(action);
             Map<String, Map<String, String>> copy = new LinkedHashMap<>();
             if (variables != null) variables.forEach((lane, values) -> copy.put(lane, Map.copyOf(values)));
             variables = Collections.unmodifiableMap(copy);
             sessionFrom = sessionFrom == null ? Map.of() : Map.copyOf(sessionFrom);
+            requests = requests == null ? Map.of() : Map.copyOf(requests);
         }
+        public Decision(Action action, Map<String, Map<String, String>> variables, Map<String, String> sessionFrom) { this(action, variables, sessionFrom, Map.of()); }
         public static Decision of(Action action) { return new Decision(action, Map.of(), Map.of()); }
     }
     /**
@@ -75,6 +78,26 @@ public final class ManualLaneRunner {
     public ManualLaneRunner rendering(String stepId) { return new ManualLaneRunner(runner, Objects.requireNonNull(stepId)); }
 
     /**
+     * Prepares the paused step for one lane as {@code draft} would leave it (edited variables, swapped session) without
+     * sending it, and returns the raw request. Nothing is kept: the run continues from the pause state. Not on the EDT.
+     */
+    public String render(Pause pause, Decision draft, String laneId, AtomicBoolean cancelled) {
+        Map<String, Lane> active = new LinkedHashMap<>();
+        pause.lanes().forEach(snapshot -> active.put(snapshot.lane().laneId(), snapshot.lane()));
+        apply(draft, active);
+        Lane lane = active.get(laneId);
+        if (lane == null) throw new IllegalArgumentException("Unknown actor");
+        String runId = pause.lanes().stream().filter(l -> l.lane().laneId().equals(laneId)).findFirst().map(LaneSnapshot::runId).orElseThrow();
+        String stepId = pause.nextStep().id();
+        var outcome = runner.run(runId, pause.flow(), pause.nextIndex(), pause.nextIndex(), true, lane.variables(), lane.previous(), lane.options(),
+                cancelled, event -> { }, stepId);
+        var record = outcome.result().stepRecords().stream().filter(r -> r.stepId().equals(stepId)).reduce((a, b) -> b).orElse(null);
+        if (record == null || record.renderedRequest().isEmpty())
+            throw new IllegalStateException(record == null ? "The request could not be prepared" : record.errorMessage());
+        return record.renderedRequest();
+    }
+
+    /**
      * Runs every lane and returns one outcome per started lane, in input order. A lane failure does not stop the
      * others; {@code cancelled} (or interrupting the calling thread) stops lanes not yet finished.
      */
@@ -83,7 +106,7 @@ public final class ManualLaneRunner {
         validate(lanes);
         Map<String, String> runIds = new HashMap<>();
         lanes.forEach(lane -> runIds.put(lane.laneId(), lane.runId()));
-        return runSegment(flow, first, last, singleStep, lanes, runIds, order, cancelled, progress);
+        return runSegment(flow, first, last, singleStep, lanes, runIds, order, cancelled, progress, Map.of());
     }
 
     /**
@@ -109,6 +132,7 @@ public final class ManualLaneRunner {
         }
         for (var segment : segments) {
             if (cancelled.get() || Thread.currentThread().isInterrupted()) break;
+            Map<String, ManualTestRunner.RequestOverride> overrides = new HashMap<>();
             int from = segment.first();
             if (segment.pauseBefore()) {
                 List<LaneSnapshot> snapshots = active.values().stream().map(l -> new LaneSnapshot(l, runIds.get(l.laneId()),
@@ -119,9 +143,10 @@ public final class ManualLaneRunner {
                 if (decision == null || decision.action() == Action.STOP || cancelled.get()) break;
                 apply(decision, active);
                 if (decision.action() == Action.SKIP_STEP) from++;
+                else decision.requests().forEach((laneId, raw) -> overrides.put(laneId, new ManualTestRunner.RequestOverride(flow.steps().get(segment.first()).id(), raw)));
             }
             if (from > segment.last() || !ManualSegments.runnable(flow.steps(), from, segment.last(), singleStep)) continue;
-            for (LaneOutcome outcome : runSegment(flow, from, segment.last(), singleStep, List.copyOf(active.values()), runIds, order, cancelled, progress)) {
+            for (LaneOutcome outcome : runSegment(flow, from, segment.last(), singleStep, List.copyOf(active.values()), runIds, order, cancelled, progress, overrides)) {
                 parts.get(outcome.laneId()).add(outcome);
                 var result = outcome.outcome() == null ? null : outcome.outcome().result();
                 // A failed (FAIL_FLOW) or broken (BREAK_FLOW reason) segment ends the lane, as it would end a plain run.
@@ -173,19 +198,20 @@ public final class ManualLaneRunner {
     }
 
     private List<LaneOutcome> runSegment(FlowDefinition flow, int first, int last, boolean singleStep, List<Lane> lanes,
-                                         Map<String, String> runIds, Order order, AtomicBoolean cancelled, Consumer<Event> progress) {
+                                         Map<String, String> runIds, Order order, AtomicBoolean cancelled, Consumer<Event> progress,
+                                         Map<String, ManualTestRunner.RequestOverride> overrides) {
         if (lanes.size() == 1 || order == Order.ONE_AFTER_ANOTHER) {
             List<LaneOutcome> outcomes = new ArrayList<>();
             for (Lane lane : lanes) {
                 if (cancelled.get() || Thread.currentThread().isInterrupted()) break;
-                outcomes.add(runLane(flow, first, last, singleStep, lane, runIds.get(lane.laneId()), cancelled, progress));
+                outcomes.add(runLane(flow, first, last, singleStep, lane, runIds.get(lane.laneId()), cancelled, progress, overrides.get(lane.laneId())));
             }
             return outcomes;
         }
         ExecutorService pool = Executors.newFixedThreadPool(lanes.size(), r -> { Thread t = new Thread(r, "corestra-manual-lane"); t.setDaemon(true); return t; });
         List<Future<LaneOutcome>> futures = new ArrayList<>();
         try {
-            for (Lane lane : lanes) futures.add(pool.submit(() -> runLane(flow, first, last, singleStep, lane, runIds.get(lane.laneId()), cancelled, progress)));
+            for (Lane lane : lanes) futures.add(pool.submit(() -> runLane(flow, first, last, singleStep, lane, runIds.get(lane.laneId()), cancelled, progress, overrides.get(lane.laneId()))));
             List<LaneOutcome> outcomes = new ArrayList<>();
             for (Future<LaneOutcome> future : futures) outcomes.add(future.get());
             return outcomes;
@@ -204,10 +230,10 @@ public final class ManualLaneRunner {
     }
 
     private LaneOutcome runLane(FlowDefinition flow, int first, int last, boolean singleStep, Lane lane, String runId,
-                                AtomicBoolean cancelled, Consumer<Event> progress) {
+                                AtomicBoolean cancelled, Consumer<Event> progress, ManualTestRunner.RequestOverride override) {
         try {
             var outcome = runner.run(runId, flow, first, last, singleStep, lane.variables(), lane.previous(), lane.options(), cancelled,
-                    event -> progress.accept(new Event(lane.laneId(), event)), renderStepId);
+                    event -> progress.accept(new Event(lane.laneId(), event)), renderStepId, override);
             return new LaneOutcome(lane.laneId(), runId, outcome, null);
         } catch (RuntimeException failure) {
             return new LaneOutcome(lane.laneId(), runId, null, failure);

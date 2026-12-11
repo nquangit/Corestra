@@ -152,7 +152,8 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         markStore = new ManualMarkStore(api.persistence().extensionData());
         laneRunner = new ManualLaneRunner(runner);
         pauseHandlers = (flow, onSwaps) -> ManualSwapDialog.handler(this, this::laneName,
-                laneId -> laneColor(flow.id(), laneId), onSwaps);
+                laneId -> laneColor(flow.id(), laneId), onSwaps, (pause, draft, laneId) -> laneRunner.render(pause, draft, laneId, cancelled),
+                () -> burpRequestEditor(api));
         copyVariables = button("Copy variables to ▾", this::showCopyMenu);
         copyVariables.setToolTipText("Copy this actor's variables into another actor (credentials.* / auth.* stay with their actor)");
         steps = new StepListPanel(controller);
@@ -1302,6 +1303,16 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
             progressLabel.setText(parts.isEmpty() ? "Run progress · not run" : (running ? "Running · " : "Last run · ") + String.join(" · ", parts));
         }
         flowList.repaint(); // the Flows dot reads the latest progress at paint time
+    }
+    /** Burp's editable HTTP request editor for the breakpoint Request tab. */
+    private static ManualSwapDialog.RequestEditor burpRequestEditor(MontoyaApi api) {
+        var editor = api.userInterface().createHttpRequestEditor();
+        JPanel holder = new JPanel(new BorderLayout()); holder.add(editor.uiComponent(), BorderLayout.CENTER);
+        return new ManualSwapDialog.RequestEditor() {
+            @Override public JComponent component() { return holder; }
+            @Override public void setText(String raw) { editor.setRequest(HttpRequest.httpRequest(raw)); }
+            @Override public String text() { var request = editor.getRequest(); return request == null ? "" : request.toString(); }
+        };
     }
     private record FlowItem(String id, String label) { @Override public String toString() { return label; } }
     private static List<FlowItem> flowItems(List<FlowDefinition> flows) {

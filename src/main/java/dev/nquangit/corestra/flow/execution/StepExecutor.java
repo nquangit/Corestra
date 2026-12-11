@@ -7,6 +7,7 @@ import burp.api.montoya.http.message.responses.HttpResponse;
 import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
 import dev.nquangit.corestra.flow.rule.ExtractRule;
+import dev.nquangit.corestra.flow.rule.InjectRule;
 import dev.nquangit.corestra.http.extract.ExtractionResult;
 import dev.nquangit.corestra.http.extract.ExtractionService;
 import dev.nquangit.corestra.http.extract.HttpMessageSnapshot;
@@ -52,6 +53,16 @@ import java.util.stream.Collectors;
 public class StepExecutor {
     /** Context metadata: id of the step to prepare fully and record without sending (render-only runs). */
     public static final String RENDER_ONLY_STEP = "corestra.renderOnlyStep";
+    /**
+     * Context metadata: id of the step whose request is replaced by {@link #REQUEST_OVERRIDE} (a raw HTTP request edited
+     * at a Manual Testing breakpoint). That step skips template rendering, inject rules (AWS SigV4 rules excepted: they
+     * re-sign the edited request) and session preparation, and is sent with {@link #SEND_EXACT} metadata.
+     */
+    public static final String REQUEST_OVERRIDE_STEP = "corestra.requestOverrideStep";
+    /** Context metadata: the raw request for {@link #REQUEST_OVERRIDE_STEP}. */
+    public static final String REQUEST_OVERRIDE = "corestra.requestOverride";
+    /** Send-context metadata "true": the request is user-edited; transports must not validate or re-inject sessions. */
+    public static final String SEND_EXACT = "corestra.sendExact";
     /** Error message of a render-only record. */
     public static final String RENDERED_MESSAGE = "Rendered, not sent";
 
@@ -96,8 +107,10 @@ public class StepExecutor {
         }
         if ("true".equals(context.metadata().get(dev.nquangit.corestra.manual.ManualRequestTemplate.ENABLED)) && Thread.currentThread().isInterrupted())
             return injectionFailure(step, startedAt, new dev.nquangit.corestra.interaction.InteractionAbortedException("Manual run cancelled").getMessage());
-        boolean requireInputs = "true".equals(context.metadata().get(FlowInputValidator.REQUIRE_INPUTS));
+        boolean exact = step.id().equals(context.metadata().get(REQUEST_OVERRIDE_STEP));
+        boolean requireInputs = !exact && "true".equals(context.metadata().get(FlowInputValidator.REQUIRE_INPUTS));
         Map<String, String> variables = PkceValues.overlay(context.variables(), context.runId());
+        if (exact) step = step.withInjectRules(step.injectRules().stream().filter(r -> r.target() == InjectRule.Target.REQUEST_AWS_SIGV4).toList());
         if (requireInputs) {
             List<String> missing = FlowInputValidator.missingStepVariables(step, context.variables());
             if (!missing.isEmpty()) {
@@ -107,16 +120,18 @@ public class StepExecutor {
 
         // 1. Build MutableHttpRequest from template
         StoredRequestTemplate template = step.requestTemplate();
-        if ("true".equals(context.metadata().get(dev.nquangit.corestra.manual.ManualRequestTemplate.ENABLED))) {
+        if (!exact && "true".equals(context.metadata().get(dev.nquangit.corestra.manual.ManualRequestTemplate.ENABLED))) {
             try { template = dev.nquangit.corestra.manual.ManualRequestTemplate.render(template, variables); }
             catch (IllegalArgumentException exception) { return injectionFailure(step, startedAt, exception.getMessage()); }
         }
-        String requestLine = template.method() + " " + template.pathAndQuery() + " HTTP/1.1";
-        MutableHttpRequest mutableRequest = new MutableHttpRequest(
-                requestLine,
-                template.headerLines(),
-                template.body(),
-                template.authority());
+        MutableHttpRequest mutableRequest;
+        if (exact) {
+            mutableRequest = parseRaw(context.metadata().getOrDefault(REQUEST_OVERRIDE, ""), template.authority());
+            if (mutableRequest == null) return injectionFailure(step, startedAt, "the edited request has no request line");
+        } else {
+            String requestLine = template.method() + " " + template.pathAndQuery() + " HTTP/1.1";
+            mutableRequest = new MutableHttpRequest(requestLine, template.headerLines(), template.body(), template.authority());
+        }
 
         // 2. Apply inject rules
         RequestMutationResult mutationResult;
@@ -147,7 +162,7 @@ public class StepExecutor {
 
         try {
             montoyaRequest = buildMontoyaRequest(template, renderedRequestLine, renderedHeaders, renderedBody);
-            montoyaRequest = httpClient.prepareForExecution(montoyaRequest, context);
+            if (!exact) montoyaRequest = httpClient.prepareForExecution(montoyaRequest, context);
             if (step.id().equals(context.metadata().get(RENDER_ONLY_STEP))) {
                 long completedAt = System.currentTimeMillis();
                 return new StepExecutionRecord(step.id(), montoyaRequest.toString(), "", 0, false, RENDERED_MESSAGE,
@@ -159,7 +174,7 @@ public class StepExecutor {
             renderedHeaders = montoyaRequest.headers().stream().map(h -> h.name() + ": " + h.value()).toList();
             renderedBody = montoyaRequest.bodyToString();
             sending = true;
-            response = httpClient.send(montoyaRequest, step.sendModeOverride(), context);
+            response = httpClient.send(montoyaRequest, step.sendModeOverride(), exact ? sendExact(context) : context);
             if (response == null) throw new HttpTransportException(ExecutionFailureType.NO_RESPONSE, "No HTTP response received", null);
             receivedResponse = response.toString();
             statusCode = response.statusCode();
@@ -267,6 +282,26 @@ public class StepExecutor {
     // -----------------------------------------------------------------------
     // Private helpers
     // -----------------------------------------------------------------------
+
+    /** Splits a raw request (CRLF or LF) into request line, headers and body; null when there is no request line. */
+    static MutableHttpRequest parseRaw(String raw, String authority) {
+        String text = raw == null ? "" : raw;
+        int split = text.indexOf("\r\n\r\n"), gap = 4;
+        int lf = text.indexOf("\n\n");
+        if (split < 0 || (lf >= 0 && lf < split)) { split = lf; gap = 2; }
+        String head = split < 0 ? text : text.substring(0, split), body = split < 0 ? "" : text.substring(split + gap);
+        List<String> lines = new ArrayList<>(head.lines().filter(line -> !line.isBlank()).toList());
+        if (lines.isEmpty() || lines.getFirst().isBlank()) return null;
+        String requestLine = lines.removeFirst().strip();
+        return new MutableHttpRequest(requestLine, lines, body, authority);
+    }
+
+    private static ExecutionContext sendExact(ExecutionContext context) {
+        Map<String, String> metadata = new LinkedHashMap<>(context.metadata());
+        metadata.remove(REQUEST_OVERRIDE); metadata.put(SEND_EXACT, "true");
+        return new ExecutionContext(context.runId(), context.flowId(), metadata, context.variables(), context.aggregationBuffer(),
+                context.stepHistory(), context.startedAtEpochMillis(), context.completedAtEpochMillis());
+    }
 
     private StepExecutionRecord injectionFailure(FlowStep step, long startedAt, String reason) {
         return new StepExecutionRecord(step.id(), "", "", 0, false,

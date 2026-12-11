@@ -15,20 +15,54 @@ import javax.swing.event.DocumentListener;
 import java.awt.*;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * Breakpoint pause dialog: edit and swap the variables the next step uses between two lanes, swap their sessions,
- * then Continue / Skip step / Stop. Values are shown raw and wrap. Built on {@link ManualSwapModel}; closing = Stop.
+ * edit the next request itself (Request tab, the same Left/Right pair side by side), then Continue / Skip step / Stop.
+ * Values are shown raw and wrap. Built on {@link ManualSwapModel}; closing = Stop.
  */
 public final class ManualSwapDialog extends JPanel {
     private static final Color CHANGED = UiTheme.pick(new Color(0xFFF6D6), new Color(0x5A4A1A));
+    private static final Color EDITED = UiTheme.pick(new Color(0x9A5B00), new Color(0xF5CE68));
+    private static final long STALE_MILLIS = 30_000;
+
+    /** One actor's raw request editor: Burp's HTTP editor inside Burp, a text area otherwise. */
+    public interface RequestEditor {
+        JComponent component();
+        void setText(String raw);
+        String text();
+
+        /** Plain monospaced text editor (tests, or when Burp's editor is unavailable). */
+        static RequestEditor plain() {
+            JTextArea area = new JTextArea();
+            area.setFont(new Font(Font.MONOSPACED, Font.PLAIN, area.getFont().getSize()));
+            JScrollPane scroll = new JScrollPane(area);
+            return new RequestEditor() {
+                @Override public JComponent component() { return scroll; }
+                @Override public void setText(String raw) { area.setText(raw); area.setCaretPosition(0); }
+                @Override public String text() { return area.getText(); }
+            };
+        }
+    }
+
+    /** Prepares the paused step for one lane as {@code draft} leaves it, without sending. Called off the EDT. */
+    @FunctionalInterface public interface Renderer { String render(Decision draft, String laneId) throws Exception; }
+
+    /** As {@link Renderer}, for any pause (see {@link ManualLaneRunner#render}). */
+    @FunctionalInterface public interface PauseRenderer { String render(ManualLaneRunner.Pause pause, Decision draft, String laneId) throws Exception; }
 
     private final ManualSwapModel model;
     private final Function<String, String> laneName;
@@ -41,13 +75,26 @@ public final class ManualSwapDialog extends JPanel {
     private final JPanel grid = new Rows();
     private final JLabel sessions = new JLabel(" ");
     private final JButton undo = StyledButton.neutral("Undo changes");
+    private final Renderer renderer;
+    private final Supplier<RequestEditor> editors;
+    private final JTabbedPane tabs = new JTabbedPane();
+    private final JPanel requestArea = new JPanel(new BorderLayout());
+    private final Map<String, Side> sides = new LinkedHashMap<>();
+    private final Timer ages = new Timer(5_000, e -> sides.values().forEach(Side::showStatus));
 
     /** Content panel; {@code onDecision} receives the chosen action exactly once per button press. */
     public ManualSwapDialog(ManualSwapModel model, String title, Function<String, String> laneName, Function<String, Color> laneColor,
                             Consumer<Decision> onDecision) {
+        this(model, title, laneName, laneColor, onDecision, null, RequestEditor::plain);
+    }
+
+    /** With a {@code renderer} (nullable = no Request tab) and the editor factory for the Request tab. */
+    public ManualSwapDialog(ManualSwapModel model, String title, Function<String, String> laneName, Function<String, Color> laneColor,
+                            Consumer<Decision> onDecision, Renderer renderer, Supplier<RequestEditor> editors) {
         super(new BorderLayout(0, 8));
         this.model = Objects.requireNonNull(model);
         this.laneName = laneName; this.laneColor = laneColor; this.onDecision = onDecision;
+        this.renderer = renderer; this.editors = Objects.requireNonNull(editors);
         setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
         List<String> lanes = model.laneIds();
 
@@ -79,7 +126,21 @@ public final class ManualSwapDialog extends JPanel {
                 ? "Values are sent exactly as shown. Edited or swapped cells are highlighted. Swap sessions exchanges the session"
                 + " (Session Profile and its cookies/headers) of the two actors for the rest of this run; variables stay with their actor."
                 : "Values are sent exactly as shown. Edit a value to change what the next step sends.", 860), BorderLayout.SOUTH);
-        add(center, BorderLayout.CENTER);
+        if (renderer == null) add(center, BorderLayout.CENTER);
+        else {
+            tabs.addTab("Variables", center);
+            JPanel request = new JPanel(new BorderLayout(0, 6));
+            request.add(requestArea, BorderLayout.CENTER);
+            request.add(new WrappedText("The request is prepared (variables, inject rules, session) without sending it. Not edited: it is"
+                    + " prepared again when sent, so TOTP codes and signatures stay fresh. Edited: Continue sends it exactly as shown;"
+                    + " variables, inject rules and session are not applied again (AWS SigV4 rules re-sign it). Host header edits do not"
+                    + " change where it connects. ↺ Re-render discards the edit.", 860), BorderLayout.SOUTH);
+            requestArea.setPreferredSize(new Dimension(lanes.size() > 1 ? 1000 : 640, 400));
+            tabs.addTab("Request", request);
+            tabs.setToolTipTextAt(1, "Edit the next request of each actor (Left/Right pair side by side)");
+            tabs.addChangeListener(e -> showRequests());
+            add(tabs, BorderLayout.CENTER);
+        }
 
         JPanel footer = new JPanel(new BorderLayout());
         JPanel left = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
@@ -106,10 +167,16 @@ public final class ManualSwapDialog extends JPanel {
      */
     public static Decision show(Component parent, ManualSwapModel model, String title, Function<String, String> laneName,
                                 Function<String, Color> laneColor, Consumer<JDialog> opened) {
+        return show(parent, model, title, laneName, laneColor, opened, null, RequestEditor::plain);
+    }
+
+    /** As above, with the Request tab when {@code renderer} is set. */
+    public static Decision show(Component parent, ManualSwapModel model, String title, Function<String, String> laneName,
+                                Function<String, Color> laneColor, Consumer<JDialog> opened, Renderer renderer, Supplier<RequestEditor> editors) {
         AtomicReference<Decision> answer = new AtomicReference<>(Decision.of(Action.STOP));
         Window owner = parent == null ? null : SwingUtilities.getWindowAncestor(parent);
         JDialog dialog = new JDialog(owner, "Breakpoint", Dialog.ModalityType.APPLICATION_MODAL);
-        ManualSwapDialog content = new ManualSwapDialog(model, title, laneName, laneColor, d -> { answer.set(d); dialog.dispose(); });
+        ManualSwapDialog content = new ManualSwapDialog(model, title, laneName, laneColor, d -> { answer.set(d); dialog.dispose(); }, renderer, editors);
         UiPolish.apply(content);
         dialog.setContentPane(content);
         dialog.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
@@ -117,7 +184,10 @@ public final class ManualSwapDialog extends JPanel {
         dialog.setResizable(true);
         dialog.pack();
         Rectangle screen = (owner != null ? owner.getGraphicsConfiguration() : dialog.getGraphicsConfiguration()).getBounds();
-        dialog.setSize(Math.min(dialog.getWidth(), screen.width - 40), Math.min(dialog.getHeight(), screen.height - 80));
+        // Fit inside the Burp window (and the screen), so the buttons stay visible on a 1280x720 Burp.
+        Rectangle area = owner != null && owner.isShowing() ? owner.getBounds().intersection(screen) : screen;
+        if (area.isEmpty()) area = screen;
+        dialog.setSize(Math.min(dialog.getWidth(), area.width - 40), Math.min(dialog.getHeight(), area.height - 60));
         dialog.setLocationRelativeTo(parent);
         if (opened != null) opened.accept(dialog);
         dialog.setVisible(true);
@@ -131,6 +201,13 @@ public final class ManualSwapDialog extends JPanel {
      */
     public static ManualLaneRunner.PauseHandler handler(Component parent, Function<String, String> laneName, Function<String, Color> laneColor,
                                                         Consumer<List<ManualSwapModel.SwapEvent>> onSwaps) {
+        return handler(parent, laneName, laneColor, onSwaps, null, RequestEditor::plain);
+    }
+
+    /** As above, with the Request tab when {@code renderer} is set; {@code editors} creates one editor per actor. */
+    public static ManualLaneRunner.PauseHandler handler(Component parent, Function<String, String> laneName, Function<String, Color> laneColor,
+                                                        Consumer<List<ManualSwapModel.SwapEvent>> onSwaps, PauseRenderer renderer,
+                                                        Supplier<RequestEditor> editors) {
         return pause -> {
             ManualSwapModel model = new ManualSwapModel(pause);
             String title = "Paused before step " + (pause.nextIndex() + 1) + " · " + pause.nextStep().name();
@@ -138,7 +215,8 @@ public final class ManualSwapDialog extends JPanel {
             AtomicReference<JDialog> open = new AtomicReference<>();
             SwingUtilities.invokeLater(() -> {
                 if (answer.isDone()) return;
-                try { answer.complete(show(parent, model, title, laneName, laneColor, open::set)); }
+                Renderer bound = renderer == null ? null : (draft, lane) -> renderer.render(pause, draft, lane);
+                try { answer.complete(show(parent, model, title, laneName, laneColor, open::set, bound, editors)); }
                 catch (RuntimeException e) { answer.completeExceptionally(e); }
             });
             try {
@@ -156,8 +234,103 @@ public final class ManualSwapDialog extends JPanel {
     }
 
     private JButton button(JButton button, Action action) {
-        button.addActionListener(e -> onDecision.accept(model.decision(action)));
+        button.addActionListener(e -> onDecision.accept(decision(action)));
         return button;
+    }
+
+    /** The model's decision plus, on Continue, every actor's hand-edited request. */
+    Decision decision(Action action) {
+        Decision base = model.decision(action);
+        if (action != Action.CONTINUE) return base;
+        Map<String, String> requests = new HashMap<>();
+        sides.forEach((lane, side) -> { if (side.edited()) requests.put(lane, side.editor.text()); });
+        return new Decision(base.action(), base.variables(), base.sessionFrom(), requests);
+    }
+
+    @Override public void addNotify() { super.addNotify(); if (renderer != null) ages.start(); }
+    @Override public void removeNotify() { ages.stop(); super.removeNotify(); }
+
+    /** Request tab: the current pair side by side (one editor with one actor), rendered when first shown or when the draft changed. */
+    void showRequests() {
+        if (renderer == null || tabs.getSelectedIndex() != 1) return;
+        String a = left(), b = right();
+        Side first = side(a);
+        requestArea.removeAll();
+        if (a.equals(b) || model.laneIds().size() < 2) requestArea.add(first.panel, BorderLayout.CENTER);
+        else {
+            JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, first.panel, side(b).panel);
+            split.setResizeWeight(0.5); split.setContinuousLayout(true); split.setBorder(null);
+            requestArea.add(split, BorderLayout.CENTER);
+        }
+        requestArea.revalidate(); requestArea.repaint();
+        for (String lane : a.equals(b) ? List.of(a) : List.of(a, b)) {
+            Side side = side(lane);
+            if (!side.rendering && (side.baseline == null || (!side.edited() && !model.decision(Action.CONTINUE).equals(side.draft)))) side.render();
+        }
+    }
+
+    private Side side(String lane) { return sides.computeIfAbsent(lane, Side::new); }
+
+    /** One actor's editor in the Request tab: header (actor, status, ↺ Re-render) over the editor. */
+    private final class Side {
+        final String lane;
+        final RequestEditor editor = editors.get();
+        final JLabel status = new JLabel(" ");
+        final JPanel panel = new JPanel(new BorderLayout(0, 3));
+        String baseline, error; Decision draft; long renderedAt; boolean rendering;
+
+        Side(String lane) {
+            this.lane = lane;
+            JPanel head = new JPanel(new BorderLayout(8, 0));
+            JLabel name = laneLabel(lane);
+            JButton again = StyledButton.neutral("↺ Re-render");
+            again.setToolTipText("Prepare " + laneName.apply(lane) + "'s request again from the current variables and session (discards hand edits)");
+            again.addActionListener(e -> render());
+            status.setFont(status.getFont().deriveFont(status.getFont().getSize2D() - 1f));
+            head.add(name, BorderLayout.WEST); head.add(status, BorderLayout.CENTER); head.add(again, BorderLayout.EAST);
+            panel.add(head, BorderLayout.NORTH);
+            JComponent body = editor.component();
+            body.setMinimumSize(new Dimension(120, 80)); // lets the dialog shrink to small Burp windows
+            panel.add(body, BorderLayout.CENTER);
+            panel.setMinimumSize(new Dimension(160, 120));
+            panel.setName("requestSide");
+        }
+
+        boolean edited() { return baseline != null && !editor.text().equals(baseline); }
+
+        void render() {
+            rendering = true; error = null; showStatus();
+            Decision now = model.decision(Action.CONTINUE);
+            new SwingWorker<String, Void>() {
+                @Override protected String doInBackground() throws Exception { return renderer.render(now, lane); }
+                @Override protected void done() {
+                    rendering = false;
+                    try {
+                        editor.setText(get()); baseline = editor.text(); draft = now; renderedAt = System.currentTimeMillis();
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt(); error = "cancelled";
+                    } catch (java.util.concurrent.ExecutionException failed) {
+                        String message = failed.getCause() == null ? null : failed.getCause().getMessage();
+                        error = message == null || message.isBlank() ? "the request could not be prepared" : message;
+                    }
+                    showStatus();
+                }
+            }.execute();
+        }
+
+        void showStatus() {
+            String time = renderedAt == 0 ? "" : LocalTime.ofInstant(java.time.Instant.ofEpochMilli(renderedAt), java.time.ZoneId.systemDefault())
+                    .format(DateTimeFormatter.ofPattern("HH:mm:ss"));
+            boolean edited = edited();
+            status.setForeground(edited || error != null ? EDITED : UIManager.getColor("Label.disabledForeground"));
+            status.setText(rendering ? "Rendering…"
+                    : error != null ? "Not rendered: " + error
+                    : baseline == null ? "Not rendered yet"
+                    : edited ? "● Edited, sent as shown · rendered " + time
+                            + (System.currentTimeMillis() - renderedAt > STALE_MILLIS ? " · TOTP codes / nonces may be stale" : "")
+                    : "Rendered " + time + " · prepared again when sent");
+            status.setToolTipText(status.getText());
+        }
     }
 
     private String left() { return model.laneIds().size() >= 3 ? (String) leftLane.getSelectedItem() : model.laneIds().getFirst(); }
@@ -202,6 +375,7 @@ public final class ManualSwapDialog extends JPanel {
             swapped.append(swapped.isEmpty() ? "" : "; ").append(laneName.apply(lane)).append(" uses ").append(laneName.apply(model.sessionOf(lane))).append("'s session");
         sessions.setText(swapped.isEmpty() ? " " : swapped.toString());
         grid.revalidate(); grid.repaint();
+        if (renderer != null) showRequests(); // pair or session changes refresh the Request tab while it is shown
     }
 
     List<String> rows() { return model.rows(onlyUsed.isSelected(), includeAuth.isSelected()); }
