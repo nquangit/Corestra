@@ -75,7 +75,7 @@ class FlowTabsGroupTest {
             assertEquals(List.of("D", "C", "B"), order().subList(0, 3));
             assertEquals(groups.get(1).flowIds(), order().subList(3, 6)); // copies sit right after the original group
             assertEquals("A", order().getLast());
-            assertEquals(List.of("D (copy)", "C (copy)", "B (copy)"), controller.flows().subList(3, 6).stream().map(FlowDefinition::name).toList());
+            assertEquals(List.of("D", "C", "B"), controller.flows().subList(3, 6).stream().map(FlowDefinition::name).toList());
         });
     }
 

@@ -1,6 +1,7 @@
 package dev.nquangit.corestra.ui.flowise;
 
 import dev.nquangit.corestra.flow.FlowDefinition;
+import dev.nquangit.corestra.flow.FlowGroups;
 import dev.nquangit.corestra.flow.FlowStep;
 
 import java.util.LinkedHashMap;
@@ -21,8 +22,8 @@ final class FlowLabels {
         List<FlowDefinition> all = Objects.requireNonNullElse(flows, List.of());
         Map<String, String> labels = new LinkedHashMap<>();
         for (int i = 0; i < all.size(); i++) {
-            labels.put(all.get(i).id(), label(all.get(i).name(), "Flow", i,
-                    all.stream().map(FlowDefinition::name).toList()));
+            labels.put(all.get(i).id(), label(FlowGroups.displayName(all.get(i)), "Flow", i,
+                    all.stream().map(FlowGroups::displayName).toList()));
         }
         return labels;
     }

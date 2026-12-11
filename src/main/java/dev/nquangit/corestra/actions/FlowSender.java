@@ -67,7 +67,7 @@ public final class FlowSender {
         List<ChooserPopup.Option> options = new ArrayList<>();
         for (FlowDefinition flow : flows) {
             boolean current = active != null && flow.id().equals(active.id());
-            options.add(new ChooserPopup.Option(flow.name(),
+            options.add(new ChooserPopup.Option(dev.nquangit.corestra.flow.FlowGroups.displayName(flow),
                     flow.steps().size() + (flow.steps().size() == 1 ? " step" : " steps") + (current ? " \u00b7 open" : ""),
                     current, false, () -> send(target, flow.id(), pairs, anchor)));
         }

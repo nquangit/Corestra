@@ -6,10 +6,31 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Supplier;
 
 /** Pure operations on flow groups. Inputs are never modified; results are immutable. */
 public final class FlowGroups {
     private FlowGroups() { }
+
+    // shortcut: process-wide like TransformGroups (one Flowise workspace per extension); installed by bootstrap.
+    private static volatile Supplier<List<FlowGroup>> installed = List::of;
+
+    /** Installs the project's flow groups used by {@link #displayName}. */
+    public static void install(Supplier<List<FlowGroup>> groups) {
+        installed = groups == null ? List::of : groups;
+    }
+
+    /** "Group → Flow" for a flow in an installed group, else the flow name. */
+    public static String displayName(FlowDefinition flow) {
+        List<FlowGroup> groups;
+        try {
+            groups = installed.get();
+        } catch (RuntimeException e) {
+            return flow.name();
+        }
+        return groupOf(groups == null ? List.of() : groups, flow.id()).filter(g -> !g.name().isBlank())
+                .map(g -> g.name() + " → " + flow.name()).orElse(flow.name());
+    }
 
     /** Returns the first group containing the flow. */
     public static Optional<FlowGroup> groupOf(List<FlowGroup> groups, String flowId) {

@@ -130,7 +130,7 @@ final class AccessUi {
     static Map<String, String> namesById(AccessUiController controller) {
         Map<String, String> names = new LinkedHashMap<>();
         for (FlowDefinition flow : safeFlows(controller)) {
-            names.put(flow.id(), flow.name());
+            names.put(flow.id(), dev.nquangit.corestra.flow.FlowGroups.displayName(flow));
             for (FlowStep step : flow.steps()) {
                 names.putIfAbsent(step.id(), step.name());
             }
@@ -181,7 +181,7 @@ final class AccessUi {
     }
 
     static List<Option> flowOptions(AccessUiController controller) {
-        return options(safeFlows(controller), FlowDefinition::id, FlowDefinition::name);
+        return options(safeFlows(controller), FlowDefinition::id, dev.nquangit.corestra.flow.FlowGroups::displayName);
     }
 
     static List<Option> stepOptions(FlowDefinition flow) {

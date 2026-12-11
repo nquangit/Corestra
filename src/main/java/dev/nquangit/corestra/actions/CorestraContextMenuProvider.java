@@ -287,7 +287,7 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
                            List<HttpRequestResponse> pairs, Component anchor, String hotkey) {
         JMenu menu = new JMenu(title + CorestraHotkeys.suffix(hotkey));
         for (FlowDefinition flow : target.flows()) {
-            JMenuItem item = new JMenuItem(dev.nquangit.corestra.ui.component.ChooserPopup.clip(flow.name(), 60) + "  (" + flow.steps().size() + " steps)");
+            JMenuItem item = new JMenuItem(dev.nquangit.corestra.ui.component.ChooserPopup.clip(dev.nquangit.corestra.flow.FlowGroups.displayName(flow), 60) + "  (" + flow.steps().size() + " steps)");
             String flowId = flow.id();
             item.addActionListener(e -> sender.send(target, flowId, pairs, anchor));
             menu.add(item);
