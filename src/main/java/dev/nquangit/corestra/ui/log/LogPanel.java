@@ -150,6 +150,8 @@ public final class LogPanel extends JPanel implements AutoCloseable {
         table.getColumnModel().getColumn(LEVEL_COLUMN).setCellRenderer(new LevelRenderer());
         rowActions = RowActions.on(table)
                 .item("Show trace", this::showSelectedTrace).group(MenuGroup.EDIT)
+                .shownAs(() -> selectedEntry() == null || selectedEntry().trace().isEmpty() ? "Show trace"
+                        : "Show trace " + selectedEntry().trace())
                 .copyReported("Copy row", false, row -> new RowActions.Copied(rowText(model.rows.get(row)), "Copied row"))
                 .item("Copy trace", () -> {
                     CorestraLog.Entry entry = selectedEntry();
@@ -157,6 +159,7 @@ public final class LogPanel extends JPanel implements AutoCloseable {
                     else Toast.show(this, "This entry has no trace");
                 }).group(MenuGroup.CLIPBOARD)
                 .item("Show only this area", this::showSelectedArea)
+                .shownAs(() -> selectedEntry() == null ? "Show only this area" : "Show only " + selectedEntry().area())
                 .clipboard(text -> clipboard.accept(text));
         rowActions.install();
 

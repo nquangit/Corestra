@@ -73,6 +73,13 @@ class LogPanelTest {
                 assertEquals("08:15:30.125 DEBUG Auth\ntoken parsed", panel.detail().getText());
                 panel.areaFilter().setSelectedIndex(0);
 
+                panel.table().setRowSelectionInterval(1, 1);
+                List<String> labels = new ArrayList<>();
+                for (var item : panel.rowActions().menu().getComponents())
+                    if (item instanceof javax.swing.JMenuItem menuItem) labels.add(menuItem.getText());
+                assertTrue(labels.contains("Show trace L-4"), labels.toString());
+                assertTrue(labels.contains("Show only Session"), labels.toString());
+
                 panel.markSeen();
                 assertEquals(0, unseen.get());
                 log.log(Level.INFO, Area.WATCH, "", "probe ran", "", "");

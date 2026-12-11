@@ -44,6 +44,7 @@ public final class RowActions {
         Item(String label, Runnable action, boolean needsSelection, MenuGroup group) { this(label, action, needsSelection, false, null, group); }
         Item withGroup(MenuGroup value) { return new Item(label, action, needsSelection, needsRows, accelerator, value); }
     }
+    private final java.util.Map<Integer, java.util.function.Supplier<String>> shownLabels = new java.util.HashMap<>();
 
     /** Text to put on the clipboard for one row, and the feedback shown after copying it. */
     public record Copied(String text, String feedback) {
@@ -106,6 +107,12 @@ public final class RowActions {
     public RowActions add(String label, KeyStroke key, Runnable action) {
         Item item = new Item(label, action, false, false, java.util.Objects.requireNonNull(key, "key"), MenuGroup.CREATE);
         items.add(item); keyed.add(item);
+        return this;
+    }
+
+    /** Makes the menu show the item added last with a label computed when the menu opens (e.g. the selected row's id). */
+    public RowActions shownAs(java.util.function.Supplier<String> label) {
+        shownLabels.put(items.size() - 1, java.util.Objects.requireNonNull(label, "label"));
         return this;
     }
 
@@ -254,9 +261,11 @@ public final class RowActions {
     public JPopupMenu menu() {
         boolean selected = hasSelection.getAsBoolean();
         List<MenuGroup.Entry> entries = new ArrayList<>();
-        for (Item item : items) {
+        for (int index = 0; index < items.size(); index++) {
+            Item item = items.get(index);
             if (item.needsSelection() && !selected || item.needsRows() && rowCount.getAsInt() == 0) continue; // hidden, not greyed: users read greyed items as available
-            JMenuItem menuItem = new JMenuItem(item.label());
+            var shown = shownLabels.get(index);
+            JMenuItem menuItem = new JMenuItem(shown == null ? item.label() : ChooserPopup.clip(shown.get(), 80));
             if (item.accelerator() != null) menuItem.setAccelerator(item.accelerator()); // display only; the binding lives on the target
             menuItem.addActionListener(event -> item.action().run());
             entries.add(new MenuGroup.Entry(item.group(), menuItem));
