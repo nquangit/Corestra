@@ -12,7 +12,7 @@ import java.util.Objects;
  */
 public record LiveAuthRecovery(Outcome outcome, boolean resend, String message) {
 
-    /** What the Session Handler did with a live response. */
+    /** What the Session Handler did with a live response. New values are appended. */
     public enum Outcome {
         /** No failure condition is configured, or none matched. The response is left untouched. */
         NOT_AUTH_FAILURE,
@@ -25,7 +25,31 @@ public record LiveAuthRecovery(Outcome outcome, boolean resend, String message) 
         /** A failure rule matched but re-authentication failed. */
         FAILED,
         /** A failure rule matched but a recent re-authentication failed, so this one is skipped. */
-        BACKING_OFF
+        BACKING_OFF,
+        /** A failure rule matched but the request path matches the live resend policy's ignore pattern. */
+        IGNORED
+    }
+
+    /**
+     * The live request whose response is checked, for the live resend policy and the log.
+     *
+     * @param tool Burp tool type name, e.g. REPEATER
+     * @param method HTTP method
+     * @param path path with query
+     * @param messageId Burp message id
+     */
+    public record Request(String tool, String method, String path, int messageId) {
+        /** Normalizes absent text. */
+        public Request {
+            tool = Objects.requireNonNullElse(tool, "");
+            method = Objects.requireNonNullElse(method, "");
+            path = path == null || path.isBlank() ? "/" : path;
+        }
+
+        /** "REPEATER POST /api/logout". */
+        public String describe() {
+            return (tool.isBlank() ? "" : tool + " ") + method + " " + path;
+        }
     }
 
     /** Validates components. */

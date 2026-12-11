@@ -61,7 +61,7 @@ class ManualSwapDialogTest {
         var editors = requestEditors(dialog);
         assertEquals(2, editors.size(), "one tab, the Left/Right pair side by side");
         assertTrue(editors.get(0).getText().contains("X-Lane: alice") && editors.get(1).getText().contains("X-Lane: bob"));
-        assertEquals(List.of("alice", "bob"), rendered);
+        assertEquals(List.of("alice", "bob"), rendered.stream().sorted().toList()); // both sides render concurrently
 
         SwingUtilities.invokeAndWait(() -> editors.get(0).setText(editors.get(0).getText().replace("/t", "/admin")));
         SwingUtilities.invokeAndWait(() -> { tabs.setSelectedIndex(0); model.edit("bob", "to", "mallory"); model.edit("alice", "to", "x"); tabs.setSelectedIndex(1); });

@@ -302,10 +302,14 @@ class SessionFlowBindingTest {
         ExecutionContext context = bind("x");
         var state = access.authProfile("actor").orElseThrow().state();
         assertEquals(0, auth.authenticationEpoch("actor"));
-        assertTrue(auth.forceAuth("actor", "", Map.of(), RenderMode.STRICT).failed());
+        try (var trace = dev.nquangit.corestra.diagnostics.LogTrace.open("A-9")) {
+            assertTrue(auth.forceAuth("actor", "", Map.of(), RenderMode.STRICT).failed());
+        }
         assertTrue(auth.authenticationEpoch("actor") > 0);
         assertEquals(state, access.authProfile("actor").orElseThrow().state());
-        assertThrows(SessionBindingException.class, () -> client.prepareForExecution(internal(), context));
+        var refused = assertThrows(SessionBindingException.class, () -> client.prepareForExecution(internal(), context));
+        assertTrue(refused.getMessage().endsWith("Authentication changed during this flow; start a new run with the current session;"
+                + " cause: LOGIN of 'Actor' (Provider) (A-9)"), refused.getMessage());
         assertTrue(sent.isEmpty());
     }
 

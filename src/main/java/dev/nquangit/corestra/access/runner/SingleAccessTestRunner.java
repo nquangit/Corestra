@@ -8,6 +8,8 @@ import com.fasterxml.jackson.databind.json.JsonMapper;
 import dev.nquangit.corestra.access.auth.AuthProfile;
 import dev.nquangit.corestra.access.auth.AuthProvider;
 import dev.nquangit.corestra.access.auth.AuthRetryPolicy;
+import dev.nquangit.corestra.diagnostics.CorestraLog;
+import dev.nquangit.corestra.diagnostics.LogTrace;
 import dev.nquangit.corestra.access.auth.runtime.AuthEnsureResult;
 import dev.nquangit.corestra.access.auth.runtime.AuthManager;
 import dev.nquangit.corestra.access.data.DataProfile;
@@ -314,6 +316,17 @@ public final class SingleAccessTestRunner {
             Map<String, String> scenario,
             Map<String, String> legacy,
             RenderMode renderMode) {
+        return logged(testCase, workspace, false,
+                () -> runRow(testCase, workspace, env, scenario, legacy, renderMode));
+    }
+
+    private AccessRunResult runRow(
+            AccessTestCase testCase,
+            AccessWorkspace workspace,
+            Map<String, String> env,
+            Map<String, String> scenario,
+            Map<String, String> legacy,
+            RenderMode renderMode) {
         Objects.requireNonNull(testCase, "testCase");
         Objects.requireNonNull(workspace, "workspace");
         RenderMode mode = Objects.requireNonNullElse(renderMode, RenderMode.STRICT);
@@ -399,6 +412,7 @@ public final class SingleAccessTestRunner {
         try {
             SentTargetRequest sent = sendTargetRequest(prepared.request().orElseThrow(), prepared.rawRequest());
             if (shouldRetryTargetAuth(authProfile, authProvider, sent)) {
+                logAuthRetry(authProfile, authProvider, sent);
                 AuthEnsureResult retryResult = authManager.retryAuth(
                         authProfile.id(),
                         testCase.target().environmentId(),
@@ -456,6 +470,57 @@ public final class SingleAccessTestRunner {
      * @return dry-run result
      */
     public AccessRunResult dryRun(
+            AccessTestCase testCase,
+            AccessWorkspace workspace,
+            Map<String, String> env,
+            Map<String, String> scenario,
+            Map<String, String> legacy,
+            RenderMode renderMode) {
+        return logged(testCase, workspace, true,
+                () -> dryRunRow(testCase, workspace, env, scenario, legacy, renderMode));
+    }
+
+    /** Runs one row under an Access trace (kept when a plan run opened one) and logs its outcome. */
+    private static AccessRunResult logged(AccessTestCase testCase, AccessWorkspace workspace, boolean dryRun,
+                                          java.util.function.Supplier<AccessRunResult> row) {
+        try (LogTrace.Scope trace = LogTrace.openIfAbsent(LogTrace.ACCESS)) {
+            String source = testCase == null ? "" : testCase.name();
+            try {
+                AccessRunResult result = row.get();
+                logRow(source, actorName(testCase, workspace), dryRun, result);
+                return result;
+            } catch (RuntimeException failure) {
+                CorestraLog.error(CorestraLog.Area.ACCESS, source, "Row run failed", CorestraLog.describe(failure));
+                throw failure;
+            }
+        }
+    }
+
+    private static void logRow(String source, String actor, boolean dryRun, AccessRunResult run) {
+        try {
+            AccessTestResult result = run.result();
+            boolean failed = result.runStatus() == RunStatus.FAILED;
+            CorestraLog.report(failed ? CorestraLog.Level.ERROR : CorestraLog.Level.INFO, CorestraLog.Area.ACCESS, source,
+                    (dryRun ? "Dry run " : "Row ") + result.runStatus().name().toLowerCase(java.util.Locale.ROOT)
+                            + ": " + result.verdict() + (result.reason() == null || result.reason().isBlank()
+                            ? "" : " - " + result.reason()),
+                    CorestraLog.details("actor", actor, "request sent", run.requestSent() ? "yes" : "no",
+                            "warnings", String.join("; ", result.warnings())));
+        } catch (RuntimeException ignored) {
+            // Logging must never change a run result.
+        }
+    }
+
+    private static String actorName(AccessTestCase testCase, AccessWorkspace workspace) {
+        try {
+            AuthProfile profile = workspace.authProfiles().get(testCase.target().targetAuthProfileId());
+            return profile == null ? "(deleted)" : profile.name();
+        } catch (RuntimeException unknown) {
+            return "";
+        }
+    }
+
+    private AccessRunResult dryRunRow(
             AccessTestCase testCase,
             AccessWorkspace workspace,
             Map<String, String> env,
@@ -1426,6 +1491,23 @@ public final class SingleAccessTestRunner {
     private SentTargetRequest sendTargetRequest(StoredRequestTemplate request, String rawRequest) {
         HttpResponse response = httpClient.send(requestAdapter.toHttpRequest(request));
         return new SentTargetRequest(request, rawRequest, response, rawResponse(response));
+    }
+
+    private static void logAuthRetry(AuthProfile actor, AuthProvider provider, SentTargetRequest sent) {
+        if (!CorestraLog.isEnabled(CorestraLog.Level.INFO)) return;
+        try {
+            String rule = dev.nquangit.corestra.access.auth.runtime.AuthRuleMatcher.firstMatch(
+                    dev.nquangit.corestra.access.auth.runtime.AuthRuleMatcher.Rule.of(provider.failureRules()),
+                    dev.nquangit.corestra.access.auth.AuthRuleScope.TARGET,
+                    new dev.nquangit.corestra.access.auth.runtime.AuthRuleMatcher.Subject(
+                            sent.response().statusCode(), sent.rawResponse(), Map.of()),
+                    new ArrayList<>()).orElse("?");
+            CorestraLog.info(CorestraLog.Area.ACCESS, actor.name(), "Target response matched failure rule \""
+                            + rule + "\" (HTTP " + sent.response().statusCode() + "); re-authenticating and resending once",
+                    CorestraLog.details("provider", provider.name(), "policy", provider.targetRetryPolicy()));
+        } catch (RuntimeException ignored) {
+            // Logging must never change a run result.
+        }
     }
 
     private boolean shouldRetryTargetAuth(

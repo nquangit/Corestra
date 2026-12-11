@@ -73,6 +73,28 @@ class AccessProjectValidatorTest {
     }
 
     @Test
+    void liveResendOfStateChangingRequestsWarnsOnceWithOrWithoutFlows() {
+        dev.nquangit.corestra.access.auth.AuthProvider provider = new dev.nquangit.corestra.access.auth.AuthProvider(
+                "provider", "SSO", "", true, "", "", "", List.of(), List.of(), List.of(),
+                dev.nquangit.corestra.access.auth.AuthFallbackPolicy.MANUAL_ONLY,
+                dev.nquangit.corestra.access.auth.AuthRetryPolicy.LOGIN_AND_RETRY_ONCE, 300L)
+                .withLiveResend(new dev.nquangit.corestra.access.auth.LiveResendPolicy(List.of("*"), null));
+        AccessWorkspace workspace = AccessWorkspace.empty().withAuthProvider(provider);
+
+        for (AccessValidationReport report : List.of(validator.validate(workspace),
+                validator.validate(workspace, List.of()))) {
+            assertEquals(1, report.issues().stream()
+                    .filter(issue -> issue.severity() == AccessValidationSeverity.WARNING
+                            && issue.message().contains("can replay state-changing requests such as logout"))
+                    .count(), report.issues().toString());
+        }
+        AccessWorkspace safe = AccessWorkspace.empty().withAuthProvider(
+                provider.withLiveResend(dev.nquangit.corestra.access.auth.LiveResendPolicy.defaults()));
+        assertTrue(validator.validate(safe).issues().stream()
+                .noneMatch(issue -> issue.message().contains("state-changing")));
+    }
+
+    @Test
     void nonManualAuthProfileMissingProviderProducesError() {
         AuthProfile profile = new AuthProfile(
                 "auth-provider-backed",

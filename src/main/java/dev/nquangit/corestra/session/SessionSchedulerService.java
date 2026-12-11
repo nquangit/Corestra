@@ -1,5 +1,8 @@
 package dev.nquangit.corestra.session;
 
+import dev.nquangit.corestra.diagnostics.CorestraLog;
+import dev.nquangit.corestra.diagnostics.LogTrace;
+
 import java.time.Clock;
 import java.util.List;
 import java.util.Objects;
@@ -34,6 +37,8 @@ public final class SessionSchedulerService implements AutoCloseable {
     private final Set<String> actorsInFlight = ConcurrentHashMap.newKeySet();
     private final ConcurrentHashMap<String, RetryWindow> retryWindows = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, JobRuntime> jobs = new ConcurrentHashMap<>();
+    // Last DEBUG skip reason per profile, so a reason repeated every tick is written once; cleared when queued.
+    private final ConcurrentHashMap<String, String> lastSkip = new ConcurrentHashMap<>();
     private volatile long startupAt;
     private volatile boolean startupCheckComplete;
     private final AtomicBoolean started = new AtomicBoolean();
@@ -169,8 +174,10 @@ public final class SessionSchedulerService implements AutoCloseable {
                     dispatch(profile, true);
                 }
             }
-        } catch (RuntimeException ignored) {
+        } catch (RuntimeException failure) {
             // Scheduler failures must never affect Burp traffic.
+            CorestraLog.error(CorestraLog.Area.SCHEDULER, "", "Startup session refresh check failed",
+                    CorestraLog.describe(failure));
         } finally {
             startupCheckComplete = true;
         }
@@ -186,6 +193,7 @@ public final class SessionSchedulerService implements AutoCloseable {
             Set<String> currentIds = profiles.stream().map(SessionProfile::id)
                     .collect(java.util.stream.Collectors.toSet());
             retryWindows.keySet().retainAll(currentIds);
+            lastSkip.keySet().retainAll(currentIds);
             pruneJobs(profiles);
             for (SessionProfile profile : profiles) {
                 if (closed.get()) {
@@ -200,30 +208,43 @@ public final class SessionSchedulerService implements AutoCloseable {
                 long intervalMillis = TimeUnit.SECONDS.toMillis(profile.scheduler().intervalSeconds());
                 if (last == 0L || now - last >= intervalMillis || profile.state().missingOrExpired(now)) {
                     dispatch(profile, false);
+                } else if (CorestraLog.isEnabled(CorestraLog.Level.DEBUG)) {
+                    skipped(profile, "not due", "Not due; next refresh in "
+                            + Math.max(0L, (last + intervalMillis - now) / 1000L) + "s");
                 }
             }
-        } catch (RuntimeException ignored) {
+        } catch (RuntimeException failure) {
             // Scheduler failures must never affect Burp traffic.
+            CorestraLog.error(CorestraLog.Area.SCHEDULER, "", "Scheduled session refresh check failed",
+                    CorestraLog.describe(failure));
         }
     }
 
     private void dispatch(SessionProfile profile, boolean startup) {
         RetryWindow retry = retryWindows.get(profile.id());
-        if (closed.get() || (retry != null && retry.blocks(profile, clock.millis()))
-                || !inFlight.add(profile.id())) {
+        if (closed.get()) return;
+        if (retry != null && retry.blocks(profile, clock.millis())) {
+            skipped(profile, "backoff", "Skipped: waiting after the last attempt (backoff)");
+            return;
+        }
+        if (!inFlight.add(profile.id())) {
+            skipped(profile, "in flight", "Skipped: a refresh is already queued or running");
             return;
         }
         String actorKey = profile.usesLinkedAuthProfile() ? profile.linkedAuthProfileId() : null;
         if (actorKey != null && !actorsInFlight.add(actorKey)) {
             inFlight.remove(profile.id());
+            skipped(profile, "actor busy", "Skipped: another refresh for the same user is running");
             return;
         }
         JobRuntime previous = jobs.getOrDefault(profile.id(), JobRuntime.empty());
         jobs.put(profile.id(), previous.withPhase(Phase.QUEUED));
         try {
             workers.execute(() -> refreshProfileSafely(profile.id(), actorKey, startup));
-        } catch (RejectedExecutionException ignored) {
+            lastSkip.remove(profile.id());
+        } catch (RejectedExecutionException full) {
             // A full queue is retried on a later tick; never run network I/O on the timer.
+            skipped(profile, "queue full", "Skipped: refresh queue is full; retried on a later tick");
             jobs.put(profile.id(), previous);
             inFlight.remove(profile.id());
             if (actorKey != null) {
@@ -232,14 +253,21 @@ public final class SessionSchedulerService implements AutoCloseable {
         }
     }
 
-    private static void reportFailure(SessionProfile profile, String reason) {
-        dev.nquangit.corestra.diagnostics.ErrorLog.report(dev.nquangit.corestra.diagnostics.ErrorLog.Area.SESSION,
-                profile == null ? "" : profile.name(),
-                "Scheduled re-authentication failed" + (reason == null || reason.isBlank() ? "" : ": " + reason));
+    private void skipped(SessionProfile profile, String key, String message) {
+        if (CorestraLog.isEnabled(CorestraLog.Level.DEBUG) && !key.equals(lastSkip.put(profile.id(), key))) {
+            CorestraLog.debug(CorestraLog.Area.SCHEDULER, profile.name(), message, null);
+        }
     }
 
     private void refreshProfileSafely(String profileId, String actorKey, boolean startup) {
+        try (LogTrace.Scope trace = LogTrace.open(LogTrace.next(LogTrace.SCHEDULER))) {
+            refreshProfile(profileId, actorKey, startup);
+        }
+    }
+
+    private void refreshProfile(String profileId, String actorKey, boolean startup) {
         SessionProfile before = null;
+        String reason = "";
         boolean attempted = false;
         String outcome = "SKIPPED";
         long startedAt = clock.millis();
@@ -253,6 +281,8 @@ public final class SessionSchedulerService implements AutoCloseable {
                     || (startup && !before.scheduler().runAtStartup())
                     || !Objects.equals(actorKey, before.usesLinkedAuthProfile()
                             ? before.linkedAuthProfileId() : null)) {
+                CorestraLog.debug(CorestraLog.Area.SCHEDULER, before == null ? "(deleted)" : before.name(),
+                        "Skipped: profile was deleted, disabled or changed while queued", null);
                 return;
             }
             attempted = true;
@@ -263,13 +293,11 @@ public final class SessionSchedulerService implements AutoCloseable {
             SessionAuthenticationResult result = startup ? sessionManager.maintainAuthenticationWithResult(profileId)
                     : sessionManager.refreshScheduledProfileWithResult(profileId);
             outcome = result.outcome().name();
-            if (result.outcome() == SessionAuthenticationResult.Outcome.FAILED) {
-                reportFailure(before, result.reason());
-            }
+            reason = result.reason() == null ? "" : result.reason();
         } catch (RuntimeException failure) {
             // One broken scheduled auth flow must not stop other scheduled profiles.
             outcome = "FAILED";
-            reportFailure(before, failure.getMessage());
+            reason = CorestraLog.describe(failure);
         } finally {
             try {
                 if (!closed.get() && attempted) {
@@ -282,11 +310,14 @@ public final class SessionSchedulerService implements AutoCloseable {
                         retryWindows.remove(profileId);
                     }
                 }
-            } catch (RuntimeException ignored) {
+            } catch (RuntimeException failure) {
                 // Release admission even when persistence cannot be read.
+                CorestraLog.error(CorestraLog.Area.SCHEDULER, before == null ? "" : before.name(),
+                        "Could not read the session after a scheduled refresh", CorestraLog.describe(failure));
             } finally {
                 long completedAt = clock.millis();
                 if (attempted) {
+                    logOutcome(before, outcome, reason, startup, completedAt - startedAt);
                     jobs.put(profileId, new JobRuntime(Phase.IDLE, startedAt, completedAt,
                             Math.max(0L, completedAt - startedAt), outcome));
                 } else {
@@ -298,6 +329,16 @@ public final class SessionSchedulerService implements AutoCloseable {
                 }
             }
         }
+    }
+
+    private static void logOutcome(SessionProfile profile, String outcome, String reason, boolean startup, long millis) {
+        boolean failed = "FAILED".equals(outcome);
+        String message = (startup ? "Startup refresh " : "Scheduled refresh ") + outcome.toLowerCase(java.util.Locale.ROOT)
+                + " in " + Math.max(0L, millis) + " ms"
+                + (failed && !reason.isBlank() ? ": " + reason : "")
+                + "; next check in " + profile.scheduler().intervalSeconds() + "s";
+        CorestraLog.report(failed ? CorestraLog.Level.ERROR : CorestraLog.Level.INFO, CorestraLog.Area.SCHEDULER,
+                profile.name(), message, failed ? "" : CorestraLog.details("detail", reason));
     }
 
     private record RetryWindow(SessionProfile profile, long completedAt) {

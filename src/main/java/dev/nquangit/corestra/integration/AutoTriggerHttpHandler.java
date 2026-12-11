@@ -29,6 +29,8 @@ import burp.api.montoya.http.handler.HttpResponseReceived;
 import burp.api.montoya.http.handler.RequestToBeSentAction;
 import burp.api.montoya.http.handler.ResponseReceivedAction;
 import burp.api.montoya.http.message.requests.HttpRequest;
+import dev.nquangit.corestra.diagnostics.CorestraLog;
+import dev.nquangit.corestra.diagnostics.LogTrace;
 import dev.nquangit.corestra.flow.AggregationPlan;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowStep;
@@ -191,6 +193,12 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
 
     @Override
     public RequestToBeSentAction handleHttpRequestToBeSent(HttpRequestToBeSent req) {
+        try (LogTrace.Scope trace = LogTrace.open(RequestLogText.trace(req::messageId))) {
+            return handleRequest(req);
+        }
+    }
+
+    private RequestToBeSentAction handleRequest(HttpRequestToBeSent req) {
         if (closed.get()) {
             return RequestToBeSentAction.continueWith(req);
         }
@@ -235,23 +243,26 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
                     HttpRequest modified = processMatch(flow, steps, i, req, allHeaders, body, initiatingSession);
                     return RequestToBeSentAction.continueWith(modified);
                 } catch (TriggerInputException invalid) {
-                    reportInputFailure(flow, step, req.messageId(), invalid.getMessage());
+                    reportInputFailure(flow, step, req, invalid.getMessage(), null);
                     return RequestToBeSentAction.drop();
                 } catch (SessionBindingException aborted) {
-                    report(flow, step, "Trigger stopped: " + aborted.getMessage());
+                    report(flow, step, "Trigger stopped: " + aborted.getMessage(), liveDetails(req, null));
                     return RequestToBeSentAction.drop();
                 } catch (InteractionAbortedException aborted) {
+                    log(CorestraLog.Level.INFO, flow, step, "Request stopped: an input prompt was cancelled", liveDetails(req, null));
                     return RequestToBeSentAction.drop();
-                } catch (RuntimeException ignored) {
+                } catch (RuntimeException failure) {
                     if (rule.inputBindings().hasProfiles() || !rule.inputBindings().excludedTargetRuleIds().isEmpty()) {
-                        reportInputFailure(flow, step, req.messageId(), "Profile-bound execution failed; request was stopped");
+                        reportInputFailure(flow, step, req, "Profile-bound execution failed; request was stopped", failure);
                         return RequestToBeSentAction.drop();
                     }
                     if (rule.inheritSession()) {
-                        report(flow, step, "Trigger stopped: [SESSION_BINDING_ABORTED] Bound request preparation failed; request was not sent");
+                        report(flow, step, "Trigger stopped: [SESSION_BINDING_ABORTED] Bound request preparation failed; request was not sent",
+                                liveDetails(req, failure));
                         return RequestToBeSentAction.drop();
                     }
                     // Never block the live request due to a trigger failure.
+                    log(CorestraLog.Level.WARN, flow, step, "Trigger failed; live request sent unchanged", liveDetails(req, failure));
                 }
                 return RequestToBeSentAction.continueWith(req);
             }
@@ -262,6 +273,13 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
 
     @Override
     public ResponseReceivedAction handleHttpResponseReceived(HttpResponseReceived responseReceived) {
+        try (LogTrace.Scope trace = LogTrace.open(RequestLogText.trace(responseReceived::messageId))) {
+            return handleResponse(responseReceived);
+        }
+    }
+
+    private ResponseReceivedAction handleResponse(HttpResponseReceived responseReceived) {
+        PendingTrigger handled = null;
         try {
             if (closed.get()) {
                 return ResponseReceivedAction.continueWith(responseReceived);
@@ -275,6 +293,8 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
             if (pending == null) {
                 return ResponseReceivedAction.continueWith(responseReceived);
             }
+            handled = pending;
+            String liveRequest = RequestLogText.of(initiating);
 
             // Use the exact flow/step matched before sending, even if request fields or the
             // workspace changed in flight. Endpoint keys cannot distinguish concurrent scans.
@@ -301,21 +321,27 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
                 // above — bounded by the caller's timeout or syncDownstreamTimeoutMillis.
                 long timeout = required != null ? required.timeoutMillis : syncDownstreamTimeoutMillis;
                 downstream = runDownstreamForAggregation(flow, steps, pending, updatedCtx, triggeredStep,
-                        responseReceived.messageId(), timeout);
+                        liveRequest, timeout);
                 if (required != null) required.finish(true, downstream.problem());
                 // A wait requested only by the caller must not change the aggregated body.
                 if (!aggregationWaits) downstream = DownstreamOutcome.NONE;
             } else if (hasDownstream) {
+                String trace = LogTrace.current();
                 try {
                     phase3Executor.execute(() -> {
-                    try {
-                        runStepRange(flow, steps, pending.matchedStepIndex + 1, pending.stopIdx, updatedCtx);
-                    } catch (Exception e) {
-                        reportInputFailure(flow, triggeredStep, responseReceived.messageId(), "Downstream execution failed: " + e.getMessage());
+                    try (LogTrace.Scope carried = LogTrace.open(trace)) {
+                        try {
+                            runStepRange(flow, steps, pending.matchedStepIndex + 1, pending.stopIdx, updatedCtx);
+                            logDownstreamDone(flow, triggeredStep, pending, liveRequest);
+                        } catch (Exception e) {
+                            reportDownstreamFailure(flow, triggeredStep, liveRequest, "Downstream execution failed: " + e.getMessage(), e);
+                        }
                     }
                     });
-                } catch (RejectedExecutionException ignored) {
+                } catch (RejectedExecutionException unloading) {
                     // Extension unload raced this callback; downstream work is intentionally cancelled.
+                    log(CorestraLog.Level.INFO, flow, triggeredStep, "Downstream steps cancelled: extension unloading",
+                            CorestraLog.details("request", liveRequest));
                 }
             } else if (required != null) {
                 required.finish(false, null);
@@ -352,8 +378,12 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
             if (!aggregated.isEmpty()) {
                 return ResponseReceivedAction.continueWith(responseReceived.withBody(aggregated.toString()));
             }
-        } catch (Exception ignored) {
+        } catch (Exception failure) {
             // Never throw from a Burp handler callback.
+            try {
+                CorestraLog.warn(CorestraLog.Area.AUTO_TRIGGER, handled == null ? "" : handled.flow.name(),
+                        "Response handling failed; live response delivered unchanged", CorestraLog.describe(failure));
+            } catch (RuntimeException ignored) { /* Logging must never change the live response. */ }
         }
         return ResponseReceivedAction.continueWith(responseReceived);
     }
@@ -452,6 +482,7 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
         // Publish only after prerequisite execution and request preparation both succeed.
         storePending(req.messageId(), new PendingTrigger(
                 flow, matchedIndex, stopIdx, ctx, requestSnapshot, clock.millis()));
+        logTriggered(flow, steps, matchedIndex, stopIdx, matchedStep, req, mutated, ctx);
         return modified;
     }
 
@@ -474,18 +505,79 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
                 + (body == null ? 0 : body.length()) + ", bodyShape=" + shape + "]";
     }
 
-    private void reportInputFailure(FlowDefinition flow, FlowStep step, int messageId, String reason) {
-        try { errors.accept("Auto-trigger stopped [" + flow.name() + " / " + step.name() + "] [messageId=" + messageId + "]: " + reason); }
+    private void reportInputFailure(FlowDefinition flow, FlowStep step, HttpRequestToBeSent req, String reason,
+                                    RuntimeException failure) {
+        try { errors.accept("Auto-trigger stopped [" + flow.name() + " / " + step.name() + "] [messageId=" + req.messageId() + "]: " + reason); }
         catch (RuntimeException ignored) { /* Logging must not allow an unsafe request through. */ }
-        dev.nquangit.corestra.diagnostics.ErrorLog.report(dev.nquangit.corestra.diagnostics.ErrorLog.Area.AUTO_TRIGGER,
-                source(flow, step), "Request stopped [messageId=" + messageId + "]: " + reason);
+        log(CorestraLog.Level.ERROR, flow, step, "Request stopped: " + reason, liveDetails(req, failure));
+    }
+
+    private void reportDownstreamFailure(FlowDefinition flow, FlowStep step, String liveRequest, String reason,
+                                         Throwable failure) {
+        try { errors.accept("Auto-trigger stopped [" + flow.name() + " / " + step.name() + "] [" + liveRequest + "]: " + reason); }
+        catch (RuntimeException ignored) { /* Logging must never change the live response. */ }
+        log(CorestraLog.Level.ERROR, flow, step, reason, CorestraLog.details("request", liveRequest,
+                "failure", failure == null ? null : CorestraLog.describe(failure)));
     }
 
     private void report(FlowDefinition flow, FlowStep step, String message) {
+        report(flow, step, message, "");
+    }
+
+    private void report(FlowDefinition flow, FlowStep step, String message, String details) {
         try { errors.accept("Auto-trigger [" + flow.name() + " / " + step.name() + "]: " + message); }
         catch (RuntimeException ignored) { /* Logging must never change the live request outcome. */ }
-        dev.nquangit.corestra.diagnostics.ErrorLog.report(dev.nquangit.corestra.diagnostics.ErrorLog.Area.AUTO_TRIGGER,
-                source(flow, step), message);
+        log(CorestraLog.Level.ERROR, flow, step, message, details);
+    }
+
+    private static void log(CorestraLog.Level level, FlowDefinition flow, FlowStep step, String message, String details) {
+        try {
+            CorestraLog.report(level, CorestraLog.Area.AUTO_TRIGGER, source(flow, step), message, details);
+        } catch (RuntimeException ignored) { /* Logging must never change the live request outcome. */ }
+    }
+
+    private static String liveDetails(HttpRequestToBeSent req, Throwable failure) {
+        return CorestraLog.details("tool", RequestLogText.tool(req), "request", RequestLogText.of(req),
+                "failure", failure == null ? null : CorestraLog.describe(failure));
+    }
+
+    private static void logTriggered(FlowDefinition flow, List<FlowStep> steps, int matchedIndex, int stopIdx,
+                                     FlowStep matchedStep, HttpRequestToBeSent req, RequestMutationResult mutated,
+                                     ExecutionContext ctx) {
+        if (!CorestraLog.isEnabled(CorestraLog.Level.INFO)) return;
+        try {
+            long prerequisites = steps.subList(0, matchedIndex).stream().filter(FlowStep::enabled).count();
+            long downstream = steps.subList(matchedIndex + 1, stopIdx + 1).stream().filter(FlowStep::enabled).count();
+            log(CorestraLog.Level.INFO, flow, matchedStep, "Triggered by " + RequestLogText.tool(req) + " "
+                    + RequestLogText.of(req), CorestraLog.details(
+                    "prerequisites", prerequisites + " step(s) ran",
+                    "downstream", downstream == 0 ? null : downstream + " step(s) after the response",
+                    "inject rules", matchedStep.injectRules().stream().filter(rule -> rule.enabled())
+                            .map(rule -> rule.name() == null || rule.name().isBlank()
+                                    ? rule.target() + " " + rule.targetSelector() : rule.name())
+                            .collect(Collectors.joining(", ")),
+                    "warnings", String.join("; ", mutated.diagnostics())));
+            CorestraLog.debug(CorestraLog.Area.AUTO_TRIGGER, source(flow, matchedStep), "Injected into the live request",
+                    () -> injectedValues(matchedStep, ctx));
+        } catch (RuntimeException ignored) { /* Logging must never change the live request outcome. */ }
+    }
+
+    private static String injectedValues(FlowStep step, ExecutionContext ctx) {
+        StringBuilder text = new StringBuilder();
+        for (var rule : step.injectRules()) {
+            if (!rule.enabled()) continue;
+            String value = rule.valueSourceKey() == null || rule.valueSourceKey().isBlank() ? rule.staticValue()
+                    : ctx.variables().getOrDefault(rule.valueSourceKey(), "(unset {{" + rule.valueSourceKey() + "}})");
+            if (!text.isEmpty()) text.append('\n');
+            text.append(rule.target()).append(' ').append(rule.targetSelector()).append(" = ").append(value);
+        }
+        return text.toString();
+    }
+
+    private void logDownstreamDone(FlowDefinition flow, FlowStep triggeredStep, PendingTrigger pending, String liveRequest) {
+        log(CorestraLog.Level.INFO, flow, triggeredStep, "Downstream steps completed ("
+                        + (pending.stopIdx - pending.matchedStepIndex) + " after the live response)",
+                CorestraLog.details("request", liveRequest));
     }
 
     private static String source(FlowDefinition flow, FlowStep step) {
@@ -607,12 +699,16 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
      */
     private DownstreamOutcome runDownstreamForAggregation(FlowDefinition flow, List<FlowStep> steps,
                                                           PendingTrigger pending, ExecutionContext ctx,
-                                                          FlowStep triggeredStep, int messageId, long timeout) {
+                                                          FlowStep triggeredStep, String liveRequest, long timeout) {
         FlowDefinition sliceFlow = sliceFlow(flow, steps, pending.matchedStepIndex + 1, pending.stopIdx);
         java.util.concurrent.CompletableFuture<ExecutionResult> future;
+        String trace = LogTrace.current();
         try {
-            future = java.util.concurrent.CompletableFuture.supplyAsync(
-                    () -> flowEngine.execute(sliceFlow, ctx), phase3Executor);
+            future = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+                try (LogTrace.Scope carried = LogTrace.open(trace)) {
+                    return flowEngine.execute(sliceFlow, ctx);
+                }
+            }, phase3Executor);
         } catch (RejectedExecutionException unloading) {
             return DownstreamOutcome.partial(Map.of(),
                     "[Corestra] Downstream steps were cancelled (extension unloading); aggregation is partial.",
@@ -621,19 +717,26 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
         try {
             ExecutionResult result = future.get(timeout, java.util.concurrent.TimeUnit.MILLISECONDS);
             Map<String, StepExecutionRecord> records = lastRecordByStep(result.stepRecords());
-            if (result.success()) return new DownstreamOutcome(records, null, null);
-            reportInputFailure(flow, triggeredStep, messageId, "Downstream execution failed: " + result.failureMessage());
+            if (result.success()) {
+                logDownstreamDone(flow, triggeredStep, pending, liveRequest);
+                return new DownstreamOutcome(records, null, null);
+            }
+            reportDownstreamFailure(flow, triggeredStep, liveRequest, "Downstream execution failed: " + result.failureMessage(), null);
             return DownstreamOutcome.partial(records,
                     "[Corestra] Downstream steps failed: " + result.failureMessage() + "; aggregation is partial.",
                     "failed: " + result.failureMessage());
         } catch (java.util.concurrent.TimeoutException slow) {
-            reportInputFailure(flow, triggeredStep, messageId, "Downstream steps did not complete within "
-                    + timeout + " ms; the live response was returned with partial aggregation");
+            reportDownstreamFailure(flow, triggeredStep, liveRequest, "Downstream steps did not complete within "
+                    + timeout + " ms; the live response was returned with partial aggregation", null);
             future.whenComplete((result, failure) -> {
-                if (failure != null) {
-                    reportInputFailure(flow, triggeredStep, messageId, "Downstream execution failed: " + failure.getMessage());
-                } else if (!result.success()) {
-                    reportInputFailure(flow, triggeredStep, messageId, "Downstream execution failed: " + result.failureMessage());
+                try (LogTrace.Scope carried = LogTrace.open(trace)) {
+                    if (failure != null) {
+                        reportDownstreamFailure(flow, triggeredStep, liveRequest, "Downstream execution failed: " + failure.getMessage(), failure);
+                    } else if (!result.success()) {
+                        reportDownstreamFailure(flow, triggeredStep, liveRequest, "Downstream execution failed: " + result.failureMessage(), null);
+                    } else {
+                        logDownstreamDone(flow, triggeredStep, pending, liveRequest);
+                    }
                 }
             });
             return DownstreamOutcome.partial(Map.of(), "[Corestra] Downstream steps did not complete within "
@@ -646,7 +749,7 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
                     "cancelled (callback interrupted)");
         } catch (java.util.concurrent.ExecutionException | java.util.concurrent.CancellationException failed) {
             Throwable cause = failed.getCause() != null ? failed.getCause() : failed;
-            reportInputFailure(flow, triggeredStep, messageId, "Downstream execution failed: " + cause.getMessage());
+            reportDownstreamFailure(flow, triggeredStep, liveRequest, "Downstream execution failed: " + cause.getMessage(), cause);
             return DownstreamOutcome.partial(Map.of(),
                     "[Corestra] Downstream steps failed: " + cause.getMessage() + "; aggregation is partial.",
                     "failed: " + cause.getMessage());

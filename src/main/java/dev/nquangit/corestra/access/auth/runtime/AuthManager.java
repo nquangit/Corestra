@@ -13,6 +13,8 @@ import dev.nquangit.corestra.access.auth.AuthState;
 import dev.nquangit.corestra.access.repository.InMemoryAccessRepository;
 import dev.nquangit.corestra.access.variable.RenderMode;
 import dev.nquangit.corestra.http.transform.JwtExpiry;
+import dev.nquangit.corestra.diagnostics.CorestraLog;
+import dev.nquangit.corestra.diagnostics.LogTrace;
 
 import java.time.Clock;
 import java.util.ArrayList;
@@ -36,6 +38,9 @@ public final class AuthManager {
     private final ConcurrentHashMap<String, AtomicLong> authenticationEpochs = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, KeepAliveBackoff> keepAliveBackoffs = new ConcurrentHashMap<>();
     private final AuthKeepAliveEvaluator keepAliveEvaluator;
+    /** Last login/refresh attempt per actor (the epoch advance), for "why did authentication change". */
+    private final ConcurrentHashMap<String, dev.nquangit.corestra.session.AuthChangeCause> lastAuthentications =
+            new ConcurrentHashMap<>();
 
     /**
      * Creates an auth manager.
@@ -187,6 +192,11 @@ public final class AuthManager {
         return epoch == null ? 0 : epoch.get();
     }
 
+    /** Why this actor's {@link #authenticationEpoch epoch} last advanced (which login/refresh, from which trace). */
+    public Optional<dev.nquangit.corestra.session.AuthChangeCause> lastAuthentication(String profileId) {
+        return Optional.ofNullable(profileId == null ? null : lastAuthentications.get(profileId));
+    }
+
     /** Reads an existing actor under its auth lock, without running login/refresh or waiting indefinitely. */
     public <T> T inspectExistingProfile(String profileId, Function<AuthProfile, T> reader) {
         ReentrantLock lock = locksByProfileId.computeIfAbsent(profileId, ignored -> new ReentrantLock());
@@ -214,12 +224,15 @@ public final class AuthManager {
             return deferred(profile, backoff, "Keep-alive is backing off", List.of());
         }
         AuthFlowRunResult run;
+        long started = System.nanoTime();
         try {
             run = authFlowRunner.runAuthFlow(provider.keepAlive().flowId(), profile, provider,
                     env, AuthFlowPurpose.KEEP_ALIVE, mode);
         } catch (InteractionAbortedException exception) {
             throw exception;
         } catch (RuntimeException exception) {
+            logAttempt(CorestraLog.Level.ERROR, profile, provider, AuthFlowPurpose.KEEP_ALIVE, started,
+                    "failed", CorestraLog.describe(exception));
             return deferred(profile, recordBackoff(profile, provider),
                     "Keep-alive execution failed: " + exception.getMessage(), List.of());
         }
@@ -227,6 +240,10 @@ public final class AuthManager {
             throw new InteractionAbortedException("Keep-alive interaction aborted");
         }
         AuthKeepAliveEvaluator.Result evaluation = keepAliveEvaluator.evaluate(provider.keepAlive(), run);
+        boolean alive = evaluation.outcome() == AuthKeepAliveEvaluator.Outcome.ALIVE;
+        logAttempt(alive ? CorestraLog.Level.INFO : CorestraLog.Level.WARN, profile, provider, AuthFlowPurpose.KEEP_ALIVE,
+                started, alive ? "succeeded" : evaluation.outcome() == AuthKeepAliveEvaluator.Outcome.EXPIRED
+                        ? "found the session expired" : "failed", evaluation.reason());
         if (evaluation.outcome() == AuthKeepAliveEvaluator.Outcome.ALIVE) {
             AuthProfile updated = updateAuthState(profile, provider, run);
             accessRepository.saveAuthProfile(updated);
@@ -521,13 +538,44 @@ public final class AuthManager {
             RenderMode renderMode) {
         if (purpose == AuthFlowPurpose.LOGIN || purpose == AuthFlowPurpose.REFRESH) {
             authenticationEpochs.computeIfAbsent(profile.id(), ignored -> new AtomicLong()).incrementAndGet();
+            lastAuthentications.put(profile.id(), new dev.nquangit.corestra.session.AuthChangeCause(
+                    purpose + " of '" + profile.name() + "' (" + provider.name() + ")", LogTrace.current(), clock.millis()));
         }
-        AuthFlowRunResult runResult = authFlowRunner.runAuthFlow(flowId, profile, provider, env, purpose, renderMode);
+        long started = System.nanoTime();
+        AuthFlowRunResult runResult;
+        try {
+            runResult = authFlowRunner.runAuthFlow(flowId, profile, provider, env, purpose, renderMode);
+        } catch (RuntimeException failure) {
+            if (!(failure instanceof InteractionAbortedException)) {
+                logAttempt(CorestraLog.Level.ERROR, profile, provider, purpose, started, "failed", CorestraLog.describe(failure));
+            }
+            throw failure;
+        }
         if (InteractionAbortedException.isAborted(runResult.reason())) {
+            logAttempt(CorestraLog.Level.INFO, profile, provider, purpose, started, "was aborted", "");
             throw new InteractionAbortedException("Authentication interaction was aborted");
         }
         AuthRuleEvaluationResult evaluation = authRuleEvaluator.evaluate(provider, purpose, runResult);
-        return new FlowAttempt(runResult, evaluation);
+        FlowAttempt attempt = new FlowAttempt(runResult, evaluation);
+        logAttempt(attempt.success() ? CorestraLog.Level.INFO : CorestraLog.Level.WARN, profile, provider, purpose, started,
+                attempt.success() ? "succeeded" : "failed", attempt.success() ? attempt.reason() : String.join("; ", attempt.allMessages()));
+        return attempt;
+    }
+
+    /** One Log entry per auth flow attempt; the trace active here says who triggered it. Never throws. */
+    private static void logAttempt(CorestraLog.Level level, AuthProfile actor, AuthProvider provider, AuthFlowPurpose purpose,
+                                   long startedNanos, String outcome, String reason) {
+        if (!CorestraLog.isEnabled(level)) return;
+        try {
+            long millis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos);
+            String trigger = LogTrace.current();
+            CorestraLog.report(level, CorestraLog.Area.AUTH, actor.name(),
+                    purpose + " " + outcome + " for '" + actor.name() + "' (" + provider.name() + ")"
+                            + (level == CorestraLog.Level.INFO || reason == null || reason.isBlank() ? "" : ": " + reason),
+                    CorestraLog.details("Actor", actor.name(), "Provider", provider.name(), "Purpose", purpose,
+                            "Triggered by", trigger.isEmpty() ? "(no trace: direct action)" : trigger,
+                            "Duration", millis + " ms", "Reason", reason));
+        } catch (RuntimeException ignored) { /* Logging must not change an authentication outcome. */ }
     }
 
     private AuthProfile updateAuthState(

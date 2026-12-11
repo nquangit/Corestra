@@ -3,6 +3,7 @@ package dev.nquangit.corestra.integration;
 import burp.api.montoya.http.sessions.ActionResult;
 import burp.api.montoya.http.sessions.SessionHandlingAction;
 import burp.api.montoya.http.sessions.SessionHandlingActionData;
+import dev.nquangit.corestra.diagnostics.CorestraLog;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.session.SessionGuard;
 import dev.nquangit.corestra.interaction.InteractionAbortedException;
@@ -93,8 +94,10 @@ public final class CorestraSessionHandlingAction implements SessionHandlingActio
                 flowRunner.accept(flow);
             } catch (InteractionAbortedException exception) {
                 throw exception;
-            } catch (RuntimeException ignored) {
+            } catch (RuntimeException failure) {
                 // A prerequisite flow failure must not break the user's live request.
+                CorestraLog.warn(CorestraLog.Area.SESSION, flow.name(),
+                        "Session-rule prerequisite flow failed; the request continues", CorestraLog.describe(failure));
             } finally {
                 SessionGuard.exit();
             }

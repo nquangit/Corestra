@@ -34,6 +34,7 @@ public final class AuthProvider {
     private final long stateTtlSeconds;
     private final AuthKeepAliveConfig keepAlive;
     private final List<ExtractRule> liveExtractRules;
+    private final LiveResendPolicy liveResend;
 
     /**
      * Creates an auth provider configuration.
@@ -104,7 +105,6 @@ public final class AuthProvider {
      * Creates a provider with live extraction rules: run on Session Handler responses of linked users,
      * each match is stored as {@code auth.<targetVariableName>} of that user.
      */
-    @JsonCreator
     public AuthProvider(
             @JsonProperty("id") String id, @JsonProperty("name") String name,
             @JsonProperty("description") String description, @JsonProperty("enabled") boolean enabled,
@@ -118,6 +118,30 @@ public final class AuthProvider {
             @JsonProperty("stateTtlSeconds") Long stateTtlSeconds,
             @JsonProperty("keepAlive") AuthKeepAliveConfig keepAlive,
             @JsonProperty("liveExtractRules") List<ExtractRule> liveExtractRules) {
+        this(id, name, description, enabled, loginFlowId, refreshFlowId, validateFlowId, injectionRules,
+                successRules, failureRules, fallbackPolicy, targetRetryPolicy, stateTtlSeconds, keepAlive,
+                liveExtractRules, LiveResendPolicy.defaults());
+    }
+
+    /**
+     * Creates a provider with a live resend policy: which live requests the Session Handler may resend after
+     * re-login, and which never trigger re-login (absent = {@link LiveResendPolicy#defaults()}).
+     */
+    @JsonCreator
+    public AuthProvider(
+            @JsonProperty("id") String id, @JsonProperty("name") String name,
+            @JsonProperty("description") String description, @JsonProperty("enabled") boolean enabled,
+            @JsonProperty("loginFlowId") String loginFlowId, @JsonProperty("refreshFlowId") String refreshFlowId,
+            @JsonProperty("validateFlowId") String validateFlowId,
+            @JsonProperty("injectionRules") List<AuthInjectionRule> injectionRules,
+            @JsonProperty("successRules") List<AuthSuccessRule> successRules,
+            @JsonProperty("failureRules") List<AuthFailureRule> failureRules,
+            @JsonProperty("fallbackPolicy") AuthFallbackPolicy fallbackPolicy,
+            @JsonProperty("targetRetryPolicy") AuthRetryPolicy targetRetryPolicy,
+            @JsonProperty("stateTtlSeconds") Long stateTtlSeconds,
+            @JsonProperty("keepAlive") AuthKeepAliveConfig keepAlive,
+            @JsonProperty("liveExtractRules") List<ExtractRule> liveExtractRules,
+            @JsonProperty("liveResend") LiveResendPolicy liveResend) {
         this.id = normalizeRequiredText(id, "id");
         this.name = normalizeRequiredText(name, "name");
         this.description = normalizeOptionalText(description);
@@ -137,6 +161,7 @@ public final class AuthProvider {
         this.stateTtlSeconds = ttl;
         this.keepAlive = Objects.requireNonNullElseGet(keepAlive, AuthKeepAliveConfig::disabled);
         this.liveExtractRules = copyList(liveExtractRules, "liveExtractRules");
+        this.liveResend = Objects.requireNonNullElseGet(liveResend, LiveResendPolicy::defaults);
     }
 
     /**
@@ -266,7 +291,19 @@ public final class AuthProvider {
     public AuthProvider withLiveExtractRules(List<ExtractRule> rules) {
         return new AuthProvider(id, name, description, enabled, loginFlowId, refreshFlowId, validateFlowId,
                 injectionRules, successRules, failureRules, fallbackPolicy, targetRetryPolicy, stateTtlSeconds,
-                keepAlive, rules);
+                keepAlive, rules, liveResend);
+    }
+
+    /** Returns what the Session Handler may resend after a live re-login. */
+    public LiveResendPolicy liveResend() {
+        return liveResend;
+    }
+
+    /** Returns a copy with another live resend policy. */
+    public AuthProvider withLiveResend(LiveResendPolicy policy) {
+        return new AuthProvider(id, name, description, enabled, loginFlowId, refreshFlowId, validateFlowId,
+                injectionRules, successRules, failureRules, fallbackPolicy, targetRetryPolicy, stateTtlSeconds,
+                keepAlive, liveExtractRules, policy);
     }
 
     /**
@@ -296,6 +333,7 @@ public final class AuthProvider {
                 && Objects.equals(failureRules, that.failureRules)
                 && Objects.equals(keepAlive, that.keepAlive)
                 && Objects.equals(liveExtractRules, that.liveExtractRules)
+                && Objects.equals(liveResend, that.liveResend)
                 && fallbackPolicy == that.fallbackPolicy
                 && targetRetryPolicy == that.targetRetryPolicy;
     }
@@ -308,7 +346,7 @@ public final class AuthProvider {
     @Override
     public int hashCode() {
         return Objects.hash(id, name, description, enabled, loginFlowId, refreshFlowId, validateFlowId,
-                injectionRules, successRules, failureRules, fallbackPolicy, targetRetryPolicy, stateTtlSeconds, keepAlive, liveExtractRules);
+                injectionRules, successRules, failureRules, fallbackPolicy, targetRetryPolicy, stateTtlSeconds, keepAlive, liveExtractRules, liveResend);
     }
 
     /**
@@ -332,6 +370,7 @@ public final class AuthProvider {
                 ", targetRetryPolicy=" + targetRetryPolicy +
                 ", stateTtlSeconds=" + stateTtlSeconds +
                 ", liveExtractRules=" + liveExtractRules.size() +
+                ", liveResend=" + liveResend +
                 '}';
     }
 

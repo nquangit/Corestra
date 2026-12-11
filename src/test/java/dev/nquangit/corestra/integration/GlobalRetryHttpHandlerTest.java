@@ -14,6 +14,7 @@ import burp.api.montoya.http.message.responses.HttpResponse;
 import burp.api.montoya.internal.MontoyaObjectFactory;
 import burp.api.montoya.internal.ObjectFactoryLocator;
 import burp.api.montoya.core.HighlightColor;
+import dev.nquangit.corestra.diagnostics.CorestraLog;
 import dev.nquangit.corestra.flow.control.StepConditionOperator;
 import dev.nquangit.corestra.http.retry.RetryCondition;
 import dev.nquangit.corestra.http.retry.RetryConditionSource;
@@ -50,7 +51,7 @@ class GlobalRetryHttpHandlerTest {
     private final List<Long> waits = new CopyOnWriteArrayList<>();
     private final List<HttpRequest> resent = new CopyOnWriteArrayList<>();
     private final Deque<HttpResponse> resendResponses = new ArrayDeque<>();
-    private final List<String> diagnostics = new CopyOnWriteArrayList<>();
+    private final CorestraLog log = new CorestraLog();
     private final AtomicReference<RetryConfig> policy = new AtomicReference<>(enabledPolicy());
     private HostCooldownGate gate;
     private GlobalRetryHttpHandler handler;
@@ -82,7 +83,8 @@ class GlobalRetryHttpHandlerTest {
         gate = new HostCooldownGate(CLOCK);
         RetryWaiter waiter = millis -> { waits.add(millis); return true; };
         handler = new GlobalRetryHttpHandler(policy::get, new LiveRetryEngine(CLOCK, waiter, gate), gate, waiter, null);
-        handler.setDiagnostics(diagnostics::add);
+        log.setRecordLevel(CorestraLog.Level.DEBUG);
+        CorestraLog.install(log);
         handler.setSender(request -> {
             resent.add(request);
             HttpResponse next = resendResponses.poll();
@@ -93,6 +95,7 @@ class GlobalRetryHttpHandlerTest {
 
     @AfterEach
     void restoreFactory() {
+        CorestraLog.install(null);
         ObjectFactoryLocator.FACTORY = previousFactory;
     }
 
@@ -110,6 +113,33 @@ class GlobalRetryHttpHandlerTest {
         assertEquals("earlier note | Corestra retry [API]: 1 resend (rule 'Rate limited'), waited 1.0s,"
                 + " final status 200 - recovered", action.annotations().notes());
         assertEquals(HighlightColor.NONE, action.annotations().highlightColor());
+        CorestraLog.Entry entry = only(CorestraLog.Level.INFO);
+        assertEquals("1 resend (rule 'Rate limited'), waited 1.0s, final status 200 - recovered", entry.message());
+        assertEquals("API", entry.source());
+        assertEquals("L-1", entry.trace());
+        assertTrue(entry.details().contains("GET https://Example.com/api/items"), entry.details());
+        assertTrue(entry.details().contains("PROXY"), entry.details());
+    }
+
+    @Test
+    void unmatchedResponsesAreDebugOnlyAndHandlerFailuresAreWarnings() {
+        HttpRequestToBeSent fine = request(13, ToolType.PROXY, true, "GET");
+        handler.handleHttpRequestToBeSent(fine);
+        handler.handleHttpResponseReceived(received(13, fine, 200, List.of(), "ok"));
+        CorestraLog.Entry debug = only(CorestraLog.Level.DEBUG);
+        assertEquals("No retry rule matched HTTP 200", debug.message());
+        assertTrue(debug.details().contains("WAF block, Rate limited"), debug.details());
+
+        HttpRequestToBeSent broken = proxy(HttpRequestToBeSent.class, (p, m, a) -> switch (m.getName()) {
+            case "messageId" -> 14;
+            case "hasHeader" -> false;
+            case "toolSource" -> throw new IllegalStateException("tool unavailable");
+            default -> null;
+        });
+        assertSame(broken, handler.handleHttpRequestToBeSent(broken).request());
+        CorestraLog.Entry warning = only(CorestraLog.Level.WARN);
+        assertEquals("L-14", warning.trace());
+        assertTrue(warning.details().contains("tool unavailable"), warning.details());
     }
 
     @Test
@@ -125,7 +155,9 @@ class GlobalRetryHttpHandlerTest {
         assertEquals("still limited", action.response().bodyToString());
         assertTrue(action.annotations().notes().contains("gave up: resend failed (connection reset)"),
                 action.annotations().notes());
-        assertEquals(1, diagnostics.size());
+        CorestraLog.Entry failed = only(CorestraLog.Level.WARN);
+        assertTrue(failed.message().contains("resend failed (connection reset)"), failed.message());
+        assertEquals("L-2", failed.trace());
     }
 
     @Test
@@ -187,6 +219,9 @@ class GlobalRetryHttpHandlerTest {
         gate.block("example.com:443", CLOCK.millis() + 7_000);
         handler.handleHttpRequestToBeSent(request(8, ToolType.PROXY, true, "GET"));
         assertEquals(List.of(7_000L), waits);
+        CorestraLog.Entry cooldown = only(CorestraLog.Level.INFO);
+        assertEquals("Waited 7.0s for host cooldown of example.com:443", cooldown.message());
+        assertEquals("L-8", cooldown.trace());
 
         waits.clear();
         handler.handleHttpRequestToBeSent(request(9, ToolType.SCANNER, true, "GET"));
@@ -204,6 +239,12 @@ class GlobalRetryHttpHandlerTest {
     }
 
     // ── fixtures ────────────────────────────────────────────────────────────
+
+    private CorestraLog.Entry only(CorestraLog.Level level) {
+        List<CorestraLog.Entry> matching = log.snapshot().stream().filter(entry -> entry.level() == level).toList();
+        assertEquals(1, matching.size(), matching.toString());
+        return matching.getFirst();
+    }
 
     private static HttpRequestToBeSent request(int id, ToolType toolType, boolean inScope, String method) {
         return request(id, toolType, inScope, method, "/api/items");

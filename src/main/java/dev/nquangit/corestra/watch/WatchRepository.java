@@ -85,7 +85,7 @@ public final class WatchRepository {
         cached = List.copyOf(parse(json, problems));
         if (!problems.isEmpty()) {
             quarantine(json);
-            dev.nquangit.corestra.diagnostics.ErrorLog.report(dev.nquangit.corestra.diagnostics.ErrorLog.Area.STORAGE, "Watch definitions", String.join("\n", problems)
+            dev.nquangit.corestra.diagnostics.CorestraLog.report(dev.nquangit.corestra.diagnostics.CorestraLog.Area.STORAGE, "Watch definitions", String.join("\n", problems)
                     + "\nThe original document was copied to project key '" + CorestraSettingsKeys.WATCH_DOCUMENT_QUARANTINE + "'.");
             problems.add("The original Watch document was copied to " + CorestraSettingsKeys.WATCH_DOCUMENT_QUARANTINE + ".");
         }

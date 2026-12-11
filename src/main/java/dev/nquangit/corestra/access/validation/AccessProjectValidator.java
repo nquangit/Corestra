@@ -107,6 +107,7 @@ public final class AccessProjectValidator {
         for (AuthProvider provider : workspace.authProviders().values()) {
             authProviderFlowAnalyzer.analyze(provider, availableFlows).issues().stream()
                     .filter(issue -> !issue.title().endsWith("Flow is required"))
+                    .filter(issue -> !issue.title().equals(AuthProviderFlowAnalyzer.LIVE_RESEND_RISK_TITLE)) // reported by validateAuthProviders
                     .forEach(issue -> state.add(
                             issue.severity() == AuthProviderFlowAnalyzer.Severity.ERROR
                                     ? AccessValidationSeverity.ERROR
@@ -190,6 +191,12 @@ public final class AccessProjectValidator {
                         "Set validateFlowId or choose a policy that does not validate.");
             }
             validateAuthInjectionRules(provider, state);
+            AuthProviderFlowAnalyzer.liveResendRisk(provider.targetRetryPolicy(), provider.liveResend())
+                    .ifPresent(detail -> state.add(AccessValidationSeverity.WARNING, AccessValidationCategory.AUTH_PROVIDER,
+                            AuthProviderFlowAnalyzer.LIVE_RESEND_RISK_TITLE,
+                            "AuthProvider '" + provider.name() + "': " + detail,
+                            "AuthProvider", provider.id(),
+                            "Resend only GET, HEAD, OPTIONS and keep a never re-login / resend path regex (Reset to defaults)."));
             if (provider.keepAlive().enabled()
                     && provider.keepAlive().successRules().stream().noneMatch(rule -> rule.enabled())) {
                 state.add(AccessValidationSeverity.ERROR, AccessValidationCategory.AUTH_PROVIDER,

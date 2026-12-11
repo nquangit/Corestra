@@ -128,6 +128,24 @@ class AccessWorkspaceSerializerTest {
     }
 
     @Test
+    void authProviderLiveResendPolicySurvivesEveryExportModeAndOldDocumentsLoadDefaults() {
+        var custom = new dev.nquangit.corestra.access.auth.LiveResendPolicy(List.of("GET", "PUT"), "");
+        AuthProvider provider = new AuthProvider("provider", "Provider", "", true, "", "", "", List.of(), List.of(),
+                List.of(), AuthFallbackPolicy.MANUAL_ONLY, AuthRetryPolicy.NO_RETRY, 300L).withLiveResend(custom);
+        AccessWorkspace workspace = AccessWorkspace.builder().authProvider(provider).build();
+        for (ExportMode mode : List.of(ExportMode.FULL_EXPORT, ExportMode.SANITIZED_EXPORT, ExportMode.EXCLUDE_SECRETS)) {
+            var node = serializer.serialize(workspace, List.of(), mode);
+            JsonNode reread = org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> new ObjectMapper()
+                    .readTree(serializer.writeJson(node)));
+            assertEquals(custom, serializer.deserialize(reread).workspace().authProviders().get("provider").liveResend(), mode.name());
+        }
+        ObjectNode old = serializer.serialize(workspace, List.of(), ExportMode.FULL_EXPORT);
+        old.findParents("liveResend").forEach(parent -> ((ObjectNode) parent).remove("liveResend"));
+        assertEquals(dev.nquangit.corestra.access.auth.LiveResendPolicy.defaults(),
+                serializer.deserialize(old).workspace().authProviders().get("provider").liveResend());
+    }
+
+    @Test
     void authProviderLiveExtractRulesAndSigV4LocationRoundTrip() {
         AuthProvider provider = new AuthProvider(
                 "provider", "Provider", "", true, "", "", "",

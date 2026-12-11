@@ -57,6 +57,9 @@ public final class CorestraSettingsKeys {
     /** Stores the last invalid Watch payload quarantined during recovery. */
     public static final String WATCH_DOCUMENT_QUARANTINE = "corestra.watch.document.quarantine";
 
+    /** Burp user preference (not project data): the Log tab's record level name, default INFO. */
+    public static final String LOG_LEVEL_PREFERENCE = "corestra.log.level";
+
     private CorestraSettingsKeys() {
         throw new IllegalStateException("Utility class");
     }

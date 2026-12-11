@@ -2,6 +2,7 @@ package dev.nquangit.corestra.integration;
 
 import burp.api.montoya.http.message.requests.HttpRequest;
 import burp.api.montoya.http.message.responses.HttpResponse;
+import dev.nquangit.corestra.diagnostics.CorestraLog;
 import dev.nquangit.corestra.persistence.HttpSendMode;
 import dev.nquangit.corestra.persistence.ProjectSettings;
 
@@ -52,6 +53,10 @@ public final class RoutingHttpClient implements HttpClient {
         }
         HttpSendMode mode = sendModeOverride != null ? sendModeOverride
                 : Objects.requireNonNullElse(settingsSupplier.get(), ProjectSettings.defaults()).sendMode();
+        if (CorestraLog.isEnabled(CorestraLog.Level.DEBUG)) {
+            CorestraLog.debug(CorestraLog.Area.EXTENSION, "Send mode", "Sending " + RequestLogText.of(request) + " via "
+                    + mode + (sendModeOverride != null ? " (step override)" : ""), null);
+        }
         if (mode == HttpSendMode.PROXY_PIPELINE) {
             return proxyPipelineClient.send(request);
         }

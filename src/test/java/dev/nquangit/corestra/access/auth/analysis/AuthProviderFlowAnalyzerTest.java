@@ -9,6 +9,7 @@ import dev.nquangit.corestra.access.auth.AuthKeepAliveConfig;
 import dev.nquangit.corestra.access.auth.AuthSuccessRule;
 import dev.nquangit.corestra.access.auth.AuthRuleType;
 import dev.nquangit.corestra.access.auth.AuthRetryPolicy;
+import dev.nquangit.corestra.access.auth.LiveResendPolicy;
 import dev.nquangit.corestra.access.auth.analysis.AuthProviderFlowAnalyzer.AuthProviderFlowAnalysis;
 import dev.nquangit.corestra.access.auth.analysis.AuthProviderFlowAnalyzer.Severity;
 import dev.nquangit.corestra.flow.AggregationPlan;
@@ -81,6 +82,33 @@ class AuthProviderFlowAnalyzerTest {
                 List.of(flow("login", true, List.of(login))));
         assertFalse(analysis.issues().stream().anyMatch(issue -> issue.title().equals("Malformed flow placeholder")), analysis.issues().toString());
         assertTrue(analysis.requiredInputs().contains("auth.username"));
+    }
+
+    @Test
+    void warnsWhenTargetRetryMayReplayStateChangingLiveRequests() {
+        FlowDefinition login = flow("login", true, List.of(step(List.of(), List.of())));
+        AuthProvider retry = new AuthProvider("provider", "Provider", "", true, "login", "", "", List.of(),
+                List.of(), List.of(), AuthFallbackPolicy.LOGIN_ONLY, AuthRetryPolicy.LOGIN_AND_RETRY_ONCE, 300L);
+        AuthProvider noRetry = provider("login", List.of());
+        LiveResendPolicy post = new LiveResendPolicy(List.of("GET", "post"), null);
+        LiveResendPolicy any = new LiveResendPolicy(List.of("*"), null);
+        LiveResendPolicy noIgnore = new LiveResendPolicy(null, " ");
+
+        assertFalse(warnsLiveResend(retry, login));
+        assertFalse(warnsLiveResend(retry.withLiveResend(new LiveResendPolicy(List.of("HEAD"), null)), login));
+        assertTrue(warnsLiveResend(retry.withLiveResend(post), login));
+        assertTrue(warnsLiveResend(retry.withLiveResend(any), login));
+        assertTrue(warnsLiveResend(retry.withLiveResend(noIgnore), login));
+        assertFalse(warnsLiveResend(noRetry.withLiveResend(any), login));
+        assertTrue(AuthProviderFlowAnalyzer.liveResendRisk(AuthRetryPolicy.LOGIN_AND_RETRY_ONCE, post)
+                .orElseThrow().contains("POST"));
+        assertTrue(AuthProviderFlowAnalyzer.liveResendRisk(AuthRetryPolicy.NO_RETRY, post).isEmpty());
+    }
+
+    private boolean warnsLiveResend(AuthProvider provider, FlowDefinition login) {
+        return analyzer.analyze(provider, List.of(login)).issues().stream()
+                .anyMatch(issue -> issue.severity() == Severity.WARNING
+                        && issue.detail().contains("can replay state-changing requests such as logout"));
     }
 
     private static AuthProvider withKeepAlive(AuthProvider p, AuthKeepAliveConfig config) {

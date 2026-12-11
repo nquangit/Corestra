@@ -3,6 +3,8 @@ package dev.nquangit.corestra.access.race;
 import burp.api.montoya.http.message.HttpHeader;
 import burp.api.montoya.http.message.responses.HttpResponse;
 import dev.nquangit.corestra.access.auth.AuthProfile;
+import dev.nquangit.corestra.diagnostics.CorestraLog;
+import dev.nquangit.corestra.diagnostics.LogTrace;
 import dev.nquangit.corestra.access.auth.AuthProvider;
 import dev.nquangit.corestra.access.auth.AuthRetryPolicy;
 import dev.nquangit.corestra.access.auth.runtime.AuthEnsureResult;
@@ -128,6 +130,30 @@ public final class RaceRunner implements AutoCloseable {
      * @return race run result
      */
     public RaceRunResult run(
+            RaceRunConfig config,
+            Map<String, String> env,
+            Map<String, String> legacy,
+            RenderMode renderMode) {
+        try (LogTrace.Scope trace = LogTrace.openIfAbsent(LogTrace.ACCESS)) {
+            RaceRunResult result = runRace(config, env, legacy, renderMode);
+            try {
+                CorestraLog.report(result.status() == RaceRunStatus.INVALID ? CorestraLog.Level.WARN : CorestraLog.Level.INFO,
+                        CorestraLog.Area.ACCESS, "Race", "Race " + result.status().name().toLowerCase(java.util.Locale.ROOT)
+                                + ": " + result.workerResults().size() + " request(s), " + result.concurrency()
+                                + " concurrent x " + result.iterations() + " iteration(s)",
+                        CorestraLog.details("2xx", result.twoXxCount(), "4xx", result.fourXxCount(), "5xx", result.fiveXxCount(),
+                                "warnings", String.join("; ", result.warnings())));
+            } catch (RuntimeException ignored) {
+                // Logging must never change a race result.
+            }
+            return result;
+        } catch (RuntimeException failure) {
+            CorestraLog.error(CorestraLog.Area.ACCESS, "Race", "Race run failed", CorestraLog.describe(failure));
+            throw failure;
+        }
+    }
+
+    private RaceRunResult runRace(
             RaceRunConfig config,
             Map<String, String> env,
             Map<String, String> legacy,
@@ -303,9 +329,9 @@ public final class RaceRunner implements AutoCloseable {
             Map<String, String> scenario = workerScenarios.get(worker);
             Future<RaceWorkerResult> future;
             try {
-                future = executorService.submit(workerTask(
+                future = executorService.submit(traced(workerTask(
                         config, target, authProfile, authProvider, scenario, env, legacy, mode,
-                        iteration, workerIndex, readyLatch, startGate, abort, warnings));
+                        iteration, workerIndex, readyLatch, startGate, abort, warnings)));
             } catch (RejectedExecutionException exception) {
                 abort.set(true);
                 startGate.countDown();
@@ -407,6 +433,16 @@ public final class RaceRunner implements AutoCloseable {
                 now,
                 now,
                 List.of());
+    }
+
+    /** Carries the run's trace into a worker thread. */
+    private static Callable<RaceWorkerResult> traced(Callable<RaceWorkerResult> task) {
+        String trace = LogTrace.current();
+        return () -> {
+            try (LogTrace.Scope scope = LogTrace.open(trace)) {
+                return task.call();
+            }
+        };
     }
 
     private Callable<RaceWorkerResult> workerTask(
@@ -538,6 +574,8 @@ public final class RaceRunner implements AutoCloseable {
             long finishedAt = Math.max(clock.millis(), workerStarted);
             String resultId = idGenerator.newId("result");
             String reason = "Race worker request failed: " + exception.getMessage();
+            CorestraLog.warn(CorestraLog.Area.ACCESS, target.testCase().name(), "Race worker " + workerIndex
+                    + " (iteration " + iteration + ") request failed", CorestraLog.describe(exception));
             AccessTestResult result = new AccessTestResult(
                     resultId,
                     target.testCase().id(),

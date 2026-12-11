@@ -88,18 +88,25 @@ thật với điều kiện **do bạn cấu hình**; không có điều kiện 
 
 - **Profile liên kết actor (Linked):** dùng **Failure Rules** đang bật của Auth Provider
   (STATUS_CODE, HEADER_EXISTS, BODY_CONTAINS, BODY_NOT_CONTAINS) và **Target Retry Policy**.
-  Các policy `*_AND_RETRY_ONCE` refresh/login rồi gửi lại request lỗi **một lần** bằng session
-  mới; Burp nhận response của lần gửi lại. `NO_RETRY` giữ nguyên response.
-- **Profile standalone:** tab General → **Re-login on status** (ví dụ `401, 419`) và/hoặc
-  **Re-login if body contains** (không phân biệt hoa thường). Khớp một trong hai là chạy lại
-  auth flow; **Resend the failed request once** là tùy chọn.
+  Các policy `*_AND_RETRY_ONCE` refresh/login rồi có thể gửi lại request lỗi **một lần** bằng
+  session mới; Burp nhận response của lần gửi lại. `NO_RETRY` giữ nguyên response.
+- **Profile standalone:** tab General → **Live re-login on failure match:** và Failure Rules riêng.
+- **Live resend** (hàng dưới Target retry của Auth Provider; phần re-login của profile
+  standalone) do bạn quyết định:
+  - **Methods**: method được gửi lại sau re-login (mặc định `GET, HEAD, OPTIONS`; `*` = mọi
+    method; để trống = không bao giờ gửi lại, vẫn login lại và Burp nhận response gốc).
+  - **Never re-login / resend paths (regex)**: tìm trong path kèm query (mặc định
+    `(?i)(log|sign)[-_]?(out|off)|revoke`; để trống = tắt). Request khớp không bao giờ kích hoạt
+    re-login và không bao giờ được gửi lại; chèn session vào request này sẽ có WARN trong tab Log.
+  - Gửi lại POST hay logout có thể đổi dữ liệu hoặc giết luôn session vừa lấy. Chỉ thêm `POST`
+    khi app dùng POST cho request đọc (ví dụ GraphQL). Quy tắc chỉ áp cho traffic sống qua
+    Session Handler, không áp cho Access Testing.
 
 Mỗi session chỉ login lại một lần: các response khác còn đang bay của session cũ được gửi lại
 bằng session mới mà không login thêm. Login lại thất bại thì các lần sau chờ 30 giây, tránh
-Intruder/Scanner bắn dồn vào endpoint login (và khóa tài khoản). Kết quả ghi vào Extensions →
-Corestra → Errors. Trang lỗi không bao giờ được dùng làm nguồn cho extraction rule.
+Intruder/Scanner bắn dồn vào endpoint login (và khóa tài khoản). Mọi bước (rule khớp, re-login, auth
+flow, gửi lại hay lý do không gửi) ghi vào tab **Log** dưới trace `L-<message id>` của request. Trang lỗi không bao giờ được dùng làm nguồn cho extraction rule.
 
 Với form có context như mục trên (302 về trang login vì hidden field cũ), chỉ bật gửi lại khi
-operation chịu được việc gửi hai lần. Profile standalone có thể bỏ chọn **Resend** để chỉ
-login lại cho request kế tiếp. Với profile linked, mọi policy có login lại đều gửi lại một lần;
-`NO_RETRY` thì không login lại.
+operation chịu được việc gửi hai lần. Bỏ method khỏi **Live resend → Methods** để chỉ
+login lại cho request kế tiếp mà không gửi lại. `NO_RETRY` thì không login lại.

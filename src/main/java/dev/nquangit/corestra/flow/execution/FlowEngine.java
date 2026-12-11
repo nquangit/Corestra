@@ -1,5 +1,7 @@
 package dev.nquangit.corestra.flow.execution;
 
+import dev.nquangit.corestra.diagnostics.CorestraLog;
+import dev.nquangit.corestra.diagnostics.LogTrace;
 import dev.nquangit.corestra.session.SessionBindingException;
 import dev.nquangit.corestra.interaction.InteractionAbortedException;
 import dev.nquangit.corestra.flow.FlowDefinition;
@@ -54,6 +56,7 @@ public final class FlowEngine {
     private final FlowDefinitionResolver flowResolver;
     private final Sleeper sleeper;
     private final List<Consumer<ExecutionResult>> executionListeners = new CopyOnWriteArrayList<>();
+    private volatile CorestraLog.Area logArea = CorestraLog.Area.FLOWISE;
 
     /**
      * Creates a {@code FlowEngine}.
@@ -146,15 +149,28 @@ public final class FlowEngine {
     public ExecutionResult execute(FlowDefinition flow, ExecutionContext context, Consumer<StepExecutionProgress> progress) {
         Objects.requireNonNull(flow, "flow");
         Objects.requireNonNull(context, "context");
-        ExecutionResult result = executeInternal(flow, context, new ControlState(Objects.requireNonNull(progress, "progress")));
-        for (Consumer<ExecutionResult> listener : executionListeners) {
-            try {
-                listener.accept(result);
-            } catch (RuntimeException ignored) {
-                // Diagnostics must not change flow execution semantics.
+        // Manual Testing, Access and Auth callers open their own trace first and keep it.
+        try (LogTrace.Scope trace = LogTrace.openIfAbsent(LogTrace.FLOWISE)) {
+            ExecutionResult result = executeInternal(flow, context, new ControlState(Objects.requireNonNull(progress, "progress")));
+            for (Consumer<ExecutionResult> listener : executionListeners) {
+                try {
+                    listener.accept(result);
+                } catch (RuntimeException ignored) {
+                    // Diagnostics must not change flow execution semantics.
+                }
             }
+            return result;
         }
-        return result;
+    }
+
+    /**
+     * Sets the Log tab area this engine's step entries are recorded under (default Flowise); the
+     * Manual Testing and Access/Auth engines use their own area.
+     *
+     * @param area log area
+     */
+    public void setLogArea(CorestraLog.Area area) {
+        logArea = Objects.requireNonNull(area, "area");
     }
 
     /** Registers an observer invoked after each top-level execution completes. */
@@ -221,6 +237,7 @@ public final class FlowEngine {
                     record.success() ? StepExecutionProgress.Phase.COMPLETED : StepExecutionProgress.Phase.FAILED,
                     attempt, record.responseStatusCode(), record.errorMessage()));
             allRecords.add(record);
+            logStep(flow, step, record);
 
             if (!record.success() && (record.failureType() == ExecutionFailureType.CANCELLED
                     || record.failureType() == ExecutionFailureType.RENDERED
@@ -258,6 +275,7 @@ public final class FlowEngine {
                     beforeStepContext,
                     controlState);
             actionRecords.addAll(actionOutcome.records());
+            logActions(flow, step, actionOutcome.records());
             currentContext = actionOutcome.context();
 
             if (actionOutcome.control() == ActionControl.FAIL_FLOW) {
@@ -315,6 +333,40 @@ public final class FlowEngine {
         } finally {
             controlState.flowStack.removeLast();
         }
+    }
+
+    private void logStep(FlowDefinition flow, FlowStep step, StepExecutionRecord record) {
+        if (!CorestraLog.isEnabled(CorestraLog.Level.DEBUG)) return;
+        try {
+            String status = record.responseStatusCode() > 0 ? "HTTP " + record.responseStatusCode() : "no response";
+            CorestraLog.debug(logArea, flow.name(), "Step '" + flow.stepLabel(step) + "' " + requestLine(record.renderedRequest())
+                    + " -> " + status + (record.success() ? "" : " (failed)"), () -> CorestraLog.details(
+                    "extracted", String.join(", ", record.extractedVariables().keySet()),
+                    "error", record.success() ? null : record.errorMessage(),
+                    "duration", Math.max(0L, record.completedAtEpochMillis() - record.startedAtEpochMillis()) + " ms"));
+        } catch (RuntimeException ignored) {
+            // Diagnostics must not change flow execution semantics.
+        }
+    }
+
+    private void logActions(FlowDefinition flow, FlowStep step, List<StepActionExecutionRecord> records) {
+        if (records.isEmpty() || !CorestraLog.isEnabled(CorestraLog.Level.DEBUG)) return;
+        for (StepActionExecutionRecord action : records) {
+            CorestraLog.debug(logArea, flow.name(), "Step '" + flow.stepLabel(step) + "' action " + action.actionType()
+                    + " " + action.status() + ": " + action.message(), null);
+        }
+    }
+
+    /** {@code METHOD path (host)} from a rendered raw request. */
+    private static String requestLine(String raw) {
+        if (raw == null || raw.isBlank()) return "(not sent)";
+        String[] lines = raw.split("\r?\n");
+        String[] start = lines[0].split(" ");
+        String line = start.length >= 2 ? start[0] + " " + start[1] : lines[0];
+        for (int i = 1; i < lines.length && !lines[i].isEmpty(); i++) {
+            if (lines[i].regionMatches(true, 0, "Host:", 0, 5)) return line + " (" + lines[i].substring(5).strip() + ")";
+        }
+        return line;
     }
 
     private ActionOutcome processConditionActions(

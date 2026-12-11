@@ -125,13 +125,18 @@ holds WAF/rate-limit templates; `LegacyGlobalRetryPolicy` only migrates the firs
 `globalRetry` format. It must stay before the Session Handler so session-lost detection and Auto
 Trigger see the final response. No-response failures never reach a response handler.
 
-Runtime errors go to `diagnostics.ErrorLog` (Errors tab, `ui.errors.ErrorLogPanel`): created and
-installed first in bootstrap so storage quarantine (`ErrorLog.reportQuarantine`) is captured;
-handler diagnostic sinks are wrapped with `errorLog.sink(area, burpLog)` (still logged to Burp);
-the three FlowEngines report failed runs via `CorestraBootstrap.failedRuns`; Auto Trigger and
-`SessionSchedulerService` call `ErrorLog.report` with flow › step / profile names. In memory only,
-2000 rows, 16 KB per message, consecutive repeats collapse; the panel refreshes on a 250 ms Swing
-timer. Report runtime errors only (no info, no input-validation dialogs) and never put ids in text.
+Everything Corestra logs goes to `diagnostics.CorestraLog` (Log tab, `ui.log.LogPanel`); `api.logging()` is not
+used at all. It is created and installed first in bootstrap (record level from the Burp preference `corestra.log.level`,
+default INFO) so storage quarantine (`CorestraLog.reportQuarantine`) is captured. Levels: ERROR (failures, a request sent
+without its session), WARN (failed re-login/resend, swallowed traffic-path exceptions, session injected into a
+logout-like request), INFO (what Corestra did: re-login, resend or why not, auth flow runs, lane runs, Global Retry,
+Auto Trigger, Watch, scheduler, Access runs), DEBUG (per-request Session Handler decisions, per-step flow detail, stack
+traces; build text only inside the `debug(..., Supplier)` form). Each entry carries the thread's `LogTrace` id: the Session
+Handler opens `L-<messageId>` around both callbacks, so re-login and its auth flow share it; runs use `openIfAbsent`
+(`M`, `F`, `A`, `S`, `T`, `W`) so a run started by a traced action keeps the caller's trace; work handed to an executor
+reopens the captured id. `SessionManager` records an `AuthChangeCause` at every generation advance; Manual Testing's
+"Authentication changed" error names it. In memory only, 5000 entries, repeats collapse, 250 ms batched refresh.
+Names, never ids, in text.
 
 Global HTTP handlers are already part of the implementation. Preserve scope matching,
 recursion guards, Corestra-origin traffic exclusion in auto-trigger, execution stop bounds,

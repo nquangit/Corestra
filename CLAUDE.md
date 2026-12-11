@@ -47,11 +47,18 @@ Corestra (`dev.nquangit.corestra`) is a Burp Suite extension with four feature a
 4. **Manual Testing** — editable request templates (`{{var}}`) run with session selection.
 
 Root UI (`CorestraRootPanel`) uses `JTabbedPane.TOP`: Flowise, Authentication, Session Handler,
-Access Testing, Watch, Global Retry, Errors, Project (+ Manual Testing).
-- **Errors** tab (`ui.errors.ErrorLogPanel`) shows `diagnostics.ErrorLog`: in-memory ring buffer (2000 rows, 16 KB/message,
-  consecutive repeats collapse ×N, never persisted). Bootstrap installs it process-wide (`ErrorLog.report`, `reportQuarantine`)
-  and wraps handler diagnostic sinks with `errorLog.sink(area, burpLog)`; flow engines report failed runs (`failedRuns`).
-  Runtime errors only — no info messages, no validation dialogs. Error text shows names, never ids ("(deleted)" when gone).
+Access Testing, Watch, Global Retry, Log, Project (+ Manual Testing).
+- **Log** tab (`ui.log.LogPanel`) shows `diagnostics.CorestraLog`, the only runtime log — **never use `api.logging()`**
+  (nothing goes to Burp's Extensions output). Levels ERROR/WARN/INFO/DEBUG; record level = Burp preference
+  `corestra.log.level` (default INFO). Static helpers `CorestraLog.error/warn/info(area, source, message, details)`,
+  `debug(area, source, message, Supplier<String>)` (supplier runs only when DEBUG is recorded — use it on hot paths),
+  `details(label, value, …)`, `describe(Throwable)` (stack only in DEBUG), `report`/`reportQuarantine`, `sink(area[, level])`.
+  Entries carry the per-thread `diagnostics.LogTrace` id (`L-<messageId>` live message, `M`/`F`/`A`/`S`/`T`/`W-n` runs;
+  `open`/`openIfAbsent` scopes; capture `current()` before handing work to another thread). Ring buffer 5000 entries
+  (16 KB message, 32 KB details), repeats collapse ×N, badge = unseen ERROR+WARN, never persisted. Log what Corestra *did*
+  (INFO) and why it skipped (DEBUG), not only failures; no input-validation dialogs. Text shows names, never ids.
+  `SessionManager.lastAuthChange(profileId)` (`AuthChangeCause`) is recorded at every generation advance; binding errors name it.
+  `RowActions.shownAs(Supplier)` = menu label computed when the menu opens.
 
 ## Wiring (read `bootstrap/CorestraBootstrap.java` first)
 
@@ -206,9 +213,12 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   reads `exp`/`iat` of JWTs in values an enabled injection rule references (`referencedValues`); `combine` only shortens `SessionState`/`AuthState` expiresAt (standalone auth in SessionManager,
   `AuthManager.updateAuthState`, skipped when provider expiry is 0 = auth every target); tokens due < 10 s are ignored (login-loop guard).
 - Live re-login: `SessionManager.recoverFromLiveFailure` checks each Session Handler response against
-  the linked provider's failure rules + `targetRetryPolicy` (or a standalone profile's re-login
-  status/body conditions), re-authenticates once per generation with a 30 s failure cooldown, and
-  `CorestraSessionHttpHandler` resends the request once via a Corestra-origin sender.
+  the linked provider's failure rules + `targetRetryPolicy` (or a standalone profile's failure rules + policy),
+  re-authenticates once per generation with a 30 s failure cooldown, and `CorestraSessionHttpHandler` resends the
+  request once via a Corestra-origin sender. User-defined `access.auth.LiveResendPolicy` (`AuthProvider.liveResend`,
+  `SessionAuthConfig.liveResend`; UI `ui.component.LiveResendFields`; absent = GET/HEAD/OPTIONS + logout/signout/revoke
+  path regex): `ignores(path)` → no re-login, no resend (+ WARN when a session is injected into one); resend (also
+  ALREADY_REAUTHENTICATED) only when `allowsResend(method)`. Live traffic only — Access runs ignore it.
 - `SessionProfile.authSource` (`SessionAuthSource` STANDALONE/LINKED; derived from the Auth Profile id when absent): LINKED
   without an Auth Profile = idle slot (`idleLinked()`: matches scope, does nothing; bind source only). List order = match
   priority; `SessionManager.moveProfile` keeps General first. UI: "⇄ Session" strip (`bindCombo`, ↺ reset) above the tabs.
