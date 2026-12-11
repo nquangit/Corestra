@@ -24,7 +24,7 @@ https://github.com/nquangit/Corestra/releases/latest/download/Corestra.jar
 Update check is off by default. Enable it in **Project > Extension > Check for Corestra updates on startup**
 (saved in Burp's user settings, so it applies to every project, never in project data). When enabled, each load
 sends one HEAD request to the GitHub latest-release page (no API, no rate limit) and shows a banner above the Corestra tabs if a newer release exists.
-The installed version is always printed in Extensions > Output.
+The installed version is recorded in Corestra's **Log** tab when the extension loads.
 
 Or build the extension:
 
@@ -275,10 +275,11 @@ TTL and Scheduler solve different problems. The provider TTL marks Auth State st
 
 **Re-login when live traffic shows the session was lost.** TTL alone cannot notice a token revoked early. The Session Handler checks each live response against conditions you configure, and nothing is hardcoded — with no conditions it does nothing:
 
-- **Linked profiles** use the linked Auth Provider's enabled **Failure Rules** (those with **Applies to** `ANY` or `TARGET`) and its **Target Retry Policy**. `REFRESH_AND_RETRY_ONCE`, `LOGIN_AND_RETRY_ONCE` and `REFRESH_THEN_LOGIN_AND_RETRY_ONCE` re-authenticate and then resend the failed request once with the new session; Burp receives the resent response. `NO_RETRY` leaves the response untouched.
-- **Standalone profiles** set **Re-login on status** (e.g. `401, 419`) and/or **Re-login if body contains** (case-insensitive) on the General tab. Either condition re-runs the standalone auth flow; **Resend the failed request once** is optional.
+- **Linked profiles** use the linked Auth Provider's enabled **Failure Rules** (those with **Applies to** `ANY` or `TARGET`) and its **Target Retry Policy**. `REFRESH_AND_RETRY_ONCE`, `LOGIN_AND_RETRY_ONCE` and `REFRESH_THEN_LOGIN_AND_RETRY_ONCE` re-authenticate and then may resend the failed request once with the new session; Burp receives the resent response. `NO_RETRY` leaves the response untouched.
+- **Standalone profiles** set **Live re-login on failure match:** and their own Failure Rules on the General tab.
+- **Live resend** (Auth Provider row under Target retry; the re-login section of a standalone profile) decides what may be replayed. **Methods** lists the methods resent after a re-login (default `GET, HEAD, OPTIONS`; `*` = every method; empty = never resend, the re-login still happens and Burp gets the original response). **Never re-login / resend paths (regex)** is searched in the path with its query (default `(?i)(log|sign)[-_]?(out|off)|revoke`; blank = none): a matching request never triggers a re-login and is never resent, and the Session Handler logs a WARN when it injects a session into one. Replaying a POST or a logout can change server state or end the session you just obtained; add `POST` only if your reads use it (for example GraphQL). The policy covers live traffic handled by the Session Handler, not Access Testing runs. The Auth Provider validator warns when a retry policy is on and the methods go beyond GET/HEAD/OPTIONS or the regex is blank.
 
-Only one re-authentication runs per session: other in-flight responses from the same lost session are resent with the new session without logging in again. After a failed re-authentication, further attempts wait 30 seconds, so a wrong password cannot flood the login endpoint from Intruder or Scanner. Results are written to the extension's error log (Extensions → Corestra → Errors). A failure page is never used as a source for session extraction rules. The resend goes directly (not through the Proxy pipeline send mode) and, because it is Corestra-origin traffic, it is not processed again by the Session Handler or Auto Trigger. Proxy/Repeater history still shows the original request; the delivered response is the resent one.
+Only one re-authentication runs per session: other in-flight responses from the same lost session are resent with the new session (if their method is allowed) without logging in again. After a failed re-authentication, further attempts wait 30 seconds, so a wrong password cannot flood the login endpoint from Intruder or Scanner. Every step is recorded in the **Log** tab under the live request's trace (`L-<message id>`): the failure rule that matched, the re-login and its auth flow, and whether the request was resent or why not. When this re-login breaks a running Manual Testing lane, the lane's error names it as the cause. A failure page is never used as a source for session extraction rules. The resend goes directly (not through the Proxy pipeline send mode) and, because it is Corestra-origin traffic, it is not processed again by the Session Handler or Auto Trigger. Proxy/Repeater history still shows the original request; the delivered response is the resent one.
 
 Configure keep-alive's independent **Success** and **Session Expired** rules in the provider's **Keep-alive** tab. Timeout/network/unknown failures keep state unchanged and retry with backoff; only an explicit expiry match permits re-authentication. The keep-alive step needs its own `auth.*` injection rules. **Maintain Session Now** tests maintenance immediately; **Run Auth Now** continues to run the original authentication policy. See [Keep-alive setup for one or multiple actors](guides/KEEP_ALIVE.md).
 
@@ -304,16 +305,17 @@ The Burp tool receives the final response; history still shows the original requ
 
 Limits: requests that get no response at all (timeouts, dropped connections) cannot be retried. Scanner is excluded by default because retry waits add to measured response time and can cause false positives in time-based checks. Retrying non-idempotent methods on `5xx` can repeat a side effect — restrict methods or use a separate profile. See [Global retry](guides/GLOBAL_RETRY.md).
 
-### Errors tab
+### Log tab
 
-The **Errors** tab (before Project) collects runtime errors from every feature in one place, so failures on live traffic or background work are not lost in Burp's extension output: failed Flowise, Manual Testing and auth/setup flow runs, Auto Trigger requests that were stopped, Session Handler problems (unresolved request templates, stopped requests, failed scheduled re-authentication), Global Retry resend failures, Watch probe errors, hotkeys Burp refused, and saved data that could not be read and was moved to a quarantine key. Informational messages are not listed, and form validation errors stay in their dialogs.
+The **Log** tab (before Project) is Corestra's single runtime log. Nothing goes to Burp's Extensions output any more.
 
-- Columns: time (`HH:mm:ss.SSS`), area, source (flow › step, profile or provider name), message and **×N**. Identical errors in a row collapse into one row whose count and time update.
-- Filter by **Area** or **Search** text; select a row to read the full message with its full date (and first time, for repeated errors) below the table.
-- The tab title shows how many errors arrived since you last opened it, e.g. `Errors (3)`.
-- The log keeps the newest 2,000 rows, each message up to 16 KB, in memory only: it is never saved with the project and **Clear** empties it. Errors still go to Burp's extension error output as before.
+- **Levels:** ERROR, WARN, INFO, DEBUG. **Record:** sets the lowest level kept (saved in Burp's user preferences, default **Info**). Info records what Corestra did: live re-logins and resends (or why not), auth flow runs with their purpose and trigger, Manual Testing lane runs and refused sends, Global Retry resends, Auto Trigger runs and stopped requests, Watch probes, scheduled refreshes, Access runs and failed flow runs. **Debug** adds every Session Handler decision per request (profile chosen or why skipped, rules applied, generation, live-extract keys), per-step flow details and stack traces; turn it on while you reproduce a problem.
+- **Traces** link a cause to its effects: `L-<message id>` for a live Burp request, `M-n` Manual Testing run, `F-n` Flowise run, `A-n` Access run, `S-n` scheduler job, `T-n`/`W-n` Auto Trigger/Watch. A re-login started by a live request, and its auth flow, carry that request's trace. Right-click a row → **Show trace <id>** filters to the whole chain; **Copy trace** copies it oldest first as text.
+- Columns: time, level, area, source, message, trace, **×N** (identical consecutive entries collapse). Filter with **Show**, **Area**, **Search** (message, source, details, trace) or the trace chip. The pane below shows the details: tool, method and URL, message id, profile/actor, matched rule, generation, injected values.
+- The tab title counts new ERROR and WARN entries, e.g. `Log (3)`. Values are shown raw, like the rest of the UI.
+- In memory only: the newest 5,000 entries (16 KB per message, 32 KB of details), never saved with the project; **Clear** empties it.
 
-See [Errors tab](guides/ERRORS.md).
+See [Log tab](guides/LOG.md).
 
 ## 6. Scoped Variables
 
