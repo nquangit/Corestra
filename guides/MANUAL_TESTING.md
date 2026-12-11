@@ -268,7 +268,7 @@ Response extraction của Session Handler có thể cập nhật State chung c�
 
 ### Nhiều actor (lanes)
 
-Toolbar có một chip cho mỗi actor (sau nhóm nút chạy, ngăn bằng một vạch): chấm màu, tên, session, và sau lần chạy là ô tổng kết (`3✓ 1✗`, `2/5` khi đang chạy; đỏ = có request lỗi, xanh = xong hết). Chip đang chọn được tô đặc màu của actor — **default** (= scope/selection của Session Handler), **ask once** (hỏi chọn session ở lần gửi đầu), **no session**, hoặc tên Session Profile cố định. Nhiều actor thì chip tự xuống dòng. Flow chỉ có một actor chạy y như trước.
+Toolbar có một chip cho mỗi actor (sau nhóm nút chạy, ngăn bằng một vạch): chấm màu, tên, session, và sau lần chạy là ô tổng kết (`3✓ 1✗`, `2/5` khi đang chạy; đỏ = có request lỗi, xanh = xong hết). Chip đang chọn có tên in đậm và thanh màu cam ở mép dưới — **default** (= scope/selection của Session Handler), **ask once** (hỏi chọn session ở lần gửi đầu), **no session**, hoặc tên Session Profile cố định. Nhiều actor thì chip tự xuống dòng. Flow chỉ có một actor chạy y như trước.
 
 **Ask once**: ở lần gửi đầu của actor, Corestra mở hộp chọn liệt kê mọi Session Profile đang bật. Profile không sẵn sàng có ghi chú bên cạnh (expired, not logged in, Auth Profile disabled, injection rule has no value…). Session hết hạn nhưng còn giá trị vẫn chọn được và gửi bằng giá trị cuối; các mục còn lại hiện nhưng không chọn được. Corestra không tự login — dùng Auth Now. Session đã chọn được giữ cho actor đó tới khi Reset actor hoặc đổi session.
 

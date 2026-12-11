@@ -69,13 +69,13 @@ class LaneBarTest {
             assertTrue(calls.isEmpty());
         });
     }
-    @Test void selectedChipUsesContrastingTextAndSummaryShowsOnlyAfterARun() throws Exception {
+    @Test void selectedChipKeepsItsColoursAndSummaryShowsOnlyAfterARun() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             bar.setLanes(TWO, "a", l -> "default", l -> "desc");
-            var label = (JLabel) chips().get(0).getComponent(0);
-            assertEquals(LaneBar.contrast(LaneBar.color(0)), label.getForeground());
-            assertEquals(java.awt.Color.WHITE, LaneBar.contrast(new java.awt.Color(0x2563EB)));
-            assertEquals(new java.awt.Color(0x111827), LaneBar.contrast(new java.awt.Color(0xFBBF24)));
+            var selected = (JLabel) chips().get(0).getComponent(0); var other = (JLabel) chips().get(1).getComponent(0);
+            assertTrue(selected.getFont().isBold()); assertFalse(other.getFont().isBold());
+            assertEquals(other.getForeground(), selected.getForeground()); // only the bar marks the selection
+            assertFalse(chips().get(0).summary.isOpaque());
             assertFalse(chips().get(0).summary.isVisible());
             var flow = new dev.nquangit.corestra.flow.FlowDefinition("f", "F", "", true, List.of(), null, null, null);
             bar.setSummaries(java.util.Map.of("b", new dev.nquangit.corestra.manual.ManualRunProgress(flow, 0, -1, false)));
