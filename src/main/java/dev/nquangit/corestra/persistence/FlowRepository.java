@@ -96,7 +96,7 @@ public final class FlowRepository {
     }
 
     private void quarantineInvalidDocument(String serializedDocument) {
-        dev.nquangit.corestra.diagnostics.ErrorLog.reportQuarantine(CorestraSettingsKeys.MANUAL_FLOWS_DOCUMENT.equals(storageKey) ? "Manual Testing flows" : "Flowise flows", quarantineKey);
+        dev.nquangit.corestra.diagnostics.CorestraLog.reportQuarantine(CorestraSettingsKeys.MANUAL_FLOWS_DOCUMENT.equals(storageKey) ? "Manual Testing flows" : "Flowise flows", quarantineKey);
         try {
             extensionData.setString(quarantineKey, serializedDocument);
         } catch (RuntimeException ignored) {

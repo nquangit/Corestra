@@ -39,7 +39,7 @@ public final class ManualProfileSelections {
             Map<String, Selection> loaded = MAPPER.readValue(raw, new TypeReference<LinkedHashMap<String, Selection>>() { });
             if (loaded != null) loaded.forEach((flow, s) -> { if (flow != null && s != null && !s.isEmpty()) selections.put(flow, s); });
         } catch (Exception malformed) {
-            dev.nquangit.corestra.diagnostics.ErrorLog.reportQuarantine("Manual Testing session selections", STORAGE_KEY + ".quarantine");
+            dev.nquangit.corestra.diagnostics.CorestraLog.reportQuarantine("Manual Testing session selections", STORAGE_KEY + ".quarantine");
             data.setString(STORAGE_KEY + ".quarantine", raw);
             data.deleteString(STORAGE_KEY);
         }

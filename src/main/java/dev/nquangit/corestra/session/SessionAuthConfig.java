@@ -31,6 +31,7 @@ public final class SessionAuthConfig {
     private final List<SessionScopeCriterion> triggerCriteria;
     private final List<AuthFailureRule> failureRules;
     private final AuthRetryPolicy retryPolicy;
+    private final dev.nquangit.corestra.access.auth.LiveResendPolicy liveResend;
 
     /**
      * Creates auth configuration without live re-login rules.
@@ -54,6 +55,17 @@ public final class SessionAuthConfig {
      */
     public SessionAuthConfig(String mainAuthFlowId, long ttlSeconds, List<SessionScopeCriterion> triggerCriteria,
                              List<AuthFailureRule> failureRules, AuthRetryPolicy retryPolicy) {
+        this(mainAuthFlowId, ttlSeconds, triggerCriteria, failureRules, retryPolicy,
+                dev.nquangit.corestra.access.auth.LiveResendPolicy.defaults());
+    }
+
+    /**
+     * Creates auth configuration with a live resend policy (null = defaults).
+     */
+    public SessionAuthConfig(String mainAuthFlowId, long ttlSeconds, List<SessionScopeCriterion> triggerCriteria,
+                             List<AuthFailureRule> failureRules, AuthRetryPolicy retryPolicy,
+                             dev.nquangit.corestra.access.auth.LiveResendPolicy liveResend) {
+        this.liveResend = Objects.requireNonNullElseGet(liveResend, dev.nquangit.corestra.access.auth.LiveResendPolicy::defaults);
         this.mainAuthFlowId = normalizeOptionalText(mainAuthFlowId);
         this.ttlSeconds = Math.max(0L, ttlSeconds);
         this.triggerCriteria = copyCriteria(triggerCriteria);
@@ -75,11 +87,12 @@ public final class SessionAuthConfig {
             @JsonProperty("retryPolicy") AuthRetryPolicy retryPolicy,
             @JsonProperty("reloginStatusCodes") String legacyStatusCodes,
             @JsonProperty("reloginBodyContains") String legacyBodyContains,
-            @JsonProperty("resendAfterRelogin") Boolean legacyResend) {
+            @JsonProperty("resendAfterRelogin") Boolean legacyResend,
+            @JsonProperty("liveResend") dev.nquangit.corestra.access.auth.LiveResendPolicy liveResend) {
         List<AuthFailureRule> rules = failureRules != null
                 ? failureRules
                 : legacyRules(legacyStatusCodes, legacyBodyContains);
-        return new SessionAuthConfig(mainAuthFlowId, ttlSeconds, triggerCriteria, rules, retryPolicy);
+        return new SessionAuthConfig(mainAuthFlowId, ttlSeconds, triggerCriteria, rules, retryPolicy, liveResend);
     }
 
     /**
@@ -173,7 +186,17 @@ public final class SessionAuthConfig {
      * @return updated config
      */
     public SessionAuthConfig withFailureHandling(List<AuthFailureRule> rules, AuthRetryPolicy policy) {
-        return new SessionAuthConfig(mainAuthFlowId, ttlSeconds, triggerCriteria, rules, policy);
+        return new SessionAuthConfig(mainAuthFlowId, ttlSeconds, triggerCriteria, rules, policy, liveResend);
+    }
+
+    /** Returns what the Session Handler may resend after a live re-login of this standalone profile. */
+    public dev.nquangit.corestra.access.auth.LiveResendPolicy liveResend() {
+        return liveResend;
+    }
+
+    /** Returns a copy with another live resend policy. */
+    public SessionAuthConfig withLiveResend(dev.nquangit.corestra.access.auth.LiveResendPolicy policy) {
+        return new SessionAuthConfig(mainAuthFlowId, ttlSeconds, triggerCriteria, failureRules, retryPolicy, policy);
     }
 
     private static AuthRetryPolicy normalizePolicy(AuthRetryPolicy policy) {
@@ -217,7 +240,8 @@ public final class SessionAuthConfig {
                 && retryPolicy == that.retryPolicy
                 && Objects.equals(mainAuthFlowId, that.mainAuthFlowId)
                 && Objects.equals(triggerCriteria, that.triggerCriteria)
-                && Objects.equals(failureRules, that.failureRules);
+                && Objects.equals(failureRules, that.failureRules)
+                && Objects.equals(liveResend, that.liveResend);
     }
 
     /**
@@ -227,7 +251,7 @@ public final class SessionAuthConfig {
      */
     @Override
     public int hashCode() {
-        return Objects.hash(mainAuthFlowId, ttlSeconds, triggerCriteria, failureRules, retryPolicy);
+        return Objects.hash(mainAuthFlowId, ttlSeconds, triggerCriteria, failureRules, retryPolicy, liveResend);
     }
 
     private static List<SessionScopeCriterion> copyCriteria(List<SessionScopeCriterion> criteria) {

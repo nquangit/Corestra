@@ -233,7 +233,7 @@ public final class SessionSchedulerService implements AutoCloseable {
     }
 
     private static void reportFailure(SessionProfile profile, String reason) {
-        dev.nquangit.corestra.diagnostics.ErrorLog.report(dev.nquangit.corestra.diagnostics.ErrorLog.Area.SESSION,
+        dev.nquangit.corestra.diagnostics.CorestraLog.report(dev.nquangit.corestra.diagnostics.CorestraLog.Area.SESSION,
                 profile == null ? "" : profile.name(),
                 "Scheduled re-authentication failed" + (reason == null || reason.isBlank() ? "" : ": " + reason));
     }

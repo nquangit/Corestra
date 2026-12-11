@@ -88,7 +88,7 @@ public final class AccessWorkspaceProjectRepository {
             return new AccessWorkspaceDocument(updated,
                     base.evidence(), base.latestSummary().orElse(null), base.reportDrafts());
         } catch (JsonProcessingException | IllegalArgumentException exception) {
-            dev.nquangit.corestra.diagnostics.ErrorLog.reportQuarantine("Auth Profile state checkpoint", CorestraSettingsKeys.ACCESS_AUTH_PROFILES_CHECKPOINT_QUARANTINE);
+            dev.nquangit.corestra.diagnostics.CorestraLog.reportQuarantine("Auth Profile state checkpoint", CorestraSettingsKeys.ACCESS_AUTH_PROFILES_CHECKPOINT_QUARANTINE);
             try {
                 extensionData.setString(CorestraSettingsKeys.ACCESS_AUTH_PROFILES_CHECKPOINT_QUARANTINE, stored);
             } catch (RuntimeException ignored) {
@@ -178,7 +178,7 @@ public final class AccessWorkspaceProjectRepository {
     }
 
     private void quarantineInvalidDocument(String serializedDocument) {
-        dev.nquangit.corestra.diagnostics.ErrorLog.reportQuarantine("Access Testing workspace", CorestraSettingsKeys.ACCESS_WORKSPACE_DOCUMENT_QUARANTINE);
+        dev.nquangit.corestra.diagnostics.CorestraLog.reportQuarantine("Access Testing workspace", CorestraSettingsKeys.ACCESS_WORKSPACE_DOCUMENT_QUARANTINE);
         try {
             extensionData.setString(CorestraSettingsKeys.ACCESS_WORKSPACE_DOCUMENT_QUARANTINE, serializedDocument);
         } catch (RuntimeException ignored) {

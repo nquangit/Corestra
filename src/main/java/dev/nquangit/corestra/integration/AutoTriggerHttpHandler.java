@@ -477,14 +477,14 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
     private void reportInputFailure(FlowDefinition flow, FlowStep step, int messageId, String reason) {
         try { errors.accept("Auto-trigger stopped [" + flow.name() + " / " + step.name() + "] [messageId=" + messageId + "]: " + reason); }
         catch (RuntimeException ignored) { /* Logging must not allow an unsafe request through. */ }
-        dev.nquangit.corestra.diagnostics.ErrorLog.report(dev.nquangit.corestra.diagnostics.ErrorLog.Area.AUTO_TRIGGER,
+        dev.nquangit.corestra.diagnostics.CorestraLog.report(dev.nquangit.corestra.diagnostics.CorestraLog.Area.AUTO_TRIGGER,
                 source(flow, step), "Request stopped [messageId=" + messageId + "]: " + reason);
     }
 
     private void report(FlowDefinition flow, FlowStep step, String message) {
         try { errors.accept("Auto-trigger [" + flow.name() + " / " + step.name() + "]: " + message); }
         catch (RuntimeException ignored) { /* Logging must never change the live request outcome. */ }
-        dev.nquangit.corestra.diagnostics.ErrorLog.report(dev.nquangit.corestra.diagnostics.ErrorLog.Area.AUTO_TRIGGER,
+        dev.nquangit.corestra.diagnostics.CorestraLog.report(dev.nquangit.corestra.diagnostics.CorestraLog.Area.AUTO_TRIGGER,
                 source(flow, step), message);
     }
 

@@ -30,7 +30,7 @@ public final class ManualLaneStore {
             });
             lanes.values().removeIf(List::isEmpty);
         } catch (Exception malformed) {
-            dev.nquangit.corestra.diagnostics.ErrorLog.reportQuarantine("Manual Testing lanes", STORAGE_KEY + ".quarantine");
+            dev.nquangit.corestra.diagnostics.CorestraLog.reportQuarantine("Manual Testing lanes", STORAGE_KEY + ".quarantine");
             data.setString(STORAGE_KEY + ".quarantine", raw);
             data.deleteString(STORAGE_KEY);
         }

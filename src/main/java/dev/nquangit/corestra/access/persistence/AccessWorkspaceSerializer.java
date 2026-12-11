@@ -260,7 +260,7 @@ public final class AccessWorkspaceSerializer {
                                 .map(rule -> transformAuthSuccessRule(rule, excludeSecrets)).toList(),
                         provider.keepAlive().expiredRules().stream()
                                 .map(rule -> transformAuthFailureRule(rule, excludeSecrets)).toList()),
-                provider.liveExtractRules());
+                provider.liveExtractRules(), provider.liveResend());
     }
 
     private AuthInjectionRule transformAuthInjectionRule(AuthInjectionRule rule, boolean excludeSecrets) {

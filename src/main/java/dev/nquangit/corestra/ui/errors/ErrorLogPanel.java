@@ -1,6 +1,6 @@
 package dev.nquangit.corestra.ui.errors;
 
-import dev.nquangit.corestra.diagnostics.ErrorLog;
+import dev.nquangit.corestra.diagnostics.CorestraLog;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 import dev.nquangit.corestra.ui.component.StyledButton;
 import java.awt.BorderLayout;
@@ -28,14 +28,14 @@ import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.table.AbstractTableModel;
 
-/** Errors tab: read-only view of the in-memory {@link ErrorLog}, refreshed in batches off a Swing timer. */
+/** Errors tab: read-only view of the in-memory {@link CorestraLog}, refreshed in batches off a Swing timer. */
 public final class ErrorLogPanel extends JPanel implements AutoCloseable {
     static final int REFRESH_MILLIS = 250;
     private static final String ALL_AREAS = "All areas";
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm:ss.SSS", Locale.ROOT);
     private static final DateTimeFormatter FULL = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS", Locale.ROOT);
 
-    private final ErrorLog log;
+    private final CorestraLog log;
     private final ZoneId zone;
     private final Model model = new Model();
     private final JTable table = EmptyHint.table(model, "No errors. Runtime errors from every Corestra feature appear here.");
@@ -50,17 +50,17 @@ public final class ErrorLogPanel extends JPanel implements AutoCloseable {
     private LongConsumer unseenListener = unseen -> { };
 
     /** Creates the panel; call {@link #close()} on unload to stop its timer. */
-    public ErrorLogPanel(ErrorLog log) {
+    public ErrorLogPanel(CorestraLog log) {
         this(log, ZoneId.systemDefault());
     }
 
-    ErrorLogPanel(ErrorLog log, ZoneId zone) {
+    ErrorLogPanel(CorestraLog log, ZoneId zone) {
         super(new BorderLayout(0, 4));
         this.log = Objects.requireNonNull(log, "log");
         this.zone = Objects.requireNonNull(zone, "zone");
 
         areaFilter.addItem(ALL_AREAS);
-        for (ErrorLog.Area area : ErrorLog.Area.values()) areaFilter.addItem(area);
+        for (CorestraLog.Area area : CorestraLog.Area.values()) areaFilter.addItem(area);
         areaFilter.addActionListener(event -> refresh());
         search.setToolTipText("Filter by text in source or message");
         search.getDocument().addDocumentListener(new DocumentListener() {
@@ -124,13 +124,13 @@ public final class ErrorLogPanel extends JPanel implements AutoCloseable {
     /** Rebuilds the table from the log, keeping the selected entry. Call on the EDT. */
     void refresh() {
         dirty.set(false);
-        ErrorLog.Entry selected = selectedEntry();
+        CorestraLog.Entry selected = selectedEntry();
         Object area = areaFilter.getSelectedItem();
         String needle = search.getText().strip().toLowerCase(Locale.ROOT);
-        List<ErrorLog.Entry> all = log.snapshot();
-        List<ErrorLog.Entry> rows = new ArrayList<>();
-        for (ErrorLog.Entry entry : all) {
-            if (area instanceof ErrorLog.Area wanted && entry.area() != wanted) continue;
+        List<CorestraLog.Entry> all = log.snapshot();
+        List<CorestraLog.Entry> rows = new ArrayList<>();
+        for (CorestraLog.Entry entry : all) {
+            if (area instanceof CorestraLog.Area wanted && entry.area() != wanted) continue;
             if (!needle.isEmpty() && !entry.source().toLowerCase(Locale.ROOT).contains(needle)
                     && !entry.message().toLowerCase(Locale.ROOT).contains(needle)) continue;
             rows.add(entry);
@@ -144,22 +144,22 @@ public final class ErrorLogPanel extends JPanel implements AutoCloseable {
         else unseenListener.accept(unseenCount());
     }
 
-    private static int indexOf(List<ErrorLog.Entry> rows, ErrorLog.Entry wanted) {
+    private static int indexOf(List<CorestraLog.Entry> rows, CorestraLog.Entry wanted) {
         for (int i = 0; i < rows.size(); i++) {
-            ErrorLog.Entry row = rows.get(i);
+            CorestraLog.Entry row = rows.get(i);
             if (row.firstAtMillis() == wanted.firstAtMillis() && row.area() == wanted.area()
                     && row.source().equals(wanted.source()) && row.message().equals(wanted.message())) return i;
         }
         return -1;
     }
 
-    private ErrorLog.Entry selectedEntry() {
+    private CorestraLog.Entry selectedEntry() {
         int row = table.getSelectedRow();
         return row < 0 || row >= model.rows.size() ? null : model.rows.get(row);
     }
 
     private void showDetail() {
-        ErrorLog.Entry entry = selectedEntry();
+        CorestraLog.Entry entry = selectedEntry();
         if (entry == null) {
             detail.setText("");
             return;
@@ -196,9 +196,9 @@ public final class ErrorLogPanel extends JPanel implements AutoCloseable {
 
     private final class Model extends AbstractTableModel {
         private static final String[] COLUMNS = {"Time", "Area", "Source", "Message", "×N"};
-        private List<ErrorLog.Entry> rows = List.of();
+        private List<CorestraLog.Entry> rows = List.of();
 
-        void setRows(List<ErrorLog.Entry> updated) {
+        void setRows(List<CorestraLog.Entry> updated) {
             rows = List.copyOf(updated);
             fireTableDataChanged();
         }
@@ -213,7 +213,7 @@ public final class ErrorLogPanel extends JPanel implements AutoCloseable {
 
         @Override
         public Object getValueAt(int row, int column) {
-            ErrorLog.Entry entry = rows.get(row);
+            CorestraLog.Entry entry = rows.get(row);
             return switch (column) {
                 case 0 -> format(TIME, entry.lastAtMillis());
                 case 1 -> entry.area().toString();

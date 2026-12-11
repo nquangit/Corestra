@@ -179,7 +179,7 @@ public final class SessionProfileRepository {
     }
 
     private void quarantineInvalidDocument(String serializedDocument) {
-        dev.nquangit.corestra.diagnostics.ErrorLog.reportQuarantine("Session Handler profiles", CorestraSettingsKeys.SESSION_PROFILES_DOCUMENT_QUARANTINE);
+        dev.nquangit.corestra.diagnostics.CorestraLog.reportQuarantine("Session Handler profiles", CorestraSettingsKeys.SESSION_PROFILES_DOCUMENT_QUARANTINE);
         try {
             extensionData.setString(CorestraSettingsKeys.SESSION_PROFILES_DOCUMENT_QUARANTINE, serializedDocument);
         } catch (RuntimeException ignored) {

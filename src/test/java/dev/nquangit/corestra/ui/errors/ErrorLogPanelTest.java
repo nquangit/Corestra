@@ -3,8 +3,8 @@ package dev.nquangit.corestra.ui.errors;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import dev.nquangit.corestra.diagnostics.ErrorLog;
-import dev.nquangit.corestra.diagnostics.ErrorLog.Area;
+import dev.nquangit.corestra.diagnostics.CorestraLog;
+import dev.nquangit.corestra.diagnostics.CorestraLog.Area;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
 class ErrorLogPanelTest {
     @Test
     void filtersShowsDetailAndCountsUnseen() throws Exception {
-        ErrorLog log = new ErrorLog(100, Clock.fixed(Instant.parse("2026-12-10T08:15:30.125Z"), ZoneOffset.UTC));
+        CorestraLog log = new CorestraLog(100, Clock.fixed(Instant.parse("2026-12-10T08:15:30.125Z"), ZoneOffset.UTC));
         log.add(Area.FLOWISE, "Login › Get token", "Status 500\nbody follows");
         log.add(Area.SESSION, "Admin", "re-auth failed");
         log.add(Area.SESSION, "Admin", "re-auth failed");
