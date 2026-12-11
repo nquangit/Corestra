@@ -53,6 +53,15 @@ class TargetAuthFailureDetectorTest {
         assertFalse(detector.isAuthFailure(provider(rule(AuthRuleType.JSON_PATH, "$.missing", "")), 200, raw));
     }
 
+    @Test
+    void reportsWhichRuleMatched() {
+        AuthProvider provider = provider(rule(AuthRuleType.STATUS_CODE, "401", ""));
+        org.junit.jupiter.api.Assertions.assertEquals(java.util.Optional.of("Failure"),
+                detector.matchedRule(provider, 401, "HTTP/1.1 401 Unauthorized\n\n"));
+        assertTrue(detector.matchedRule(provider, 200, "HTTP/1.1 200 OK\n\n").isEmpty());
+        assertTrue(detector.matchedRule((List<AuthFailureRule>) null, 401, "").isEmpty());
+    }
+
     private static AuthProvider provider(AuthFailureRule rule) {
         return new AuthProvider(
                 "provider-1",

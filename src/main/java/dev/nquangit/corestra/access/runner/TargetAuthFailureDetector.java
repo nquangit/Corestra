@@ -35,13 +35,24 @@ public final class TargetAuthFailureDetector {
      * @return true when a failure rule matches
      */
     public boolean isAuthFailure(java.util.List<AuthFailureRule> rules, int statusCode, String rawResponse) {
+        return matchedRule(rules, statusCode, rawResponse).isPresent();
+    }
+
+    /** Name of the first enabled provider failure rule matching the response, or empty. */
+    public java.util.Optional<String> matchedRule(AuthProvider provider, int statusCode, String rawResponse) {
+        Objects.requireNonNull(provider, "provider");
+        return matchedRule(provider.failureRules(), statusCode, rawResponse);
+    }
+
+    /** Name of the first enabled failure rule (or AND group) matching the response, or empty. */
+    public java.util.Optional<String> matchedRule(java.util.List<AuthFailureRule> rules, int statusCode, String rawResponse) {
         if (rules == null) {
-            return false;
+            return java.util.Optional.empty();
         }
         return dev.nquangit.corestra.access.auth.runtime.AuthRuleMatcher.firstMatch(
                 dev.nquangit.corestra.access.auth.runtime.AuthRuleMatcher.Rule.of(rules),
                 dev.nquangit.corestra.access.auth.AuthRuleScope.TARGET,
                 new dev.nquangit.corestra.access.auth.runtime.AuthRuleMatcher.Subject(statusCode, rawResponse, java.util.Map.of()),
-                new java.util.ArrayList<>()).isPresent();
+                new java.util.ArrayList<>());
     }
 }

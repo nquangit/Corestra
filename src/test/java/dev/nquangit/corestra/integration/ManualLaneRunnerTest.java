@@ -98,6 +98,50 @@ class ManualLaneRunnerTest {
         assertTrue(events.stream().allMatch(e -> e.laneId().equals("alice") && e.progress().runId().equals(outcome.runId())));
         assertTrue(log.snapshot().stream().allMatch(e -> e.runId().equals(outcome.runId())));
     }
+    @Test void parallelLanesShareOneManualTraceAndLogStartAndFinish() {
+        var corestraLog = new dev.nquangit.corestra.diagnostics.CorestraLog();
+        dev.nquangit.corestra.diagnostics.CorestraLog.install(corestraLog);
+        try {
+            Set<String> traces = ConcurrentHashMap.newKeySet();
+            var base = respond;
+            respond = r -> { traces.add(dev.nquangit.corestra.diagnostics.LogTrace.current()); return base.apply(r); };
+            var named = new ManualLaneRunner.Lane("a", Map.of("who", "alice"), ManualTestRunner.State.empty(), NONE, null, "Alice");
+            lanes.run(flow(), 0, 1, false, List.of(named, lane("bob")), ManualLaneRunner.Order.PARALLEL, new AtomicBoolean(), e -> { });
+
+            assertEquals(1, traces.size(), "both lane threads carry the run's trace: " + traces);
+            String trace = traces.iterator().next();
+            assertTrue(trace.startsWith("M-"), trace);
+            var entries = corestraLog.snapshot();
+            var messages = entries.stream().map(e -> e.message()).toList();
+            assertTrue(messages.contains("Manual run started: 'Flow' — Alice"), messages.toString());
+            assertTrue(messages.contains("Manual run started: 'Flow' — actor 2"), messages.toString());
+            assertEquals(2, messages.stream().filter(m -> m.startsWith("Manual run finished: 'Flow'") && m.endsWith(": completed")).count(), messages.toString());
+            assertTrue(entries.stream().allMatch(e -> e.trace().equals(trace)), entries.toString());
+            assertTrue(entries.stream().filter(e -> e.message().startsWith("Manual run started")).allMatch(e -> e.details().contains("no session")));
+            assertEquals("", dev.nquangit.corestra.diagnostics.LogTrace.current(), "the caller's trace is restored");
+        } finally {
+            dev.nquangit.corestra.diagnostics.CorestraLog.install(null);
+        }
+    }
+
+    @Test void refusedSessionIsAnErrorInTheLog() {
+        var corestraLog = new dev.nquangit.corestra.diagnostics.CorestraLog();
+        dev.nquangit.corestra.diagnostics.CorestraLog.install(corestraLog);
+        try {
+            var fixed = new ManualRunOptions(ManualRunOptions.Mode.FIXED, "ghost", "REPEATER", List.of());
+            var outcome = lanes.run(flow(), 0, 0, false, List.of(new ManualLaneRunner.Lane("a", Map.of("who", "a"),
+                    ManualTestRunner.State.empty(), fixed, null, "Alice")), ManualLaneRunner.Order.ONE_AFTER_ANOTHER, new AtomicBoolean(), e -> { }).getFirst();
+            assertTrue(sent.isEmpty());
+            assertFalse(outcome.outcome().result().success());
+            var errors = corestraLog.snapshot().stream().filter(e -> e.level() == dev.nquangit.corestra.diagnostics.CorestraLog.Level.ERROR).toList();
+            assertEquals(1, errors.size(), corestraLog.snapshot().toString());
+            assertEquals("Request not sent: Selected Session Profile is disabled or missing", errors.getFirst().message());
+            assertTrue(errors.getFirst().trace().startsWith("M-"));
+        } finally {
+            dev.nquangit.corestra.diagnostics.CorestraLog.install(null);
+        }
+    }
+
     @Test void oneAfterAnotherRunsWholeLanesInOrderWithTheirOwnVariables() {
         var outcomes = run(ManualLaneRunner.Order.ONE_AFTER_ANOTHER, new ArrayList<>(), lane("alice"), lane("bob"));
         assertEquals(List.of("alice", "alice", "bob", "bob"), sent.stream().map(r -> r.headerValue("X-Who")).toList());

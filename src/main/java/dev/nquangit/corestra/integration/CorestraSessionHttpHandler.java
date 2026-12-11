@@ -10,6 +10,8 @@ import burp.api.montoya.http.handler.ResponseReceivedAction;
 import burp.api.montoya.http.message.requests.HttpRequest;
 import burp.api.montoya.http.message.responses.HttpResponse;
 import dev.nquangit.corestra.session.LiveAuthRecovery;
+import dev.nquangit.corestra.diagnostics.CorestraLog;
+import dev.nquangit.corestra.diagnostics.LogTrace;
 import dev.nquangit.corestra.session.SessionProfile;
 import dev.nquangit.corestra.flow.rule.InjectRule;
 import dev.nquangit.corestra.flow.rule.ExtractRule;
@@ -116,6 +118,13 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
      */
     @Override
     public RequestToBeSentAction handleHttpRequestToBeSent(HttpRequestToBeSent requestToBeSent) {
+        // Everything logged here, including a login this request triggers, carries the message's L-<id> trace.
+        try (LogTrace.Scope ignored = openTrace(requestToBeSent::messageId)) {
+            return handleRequest(requestToBeSent);
+        }
+    }
+
+    private RequestToBeSentAction handleRequest(HttpRequestToBeSent requestToBeSent) {
         boolean choosingSession = false;
         try {
             takeGeneration(requestToBeSent.messageId());
@@ -127,11 +136,15 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                 return RequestToBeSentAction.continueWith(withoutActorHeader(requestToBeSent));
             }
             if ((origin != null && origin.owns(requestToBeSent)) || SessionGuard.isActive() || AutoTriggerHttpHandler.hasProxyPipelineMarker(requestToBeSent)) {
+                debug("Skipped: Corestra's own request", () -> CorestraLog.details("Request", describe(requestToBeSent),
+                        "Reason", origin != null && origin.owns(requestToBeSent) ? "Corestra-origin send"
+                                : SessionGuard.isActive() ? "inside a Corestra session/auth run (guard)" : "Auto Trigger proxy pipeline"));
                 return RequestToBeSentAction.continueWith(withoutActorHeader(requestToBeSent));
             }
             SessionTrafficContext context = requestContext(requestToBeSent);
             if (requestToBeSent.toolSource().toolType() == ToolType.EXTENSIONS
                     && (origin == null || !captureSession.test(context))) {
+                debug("Skipped: EXTENSIONS tool traffic", () -> CorestraLog.details("Request", describe(requestToBeSent)));
                 return RequestToBeSentAction.continueWith(withoutActorHeader(requestToBeSent));
             }
             SessionSelectionConfig choiceConfig = sessionSelector == null ? null : sessionSelector.configuration();
@@ -142,7 +155,10 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                 if (closed) throw new InteractionAbortedException("Extension unloaded while selecting a session");
             } else {
                 SessionProfileSelection selection = sessionManager.selectProfile(context);
-                if (selection.profile().isEmpty()) return RequestToBeSentAction.continueWith(withoutActorHeader(requestToBeSent));
+                if (selection.profile().isEmpty()) {
+                    debug("Skipped: no session profile matches", () -> CorestraLog.details("Request", describe(requestToBeSent)));
+                    return RequestToBeSentAction.continueWith(withoutActorHeader(requestToBeSent));
+                }
                 plan = sessionManager.prepareInjectionRules(selection.profile().orElseThrow(), context);
             }
             List<InjectRule> rules = plan.rules();
@@ -157,6 +173,7 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
             if (rules.isEmpty() && templated == mutable) {
                 HttpRequest stripped = withoutActorHeader(requestToBeSent);
                 rememberGeneration(requestToBeSent.messageId(), plan, context, stripped);
+                debugApplied("Session selected; nothing to inject", plan, requestToBeSent);
                 return RequestToBeSentAction.continueWith(stripped);
             }
             RequestMutationResult mutated = rules.isEmpty()
@@ -167,18 +184,71 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
             HttpRequest modified = HttpRequestMutationAdapter.apply(requestToBeSent, mutated);
             if (choosingSession && closed) throw new InteractionAbortedException("Extension unloaded while preparing the selected session");
             rememberGeneration(requestToBeSent.messageId(), plan, context, modified);
+            warnIfLogoutLike(plan.profileId(), requestToBeSent);
+            debugApplied("Session applied", plan, requestToBeSent);
             return RequestToBeSentAction.continueWith(modified);
         } catch (InteractionAbortedException exception) {
             reportStopped(exception.getMessage());
             return RequestToBeSentAction.drop();
-        } catch (RuntimeException ignored) {
+        } catch (RuntimeException failure) {
             if (choosingSession) {
                 reportStopped("Selected session could not be applied; request stopped");
                 return RequestToBeSentAction.drop();
             }
+            try {
+                log(CorestraLog.Level.ERROR, "Request sent without session: " + describe(requestToBeSent),
+                        () -> CorestraLog.details("Message", requestToBeSent.messageId(), "Error", CorestraLog.describe(failure)));
+            } catch (RuntimeException ignored) { /* The request is still sent. */ }
             try { return RequestToBeSentAction.continueWith(withoutActorHeader(requestToBeSent)); }
             catch (RuntimeException stillFailing) { return RequestToBeSentAction.continueWith(requestToBeSent); }
         }
+    }
+
+    /** WARN (never blocks) when a session goes into a request its live resend policy treats as logout-like. */
+    private void warnIfLogoutLike(String profileId, HttpRequestToBeSent request) {
+        try {
+            String path = requestPath(request);
+            SessionManager.LivePolicy live = sessionManager.liveResendPolicy(profileId).orElse(null);
+            if (live == null || !live.policy().ignores(path)) return;
+            CorestraLog.warn(CorestraLog.Area.SESSION, live.subject(), "Session injected into logout-like request "
+                    + describe(request) + " — this may end " + live.subject() + "'s session",
+                    CorestraLog.details("Request", describe(request), "Message", request.messageId(), "Profile",
+                            profileName(profileId), "Policy", live.owner(), "Ignore regex", live.policy().ignorePathRegex()));
+        } catch (RuntimeException ignored) { /* Logging must not affect live traffic. */ }
+    }
+
+    private void debugApplied(String message, SessionInjectionPlan plan, HttpRequestToBeSent request) {
+        debug(message, () -> CorestraLog.details("Request", describe(request), "Profile", profileName(plan.profileId()),
+                "Generation", plan.authenticationGeneration(),
+                "Rules", plan.rules().stream().map(rule -> rule.name().isBlank() ? String.valueOf(rule.target()) : rule.name()).collect(Collectors.joining(", "))));
+    }
+
+    private String profileName(String profileId) {
+        return sessionManager.profiles().stream().filter(profile -> profile.id().equals(profileId))
+                .map(SessionProfile::name).findFirst().orElse("(deleted)");
+    }
+
+    private static String describe(HttpRequestToBeSent request) {
+        return request.toolSource().toolType().name() + " " + request.method() + " " + requestPath(request);
+    }
+
+    private static LogTrace.Scope openTrace(java.util.function.IntSupplier messageId) {
+        try {
+            return LogTrace.open(LogTrace.live(messageId.getAsInt()));
+        } catch (RuntimeException unavailable) {
+            return LogTrace.open(LogTrace.current());
+        }
+    }
+
+    private static void debug(String message, java.util.function.Supplier<String> details) {
+        log(CorestraLog.Level.DEBUG, message, details);
+    }
+
+    private static void log(CorestraLog.Level level, String message, java.util.function.Supplier<String> details) {
+        if (!CorestraLog.isEnabled(level)) return;
+        try {
+            CorestraLog.report(level, CorestraLog.Area.SESSION, "Session Handler", message, details.get());
+        } catch (RuntimeException ignored) { /* Logging must not affect live traffic. */ }
     }
 
     /** {@code request} with session placeholders rendered, or the same instance when it has none. */
@@ -233,6 +303,13 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
      */
     @Override
     public ResponseReceivedAction handleHttpResponseReceived(HttpResponseReceived responseReceived) {
+        // Re-login and resend run inside the message's trace, so the auth flow's entries carry L-<id> too.
+        try (LogTrace.Scope ignored = openTrace(responseReceived::messageId)) {
+            return handleResponse(responseReceived);
+        }
+    }
+
+    private ResponseReceivedAction handleResponse(HttpResponseReceived responseReceived) {
         try {
             // Montoya guarantees the same message ID across request and response callbacks.
             // The initiating request may be a copy, and AutoTrigger removes the proxy marker
@@ -253,32 +330,48 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
 
             // User-configured "session lost" conditions take precedence: a failure page must not be
             // treated as a source of fresh session values.
+            LiveAuthRecovery.Request live = new LiveAuthRecovery.Request(marker.toolTypeName(), initiating.method(),
+                    requestPath(initiating), responseReceived.messageId());
+            // SessionManager logs the match, the policy decision and the re-login; resending is logged here.
             LiveAuthRecovery recovery = sessionManager.recoverFromLiveFailure(marker.profileId(),
                     marker.authenticationGeneration(), responseReceived.statusCode(),
-                    liveResponse.regexInput(ExtractRule.RegexSource.FULL_MESSAGE));
+                    liveResponse.regexInput(ExtractRule.RegexSource.FULL_MESSAGE), live);
             if (recovery.detected()) {
-                if (recovery.outcome() == LiveAuthRecovery.Outcome.REAUTHENTICATED
-                        || recovery.outcome() == LiveAuthRecovery.Outcome.FAILED) {
-                    report(recovery.message());
-                }
                 if (recovery.resend() && !closed) {
-                    Optional<HttpResponse> retried = resendWithCurrentSession(marker, initiating, context, binaryRules);
+                    Optional<HttpResponse> retried = resendWithCurrentSession(marker, initiating, context, binaryRules, live);
                     if (retried.isPresent()) {
                         return ResponseReceivedAction.continueWith(retried.get());
                     }
                 }
                 return ResponseReceivedAction.continueWith(responseReceived);
             }
+            Map<String, String> before = CorestraLog.isEnabled(CorestraLog.Level.DEBUG) ? stateValues(marker.profileId()) : null;
             sessionManager.applyExtractionRulesIfCurrent(
                     marker.profileId(),
                     marker.authenticationGeneration(),
                     context,
                     requestSnapshot(initiating, binaryRules),
                     liveResponse);
-        } catch (RuntimeException ignored) {
+            if (before != null) {
+                debug("Live extraction checked", () -> {
+                    Map<String, String> after = stateValues(marker.profileId());
+                    return CorestraLog.details("Request", live.describe(), "Profile", profileName(marker.profileId()),
+                            "Generation", marker.authenticationGeneration(),
+                            "Updated keys", after.entrySet().stream().filter(e -> !e.getValue().equals(before.get(e.getKey())))
+                                    .map(Map.Entry::getKey).collect(Collectors.joining(", ")));
+                });
+            }
+        } catch (RuntimeException failure) {
             // Session handling must never break the live response.
+            log(CorestraLog.Level.WARN, "Session handling failed for a response; delivered unchanged",
+                    () -> CorestraLog.details("Message", responseReceived.messageId(), "Error", CorestraLog.describe(failure)));
         }
         return ResponseReceivedAction.continueWith(responseReceived);
+    }
+
+    private Map<String, String> stateValues(String profileId) {
+        return sessionManager.profiles().stream().filter(profile -> profile.id().equals(profileId)).findFirst()
+                .map(sessionManager::displayStateValues).orElse(Map.of());
     }
 
     /**
@@ -286,14 +379,17 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
      * The resend is a Corestra-origin send, so neither this handler nor Auto Trigger reprocesses it.
      */
     private Optional<HttpResponse> resendWithCurrentSession(SessionRequestMarker marker, HttpRequest initiating,
-                                                            SessionTrafficContext context, List<ExtractRule> binaryRules) {
+                                                            SessionTrafficContext context, List<ExtractRule> binaryRules,
+                                                            LiveAuthRecovery.Request live) {
         HttpClient sender = retrySender;
         if (sender == null) {
+            log(CorestraLog.Level.INFO, "Not resent: no resend transport is available", () -> CorestraLog.details("Request", live.describe()));
             return Optional.empty();
         }
         Optional<SessionProfile> profile = sessionManager.profiles().stream()
                 .filter(candidate -> candidate.id().equals(marker.profileId())).findFirst();
         if (profile.isEmpty()) {
+            log(CorestraLog.Level.INFO, "Not resent: the session profile no longer exists", () -> CorestraLog.details("Request", live.describe()));
             return Optional.empty();
         }
         try {
@@ -305,14 +401,21 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                     injectionService.apply(plan.rules(), java.util.Map.of(), mutable));
             HttpResponse response = sender.send(retry);
             if (response == null) {
+                log(CorestraLog.Level.WARN, "Resend after re-login got no response; the original response was delivered",
+                        () -> CorestraLog.details("Request", live.describe(), "Profile", profile.get().name()));
                 return Optional.empty();
             }
+            log(CorestraLog.Level.INFO, "Resent " + live.describe() + " after re-login: HTTP " + response.statusCode(),
+                    () -> CorestraLog.details("Request", live.describe(), "Message", live.messageId(),
+                            "Profile", profile.get().name(), "Generation", plan.authenticationGeneration(),
+                            "Status", response.statusCode()));
             sessionManager.applyExtractionRulesIfCurrent(plan.profileId(), plan.authenticationGeneration(), context,
                     requestSnapshot(retry, binaryRules), HttpMessageSnapshots.response(response, binaryRules));
             return Optional.of(response);
         } catch (RuntimeException failure) {
-            report("Session '" + profile.get().name() + "': resend after re-authentication failed: "
-                    + failure.getMessage());
+            log(CorestraLog.Level.WARN, "Resend after re-login failed; the original response was delivered",
+                    () -> CorestraLog.details("Request", live.describe(), "Profile", profile.get().name(),
+                            "Error", CorestraLog.describe(failure)));
             return Optional.empty();
         }
     }
@@ -334,12 +437,6 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
      */
     public void setDiagnostics(Consumer<String> sink) {
         this.diagnostics = Objects.requireNonNull(sink, "sink");
-    }
-
-    private void report(String message) {
-        if (message == null || message.isBlank()) return;
-        try { diagnostics.accept("Corestra: " + message); }
-        catch (RuntimeException ignored) { /* Logging must not affect live traffic. */ }
     }
 
     private static SessionTrafficContext requestContext(HttpRequestToBeSent request) {

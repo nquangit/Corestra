@@ -27,6 +27,7 @@ import dev.nquangit.corestra.access.auth.runtime.AuthInjectionRuleRenderer;
 import dev.nquangit.corestra.access.auth.runtime.AuthManager;
 import dev.nquangit.corestra.access.auth.runtime.AuthRuleEvaluator;
 import dev.nquangit.corestra.access.repository.InMemoryAccessRepository;
+import dev.nquangit.corestra.diagnostics.CorestraLog;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
@@ -93,11 +94,135 @@ class LiveAuthFailureRecoveryTest {
         });
         repository = new SessionProfileRepository();
         accessRepository = new InMemoryAccessRepository();
+        log.setRecordLevel(CorestraLog.Level.DEBUG);
+        CorestraLog.install(log);
     }
 
     @AfterEach
     void restoreFactory() {
         ObjectFactoryLocator.FACTORY = previousFactory;
+        CorestraLog.install(null);
+    }
+
+    private final CorestraLog log = new CorestraLog();
+
+    private List<CorestraLog.Entry> entries(CorestraLog.Level level, String messagePart) {
+        return log.snapshot().stream().filter(e -> e.level() == level && e.message().contains(messagePart)).toList();
+    }
+
+    @Test
+    void logoutLikeRequestNeverTriggersReloginOrResendAndInjectionIsWarned() {
+        CorestraSessionHttpHandler handler = linkedHandler(AuthRetryPolicy.LOGIN_AND_RETRY_ONCE);
+        HttpRequest sent = handler.handleHttpRequestToBeSent(request(1, List.of(), "POST", "/api/logout?all=1")).request();
+        assertEquals("token=old", sent.headerValue("Cookie"), "The session is still injected (only warned)");
+        HttpResponseReceived original = response(1, sent, 401, "denied");
+
+        assertSame(original, handler.handleHttpResponseReceived(original).response());
+
+        assertEquals(0, loginRuns.get(), "A logout response must not log the actor in again");
+        assertTrue(resent.isEmpty(), "A logout must never be replayed");
+        var warned = entries(CorestraLog.Level.WARN, "Session injected into logout-like request PROXY POST /api/logout?all=1");
+        assertEquals(1, warned.size(), log.snapshot().toString());
+        assertTrue(warned.getFirst().message().contains("Alice"), warned.toString());
+        assertEquals("L-1", warned.getFirst().trace());
+        var ignored = entries(CorestraLog.Level.INFO, "Ignored: POST /api/logout?all=1 matched the ignore pattern; no re-login");
+        assertEquals(1, ignored.size(), log.snapshot().toString());
+        assertEquals("L-1", ignored.getFirst().trace());
+        assertEquals(1, entries(CorestraLog.Level.INFO, "Failure rule '401' matched (HTTP 401) on PROXY POST /api/logout?all=1").size(),
+                log.snapshot().toString());
+    }
+
+    @Test
+    void reloginStillHappensForUnsafeMethodsButTheRequestIsNotResent() {
+        CorestraSessionHttpHandler handler = linkedHandler(AuthRetryPolicy.LOGIN_AND_RETRY_ONCE);
+        HttpRequest sent = handler.handleHttpRequestToBeSent(request(7, List.of(), "POST", "/api/items")).request();
+        HttpResponseReceived original = response(7, sent, 401, "denied");
+
+        assertSame(original, handler.handleHttpResponseReceived(original).response(), "The original response is delivered");
+
+        assertEquals(1, loginRuns.get());
+        assertTrue(resent.isEmpty());
+        assertEquals(1, entries(CorestraLog.Level.INFO, "Re-login succeeded").size(), log.snapshot().toString());
+        assertEquals(1, entries(CorestraLog.Level.INFO,
+                "Not resent: POST is not in the resend methods of Auth Provider 'Login'").size(), log.snapshot().toString());
+        var login = entries(CorestraLog.Level.INFO, "LOGIN succeeded for 'Alice' (Login)");
+        assertEquals(1, login.size(), log.snapshot().toString());
+        assertEquals("L-7", login.getFirst().trace(), "The auth flow runs inside the live message's trace");
+        assertEquals(CorestraLog.Area.AUTH, login.getFirst().area());
+    }
+
+    @Test
+    void alreadyReauthenticatedUnsafeRequestIsNotResentAndIsLogged() {
+        CorestraSessionHttpHandler handler = linkedHandler(AuthRetryPolicy.LOGIN_AND_RETRY_ONCE);
+        HttpRequest first = handler.handleHttpRequestToBeSent(request(1, List.of())).request();
+        HttpRequest second = handler.handleHttpRequestToBeSent(request(2, List.of(), "DELETE", "/api/items/3")).request();
+        handler.handleHttpResponseReceived(response(1, first, 401, "denied"));
+        HttpResponseReceived stale = response(2, second, 401, "denied");
+
+        assertSame(stale, handler.handleHttpResponseReceived(stale).response());
+
+        assertEquals(1, loginRuns.get());
+        assertEquals(1, resent.size(), "Only the GET is resent");
+        var skipped = entries(CorestraLog.Level.INFO, "Already re-authenticated by another request; not resent: DELETE");
+        assertEquals(1, skipped.size(), log.snapshot().toString());
+        assertEquals("L-2", skipped.getFirst().trace());
+        assertEquals(1, entries(CorestraLog.Level.INFO, "Resent PROXY GET /api after re-login: HTTP 200").size());
+    }
+
+    @Test
+    void lastAuthChangeNamesTheLiveRequestThatTriggeredTheRelogin() {
+        CorestraSessionHttpHandler handler = linkedHandler(AuthRetryPolicy.LOGIN_AND_RETRY_ONCE);
+        HttpRequest sent = handler.handleHttpRequestToBeSent(request(4821, List.of())).request();
+        handler.handleHttpResponseReceived(response(4821, sent, 401, "denied"));
+
+        assertEquals("re-login triggered by PROXY GET /api (L-4821)",
+                manager.lastAuthChange(SessionProfile.GENERAL_ID).orElseThrow().describe());
+    }
+
+    @Test
+    void standaloneProfileUsesItsOwnResendPolicy() {
+        SessionManager standalone = standaloneManager(AuthRetryPolicy.LOGIN_AND_RETRY_ONCE);
+        SessionProfile general = repository.profile(SessionProfile.GENERAL_ID).orElseThrow();
+        repository.saveProfile(general.withConfig(general.name(), general.scope(), general.authConfig().withLiveResend(
+                        new dev.nquangit.corestra.access.auth.LiveResendPolicy(List.of("*"), "/bye")),
+                general.scheduler(), general.injectionRules(), general.extractionRules()));
+        CorestraSessionHttpHandler handler = handler(standalone);
+
+        HttpRequest bye = handler.handleHttpRequestToBeSent(request(1, List.of(), "GET", "/bye")).request();
+        handler.handleHttpResponseReceived(response(1, bye, 401, "denied"));
+        assertEquals(0, loginRuns.get());
+        HttpRequest post = handler.handleHttpRequestToBeSent(request(2, List.of(), "POST", "/api")).request();
+        handler.handleHttpResponseReceived(response(2, post, 401, "denied"));
+
+        assertEquals(1, loginRuns.get());
+        assertEquals(1, resent.size(), "'*' resends every method");
+        assertEquals(1, entries(CorestraLog.Level.WARN, "Session injected into logout-like request PROXY GET /bye").size());
+    }
+
+    @Test
+    void requestSideFailureSendsWithoutSessionAndIsAnError() {
+        CorestraSessionHttpHandler handler = linkedHandler(AuthRetryPolicy.LOGIN_AND_RETRY_ONCE);
+        HttpRequestToBeSent broken = request(9, List.of(), "GET", "/api", true);
+
+        HttpRequest sent = handler.handleHttpRequestToBeSent(broken).request();
+
+        assertNull(sent.headerValue("Cookie"));
+        var errors = entries(CorestraLog.Level.ERROR, "Request sent without session: PROXY GET /api");
+        assertEquals(1, errors.size(), log.snapshot().toString());
+        assertTrue(errors.getFirst().details().contains("body unavailable"), errors.getFirst().details());
+    }
+
+    @Test
+    void debugExplainsSkippedAndAppliedRequests() {
+        repository.saveProfile(SessionProfile.general().withConfig("General", SessionScope.custom(List.of(
+                        new dev.nquangit.corestra.session.SessionScopeCriterion(
+                                dev.nquangit.corestra.session.SessionCriterionType.HOST, "", "^other\\.test$"))),
+                SessionAuthConfig.defaults(), new SessionSchedulerConfig(false, 60, false), List.of(), List.of()));
+        CorestraSessionHttpHandler handler = handler(standaloneManagerWithoutProfiles());
+
+        handler.handleHttpRequestToBeSent(request(3, List.of()));
+
+        assertEquals(1, entries(CorestraLog.Level.DEBUG, "Skipped: no session profile matches").size(), log.snapshot().toString());
     }
 
     @Test
@@ -114,7 +239,8 @@ class LiveAuthFailureRecoveryTest {
         assertEquals("token=new", resent.getFirst().headerValue("Cookie"));
         assertEquals(200, delivered.statusCode(), "Burp receives the response of the retried request");
         assertEquals("new", accessRepository.authProfile("alice").orElseThrow().state().variables().get("token"));
-        assertTrue(diagnostics.stream().anyMatch(message -> message.contains("re-authenticated")), diagnostics.toString());
+        assertEquals(1, entries(CorestraLog.Level.INFO, "Re-login succeeded").size(), log.snapshot().toString());
+        assertEquals(1, entries(CorestraLog.Level.INFO, "Resent PROXY GET /api after re-login: HTTP 200").size());
     }
 
     @Test
@@ -169,7 +295,9 @@ class LiveAuthFailureRecoveryTest {
 
         assertEquals(1, loginRuns.get(), "Repeated failures must not hammer the login endpoint");
         assertTrue(resent.isEmpty());
-        assertTrue(diagnostics.stream().anyMatch(message -> message.contains("failed")), diagnostics.toString());
+        assertEquals(1, entries(CorestraLog.Level.WARN, "Re-login failed: bad credentials").size(), log.snapshot().toString());
+        assertEquals(1, entries(CorestraLog.Level.INFO, "Re-login skipped").size(), log.snapshot().toString());
+        assertEquals(1, entries(CorestraLog.Level.WARN, "LOGIN failed for 'Alice' (Login)").size(), log.snapshot().toString());
     }
 
     @Test
@@ -291,10 +419,17 @@ class LiveAuthFailureRecoveryTest {
                     ? AuthFlowRunResult.executed(false, "bad credentials", 401, Map.of(), "", List.of())
                     : AuthFlowRunResult.executed(true, "ok", 200, Map.of("token", "new"), "", List.of());
         }, new AuthRuleEvaluator(), CLOCK);
-        SessionManager manager = new SessionManager(repository, List::of,
+        manager = new SessionManager(repository, List::of,
                 TestFlowEngineFactory.withHttpClient(r -> plainResponse(200, List.of(), "")), new ExtractionService(),
                 CLOCK, accessRepository, authManager, new AuthInjectionRuleRenderer());
         return handler(manager);
+    }
+
+    private SessionManager manager;
+
+    private SessionManager standaloneManagerWithoutProfiles() {
+        return new SessionManager(repository, List::of, TestFlowEngineFactory.withHttpClient(r -> plainResponse(200, List.of(), "")),
+                new ExtractionService(), CLOCK);
     }
 
     private CorestraSessionHttpHandler handler(SessionManager manager) {
@@ -308,6 +443,14 @@ class LiveAuthFailureRecoveryTest {
     }
 
     private static HttpRequestToBeSent request(int id, List<HttpHeader> headers) {
+        return request(id, headers, "GET", "/api");
+    }
+
+    private static HttpRequestToBeSent request(int id, List<HttpHeader> headers, String method, String path) {
+        return request(id, headers, method, path, false);
+    }
+
+    private static HttpRequestToBeSent request(int id, List<HttpHeader> headers, String method, String path, boolean brokenBody) {
         HttpService service = proxy(HttpService.class, (p, m, a) -> switch (m.getName()) {
             case "host" -> "example.com";
             case "port" -> 443;
@@ -319,11 +462,14 @@ class LiveAuthFailureRecoveryTest {
             case "messageId" -> id;
             case "toolSource" -> tool;
             case "isInScope" -> true;
-            case "method" -> "GET";
-            case "path" -> "/api";
+            case "method" -> method;
+            case "path" -> path;
             case "httpVersion" -> "HTTP/1.1";
             case "httpService" -> service;
-            case "bodyToString" -> "";
+            case "bodyToString" -> {
+                if (brokenBody) throw new IllegalStateException("body unavailable");
+                yield "";
+            }
             case "headers" -> headers;
             case "headerValue" -> headers.stream().filter(h -> h.name().equalsIgnoreCase((String) a[0]))
                     .map(HttpHeader::value).findFirst().orElse(null);
@@ -332,18 +478,18 @@ class LiveAuthFailureRecoveryTest {
                 List<HttpHeader> updated = new ArrayList<>(headers.stream()
                         .filter(h -> !h.name().equalsIgnoreCase((String) a[0])).toList());
                 updated.add(header((String) a[0], (String) a[1]));
-                yield request(id, updated);
+                yield request(id, updated, method, path, brokenBody);
             }
-            case "withMethod", "withPath" -> request(id, headers);
-            case "withRemovedHeaders" -> request(id, List.of());
+            case "withMethod", "withPath" -> request(id, headers, method, path, brokenBody);
+            case "withRemovedHeaders" -> request(id, List.of(), method, path, brokenBody);
             case "withAddedHeaders" -> {
                 List<HttpHeader> combined = new ArrayList<>(headers);
                 @SuppressWarnings("unchecked") List<HttpHeader> added = (List<HttpHeader>) a[0];
                 combined.addAll(added);
-                yield request(id, combined);
+                yield request(id, combined, method, path, brokenBody);
             }
             case "withRemovedHeader" -> request(id,
-                    headers.stream().filter(h -> !h.name().equalsIgnoreCase((String) a[0])).toList());
+                    headers.stream().filter(h -> !h.name().equalsIgnoreCase((String) a[0])).toList(), method, path, brokenBody);
             case "hashCode" -> System.identityHashCode(p);
             case "equals" -> p == a[0];
             default -> throw new UnsupportedOperationException(m.getName());

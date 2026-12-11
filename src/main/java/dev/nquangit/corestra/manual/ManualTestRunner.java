@@ -59,6 +59,18 @@ public final class ManualTestRunner {
     public Outcome run(String runId, FlowDefinition flow, int first, int last, boolean singleStep, Map<String, String> variables,
                        State previous, ManualRunOptions options, AtomicBoolean cancelled,
                        java.util.function.Consumer<StepExecutionProgress> progress, String renderStepId, RequestOverride override) {
+        // A run started directly gets its own M-n trace; one started by a lane run keeps the lane run's trace.
+        try (var trace = dev.nquangit.corestra.diagnostics.LogTrace.openIfAbsent(dev.nquangit.corestra.diagnostics.LogTrace.MANUAL)) {
+            return runTraced(runId, flow, first, last, singleStep, variables, previous, options, cancelled, progress, renderStepId, override);
+        }
+    }
+
+    /** Session summary of a run for the Log (mode, profile, pinned generation). */
+    String sessionSummary(ManualRunOptions options, Map<String, String> binding) { return transport.sessionSummary(options, binding); }
+
+    private Outcome runTraced(String runId, FlowDefinition flow, int first, int last, boolean singleStep, Map<String, String> variables,
+                              State previous, ManualRunOptions options, AtomicBoolean cancelled,
+                              java.util.function.Consumer<StepExecutionProgress> progress, String renderStepId, RequestOverride override) {
         if (cancelled.get() || Thread.currentThread().isInterrupted()) throw new dev.nquangit.corestra.session.SessionBindingException("Manual run cancelled");
         if (first < 0 || last >= flow.steps().size() || first > last) throw new IllegalArgumentException("Select a valid request range");
         if (!flow.enabled()) throw new IllegalArgumentException("Manual draft is disabled");
