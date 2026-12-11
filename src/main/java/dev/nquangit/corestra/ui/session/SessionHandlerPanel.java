@@ -1019,7 +1019,14 @@ public final class SessionHandlerPanel extends JPanel {
     private void refreshLinkedAuthProfileOptions(String selectedProfileId) {
         linkedAuthProfileCombo.removeAllItems();
         linkedAuthProfileCombo.addItem(new AuthProfileOption("", "None — no user (does nothing until bound)"));
-        List<AuthProfile> profiles = sessionManager.linkedAuthProfiles();
+        // One Session profile per Auth Profile: hide Auth Profiles another Session profile already uses.
+        SessionProfile editing = profileList.getSelectedValue(); // set before loadedProfileId while loading
+        String owner = editing == null ? loadedProfileId : editing.id();
+        java.util.Set<String> taken = sessionManager.profiles().stream()
+                .filter(p -> !p.id().equals(owner)).map(SessionProfile::linkedAuthProfileId)
+                .collect(java.util.stream.Collectors.toSet());
+        List<AuthProfile> profiles = sessionManager.linkedAuthProfiles().stream()
+                .filter(p -> !taken.contains(p.id()) || p.id().equals(selectedProfileId)).toList();
         List<String> labels = UniqueLabels.of(profiles.stream().map(profile -> profile.role() == null
                 || profile.role().isBlank() ? profile.name() : profile.name() + " — " + profile.role()).toList());
         for (int i = 0; i < profiles.size(); i++) {
@@ -1143,8 +1150,11 @@ public final class SessionHandlerPanel extends JPanel {
     }
 
     private void addProfile() {
+        java.util.Set<String> taken = sessionManager.profiles().stream().map(SessionProfile::linkedAuthProfileId)
+                .collect(java.util.stream.Collectors.toSet());
         String defaultLinkedProfileId = sessionManager.linkedAuthProfiles().stream()
                 .filter(AuthProfile::enabled)
+                .filter(p -> !taken.contains(p.id()))
                 .map(AuthProfile::id)
                 .findFirst()
                 .orElse("");

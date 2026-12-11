@@ -458,7 +458,11 @@ public final class RuleSummaryPanel extends JPanel {
 
         JList<SuggestionEntry> list = new JList<>(entries.toArray(SuggestionEntry[]::new));
         list.setCellRenderer((values, value, index, selected, focus) -> {
-            WrappedText label = new WrappedText(value.label(), 700);
+            // Measure at the visible width: rows measured wider than shown were cut off (long tokens).
+            int width = values.getParent() instanceof javax.swing.JViewport viewport && viewport.getWidth() > 0
+                    ? viewport.getWidth() : 700;
+            WrappedText label = new WrappedText(value.label(), width);
+            label.setBorder(BorderFactory.createEmptyBorder(3, 4, 3, 4));
             label.setToolTipText(value.tooltip());
             label.setOpaque(true);
             label.setBackground(selected ? values.getSelectionBackground() : values.getBackground());
@@ -475,8 +479,15 @@ public final class RuleSummaryPanel extends JPanel {
         hint.setToolTipText("Matched by value against earlier steps' captured responses and by name. "
                 + "LOW items (values that also appear in an earlier request) are not pre-selected.");
         content.add(hint, BorderLayout.NORTH);
-        JScrollPane scroll = new JScrollPane(list);
-        scroll.setPreferredSize(new Dimension(720, Math.min(360, 40 + entries.size() * 22)));
+        JScrollPane scroll = new JScrollPane(list, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
+                JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        scroll.setPreferredSize(new Dimension(720, Math.min(420, 40 + entries.size() * 48)));
+        scroll.getViewport().addComponentListener(new java.awt.event.ComponentAdapter() {
+            @Override public void componentResized(java.awt.event.ComponentEvent e) {
+                list.setFixedCellHeight(10); // JList caches row heights; toggling forces a re-measure at the new width
+                list.setFixedCellHeight(-1);
+            }
+        });
         content.add(scroll, BorderLayout.CENTER);
         if (!FormDialogs.showForm(this, content, "Review injection suggestions")
                 || list.getSelectedValuesList().isEmpty()) return;

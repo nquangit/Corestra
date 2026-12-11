@@ -316,6 +316,15 @@ public final class SessionManager {
      * @return saved profile
      */
     public SessionProfile saveProfile(SessionProfile profile) {
+        String link = profile.linkedAuthProfileId();
+        if (!link.isBlank()) {
+            repository.loadProfiles().stream()
+                    .filter(other -> !other.id().equals(profile.id()) && other.linkedAuthProfileId().equals(link))
+                    .findFirst().ifPresent(other -> {
+                        throw new IllegalArgumentException("this Auth Profile is already used by Session profile \""
+                                + other.name() + "\" (one Session profile per Auth Profile)");
+                    });
+        }
         SessionProfile saved = repository.saveProfile(profile);
         notifyProfileChanged(new SessionProfileChangeEvent(saved.id(), SessionProfileChangeType.PROFILE_SAVED));
         pruneBindings();
@@ -342,7 +351,8 @@ public final class SessionManager {
         SessionProfile source = profiles.get(index);
         copy = new SessionProfile(UUID.randomUUID().toString(),
                 Duplicates.copyName(source.name(), profiles.stream().map(SessionProfile::name).toList()),
-                false, false, source.scope(), source.authSource(), source.linkedAuthProfileId(), source.authConfig(), source.scheduler(),
+                // One Session profile per Auth Profile: a linked copy starts as an idle slot.
+                false, false, source.scope(), source.authSource(), "", source.authConfig(), source.scheduler(),
                 SessionState.empty(), source.injectionRules(), source.extractionRules());
         repository.saveProfiles(Duplicates.insertAfter(profiles, index, copy));
         }
@@ -403,6 +413,49 @@ public final class SessionManager {
         }
         notifyProfileChanged(new SessionProfileChangeEvent(created.id(), SessionProfileChangeType.PROFILE_SAVED));
         return Optional.of(created);
+    }
+
+    /**
+     * Follows an Auth Profile rename in its linked Session profile: the name changes when it is still the
+     * generated one (the old Auth Profile name, optionally with a " (n)" suffix), and the generated
+     * {@value #ACTOR_HEADER} scope criterion is rewritten when it still holds the generated pattern. Values the
+     * user edited are left alone.
+     *
+     * @return true when the Session profile changed
+     */
+    public boolean renameLinkedProfile(String authProfileId, String oldName, String newName) {
+        String id = authProfileId == null ? "" : authProfileId.strip();
+        String before = oldName == null ? "" : oldName.strip();
+        String after = newName == null ? "" : newName.strip();
+        if (id.isEmpty() || after.isEmpty() || before.equals(after)) return false;
+        SessionProfile updated;
+        synchronized (repository) {
+            List<SessionProfile> profiles = repository.loadProfiles();
+            SessionProfile linked = profiles.stream().filter(p -> p.linkedAuthProfileId().equals(id)).findFirst().orElse(null);
+            if (linked == null) return false;
+            boolean generatedName = linked.name().equals(before)
+                    || linked.name().matches(java.util.regex.Pattern.quote(before) + " \\(\\d+\\)");
+            String name = linked.name();
+            if (generatedName) {
+                List<String> taken = profiles.stream().filter(p -> !p.id().equals(linked.id())).map(SessionProfile::name).toList();
+                name = after;
+                for (int n = 2; taken.contains(name); n++) name = after + " (" + n + ")";
+            }
+            List<String> generatedPatterns = List.of(
+                    actorHeaderPattern(actorHeaderValue(before)), actorHeaderPattern(actorHeaderValue(linked.name())));
+            String newPattern = actorHeaderPattern(actorHeaderValue(name));
+            List<SessionScopeCriterion> criteria = linked.scope().criteria().stream()
+                    .map(c -> c.type() == SessionCriterionType.HEADER && c.selector().equalsIgnoreCase(ACTOR_HEADER)
+                            && generatedPatterns.contains(c.pattern())
+                            ? new SessionScopeCriterion(SessionCriterionType.HEADER, c.selector(), newPattern) : c)
+                    .toList();
+            SessionScope scope = new SessionScope(linked.scope().mode(), criteria, linked.scope().rules());
+            if (name.equals(linked.name()) && scope.equals(linked.scope())) return false;
+            updated = repository.saveProfile(linked.withConfig(name, scope, linked.authConfig(), linked.scheduler(),
+                    linked.injectionRules(), linked.extractionRules()));
+        }
+        notifyProfileChanged(new SessionProfileChangeEvent(updated.id(), SessionProfileChangeType.PROFILE_SAVED));
+        return true;
     }
 
     /** Deletes every Session Handler profile linked to the Auth Profile; returns how many were removed. */
