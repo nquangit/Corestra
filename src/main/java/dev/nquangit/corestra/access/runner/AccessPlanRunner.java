@@ -6,6 +6,8 @@ import dev.nquangit.corestra.access.repository.InMemoryAccessRepository;
 import dev.nquangit.corestra.access.result.AccessTestResult;
 import dev.nquangit.corestra.access.result.Verdict;
 import dev.nquangit.corestra.access.workspace.AccessWorkspace;
+import dev.nquangit.corestra.diagnostics.CorestraLog;
+import dev.nquangit.corestra.diagnostics.LogTrace;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -48,56 +50,72 @@ public final class AccessPlanRunner {
         if (!running.compareAndSet(false, true)) {
             throw new IllegalStateException("Access plan is already running");
         }
-        try {
-            long startedAt = System.currentTimeMillis();
-            AccessWorkspace snapshot = repository.snapshot();
-            List<AccessTestCase> selectedRows = selectedRows(runConfig, snapshot);
-            AccessPlanSummary.Builder summary = new AccessPlanSummary.Builder(selectedRows.size(), startedAt);
-            safeListener.onPlanStarted(selectedRows.size());
-            int index = 0;
-            List<AccessTestCase> ranRows = new ArrayList<>();
-            Map<String, AccessRunResult> runResults = new LinkedHashMap<>();
-            for (AccessTestCase row : selectedRows) {
-                if (stopRequested.get()) {
-                    reconcileBaselines(ranRows, runResults, summary, runConfig.dryRun());
-                    AccessPlanSummary stopped = summary.build(true, System.currentTimeMillis());
-                    safeListener.onPlanStopped(stopped);
-                    return stopped;
-                }
-                index++;
-                markStatus(row, RunStatus.RUNNING, row.lastRunAtEpochMillis());
-                safeListener.onRowStarted(row.id(), index, selectedRows.size());
-                AccessRunResult result = runConfig.dryRun()
-                        ? singleRunner.dryRun(row, snapshot, runConfig.env(), runConfig.scenario(),
-                        runConfig.legacy(), runConfig.renderMode())
-                        : singleRunner.run(row, snapshot, runConfig.env(), runConfig.scenario(),
-                        runConfig.legacy(), runConfig.renderMode());
-                saveResult(row, result);
-                summary.record(result);
-                ranRows.add(row);
-                runResults.put(row.id(), result);
-                safeListener.onRowFinished(row.id(), result, index, selectedRows.size());
-                if (runConfig.stopOnFirstError() && shouldStopOnResult(result)) {
-                    reconcileBaselines(ranRows, runResults, summary, runConfig.dryRun());
-                    AccessPlanSummary stopped = summary.build(true, System.currentTimeMillis());
-                    safeListener.onPlanStopped(stopped);
-                    return stopped;
-                }
-            }
-
-            reconcileBaselines(ranRows, runResults, summary, runConfig.dryRun());
-            boolean stopped = stopRequested.get();
-            AccessPlanSummary planSummary = summary.build(stopped, System.currentTimeMillis());
-            if (stopped) {
-                safeListener.onPlanStopped(planSummary);
-            } else {
-                safeListener.onPlanFinished(planSummary);
-            }
-            return planSummary;
+        try (LogTrace.Scope trace = LogTrace.openIfAbsent(LogTrace.ACCESS)) {
+            AccessPlanSummary summary = runPlan(runConfig, safeListener);
+            CorestraLog.info(CorestraLog.Area.ACCESS, "Plan", (summary.stopped() ? "Plan stopped: " : "Plan finished: ")
+                            + summary.attempted() + " of " + summary.total() + " row(s) run",
+                    CorestraLog.details("completed", summary.completed(), "ok", summary.ok(),
+                            "suspicious", summary.suspicious(), "review", summary.review(), "error", summary.error(),
+                            "failed", summary.failed(), "invalid", summary.invalid(), "skipped", summary.skipped(),
+                            "duration", Math.max(0L, summary.finishedAtEpochMillis() - summary.startedAtEpochMillis()) + " ms"));
+            return summary;
+        } catch (RuntimeException failure) {
+            CorestraLog.error(CorestraLog.Area.ACCESS, "Plan", "Plan run failed", CorestraLog.describe(failure));
+            throw failure;
         } finally {
             stopRequested.set(false);
             running.set(false);
         }
+    }
+
+    private AccessPlanSummary runPlan(AccessPlanRunConfig runConfig, AccessPlanListener safeListener) {
+        long startedAt = System.currentTimeMillis();
+        AccessWorkspace snapshot = repository.snapshot();
+        List<AccessTestCase> selectedRows = selectedRows(runConfig, snapshot);
+        AccessPlanSummary.Builder summary = new AccessPlanSummary.Builder(selectedRows.size(), startedAt);
+        CorestraLog.info(CorestraLog.Area.ACCESS, "Plan", (runConfig.dryRun() ? "Dry run started: " : "Plan started: ")
+                + selectedRows.size() + " row(s)", "");
+        safeListener.onPlanStarted(selectedRows.size());
+        int index = 0;
+        List<AccessTestCase> ranRows = new ArrayList<>();
+        Map<String, AccessRunResult> runResults = new LinkedHashMap<>();
+        for (AccessTestCase row : selectedRows) {
+            if (stopRequested.get()) {
+                reconcileBaselines(ranRows, runResults, summary, runConfig.dryRun());
+                AccessPlanSummary stopped = summary.build(true, System.currentTimeMillis());
+                safeListener.onPlanStopped(stopped);
+                return stopped;
+            }
+            index++;
+            markStatus(row, RunStatus.RUNNING, row.lastRunAtEpochMillis());
+            safeListener.onRowStarted(row.id(), index, selectedRows.size());
+            AccessRunResult result = runConfig.dryRun()
+                    ? singleRunner.dryRun(row, snapshot, runConfig.env(), runConfig.scenario(),
+                    runConfig.legacy(), runConfig.renderMode())
+                    : singleRunner.run(row, snapshot, runConfig.env(), runConfig.scenario(),
+                    runConfig.legacy(), runConfig.renderMode());
+            saveResult(row, result);
+            summary.record(result);
+            ranRows.add(row);
+            runResults.put(row.id(), result);
+            safeListener.onRowFinished(row.id(), result, index, selectedRows.size());
+            if (runConfig.stopOnFirstError() && shouldStopOnResult(result)) {
+                reconcileBaselines(ranRows, runResults, summary, runConfig.dryRun());
+                AccessPlanSummary stopped = summary.build(true, System.currentTimeMillis());
+                safeListener.onPlanStopped(stopped);
+                return stopped;
+            }
+        }
+
+        reconcileBaselines(ranRows, runResults, summary, runConfig.dryRun());
+        boolean stopped = stopRequested.get();
+        AccessPlanSummary planSummary = summary.build(stopped, System.currentTimeMillis());
+        if (stopped) {
+            safeListener.onPlanStopped(planSummary);
+        } else {
+            safeListener.onPlanFinished(planSummary);
+        }
+        return planSummary;
     }
 
     /**

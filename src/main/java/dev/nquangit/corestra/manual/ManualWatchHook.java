@@ -7,7 +7,10 @@ import dev.nquangit.corestra.flow.rule.ExtractRule;
 import dev.nquangit.corestra.http.extract.ExtractionResult;
 import dev.nquangit.corestra.http.extract.ExtractionService;
 import dev.nquangit.corestra.http.extract.HttpMessageSnapshot;
+import dev.nquangit.corestra.diagnostics.CorestraLog;
 import dev.nquangit.corestra.integration.HttpMessageSnapshots;
+import dev.nquangit.corestra.integration.RequestLogText;
+import dev.nquangit.corestra.integration.watch.RepeaterWatchHttpHandler;
 import dev.nquangit.corestra.integration.watch.WatchScopeMatcher;
 import dev.nquangit.corestra.watch.WatchDefinition;
 import dev.nquangit.corestra.watch.WatchEngine;
@@ -98,13 +101,18 @@ public final class ManualWatchHook {
         Pending pending = enabled ? prepare(lane, origin, request, lines) : null;
         if (!lines.isEmpty()) synchronized (lastHeaders) { lastHeaders.put(lane + "\n" + origin, lines); }
         HttpResponse response = send.get();
-        if (pending != null) finish(runId, lane, pending);
+        if (pending != null) finish(runId, lane, pending, RequestLogText.of(request));
         return response;
     }
 
     private Pending prepare(String lane, String origin, HttpRequest request, List<String> ownLines) {
         WatchDefinition definition;
-        try { definition = match(request); } catch (RuntimeException failure) { return null; }
+        try { definition = match(request); }
+        catch (RuntimeException failure) {
+            CorestraLog.warn(CorestraLog.Area.WATCH, "", "Watch skipped on a manual send: watch lookup failed",
+                    CorestraLog.describe(failure));
+            return null;
+        }
         if (definition == null) return null;
         List<String> notes = new ArrayList<>();
         Map<String, String> variables = Map.of();
@@ -119,10 +127,11 @@ public final class ManualWatchHook {
             notes.add("BEFORE failed: " + describe(failure));
             before = WatchSnapshot.failed(System.currentTimeMillis(), 0, "BEFORE failed: " + describe(failure));
         }
+        RepeaterWatchHttpHandler.logBefore(definition.name(), before, RequestLogText.of(request));
         return new Pending(definition, variables, inherited, before, notes);
     }
 
-    private void finish(String runId, String lane, Pending pending) {
+    private void finish(String runId, String lane, Pending pending, String request) {
         WatchResult result;
         try {
             result = engine.complete(pending.definition, pending.variables, pending.inherited, pending.before, pending.notes);
@@ -132,6 +141,7 @@ public final class ManualWatchHook {
             result = new WatchResult(pending.definition.id(), pending.definition.name(), WatchResult.Status.ERROR, List.of(), false, 0,
                     pending.before, WatchSnapshot.failed(System.currentTimeMillis(), 0, "AFTER failed"), notes);
         }
+        RepeaterWatchHttpHandler.logResult(result, request);
         Result delivered = new Result(runId, lane, result);
         for (Consumer<Result> listener : listeners) {
             try { listener.accept(delivered); } catch (RuntimeException ignored) { /* listeners must not fail the manual send */ }
@@ -146,7 +156,11 @@ public final class ManualWatchHook {
         for (WatchDefinition definition : all) {
             if (definition == null || !definition.enabled() || !definition.probe().configured()) continue;
             try { if (WatchScopeMatcher.matches(definition.scope(), request.method(), host, path)) return definition; }
-            catch (RuntimeException invalidPattern) { /* same as Repeater Watch: skip a watch with an invalid scope */ }
+            catch (RuntimeException invalidPattern) {
+                // Same as Repeater Watch: skip a watch with an invalid scope.
+                CorestraLog.warn(CorestraLog.Area.WATCH, definition.name(), "Watch skipped: invalid scope pattern",
+                        CorestraLog.describe(invalidPattern));
+            }
         }
         return null;
     }

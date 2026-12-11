@@ -13,6 +13,7 @@ import dev.nquangit.corestra.access.matrix.SetupMode;
 import dev.nquangit.corestra.access.repository.InMemoryAccessRepository;
 import dev.nquangit.corestra.access.variable.RenderMode;
 import dev.nquangit.corestra.access.workspace.AccessWorkspace;
+import dev.nquangit.corestra.diagnostics.CorestraLog;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.persistence.FlowRepository;
 
@@ -103,6 +104,21 @@ public final class ScenarioManager {
             RenderMode renderMode) {
         Objects.requireNonNull(testCase, "testCase");
         Objects.requireNonNull(workspace, "workspace");
+        ScenarioPreparationResult result = prepare(testCase, workspace, env, legacy, renderMode);
+        if (testCase.setup().mode() != SetupMode.NONE) {
+            CorestraLog.report(result.failed() ? CorestraLog.Level.WARN : CorestraLog.Level.INFO, CorestraLog.Area.ACCESS,
+                    testCase.name(), (result.failed() ? "Scenario setup failed: " : "Scenario ready: ") + result.reason(),
+                    CorestraLog.details("mode", testCase.setup().mode(), "warnings", String.join("; ", result.warnings())));
+        }
+        return result;
+    }
+
+    private ScenarioPreparationResult prepare(
+            AccessTestCase testCase,
+            AccessWorkspace workspace,
+            Map<String, String> env,
+            Map<String, String> legacy,
+            RenderMode renderMode) {
         RenderMode mode = Objects.requireNonNullElse(renderMode, RenderMode.STRICT);
         SetupConfig setup = testCase.setup();
         if (setup.mode() == SetupMode.NONE) {
@@ -129,10 +145,10 @@ public final class ScenarioManager {
 
         FlowDefinition flow = setupFlow(setup.setupFlowId()).orElse(null);
         if (flow == null) {
-            return ScenarioPreparationResult.failed("Setup flow not found: " + setup.setupFlowId(), List.of());
+            return ScenarioPreparationResult.failed("Setup flow not found (deleted)", List.of());
         }
         if (!flow.enabled()) {
-            return ScenarioPreparationResult.failed("Setup flow is disabled: " + flow.id(), List.of());
+            return ScenarioPreparationResult.failed("Setup flow is disabled: " + flow.name(), List.of());
         }
 
         String untilBeforeStepId = setup.mode() == SetupMode.RUN_PREFIX ? setup.untilBeforeStepId() : "";

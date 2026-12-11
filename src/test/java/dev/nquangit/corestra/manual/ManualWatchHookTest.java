@@ -39,7 +39,18 @@ class ManualWatchHookTest {
         hook = new ManualWatchHook(() -> List.of(definition()), engine, new ExtractionService());
         hook.addListener(results::add);
     }
-    @AfterEach void restore() { ObjectFactoryLocator.FACTORY = old; }
+    @AfterEach void restore() { ObjectFactoryLocator.FACTORY = old; dev.nquangit.corestra.diagnostics.CorestraLog.install(null); }
+
+    @Test void manualSendProbesAreLogged() {
+        var log = new dev.nquangit.corestra.diagnostics.CorestraLog();
+        dev.nquangit.corestra.diagnostics.CorestraLog.install(log);
+        hook.setEnabled(true);
+        send("run-1", transfer("alice-cookie"));
+        List<String> messages = log.snapshot().reversed().stream().map(entry -> entry.message()).toList();
+        assertEquals(2, messages.size(), messages.toString());
+        assertTrue(messages.get(0).startsWith("BEFORE probe"), messages.toString());
+        assertTrue(messages.get(1).startsWith("AFTER probe: FAIL"), messages.toString());
+    }
 
     @Test void disabledHookAddsNoTraffic() {
         send("run-1", transfer("alice-cookie"));

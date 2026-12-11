@@ -39,6 +39,9 @@ class SessionSchedulerServiceTest {
             lookups.incrementAndGet();
             throw new IllegalStateException("token=do-not-expose");
         });
+        var log = new dev.nquangit.corestra.diagnostics.CorestraLog();
+        log.setRecordLevel(dev.nquangit.corestra.diagnostics.CorestraLog.Level.DEBUG);
+        dev.nquangit.corestra.diagnostics.CorestraLog.install(log);
         try (SessionSchedulerService service = new SessionSchedulerService(manager, clock(), timer, workers)) {
             assertEquals(SessionScheduledJob.Status.NOT_STARTED, job(service, "p1").status());
             service.start();
@@ -54,11 +57,23 @@ class SessionSchedulerServiceTest {
             assertEquals(1000, after.lastStartedAtEpochMillis());
             assertEquals(1000, after.lastCompletedAtEpochMillis());
             assertEquals("FAILED", after.lastOutcome());
+            var failure = log.snapshot().stream()
+                    .filter(entry -> entry.level() == dev.nquangit.corestra.diagnostics.CorestraLog.Level.ERROR)
+                    .findFirst().orElseThrow();
+            assertEquals(dev.nquangit.corestra.diagnostics.CorestraLog.Area.SCHEDULER, failure.area());
+            assertTrue(failure.message().startsWith("Startup refresh failed in "), failure.message());
+            assertTrue(failure.message().endsWith("; next check in 1s"), failure.message());
+            assertTrue(failure.trace().startsWith("S-"), failure.trace());
+            timer.periodicTasks.getFirst().run();
+            assertTrue(log.snapshot().stream().anyMatch(entry -> entry.message().startsWith("Skipped: waiting after")),
+                    log.snapshot().toString());
             assertFalse(service.snapshot().toString().contains("do-not-expose"));
             assertEquals(0, service.snapshot().queuedJobs());
             assertEquals(1, lookups.get());
             repository.deleteProfile("p1");
             assertTrue(service.snapshot().jobs().stream().noneMatch(row -> row.profileId().equals("p1")));
+        } finally {
+            dev.nquangit.corestra.diagnostics.CorestraLog.install(null);
         }
     }
 

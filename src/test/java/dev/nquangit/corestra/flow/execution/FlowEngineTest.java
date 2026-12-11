@@ -83,6 +83,33 @@ class FlowEngineTest {
         assertEquals(0, sends.get());
     }
 
+    @Test
+    void stepsAreLoggedAtDebugUnderARunTraceOrTheCallersTrace() {
+        var log = new dev.nquangit.corestra.diagnostics.CorestraLog();
+        log.setRecordLevel(dev.nquangit.corestra.diagnostics.CorestraLog.Level.DEBUG);
+        dev.nquangit.corestra.diagnostics.CorestraLog.install(log);
+        try {
+            FlowEngine engine = engineWith(alwaysSuccessClient(cannedResponse((short) 200, "OK", "{}")));
+            FlowDefinition flow = singleStepFlow(enabledStep("one", StepErrorStrategy.FAIL_FLOW));
+            engine.execute(flow, freshContext());
+            var entry = log.snapshot().getFirst();
+            assertEquals(dev.nquangit.corestra.diagnostics.CorestraLog.Area.FLOWISE, entry.area());
+            assertTrue(entry.message().contains("GET /test (example.com) -> HTTP 200"), entry.message());
+            assertTrue(entry.trace().startsWith("F-"), entry.trace());
+
+            engine.setLogArea(dev.nquangit.corestra.diagnostics.CorestraLog.Area.MANUAL_TESTING);
+            try (var outer = dev.nquangit.corestra.diagnostics.LogTrace.open("M-99")) {
+                engine.execute(flow, freshContext());
+            }
+            entry = log.snapshot().getFirst();
+            assertEquals("M-99", entry.trace(), "a caller's trace is kept");
+            assertEquals(dev.nquangit.corestra.diagnostics.CorestraLog.Area.MANUAL_TESTING, entry.area());
+            assertEquals("", dev.nquangit.corestra.diagnostics.LogTrace.current());
+        } finally {
+            dev.nquangit.corestra.diagnostics.CorestraLog.install(null);
+        }
+    }
+
     // -----------------------------------------------------------------------
     // Helpers
     // -----------------------------------------------------------------------
