@@ -146,7 +146,6 @@ public final class CorestraBootstrap {
                 new dev.nquangit.corestra.http.retry.LiveRetryEngine(Clock.systemUTC(), retryWaiter, retryGate),
                 retryGate, retryWaiter, trafficOrigin);
         globalRetryHandler.setSender(new MontoyaHttpClient(api, trafficOrigin));
-        globalRetryHandler.setDiagnostics(errorLog.sink(CorestraLog.Area.GLOBAL_RETRY));
         api.http().registerHttpHandler(globalRetryHandler);
         HttpClient routingHttpClient = new RoutingHttpClient(
                 settingsRepo::load,
@@ -178,6 +177,7 @@ public final class CorestraBootstrap {
                 actorIsolatedHttpClient,
                 flowLookup,
                 new ThreadSleeper());
+        accessFlowEngine.setLogArea(CorestraLog.Area.AUTH);
         FlowExecutionLog executionLog = new FlowExecutionLog();
         flowEngine.addExecutionListener(executionLog::record);
         accessFlowEngine.addExecutionListener(executionLog::record);
@@ -331,6 +331,7 @@ public final class CorestraBootstrap {
                 id -> manualRepository.loadAll().stream().filter(f -> f.id().equals(id)).findFirst();
         FlowEngine manualEngine = new FlowEngine(extractionService, injectionService, manualTransport,
                 manualLookup, new ThreadSleeper());
+        manualEngine.setLogArea(CorestraLog.Area.MANUAL_TESTING);
         FlowExecutionLog manualLog = new FlowExecutionLog(); manualEngine.addExecutionListener(manualLog::record);
         manualEngine.addExecutionListener(failedRuns(errorLog, CorestraLog.Area.MANUAL_TESTING, manualLookup));
         FlowWorkspaceController manualController = new FlowWorkspaceController(manualRepository, manualEngine);
@@ -503,7 +504,7 @@ public final class CorestraBootstrap {
         // trigger prerequisites and AFTER runs once downstream steps and aggregation are done.
         RepeaterWatchHttpHandler repeaterWatchHttpHandler = new RepeaterWatchHttpHandler(
                 watchRepository::load, watchEngine, extractionService, autoTriggerHttpHandler,
-                trafficOrigin, watchPanel::showResult, errorLog.sink(CorestraLog.Area.WATCH));
+                trafficOrigin, watchPanel::showResult, errorLog.sink(CorestraLog.Area.WATCH, CorestraLog.Level.WARN));
         registry.registerCloseable(repeaterWatchHttpHandler);
         api.http().registerHttpHandler(repeaterWatchHttpHandler);
 
