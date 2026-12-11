@@ -66,6 +66,47 @@ class FlowGroupsTest {
     }
 
     @Test
+    void moveFlowTakesTheTargetTabsGroupAndPosition() {
+        List<FlowDefinition> flows = List.of(flow("a"), flow("b"), flow("c"), flow("d"));
+        FlowGroup g = group("g", false, "b", "c");
+        List<FlowGroup> groups = List.of(g);
+
+        FlowGroups.Move into = FlowGroups.moveFlow(flows, groups, "d", new Tab(flows.get(1), g), true);
+        assertEquals(List.of("a", "b", "d", "c"), into.flowOrder());
+        assertEquals(List.of(group("g", false, "b", "c", "d")), into.groups());
+
+        FlowGroups.Move out = FlowGroups.moveFlow(flows, groups, "b", new Tab(flows.get(0), null), false);
+        assertEquals(List.of("b", "a", "c", "d"), out.flowOrder());
+        assertEquals(List.of(group("g", false, "c")), out.groups());
+
+        FlowGroups.Move onLabel = FlowGroups.moveFlow(flows, groups, "d", new Label(g, 2), false);
+        assertEquals(List.of("a", "d", "b", "c"), onLabel.flowOrder());
+        assertTrue(onLabel.groups().getFirst().contains("d"));
+
+        FlowGroups.Move toEnd = FlowGroups.moveFlow(flows, groups, "b", null, false);
+        assertEquals(List.of("a", "c", "d", "b"), toEnd.flowOrder());
+        assertEquals(List.of(group("g", false, "c")), toEnd.groups());
+
+        FlowGroups.Move self = FlowGroups.moveFlow(flows, groups, "b", new Tab(flows.get(1), g), true);
+        assertEquals(List.of("a", "b", "c", "d"), self.flowOrder());
+        assertEquals(groups, self.groups());
+    }
+
+    @Test
+    void moveGroupMovesTheWholeBlockAroundTabsOrOtherGroups() {
+        List<FlowDefinition> flows = List.of(flow("a"), flow("b"), flow("c"), flow("d"), flow("e"));
+        FlowGroup g = group("g", false, "b", "c");
+        FlowGroup h = group("h", true, "d", "e");
+        List<FlowGroup> groups = List.of(g, h);
+
+        assertEquals(List.of("b", "c", "a", "d", "e"), FlowGroups.moveGroup(flows, groups, "g", new Tab(flows.get(0), null), false));
+        assertEquals(List.of("a", "d", "e", "b", "c"), FlowGroups.moveGroup(flows, groups, "g", new Label(h, 2), true));
+        assertEquals(List.of("a", "d", "e", "b", "c"), FlowGroups.moveGroup(flows, groups, "g", new Tab(flows.get(3), h), true));
+        assertEquals(List.of("a", "d", "e", "b", "c"), FlowGroups.moveGroup(flows, groups, "g", null, false));
+        assertEquals(List.of("a", "b", "c", "d", "e"), FlowGroups.moveGroup(flows, groups, "g", new Tab(flows.get(2), g), true));
+    }
+
+    @Test
     void collapsedGroupShowsOnlyTheActiveFlow() {
         List<FlowDefinition> flows = List.of(flow("a"), flow("b"), flow("c"));
         FlowGroup g = group("g", true, "a", "b");

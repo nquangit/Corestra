@@ -18,6 +18,7 @@ import dev.nquangit.corestra.persistence.ProjectSettingsRepository;
 import dev.nquangit.corestra.ui.component.ChooserPopup;
 import dev.nquangit.corestra.ui.component.InlineEditor;
 import dev.nquangit.corestra.ui.component.UiTheme;
+import dev.nquangit.corestra.util.Duplicates;
 
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
@@ -45,9 +46,12 @@ import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Insets;
+import java.awt.Point;
+import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -100,6 +104,11 @@ public final class FlowTabsPanel extends JTabbedPane {
     private String workspaceFlowId;
     // What the tab strip shows, by tab index; the "+" pseudo-tab follows the last entry.
     private List<FlowGroups.Entry> entries = List.of();
+    // Drag state: the dragged tab or group label, and the tab index/side it would drop on.
+    private FlowGroups.Entry dragSource;
+    private int dropIndex = -1;
+    private boolean dropAfter;
+    private boolean suppressClick;
     private final ProjectSettingsRepository settingsRepo;
     private boolean refreshing = false;
     private java.util.function.Consumer<FlowDefinition> manualTestingAction;
@@ -312,6 +321,7 @@ public final class FlowTabsPanel extends JTabbedPane {
         JPopupMenu menu = buildTabContextMenu(flow, group);
         MouseAdapter handler = buildTabHandler(panel, menu, flow);
         installHandler(panel, handler, close);
+        installDrag(panel, new FlowGroups.Tab(flow, group), close);
 
         return panel;
     }
@@ -320,7 +330,7 @@ public final class FlowTabsPanel extends JTabbedPane {
         return new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
-                if (!SwingUtilities.isLeftMouseButton(e) || refreshing) return;
+                if (!SwingUtilities.isLeftMouseButton(e) || refreshing || suppressClick) return;
                 // By id: a rename committed by this click rebuilds the tabs and detaches this panel.
                 int i = indexOfFlowTab(flow.id());
                 if (i >= 0) setSelectedIndex(i);
@@ -464,7 +474,7 @@ public final class FlowTabsPanel extends JTabbedPane {
         for (FlowGroup g : others) {
             JMenuItem item = new JMenuItem(ChooserPopup.clip(g.name(), 60), colorSwatch(ACCENT_LIGHT[g.color()]));
             item.setToolTipText(g.name());
-            item.addActionListener(e -> saveGroups(FlowGroups.assign(groups(), flow.id(), g.id())));
+            item.addActionListener(e -> addToGroup(flow.id(), g.id()));
             menu.add(item);
         }
         return menu;
@@ -482,6 +492,142 @@ public final class FlowTabsPanel extends JTabbedPane {
         List<FlowGroup> groups = groups();
         groups.stream().filter(g -> g.id().equals(groupId)).findFirst()
                 .ifPresent(g -> saveGroups(FlowGroups.replace(groups, change.apply(g))));
+    }
+
+    private java.util.Optional<FlowGroup> group(String groupId) {
+        return groups().stream().filter(g -> g.id().equals(groupId)).findFirst();
+    }
+
+    private List<FlowDefinition> members(FlowGroup group) {
+        return controller.flows().stream().filter(f -> FlowGroups.groupOf(groups(), f.id())
+                .map(g -> g.id().equals(group.id())).orElse(false)).toList();
+    }
+
+    /** Moves the flow to the end of the group (out of any other group). */
+    void addToGroup(String flowId, String groupId) {
+        group(groupId).ifPresent(g -> {
+            List<FlowDefinition> members = members(g);
+            if (members.isEmpty()) { saveGroups(FlowGroups.assign(groups(), flowId, groupId)); return; }
+            FlowGroups.Move move = FlowGroups.moveFlow(controller.flows(), groups(), flowId,
+                    new FlowGroups.Tab(members.getLast(), g), true);
+            controller.reorderFlows(move.flowOrder());
+            saveGroups(move.groups());
+        });
+    }
+
+    private void chooseFlowForGroup(FlowGroup group) {
+        List<FlowGroup> groups = groups();
+        List<ChooserPopup.Option> options = new ArrayList<>();
+        for (FlowDefinition f : controller.flows()) {
+            java.util.Optional<FlowGroup> in = FlowGroups.groupOf(groups, f.id());
+            if (in.map(g -> g.id().equals(group.id())).orElse(false)) continue;
+            options.add(new ChooserPopup.Option(f.name(), in.map(g -> "in " + g.name()).orElse(""), false, false,
+                    () -> addToGroup(f.id(), group.id())));
+        }
+        String title = "Add flow to " + ChooserPopup.clip(group.name(), 40);
+        if (options.isEmpty()) {
+            MessageDialogs.showMessageDialog(this, "Every flow is already in this group.", title, JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        if (ChooserPopup.show(this, title, "Pick a flow · type to search", options)) return;
+        Object picked = MessageDialogs.showInputDialog(this, "Flow", title, JOptionPane.PLAIN_MESSAGE, null,
+                options.stream().map(ChooserPopup.Option::label).toArray(), options.getFirst().label());
+        options.stream().filter(o -> o.label().equals(picked)).findFirst().ifPresent(o -> o.onPick().run());
+    }
+
+    /** Copies every flow of the group into a new group placed right after it. */
+    void duplicateGroup(String groupId) {
+        group(groupId).ifPresent(g -> {
+            List<FlowDefinition> members = members(g);
+            if (members.isEmpty()) return;
+            List<String> names = new ArrayList<>(controller.flows().stream().map(FlowDefinition::name).toList());
+            List<String> copyIds = new ArrayList<>();
+            for (FlowDefinition f : members) {
+                FlowDefinition copy = copyOf(f, Duplicates.copyName(f.name(), names));
+                names.add(copy.name());
+                controller.addFlow(copy);
+                copyIds.add(copy.id());
+            }
+            FlowGroup copy = new FlowGroup(UUID.randomUUID().toString(),
+                    Duplicates.copyName(g.name(), groups().stream().map(FlowGroup::name).toList()),
+                    g.color(), false, copyIds);
+            List<FlowGroup> next = FlowGroups.add(groups(), copy);
+            controller.reorderFlows(FlowGroups.moveGroup(controller.flows(), next, copy.id(),
+                    new FlowGroups.Label(g, members.size()), true));
+            saveGroups(next);
+        });
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Drag and drop (flow tabs and group labels)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    private void installDrag(Component root, FlowGroups.Entry source, Component excluded) {
+        MouseAdapter drag = new MouseAdapter() {
+            private Point start;
+            @Override public void mousePressed(MouseEvent e) {
+                suppressClick = false;
+                start = SwingUtilities.isLeftMouseButton(e) ? e.getPoint() : null;
+            }
+            @Override public void mouseDragged(MouseEvent e) {
+                if (start == null || refreshing) return;
+                if (dragSource == null && start.distance(e.getPoint()) < 6) return;
+                dragSource = source;
+                updateDrop(SwingUtilities.convertPoint(e.getComponent(), e.getPoint(), FlowTabsPanel.this));
+            }
+            @Override public void mouseReleased(MouseEvent e) {
+                start = null;
+                if (dragSource == null) return;
+                updateDrop(SwingUtilities.convertPoint(e.getComponent(), e.getPoint(), FlowTabsPanel.this));
+                FlowGroups.Entry dragged = dragSource;
+                int index = dropIndex;
+                boolean after = dropAfter;
+                dragSource = null;
+                dropIndex = -1;
+                suppressClick = true;
+                repaint();
+                if (index >= 0) drop(dragged, index, after);
+            }
+        };
+        addDragListener(root, drag, excluded);
+    }
+
+    private static void addDragListener(Component root, MouseAdapter h, Component excluded) {
+        if (root == excluded) return;
+        root.addMouseListener(h);
+        root.addMouseMotionListener(h);
+        if (root instanceof Container c) {
+            for (Component child : c.getComponents()) addDragListener(child, h, excluded);
+        }
+    }
+
+    private void updateDrop(Point p) {
+        dropIndex = indexAtLocation(p.x, p.y);
+        dropAfter = dropIndex >= 0 && p.x > getBoundsAt(dropIndex).getCenterX();
+        repaint();
+    }
+
+    /** Applies a drop on tab {@code index} (the "+" tab = end of the strip). */
+    void drop(FlowGroups.Entry dragged, int index, boolean after) {
+        FlowGroups.Entry target = index < entries.size() ? entries.get(index) : null;
+        List<FlowGroup> groups = groups();
+        if (dragged instanceof FlowGroups.Tab tab) {
+            FlowGroups.Move move = FlowGroups.moveFlow(controller.flows(), groups, tab.flow().id(), target, after);
+            controller.reorderFlows(move.flowOrder());
+            if (!move.groups().equals(groups)) saveGroups(move.groups());
+        } else if (dragged instanceof FlowGroups.Label label) {
+            controller.reorderFlows(FlowGroups.moveGroup(controller.flows(), groups, label.group().id(), target, after));
+        }
+    }
+
+    @Override
+    public void paint(Graphics g) {
+        super.paint(g);
+        if (dragSource == null || dropIndex < 0 || dropIndex >= getTabCount()) return;
+        Rectangle r = getBoundsAt(dropIndex);
+        if (r == null) return;
+        g.setColor(UiTheme.pick(new Color(0x3B82F6), new Color(0x60A5FA)));
+        g.fillRect((dropAfter ? r.x + r.width : r.x) - 1, r.y, 3, r.height);
     }
 
     /** A group label: click toggles collapse, right-click offers rename/colour/ungroup. */
@@ -523,6 +669,14 @@ public final class FlowTabsPanel extends JTabbedPane {
                 + (group.collapsed() ? "expand" : "collapse"));
 
         JPopupMenu menu = new JPopupMenu();
+        JMenuItem addFlow = new JMenuItem("Add flow…");
+        addFlow.addActionListener(e -> SwingUtilities.invokeLater(() -> chooseFlowForGroup(group)));
+        menu.add(addFlow);
+        JMenuItem duplicate = new JMenuItem("Duplicate group");
+        duplicate.setToolTipText("Copies every flow of the group into a new group placed after it");
+        duplicate.addActionListener(e -> duplicateGroup(group.id()));
+        menu.add(duplicate);
+        menu.addSeparator();
         JMenuItem rename = new JMenuItem("Rename…");
         rename.addActionListener(e -> SwingUtilities.invokeLater(() -> {
             if (renameEditor != null) renameEditor.commit();
@@ -541,13 +695,14 @@ public final class FlowTabsPanel extends JTabbedPane {
 
         MouseAdapter handler = new MouseAdapter() {
             @Override public void mouseClicked(MouseEvent e) {
-                if (SwingUtilities.isLeftMouseButton(e) && !refreshing)
+                if (SwingUtilities.isLeftMouseButton(e) && !refreshing && !suppressClick)
                     updateGroup(group.id(), g -> g.withCollapsed(!g.collapsed()));
             }
             @Override public void mousePressed(MouseEvent e)  { if (e.isPopupTrigger()) menu.show(e.getComponent(), e.getX(), e.getY()); }
             @Override public void mouseReleased(MouseEvent e) { if (e.isPopupTrigger()) menu.show(e.getComponent(), e.getX(), e.getY()); }
         };
         installHandler(panel, handler, null);
+        installDrag(panel, label, null);
         return panel;
     }
 
@@ -627,14 +782,16 @@ public final class FlowTabsPanel extends JTabbedPane {
     }
 
     private void duplicateFlow(FlowDefinition flow) {
-        FlowDefinition copy = new FlowDefinition(
-                UUID.randomUUID().toString(),
-                flow.name() + " (copy)", flow.description(), flow.enabled(),
-                flow.steps(), flow.rules(), AggregationPlan.disabled(), FlowTriggerConfig.none());
+        FlowDefinition copy = copyOf(flow, flow.name() + " (copy)");
         saveColorIndex(copy.id(), controller.flows().size() % ACCENT_LIGHT.length);
         controller.addFlow(copy);
         FlowGroups.groupOf(groups(), flow.id()).ifPresent(g -> saveGroups(FlowGroups.assign(groups(), copy.id(), g.id())));
         controller.setActiveFlow(copy);
+    }
+
+    private static FlowDefinition copyOf(FlowDefinition flow, String name) {
+        return new FlowDefinition(UUID.randomUUID().toString(), name, flow.description(), flow.enabled(),
+                flow.steps(), flow.rules(), AggregationPlan.disabled(), FlowTriggerConfig.none());
     }
 
     private void deleteFlow(FlowDefinition flow) {
