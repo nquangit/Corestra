@@ -997,7 +997,7 @@ public final class SessionHandlerPanel extends JPanel {
         authFlowCombo.removeAllItems();
         authFlowCombo.addItem(new FlowOption("", "(none)"));
         List<FlowDefinition> flows = flowsSupplier.get();
-        List<String> labels = UniqueLabels.of(flows.stream().map(FlowDefinition::name).toList());
+        List<String> labels = UniqueLabels.of(flows.stream().map(dev.nquangit.corestra.flow.FlowGroups::displayName).toList());
         for (int i = 0; i < flows.size(); i++) {
             authFlowCombo.addItem(new FlowOption(flows.get(i).id(), labels.get(i)));
         }

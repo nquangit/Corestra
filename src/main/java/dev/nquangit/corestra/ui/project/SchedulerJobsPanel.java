@@ -127,7 +127,7 @@ public final class SchedulerJobsPanel extends JPanel implements AutoCloseable {
         void update(SessionSchedulerSnapshot snapshot, List<FlowDefinition> definitions) {
             jobs = snapshot.jobs();
             now = snapshot.capturedAtEpochMillis();
-            flowNames = definitions.stream().collect(Collectors.toMap(FlowDefinition::id, FlowDefinition::name,
+            flowNames = definitions.stream().collect(Collectors.toMap(FlowDefinition::id, dev.nquangit.corestra.flow.FlowGroups::displayName,
                     (first, second) -> first));
             fireTableDataChanged();
         }

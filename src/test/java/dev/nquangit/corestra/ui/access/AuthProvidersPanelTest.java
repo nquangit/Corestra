@@ -144,6 +144,25 @@ class AuthProvidersPanelTest {
                 AuthProvidersPanel.flowLabels(List.of(first, second)));
     }
 
+    @Test
+    @org.junit.jupiter.api.parallel.ResourceLock("FlowGroups")
+    void groupedFlowsShowTheGroupNameAndNumberOnlyFullDuplicates() {
+        FlowDefinition login = loginFlow();
+        FlowDefinition devLogin = new FlowDefinition("g-dev-login", "Login", "", true, login.steps(), null, null, null);
+        FlowDefinition devRefresh = new FlowDefinition("g-dev-refresh", "Refresh", "", true, login.steps(), null, null, null);
+        FlowDefinition copyLogin = new FlowDefinition("g-dev-login-2", "Login", "", true, login.steps(), null, null, null);
+        dev.nquangit.corestra.flow.FlowGroups.install(() -> List.of(
+                new dev.nquangit.corestra.flow.FlowGroup("g1", "dev auth", 0, false, List.of("g-dev-login", "g-dev-refresh")),
+                new dev.nquangit.corestra.flow.FlowGroup("g2", "dev auth", 0, false, List.of("g-dev-login-2"))));
+        try {
+            assertEquals(java.util.Map.of("login-flow", "Login", "g-dev-login", "dev auth → Login #1",
+                            "g-dev-refresh", "dev auth → Refresh", "g-dev-login-2", "dev auth → Login #2"),
+                    AuthProvidersPanel.flowLabels(List.of(login, devLogin, devRefresh, copyLogin)));
+        } finally {
+            dev.nquangit.corestra.flow.FlowGroups.install(List::of);
+        }
+    }
+
     private static JPanel constructForm(AuthProviderFormModel model, List<FlowDefinition> flows) throws Exception {
         Class<?> formClass = Class.forName(
                 "dev.nquangit.corestra.ui.access.AuthProvidersPanel$AuthProviderFormPanel");

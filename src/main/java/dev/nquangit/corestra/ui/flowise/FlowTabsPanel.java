@@ -540,11 +540,10 @@ public final class FlowTabsPanel extends JTabbedPane {
         group(groupId).ifPresent(g -> {
             List<FlowDefinition> members = members(g);
             if (members.isEmpty()) return;
-            List<String> names = new ArrayList<>(controller.flows().stream().map(FlowDefinition::name).toList());
             List<String> copyIds = new ArrayList<>();
             for (FlowDefinition f : members) {
-                FlowDefinition copy = copyOf(f, Duplicates.copyName(f.name(), names));
-                names.add(copy.name());
+                // Only the group name gets "(copy)"; labels show "Group → Flow", so copies stay distinct.
+                FlowDefinition copy = copyOf(f, f.name());
                 controller.addFlow(copy);
                 copyIds.add(copy.id());
             }

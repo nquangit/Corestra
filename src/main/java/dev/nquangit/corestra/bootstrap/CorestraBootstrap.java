@@ -129,6 +129,7 @@ public final class CorestraBootstrap {
         dev.nquangit.corestra.http.transform.JwtExpiry.setEnabled(jwtExpiry);
         dev.nquangit.corestra.http.inject.AwsSigV4Signer.useBurpEncoding(
                 text -> burp.api.montoya.core.ByteArray.byteArray(text).getBytes());
+        dev.nquangit.corestra.flow.FlowGroups.install(() -> settingsRepo.load().flowGroups());
         TransformGroups.install(() -> settingsRepo.load().transformGroups(),
                 groups -> settingsRepo.save(settingsRepo.load().withTransformGroups(groups)));
         var trafficOrigin = new CorestraTrafficOrigin();
