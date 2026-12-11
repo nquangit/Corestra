@@ -108,13 +108,25 @@ final class LaneBar extends JPanel {
 
     /**
      * One actor: colour dot, name (ellipsis), muted session label, last-run summary and ×, in a rounded border tinted by the
-     * actor colour. The selected chip is filled with the actor colour (contrasting text) so the active actor stands out.
+     * actor colour. The selected chip keeps the same colours and gets a bold name plus an orange bar along its bottom edge
+     * (like a selected Burp tab), the same while focused or locked during a run.
      */
     final class Chip extends JPanel {
         final ManualLane lane;
         private final Color accent;
         private final JLabel name, sessionLabel;
-        final JLabel summary = new JLabel();
+        // Rounded, softly tinted badge; never opaque, so it blends with the chip tint.
+        final JLabel summary = new JLabel() {
+            @Override protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                Color c = getForeground();
+                g2.setColor(new Color(c.getRed(), c.getGreen(), c.getBlue(), 30));
+                g2.fillRoundRect(0, 1, getWidth(), getHeight() - 2, getHeight() - 2, getHeight() - 2);
+                g2.dispose();
+                super.paintComponent(g);
+            }
+        };
         final JButton close = new JButton("×");
         final JPopupMenu menu = new JPopupMenu();
         private boolean selected;
@@ -124,15 +136,15 @@ final class LaneBar extends JPanel {
             setName("laneChip");
             setOpaque(false); setFocusable(true);
             setLayout(new BoxLayout(this, BoxLayout.X_AXIS));
-            setBorder(BorderFactory.createEmptyBorder(2, 7, 2, laneCount > 1 ? 3 : 8));
+            setBorder(BorderFactory.createEmptyBorder(2, 7, 4, laneCount > 1 ? 3 : 8)); // bottom room for the selection bar
             name = capped(lane.name(), new Dot(accent), NAME_WIDTH);
             name.setIconTextGap(5);
             sessionLabel = capped(" · " + session, null, SESSION_WIDTH);
             sessionLabel.setForeground(UiTheme.pick(new Color(0x6B6B6B), new Color(0x9AA3AD)));
             sessionLabel.setFont(sessionLabel.getFont().deriveFont(sessionLabel.getFont().getSize2D() - 1f));
-            summary.setName("laneSummary"); summary.setOpaque(true); summary.setVisible(false);
+            summary.setName("laneSummary"); summary.setOpaque(false); summary.setVisible(false);
             summary.setFont(summary.getFont().deriveFont(Font.BOLD, summary.getFont().getSize2D() - 1f));
-            summary.setBorder(BorderFactory.createEmptyBorder(0, 4, 0, 4));
+            summary.setBorder(BorderFactory.createEmptyBorder(0, 6, 0, 6));
             add(name); add(sessionLabel); add(Box.createHorizontalStrut(4)); add(summary);
             String tip = lane.name() + " — " + description + ". Click to select; double-click or Enter to edit; right-click for more.";
             setToolTipText(tip); name.setToolTipText(tip); sessionLabel.setToolTipText(tip);
@@ -181,10 +193,6 @@ final class LaneBar extends JPanel {
         void setSelected(boolean value) {
             selected = value;
             name.setFont(name.getFont().deriveFont(value ? Font.BOLD : Font.PLAIN));
-            Color ink = value ? contrast(accent) : UIManager.getColor("Label.foreground");
-            name.setForeground(ink); close.setForeground(ink);
-            name.setIcon(new Dot(value ? ink : accent));
-            sessionLabel.setForeground(value ? ink : UiTheme.pick(new Color(0x6B6B6B), new Color(0x9AA3AD)));
             getAccessibleContext().setAccessibleDescription(value ? "selected" : null);
             revalidate(); repaint();
         }
@@ -203,12 +211,6 @@ final class LaneBar extends JPanel {
                 case RUNNING -> UiTheme.pick(new Color(0x8A6100), new Color(0xF5CE68));
                 default -> UiTheme.pick(new Color(0x5B6778), new Color(0xA6B0BD));
             });
-            summary.setBackground(switch (state) {
-                case FAILED -> UiTheme.pick(new Color(0xFDE7EA), new Color(0x3D2028));
-                case COMPLETED -> UiTheme.pick(new Color(0xE3F5EA), new Color(0x103321));
-                case RUNNING -> UiTheme.pick(new Color(0xFFF4D6), new Color(0x3F340F));
-                default -> UiTheme.pick(new Color(0xEEF0F3), new Color(0x2B3648));
-            });
             revalidate(); repaint();
         }
 
@@ -221,23 +223,18 @@ final class LaneBar extends JPanel {
             Graphics2D g2 = (Graphics2D) g.create();
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             int r = accent.getRed(), gr = accent.getGreen(), b = accent.getBlue();
-            // Selected: solid actor colour; others: a faint tint, so the active actor is obvious at a glance.
-            g2.setColor(selected ? accent : new Color(r, gr, b, 14));
+            g2.setColor(new Color(r, gr, b, 18));
             g2.fillRoundRect(0, 0, getWidth(), getHeight(), 10, 10);
-            g2.setColor(selected ? accent.darker() : new Color(r, gr, b, 110));
-            g2.setStroke(new BasicStroke(selected ? 2f : 1f));
-            g2.drawRoundRect(1, 1, getWidth() - 3, getHeight() - 3, 10, 10);
-            if (selected) g2.setColor(contrast(accent));
-            if (isFocusOwner()) { g2.setStroke(new BasicStroke(1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 1f, new float[]{2f}, 0f)); g2.drawRoundRect(2, 2, getWidth() - 5, getHeight() - 5, 8, 8); }
+            g2.setColor(new Color(r, gr, b, 110));
+            g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 10, 10);
+            if (selected) { g2.setColor(SELECTED_BAR); g2.fillRoundRect(5, getHeight() - 4, getWidth() - 10, 3, 3, 3); g2.setColor(new Color(r, gr, b, 110)); }
+            if (isFocusOwner()) { g2.setStroke(new BasicStroke(1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 1f, new float[]{2f}, 0f)); g2.drawRoundRect(2, 2, getWidth() - 5, getHeight() - 8, 8, 8); }
             g2.dispose();
         }
     }
 
-    /** Black or white, whichever reads better on {@code background}. */
-    static Color contrast(Color background) {
-        double luminance = (0.299 * background.getRed() + 0.587 * background.getGreen() + 0.114 * background.getBlue()) / 255;
-        return luminance > 0.6 ? new Color(0x111827) : Color.WHITE;
-    }
+    /** Burp-style orange selection bar; not red, which means "failed" elsewhere in Manual Testing. */
+    static final Color SELECTED_BAR = new Color(0xFF6633);
 
     /** Caps a label's width; Swing then elides the text with "…". */
     private static JLabel capped(String text, Icon icon, int width) {

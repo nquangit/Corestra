@@ -625,52 +625,83 @@ public final class StepListPanel extends JPanel {
     }
 
     /**
-     * One pill per lane: lane-colour dot, actor name (dropped when the row is too narrow) and the HTTP status, or ✗ / … / —
-     * without one. The focused (viewed) actor's pill is filled and outlined thicker. Tooltip = the pill under the mouse.
+     * One pill per lane: lane-colour dot, actor name and the HTTP status, or ✗ / … / — without one. The focused (viewed)
+     * actor's pill is tinted and outlined thicker. Pills wrap onto a second line when there are more than 3 actors; when
+     * they still do not fit, names are dropped, then trailing pills fold into a "+N" pill. Tooltip = the pill under the mouse.
      */
     static JComponent lanePills(List<ManualRunProgress.Status> statuses, List<Color> colors, List<String> names, int focus, boolean dark, Font base) {
         Font font = base == null ? new Font(Font.DIALOG, Font.BOLD, 11) : base.deriveFont(Font.BOLD, base.getSize2D() - 1.5f);
+        int lines = statuses.size() > 3 ? 2 : 1;
         JComponent pills = new JComponent() {
-            private static final int GAP = 4, DOT = 8, PAD = 5;
-            String name(int i) { String n = i < names.size() ? names.get(i) : "Actor " + (i + 1); return n.length() > 10 ? n.substring(0, 9) + "…" : n; }
+            private static final int GAP = 4, VGAP = 2, DOT = 8, PAD = 5;
+            String fullName(int i) { return i < names.size() ? names.get(i) : "Actor " + (i + 1); }
+            String name(int i) { String n = fullName(i); return n.length() > 10 ? n.substring(0, 9) + "…" : n; }
+            int lineHeight(FontMetrics fm) { return fm.getHeight() + 2; }
             int width(FontMetrics fm, int i, boolean named) {
                 return PAD + DOT + 3 + (named ? fm.stringWidth(name(i) + " ") : 0) + fm.stringWidth(pillText(statuses.get(i))) + PAD;
             }
-            boolean named(FontMetrics fm) {
-                int total = 0; for (int i = 0; i < statuses.size(); i++) total += width(fm, i, true) + GAP;
-                return total <= getWidth();
+            int plusWidth(FontMetrics fm, int hidden) { return PAD + fm.stringWidth("+" + hidden) + PAD; }
+            /** Pill boxes (null = folded into "+N"; the extra last entry is the "+N" box or null) and whether names fit. */
+            record Layout(List<Rectangle> boxes, boolean named) { }
+            Layout layout(FontMetrics fm) {
+                List<Rectangle> named = place(fm, true, 0);
+                if (named.getLast() == null) return new Layout(named, true);
+                List<Rectangle> compact = place(fm, false, 0);
+                return new Layout(compact.getLast() == null ? compact : place(fm, false, plusWidth(fm, statuses.size()) + GAP), false);
+            }
+            List<Rectangle> place(FontMetrics fm, boolean named, int reserve) {
+                List<Rectangle> out = new ArrayList<>(); int x = 0, line = 0, h = lineHeight(fm), hidden = 0;
+                for (int i = 0; i < statuses.size(); i++) {
+                    int w = width(fm, i, named), limit = getWidth() - (line == lines - 1 ? reserve : 0);
+                    if (hidden == 0 && x > 0 && x + w > limit && line < lines - 1) { line++; x = 0; limit = getWidth() - (line == lines - 1 ? reserve : 0); }
+                    if (hidden > 0 || x + w > limit) { hidden++; out.add(null); continue; }
+                    out.add(new Rectangle(x, line * (h + VGAP), w, h)); x += w + GAP;
+                }
+                out.add(hidden == 0 ? null : new Rectangle(x, line * (h + VGAP), plusWidth(fm, hidden), h));
+                return out;
             }
             @Override public Dimension getPreferredSize() {
-                FontMetrics fm = getFontMetrics(font); int total = 0;
-                for (int i = 0; i < statuses.size(); i++) total += width(fm, i, false) + GAP;
-                return new Dimension(total, fm.getHeight() + 2);
+                FontMetrics fm = getFontMetrics(font); int widest = 0;
+                for (int i = 0; i < statuses.size(); i++) widest = Math.max(widest, width(fm, i, false));
+                return new Dimension(widest, lines * lineHeight(fm) + (lines - 1) * VGAP);
             }
             @Override public String getToolTipText(MouseEvent e) {
-                FontMetrics fm = getFontMetrics(font); boolean named = named(fm); int x = 0;
-                for (int i = 0; i < statuses.size(); i++) {
-                    int w = width(fm, i, named);
-                    if (e.getX() >= x && e.getX() < x + w) return (i < names.size() ? names.get(i) : "Actor " + (i + 1)) + ": " + progressTooltip(statuses.get(i));
-                    x += w + GAP;
+                var boxes = layout(getFontMetrics(font)).boxes();
+                for (int i = 0; i < statuses.size(); i++)
+                    if (boxes.get(i) != null && boxes.get(i).contains(e.getPoint())) return fullName(i) + ": " + progressTooltip(statuses.get(i));
+                var plus = boxes.getLast();
+                if (plus != null && plus.contains(e.getPoint())) {
+                    List<String> tips = new ArrayList<>();
+                    for (int i = 0; i < statuses.size(); i++) if (boxes.get(i) == null) tips.add(fullName(i) + ": " + progressTooltip(statuses.get(i)));
+                    return String.join(" | ", tips);
                 }
                 return getToolTipText();
             }
             @Override protected void paintComponent(Graphics g) {
                 Graphics2D g2 = (Graphics2D) g.create();
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g2.setFont(font); FontMetrics fm = g2.getFontMetrics(); boolean named = named(fm);
-                int h = getHeight() - 1, x = 0;
+                g2.setFont(font); FontMetrics fm = g2.getFontMetrics();
+                var layout = layout(fm); var boxes = layout.boxes(); boolean named = layout.named();
+                Color ink = dark ? new Color(0xE1E8F0) : new Color(0x34435B);
                 for (int i = 0; i < statuses.size(); i++) {
-                    int w = width(fm, i, named); Color lane = colors.isEmpty() ? Color.GRAY : colors.get(i % colors.size());
+                    Rectangle r = boxes.get(i); if (r == null) continue;
+                    Color lane = colors.isEmpty() ? Color.GRAY : colors.get(i % colors.size());
                     boolean focused = i == focus;
                     g2.setColor(focused ? new Color(lane.getRed(), lane.getGreen(), lane.getBlue(), 60) : (dark ? new Color(0x1E2430) : Color.WHITE));
-                    g2.fillRoundRect(x, 0, w, h, h, h);
+                    g2.fillRoundRect(r.x, r.y, r.width, r.height, r.height, r.height);
                     g2.setColor(lane); g2.setStroke(new BasicStroke(focused ? 2f : 1f));
-                    g2.drawRoundRect(x, 0, w - 1, h - 1, h, h);
-                    g2.fillOval(x + PAD, (h - DOT) / 2, DOT, DOT);
-                    int tx = x + PAD + DOT + 3, ty = (h - fm.getHeight()) / 2 + fm.getAscent();
-                    if (named) { g2.setColor(dark ? new Color(0xE1E8F0) : new Color(0x34435B)); g2.drawString(name(i) + " ", tx, ty); tx += fm.stringWidth(name(i) + " "); }
+                    g2.drawRoundRect(r.x, r.y, r.width - 1, r.height - 1, r.height, r.height);
+                    g2.fillOval(r.x + PAD, r.y + (r.height - DOT) / 2, DOT, DOT);
+                    int tx = r.x + PAD + DOT + 3, ty = r.y + (r.height - fm.getHeight()) / 2 + fm.getAscent();
+                    if (named) { g2.setColor(ink); g2.drawString(name(i) + " ", tx, ty); tx += fm.stringWidth(name(i) + " "); }
                     g2.setColor(pillColor(statuses.get(i), dark)); g2.drawString(pillText(statuses.get(i)), tx, ty);
-                    x += w + GAP;
+                }
+                Rectangle plus = boxes.getLast();
+                if (plus != null) {
+                    long hidden = boxes.subList(0, statuses.size()).stream().filter(java.util.Objects::isNull).count();
+                    g2.setColor(dark ? new Color(0x6F7782) : new Color(0xB8C0CC)); g2.setStroke(new BasicStroke(1f));
+                    g2.drawRoundRect(plus.x, plus.y, plus.width - 1, plus.height - 1, plus.height, plus.height);
+                    g2.setColor(ink); g2.drawString("+" + hidden, plus.x + PAD, plus.y + (plus.height - fm.getHeight()) / 2 + fm.getAscent());
                 }
                 g2.dispose();
             }
