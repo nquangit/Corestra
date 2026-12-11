@@ -33,6 +33,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SessionManagerTest {
@@ -247,6 +248,43 @@ class SessionManagerTest {
         SessionTrafficContext other = new SessionTrafficContext("PROXY", true, "GET", "h", "/", List.of("X-Corestra-User: Alice"), "");
         assertEquals(enabled.id(), manager.selectProfile(alice).profile().orElseThrow().id());
         assertTrue(manager.selectProfile(other).profile().map(p -> !p.id().equals(enabled.id())).orElse(true));
+    }
+
+    @Test
+    void renameLinkedProfileFollowsTheAuthProfileWhileNameAndRuleAreGenerated() {
+        SessionProfileRepository repository = new SessionProfileRepository();
+        SessionManager manager = manager(repository);
+        SessionProfile alice = manager.createLinkedProfile("auth-1", "Alice").orElseThrow();
+
+        assertTrue(manager.renameLinkedProfile("auth-1", "Alice", "Alice Admin"));
+        SessionProfile renamed = repository.profile(alice.id()).orElseThrow();
+        assertEquals("Alice Admin", renamed.name());
+        assertEquals(List.of(new SessionScopeCriterion(SessionCriterionType.HEADER, "X-Corestra-User", "^Alice Admin$")),
+                renamed.scope().criteria());
+
+        // User-edited name and rule stay as they are.
+        SessionScope custom = SessionScope.custom(List.of(new SessionScopeCriterion(SessionCriterionType.HEADER, "X-Corestra-User", "^admin$")));
+        manager.saveProfile(renamed.withConfig("My session", custom, renamed.authConfig(), renamed.scheduler(), List.of(), List.of()));
+        assertFalse(manager.renameLinkedProfile("auth-1", "Alice Admin", "Root"));
+        assertEquals("My session", repository.profile(alice.id()).orElseThrow().name());
+        assertEquals(custom, repository.profile(alice.id()).orElseThrow().scope());
+        assertFalse(manager.renameLinkedProfile("auth-404", "x", "y"));
+    }
+
+    @Test
+    void anAuthProfileCanBackOnlyOneSessionProfile() {
+        SessionProfileRepository repository = new SessionProfileRepository();
+        SessionManager manager = manager(repository);
+        SessionProfile alice = manager.createLinkedProfile("auth-1", "Alice").orElseThrow();
+        SessionProfile other = profile("other", "Other", SessionScope.custom(List.of()));
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> manager.saveProfile(other.withLinkedAuthProfileId("auth-1")));
+        assertTrue(error.getMessage().contains("Alice"));
+        manager.saveProfile(alice.withEnabled(true)); // re-saving the owner is fine
+
+        SessionProfile copy = manager.duplicateProfile(alice.id());
+        assertEquals("", copy.linkedAuthProfileId());
     }
 
     @Test

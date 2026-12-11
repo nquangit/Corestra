@@ -261,7 +261,8 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   handles, before injection rules. Ctrl+Alt+S "Select session" (`actions.SessionSelectAction`) lists every Session
   profile and sets the headers `session.SessionTargeting` plans from its scope (never Host; unmet host/other
   non-header conditions → shown, not pickable; `ChooserPopup.Option` with null onPick). New Auth Profiles create a disabled linked Session profile scoped by
-  `X-Corestra-User` (`SessionManager.createLinkedProfile`). Flowise flow tab "Create Auth Provider from Flow…"
+  `X-Corestra-User` (`SessionManager.createLinkedProfile`); a form rename follows via `renameLinkedProfile` (only a still-generated
+  name/criterion changes). One Session profile per Auth Profile (`saveProfile` refuses a second link; duplicates start unlinked). Flowise flow tab "Create Auth Provider from Flow…"
   → `ui.access.AuthProviderEditor.createFromFlow` (flow preselected as login flow; Access `TemplateRenderer` keeps a lone `}}` literal); the marker is stripped in `RoutingHttpClient` and
   `CorestraSessionHttpHandler` so it never reaches the target.
 - Form dialogs: `ui.component.FormDialogs.showForm` (resizable, screen-bounded, commits cell edits,

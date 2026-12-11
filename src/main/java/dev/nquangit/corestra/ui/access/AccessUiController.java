@@ -105,6 +105,7 @@ public final class AccessUiController {
     private final Consumer<FlowDefinition> flowUpdater;
     private final FlowTargetHasher flowTargetHasher = new FlowTargetHasher();
     private volatile Consumer<AuthProfile> authProfileCreatedListener = ignored -> { };
+    private volatile java.util.function.BiConsumer<AuthProfile, AuthProfile> authProfileRenamedListener = (before, after) -> { };
     private volatile Consumer<String> authProfileDeletedListener = ignored -> { };
 
     /**
@@ -493,9 +494,16 @@ public final class AccessUiController {
         Objects.requireNonNull(form, "form");
         String id = normalizeExistingOrNew(existingId, "auth");
         AuthProfile profile = form.toAuthProfile(id);
-        boolean created = repository.authProfile(id).isEmpty();
+        Optional<AuthProfile> previous = repository.authProfile(id);
         repository.saveAuthProfile(profile);
-        if (created) notifyAuthProfileCreated(profile);
+        if (previous.isEmpty()) notifyAuthProfileCreated(profile);
+        else if (!previous.get().name().equals(profile.name())) {
+            try {
+                authProfileRenamedListener.accept(previous.get(), profile);
+            } catch (RuntimeException ignored) {
+                // The Auth Profile is already saved; a failing follow-up must not report the save as failed.
+            }
+        }
         return profile;
     }
 
@@ -505,6 +513,11 @@ public final class AccessUiController {
      */
     public void setAuthProfileCreatedListener(Consumer<AuthProfile> listener) {
         authProfileCreatedListener = Objects.requireNonNull(listener, "listener");
+    }
+
+    /** Sets the callback run after a form save renames an existing Auth Profile (before, after). */
+    public void setAuthProfileRenamedListener(java.util.function.BiConsumer<AuthProfile, AuthProfile> listener) {
+        authProfileRenamedListener = Objects.requireNonNull(listener, "listener");
     }
 
     private void notifyAuthProfileCreated(AuthProfile profile) {

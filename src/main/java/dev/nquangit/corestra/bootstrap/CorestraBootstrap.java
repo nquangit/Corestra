@@ -311,6 +311,12 @@ public final class CorestraBootstrap {
         accessUiController.setAuthProfileCreatedListener(profile -> sessionManager
                 .createLinkedProfile(profile.id(), profile.name())
                 .ifPresent(created -> javax.swing.SwingUtilities.invokeLater(sessionHandlerPanel::refreshProfiles)));
+        // Renaming the actor renames its linked Session profile and X-Corestra-User rule while they are still generated.
+        accessUiController.setAuthProfileRenamedListener((before, after) -> {
+            if (sessionManager.renameLinkedProfile(after.id(), before.name(), after.name())) {
+                javax.swing.SwingUtilities.invokeLater(sessionHandlerPanel::refreshProfiles);
+            }
+        });
         // Deleting the actor removes its linked Session Handler profile(s) too.
         accessUiController.setAuthProfileDeletedListener(id -> {
             if (sessionManager.deleteLinkedProfiles(id) > 0) {
