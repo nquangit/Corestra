@@ -11,6 +11,8 @@ import dev.nquangit.corestra.ui.component.FormDialogs;
 import dev.nquangit.corestra.ui.component.BulkDelete;
 import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.WrappedText;
+import dev.nquangit.corestra.ui.component.LiveResendFields;
+import dev.nquangit.corestra.access.auth.analysis.AuthProviderFlowAnalyzer;
 import dev.nquangit.corestra.ui.component.StableSidebarSplitPane;
 
 import dev.nquangit.corestra.persistence.ProjectSettingsRepository;
@@ -125,8 +127,9 @@ public final class SessionHandlerPanel extends JPanel {
     private final JComboBox<AuthRetryPolicy> reloginPolicyCombo = new JComboBox<>(
             new AuthRetryPolicy[]{AuthRetryPolicy.LOGIN_AND_RETRY_ONCE, AuthRetryPolicy.NO_RETRY});
     private final AuthOutcomeRulesTable failureRulesTable = new AuthOutcomeRulesTable("Failure Rules", List.of(), false);
+    private final LiveResendFields liveResendFields = new LiveResendFields(this::saveCurrentProfileAfterStoppingEditors);
     private final JPanel standaloneReloginSection = new JPanel(new BorderLayout(0, 6));
-    private final JLabel linkedReloginHint = new JLabel("Re-login follows the linked Auth Provider's failure rules.");
+    private final JLabel linkedReloginHint = new JLabel("Re-login and live resend follow the linked Auth Provider (Failure Rules, Target retry, Live resend).");
     private final JComboBox<SessionScopeMode> scopeModeCombo = new JComboBox<>(SessionScopeMode.values());
     private final JCheckBox schedulerEnabledCheck = new JCheckBox("Scheduled re-auth");
     private final JTextField schedulerIntervalField = new JTextField();
@@ -1085,6 +1088,7 @@ public final class SessionHandlerPanel extends JPanel {
             ttlField.setText(Long.toString(profile.authConfig().ttlSeconds()));
             reloginPolicyCombo.setSelectedItem(profile.authConfig().retryPolicy());
             failureRulesTable.setRules(profile.authConfig().failureRules());
+            liveResendFields.setPolicy(profile.authConfig().liveResend());
             scopeModeCombo.setSelectedItem(profile.scope().mode());
             schedulerEnabledCheck.setSelected(profile.scheduler().enabled());
             schedulerIntervalField.setText(Long.toString(profile.scheduler().intervalSeconds()));
@@ -1255,7 +1259,7 @@ public final class SessionHandlerPanel extends JPanel {
                     authSourceCombo.getSelectedItem() == AuthSourceMode.LINKED_AUTH_PROFILE
                             ? SessionAuthSource.LINKED : SessionAuthSource.STANDALONE,
                     selectedLinkedAuthProfileId(),
-                    readAuthConfig(),
+                    readAuthConfig(existing),
                     readSchedulerConfig(),
                     existing.state(),
                     readInjectionRules(),
@@ -1263,7 +1267,9 @@ public final class SessionHandlerPanel extends JPanel {
             sessionManager.saveProfile(saved);
             updateProfileListElement(saved);
             updateBindStrip(); // the list update above fires no selection event, so the strip would keep the old mode
-            setStatus("Saved");
+            setStatus(saved.linkedMode() ? "Saved" : AuthProviderFlowAnalyzer
+                    .liveResendRisk(saved.authConfig().retryPolicy(), saved.authConfig().liveResend())
+                    .map(risk -> "Saved. Warning: " + risk).orElse("Saved"));
             return true;
         } catch (RuntimeException exception) {
             setStatus("Not saved: " + exception.getMessage());
@@ -1278,10 +1284,13 @@ public final class SessionHandlerPanel extends JPanel {
         return criteriaModel.scope(mode == null ? SessionScopeMode.BURP_TARGET_SCOPE : mode);
     }
 
-    private SessionAuthConfig readAuthConfig() {
+    private SessionAuthConfig readAuthConfig(SessionProfile existing) {
         FlowOption option = (FlowOption) authFlowCombo.getSelectedItem();
+        boolean linked = authSourceCombo.getSelectedItem() == AuthSourceMode.LINKED_AUTH_PROFILE;
         return new SessionAuthConfig(option == null ? "" : option.id(), parseLong(ttlField.getText(), 0L), List.of(),
-                failureRulesTable.failureRules(), selectedReloginPolicy());
+                failureRulesTable.failureRules(), selectedReloginPolicy(),
+                // linked profiles use the provider's policy; hidden fields must never block their saves
+                linked ? existing.authConfig().liveResend() : liveResendFields.policy());
     }
 
     private AuthRetryPolicy selectedReloginPolicy() {
@@ -1493,7 +1502,14 @@ public final class SessionHandlerPanel extends JPanel {
                 + " Leave the table empty to rely on TTL only.");
         header.add(title);
         header.add(reloginPolicyCombo);
-        standaloneReloginSection.add(header, BorderLayout.NORTH);
+        JPanel liveResendRow = new JPanel(new BorderLayout(6, 0));
+        liveResendRow.add(new JLabel("Live resend:"), BorderLayout.WEST);
+        liveResendRow.add(liveResendFields, BorderLayout.CENTER);
+        JPanel north = new JPanel(new BorderLayout(0, 4));
+        north.add(header, BorderLayout.NORTH);
+        north.add(liveResendRow, BorderLayout.CENTER);
+        north.add(new WrappedText(LiveResendFields.HINT), BorderLayout.SOUTH);
+        standaloneReloginSection.add(north, BorderLayout.NORTH);
         standaloneReloginSection.add(failureRulesTable, BorderLayout.CENTER);
 
         GridBagConstraints gbc = new GridBagConstraints();

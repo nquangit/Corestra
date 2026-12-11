@@ -7,6 +7,7 @@ import dev.nquangit.corestra.access.auth.runtime.AuthInjectionRuleRenderer;
 import dev.nquangit.corestra.access.auth.AuthProvider;
 import dev.nquangit.corestra.access.auth.AuthRetryPolicy;
 import dev.nquangit.corestra.access.auth.AuthState;
+import dev.nquangit.corestra.access.auth.LiveResendPolicy;
 import dev.nquangit.corestra.access.auth.runtime.AuthFlowPurpose;
 import dev.nquangit.corestra.access.variable.DefaultRuntimeValueProvider;
 import dev.nquangit.corestra.access.variable.RenderMode;
@@ -30,6 +31,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -100,8 +102,29 @@ public final class AuthProviderFlowAnalyzer {
                             + "Authentication will run again whenever state is required."));
         }
 
+        liveResendRisk(provider.targetRetryPolicy(), provider.liveResend()).ifPresent(detail ->
+                issues.add(new AuthProviderFlowIssue(Severity.WARNING, LIVE_RESEND_RISK_TITLE, detail)));
+
         List<AuthInjectionSuggestion> suggestions = suggestions(outputs);
         return new AuthProviderFlowAnalysis(outputs, List.copyOf(requiredInputs), suggestions, issues);
+    }
+
+    /**
+     * Why a live re-login with {@code retry} and {@code policy} may replay a state-changing request, or empty when
+     * it cannot: retry is off, or only GET/HEAD/OPTIONS are resent and logout-like paths are ignored.
+     */
+    public static Optional<String> liveResendRisk(AuthRetryPolicy retry, LiveResendPolicy policy) {
+        if (retry == null || retry == AuthRetryPolicy.NO_RETRY || policy == null) return Optional.empty();
+        ArrayList<String> reasons = new ArrayList<>();
+        List<String> unsafe = policy.methods().stream()
+                .filter(method -> !LiveResendPolicy.DEFAULT_METHODS.contains(method)).toList();
+        if (!unsafe.isEmpty()) {
+            reasons.add("resends " + (unsafe.contains(LiveResendPolicy.ANY_METHOD) ? "every method (*)" : String.join(", ", unsafe)));
+        }
+        if (policy.ignorePathRegex().isBlank()) reasons.add("has no never re-login / resend path regex");
+        if (reasons.isEmpty()) return Optional.empty();
+        return Optional.of("Target retry " + retry + " re-logs in on live traffic and Live resend "
+                + String.join(" and ", reasons) + ": this can replay state-changing requests such as logout.");
     }
 
     private void validateKeepAliveRule(dev.nquangit.corestra.access.auth.AuthRuleType type,
@@ -428,6 +451,9 @@ public final class AuthProviderFlowAnalyzer {
         String lower = purpose.name().toLowerCase(Locale.ROOT);
         return Character.toUpperCase(lower.charAt(0)) + lower.substring(1);
     }
+
+    /** Title of the live resend risk warning. */
+    public static final String LIVE_RESEND_RISK_TITLE = "Live resend may replay state-changing requests";
 
     /** Severity of an AuthProvider flow-contract diagnostic. */
     public enum Severity { ERROR, WARNING }
