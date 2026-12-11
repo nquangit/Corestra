@@ -69,7 +69,34 @@ class AutoTriggerSynchronousDownstreamTest {
 
     @AfterEach void tearDown() {
         try { if (handler != null) handler.close(); }
-        finally { ObjectFactoryLocator.FACTORY = previous; }
+        finally {
+            ObjectFactoryLocator.FACTORY = previous;
+            dev.nquangit.corestra.diagnostics.CorestraLog.install(null);
+        }
+    }
+
+    @Test void triggerAndDownstreamAreLoggedUnderTheLiveMessageTrace() throws Exception {
+        var log = new dev.nquangit.corestra.diagnostics.CorestraLog();
+        log.setRecordLevel(dev.nquangit.corestra.diagnostics.CorestraLog.Level.DEBUG);
+        dev.nquangit.corestra.diagnostics.CorestraLog.install(log);
+        handler = handler(flow(AggregationPlan.disabled(), StepTriggerRule.ExecutionScope.FULL_FLOW, ""), defaultClient());
+
+        HttpRequestToBeSent live = live(21);
+        RequestToBeSentAction action = handler.handleHttpRequestToBeSent(live);
+        handler.handleHttpResponseReceived(received(21, action.request(), LIVE));
+
+        var triggered = log.snapshot().stream().filter(entry -> entry.message().startsWith("Triggered by")).findFirst().orElseThrow();
+        assertEquals("Triggered by REPEATER GET https://api.test/s1", triggered.message());
+        assertEquals("Flow › s1", triggered.source());
+        assertEquals("L-21", triggered.trace());
+        assertTrue(triggered.details().contains("4 step(s) after the response"), triggered.details());
+        long deadline = System.currentTimeMillis() + 5_000;
+        while (log.snapshot().stream().noneMatch(entry -> entry.message().startsWith("Downstream steps completed"))
+                && System.currentTimeMillis() < deadline) Thread.sleep(10);
+        var done = log.snapshot().stream().filter(entry -> entry.message().startsWith("Downstream steps completed"))
+                .findFirst().orElseThrow();
+        assertEquals("L-21", done.trace(), "the trace is carried into the downstream executor thread");
+        assertTrue(log.snapshot().stream().allMatch(entry -> entry.trace().equals("L-21")), log.snapshot().toString());
     }
 
     @Test void disabledAggregationRunsDownstreamBeforeCallbackReturnsWithoutChangingBody() {

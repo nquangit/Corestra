@@ -11,6 +11,8 @@ import burp.api.montoya.http.handler.ResponseReceivedAction;
 import burp.api.montoya.http.message.HttpHeader;
 import burp.api.montoya.http.message.requests.HttpRequest;
 import burp.api.montoya.http.message.responses.HttpResponse;
+import dev.nquangit.corestra.diagnostics.CorestraLog;
+import dev.nquangit.corestra.diagnostics.LogTrace;
 import dev.nquangit.corestra.flow.rule.ExtractRule;
 import dev.nquangit.corestra.http.retry.HostCooldownGate;
 import dev.nquangit.corestra.http.retry.LiveRetryEngine;
@@ -57,11 +59,10 @@ public final class GlobalRetryHttpHandler implements HttpHandler, AutoCloseable 
     private final CorestraTrafficOrigin origin;
     private final Map<Integer, Admitted> pending = new LinkedHashMap<>();
     private volatile HttpClient sender;
-    private volatile Consumer<String> diagnostics = message -> { };
     private volatile boolean closed;
 
     private record Admitted(RetryProfile profile, String hostKey, RetryRequestContext request,
-                            List<String> requestHeaders) { }
+                            List<String> requestHeaders, String requestText) { }
 
     /**
      * Creates the handler.
@@ -92,16 +93,24 @@ public final class GlobalRetryHttpHandler implements HttpHandler, AutoCloseable 
     }
 
     /**
-     * Sets the diagnostics sink.
+     * Kept for callers built before the Log tab: Global Retry now reports to {@link CorestraLog} itself.
      *
-     * @param sink message consumer
+     * @param sink ignored
+     * @deprecated decisions and failures go to {@link CorestraLog}; do not wire a sink
      */
+    @Deprecated
     public void setDiagnostics(Consumer<String> sink) {
-        this.diagnostics = Objects.requireNonNull(sink, "sink");
+        Objects.requireNonNull(sink, "sink");
     }
 
     @Override
     public RequestToBeSentAction handleHttpRequestToBeSent(HttpRequestToBeSent request) {
+        try (LogTrace.Scope trace = LogTrace.open(RequestLogText.trace(request::messageId))) {
+            return admitRequest(request);
+        }
+    }
+
+    private RequestToBeSentAction admitRequest(HttpRequestToBeSent request) {
         try {
             if (closed || (origin != null && origin.owns(request))
                     || AutoTriggerHttpHandler.hasProxyPipelineMarker(request)) {
@@ -119,19 +128,36 @@ public final class GlobalRetryHttpHandler implements HttpHandler, AutoCloseable 
                 return RequestToBeSentAction.continueWith(request);
             }
             String hostKey = hostKey(service);
+            String text = RequestLogText.of(request);
             if (profile.get().hostCooldown()) {
                 long remaining = gate.remainingMillis(hostKey);
-                if (remaining > 0) waiter.await(Math.min(remaining, profile.get().maxTotalWaitMillis()));
+                if (remaining > 0) {
+                    long wait = Math.min(remaining, profile.get().maxTotalWaitMillis());
+                    boolean waited = waiter.await(wait);
+                    CorestraLog.info(CorestraLog.Area.GLOBAL_RETRY, profile.get().name(),
+                            (waited ? "Waited " : "Stopped waiting after up to ") + seconds(wait)
+                                    + " for host cooldown of " + hostKey,
+                            CorestraLog.details("tool", context.toolType(), "request", text,
+                                    "cooldown", seconds(remaining) + " remaining"));
+                }
             }
-            admit(request.messageId(), new Admitted(profile.get(), hostKey, context, headerLines(request.headers())));
-        } catch (RuntimeException ignored) {
+            admit(request.messageId(), new Admitted(profile.get(), hostKey, context, headerLines(request.headers()), text));
+        } catch (RuntimeException failure) {
             // Retry is best effort; it must never break live traffic.
+            warn("", "Request-side retry handling failed; request sent unchanged", failure);
         }
         return RequestToBeSentAction.continueWith(request);
     }
 
     @Override
     public ResponseReceivedAction handleHttpResponseReceived(HttpResponseReceived response) {
+        try (LogTrace.Scope trace = LogTrace.open(RequestLogText.trace(response::messageId))) {
+            return retryResponse(response);
+        }
+    }
+
+    private ResponseReceivedAction retryResponse(HttpResponseReceived response) {
+        String source = "";
         try {
             Admitted admitted = take(response.messageId());
             HttpClient transport = sender;
@@ -140,19 +166,51 @@ public final class GlobalRetryHttpHandler implements HttpHandler, AutoCloseable 
             }
             HttpRequest initiating = response.initiatingRequest();
             RetryProfile profile = admitted.profile();
+            source = profile.name();
             LiveRetryEngine.Result<HttpResponse> result = engine.execute(profile, admitted.hostKey(), response,
                     candidate -> view(candidate, admitted), () -> transport.send(initiating));
-            if (result.stop() == LiveRetryEngine.Stop.SEND_FAILED) {
-                diagnostics.accept("Corestra retry: resend to " + admitted.hostKey() + " failed: " + result.detail());
-            }
+            log(admitted, result);
             if (result.stop() == LiveRetryEngine.Stop.NO_MATCH) {
                 return ResponseReceivedAction.continueWith(response);
             }
             Annotations annotations = annotate(response.annotations(), note(profile, result), result.rule());
             return ResponseReceivedAction.continueWith(result.replaced() ? result.response() : response, annotations);
-        } catch (RuntimeException ignored) {
+        } catch (RuntimeException failure) {
+            warn(source, "Response-side retry handling failed; original response delivered", failure);
             return ResponseReceivedAction.continueWith(response);
         }
+    }
+
+    private static void log(Admitted admitted, LiveRetryEngine.Result<?> result) {
+        RetryProfile profile = admitted.profile();
+        if (result.stop() == LiveRetryEngine.Stop.NO_MATCH) {
+            CorestraLog.debug(CorestraLog.Area.GLOBAL_RETRY, profile.name(),
+                    "No retry rule matched HTTP " + result.finalStatus(), () -> CorestraLog.details(
+                            "tool", admitted.request().toolType(), "request", admitted.requestText(),
+                            "rules", profile.rules().stream()
+                                    .map(rule -> rule.name() + (rule.enabled() ? "" : " (disabled)"))
+                                    .collect(java.util.stream.Collectors.joining(", "))));
+            return;
+        }
+        String details = CorestraLog.details("tool", admitted.request().toolType(), "request", admitted.requestText(),
+                "rule", result.rule() == null ? null : result.rule().name(),
+                "first rule", result.triggerRule() == null ? null : result.triggerRule().name(),
+                "resends", result.resends(), "waited", seconds(result.waitedMillis()),
+                "final status", result.finalStatus(), "stop", result.stop(), "failure", result.detail());
+        CorestraLog.report(result.stop() == LiveRetryEngine.Stop.SEND_FAILED ? CorestraLog.Level.WARN : CorestraLog.Level.INFO,
+                CorestraLog.Area.GLOBAL_RETRY, profile.name(), summary(result), details);
+    }
+
+    private static void warn(String source, String message, RuntimeException failure) {
+        try {
+            CorestraLog.warn(CorestraLog.Area.GLOBAL_RETRY, source, message, CorestraLog.describe(failure));
+        } catch (RuntimeException ignored) {
+            // Logging must never change the live request outcome.
+        }
+    }
+
+    private static String seconds(long millis) {
+        return String.format(Locale.ROOT, "%.1fs", millis / 1000.0);
     }
 
     /** Stops admitting requests and wakes every waiting thread. */
@@ -172,7 +230,12 @@ public final class GlobalRetryHttpHandler implements HttpHandler, AutoCloseable 
     }
 
     static String note(RetryProfile profile, LiveRetryEngine.Result<?> result) {
-        StringBuilder text = new StringBuilder("Corestra retry [").append(profile.name()).append("]: ");
+        return "Corestra retry [" + profile.name() + "]: " + summary(result);
+    }
+
+    /** The decision in words (the message note without its profile prefix). */
+    static String summary(LiveRetryEngine.Result<?> result) {
+        StringBuilder text = new StringBuilder();
         if (!result.replaced()) {
             text.append("rule '").append(result.rule() == null ? "?" : result.rule().name()).append("' - ");
             return text.append(switch (result.stop()) {

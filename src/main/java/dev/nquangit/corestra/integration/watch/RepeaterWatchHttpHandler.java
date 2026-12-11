@@ -11,6 +11,8 @@ import burp.api.montoya.http.handler.ResponseReceivedAction;
 import burp.api.montoya.http.message.HttpHeader;
 import burp.api.montoya.http.message.requests.HttpRequest;
 import burp.api.montoya.http.message.responses.HttpResponse;
+import dev.nquangit.corestra.diagnostics.CorestraLog;
+import dev.nquangit.corestra.diagnostics.LogTrace;
 import dev.nquangit.corestra.flow.rule.ExtractRule;
 import dev.nquangit.corestra.http.extract.ExtractionResult;
 import dev.nquangit.corestra.http.extract.ExtractionService;
@@ -18,6 +20,7 @@ import dev.nquangit.corestra.http.extract.HttpMessageSnapshot;
 import dev.nquangit.corestra.integration.AutoTriggerHttpHandler;
 import dev.nquangit.corestra.integration.CorestraTrafficOrigin;
 import dev.nquangit.corestra.integration.HttpMessageSnapshots;
+import dev.nquangit.corestra.integration.RequestLogText;
 import dev.nquangit.corestra.watch.WatchDefinition;
 import dev.nquangit.corestra.watch.WatchEngine;
 import dev.nquangit.corestra.watch.WatchResult;
@@ -124,6 +127,12 @@ public final class RepeaterWatchHttpHandler implements HttpHandler, AutoCloseabl
 
     @Override
     public RequestToBeSentAction handleHttpRequestToBeSent(HttpRequestToBeSent request) {
+        try (LogTrace.Scope trace = LogTrace.open(RequestLogText.trace(request::messageId))) {
+            return handleRequest(request);
+        }
+    }
+
+    private RequestToBeSentAction handleRequest(HttpRequestToBeSent request) {
         Prepared prepared = null;
         try {
             prepared = prepare(request);
@@ -143,7 +152,8 @@ public final class RepeaterWatchHttpHandler implements HttpHandler, AutoCloseabl
                     : delegate.requireSynchronousDownstream(request.messageId(),
                     prepared.definition.timing().flowWaitMillis()).orElse(null);
             store(request.messageId(), new PendingWatch(prepared.definition, prepared.variables,
-                    prepared.inheritedHeaders, prepared.before, notes, downstream, clock.millis()));
+                    prepared.inheritedHeaders, prepared.before, notes, downstream, clock.millis(),
+                    RequestLogText.of(request)));
         } catch (RuntimeException failure) {
             report("Watch [" + prepared.definition.name() + "] skipped: " + describe(failure));
         }
@@ -152,6 +162,12 @@ public final class RepeaterWatchHttpHandler implements HttpHandler, AutoCloseabl
 
     @Override
     public ResponseReceivedAction handleHttpResponseReceived(HttpResponseReceived response) {
+        try (LogTrace.Scope trace = LogTrace.open(RequestLogText.trace(response::messageId))) {
+            return handleResponse(response);
+        }
+    }
+
+    private ResponseReceivedAction handleResponse(HttpResponseReceived response) {
         PendingWatch watch = null;
         try {
             cleanupExpired();
@@ -170,6 +186,7 @@ public final class RepeaterWatchHttpHandler implements HttpHandler, AutoCloseabl
                 report("Watch [" + watch.definition.name() + "] produced no result");
                 return action;
             }
+            logResult(result, watch.request);
             try {
                 results.accept(result);
             } catch (RuntimeException listener) {
@@ -210,6 +227,7 @@ public final class RepeaterWatchHttpHandler implements HttpHandler, AutoCloseabl
         List<String> inherited = inheritedHeaders(definition, request);
         WatchSnapshot before = engine.capture(definition, extracted.variables, inherited);
         if (before == null) before = WatchSnapshot.failed(clock.millis(), 0, "BEFORE capture returned nothing");
+        logBefore(definition.name(), before, RequestLogText.of(request));
         return new Prepared(definition, extracted.variables, inherited, before, extracted.notes);
     }
 
@@ -276,7 +294,9 @@ public final class RepeaterWatchHttpHandler implements HttpHandler, AutoCloseabl
                 }
             }
             return notes;
-        } catch (RuntimeException ignored) {
+        } catch (RuntimeException failure) {
+            CorestraLog.warn(CorestraLog.Area.WATCH, prepared.definition.name(),
+                    "Could not compare request variables with the request auto trigger sent", CorestraLog.describe(failure));
             return List.of();
         }
     }
@@ -353,6 +373,31 @@ public final class RepeaterWatchHttpHandler implements HttpHandler, AutoCloseabl
         }
     }
 
+    /** INFO for a BEFORE probe (WARN when it failed); shared with Watch on manual sends. */
+    public static void logBefore(String watchName, WatchSnapshot before, String request) {
+        try {
+            boolean failed = before.failed();
+            CorestraLog.report(failed ? CorestraLog.Level.WARN : CorestraLog.Level.INFO, CorestraLog.Area.WATCH, watchName,
+                    failed ? "BEFORE probe failed" : "BEFORE probe: HTTP " + before.probeStatusCode() + ", "
+                            + before.values().size() + " value(s)",
+                    CorestraLog.details("request", request, "errors", String.join("; ", before.errors())));
+        } catch (RuntimeException ignored) { /* Logging must never break live traffic. */ }
+    }
+
+    /** INFO with the outcome of a completed Watch (WARN when it ended in ERROR); shared with manual sends. */
+    public static void logResult(WatchResult result, String request) {
+        try {
+            long changed = result.rows().stream().filter(WatchResult.Row::changed).count();
+            CorestraLog.report(result.status() == WatchResult.Status.ERROR ? CorestraLog.Level.WARN : CorestraLog.Level.INFO,
+                    CorestraLog.Area.WATCH, result.watchName(), "AFTER probe: " + result.status() + " ("
+                            + changed + " of " + result.rows().size() + " value(s) changed)",
+                    CorestraLog.details("request", request,
+                            "after", result.after() == null ? null : "HTTP " + result.after().probeStatusCode(),
+                            "errors", result.after() == null ? null : String.join("; ", result.after().errors()),
+                            "notes", String.join("\n             ", result.notes())));
+        } catch (RuntimeException ignored) { /* Logging must never break live traffic. */ }
+    }
+
     private static String describe(Throwable failure) {
         String message = failure.getMessage();
         return message == null || message.isBlank() ? failure.getClass().getSimpleName() : message;
@@ -367,7 +412,8 @@ public final class RepeaterWatchHttpHandler implements HttpHandler, AutoCloseabl
 
     private record PendingWatch(WatchDefinition definition, Map<String, String> variables, List<String> inheritedHeaders,
                                 WatchSnapshot before, List<String> notes,
-                                AutoTriggerHttpHandler.SynchronousDownstream downstream, long createdAtMillis) {
+                                AutoTriggerHttpHandler.SynchronousDownstream downstream, long createdAtMillis,
+                                String request) {
         PendingWatch {
             variables = Map.copyOf(variables);
             inheritedHeaders = List.copyOf(inheritedHeaders);

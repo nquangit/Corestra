@@ -97,7 +97,23 @@ class RepeaterWatchHttpHandlerTest {
             if (autoTrigger != null) autoTrigger.close();
         } finally {
             ObjectFactoryLocator.FACTORY = previous;
+            dev.nquangit.corestra.diagnostics.CorestraLog.install(null);
         }
+    }
+
+    @Test void probeRunsAreLoggedUnderTheLiveMessageTrace() {
+        var log = new dev.nquangit.corestra.diagnostics.CorestraLog();
+        dev.nquangit.corestra.diagnostics.CorestraLog.install(log);
+        handler = handler(List.of(definition(WatchDisplayOptions.defaults())), null);
+        RequestToBeSentAction action = handler.handleHttpRequestToBeSent(live(31, ToolType.REPEATER, "POST", "/transfer", List.of(), ""));
+        handler.handleHttpResponseReceived(received(31, action.request(), response(200, List.of(), "{}"), existing("")));
+
+        List<String> messages = log.snapshot().reversed().stream().map(entry -> entry.source() + ": " + entry.message()).toList();
+        assertEquals(List.of("Transfer: BEFORE probe: HTTP 200, 1 value(s)",
+                "Transfer: AFTER probe: FAIL (1 of 1 value(s) changed)"), messages);
+        assertTrue(log.snapshot().stream().allMatch(entry -> entry.trace().equals("L-31")), log.snapshot().toString());
+        String details = log.snapshot().getFirst().details();
+        assertTrue(details.contains("POST ") && details.contains("bank.test") && details.contains("/transfer"), details);
     }
 
     // ── plain Repeater watch ─────────────────────────────────────────────────

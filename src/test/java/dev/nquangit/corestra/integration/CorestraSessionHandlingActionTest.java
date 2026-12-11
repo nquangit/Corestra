@@ -55,9 +55,18 @@ class CorestraSessionHandlingActionTest {
             }
             ran.add(id);
         });
-        action.runApplicableFlows();
+        var log = new dev.nquangit.corestra.diagnostics.CorestraLog();
+        dev.nquangit.corestra.diagnostics.CorestraLog.install(log);
+        try {
+            action.runApplicableFlows();
+        } finally {
+            dev.nquangit.corestra.diagnostics.CorestraLog.install(null);
+        }
 
         assertEquals(List.of("b"), ran, "flow b should still run after flow a fails");
+        var warning = log.snapshot().getFirst();
+        assertEquals(dev.nquangit.corestra.diagnostics.CorestraLog.Level.WARN, warning.level());
+        assertEquals("RuntimeException: boom", warning.details());
     }
 
     @Test

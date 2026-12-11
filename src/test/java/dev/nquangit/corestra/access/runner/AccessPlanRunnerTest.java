@@ -81,6 +81,27 @@ class AccessPlanRunnerTest {
     }
 
     @Test
+    void planAndRowsAreLoggedUnderOneAccessTrace() {
+        var log = new dev.nquangit.corestra.diagnostics.CorestraLog();
+        dev.nquangit.corestra.diagnostics.CorestraLog.install(log);
+        try {
+            InMemoryAccessRepository repository = repository();
+            repository.saveTestCase(testCase("case-1", true, ExpectedResult.DENY, SetupConfig.none()));
+            runner(repository, new QueueHttpClient(403)).run(AccessPlanRunConfig.defaults(), null);
+
+            List<String> messages = log.snapshot().reversed().stream().map(entry -> entry.message()).toList();
+            assertEquals("Plan started: 1 row(s)", messages.getFirst());
+            assertTrue(messages.get(1).startsWith("Row completed: "), messages.toString());
+            assertEquals("Plan finished: 1 of 1 row(s) run", messages.getLast());
+            String trace = log.snapshot().getFirst().trace();
+            assertTrue(trace.startsWith("A-"), trace);
+            assertTrue(log.snapshot().stream().allMatch(entry -> entry.trace().equals(trace)), log.snapshot().toString());
+        } finally {
+            dev.nquangit.corestra.diagnostics.CorestraLog.install(null);
+        }
+    }
+
+    @Test
     void skipsDisabledRowsByDefault() {
         QueueHttpClient httpClient = new QueueHttpClient(403);
         InMemoryAccessRepository repository = repository();
