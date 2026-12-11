@@ -218,6 +218,11 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   `AuthInjectionRuleRenderer.renderSigV4Config`; Session Handler → `REQUEST_AWS_SIGV4` rule, Access runs →
   `AuthProviderRequestApplier.sign` after actor auth) and `AuthProvider.liveExtractRules` (tab "Live extract"; run in
   `SessionManager.applyExtractionRules` for linked profiles, listed by `liveExtractionRules(profileId, tool)`; not in Access runs).
+- Auth success/failure/keep-alive rules (Auth Provider, Session Handler standalone): `access.auth.runtime.AuthRuleMatcher` is the
+  only matcher (login/refresh/validate via `AuthRuleEvaluator.firstMatch`, keep-alive, `TargetAuthFailureDetector`). It maps each rule
+  to a Global Retry `RetryCondition` (`RetryRuleEvaluator`, `matchesValues` for `VARIABLE`). `AuthRuleOptions` (operator, group 0 = alone /
+  1-20 = AND, negate, ignoreCase, appliesTo ANY/AUTH_FLOW/TARGET) is absent in old JSON = `LEGACY` (type's fixed operator, case-sensitive).
+  `ui.access.AuthOutcomeRulesTable` shows legacy rows in the new form and returns untouched rows as stored.
 - `apply(...)` skips unresolved rules with diagnostics; `applyRequired(...)` throws. Paths that
   must not send half-rendered requests (auth flows, auto-trigger, teardown) use the required mode
   or `FlowInputValidator.missingStepVariables`.

@@ -280,7 +280,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
             stateTtlSeconds.setValue(initial.stateTtlSeconds());
             injectionRules = new InjectionRulesTablePanel(initial.injectionRules());
             successRules = new AuthOutcomeRulesTable("Success Rules", initial.successRules(), true);
-            failureRules = new AuthOutcomeRulesTable("Failure Rules", initial.failureRules(), false);
+            failureRules = new AuthOutcomeRulesTable("Failure Rules", initial.failureRules(), false, true);
             keepAliveSuccessRules = new AuthOutcomeRulesTable("Keep-alive Success", initial.keepAlive().successRules(), true);
             keepAliveExpiredRules = new AuthOutcomeRulesTable("Session Expired", initial.keepAlive().expiredRules(), false);
             liveExtractRules = new LiveExtractRulesTable(initial.liveExtractRules());

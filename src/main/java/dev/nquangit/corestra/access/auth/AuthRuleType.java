@@ -9,5 +9,15 @@ public enum AuthRuleType {
     BODY_CONTAINS,
     BODY_NOT_CONTAINS,
     JSON_PATH,
-    CUSTOM
+    CUSTOM,
+    /** A response header's value (selector = header name). */
+    HEADER,
+    /** The response body. */
+    BODY,
+    /** The whole response: status line, headers and body. */
+    FULL_RESPONSE,
+    /** Body length in characters. */
+    BODY_LENGTH,
+    /** A value the auth flow extracted (selector = variable name, e.g. auth.accessToken). */
+    VARIABLE
 }
