@@ -11,6 +11,9 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
+import dev.nquangit.corestra.diagnostics.CorestraLog;
+import dev.nquangit.corestra.diagnostics.LogTrace;
 
 /**
  * Runs one manual range for several actors ("lanes"). Each lane runs the whole range through the normal
@@ -20,12 +23,19 @@ import java.util.function.Consumer;
 public final class ManualLaneRunner {
     /** How lanes share the wall clock: whole lanes in list order, or all lanes at once. */
     public enum Order { ONE_AFTER_ANOTHER, PARALLEL }
-    /** Input of one lane. */
-    /** Input of one lane; {@code runId} is chosen up front so send-time hooks (Watch) can map it to the lane. */
-    public record Lane(String laneId, Map<String, String> variables, ManualTestRunner.State previous, ManualRunOptions options, String runId) {
+    /**
+     * Input of one lane; {@code runId} is chosen up front so send-time hooks (Watch) can map it to the lane.
+     * {@code name} labels the lane in the Log (blank = "actor N" by position).
+     */
+    public record Lane(String laneId, Map<String, String> variables, ManualTestRunner.State previous, ManualRunOptions options, String runId,
+                       String name) {
         public Lane {
             Objects.requireNonNull(laneId); variables = Map.copyOf(variables); Objects.requireNonNull(previous); Objects.requireNonNull(options);
             if (runId == null || runId.isBlank()) runId = UUID.randomUUID().toString();
+            name = name == null ? "" : name.strip();
+        }
+        public Lane(String laneId, Map<String, String> variables, ManualTestRunner.State previous, ManualRunOptions options, String runId) {
+            this(laneId, variables, previous, options, runId, "");
         }
         public Lane(String laneId, Map<String, String> variables, ManualTestRunner.State previous, ManualRunOptions options) {
             this(laneId, variables, previous, options, null);
@@ -104,9 +114,13 @@ public final class ManualLaneRunner {
     public List<LaneOutcome> run(FlowDefinition flow, int first, int last, boolean singleStep, List<Lane> lanes, Order order,
                                  AtomicBoolean cancelled, Consumer<Event> progress) {
         validate(lanes);
+        lanes = named(lanes);
+        // One M-n trace for the whole run, shared by every lane (parallel lanes reopen it on their threads).
+        try (var trace = LogTrace.openIfAbsent(LogTrace.MANUAL)) {
         Map<String, String> runIds = new HashMap<>();
         lanes.forEach(lane -> runIds.put(lane.laneId(), lane.runId()));
         return runSegment(flow, first, last, singleStep, lanes, runIds, order, cancelled, progress, Map.of());
+        }
     }
 
     /**
@@ -123,6 +137,14 @@ public final class ManualLaneRunner {
                                                 PauseHandler onPause) {
         validate(lanes);
         if (java.awt.EventQueue.isDispatchThread()) throw new IllegalStateException("Breakpoint runs must not block the EDT");
+        try (var trace = LogTrace.openIfAbsent(LogTrace.MANUAL)) {
+            return runSegments(flow, first, last, singleStep, breakpoints, named(lanes), order, cancelled, progress, onPause);
+        }
+    }
+
+    private List<LaneOutcome> runSegments(FlowDefinition flow, int first, int last, boolean singleStep, Set<String> breakpoints,
+                                          List<Lane> lanes, Order order, AtomicBoolean cancelled, Consumer<Event> progress,
+                                          PauseHandler onPause) {
         var segments = ManualSegments.split(flow.steps(), first, last, singleStep, breakpoints);
         Map<String, String> runIds = new HashMap<>();
         Map<String, Lane> active = new LinkedHashMap<>();
@@ -153,12 +175,24 @@ public final class ManualLaneRunner {
                 if (result == null || !result.success() || !"COMPLETED".equals(result.completionReason())) active.remove(outcome.laneId());
                 else {
                     var state = outcome.outcome().state();
-                    active.put(outcome.laneId(), new Lane(outcome.laneId(), state.variables(), state, state.options()));
+                    active.put(outcome.laneId(), new Lane(outcome.laneId(), state.variables(), state, state.options(), null,
+                            active.get(outcome.laneId()).name()));
                 }
             }
             if (active.isEmpty()) break;
         }
         return parts.values().stream().filter(p -> !p.isEmpty()).map(ManualLaneRunner::merge).toList();
+    }
+
+    /** Lanes with a Log label: their name, else "actor N" by position. */
+    private static List<Lane> named(List<Lane> lanes) {
+        List<Lane> named = new ArrayList<>();
+        for (int i = 0; i < lanes.size(); i++) {
+            Lane lane = lanes.get(i);
+            named.add(!lane.name().isEmpty() ? lane : new Lane(lane.laneId(), lane.variables(), lane.previous(), lane.options(),
+                    lane.runId(), "actor " + (i + 1)));
+        }
+        return named;
     }
 
     private static void validate(List<Lane> lanes) {
@@ -178,7 +212,7 @@ public final class ManualLaneRunner {
             // Own variables and step history, the other lane's options + binding: the runner reuses both while options match.
             var previous = source == lane ? lane.previous() : new ManualTestRunner.State(lane.previous().variables(),
                     lane.previous().history(), source.previous().binding(), source.previous().options());
-            active.put(id, new Lane(id, decision.variables().getOrDefault(id, lane.variables()), previous, source.options()));
+            active.put(id, new Lane(id, decision.variables().getOrDefault(id, lane.variables()), previous, source.options(), null, lane.name()));
         });
     }
 
@@ -210,8 +244,13 @@ public final class ManualLaneRunner {
         }
         ExecutorService pool = Executors.newFixedThreadPool(lanes.size(), r -> { Thread t = new Thread(r, "corestra-manual-lane"); t.setDaemon(true); return t; });
         List<Future<LaneOutcome>> futures = new ArrayList<>();
+        String trace = LogTrace.current();
         try {
-            for (Lane lane : lanes) futures.add(pool.submit(() -> runLane(flow, first, last, singleStep, lane, runIds.get(lane.laneId()), cancelled, progress, overrides.get(lane.laneId()))));
+            for (Lane lane : lanes) futures.add(pool.submit(() -> {
+                try (var scope = LogTrace.open(trace)) {
+                    return runLane(flow, first, last, singleStep, lane, runIds.get(lane.laneId()), cancelled, progress, overrides.get(lane.laneId()));
+                }
+            }));
             List<LaneOutcome> outcomes = new ArrayList<>();
             for (Future<LaneOutcome> future : futures) outcomes.add(future.get());
             return outcomes;
@@ -231,12 +270,39 @@ public final class ManualLaneRunner {
 
     private LaneOutcome runLane(FlowDefinition flow, int first, int last, boolean singleStep, Lane lane, String runId,
                                 AtomicBoolean cancelled, Consumer<Event> progress, ManualTestRunner.RequestOverride override) {
+        String label = "'" + flow.name() + "' — " + lane.name();
+        if (renderStepId == null) {
+            log(CorestraLog.Level.INFO, "Manual run started: " + label, () -> CorestraLog.details("Flow", flow.name(),
+                    "Actor", lane.name(), "Steps", (first + 1) + "–" + (last + 1),
+                    "Session", runner.sessionSummary(lane.options(),
+                            lane.options().equals(lane.previous().options()) ? lane.previous().binding() : Map.of())));
+        }
         try {
             var outcome = runner.run(runId, flow, first, last, singleStep, lane.variables(), lane.previous(), lane.options(), cancelled,
                     event -> progress.accept(new Event(lane.laneId(), event)), renderStepId, override);
+            if (renderStepId == null) {
+                ExecutionResult result = outcome.result();
+                log(CorestraLog.Level.INFO, "Manual run finished: " + label + ": " + (result.success() ? "completed" : "failed"),
+                        () -> CorestraLog.details("Status", result.success() ? result.completionReason() : "FAILED",
+                                "Failure", result.success() ? null : result.failureMessage(),
+                                "Requests", result.stepRecords().size(),
+                                "Session", runner.sessionSummary(outcome.state().options(), outcome.state().binding())));
+            }
             return new LaneOutcome(lane.laneId(), runId, outcome, null);
         } catch (RuntimeException failure) {
+            String reason = failure.getMessage() == null ? failure.getClass().getSimpleName()
+                    : failure.getMessage().replace(dev.nquangit.corestra.session.SessionBindingException.PREFIX, "");
+            boolean cancelledRun = reason.equals("Manual run cancelled");
+            log(cancelledRun ? CorestraLog.Level.INFO : CorestraLog.Level.ERROR,
+                    "Manual run " + (cancelledRun ? "cancelled: " + label : "failed: " + label + ": " + reason),
+                    () -> CorestraLog.details("Flow", flow.name(), "Actor", lane.name(), "Error", CorestraLog.describe(failure)));
             return new LaneOutcome(lane.laneId(), runId, null, failure);
         }
+    }
+
+    private static void log(CorestraLog.Level level, String message, Supplier<String> details) {
+        if (!CorestraLog.isEnabled(level)) return;
+        try { CorestraLog.report(level, CorestraLog.Area.MANUAL_TESTING, "Manual Testing", message, details.get()); }
+        catch (RuntimeException ignored) { /* Logging must not change a run outcome. */ }
     }
 }

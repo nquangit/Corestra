@@ -583,7 +583,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
             var previous = states.getOrDefault(key, ManualTestRunner.State.empty());
             if (states.containsKey(key) && !previous.options().equals(config) && !keepVariables.isSelected())
                 throw new IllegalArgumentException((multi ? "Actor ‘" + lane.name() + "’: " : "") + "Session options changed. Reset runtime first, or explicitly enable Keep variables when changing session.");
-            inputs.add(new ManualLaneRunner.Lane(lane.id(), laneVariables(key, lane), previous, config, null));
+            inputs.add(new ManualLaneRunner.Lane(lane.id(), laneVariables(key, lane), previous, config, null, lane.name()));
             names.put(lane.id(), lane.name());
         }
         Map<String, ManualRunProgress> progress = new LinkedHashMap<>();

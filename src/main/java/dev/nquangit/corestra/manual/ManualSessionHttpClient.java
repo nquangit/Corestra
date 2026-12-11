@@ -9,6 +9,7 @@ import dev.nquangit.corestra.http.inject.InjectionService;
 import dev.nquangit.corestra.integration.*;
 import dev.nquangit.corestra.persistence.HttpSendMode;
 import dev.nquangit.corestra.session.*;
+import dev.nquangit.corestra.diagnostics.CorestraLog;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -73,12 +74,61 @@ public final class ManualSessionHttpClient implements HttpClient {
 
     @Override public HttpRequest prepareForExecution(HttpRequest request, ExecutionContext context) {
         try { return prepare(request, context); }
-        catch (SessionBindingException | dev.nquangit.corestra.interaction.InteractionAbortedException aborted) { throw aborted; }
-        catch (RuntimeException failed) { throw new SessionBindingException("Manual session preparation failed; request was not sent"); }
+        catch (SessionBindingException refused) { throw refused(refused, request); }
+        catch (dev.nquangit.corestra.interaction.InteractionAbortedException aborted) { throw aborted; }
+        catch (RuntimeException failed) {
+            log(CorestraLog.Level.ERROR, "Manual session preparation failed; request was not sent",
+                    () -> CorestraLog.details("Request", describe(request), "Error", CorestraLog.describe(failed)));
+            throw new SessionBindingException("Manual session preparation failed; request was not sent");
+        }
+    }
+
+    /** One-line session summary of a lane run for the Log: mode, profile, and the pinned generation when bound. */
+    String sessionSummary(ManualRunOptions options, Map<String, String> binding) {
+        try {
+            if (binding != null && !binding.isEmpty()) {
+                var bound = SessionExecutionBinding.read(ExecutionContext.start("log", "", binding, 0));
+                return "pinned to '" + profileName(bound.profileId()) + "' (generation " + bound.generation() + ")";
+            }
+            return switch (options.mode()) {
+                case NONE -> "no session";
+                case FIXED -> "fixed '" + profileName(options.profileId()) + "' (pinned on first send)";
+                case ASK -> "ask (pinned on first send)";
+                case SCOPED -> "scoped by project rules";
+            };
+        } catch (RuntimeException unreadable) {
+            return String.valueOf(options.mode());
+        }
+    }
+
+    private String profileName(String profileId) {
+        return manager.profiles().stream().filter(p -> p.id().equals(profileId)).map(SessionProfile::name)
+                .findFirst().orElse("(deleted)");
+    }
+
+    /** Logs a refused send as an ERROR naming the reason (cancellation is not an error) and returns it for rethrow. */
+    private static SessionBindingException refused(SessionBindingException refused, HttpRequest request) {
+        String reason = refused.getMessage() == null ? "" : refused.getMessage().replace(SessionBindingException.PREFIX, "");
+        if (!reason.equals("Manual run cancelled")) {
+            log(CorestraLog.Level.ERROR, "Request not sent: " + reason, () -> CorestraLog.details("Request", describe(request)));
+        }
+        return refused;
+    }
+
+    private static String describe(HttpRequest request) {
+        try { return request.method() + " " + request.path(); }
+        catch (RuntimeException unavailable) { return ""; }
+    }
+
+    private static void log(CorestraLog.Level level, String message, java.util.function.Supplier<String> details) {
+        if (!CorestraLog.isEnabled(level)) return;
+        try { CorestraLog.report(level, CorestraLog.Area.MANUAL_TESTING, "Manual Testing", message, details.get()); }
+        catch (RuntimeException ignored) { /* Logging must not change a manual send. */ }
     }
 
     private HttpRequest prepare(HttpRequest request, ExecutionContext context) {
         Run run = run(context); run.currentPlan = null;
+        HttpRequest original = request;
         if (!run.binding.isEmpty()) return bindings.apply(run.bound(context), request);
         if (run.options.mode() == ManualRunOptions.Mode.NONE) return request;
         SessionTrafficContext traffic = SessionTrafficContexts.fromRequest(request, run.options.tool());
@@ -106,10 +156,18 @@ public final class ManualSessionHttpClient implements HttpClient {
             var rule = new StepTriggerRule(true, List.of(), List.of(), StepTriggerRule.ExecutionScope.FULL_FLOW, "", true, run.options.additionalOrigins());
             ExecutionContext bound = bindings.bind(context, new SessionRequestSession(plan, traffic), rule);
             run.binding = SessionExecutionBinding.read(bound).metadata();
+            SessionInjectionPlan pinned = plan;
+            log(CorestraLog.Level.INFO, "Session pinned: '" + profileName(pinned.profileId()) + "' (generation "
+                    + pinned.authenticationGeneration() + ")", () -> CorestraLog.details("Request", describe(original),
+                    "Mode", run.options.mode(), "Tool", run.options.tool()));
             if (!stripHeader.isBlank()) request = request.withRemovedHeader(stripHeader);
             return bindings.apply(bound, request);
         }
         run.currentPlan = plan;
+        SessionInjectionPlan applied = plan;
+        log(CorestraLog.Level.DEBUG, "Session applied", () -> CorestraLog.details("Request", describe(original),
+                "Profile", profileName(applied.profileId()), "Generation", applied.authenticationGeneration(),
+                "Rules", applied.rules().size()));
         if (plan.rules().isEmpty()) return request;
         return HttpRequestMutationAdapter.apply(request, injections.applyRequired(plan.rules(), Map.of(),
                 new InjectionService.MutableHttpRequest(request.method() + " " + request.path() + " " + request.httpVersion(),
@@ -119,6 +177,11 @@ public final class ManualSessionHttpClient implements HttpClient {
     @Override public HttpResponse send(HttpRequest request) { throw new SessionBindingException("Manual requests require a registered execution context"); }
 
     @Override public HttpResponse send(HttpRequest request, HttpSendMode mode, ExecutionContext context) {
+        try { return checkedSend(request, mode, context); }
+        catch (SessionBindingException refused) { throw refused(refused, request); }
+    }
+
+    private HttpResponse checkedSend(HttpRequest request, HttpSendMode mode, ExecutionContext context) {
         Run run = run(context);
         // A request edited at a breakpoint is sent as the tester wrote it: no session check, no live extraction.
         boolean exact = "true".equals(context.metadata().get(dev.nquangit.corestra.flow.execution.StepExecutor.SEND_EXACT));
@@ -149,6 +212,9 @@ public final class ManualSessionHttpClient implements HttpClient {
                             SessionTrafficContexts.fromRequest(request, run.options.tool()),
                             dev.nquangit.corestra.integration.HttpMessageSnapshots.request(request, rules),
                             dev.nquangit.corestra.integration.HttpMessageSnapshots.response(response, rules));
+                    log(CorestraLog.Level.DEBUG, "Live extraction applied", () -> CorestraLog.details("Request", describe(request),
+                            "Profile", profileName(plan.profileId()), "Generation", plan.authenticationGeneration(),
+                            "Rules", rules.stream().map(r -> r.targetVariableName()).collect(java.util.stream.Collectors.joining(", "))));
                 } catch (RuntimeException ignored) { /* Extraction must not discard a response already received. */ }
             }
             return response;

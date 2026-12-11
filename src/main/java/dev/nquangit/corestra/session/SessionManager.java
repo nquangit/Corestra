@@ -22,6 +22,9 @@ import dev.nquangit.corestra.http.extract.ExtractionResult;
 import dev.nquangit.corestra.http.extract.ExtractionService;
 import dev.nquangit.corestra.http.extract.HttpMessageSnapshot;
 import dev.nquangit.corestra.http.transform.JwtExpiry;
+import dev.nquangit.corestra.access.auth.LiveResendPolicy;
+import dev.nquangit.corestra.diagnostics.CorestraLog;
+import dev.nquangit.corestra.diagnostics.LogTrace;
 
 import java.time.Clock;
 import java.util.ArrayList;
@@ -68,6 +71,10 @@ public final class SessionManager {
             new dev.nquangit.corestra.access.runner.TargetAuthFailureDetector();
     /** Runtime-only binds, source profile id → target profile id; never persisted (lost on unload). */
     private final ConcurrentHashMap<String, String> bindings = new ConcurrentHashMap<>();
+    /** Why each profile's authentication last changed; runtime only. */
+    private final ConcurrentHashMap<String, AuthChangeCause> authChanges = new ConcurrentHashMap<>();
+    /** Outer cause (e.g. a live re-login) that nested generation changes on this thread report instead of their own. */
+    private final ThreadLocal<String> pendingCause = new ThreadLocal<>();
 
     /**
      * Creates a session manager.
@@ -169,6 +176,7 @@ public final class SessionManager {
         Optional<String> problem = bindProblem(sourceId, targetId);
         if (problem.isPresent()) throw new IllegalArgumentException(problem.get());
         String previous = bindings.put(sourceId, targetId);
+        recordAuthChange(sourceId, "bound to '" + repository.profile(targetId).map(SessionProfile::name).orElse("(missing)") + "'");
         notifyBinding(sourceId, targetId);
         if (previous != null && !previous.equals(targetId)) notifyBinding(previous);
     }
@@ -177,6 +185,7 @@ public final class SessionManager {
     public synchronized boolean unbind(String sourceId) {
         String target = sourceId == null ? null : bindings.remove(sourceId);
         if (target == null) return false;
+        recordAuthChange(sourceId, "unbound from '" + repository.profile(target).map(SessionProfile::name).orElse("(missing)") + "'");
         notifyBinding(sourceId, target);
         return true;
     }
@@ -520,7 +529,7 @@ public final class SessionManager {
             current.filter(SessionProfile::usesLinkedAuthProfile).ifPresent(this::clearLinkedAuthState);
             Optional<SessionProfile> updated = repository.updateState(profileId, ignored -> SessionState.empty());
             updated.ifPresent(saved -> {
-                advanceAuthenticationGeneration(saved.id());
+                advanceAuthenticationGeneration(saved.id(), "session state cleared");
                 notifyProfileChanged(new SessionProfileChangeEvent(
                         saved.id(), SessionProfileChangeType.STATE_CLEARED));
             });
@@ -579,14 +588,22 @@ public final class SessionManager {
         if (!profile.authConfig().matchesTrigger(context)) {
             return profile;
         }
-        if (profile.usesLinkedAuthProfile()) {
-            return runAuthFlowLocked(profile.id(), AuthRunMode.ON_DEMAND);
-        }
-        long now = clock.millis();
-        if (!profile.state().missingOrExpired(now)) {
+        if (!profile.usesLinkedAuthProfile() && !profile.state().missingOrExpired(clock.millis())) {
             return profile;
         }
-        return runAuthFlowLocked(profile.id(), AuthRunMode.ON_DEMAND);
+        return withCause("login on demand (session missing or expired) for " + context.toolTypeName() + " "
+                + context.method() + " " + context.path(), () -> runAuthFlowLocked(profile.id(), AuthRunMode.ON_DEMAND));
+    }
+
+    /** Runs {@code work} with {@code cause} as the reason of any generation change it makes, unless an outer cause is set. */
+    private <T> T withCause(String cause, Supplier<T> work) {
+        if (pendingCause.get() != null) return work.get();
+        pendingCause.set(cause);
+        try {
+            return work.get();
+        } finally {
+            pendingCause.remove();
+        }
     }
 
     /**
@@ -944,19 +961,18 @@ public final class SessionManager {
     }
 
     /**
-     * Checks a live response handled by the Session Handler against the user's configured
-     * "session lost" conditions and recovers according to the configured policy.
+     * Checks a live Session Handler response against the user's configured "session lost" conditions and recovers
+     * according to the configured policy.
      *
      * <ul>
-     *   <li>Linked profiles use the Auth Provider's enabled failure rules and its
-     *       {@code targetRetryPolicy} (refresh / login / refresh-then-login, each followed by one
-     *       resend). {@code NO_RETRY} leaves the response untouched.</li>
-     *   <li>Standalone profiles use their own failure rules and retry policy (NO_RETRY or
-     *       re-run the standalone auth flow and resend once).</li>
+     *   <li>Linked profiles use the Auth Provider's enabled failure rules, {@code targetRetryPolicy} and
+     *       {@link LiveResendPolicy}; standalone profiles use their own.</li>
+     *   <li>A request whose path the live resend policy ignores (logout-like) never triggers re-login or a resend.</li>
+     *   <li>Re-login may happen for other requests, but the request is resent only when its method is allowed.</li>
      * </ul>
      *
      * <p>Only one re-authentication runs per session generation: a response sent with a session
-     * that another request already replaced is resent with the new session without logging in
+     * that another request already replaced is resent with the new session (when allowed) without logging in
      * again. After a failed re-authentication, further attempts wait
      * {@value #LIVE_REAUTH_COOLDOWN_MILLIS} ms so live traffic cannot hammer the login endpoint.</p>
      *
@@ -964,10 +980,12 @@ public final class SessionManager {
      * @param expectedAuthenticationGeneration generation captured when the request was prepared
      * @param statusCode live response status code
      * @param rawResponse live response text (status line, headers, blank line, body)
+     * @param request the live request (tool, method, path with query, message id)
      * @return what was detected and done; never {@code null}
      */
-    public LiveAuthRecovery recoverFromLiveFailure(
-            String profileId, long expectedAuthenticationGeneration, int statusCode, String rawResponse) {
+    public LiveAuthRecovery recoverFromLiveFailure(String profileId, long expectedAuthenticationGeneration,
+                                                   int statusCode, String rawResponse, LiveAuthRecovery.Request request) {
+        Objects.requireNonNull(request, "request");
         Optional<SessionProfile> stored = repository.profile(profileId);
         if (stored.isEmpty() || !effectivelyEnabled(stored.get()) || !hasAuthentication(stored.get())) {
             return LiveAuthRecovery.notAuthFailure();
@@ -975,59 +993,136 @@ public final class SessionManager {
         SessionProfile profile = stored.get();
         String raw = Objects.requireNonNullElse(rawResponse, "");
         dev.nquangit.corestra.access.auth.AuthRetryPolicy policy;
-        boolean resend;
+        Optional<String> matched;
         if (profile.usesLinkedAuthProfile()) {
             AuthProvider provider = linkedProvider(profile).orElse(null);
-            if (provider == null || !provider.enabled()
-                    || !failureDetector.isAuthFailure(provider, statusCode, raw)) {
-                return LiveAuthRecovery.notAuthFailure();
-            }
+            if (provider == null || !provider.enabled()) return LiveAuthRecovery.notAuthFailure();
+            matched = failureDetector.matchedRule(provider, statusCode, raw);
             policy = provider.targetRetryPolicy();
-            resend = true;
         } else {
-            SessionAuthConfig config = profile.authConfig();
-            if (!failureDetector.isAuthFailure(config.failureRules(), statusCode, raw)) {
-                return LiveAuthRecovery.notAuthFailure();
-            }
-            policy = config.retryPolicy();
-            resend = true;
+            matched = failureDetector.matchedRule(profile.authConfig().failureRules(), statusCode, raw);
+            policy = profile.authConfig().retryPolicy();
+        }
+        if (matched.isEmpty()) return LiveAuthRecovery.notAuthFailure();
+        LivePolicy live = liveResendPolicy(profile.id()).orElse(new LivePolicy(LiveResendPolicy.defaults(),
+                "Session profile '" + profile.name() + "'", profile.name()));
+        String source = profile.name();
+        String rule = matched.get();
+        long before = authenticationGeneration(profile.id());
+        Supplier<String> details = () -> CorestraLog.details("Request", request.describe(),
+                "Message", request.messageId() > 0 ? request.messageId() : null, "Status", statusCode,
+                "Profile", profile.name(), "Actor", live.subject().equals(profile.name()) ? null : live.subject(),
+                "Policy", live.owner(), "Rule", rule, "Retry", policy,
+                "Generation", before == authenticationGeneration(profile.id()) ? before
+                        : before + " -> " + authenticationGeneration(profile.id()));
+        log(CorestraLog.Level.INFO, source, "Failure rule '" + rule + "' matched (HTTP " + statusCode + ") on "
+                + request.describe(), details);
+        if (live.policy().ignores(request.path())) {
+            String message = "Ignored: " + request.method() + " " + request.path()
+                    + " matched the ignore pattern; no re-login";
+            log(CorestraLog.Level.INFO, source, message, details);
+            return new LiveAuthRecovery(LiveAuthRecovery.Outcome.IGNORED, false, message);
         }
         if (policy == dev.nquangit.corestra.access.auth.AuthRetryPolicy.NO_RETRY) {
+            log(CorestraLog.Level.DEBUG, source, "Retry policy is NO_RETRY; response delivered unchanged", details);
             return new LiveAuthRecovery(LiveAuthRecovery.Outcome.POLICY_NO_RETRY, false,
                     "Session '" + profile.name() + "': failure rule matched (HTTP " + statusCode
                             + "); retry policy is NO_RETRY");
         }
+        boolean resend = live.policy().allowsResend(request.method());
+        String notResent = "not resent: " + request.method() + " is not in the resend methods of " + live.owner();
 
         ReentrantLock lock = lockFor(profile.id());
         lock.lock();
         try {
             if (authenticationGeneration(profile.id()) != expectedAuthenticationGeneration) {
+                log(CorestraLog.Level.INFO, source, "Already re-authenticated by another request; "
+                        + (resend ? "resending with the current session" : notResent), details);
                 return new LiveAuthRecovery(LiveAuthRecovery.Outcome.ALREADY_REAUTHENTICATED, resend,
                         "Session '" + profile.name() + "': already re-authenticated by another request");
             }
             Long failedAt = liveReauthFailedAt.get(profile.id());
             if (failedAt != null && clock.millis() - failedAt < LIVE_REAUTH_COOLDOWN_MILLIS) {
+                log(CorestraLog.Level.INFO, source, "Re-login skipped: the last one failed less than "
+                        + LIVE_REAUTH_COOLDOWN_MILLIS / 1_000 + " s ago (backing off)", details);
                 return new LiveAuthRecovery(LiveAuthRecovery.Outcome.BACKING_OFF, false,
                         "Session '" + profile.name() + "': re-authentication recently failed; waiting before retrying");
             }
-            // Invalidate in-flight responses from the lost session before network I/O.
-            advanceAuthenticationGeneration(profile.id());
-            String failure = profile.usesLinkedAuthProfile()
-                    ? reauthenticateLinked(profile, policy)
-                    : reauthenticateStandalone(profile);
+            String failure = withCause("re-login triggered by " + request.describe(), () -> {
+                // Invalidate in-flight responses from the lost session before network I/O.
+                advanceAuthenticationGeneration(profile.id(), "");
+                log(CorestraLog.Level.INFO, source, "Re-login started (" + policy + ")", details);
+                return profile.usesLinkedAuthProfile()
+                        ? reauthenticateLinked(profile, policy)
+                        : reauthenticateStandalone(profile);
+            });
             if (failure != null) {
                 liveReauthFailedAt.put(profile.id(), clock.millis());
+                log(CorestraLog.Level.WARN, source, "Re-login failed: " + failure, details);
                 return new LiveAuthRecovery(LiveAuthRecovery.Outcome.FAILED, false,
                         "Session '" + profile.name() + "': re-authentication after HTTP " + statusCode
                                 + " failed: " + failure);
             }
             liveReauthFailedAt.remove(profile.id());
+            log(CorestraLog.Level.INFO, source, "Re-login succeeded", details);
+            if (!resend) log(CorestraLog.Level.INFO, source, "Not " + notResent.substring(4), details);
             return new LiveAuthRecovery(LiveAuthRecovery.Outcome.REAUTHENTICATED, resend,
                     "Session '" + profile.name() + "': failure rule matched (HTTP " + statusCode
                             + "); re-authenticated with " + policy + (resend ? " and resent the request" : ""));
         } finally {
             lock.unlock();
         }
+    }
+
+    /**
+     * The live resend policy that governs a profile and who owns it.
+     *
+     * @param policy the policy
+     * @param owner "Auth Provider 'Login'" (linked) or "Session profile 'Admin'" (standalone)
+     * @param subject whose session it is: the linked actor's name, or the profile name
+     */
+    public record LivePolicy(LiveResendPolicy policy, String owner, String subject) { }
+
+    /**
+     * The live resend policy of a profile: its Auth Provider's for a linked profile, its own for a standalone one.
+     * Empty for a missing profile, an idle linked slot, or a linked profile whose actor/provider is gone.
+     */
+    public Optional<LivePolicy> liveResendPolicy(String profileId) {
+        SessionProfile profile = profileId == null ? null : repository.profile(profileId).orElse(null);
+        if (profile == null || profile.idleLinked()) return Optional.empty();
+        if (!profile.usesLinkedAuthProfile()) {
+            return Optional.of(new LivePolicy(profile.authConfig().liveResend(),
+                    "Session profile '" + profile.name() + "'", profile.name()));
+        }
+        if (accessRepository == null) return Optional.empty();
+        return accessRepository.authProfile(profile.linkedAuthProfileId()).flatMap(actor ->
+                accessRepository.authProvider(actor.providerId()).map(provider -> new LivePolicy(provider.liveResend(),
+                        "Auth Provider '" + provider.name() + "'", actor.name())));
+    }
+
+    /**
+     * Why this profile's authentication last changed (live re-login, on-demand/forced/scheduled login, keep-alive,
+     * cleared state, bind), or the linked actor's own last login/refresh when that is newer and came from elsewhere
+     * (e.g. an Access run). Empty when nothing changed since load.
+     */
+    public Optional<AuthChangeCause> lastAuthChange(String profileId) {
+        if (profileId == null) return Optional.empty();
+        AuthChangeCause own = authChanges.get(profileId);
+        AuthChangeCause actor = authManager == null ? null : repository.profile(profileId)
+                .filter(SessionProfile::usesLinkedAuthProfile)
+                .flatMap(profile -> authManager.lastAuthentication(profile.linkedAuthProfileId())).orElse(null);
+        if (actor != null && (own == null || (actor.atEpochMillis() >= own.atEpochMillis()
+                && !actor.trace().equals(own.trace())))) {
+            return Optional.of(actor);
+        }
+        return Optional.ofNullable(own);
+    }
+
+    private static void log(CorestraLog.Level level, String source, String message, Supplier<String> details) {
+        if (!CorestraLog.isEnabled(level)) return;
+        try {
+            CorestraLog.report(level, CorestraLog.Area.SESSION, source, message, details.get());
+        } catch (RuntimeException ignored) { /* Logging must never change a live request outcome. */ }
     }
 
     /** Returns null on success, otherwise the failure reason. */
@@ -1361,7 +1456,7 @@ public final class SessionManager {
             // Start a new authentication epoch before network I/O. Responses from requests that
             // were already in flight belong to the previous epoch and must not overwrite state
             // produced by this refresh, even when the refresh later fails.
-            advanceAuthenticationGeneration(profile.id());
+            advanceAuthenticationGeneration(profile.id(), modeReason(mode));
             SessionGuard.enter();
             Optional<Map<String, String>> updates;
             try {
@@ -1420,7 +1515,7 @@ public final class SessionManager {
         if (startsAuthentication) {
             // Invalidate extraction from requests using the previous auth state before the shared
             // AuthManager starts its refresh/login sequence.
-            advanceAuthenticationGeneration(profile.id());
+            advanceAuthenticationGeneration(profile.id(), modeReason(mode));
         }
         SessionGuard.enter();
         AuthEnsureResult result;
@@ -1434,7 +1529,7 @@ public final class SessionManager {
             SessionGuard.exit();
         }
         if (result.failed()) {
-            if (usesKeepAlive) advanceAuthenticationGeneration(profile.id());
+            if (usesKeepAlive) advanceAuthenticationGeneration(profile.id(), "keep-alive failed: " + result.reason());
             return SessionAuthenticationResult.failed(profile.id(), result.reason(),
                     Optional.of(profile), result.warnings());
         }
@@ -1445,7 +1540,7 @@ public final class SessionManager {
         if (!startsAuthentication && (result.status() == AuthEnsureStatus.LOGGED_IN
                 || result.status() == AuthEnsureStatus.REFRESHED || authValuesChanged)) {
             // The shared auth state can expire independently of the Session Handler marker.
-            advanceAuthenticationGeneration(profile.id());
+            advanceAuthenticationGeneration(profile.id(), modeReason(mode) + " (" + result.status() + ")");
         }
         if (result.status() == AuthEnsureStatus.DEFERRED) {
             return new SessionAuthenticationResult(profile.id(), SessionAuthenticationResult.Outcome.SKIPPED,
@@ -1481,8 +1576,24 @@ public final class SessionManager {
         return generation == null ? 0L : generation.get();
     }
 
-    private void advanceAuthenticationGeneration(String profileId) {
+    /** Advances the generation and remembers why: the outer {@link #withCause} reason when set, else {@code reason}. */
+    private void advanceAuthenticationGeneration(String profileId, String reason) {
         authenticationGenerations.computeIfAbsent(profileId, ignored -> new AtomicLong()).incrementAndGet();
+        recordAuthChange(profileId, reason);
+    }
+
+    private void recordAuthChange(String profileId, String reason) {
+        String pending = pendingCause.get();
+        authChanges.put(profileId, new AuthChangeCause(pending != null ? pending : reason, LogTrace.current(), clock.millis()));
+    }
+
+    private static String modeReason(AuthRunMode mode) {
+        return switch (mode) {
+            case ON_DEMAND -> "login on demand (session missing or expired)";
+            case FORCED -> "forced authentication";
+            case SCHEDULED -> "scheduled authentication";
+            case MAINTENANCE -> "authentication maintenance (keep-alive)";
+        };
     }
 
     private SessionProfile synchronizeLinkedStateMarker(SessionProfile profile, boolean markAuthenticatedNow) {
