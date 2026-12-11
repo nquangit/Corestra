@@ -1,7 +1,9 @@
 package dev.nquangit.corestra.ui.access;
 
 import dev.nquangit.corestra.access.auth.AuthFailureRule;
+import dev.nquangit.corestra.access.auth.AuthRuleScope;
 import dev.nquangit.corestra.access.auth.AuthRuleType;
+import dev.nquangit.corestra.flow.control.StepConditionOperator;
 import org.junit.jupiter.api.Test;
 
 import javax.swing.JScrollPane;
@@ -29,26 +31,41 @@ class AuthOutcomeRulesTableTest {
     }
 
     @Test
-    void headerExistsGreysExpectedValueAndChangingTheKindOfRuleClearsStaleValues() throws Exception {
+    void legacyRulesShowInTheNewColumnsAndChangingTypeResetsStaleValues() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
-            var rules = new AuthOutcomeRulesTable("Failure Rules", List.of(new AuthFailureRule("f", "F", true,
-                    AuthRuleType.BODY_CONTAINS, "expired", "session expired")), false);
+            AuthFailureRule legacy = new AuthFailureRule("f", "F", true, AuthRuleType.BODY_CONTAINS, "expired", "");
+            var rules = new AuthOutcomeRulesTable("Failure Rules", List.of(legacy), false, true);
             JTable table = (JTable) ((JScrollPane) rules.getComponent(0)).getViewport().getView();
-            assertTrue(table.isCellEditable(0, 3));
+            assertEquals(AuthRuleType.BODY, table.getValueAt(0, AuthOutcomeRulesTable.TYPE));
+            assertEquals(StepConditionOperator.CONTAINS, table.getValueAt(0, AuthOutcomeRulesTable.OPERATOR));
+            assertEquals("expired", table.getValueAt(0, AuthOutcomeRulesTable.VALUE));
+            assertFalse(table.isCellEditable(0, AuthOutcomeRulesTable.SELECTOR), "body reads no selector");
+            assertEquals(legacy, rules.failureRules().getFirst(), "an untouched row saves the stored rule as is");
+            table.setValueAt("expired!", 0, AuthOutcomeRulesTable.VALUE);
+            AuthFailureRule saved = rules.failureRules().getFirst();
+            assertEquals(AuthRuleType.BODY, saved.type());
+            assertEquals("expired!", saved.expectedValue());
+            assertEquals(StepConditionOperator.CONTAINS, saved.options().operator());
+            assertFalse(saved.options().ignoreCase(), "legacy rules stay case-sensitive");
 
-            table.setValueAt(AuthRuleType.BODY_NOT_CONTAINS, 0, 1);
-            assertEquals("expired", table.getValueAt(0, 2), "same kind keeps the text");
+            table.setValueAt(AuthRuleType.HEADER, 0, AuthOutcomeRulesTable.TYPE);
+            assertEquals(StepConditionOperator.EXISTS, table.getValueAt(0, AuthOutcomeRulesTable.OPERATOR));
+            assertEquals("", table.getValueAt(0, AuthOutcomeRulesTable.VALUE));
+            assertFalse(table.isCellEditable(0, AuthOutcomeRulesTable.VALUE), "EXISTS needs no value");
+            table.setValueAt("WWW-Authenticate", 0, AuthOutcomeRulesTable.SELECTOR);
+            table.setValueAt(3, 0, AuthOutcomeRulesTable.GROUP);
+            table.setValueAt(true, 0, AuthOutcomeRulesTable.NOT);
+            table.setValueAt(AuthRuleScope.TARGET, 0, AuthOutcomeRulesTable.APPLIES_TO);
+            saved = rules.failureRules().getFirst();
+            assertEquals("WWW-Authenticate", saved.expression());
+            assertEquals(3, saved.options().group());
+            assertTrue(saved.options().negate());
+            assertEquals(AuthRuleScope.TARGET, saved.options().appliesTo());
+            assertEquals("NOT (header[WWW-Authenticate] exists)", saved.name());
 
-            table.setValueAt(AuthRuleType.HEADER_EXISTS, 0, 1);
-            assertFalse(table.isCellEditable(0, 3));
-            assertEquals("", table.getValueAt(0, 2));
-            assertEquals("", table.getValueAt(0, 3));
-            table.setValueAt("WWW-Authenticate", 0, 2);
-            assertEquals("WWW-Authenticate", rules.failureRules().getFirst().expression());
-
-            table.setValueAt(AuthRuleType.STATUS_CODE, 0, 1);
-            assertEquals("401", table.getValueAt(0, 2));
-            assertEquals(AuthRuleType.STATUS_CODE, rules.failureRules().getFirst().type());
+            table.setValueAt(AuthRuleType.STATUS_CODE, 0, AuthOutcomeRulesTable.TYPE);
+            assertEquals("401,403", table.getValueAt(0, AuthOutcomeRulesTable.VALUE));
+            assertEquals("", rules.failureRules().getFirst().expression());
         });
     }
 }

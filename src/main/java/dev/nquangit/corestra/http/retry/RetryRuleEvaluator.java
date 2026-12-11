@@ -57,6 +57,11 @@ public final class RetryRuleEvaluator {
         return matches(condition, new Evaluation(message));
     }
 
+    /** Applies one condition (operator, case, negate) to values read elsewhere; empty = the value is missing. */
+    public static boolean matchesValues(RetryCondition condition, List<String> actual) {
+        return condition.negate() != compareAll(condition, actual);
+    }
+
     private boolean matches(RetryRule rule, Evaluation evaluation) {
         for (List<RetryCondition> group : rule.enabledGroups()) {
             boolean all = true;

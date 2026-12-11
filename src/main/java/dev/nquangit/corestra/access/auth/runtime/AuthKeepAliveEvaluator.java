@@ -21,18 +21,18 @@ public final class AuthKeepAliveEvaluator {
         if (!run.executed() || run.finalStatusCode() <= 0) {
             return new Result(Outcome.INCONCLUSIVE, run.reason(), warnings);
         }
-        for (var rule : config.expiredRules()) {
-            if (rule.enabled() && hasExpression(rule.expression(), rule.expectedValue())
-                    && rules.matches(rule.type(), rule.expression(), rule.expectedValue(), run, warnings)) {
-                return new Result(Outcome.EXPIRED, "Keep-alive session-expired rule matched: " + rule.name(), warnings);
-            }
+        var expired = rules.firstMatch(config.expiredRules().stream()
+                .filter(rule -> hasExpression(rule.expression(), rule.expectedValue())).toList(),
+                dev.nquangit.corestra.access.auth.AuthRuleScope.ANY, run, warnings);
+        if (expired.isPresent()) {
+            return new Result(Outcome.EXPIRED, "Keep-alive session-expired rule matched: " + expired.get(), warnings);
         }
         if (run.success() && run.finalStatusCode() >= 200 && run.finalStatusCode() < 400) {
-            for (var rule : config.successRules()) {
-                if (rule.enabled() && hasExpression(rule.expression(), rule.expectedValue())
-                        && rules.matches(rule.type(), rule.expression(), rule.expectedValue(), run, warnings)) {
-                    return new Result(Outcome.ALIVE, "Keep-alive success rule matched: " + rule.name(), warnings);
-                }
+            var alive = rules.firstMatch(config.successRules().stream()
+                    .filter(rule -> hasExpression(rule.expression(), rule.expectedValue())).toList(),
+                    dev.nquangit.corestra.access.auth.AuthRuleScope.ANY, run, warnings);
+            if (alive.isPresent()) {
+                return new Result(Outcome.ALIVE, "Keep-alive success rule matched: " + alive.get(), warnings);
             }
         }
         return new Result(Outcome.INCONCLUSIVE,

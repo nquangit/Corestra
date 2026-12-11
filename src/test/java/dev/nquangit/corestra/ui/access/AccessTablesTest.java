@@ -42,14 +42,14 @@ class AccessTablesTest {
         JTable table = table(rules);
         AtomicReference<List<AuthFailureRule>> whileEditing = new AtomicReference<>();
         SwingUtilities.invokeAndWait(() -> {
-            assertTrue(table.editCellAt(0, 2));
+            assertTrue(table.editCellAt(0, AuthOutcomeRulesTable.VALUE));
             ((JTextField) table.getEditorComponent()).setText("403");
             whileEditing.set(rules.failureRules());
             rules.stopEditing();
             assertFalse(table.isEditing());
         });
-        assertEquals("403", whileEditing.get().getFirst().expression());
-        assertEquals("403", seenByListener.get().getFirst().expression());
+        assertEquals("403", whileEditing.get().getFirst().expectedValue());
+        assertEquals("403", seenByListener.get().getFirst().expectedValue());
         assertEquals("f1", seenByListener.get().getFirst().id());
     }
 

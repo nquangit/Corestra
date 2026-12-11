@@ -17,6 +17,7 @@ public final class AuthFailureRule {
     private final AuthRuleType type;
     private final String expression;
     private final String expectedValue;
+    private final AuthRuleOptions options;
 
     /**
      * Creates an auth failure rule.
@@ -28,6 +29,16 @@ public final class AuthFailureRule {
      * @param expression selector, status code, or expression
      * @param expectedValue expected value
      */
+    public AuthFailureRule(String id, String name, boolean enabled, AuthRuleType type, String expression,
+                           String expectedValue) {
+        this(id, name, enabled, type, expression, expectedValue, null);
+    }
+
+    /**
+     * Creates a rule with comparison options.
+     *
+     * @param options operator, AND group, NOT, case and scope; null = {@link AuthRuleOptions#LEGACY}
+     */
     @JsonCreator
     public AuthFailureRule(
             @JsonProperty("id") String id,
@@ -35,13 +46,24 @@ public final class AuthFailureRule {
             @JsonProperty("enabled") boolean enabled,
             @JsonProperty("type") AuthRuleType type,
             @JsonProperty("expression") String expression,
-            @JsonProperty("expectedValue") String expectedValue) {
+            @JsonProperty("expectedValue") String expectedValue,
+            @JsonProperty("options") AuthRuleOptions options) {
         this.id = normalizeRequiredText(id, "id");
         this.name = normalizeRequiredText(name, "name");
         this.enabled = enabled;
         this.type = Objects.requireNonNullElse(type, AuthRuleType.CUSTOM);
         this.expression = normalizeOptionalText(expression);
         this.expectedValue = normalizeOptionalText(expectedValue);
+        this.options = Objects.requireNonNullElse(options, AuthRuleOptions.LEGACY);
+    }
+
+    /**
+     * Returns the comparison options.
+     *
+     * @return options, {@link AuthRuleOptions#LEGACY} for rules saved before they existed
+     */
+    public AuthRuleOptions options() {
+        return options;
     }
 
     /**
@@ -117,7 +139,8 @@ public final class AuthFailureRule {
                 && Objects.equals(name, that.name)
                 && type == that.type
                 && Objects.equals(expression, that.expression)
-                && Objects.equals(expectedValue, that.expectedValue);
+                && Objects.equals(expectedValue, that.expectedValue)
+                && Objects.equals(options, that.options);
     }
 
     /**
@@ -127,7 +150,7 @@ public final class AuthFailureRule {
      */
     @Override
     public int hashCode() {
-        return Objects.hash(id, name, enabled, type, expression, expectedValue);
+        return Objects.hash(id, name, enabled, type, expression, expectedValue, options);
     }
 
     /**
