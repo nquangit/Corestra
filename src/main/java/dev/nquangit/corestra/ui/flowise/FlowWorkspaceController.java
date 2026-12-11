@@ -231,6 +231,20 @@ public final class FlowWorkspaceController {
         notifyListeners();
     }
 
+    /** Reorders flows by id (ids not listed keep their order at the end), persists and notifies. */
+    public void reorderFlows(List<String> flowIds) {
+        List<FlowDefinition> sorted = new ArrayList<>(flows);
+        sorted.sort(java.util.Comparator.comparingInt(f -> {
+            int i = flowIds.indexOf(f.id());
+            return i < 0 ? Integer.MAX_VALUE : i;
+        }));
+        if (sorted.equals(flows)) return;
+        flows.clear();
+        flows.addAll(sorted);
+        persist();
+        notifyListeners();
+    }
+
     /** Replaces an isolated workspace atomically after persistence succeeds, preserving selection when possible. */
     public void replaceAll(List<FlowDefinition> replacements) {
         List<FlowDefinition> snapshot = List.copyOf(replacements);

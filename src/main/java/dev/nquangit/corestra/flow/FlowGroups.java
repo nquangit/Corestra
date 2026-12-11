@@ -91,6 +91,64 @@ public final class FlowGroups {
         return List.copyOf(out);
     }
 
+    /** Result of a drag: the new flow order (ids) and the new groups. */
+    public record Move(List<String> flowOrder, List<FlowGroup> groups) { }
+
+    /**
+     * Moves a flow next to a tab-strip entry. On a tab it lands before/after that tab and takes the tab's group
+     * (ungrouped when the tab is); on a group label it becomes that group's first flow; a null target appends it
+     * ungrouped. Dropping a flow on itself changes nothing.
+     */
+    public static Move moveFlow(List<FlowDefinition> flows, List<FlowGroup> groups, String flowId,
+                                Entry target, boolean after) {
+        List<String> ids = new ArrayList<>(flows.stream().map(FlowDefinition::id).toList());
+        if (!ids.remove(flowId) || target instanceof Tab t && t.flow().id().equals(flowId)) {
+            return new Move(flows.stream().map(FlowDefinition::id).toList(), List.copyOf(groups));
+        }
+        List<FlowGroup> out;
+        if (target instanceof Tab t) {
+            ids.add(ids.indexOf(t.flow().id()) + (after ? 1 : 0), flowId);
+            out = t.group() == null ? unassign(groups, flowId) : assign(groups, flowId, t.group().id());
+        } else if (target instanceof Label l) {
+            int first = indexOfFirst(ids, l.group());
+            ids.add(first < 0 ? ids.size() : first, flowId);
+            out = assign(groups, flowId, l.group().id());
+        } else {
+            ids.add(flowId);
+            out = unassign(groups, flowId);
+        }
+        return new Move(List.copyOf(ids), out);
+    }
+
+    /**
+     * Moves a whole group block before/after the block of the target entry (a group, or a single ungrouped tab);
+     * a null target moves it to the end. Groups are unchanged.
+     */
+    public static List<String> moveGroup(List<FlowDefinition> flows, List<FlowGroup> groups, String groupId,
+                                         Entry target, boolean after) {
+        List<String> ids = flows.stream().map(FlowDefinition::id).toList();
+        List<String> members = ids.stream().filter(id -> inGroup(groups, id, groupId)).toList();
+        List<String> rest = new ArrayList<>(ids.stream().filter(id -> !members.contains(id)).toList());
+        FlowGroup anchorGroup = target instanceof Label l ? l.group() : target instanceof Tab t ? t.group() : null;
+        if (members.isEmpty() || anchorGroup != null && anchorGroup.id().equals(groupId)) return ids;
+        List<String> block = anchorGroup != null
+                ? rest.stream().filter(id -> inGroup(groups, id, anchorGroup.id())).toList()
+                : target instanceof Tab t ? List.of(t.flow().id()) : List.of();
+        int at = block.isEmpty() ? rest.size()
+                : after ? rest.indexOf(block.getLast()) + 1 : rest.indexOf(block.getFirst());
+        rest.addAll(at, members);
+        return List.copyOf(rest);
+    }
+
+    private static boolean inGroup(List<FlowGroup> groups, String flowId, String groupId) {
+        return groupOf(groups, flowId).map(g -> g.id().equals(groupId)).orElse(false);
+    }
+
+    private static int indexOfFirst(List<String> ids, FlowGroup group) {
+        for (int i = 0; i < ids.size(); i++) if (group.contains(ids.get(i))) return i;
+        return -1;
+    }
+
     private static List<FlowGroup> dropEmpty(List<FlowGroup> groups) {
         return groups.stream().filter(g -> !g.flowIds().isEmpty()).toList();
     }
