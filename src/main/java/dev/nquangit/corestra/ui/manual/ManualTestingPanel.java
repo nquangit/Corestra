@@ -1030,6 +1030,8 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
                 .map(a -> a.name() + (a.enabled() ? "" : " (disabled)")).orElse("(missing)");
         String data = lane.dataProfileId().isEmpty() ? "none" : datas.stream().filter(d -> d.id().equals(lane.dataProfileId())).findFirst()
                 .map(d -> d.name() + (d.enabled() ? "" : " (disabled)")).orElse("(missing)");
+        String owner = crossOwner(lane);
+        if (owner != null) data += " (data of " + owner + ")";
         return "Auth: " + auth + " · Data: " + data + " · Session: " + sessionLabel(lane)
                 + (lane.sessionMode() == ManualRunOptions.Mode.SCOPED ? " (Session Handler scope)" : "");
     }
@@ -1095,15 +1097,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         if (displayedFlow == null) return;
         if (!edited.id().equals(displayedLane)) selectLane(edited.id());
         var old = lane(displayedFlow, edited.id()).orElseThrow(() -> new IllegalArgumentException("Actor no longer exists"));
-        var next = edited; String dropped = null;
-        if (!next.dataProfileId().isEmpty()) {
-            String dataId = next.dataProfileId();
-            var data = access.dataProfiles().stream().filter(d -> d.id().equals(dataId)).findFirst().orElse(null);
-            if (data != null && !data.ownerAuthProfileId().isBlank() && !data.ownerAuthProfileId().equals(next.authProfileId())) {
-                dropped = data.name();
-                next = new ManualLane(next.id(), next.name(), next.authProfileId(), "", next.sessionMode(), next.sessionProfileId());
-            }
-        }
+        var next = edited;
         boolean sessionChanged = old.sessionMode() != next.sessionMode() || !old.sessionProfileId().equals(next.sessionProfileId());
         Map<String, String> retained = sessionChanged && keepVariables.isSelected() ? editedVariables() : Map.of();
         var target = next;
@@ -1119,7 +1113,8 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
             applyProfileVariables();
         } else if (!old.authProfileId().equals(next.authProfileId()) || !old.dataProfileId().equals(next.dataProfileId())) applyProfileVariables();
         refreshLanes();
-        if (dropped != null) status("Data profile ‘" + dropped + "’ cleared: it belongs to a different Auth Profile.");
+        String owner = crossOwner(next);
+        if (owner != null) status("‘" + next.name() + "’ uses data owned by " + owner + " (cross-actor test, e.g. IDOR).");
     }
     /** Copies the displayed lane's variables into another lane; identity values (credentials.*, auth.*) are not copied. */
     void copyVariablesTo(String laneId) {
@@ -1153,7 +1148,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         for (int i = 0; i < session.getItemCount(); i++)
             if (session.getItemAt(i).mode() == lane.sessionMode() && session.getItemAt(i).id().equals(lane.sessionProfileId())) { session.setSelectedIndex(i); break; }
         auth.setToolTipText("Auth Profile whose credentials.* / auth.* values are loaded into this actor's variables");
-        data.setToolTipText("Data Profile whose data.* values are loaded. Only profiles without an owner or owned by the chosen Auth Profile are listed.");
+        data.setToolTipText("Data Profile whose data.* values are loaded. Profiles owned by another Auth Profile are listed last: pick one to test cross-actor access (IDOR).");
         session.setToolTipText("Session injection runs last. Choose ‘No session injection’ when testing auth fields manually.");
         JPanel grid = new JPanel(new GridLayout(0, 2, 6, 4));
         grid.add(new JLabel("Name")); grid.add(name); grid.add(new JLabel("Auth profile")); grid.add(auth);
@@ -1179,10 +1174,25 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     }
     List<ProfileChoice> dataChoices(String authId, String selectedId) {
         var datas = access.dataProfiles();
-        return choices(selectedId, datas.stream().filter(DataProfile::enabled).filter(d -> d.ownerAuthProfileId().isBlank() || d.ownerAuthProfileId().equals(authId))
-                        .map(d -> Map.entry(d.id(), d.name())).toList(),
-                id -> datas.stream().filter(d -> d.id().equals(id)).findFirst()
-                        .map(d -> d.name() + (d.enabled() ? " (other Auth Profile)" : " (disabled)")).orElse("(missing) deleted Data Profile"));
+        // Own and shared profiles first; another actor's data stays pickable (cross-actor / IDOR tests).
+        var enabled = datas.stream().filter(DataProfile::enabled).toList();
+        List<Map.Entry<String, String>> available = new ArrayList<>();
+        enabled.stream().filter(d -> !isForeign(d, authId)).forEach(d -> available.add(Map.entry(d.id(), d.name())));
+        enabled.stream().filter(d -> isForeign(d, authId)).forEach(d -> available.add(Map.entry(d.id(), d.name() + " — data of " + authName(d.ownerAuthProfileId()))));
+        return choices(selectedId, available,
+                id -> datas.stream().filter(d -> d.id().equals(id)).findFirst().map(d -> d.name() + " (disabled)").orElse("(missing) deleted Data Profile"));
+    }
+    private static boolean isForeign(DataProfile data, String authId) {
+        return !data.ownerAuthProfileId().isBlank() && !data.ownerAuthProfileId().equals(authId);
+    }
+    private String authName(String authId) {
+        return access.authProfiles().stream().filter(a -> a.id().equals(authId)).findFirst().map(AuthProfile::name).orElse("(missing Auth Profile)");
+    }
+    /** The owner's name when the lane's Data Profile belongs to another Auth Profile, else null. */
+    private String crossOwner(ManualLane lane) {
+        if (lane.dataProfileId().isEmpty()) return null;
+        return access.dataProfiles().stream().filter(d -> d.id().equals(lane.dataProfileId()) && isForeign(d, lane.authProfileId()))
+                .findFirst().map(d -> authName(d.ownerAuthProfileId())).orElse(null);
     }
     private List<SessionItem> sessionChoices(ManualLane lane) {
         List<SessionItem> items = new ArrayList<>(List.of(new SessionItem(ManualRunOptions.Mode.SCOPED, "", "Default — Session Handler scope / selection"),
@@ -1215,8 +1225,6 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
                 .orElseThrow(() -> new IllegalArgumentException("Selected Auth Profile is missing or disabled; its variables were not loaded"));
         if (!lane.dataProfileId().isEmpty()) data = access.dataProfiles().stream().filter(p -> p.id().equals(lane.dataProfileId()) && p.enabled()).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Selected Data Profile is missing or disabled; its variables were not loaded"));
-        if (data != null && !data.ownerAuthProfileId().isBlank() && (auth == null || !data.ownerAuthProfileId().equals(auth.id())))
-            throw new IllegalArgumentException("Data Profile belongs to a different Auth Profile; its variables were not loaded");
         return FlowRunContext.variables(auth, data, Map.of());
     }
     /** Replaces the variables the displayed lane's previous selection loaded with its current selection's values; user rows are kept. */
@@ -1274,6 +1282,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
             var progress = lanes.isEmpty() ? null : progressByLane.get(new LaneKey(flow.id(), lanes.getFirst().id()));
             steps.setExecutionStatuses(flow == null ? null : flow.id(), progress == null ? Map.of() : progress.snapshot());
             progressLabel.setText(progress == null ? "Run progress · not run" : (running ? "Running · " : "Last run · ") + progress.summary());
+            laneBar.setSummaries(Map.of());
         } else {
             List<ManualRunProgress> perLane = lanes.stream().map(l -> progressByLane.get(new LaneKey(flow.id(), l.id()))).toList();
             Map<String, List<ManualRunProgress.Status>> statuses = new HashMap<>();
@@ -1283,7 +1292,11 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
                 statuses.put(step.id(), list);
             }
             List<Color> colors = new ArrayList<>(); for (int i = 0; i < lanes.size(); i++) colors.add(LaneBar.color(i));
-            steps.setLaneExecutionStatuses(flow.id(), statuses, colors, lanes.stream().map(ManualLane::name).toList());
+            int focus = Math.max(0, lanes.stream().map(ManualLane::id).toList().indexOf(displayedLane));
+            steps.setLaneExecutionStatuses(flow.id(), statuses, colors, lanes.stream().map(ManualLane::name).toList(), focus);
+            Map<String, ManualRunProgress> byLane = new HashMap<>();
+            for (int i = 0; i < lanes.size(); i++) if (perLane.get(i) != null) byLane.put(lanes.get(i).id(), perLane.get(i));
+            laneBar.setSummaries(byLane);
             List<String> parts = new ArrayList<>();
             for (int i = 0; i < lanes.size(); i++) if (perLane.get(i) != null) parts.add(lanes.get(i).name() + " " + perLane.get(i).summary());
             progressLabel.setText(parts.isEmpty() ? "Run progress · not run" : (running ? "Running · " : "Last run · ") + String.join(" · ", parts));

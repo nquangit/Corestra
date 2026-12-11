@@ -346,6 +346,23 @@ class ManualTestingPanelTest {
         waitIdle();
         SwingUtilities.invokeAndWait(()->assertEquals(3,sends.get()));
     }
+    @Test void stepRowFollowsTheSelectedActorAndChipsSummariseEachActor() throws Exception {
+        responder.set(request -> ManualTestMessages.response("HTTP/1.1 " + (sends.get() == 1 ? "201 Created" : "403 Forbidden") + "\r\n\r\nactor-" + sends.get()));
+        SwingUtilities.invokeAndWait(()->{twoLanes();invokeRun(0);});
+        waitIdle();
+        SwingUtilities.invokeAndWait(()->{
+            assertEquals("201",((JLabel)findNamed(laneRow(0),"requestHttpStatus")).getText());
+            selectLane(1);
+            // Switching actor redraws the row with that actor's result, not the most severe one.
+            assertEquals("403",((JLabel)findNamed(laneRow(0),"requestHttpStatus")).getText());
+            var tip=findNamed(laneRow(0),"laneStatusDots").getToolTipText();
+            assertTrue(tip.contains("HTTP 201")&&tip.contains("HTTP 403"),tip);
+            var bar=field("laneBar",JPanel.class);
+            var summaries=findAllNamed(bar,"laneSummary");
+            assertEquals(2,summaries.size());
+            for(var label:summaries){assertTrue(label.isVisible());assertEquals("1✓",((JLabel)label).getText());}
+        });
+    }
     @Test void compareMatrixGroupsLanesPersistsMarksAcrossRuntimeResetAndSendsStepToComparer() throws Exception {
         responder.set(request -> ManualTestMessages.response("HTTP/1.1 " + (sends.get() == 1 ? "201 Created" : "403 Forbidden") + "\r\n\r\nactor-" + sends.get()));
         SwingUtilities.invokeAndWait(()->{twoLanes();invokeRun(0);});
@@ -496,12 +513,16 @@ class ManualTestingPanelTest {
         SwingUtilities.invokeAndWait(()->{
             copy(); var first=manual.activeFlow(); var vars=field("variables",DefaultTableModel.class); vars.addRow(new String[]{"mine","x"});
             // Auth/Data selection moved from the Variables tab into the actor chip editor (per lane).
-            assertEquals(List.of("None","Alice","Bob"),labels(panel.authChoices(""))); assertEquals(List.of("None"),labels(panel.dataChoices("","")));
+            assertEquals(List.of("None","Alice","Bob"),labels(panel.authChoices(""))); assertEquals(List.of("None","Alice data — data of Alice"),labels(panel.dataChoices("","")));
             assertEquals(List.of("None","Alice data"),labels(panel.dataChoices("a1","")));
             panel.updateLane(withProfiles(lane(0),"a1","d1"));
             assertEquals(Map.of("mine","x","credentials.username","alice","data.id","7"),table());
+            // #110: another actor's Data Profile is kept and loaded (cross-actor / IDOR test).
             panel.updateLane(withProfiles(lane(0),"a2","d1"));
-            assertEquals("",lane(0).dataProfileId());
+            assertEquals("d1",lane(0).dataProfileId());
+            assertEquals(Map.of("mine","x","credentials.username","bob","data.id","7"),table());
+            assertTrue(((JComponent)field("laneBar",JPanel.class).getComponent(1)).getToolTipText().contains("Alice data (data of Alice)"));
+            panel.updateLane(withProfiles(lane(0),"a2",""));
             assertEquals(Map.of("mine","x","credentials.username","bob"),table());
             panel.copyFrom(source.flows().getFirst()); assertEquals("",lane(0).authProfileId()); assertEquals(Map.of(),table());
             manual.setActiveFlow(first); assertEquals("a2",lane(0).authProfileId()); assertEquals("bob",table().get("credentials.username"));

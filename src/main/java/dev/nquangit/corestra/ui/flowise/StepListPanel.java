@@ -40,7 +40,9 @@ import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Cursor;
+import java.awt.Dimension;
 import java.awt.Font;
+import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Point;
@@ -79,10 +81,11 @@ public final class StepListPanel extends JPanel {
     private boolean executionProgressEnabled;
     private String executionFlowId;
     private Map<String, ManualRunProgress.Status> executionStatuses = Map.of(), renderedStatuses = Map.of();
-    // Manual actor lanes: one status per lane per step, drawn as dots ringed in the lane color. Empty = single-run mode.
+    // Manual actor lanes: one status per lane per step, drawn as pills in the lane color. Empty = single-run mode.
     private Map<String, List<ManualRunProgress.Status>> laneStatuses = Map.of(), renderedLaneStatuses = Map.of();
     private List<Color> laneColors = List.of();
     private List<String> laneNames = List.of();
+    private int focusLane;
     // Last rendered selection; only refresh() updates it from the controller.
     private String  selectedStepId  = null;
     private String  draggedStepId   = null;
@@ -200,28 +203,20 @@ public final class StepListPanel extends JPanel {
     }
 
     /**
-     * Multi-actor variant: one status per lane (in lane order) per step, drawn as N dots ringed with {@code laneColors}.
-     * The row tint and label follow the most severe lane. Call on the EDT.
+     * Multi-actor variant: one status per lane (in lane order) per step, drawn as one pill per lane in {@code laneColors}
+     * labelled by {@code laneNames}. The row tint, state label and HTTP badge follow lane {@code focusLane} (the actor
+     * being viewed), never another actor's result. Call on the EDT.
      */
-    public void setLaneExecutionStatuses(String flowId, Map<String, List<ManualRunProgress.Status>> statuses, List<Color> laneColors) {
-        setLaneExecutionStatuses(flowId, statuses, laneColors, List.of());
-    }
-
-    /** As {@link #setLaneExecutionStatuses(String, Map, List)}; {@code laneNames} (lane order) label the dot tooltips. */
     public void setLaneExecutionStatuses(String flowId, Map<String, List<ManualRunProgress.Status>> statuses, List<Color> laneColors,
-                                         List<String> laneNames) {
-        if (!this.laneNames.equals(laneNames)) { this.laneNames = List.copyOf(laneNames); renderedSteps = null; }
+                                         List<String> laneNames, int focusLane) {
+        if (!this.laneNames.equals(laneNames) || this.focusLane != focusLane) {
+            this.laneNames = List.copyOf(laneNames); this.focusLane = focusLane; renderedSteps = null;
+        }
         Map<String, ManualRunProgress.Status> summary = new java.util.HashMap<>();
         Map<String, List<ManualRunProgress.Status>> copy = new java.util.HashMap<>();
-        statuses.forEach((id, list) -> { if (!list.isEmpty()) { summary.put(id, mostSevere(list)); copy.put(id, List.copyOf(list)); } });
+        statuses.forEach((id, list) -> { if (!list.isEmpty()) {
+            summary.put(id, list.get(Math.min(Math.max(focusLane, 0), list.size() - 1))); copy.put(id, List.copyOf(list)); } });
         setStatuses(flowId, summary, Map.copyOf(copy), List.copyOf(laneColors));
-    }
-
-    private static ManualRunProgress.Status mostSevere(List<ManualRunProgress.Status> statuses) {
-        for (var state : List.of(ManualRunProgress.State.FAILED, ManualRunProgress.State.RUNNING, ManualRunProgress.State.STOPPED,
-                ManualRunProgress.State.COMPLETED, ManualRunProgress.State.NOT_RUN))
-            for (var status : statuses) if (status.state() == state) return status;
-        return statuses.getFirst();
     }
 
     private void setStatuses(String flowId, Map<String, ManualRunProgress.Status> statuses,
@@ -503,9 +498,10 @@ public final class StepListPanel extends JPanel {
                 row.putClientProperty("laneExecutionStates", lanes.stream().map(ManualRunProgress.Status::state).toList());
                 // Own line under the metadata so many actors never push the method/rules/state out of the row.
                 if (lanes.size() > 1) {
-                    dotsLine = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 0, 0));
+                    // BorderLayout: the pills get the row width and drop actor names when they would not fit.
+                    dotsLine = new JPanel(new BorderLayout());
                     dotsLine.setName("laneDotsLine"); dotsLine.setOpaque(false);
-                    dotsLine.add(laneDots(lanes, laneColors, laneNames, dark));
+                    dotsLine.add(lanePills(lanes, laneColors, laneNames, focusLane, dark, base), BorderLayout.CENTER);
                 }
             }
         }
@@ -628,33 +624,82 @@ public final class StepListPanel extends JPanel {
         refresh();
     }
 
-    /** One dot per lane: fill = state, ring = lane color. */
-    private static JComponent laneDots(List<ManualRunProgress.Status> statuses, List<Color> colors, List<String> names, boolean dark) {
-        JComponent dots = new JComponent() {
+    /**
+     * One pill per lane: lane-colour dot, actor name (dropped when the row is too narrow) and the HTTP status, or ✗ / … / —
+     * without one. The focused (viewed) actor's pill is filled and outlined thicker. Tooltip = the pill under the mouse.
+     */
+    static JComponent lanePills(List<ManualRunProgress.Status> statuses, List<Color> colors, List<String> names, int focus, boolean dark, Font base) {
+        Font font = base == null ? new Font(Font.DIALOG, Font.BOLD, 11) : base.deriveFont(Font.BOLD, base.getSize2D() - 1.5f);
+        JComponent pills = new JComponent() {
+            private static final int GAP = 4, DOT = 8, PAD = 5;
+            String name(int i) { String n = i < names.size() ? names.get(i) : "Actor " + (i + 1); return n.length() > 10 ? n.substring(0, 9) + "…" : n; }
+            int width(FontMetrics fm, int i, boolean named) {
+                return PAD + DOT + 3 + (named ? fm.stringWidth(name(i) + " ") : 0) + fm.stringWidth(pillText(statuses.get(i))) + PAD;
+            }
+            boolean named(FontMetrics fm) {
+                int total = 0; for (int i = 0; i < statuses.size(); i++) total += width(fm, i, true) + GAP;
+                return total <= getWidth();
+            }
+            @Override public Dimension getPreferredSize() {
+                FontMetrics fm = getFontMetrics(font); int total = 0;
+                for (int i = 0; i < statuses.size(); i++) total += width(fm, i, false) + GAP;
+                return new Dimension(total, fm.getHeight() + 2);
+            }
+            @Override public String getToolTipText(MouseEvent e) {
+                FontMetrics fm = getFontMetrics(font); boolean named = named(fm); int x = 0;
+                for (int i = 0; i < statuses.size(); i++) {
+                    int w = width(fm, i, named);
+                    if (e.getX() >= x && e.getX() < x + w) return (i < names.size() ? names.get(i) : "Actor " + (i + 1)) + ": " + progressTooltip(statuses.get(i));
+                    x += w + GAP;
+                }
+                return getToolTipText();
+            }
             @Override protected void paintComponent(Graphics g) {
                 Graphics2D g2 = (Graphics2D) g.create();
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                int y = (getHeight() - 10) / 2;
+                g2.setFont(font); FontMetrics fm = g2.getFontMetrics(); boolean named = named(fm);
+                int h = getHeight() - 1, x = 0;
                 for (int i = 0; i < statuses.size(); i++) {
-                    int x = 1 + i * 12;
-                    g2.setColor(colors.isEmpty() ? Color.GRAY : colors.get(i % colors.size())); g2.fillOval(x, y, 10, 10);
-                    g2.setColor(switch (statuses.get(i).state()) {
-                        case COMPLETED -> dark ? new Color(0x5CC77F) : new Color(0x2E9D4F);
-                        case FAILED -> dark ? new Color(0xFF7A7A) : new Color(0xD13B3B);
-                        case RUNNING -> dark ? new Color(0xF5CE68) : new Color(0xE0A400);
-                        default -> dark ? new Color(0x6F7782) : new Color(0xC4C4C4);
-                    });
-                    g2.fillOval(x + 2, y + 2, 6, 6);
+                    int w = width(fm, i, named); Color lane = colors.isEmpty() ? Color.GRAY : colors.get(i % colors.size());
+                    boolean focused = i == focus;
+                    g2.setColor(focused ? new Color(lane.getRed(), lane.getGreen(), lane.getBlue(), 60) : (dark ? new Color(0x1E2430) : Color.WHITE));
+                    g2.fillRoundRect(x, 0, w, h, h, h);
+                    g2.setColor(lane); g2.setStroke(new BasicStroke(focused ? 2f : 1f));
+                    g2.drawRoundRect(x, 0, w - 1, h - 1, h, h);
+                    g2.fillOval(x + PAD, (h - DOT) / 2, DOT, DOT);
+                    int tx = x + PAD + DOT + 3, ty = (h - fm.getHeight()) / 2 + fm.getAscent();
+                    if (named) { g2.setColor(dark ? new Color(0xE1E8F0) : new Color(0x34435B)); g2.drawString(name(i) + " ", tx, ty); tx += fm.stringWidth(name(i) + " "); }
+                    g2.setColor(pillColor(statuses.get(i), dark)); g2.drawString(pillText(statuses.get(i)), tx, ty);
+                    x += w + GAP;
                 }
                 g2.dispose();
             }
         };
-        dots.setName("laneStatusDots");
-        dots.setPreferredSize(new java.awt.Dimension(statuses.size() * 12 + 1, 12));
+        pills.setName("laneStatusDots");
         List<String> tips = new ArrayList<>();
         for (int i = 0; i < statuses.size(); i++) tips.add((i < names.size() ? names.get(i) : "Actor " + (i + 1)) + ": " + progressTooltip(statuses.get(i)));
-        dots.setToolTipText(String.join(" | ", tips));
-        return dots;
+        pills.setToolTipText(String.join(" | ", tips));
+        return pills;
+    }
+
+    static String pillText(ManualRunProgress.Status status) {
+        if (status.statusCode() > 0 && status.state() != ManualRunProgress.State.RUNNING) return Integer.toString(status.statusCode());
+        return switch (status.state()) {
+            case FAILED -> "✗";
+            case RUNNING -> "…";
+            case STOPPED -> "■";
+            default -> "—";
+        };
+    }
+
+    private static Color pillColor(ManualRunProgress.Status status, boolean dark) {
+        int group = status.statusCode() / 100;
+        if (status.state() == ManualRunProgress.State.FAILED) return dark ? new Color(0xFFADB6) : new Color(0xB32639);
+        if (status.state() == ManualRunProgress.State.RUNNING) return dark ? new Color(0xF5CE68) : new Color(0x8A6100);
+        if (status.state() != ManualRunProgress.State.COMPLETED) return dark ? new Color(0x8A94A3) : new Color(0x8A94A3);
+        return group == 2 ? (dark ? new Color(0x7BE0A6) : new Color(0x13733A))
+                : group == 3 ? (dark ? new Color(0xF5CE68) : new Color(0x8A6100))
+                : group >= 4 ? (dark ? new Color(0xFFADB6) : new Color(0xB32639)) : (dark ? new Color(0xE1E8F0) : new Color(0x34435B));
     }
 
     private static String progressTooltip(ManualRunProgress.Status status) {
