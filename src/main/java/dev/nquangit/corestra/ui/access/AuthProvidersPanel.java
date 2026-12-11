@@ -3,6 +3,8 @@ package dev.nquangit.corestra.ui.access;
 import dev.nquangit.corestra.ui.component.AwsSigV4Form;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.UniqueLabels;
+import dev.nquangit.corestra.ui.component.LiveResendFields;
+import dev.nquangit.corestra.ui.component.WrappedText;
 
 import dev.nquangit.corestra.access.auth.AuthFailureRule;
 import dev.nquangit.corestra.access.auth.AuthFallbackPolicy;
@@ -239,6 +241,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
         private final AuthOutcomeRulesTable keepAliveSuccessRules;
         private final AuthOutcomeRulesTable keepAliveExpiredRules;
         private final LiveExtractRulesTable liveExtractRules;
+        private final LiveResendFields liveResend = new LiveResendFields(this::refreshAnalysis);
 
         AuthProviderFormPanel(AuthProviderFormModel model, List<FlowDefinition> flows) {
             this(model, flows, null);
@@ -284,6 +287,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
             keepAliveSuccessRules = new AuthOutcomeRulesTable("Keep-alive Success", initial.keepAlive().successRules(), true);
             keepAliveExpiredRules = new AuthOutcomeRulesTable("Session Expired", initial.keepAlive().expiredRules(), false);
             liveExtractRules = new LiveExtractRulesTable(initial.liveExtractRules());
+            liveResend.setPolicy(initial.liveResend());
 
             add(buildTopSection(), BorderLayout.NORTH);
             add(buildRuleTabs(), BorderLayout.CENTER);
@@ -305,7 +309,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                     ((Number) stateTtlSeconds.getValue()).longValue(),
                     injectionRules.rules(),
                     successRules.successRules(),
-                    failureRules.failureRules(), keepAliveConfig(), liveExtractRules.rules());
+                    failureRules.failureRules(), keepAliveConfig(), liveExtractRules.rules(), liveResend.policy());
         }
 
         private JPanel buildFields() {
@@ -323,6 +327,8 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
             addRow(fields, 3, "Validate flow", validateFlow, "Keep-alive flow", keepAliveFlow);
             addRow(fields, 4, "Fallback", fallbackPolicy, "Target retry", targetRetryPolicy);
             addRow(fields, 5, "State TTL (s)", stateTtlSeconds, null, null);
+            addRow(fields, 6, "Live resend", liveResend, null, null);
+            addRow(fields, 7, "", new WrappedText(LiveResendFields.HINT, 700), null, null);
             return fields;
         }
 
@@ -492,7 +498,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                     failureRules.failureRules(),
                     selectedFallbackPolicy(),
                     selectedRetryPolicy(),
-                    ((Number) stateTtlSeconds.getValue()).longValue(), keepAliveConfig());
+                    ((Number) stateTtlSeconds.getValue()).longValue(), keepAliveConfig(), List.of(), liveResend.policy());
         }
 
         private String formatAnalysis(AuthProviderFlowAnalysis analysis) {

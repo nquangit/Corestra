@@ -149,6 +149,29 @@ class ProjectSerializerTest {
     }
 
     @Test
+    void liveResendPoliciesSurviveProjectExportAndImport() {
+        var providerPolicy = new dev.nquangit.corestra.access.auth.LiveResendPolicy(List.of("*"), "(?i)/exit");
+        var sessionPolicy = new dev.nquangit.corestra.access.auth.LiveResendPolicy(List.of(), "");
+        AuthProvider provider = new AuthProvider("provider-lr", "Provider", "", true, "", "", "", List.of(),
+                List.of(), List.of(), AuthFallbackPolicy.MANUAL_ONLY, AuthRetryPolicy.NO_RETRY, 300L)
+                .withLiveResend(providerPolicy);
+        SessionProfile session = new SessionProfile("session-lr", "Standalone", true, false,
+                SessionScope.burpTargetScope(), SessionAuthConfig.defaults().withLiveResend(sessionPolicy),
+                SessionSchedulerConfig.disabled(), SessionState.empty(), List.of(), List.of());
+        ProjectDocument doc = new ProjectDocument(1, new ProjectMetadata("P", "", "", "", 1L, 2L),
+                ProjectSettings.defaults(), List.of(), AccessWorkspace.empty().withAuthProvider(provider),
+                List.of(), null, Map.of(), List.of(session));
+        for (ExportMode mode : List.of(ExportMode.FULL_EXPORT, ExportMode.SANITIZED_EXPORT, ExportMode.EXCLUDE_SECRETS)) {
+            ProjectDocument restored = serializer.deserializeProject(serializer.serializeProject(doc, mode));
+            assertEquals(providerPolicy, restored.accessWorkspace().authProviders().get("provider-lr").liveResend(),
+                    mode.name());
+            assertEquals(sessionPolicy, restored.sessionProfiles().stream()
+                    .filter(profile -> profile.id().equals("session-lr")).findFirst().orElseThrow()
+                    .authConfig().liveResend(), mode.name());
+        }
+    }
+
+    @Test
     void serializeProjectDefaultSanitizesSessionState() {
         ProjectMetadata meta = new ProjectMetadata("MyProj", "desc", "alice", "note", 1000L, 2000L);
         ProjectDocument doc = new ProjectDocument(

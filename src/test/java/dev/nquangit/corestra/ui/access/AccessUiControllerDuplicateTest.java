@@ -129,15 +129,16 @@ class AccessUiControllerDuplicateTest {
 
     @Test
     void providerEvaluationTemplateAndFlowTargetDuplicatesPreserveEveryOtherField() {
+        var liveResend = new dev.nquangit.corestra.access.auth.LiveResendPolicy(List.of("GET", "POST"), "");
         AuthProvider provider = new AuthProvider("prov-1", "SSO", "desc", true, "login", "refresh", "validate",
                 List.of(), List.of(), List.of(), AuthFallbackPolicy.MANUAL_ONLY, AuthRetryPolicy.NO_RETRY,
-                600L, AuthKeepAliveConfig.disabled());
+                600L, AuthKeepAliveConfig.disabled()).withLiveResend(liveResend);
         repository.saveAuthProvider(provider);
         AuthProvider providerCopy = controller.duplicateAuthProvider("prov-1");
         assertNotEquals("prov-1", providerCopy.id());
         assertEquals(new AuthProvider(providerCopy.id(), "SSO (copy)", "desc", true, "login", "refresh", "validate",
                 List.of(), List.of(), List.of(), AuthFallbackPolicy.MANUAL_ONLY, AuthRetryPolicy.NO_RETRY,
-                600L, AuthKeepAliveConfig.disabled()), providerCopy);
+                600L, AuthKeepAliveConfig.disabled()).withLiveResend(liveResend), providerCopy);
 
         EvaluationProfile evaluation = new EvaluationProfile("eval-1", "Strict", false, List.of(), List.of(),
                 List.of(), List.of());

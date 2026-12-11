@@ -4,7 +4,10 @@ import dev.nquangit.corestra.access.auth.AuthFallbackPolicy;
 import dev.nquangit.corestra.access.auth.AuthInjectionLocation;
 import dev.nquangit.corestra.access.auth.AuthInjectionMode;
 import dev.nquangit.corestra.access.auth.AuthInjectionRule;
+import dev.nquangit.corestra.access.auth.LiveResendPolicy;
 import dev.nquangit.corestra.ui.component.FormDialogs;
+import dev.nquangit.corestra.ui.component.LiveResendFields;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import javax.swing.JComboBox;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.table.TableCellEditor;
@@ -58,6 +61,41 @@ class AuthProvidersPanelTest {
             catch (ReflectiveOperationException e) { throw new AssertionError(e); }
         });
         assertEquals(config, restored.get().keepAlive());
+    }
+
+    @Test
+    void editingProviderKeepsLiveResendPolicyAndInvalidInputIsRejectedNotSaved() throws Exception {
+        LiveResendPolicy custom = new LiveResendPolicy(List.of("GET", "DELETE"), "(?i)/bye");
+        AuthProvider p = new AuthProvider("provider", "Provider", "", true, "login-flow", "", "",
+                List.of(), List.of(), List.of(), AuthFallbackPolicy.LOGIN_ONLY, AuthRetryPolicy.LOGIN_AND_RETRY_ONCE,
+                180L, AuthKeepAliveConfig.disabled(), List.of(), custom);
+        assertEquals(p, AuthProviderFormModel.from(p).toAuthProvider(p.id()));
+        JPanel form = constructForm(AuthProviderFormModel.from(p), List.of(loginFlow()));
+        var toModel = form.getClass().getDeclaredMethod("toModel");
+        toModel.setAccessible(true);
+        LiveResendFields fields = descendants(form, LiveResendFields.class).getFirst();
+        JTextArea contract = descendants(form, JTextArea.class).stream()
+                .filter(area -> area.getText().contains("Produced Auth State")).findFirst().orElseThrow();
+        AtomicReference<AuthProviderFormModel> restored = new AtomicReference<>();
+        AtomicReference<Throwable> invalid = new AtomicReference<>();
+        AtomicReference<AuthProviderFormModel> afterReset = new AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> {
+            try {
+                restored.set((AuthProviderFormModel) toModel.invoke(form));
+                assertTrue(contract.getText().contains("state-changing"), contract.getText());
+                fields.ignorePathField().setText("(");
+                try { toModel.invoke(form); } catch (java.lang.reflect.InvocationTargetException e) { invalid.set(e.getCause()); }
+                fields.ignorePathField().postActionEvent();
+                assertTrue(contract.getText().startsWith("ERROR"), contract.getText());
+                fields.resetButton().doClick();
+                afterReset.set((AuthProviderFormModel) toModel.invoke(form));
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+        });
+        assertEquals(custom, restored.get().liveResend());
+        assertInstanceOf(IllegalArgumentException.class, invalid.get());
+        assertEquals(LiveResendPolicy.defaults(), afterReset.get().liveResend());
     }
 
     @Test

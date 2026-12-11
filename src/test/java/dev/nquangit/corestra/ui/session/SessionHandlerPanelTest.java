@@ -493,6 +493,41 @@ class SessionHandlerPanelTest {
     }
 
     @Test
+    void standaloneLiveResendFieldsLoadSaveWarnAndRejectInvalidInput() throws Exception {
+        SessionProfileRepository repository = new SessionProfileRepository();
+        var custom = new dev.nquangit.corestra.access.auth.LiveResendPolicy(List.of("GET", "DELETE"), "(?i)/bye");
+        SessionProfile standalone = profile("p1", "Owner", true);
+        repository.saveProfile(standalone.withConfig(standalone.name(), standalone.scope(),
+                standalone.authConfig().withLiveResend(custom), standalone.scheduler(), List.of(), List.of()));
+        SessionHandlerPanel panel = panel(repository);
+        JList<?> profileList = field(panel, "profileList", JList.class);
+        var fields = field(panel, "liveResendFields", dev.nquangit.corestra.ui.component.LiveResendFields.class);
+        JLabel status = field(panel, "statusLabel", JLabel.class);
+
+        runOnEdt(() -> profileList.setSelectedIndex(1));
+        assertEquals("GET, DELETE", fields.methodsField().getText());
+        assertEquals("(?i)/bye", fields.ignorePathField().getText());
+
+        runOnEdt(() -> {
+            fields.methodsField().setText("get, post");
+            fields.methodsField().postActionEvent();
+        });
+        assertEquals(List.of("GET", "POST"), repository.profile("p1").orElseThrow().authConfig().liveResend().methods());
+        assertTrue(status.getText().contains("state-changing"), status.getText());
+
+        runOnEdt(() -> {
+            fields.ignorePathField().setText("(");
+            fields.ignorePathField().postActionEvent();
+        });
+        assertTrue(status.getText().startsWith("Not saved"), status.getText());
+        assertEquals("(?i)/bye", repository.profile("p1").orElseThrow().authConfig().liveResend().ignorePathRegex());
+
+        runOnEdt(() -> fields.resetButton().doClick());
+        assertEquals(dev.nquangit.corestra.access.auth.LiveResendPolicy.defaults(),
+                repository.profile("p1").orElseThrow().authConfig().liveResend());
+    }
+
+    @Test
     void externalExtractionRefreshesSelectedStateTableFromBackgroundThread() throws Exception {
         SessionProfileRepository repository = new SessionProfileRepository();
         repository.saveProfile(generalWithRules());
