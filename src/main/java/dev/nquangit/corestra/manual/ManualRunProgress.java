@@ -75,6 +75,14 @@ public final class ManualRunProgress {
         for (State severe : List.of(State.FAILED, State.RUNNING, State.STOPPED)) if (scheduledStates.contains(severe)) return severe;
         return !scheduledStates.isEmpty() && scheduledStates.stream().allMatch(s -> s == State.COMPLETED) ? State.COMPLETED : State.NOT_RUN;
     }
+    /** Compact text for an actor chip: "done/total" while running, else "3✓ 1✗ 1■" (zero counts left out), "—" when nothing ran. */
+    public String shortSummary() {
+        long done = count(State.COMPLETED), failed = count(State.FAILED), stopped = count(State.STOPPED);
+        if (count(State.RUNNING) > 0) return done + "/" + scheduled.size();
+        String text = ((done == 0 ? "" : done + "✓ ") + (failed == 0 ? "" : failed + "✗ ") + (stopped == 0 ? "" : stopped + "■")).strip();
+        return text.isEmpty() ? "—" : text;
+    }
+    private long count(State state) { return scheduled.stream().filter(id -> states.get(id).state() == state).count(); }
     /** Returns completed request count against scheduled requests; retries do not inflate the count. */
     public String summary() {
         long done = scheduled.stream().filter(id -> states.get(id).state() == State.COMPLETED).count();

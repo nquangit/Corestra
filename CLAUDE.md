@@ -66,7 +66,9 @@ everything and registers tabs, context menus, the session-handling action and HT
   Testing engine (own repository document). Manual actor lanes: `manual.ManualLaneRunner` runs one range per
   lane through `ManualTestRunner.run(runId, …)` (whole range per lane, sequential or parallel); `ManualLane`/
   `ManualLaneStore` (key `corestra.manual.lanes`) persist lanes per flow; `ManualLane.validate` forbids two lanes
-  on one session (same FIXED profile, or >1 SCOPED/ASK). UI: `ui.manual.LaneBar` chips; panel state keyed by
+  on one session (same FIXED profile, or >1 SCOPED/ASK). A lane may use another Auth Profile's Data Profile (cross-actor/IDOR;
+  listed last as "— data of <owner>", never dropped). Step rows follow the selected lane (`StepListPanel.setLaneExecutionStatuses(…, focusLane)`,
+  per-lane pills); chips show `ManualRunProgress.shortSummary()` via `LaneBar.setSummaries`. UI: `ui.manual.LaneBar` chips; panel state keyed by
   `LaneKey(flowId, laneId)`, `runLanes` maps runId → lane (Flow Log filter, Watch resolver). Breakpoints:
   `ManualSegments` + `ManualLaneRunner.runWithBreakpoints` (pause handler off the EDT, `ManualSwapDialog`,
   `ManualSwapModel.SwapEvent`); `StepListPanel.setBreakpointGutter` is opt-in. Watch on manual sends:

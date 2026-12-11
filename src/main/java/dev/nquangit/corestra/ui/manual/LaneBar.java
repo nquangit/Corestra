@@ -1,6 +1,7 @@
 package dev.nquangit.corestra.ui.manual;
 
 import dev.nquangit.corestra.manual.ManualLane;
+import dev.nquangit.corestra.manual.ManualRunProgress;
 import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.component.UiTheme;
 import dev.nquangit.corestra.ui.component.WrapLayout;
@@ -12,6 +13,7 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Function;
 
 /**
@@ -47,6 +49,7 @@ final class LaneBar extends JPanel {
     private List<String> renderedText = List.of();
     private boolean editable = true;
     private int count;
+    private Map<String, ManualRunProgress> summaries = Map.of();
 
     LaneBar(Actions actions) {
         super(new WrapLayout(FlowLayout.LEFT, 3, 2));
@@ -77,11 +80,18 @@ final class LaneBar extends JPanel {
         for (int i = 0; i < lanes.size(); i++) {
             Chip chip = new Chip(lanes.get(i), color(i), describe.apply(lanes.get(i)), tooltip.apply(lanes.get(i)), lanes.size());
             chip.setSelected(lanes.get(i).id().equals(selectedId));
+            chip.setSummary(summaries.get(lanes.get(i).id()));
             chips.add(chip); add(chip);
         }
         add(add);
         applyEditable();
         revalidate(); repaint();
+    }
+
+    /** Last-run summary per lane id (absent = hidden); updates the chips in place. */
+    void setSummaries(Map<String, ManualRunProgress> byLane) {
+        summaries = Map.copyOf(byLane);
+        chips.forEach(chip -> chip.setSummary(summaries.get(chip.lane.id())));
     }
 
     /** Locks every chip control during a run. */
@@ -96,11 +106,15 @@ final class LaneBar extends JPanel {
         JMenuItem item = new JMenuItem(label); item.setEnabled(enabled); item.addActionListener(e -> action.run()); return item;
     }
 
-    /** One actor: colour dot, name (ellipsis), muted session label and ×, in a rounded border tinted by the actor colour. */
+    /**
+     * One actor: colour dot, name (ellipsis), muted session label, last-run summary and ×, in a rounded border tinted by the
+     * actor colour. The selected chip is filled with the actor colour (contrasting text) so the active actor stands out.
+     */
     final class Chip extends JPanel {
         final ManualLane lane;
         private final Color accent;
-        private final JLabel name;
+        private final JLabel name, sessionLabel;
+        final JLabel summary = new JLabel();
         final JButton close = new JButton("×");
         final JPopupMenu menu = new JPopupMenu();
         private boolean selected;
@@ -113,10 +127,13 @@ final class LaneBar extends JPanel {
             setBorder(BorderFactory.createEmptyBorder(2, 7, 2, laneCount > 1 ? 3 : 8));
             name = capped(lane.name(), new Dot(accent), NAME_WIDTH);
             name.setIconTextGap(5);
-            JLabel sessionLabel = capped(" · " + session, null, SESSION_WIDTH);
+            sessionLabel = capped(" · " + session, null, SESSION_WIDTH);
             sessionLabel.setForeground(UiTheme.pick(new Color(0x6B6B6B), new Color(0x9AA3AD)));
             sessionLabel.setFont(sessionLabel.getFont().deriveFont(sessionLabel.getFont().getSize2D() - 1f));
-            add(name); add(sessionLabel);
+            summary.setName("laneSummary"); summary.setOpaque(true); summary.setVisible(false);
+            summary.setFont(summary.getFont().deriveFont(Font.BOLD, summary.getFont().getSize2D() - 1f));
+            summary.setBorder(BorderFactory.createEmptyBorder(0, 4, 0, 4));
+            add(name); add(sessionLabel); add(Box.createHorizontalStrut(4)); add(summary);
             String tip = lane.name() + " — " + description + ". Click to select; double-click or Enter to edit; right-click for more.";
             setToolTipText(tip); name.setToolTipText(tip); sessionLabel.setToolTipText(tip);
             getAccessibleContext().setAccessibleName("Actor " + lane.name());
@@ -149,7 +166,7 @@ final class LaneBar extends JPanel {
                     if (editable && e.isPopupTrigger()) menu.show(e.getComponent(), e.getX(), e.getY());
                 }
             };
-            for (Component c : List.of(this, name, sessionLabel)) c.addMouseListener(mouse);
+            for (Component c : List.of(this, name, sessionLabel, summary)) c.addMouseListener(mouse);
             bind(KeyEvent.VK_ENTER, "laneEdit", () -> actions.edit(lane.id()));
             bind(KeyEvent.VK_DELETE, "laneRemove", () -> { if (count > 1) actions.remove(lane.id()); });
         }
@@ -164,10 +181,36 @@ final class LaneBar extends JPanel {
         void setSelected(boolean value) {
             selected = value;
             name.setFont(name.getFont().deriveFont(value ? Font.BOLD : Font.PLAIN));
+            Color ink = value ? contrast(accent) : UIManager.getColor("Label.foreground");
+            name.setForeground(ink); close.setForeground(ink);
+            name.setIcon(new Dot(value ? ink : accent));
+            sessionLabel.setForeground(value ? ink : UiTheme.pick(new Color(0x6B6B6B), new Color(0x9AA3AD)));
             getAccessibleContext().setAccessibleDescription(value ? "selected" : null);
             revalidate(); repaint();
         }
         boolean isSelectedChip() { return selected; }
+
+        /** "3✓ 1✗" style badge, red when a request failed, green when all done, amber while running; hidden without a run. */
+        void setSummary(ManualRunProgress progress) {
+            summary.setVisible(progress != null);
+            if (progress == null) return;
+            var state = progress.overall();
+            summary.setText(progress.shortSummary());
+            summary.setToolTipText(lane.name() + " · last run: " + progress.summary());
+            summary.setForeground(switch (state) {
+                case FAILED -> UiTheme.pick(new Color(0xB32639), new Color(0xFFADB6));
+                case COMPLETED -> UiTheme.pick(new Color(0x13733A), new Color(0x7BE0A6));
+                case RUNNING -> UiTheme.pick(new Color(0x8A6100), new Color(0xF5CE68));
+                default -> UiTheme.pick(new Color(0x5B6778), new Color(0xA6B0BD));
+            });
+            summary.setBackground(switch (state) {
+                case FAILED -> UiTheme.pick(new Color(0xFDE7EA), new Color(0x3D2028));
+                case COMPLETED -> UiTheme.pick(new Color(0xE3F5EA), new Color(0x103321));
+                case RUNNING -> UiTheme.pick(new Color(0xFFF4D6), new Color(0x3F340F));
+                default -> UiTheme.pick(new Color(0xEEF0F3), new Color(0x2B3648));
+            });
+            revalidate(); repaint();
+        }
 
         void setEnabledState(boolean value) {
             setEnabled(value); close.setEnabled(value);
@@ -178,14 +221,22 @@ final class LaneBar extends JPanel {
             Graphics2D g2 = (Graphics2D) g.create();
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             int r = accent.getRed(), gr = accent.getGreen(), b = accent.getBlue();
-            g2.setColor(new Color(r, gr, b, selected ? 40 : 18));
+            // Selected: solid actor colour; others: a faint tint, so the active actor is obvious at a glance.
+            g2.setColor(selected ? accent : new Color(r, gr, b, 14));
             g2.fillRoundRect(0, 0, getWidth(), getHeight(), 10, 10);
-            g2.setColor(new Color(r, gr, b, selected ? 210 : 110));
-            g2.setStroke(new BasicStroke(selected ? 1.5f : 1f));
-            g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 10, 10);
+            g2.setColor(selected ? accent.darker() : new Color(r, gr, b, 110));
+            g2.setStroke(new BasicStroke(selected ? 2f : 1f));
+            g2.drawRoundRect(1, 1, getWidth() - 3, getHeight() - 3, 10, 10);
+            if (selected) g2.setColor(contrast(accent));
             if (isFocusOwner()) { g2.setStroke(new BasicStroke(1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 1f, new float[]{2f}, 0f)); g2.drawRoundRect(2, 2, getWidth() - 5, getHeight() - 5, 8, 8); }
             g2.dispose();
         }
+    }
+
+    /** Black or white, whichever reads better on {@code background}. */
+    static Color contrast(Color background) {
+        double luminance = (0.299 * background.getRed() + 0.587 * background.getGreen() + 0.114 * background.getBlue()) / 255;
+        return luminance > 0.6 ? new Color(0x111827) : Color.WHITE;
     }
 
     /** Caps a label's width; Swing then elides the text with "…". */
