@@ -75,7 +75,7 @@ public final class WatchResultHistory {
 
         public Trigger {
             summary = summary == null ? "" : summary;
-            variables = variables == null ? Map.of() : Map.copyOf(variables);
+            variables = variables == null ? Map.of() : java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(variables)); // keeps the request order
         }
     }
 

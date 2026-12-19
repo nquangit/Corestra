@@ -142,7 +142,7 @@ class WatchBoardModelTest {
         script("a", body(100, 1), body(90, 1), body(80, 1), body(80, 1));
         script("b", body(10, 0), body(19, 0), body(19, 0), body(19, 0));
         history.add(1_000, run(watch, "a"), "Repeater", WatchResultHistory.Kind.PASSIVE,
-                new WatchResultHistory.Trigger("POST https://bank.test/transfer", null, Map.of("amount", "10", "to", "bob")));
+                new WatchResultHistory.Trigger("POST https://bank.test/transfer", null, new java.util.TreeMap<>(Map.of("amount", "10", "to", "bob"))));
         history.add(2_000, run(watch, null), "Poll", WatchResultHistory.Kind.POLL, WatchResultHistory.Trigger.NONE);
 
         WatchBoardModel.Row row = WatchBoardModel.rows(List.of(watch), history).getFirst();
