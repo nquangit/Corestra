@@ -115,4 +115,4 @@ Nếu không thấy popup, kiểm tra Enable, tool, condition HEADER/host/path v
 
 ## Dùng session đã chọn cho cả auto-trigger flow
 
-Bật **Use session from triggering request for the entire execution** trong view **Trigger** (thanh icon, **Edit…**) của request để các bước snapshot cùng dùng session đã chọn. Không cần thêm header chọn actor vào từng snapshot. Origin mặc định giới hạn theo request kích hoạt; session đổi giữa chừng thì flow dừng. Xem [hướng dẫn ràng buộc session cho flow](TRIGGER_SESSION.md).
+Bật **Use the session of the triggering request for the whole run** trong view **Trigger** (thanh icon, mục **As whom**) của request để các bước snapshot cùng dùng session đã chọn. Không cần thêm header chọn actor vào từng snapshot. Origin mặc định giới hạn theo request kích hoạt; session đổi giữa chừng thì flow dừng. Xem [hướng dẫn ràng buộc session cho flow](TRIGGER_SESSION.md).

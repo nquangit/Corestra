@@ -116,7 +116,8 @@ large controllers/runners with unrelated responsibilities.
    injection/extraction rules (`SessionProfile` constructor drops them).
 3. `AutoTriggerHttpHandler` applies per-step trigger rules to matching Burp traffic. It runs
    prerequisites before the live request, applies the trigger step's request rules, then
-   extracts from the live response before running downstream steps and aggregation.
+   extracts from the live response before running downstream steps and the matched trigger's own
+   aggregation (`flow.TriggerAggregation`; the flow-level `AggregationPlan` is legacy, migrated on load).
 
 `GlobalRetryHttpHandler` (registered right after `CorestraTrafficOrigin`, before the paths
 above) applies `ProjectSettings.retry()` (`http.retry.RetryConfig`) to live

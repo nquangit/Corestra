@@ -18,7 +18,15 @@ Path, header khác (Origin, Referer…) vẫn sửa bằng inject rule như cũ 
 | Flow | ⚙ Flow settings → tab **Target** | Mọi step có host khớp **Match**, rule đầu tiên khớp thắng; bỏ step bằng **Exclude steps…** |
 | Step | View **Target** trên thanh icon (step đang chọn) | Riêng step đó; **thắng** mọi rule của flow |
 
-Rule riêng của step bị tắt thì step dùng lại rule của flow. "Use flow target" xoá rule riêng.
+Trang Target của Flow settings: bảng rule ở trên, form của rule đang chọn ở dưới. **Exclude steps…**
+mở danh sách **Steps using '…'** ngay dưới bảng (mỗi lần tick/bỏ tick lưu luôn, **Done** để đóng).
+
+View Target của step: tick **Override the target for this step** để tạo rule riêng (khởi tạo từ rule
+flow đang khớp hoặc origin đã capture) và sửa ngay trong view; bỏ tick sẽ hỏi **Use the flow target
+instead?** rồi xoá rule riêng. Rule riêng bị tắt thì step dùng lại rule của flow.
+
+Cả hai form tự lưu: ô text lưu khi rời ô hoặc nhấn Enter, combo/checkbox lưu ngay, chỉ khi rule hợp lệ
+(cần tên). Dòng trạng thái báo **Saved · …** hoặc lỗi; preview cập nhật theo.
 
 ## Các trường
 
@@ -43,7 +51,7 @@ Transform hỗ trợ tách URL: `urlOrigin`, `urlHost`, `urlPort`, `urlPath` (xe
 
 **Môi trường theo biến**: `Connect to = https://{{prodHost}}`, đặt `prodHost` trong tab Default variables.
 
-**Step 3 tạo URL, step 4 PUT tới đó**: step 3 extract `uploadUrl`; chọn step 4 → view Target →
+**Step 3 tạo URL, step 4 PUT tới đó**: step 3 extract `uploadUrl`; chọn step 4 → view Target → tick **Override the target for this step** →
 `Connect to = {{uploadUrl}}`, bật **Take path + query from the URL**.
 
 **Kết nối IP sau CDN**: `Connect to = https://203.0.113.10`, Host **Custom** `shop.example.com`,

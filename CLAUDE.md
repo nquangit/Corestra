@@ -47,13 +47,15 @@ Corestra (`dev.nquangit.corestra`) is a Burp Suite extension with four feature a
 4. **Manual Testing** — editable request templates (`{{var}}`) run with session selection.
 
 Root UI (`CorestraRootPanel`) uses `JTabbedPane.TOP`: Flowise, Manual Testing, Authentication, Session Handler,
-Access Testing, Project. Right edge (outside the host): `ui.component.ViewRail` (36 px icon rail, own slate background, `KitColors.rail*`; view on screen =
-accent-tinted square + accent bar, stashed = accent outline; `setCount(name, n)` = blue number pill top-right ("9+" above 9),
+Access Testing, Project. Right edge (outside the host): `ui.component.ViewRail` (36 px icon rail, Burp's panel colour a shade darker, `KitColors.rail/railTile/railHover/railGlyph/railSelected/railCount`;
+every icon on a grey tile, view on screen = Burp-orange tile + white glyph, stashed = orange outline; `setCount(name, n)` = neutral dark/light pill top-right ("9+" above 9),
 `setNews` = amber dot bottom-right; top = views of the selected tab via `addView(name, icon, title, view, tab, region)`, bottom = global views Watch, Global Retry, Log, toggled by
 `HotkeyAction.VIEW_WATCH/VIEW_GLOBAL_RETRY/VIEW_LOG` Ctrl+Alt+W/G/N; `showTab(name)` falls back to `rail.show`). Rail views
 open as `Drawer`s (`Spec.global` = belongs to no tab, survives tab switches, docks into the selected tab when pinned;
 `Spec.escapeStashes` = Esc hides; pinned/width remembered per `Spec.key`; `Drawer.open` with the key of the drawer the host holds, shown or stashed, brings that
-drawer back instead of opening a second one; drawers appear at full width at once, no slide animation). A stashed drawer not opened from the rail gets a
+drawer back instead of opening a second one; drawers appear at full width at once, no slide animation; the left edge is a
+separate `Drawer.Grip` that owns the W-resize cursor; `OverlayHost.refreshIfStale` runs `updateComponentTreeUI` once on a drawer
+body/section page built under an older look and feel (client property `corestra.drawer.lookAndFeel`) when it opens, then revalidates). A stashed drawer not opened from the rail gets a
 temporary rail item (`OverlayHost.addDrawerListener`/`stashedTitle`/`restoreStashed`). The root is wrapped in `ui.component.OverlayHost`
 (drawers) and installs the command palette (`ui.palette`, `HotkeyAction.COMMAND_PALETTE` Ctrl+Alt+K, window-wide while
 Corestra is shown, opens top-centre). Access Testing is a left stepper (`ui.access.AccessSteps`), not sub-tabs.
@@ -135,7 +137,7 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
 `new FlowStep(…) → new FlowDefinition(…) → controller.updateFlow(updated)`, preserving every field.
 
 - `FlowStep` has ~15 fields (request template, extract/inject rules, preconditions, error
-  strategy, `lastResponseRaw`, `triggerRule`, `includeInAggregation`, `conditionActionRules`,
+  strategy, `lastResponseRaw`, `triggerRule`, `includeInAggregation` (read-only legacy), `conditionActionRules`,
   `sendModeOverride`, `manualInjectRulesEnabled`). Prefer the `with…` copy methods; if you use a
   constructor, use the full one so nothing is dropped.
 - `ExecutionContext` is immutable — always use the returned instance.
@@ -318,10 +320,21 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   No Execution or Notes tab. Target, If/Then and Trigger of the selected step are rail views of Flowise
   (`FlowisePanel.setViewRail` → `FlowWorkspacePanel.setViewRail(rail, tab)`, region = request | response; badges via
   `setCount`: Target 1 when the step's own or a matching flow target rule applies, If/Then = enabled rules, Trigger 1 when
-  enabled). Trigger = `TriggerTab` (summary card, Edit… shows `TriggerPanel` in the drawer, two columns at ≥ 760 px; step
-  aggregation check box via `AggregationPanel.Part.STEP`). ⚙ Flow settings "Aggregation" (`Part.FLOW`) lists every step
-  with a check box ("n · METHOD · name", "k of N steps included") = the same `includeInAggregation`.
-  If/Then rows: `ConditionActionText` sentences + last-run pill. Target view: pill + one line + Override….
+  enabled). Trigger = `TriggerTab` → `TriggerPanel` form directly (header "Auto trigger [On/Off]" + one-line summary + WARN
+  pills; one column below 760 px, When | rest from 760 px); match rules edited in an inline card under the list (Apply/Cancel,
+  Enter/Esc; menu Add/Edit/Duplicate/Remove/Clear all), "Requests must match: All rules / Any rule"; generated rules =
+  `StepTriggerRule.criteriaFromTemplate` (exact Method/Host/Path, `^\Q…\E$`, shown "Host is x") on capture, on ticking Enable
+  with no rules (Toast) and via "↻ From request" (missing ones only); enabled with no rules = WARN. Section "Live response" =
+  the trigger's own `flow.TriggerAggregation` (mode Raw responses / Summaries / Extracted variables, check list of the steps in
+  this trigger's run range, first enable = all; JSON `"aggregation"` in `StepTriggerRule`, absent = off). `AutoTriggerHttpHandler`
+  uses the matched step's aggregation (waits for downstream only when an included step is downstream). `FlowSerializer` migrates
+  an enabled flow `AggregationPlan` into the triggers it applied to (included = `includeInAggregation` steps), then stores it
+  disabled; `FlowDefinition.aggregation`/`FlowStep.includeInAggregation` are read-only legacy. No flow Aggregation page.
+  If/Then rows: `ConditionActionText` sentences + last-run pill. Target view (`StepTargetPanel`): pill + one line + check box
+  "Override the target for this step" (tick = rule from the matching flow rule or captured origin; untick confirms "Use the
+  flow target instead?") over the embedded `TargetRuleForm` (text fields save on focus loss/Enter, combos/check boxes at once,
+  only when valid; state line "Saved · …"/error; live preview). Flow settings Target page = rule table + the same inline form
+  for the selected rule; "Steps using '…'" (excluded steps) opens inline under the rule on Shared rules and Target pages.
   Pop out (⧉ strip button, `CollapsibleTabs.addStripButton`): `ui.component.PopOutWindow` = one independent JFrame per
   workspace (not owned by Burp's frame), the real detail tabs are reparented into it (never copied; ⧉/Focus/Ctrl+Alt+D
   bring it to front); title "Corestra · flow › Step n: name"; the column shows the steps + "Bring back · Focus" bar; X/Esc/
