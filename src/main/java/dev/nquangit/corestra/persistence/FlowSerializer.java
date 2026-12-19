@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.nquangit.corestra.flow.FlowDefinition;
+import dev.nquangit.corestra.flow.TriggerAggregation;
 
 import java.util.List;
 import java.util.Objects;
@@ -83,7 +84,9 @@ public final class FlowSerializer {
             throw new IllegalArgumentException("Persisted flow document must contain a flows array");
         }
 
-        return List.copyOf(objectMapper.convertValue(flowsNode, flowListType));
+        // Older documents kept one aggregation plan per flow; it now belongs to each auto trigger (idempotent).
+        List<FlowDefinition> flows = objectMapper.convertValue(flowsNode, flowListType);
+        return flows.stream().map(TriggerAggregation::migrate).toList();
     }
 
     ObjectNode wrapWithCurrentVersion(JsonNode flowsNode) {

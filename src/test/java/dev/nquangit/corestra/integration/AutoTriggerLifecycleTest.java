@@ -119,11 +119,11 @@ class AutoTriggerLifecycleTest {
 
     @Test
     void aggregationConfiguredForAnotherStepDoesNotRewriteTriggeredResponse() {
-        AutoTriggerHttpHandler handler = handler(true, false);
+        AutoTriggerHttpHandler handler = handler(false, false);
         FlowDefinition original = flows.get().getFirst();
-        flows.set(List.of(new FlowDefinition(original.id(), original.name(), original.description(), true,
+        flows.set(List.of(dev.nquangit.corestra.flow.TriggerAggregation.migrate(new FlowDefinition(original.id(), original.name(), original.description(), true,
                 original.steps(), original.rules(), new AggregationPlan(true,
-                AggregationPlan.Mode.APPEND_RAW_RESPONSES, "prerequisite", List.of()), original.triggerConfig())));
+                AggregationPlan.Mode.APPEND_RAW_RESPONSES, "prerequisite", List.of()), original.triggerConfig()))));
         HttpRequestToBeSent request = request(101, "/api", "");
         handler.handleHttpRequestToBeSent(request);
         HttpResponseReceived response = response(101, request, "live");
@@ -188,9 +188,9 @@ class AutoTriggerLifecycleTest {
         FlowStep prerequisite = step("prerequisite").withIncludeInAggregation(true);
         FlowStep trigger = step("trigger").withIncludeInAggregation(true).withTriggerRule(
                 new StepTriggerRule(true, List.of("SCANNER"), List.of()));
-        flows.set(List.of(new FlowDefinition("flow", "Flow", "", true, List.of(prerequisite, trigger),
+        flows.set(List.of(dev.nquangit.corestra.flow.TriggerAggregation.migrate(new FlowDefinition("flow", "Flow", "", true, List.of(prerequisite, trigger),
                 null, aggregate ? new AggregationPlan(true, AggregationPlan.Mode.APPEND_RAW_RESPONSES,
-                "", List.of(), true) : AggregationPlan.disabled(), null)));
+                "", List.of(), true) : AggregationPlan.disabled(), null))));
     }
 
     private dev.nquangit.corestra.flow.execution.FlowEngine flowEngine(boolean fail) {
