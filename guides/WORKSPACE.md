@@ -122,9 +122,13 @@ View **Watch** (thanh icon, Ctrl+Alt+W) có hai chế độ ở trên cùng:
   trạng thái (`OK`, `N failed`, `error`, `not run yet`), giờ chạy gần nhất và request kích hoạt
   (`POST /api/transfer (alice)`), nút **▶** (Check now) và **⟳** (tự probe 5 s / 30 s / 1 min, mặc định Off, mỗi lúc
   một watch; không bao giờ tự gửi khi bạn chưa bật). Bên phải là một ô cho mỗi observation: mỗi account một dòng
-  (giá trị, thay đổi so với lần chạy trước `▲ +3` / `▼ -50` / `=`; `➜` = account đã gửi request), sparkline ~30 giá
+  (giá trị sau request gần nhất và thay đổi before→after của chính request đó `▲ +3` / `▼ -50` / `=`; `➜` = account
+  đã gửi request; nếu lần poll sau đọc ra giá trị khác thì thêm `now X`), sparkline ~30 giá
   trị gần nhất, viền trái xanh/đỏ theo expectation của key đó, nền vàng ~1 s khi giá trị vừa đổi. Collection hiện số
-  phần tử. Bấm vào dòng để mở **Console · History** của watch đó ngay bên dưới.
+  phần tử. Phía trên các ô là chip tham số của request đó (`amount = 10`, `currency = KHR`, `to = bob`,
+  `target_currency = USD`: request variables trước, rồi tham số query/body, bỏ cookie) để đối chiếu "yêu cầu chuyển gì"
+  với "mỗi account thực mất/nhận bao nhiêu". Corestra không tự quy đổi tiền tệ hay tự kết luận đúng/sai. Bấm vào dòng
+  để mở **Console · History** của watch đó ngay bên dưới.
 - **Configure**: mỗi watch một tab (chấm xanh = bật, đỏ = lần chạy gần nhất có expectation fail, xám = tắt; `+` tạo
   mới, double-click đổi tên, kéo để đổi thứ tự, chuột phải Duplicate / Delete). Bên dưới là trình sửa General · Probe ·
   Request variables · Observations · Expectations · Display & timing.

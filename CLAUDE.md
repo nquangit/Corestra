@@ -433,7 +433,10 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
 - Watch view (rail, `ui.watch.WatchPanel`): `SegmentedControl` Board | Configure (no watch = `EmptyStateCard` "+ New watch" →
   Configure). Configure = `RecordTabs` (one tab per watch, order = match order) over the definition editor. Board =
   `WatchBoard` rows built by the pure `WatchBoardModel` from the History (no polling of its own; ▶ / ⟳ drive the console of the
-  focused watch, one poller); clicking a row reparents the shared Console · History tabs under it. Multi-account watches:
+  focused watch, one poller); clicking a row reparents the shared Console · History tabs under it. A tile shows the last request's
+  own before→after (`WatchRuns.lastRequest`; values and Δ never mix runs, a later poll/check that differs adds "now X"); the row's
+  request strip = `WatchRuns.params` chips (request variables, then request parameters except cookies). No automatic verdict,
+  FX or conservation check: the user reads the numbers. Tiles widen to fit values (≤ `MAX_TILE_WIDTH`). Multi-account watches:
   `WatchDefinition.actors` (Auth Profile ids, ≤ 8, absent = inherit live headers) → `DefaultWatchEngine` probes each account
   sequentially through `WatchProbeClient.fetchAs` (`integration.watch.WatchAccounts`: linked Session profile, `prepareInjectionRules`
   + `prepareBoundSession`, required apply, like a FIXED Manual lane); `WatchSnapshot.actors`/`WatchResult.actors` hold per-account
