@@ -4,8 +4,7 @@ import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
 import dev.nquangit.corestra.flow.TargetRule;
-import dev.nquangit.corestra.ui.component.FormDialogs;
-import dev.nquangit.corestra.ui.component.UiTheme;
+import dev.nquangit.corestra.ui.component.UiPalette;
 import dev.nquangit.corestra.ui.component.WrappedText;
 
 import javax.swing.BorderFactory;
@@ -24,13 +23,20 @@ import java.awt.Component;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
+import java.awt.event.FocusAdapter;
+import java.awt.event.FocusEvent;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.Consumer;
 
-/** Compact editor and deterministic preview for flow and step target rules. */
+/**
+ * Embeddable editor and deterministic preview for flow and step target rules. Auto-save: a text field commits on focus
+ * loss or Enter, a combo or check box on change; {@link #onCommit} hears only valid rules that differ from the last one
+ * committed or loaded. Invalid input shows its error in {@link #stateLine} and nothing is committed.
+ */
 final class TargetRuleForm extends JPanel {
     private static final String ANY = "Any";
     private static final String GLOB = "Host glob";
@@ -38,9 +44,12 @@ final class TargetRuleForm extends JPanel {
     private static final String[] HOST_LABELS = {"Follow connect host", "Keep original", "Custom"};
     private static final String[] SNI_LABELS = {"Burp default", "Same as Host header", "Custom"};
 
-    private final FlowDefinition flow;
-    private final FlowStep stepOrNull;
-    private final String id;
+    private FlowDefinition flow;
+    private FlowStep stepOrNull;
+    private String id;
+    private TargetRule saved;
+    private boolean loading;
+    private Consumer<TargetRule> onCommit = rule -> { };
     final JTextField nameField = new JTextField(22);
     final JCheckBox enabledBox = new JCheckBox("Enabled");
     final JComboBox<String> matchMode = new JComboBox<>(new String[]{ANY, GLOB, REGEX});
@@ -51,41 +60,30 @@ final class TargetRuleForm extends JPanel {
     final JTextField hostField = new JTextField(24);
     final JComboBox<String> sniMode = new JComboBox<>(SNI_LABELS);
     final JTextField sniField = new JTextField(24);
-    private final JLabel errorLabel = new JLabel(" ");
-    private final JTextArea preview = new JTextArea(5, 76);
+    /** "Saved" (muted) or the validation error (red). */
+    final WrappedText stateLine = new WrappedText(" ", 620) {
+        @Override public Color getForeground() { return error() == null ? UiPalette.muted() : UiPalette.Tone.BAD.foreground(); }
+    };
+    private final JTextArea preview = new JTextArea(5, 60);
 
     TargetRuleForm(FlowDefinition flow, FlowStep stepOrNull, TargetRule existing) {
         super(new GridBagLayout());
         this.flow = Objects.requireNonNull(flow, "flow");
         this.stepOrNull = stepOrNull;
-        this.id = existing == null ? UUID.randomUUID().toString() : existing.id();
         setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
-
-        TargetRule initial = existing == null
-                ? new TargetRule(id, "Target", true, "*", "", false,
-                TargetRule.HostMode.FOLLOW_CONNECT, "", TargetRule.SniMode.DEFAULT, "")
-                : existing;
-        nameField.setText(initial.name());
-        enabledBox.setSelected(initial.enabled());
-        setMatch(initial.match());
-        connectField.setText(initial.connectTo());
-        pathBox.setSelected(initial.pathFromUrl());
-        hostMode.setSelectedIndex(initial.hostMode().ordinal());
-        hostField.setText(initial.host());
-        sniMode.setSelectedIndex(initial.sniMode().ordinal());
-        sniField.setText(initial.sni());
 
         int row = 0;
         JPanel name = new JPanel(new GridBagLayout());
         name.add(nameField, constraints(0, 0, 1, 1, 1));
         name.add(enabledBox, constraints(1, 0, 1, 1, 0));
+        enabledBox.setVisible(stepOrNull == null); // a step's override is switched by its own check box
         addRow(row++, "Name", name);
-        if (stepOrNull == null) {
-            JPanel match = new JPanel(new GridBagLayout());
-            match.add(matchMode, constraints(0, 0, 1, 1, 0));
-            match.add(matchField, constraints(1, 0, 1, 1, 1));
-            addRow(row++, "Match", match);
-        }
+        JPanel match = new JPanel(new GridBagLayout());
+        match.add(matchMode, constraints(0, 0, 1, 1, 0));
+        match.add(matchField, constraints(1, 0, 1, 1, 1));
+        JLabel matchLabel = addRow(row++, "Match", match);
+        matchLabel.setVisible(stepOrNull == null);
+        match.setVisible(stepOrNull == null);
         addRow(row++, "Connect to", connectField);
         addWide(row++, new WrappedText("Origin or full URL · {{var}} · {{var | urlOrigin}} · $1 from Regex", 620));
         addWide(row++, pathBox);
@@ -100,8 +98,8 @@ final class TargetRuleForm extends JPanel {
         addRow(row++, "SNI", sni);
         addWide(row++, new WrappedText("Custom SNI needs the Montoya send mode.", 620));
 
-        errorLabel.setForeground(dev.nquangit.corestra.ui.component.UiPalette.Tone.BAD.foreground());
-        addWide(row++, errorLabel);
+        stateLine.setName("targetRuleState");
+        addWide(row++, stateLine);
         preview.setEditable(false);
         preview.setLineWrap(true);
         preview.setWrapStyleWord(true);
@@ -112,23 +110,70 @@ final class TargetRuleForm extends JPanel {
         addWide(row, previewPanel);
 
         wireListeners();
+        load(flow, stepOrNull, existing);
+    }
+
+    /** Receives each valid edited rule (on the EDT). */
+    void onCommit(Consumer<TargetRule> listener) {
+        onCommit = Objects.requireNonNull(listener, "listener");
+    }
+
+    /**
+     * Rebinds the form. Fields are replaced unless {@code rule} is the rule being edited and the form holds edits not
+     * committed yet (they are kept); null starts a new rule.
+     */
+    void load(FlowDefinition flow, FlowStep stepOrNull, TargetRule rule) {
+        Objects.requireNonNull(flow, "flow");
+        boolean sameOwner = this.flow.id().equals(flow.id()) && Objects.equals(stepId(this.stepOrNull), stepId(stepOrNull));
+        boolean keepEdits = sameOwner && rule != null && rule.id().equals(id) && saved != null && !ruleValue().equals(saved);
+        this.flow = flow;
+        this.stepOrNull = stepOrNull;
+        if (!keepEdits) {
+            TargetRule initial = rule == null ? new TargetRule(UUID.randomUUID().toString(), "Target", true, "*", "", false,
+                    TargetRule.HostMode.FOLLOW_CONNECT, "", TargetRule.SniMode.DEFAULT, "") : rule;
+            loading = true;
+            try {
+                id = initial.id();
+                nameField.setText(initial.name());
+                enabledBox.setSelected(initial.enabled());
+                setMatch(initial.match());
+                connectField.setText(initial.connectTo());
+                pathBox.setSelected(initial.pathFromUrl());
+                hostMode.setSelectedIndex(initial.hostMode().ordinal());
+                hostField.setText(initial.host());
+                sniMode.setSelectedIndex(initial.sniMode().ordinal());
+                sniField.setText(initial.sni());
+            } finally {
+                loading = false;
+            }
+            saved = ruleValue();
+        }
         updateFields();
     }
 
-    /** Opens a validated target-rule form; returns null when cancelled. */
-    static TargetRule show(Component parent, FlowDefinition flow, FlowStep stepOrNull, TargetRule existingOrNull) {
-        TargetRuleForm form = new TargetRuleForm(flow, stepOrNull, existingOrNull);
-        String title = existingOrNull == null ? "Add target rule" : "Edit target rule";
-        while (FormDialogs.showForm(parent, form, title, "flowise.targetRule")) {
-            TargetRule rule = form.ruleValue();
-            String error = rule.validate();
-            if (error == null) return rule;
-            form.errorLabel.setText(error);
-            form.updatePreview();
-        }
-        return null;
+    private static String stepId(FlowStep step) {
+        return step == null ? null : step.id();
     }
 
+    /** Commits the form when valid and changed; returns false while invalid. */
+    boolean commit() {
+        if (loading) return true;
+        updatePreview();
+        if (error() != null) return false;
+        TargetRule rule = ruleValue();
+        if (rule.equals(saved)) return true;
+        saved = rule;
+        updatePreview();
+        onCommit.accept(rule);
+        return true;
+    }
+
+    /** The validation error of the current fields, or null when they make a valid rule. */
+    String error() {
+        if (id == null) return null; // during construction
+        if (nameField.getText().isBlank()) return "Name is required.";
+        return ruleValue().validate();
+    }
     TargetRule ruleValue() {
         return new TargetRule(id, nameField.getText(), enabledBox.isSelected(), matchValue(), connectField.getText(),
                 pathBox.isSelected(), TargetRule.HostMode.values()[hostMode.getSelectedIndex()], hostField.getText(),
@@ -210,13 +255,17 @@ final class TargetRuleForm extends JPanel {
             @Override public void removeUpdate(DocumentEvent event) { updatePreview(); }
             @Override public void changedUpdate(DocumentEvent event) { updatePreview(); }
         };
-        for (JTextField field : List.of(matchField, connectField, hostField, sniField))
+        FocusAdapter commitOnLeave = new FocusAdapter() {
+            @Override public void focusLost(FocusEvent event) { commit(); }
+        };
+        for (JTextField field : List.of(nameField, matchField, connectField, hostField, sniField)) {
             field.getDocument().addDocumentListener(update);
-        matchMode.addActionListener(event -> updateFields());
-        hostMode.addActionListener(event -> updateFields());
-        sniMode.addActionListener(event -> updateFields());
-        pathBox.addActionListener(event -> updatePreview());
-        enabledBox.addActionListener(event -> updatePreview());
+            field.addActionListener(event -> commit()); // Enter
+            field.addFocusListener(commitOnLeave);
+        }
+        for (JComboBox<String> combo : List.of(matchMode, hostMode, sniMode))
+            combo.addActionListener(event -> { updateFields(); commit(); });
+        for (JCheckBox box : List.of(pathBox, enabledBox)) box.addActionListener(event -> commit());
     }
 
     private void updateFields() {
@@ -227,9 +276,11 @@ final class TargetRuleForm extends JPanel {
     }
 
     private void updatePreview() {
+        if (id == null) return;
         TargetRule rule = ruleValue();
-        String validation = rule.validate();
-        errorLabel.setText(validation == null ? " " : validation);
+        String error = error();
+        stateLine.setText(error != null ? error : rule.equals(saved) ? "Saved · changes save when you leave a field or press Enter."
+                : "Not saved yet · press Enter or leave the field.");
         List<String> lines = new ArrayList<>(previewLines(flow, stepOrNull, rule));
         if (rule.connectTo().isBlank() && rule.host().isBlank() && rule.sni().isBlank()
                 && rule.hostMode() == TargetRule.HostMode.FOLLOW_CONNECT && rule.sniMode() == TargetRule.SniMode.DEFAULT) {
@@ -239,13 +290,15 @@ final class TargetRuleForm extends JPanel {
         preview.setCaretPosition(0);
     }
 
-    private void addRow(int row, String label, Component field) {
+    private JLabel addRow(int row, String label, Component field) {
         GridBagConstraints left = constraints(0, row, 1, 1, 0);
         left.anchor = GridBagConstraints.LINE_END;
-        add(new JLabel(label), left);
+        JLabel text = new JLabel(label);
+        add(text, left);
         GridBagConstraints right = constraints(1, row, 1, 1, 1);
         right.fill = GridBagConstraints.HORIZONTAL;
         add(field, right);
+        return text;
     }
 
     private void addWide(int row, Component component) {
