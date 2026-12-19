@@ -164,7 +164,12 @@ final class WatchBoard extends JPanel implements Scrollable {
         tiles.setOpaque(false);
         for (WatchBoardModel.Tile tile : row.tiles()) tiles.add(new TileView(tile, fresh && tile.changed()));
         if (row.tiles().isEmpty()) tiles.add(muted("No observations: add one in Configure › Observations."));
-        top.add(tiles, BorderLayout.CENTER);
+        JPanel body = new JPanel(new BorderLayout(0, 2));
+        body.setOpaque(false);
+        JComponent request = requestStrip(row);
+        if (request != null) body.add(request, BorderLayout.NORTH);
+        body.add(tiles, BorderLayout.CENTER);
+        top.add(body, BorderLayout.CENTER);
         view.add(top, BorderLayout.CENTER);
         boolean open = row.watchId().equals(expanded);
         if (open && detail.getParent() != view) {
@@ -179,9 +184,28 @@ final class WatchBoard extends JPanel implements Scrollable {
         };
         top.addMouseListener(toggle);
         tiles.addMouseListener(toggle);
+        if (request != null) request.addMouseListener(toggle);
         for (java.awt.Component tile : tiles.getComponents()) tile.addMouseListener(toggle);
         top.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         view.revalidate();
+    }
+
+    /** The shown request's parameters as chips, and a note when a later read came after it; null when neither. */
+    private static JComponent requestStrip(WatchBoardModel.Row row) {
+        if (row.params().isEmpty() && row.note().isEmpty()) return null;
+        JPanel strip = new JPanel(new WrapLayout(FlowLayout.LEFT, 4, 0));
+        strip.setName("watchBoardRequest");
+        strip.setOpaque(false);
+        for (String param : row.params()) {
+            StatusPill chip = new StatusPill(param, UiPalette.Tone.INFO);
+            chip.setToolTipText(Tooltips.text("Request parameter as sent: " + param));
+            strip.add(chip);
+        }
+        if (!row.note().isEmpty()) {
+            JLabel note = muted("· " + row.note() + ": values and changes are from the request");
+            strip.add(note);
+        }
+        return strip;
     }
 
     void toggle(String watchId) {
@@ -281,7 +305,8 @@ final class WatchBoard extends JPanel implements Scrollable {
             StringBuilder tip = new StringBuilder(tile.name());
             for (WatchBoardModel.Line line : tile.lines()) {
                 tip.append('\n').append(line.account().isEmpty() ? "" : line.account() + (line.triggering() ? " (triggering)" : "") + ": ")
-                        .append(line.value()).append(line.change().isEmpty() ? "" : "  " + line.change());
+                        .append(line.value()).append(line.change().isEmpty() ? "" : "  " + line.change())
+                        .append(line.now().isEmpty() ? "" : "  (now " + line.now() + ")");
             }
             setToolTipText(Tooltips.text(tip.toString()));
             if (flash) {

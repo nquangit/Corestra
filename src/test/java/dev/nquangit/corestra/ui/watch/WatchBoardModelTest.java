@@ -78,7 +78,7 @@ class WatchBoardModelTest {
     }
 
     @Test
-    void rowShowsNotRunYetThenPerAccountValuesAndChangesAgainstThePreviousRun() {
+    void rowShowsNotRunYetThenPerAccountValuesAndTheRequestsOwnChange() {
         WatchDefinition watch = watch(List.of("a", "b"));
         WatchResultHistory history = new WatchResultHistory(10);
         WatchBoardModel.Row empty = WatchBoardModel.rows(List.of(watch, watch.withEnabled(false)), history).getFirst();
@@ -132,5 +132,29 @@ class WatchBoardModelTest {
         assertEquals("8", line.value());
         assertEquals("▲ +3", line.change());
         assertEquals("OK", row.status(), "OTHERS expectations never apply without accounts");
+    }
+
+    /** A poll after a transfer must not replace the transfer's own BEFORE → AFTER (what each account sent / got). */
+    @Test
+    void tilesKeepTheLastRequestsChangeWhenLaterReadsArrive() {
+        WatchDefinition watch = watch(List.of("a", "b"));
+        WatchResultHistory history = new WatchResultHistory(10);
+        script("a", body(100, 1), body(90, 1), body(80, 1), body(80, 1));
+        script("b", body(10, 0), body(19, 0), body(19, 0), body(19, 0));
+        history.add(1_000, run(watch, "a"), "Repeater", WatchResultHistory.Kind.PASSIVE,
+                new WatchResultHistory.Trigger("POST https://bank.test/transfer", null, Map.of("amount", "10", "to", "bob")));
+        history.add(2_000, run(watch, null), "Poll", WatchResultHistory.Kind.POLL, WatchResultHistory.Trigger.NONE);
+
+        WatchBoardModel.Row row = WatchBoardModel.rows(List.of(watch), history).getFirst();
+        assertEquals(List.of("amount = 10", "to = bob"), row.params());
+        assertTrue(row.note().startsWith("read again"), row.note());
+        assertEquals("POST https://bank.test/transfer (alice)", row.trigger());
+        WatchBoardModel.Line alice = row.tiles().getFirst().lines().get(0), bob = row.tiles().getFirst().lines().get(1);
+        assertEquals("90", alice.value());
+        assertEquals("▼ -10", alice.change(), "sent: the request's own BEFORE → AFTER");
+        assertEquals("80", alice.now(), "the later poll is a note, not the change");
+        assertEquals("19", bob.value());
+        assertEquals("▲ +9", bob.change(), "got 9 for 10 sent: visible side by side, not judged");
+        assertEquals("", bob.now());
     }
 }

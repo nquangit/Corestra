@@ -9,17 +9,16 @@ import dev.nquangit.corestra.watch.WatchSnapshot;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 
 /**
  * What the Watch Board shows (pure, testable): one row per enabled watch, one tile per observation, one line per
- * account. Values are the latest run's AFTER; the change is against the previous run's AFTER of the same account
- * (the run's own BEFORE when there is no previous run).
+ * account. When the watch has run around a live request, the tiles show the last such request: each account's AFTER
+ * and AFTER − BEFORE of that request (later polls and checks only feed the sparklines and the "now" note). Without
+ * a request yet, they show the latest read against the read before it.
  */
 final class WatchBoardModel {
     /** Numeric points kept per sparkline. */
     static final int SPARK_POINTS = 30;
-    private static final String ARROW_UP = "▲", ARROW_DOWN = "▼";
 
     private WatchBoardModel() {
     }
@@ -32,12 +31,14 @@ final class WatchBoardModel {
      * @param status     pill text: "OK", "N failed", "error", "not run yet"
      * @param statusTone pill tone
      * @param lastRun    "HH:mm:ss" of the latest run, "" when none
-     * @param trigger    the request behind the latest run, e.g. "POST https://bank/api/transfer (alice)"; "" when none
+     * @param trigger    the request behind the shown run, e.g. "POST https://bank/api/transfer (alice)"; "" when none
+     * @param params     that request's parameters, "name = value" (empty without a request)
+     * @param note       "read again HH:mm:ss (Poll)" when a later read came after the shown request, else ""
      * @param seq        history seq of the latest run (0 = none); a new seq means a new run arrived
      * @param tiles      one per observation
      */
-    record Row(String watchId, String name, String status, Tone statusTone, String lastRun, String trigger, long seq,
-               List<Tile> tiles) {
+    record Row(String watchId, String name, String status, Tone statusTone, String lastRun, String trigger,
+               List<String> params, String note, long seq, List<Tile> tiles) {
     }
 
     /**
@@ -60,8 +61,9 @@ final class WatchBoardModel {
      * @param value      latest value (count for a collection), "—" when absent
      * @param change     "▲ +3", "▼ -50", "=", "changed" or "" (not run)
      * @param tone       OK (up), BAD (down), MUTED (no change)
+     * @param now        the value a later read showed when it differs from {@code value}, else ""
      */
-    record Line(String account, boolean triggering, String value, String change, Tone tone) {
+    record Line(String account, boolean triggering, String value, String change, Tone tone, String now) {
     }
 
     /**
@@ -81,11 +83,16 @@ final class WatchBoardModel {
 
     static Row row(WatchDefinition watch, List<WatchResultHistory.Entry> timeline) {
         WatchResultHistory.Entry latest = timeline.isEmpty() ? null : timeline.getLast();
-        WatchResultHistory.Entry previous = timeline.size() < 2 ? null : timeline.get(timeline.size() - 2);
+        WatchResultHistory.Entry request = WatchRuns.lastRequest(timeline);
+        // The run the tiles describe: the last request (its own BEFORE → AFTER), else the latest read.
+        WatchResultHistory.Entry shown = request != null ? request : latest;
+        WatchResultHistory.Entry previous = request != null || timeline.size() < 2 ? null : timeline.get(timeline.size() - 2);
         List<Tile> tiles = new ArrayList<>();
-        for (WatchObservation observation : watch.observations()) tiles.add(tile(observation, latest, previous, timeline));
-        if (latest == null) return new Row(watch.id(), watch.name(), "not run yet", Tone.MUTED, "", "", 0, tiles);
-        WatchResult result = latest.result();
+        for (WatchObservation observation : watch.observations()) {
+            tiles.add(tile(observation, shown, previous, request != null && latest != request ? latest : null, timeline));
+        }
+        if (shown == null) return new Row(watch.id(), watch.name(), "not run yet", Tone.MUTED, "", "", List.of(), "", 0, tiles);
+        WatchResult result = shown.result();
         String status;
         Tone tone;
         switch (result.status()) {
@@ -103,71 +110,54 @@ final class WatchBoardModel {
                 tone = Tone.OK;
             }
         }
-        String trigger = latest.trigger().summary().isBlank() ? latest.source() : latest.trigger().summary();
-        String sender = result.actors().stream().filter(WatchResult.Actor::triggering).map(WatchResult.Actor::name)
-                .findFirst().orElse("");
+        String trigger = WatchRuns.request(shown);
+        String sender = WatchRuns.sender(result);
         if (!sender.isEmpty()) trigger += " (" + sender + ")";
-        return new Row(watch.id(), watch.name(), status, tone, WatchResultHistory.time(latest.receivedAtMillis()), trigger,
-                latest.seq(), tiles);
+        String note = request != null && latest != request
+                ? "read again " + WatchResultHistory.time(latest.receivedAtMillis()) + " (" + latest.source() + ")" : "";
+        return new Row(watch.id(), watch.name(), status, tone, WatchResultHistory.time(shown.receivedAtMillis()), trigger,
+                request == null ? List.of() : WatchRuns.params(request.trigger()), note, latest.seq(), tiles);
     }
 
-    private static Tile tile(WatchObservation observation, WatchResultHistory.Entry latest, WatchResultHistory.Entry previous,
-                             List<WatchResultHistory.Entry> timeline) {
+    private static Tile tile(WatchObservation observation, WatchResultHistory.Entry shown, WatchResultHistory.Entry previous,
+                             WatchResultHistory.Entry later, List<WatchResultHistory.Entry> timeline) {
         String name = observation.name();
-        boolean collection = observation.source() == WatchObservation.Source.JSON_COLLECTION
-                || observation.source() == WatchObservation.Source.REGEX_COLLECTION;
-        if (latest == null) return new Tile(name, List.of(new Line("", false, "—", "", Tone.MUTED)), List.of(List.of()), null, false);
+        if (shown == null) return new Tile(name, List.of(new Line("", false, "—", "", Tone.MUTED, "")), List.of(List.of()), null, false);
         List<Line> lines = new ArrayList<>();
         boolean changed = false;
-        for (Account account : accounts(latest.result())) {
-            WatchSnapshot earlier = previous == null ? null : afterOf(previous.result(), account.id);
-            if (earlier == null) earlier = beforeOf(latest.result(), account.id);
-            Line line = collection ? countLine(account, name, earlier) : valueLine(account, name, earlier);
-            changed |= line.tone() != Tone.MUTED;
-            lines.add(line);
+        for (WatchRuns.Account account : WatchRuns.accounts(shown.result())) {
+            WatchSnapshot before = previous != null ? WatchRuns.part(previous.result().after(), account.id()) : null;
+            if (before == null) before = account.before();
+            WatchRuns.Cell cell = WatchRuns.cell(observation, before, account.after());
+            String now = "";
+            if (later != null) {
+                WatchSnapshot laterAfter = WatchRuns.part(later.result().after(), account.id());
+                String laterValue = WatchRuns.cell(observation, laterAfter, laterAfter).after();
+                if (laterAfter != null && !laterValue.equals(cell.after())) now = laterValue;
+            }
+            changed |= !cell.zero();
+            lines.add(new Line(account.name(), account.triggering(), cell.after(), cell.zero() ? "=" : cell.change(),
+                    cell.tone(), now));
         }
         Tone verdict = null;
-        for (WatchResult.Row row : latest.result().rows()) {
-            if (!matches(plainKey(row.key(), latest.result()), name)) continue;
+        for (WatchResult.Row row : shown.result().rows()) {
+            if (!matches(plainKey(row.key(), shown.result()), name)) continue;
             if (row.verdict() == WatchResult.Verdict.FAIL || row.verdict() == WatchResult.Verdict.ERROR) verdict = Tone.BAD;
             else if (row.verdict() == WatchResult.Verdict.OK && verdict == null) verdict = Tone.OK;
         }
+        boolean collection = WatchRuns.collection(observation);
         List<List<BigDecimal>> sparks = new ArrayList<>();
-        for (Account account : accounts(latest.result())) {
+        for (WatchRuns.Account account : WatchRuns.accounts(shown.result())) {
             List<BigDecimal> spark = new ArrayList<>();
             for (WatchResultHistory.Entry entry : timeline) {
-                WatchSnapshot after = afterOf(entry.result(), account.id);
-                BigDecimal point = after == null ? null : collection ? BigDecimal.valueOf(count(after, name)) : number(after, name);
+                WatchSnapshot after = WatchRuns.part(entry.result().after(), account.id());
+                BigDecimal point = after == null ? null
+                        : collection ? BigDecimal.valueOf(WatchRuns.count(after, name)) : number(after, name);
                 if (point != null) spark.add(point);
             }
             sparks.add(spark.size() > SPARK_POINTS ? List.copyOf(spark.subList(spark.size() - SPARK_POINTS, spark.size())) : spark);
         }
         return new Tile(name, lines, sparks, verdict, changed);
-    }
-
-    private record Account(String id, String name, boolean triggering, WatchSnapshot after) {
-    }
-
-    private static List<Account> accounts(WatchResult result) {
-        if (result.actors().isEmpty()) return List.of(new Account(null, "", false, result.after()));
-        return result.actors().stream().map(a -> new Account(a.actorId(), a.name(), a.triggering(),
-                afterOf(result, a.actorId()))).toList();
-    }
-
-    /** AFTER of one account (null id = a watch without accounts); null when the result does not have that account. */
-    private static WatchSnapshot afterOf(WatchResult result, String actorId) {
-        return part(result.after(), actorId, result.actors().isEmpty());
-    }
-
-    private static WatchSnapshot beforeOf(WatchResult result, String actorId) {
-        return part(result.before(), actorId, result.actors().isEmpty());
-    }
-
-    private static WatchSnapshot part(WatchSnapshot snapshot, String actorId, boolean single) {
-        if (snapshot == null) return null;
-        if (actorId == null) return single ? snapshot : null;
-        return snapshot.actors().stream().filter(a -> a.actorId().equals(actorId)).map(WatchSnapshot.Actor::snapshot)
-                .findFirst().orElse(null);
     }
 
     private static String plainKey(String key, WatchResult result) {
@@ -182,48 +172,8 @@ final class WatchBoardModel {
         return key.equals(observation) || key.startsWith(observation + "[");
     }
 
-    private static int count(WatchSnapshot snapshot, String name) {
-        return (int) snapshot.values().keySet().stream().filter(k -> k.startsWith(name + "[")).count();
-    }
-
     private static BigDecimal number(WatchSnapshot snapshot, String key) {
         WatchSnapshot.Value value = snapshot == null ? null : snapshot.values().get(key);
         return value == null ? null : value.number();
-    }
-
-    private static Line valueLine(Account account, String name, WatchSnapshot earlier) {
-        WatchSnapshot.Value now = account.after == null ? null : account.after.values().get(name);
-        WatchSnapshot.Value old = earlier == null ? null : earlier.values().get(name);
-        String value = now == null ? "—" : now.raw();
-        BigDecimal delta = now != null && old != null && now.number() != null && old.number() != null
-                ? now.number().subtract(old.number()) : null;
-        boolean changed = earlier != null && !Objects.equals(now == null ? null : now.raw(), old == null ? null : old.raw());
-        return line(account, value, delta, changed);
-    }
-
-    private static Line countLine(Account account, String name, WatchSnapshot earlier) {
-        int count = account.after == null ? 0 : count(account.after, name);
-        if (earlier == null) return line(account, items(count), null, false);
-        return line(account, items(count), BigDecimal.valueOf(count - count(earlier, name)), false);
-    }
-
-    private static String items(int count) {
-        return count + (count == 1 ? " item" : " items");
-    }
-
-    private static Line line(Account account, String value, BigDecimal delta, boolean changed) {
-        String change;
-        Tone tone;
-        if (delta != null && delta.signum() != 0) {
-            change = (delta.signum() > 0 ? ARROW_UP + " +" : ARROW_DOWN + " ") + delta.stripTrailingZeros().toPlainString();
-            tone = delta.signum() > 0 ? Tone.OK : Tone.BAD;
-        } else if (delta == null && changed) {
-            change = "changed";
-            tone = Tone.WARN;
-        } else {
-            change = "=";
-            tone = Tone.MUTED;
-        }
-        return new Line(account.name, account.triggering, value, change, tone);
     }
 }
