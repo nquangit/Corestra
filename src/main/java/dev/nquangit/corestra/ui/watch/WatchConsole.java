@@ -232,6 +232,26 @@ final class WatchConsole extends JPanel implements AutoCloseable {
     // package-private for tests
     WatchPoller poller() { return poller; }
 
+    /** Board ▶: Check now for the shown watch (a baseline first when it has none). */
+    void checkNow() {
+        if (checkButton.isEnabled()) captureNow(WatchResultHistory.Kind.CHECK);
+    }
+
+    /** Board ⟳: polling interval of the shown watch (0 = off). */
+    long autoRefreshMillis() {
+        return poller.running() && poll.getSelected() != null ? poll.getSelected() : 0L;
+    }
+
+    /** Board ⟳: polls the shown watch every {@code millis} (0 = off). */
+    void setAutoRefresh(long millis) {
+        poll.setSelected(millis);
+    }
+
+    /** Id of the watch the console shows, or null. */
+    String watchId() {
+        return watch == null ? null : watch.id();
+    }
+
     // ── layout ──────────────────────────────────────────────────────────────
 
     private JComponent controls() {
@@ -592,7 +612,7 @@ final class WatchConsole extends JPanel implements AutoCloseable {
         if (kind == WatchResultHistory.Kind.BASELINE) {
             WatchResult same = engine.evaluate(def, input.variables, snapshot, snapshot, true, 0, notes);
             result = new WatchResult(def.id(), def.name(), snapshot.failed() ? WatchResult.Status.ERROR : WatchResult.Status.NO_CHANGE,
-                    same.rows(), true, 0, snapshot, snapshot, notes);
+                    same.rows(), true, 0, snapshot, snapshot, notes, same.actors());
         } else {
             result = engine.evaluate(def, input.variables, base.snapshot(), snapshot, true, 0, notes);
         }

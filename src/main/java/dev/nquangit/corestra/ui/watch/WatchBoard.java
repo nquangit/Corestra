@@ -1,0 +1,340 @@
+package dev.nquangit.corestra.ui.watch;
+
+import dev.nquangit.corestra.ui.component.StatusPill;
+import dev.nquangit.corestra.ui.component.StyledButton;
+import dev.nquangit.corestra.ui.component.Tooltips;
+import dev.nquangit.corestra.ui.component.UiPalette;
+import dev.nquangit.corestra.ui.component.UiPalette.Tone;
+import dev.nquangit.corestra.ui.component.WrapLayout;
+
+import javax.swing.BorderFactory;
+import javax.swing.Box;
+import javax.swing.BoxLayout;
+import javax.swing.JCheckBoxMenuItem;
+import javax.swing.JComponent;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JPopupMenu;
+import javax.swing.Scrollable;
+import javax.swing.Timer;
+import javax.swing.UIManager;
+import java.awt.BasicStroke;
+import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Cursor;
+import java.awt.Dimension;
+import java.awt.FlowLayout;
+import java.awt.Font;
+import java.awt.FontMetrics;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.Rectangle;
+import java.awt.RenderingHints;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.math.BigDecimal;
+import java.math.MathContext;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+/**
+ * Watch Board: one row per enabled watch (header cell + one painted tile per observation, wrapping). Clicking a row
+ * header expands the shared detail component (Console · History) under it. Never sends anything by itself: Check now
+ * and auto refresh go through {@link Actions}.
+ */
+final class WatchBoard extends JPanel implements Scrollable {
+    /** What the board asks its owner to do (EDT). */
+    interface Actions {
+        /** Makes {@code watchId} the watch the detail shows; false when the user kept another one (unsaved edits). */
+        boolean focus(String watchId);
+
+        /** Runs the console's Check now for the focused watch. */
+        void checkNow(String watchId);
+
+        /** Polls the watch every {@code millis} (0 = off); only one watch polls at a time. */
+        void autoRefresh(String watchId, long millis);
+
+        /** Current polling interval of the watch, 0 when it does not poll. */
+        long autoRefresh(String watchId);
+    }
+
+    static final int TILE_WIDTH = 156;
+    static final int TILE_HEIGHT_BASE = 58;
+    static final int LINE_HEIGHT = 16;
+    static final int FLASH_MILLIS = 1_000;
+    private static final long[] REFRESH = {0, 5_000, 30_000, 60_000};
+
+    private final JComponent detail;
+    private final Actions actions;
+    private final Map<String, Long> seenSeq = new HashMap<>();
+    private final Map<String, JPanel> views = new HashMap<>();
+    private List<WatchBoardModel.Row> rows = List.of();
+    private String expanded;
+
+    WatchBoard(JComponent detail, Actions actions) {
+        this.detail = Objects.requireNonNull(detail);
+        this.actions = Objects.requireNonNull(actions);
+        setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
+        setBorder(BorderFactory.createEmptyBorder(4, 4, 4, 4));
+    }
+
+    /**
+     * Shows these rows; {@code expandedId} = the row whose detail is open (null = none). Row containers are kept while
+     * the order is unchanged, so a live result does not take the focus away from the open detail.
+     */
+    void setRows(List<WatchBoardModel.Row> rows, String expandedId) {
+        boolean sameOrder = rows.stream().map(WatchBoardModel.Row::watchId).toList()
+                .equals(this.rows.stream().map(WatchBoardModel.Row::watchId).toList()) && views.size() == rows.size();
+        this.rows = List.copyOf(rows);
+        this.expanded = expandedId;
+        if (!sameOrder) {
+            removeAll();
+            views.clear();
+        }
+        for (WatchBoardModel.Row row : this.rows) {
+            Long seen = seenSeq.put(row.watchId(), row.seq());
+            boolean fresh = seen != null && row.seq() != seen;
+            JPanel view = views.computeIfAbsent(row.watchId(), id -> {
+                JPanel created = rowContainer(id);
+                add(created);
+                add(Box.createVerticalStrut(4));
+                return created;
+            });
+            fill(view, row, fresh);
+        }
+        revalidate();
+        repaint();
+    }
+
+    List<WatchBoardModel.Row> rows() { return rows; }
+
+    String expanded() { return expanded; }
+
+    private JPanel rowContainer(String watchId) {
+        JPanel view = new JPanel(new BorderLayout(6, 4)) {
+            @Override protected void paintComponent(Graphics g) {
+                g.setColor(UiPalette.surface());
+                g.fillRect(0, 0, getWidth(), getHeight());
+                g.setColor(UiPalette.hairline());
+                g.drawRect(0, 0, getWidth() - 1, getHeight() - 1);
+            }
+
+            @Override public Dimension getMaximumSize() {
+                return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
+            }
+        };
+        view.setName("watchBoardRow");
+        view.setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
+        return view;
+    }
+
+    private void fill(JPanel view, WatchBoardModel.Row row, boolean fresh) {
+        java.awt.Component old = ((BorderLayout) view.getLayout()).getLayoutComponent(BorderLayout.CENTER);
+        if (old != null) view.remove(old);
+        JPanel top = new JPanel(new BorderLayout(6, 0));
+        top.setOpaque(false);
+        top.add(header(row), BorderLayout.WEST);
+        JPanel tiles = new JPanel(new WrapLayout(FlowLayout.LEFT, 6, 6));
+        tiles.setOpaque(false);
+        for (WatchBoardModel.Tile tile : row.tiles()) tiles.add(new TileView(tile, fresh && tile.changed()));
+        if (row.tiles().isEmpty()) tiles.add(muted("No observations: add one in Configure › Observations."));
+        top.add(tiles, BorderLayout.CENTER);
+        view.add(top, BorderLayout.CENTER);
+        boolean open = row.watchId().equals(expanded);
+        if (open && detail.getParent() != view) view.add(detail, BorderLayout.SOUTH);
+        else if (!open && detail.getParent() == view) view.remove(detail);
+        MouseAdapter toggle = new MouseAdapter() {
+            @Override public void mouseClicked(MouseEvent e) {
+                if (e.getButton() == MouseEvent.BUTTON1) toggle(row.watchId());
+            }
+        };
+        top.addMouseListener(toggle);
+        tiles.addMouseListener(toggle);
+        for (java.awt.Component tile : tiles.getComponents()) tile.addMouseListener(toggle);
+        top.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        view.revalidate();
+    }
+
+    void toggle(String watchId) {
+        if (watchId.equals(expanded)) {
+            setRows(rows, null);
+            return;
+        }
+        if (!actions.focus(watchId)) return;
+        setRows(rows, watchId);
+    }
+
+    private JComponent header(WatchBoardModel.Row row) {
+        JPanel header = new JPanel();
+        header.setOpaque(false);
+        header.setLayout(new BoxLayout(header, BoxLayout.Y_AXIS));
+        JLabel name = new JLabel((row.watchId().equals(expanded) ? "▾ " : "▸ ") + row.name());
+        Font font = UIManager.getFont("Label.font");
+        if (font != null) name.setFont(font.deriveFont(Font.BOLD));
+        name.setAlignmentX(LEFT_ALIGNMENT);
+        header.add(name);
+        StatusPill pill = new StatusPill(row.status(), row.statusTone());
+        pill.setAlignmentX(LEFT_ALIGNMENT);
+        pill.setMaximumSize(pill.getPreferredSize());
+        header.add(Box.createVerticalStrut(3));
+        header.add(pill);
+        if (!row.lastRun().isEmpty()) {
+            header.add(Box.createVerticalStrut(3));
+            header.add(muted(row.lastRun()));
+            JLabel trigger = muted(row.trigger());
+            trigger.setToolTipText(Tooltips.text(row.trigger()));
+            header.add(trigger);
+        }
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, 2, 0));
+        buttons.setOpaque(false);
+        buttons.setAlignmentX(LEFT_ALIGNMENT);
+        StyledButton check = StyledButton.icon("▶", "Check now: probe this watch once and compare with its baseline");
+        check.addActionListener(e -> {
+            if (actions.focus(row.watchId())) actions.checkNow(row.watchId());
+        });
+        long every = actions.autoRefresh(row.watchId());
+        StyledButton refresh = StyledButton.icon(every == 0 ? "⟳" : "⟳ " + label(every),
+                "Auto refresh: probe this watch on a timer (off by default; one watch at a time)");
+        refresh.setName("watchBoardRefresh");
+        refresh.addActionListener(e -> refreshMenu(row.watchId()).show(refresh, 0, refresh.getHeight()));
+        buttons.add(check);
+        buttons.add(refresh);
+        header.add(Box.createVerticalStrut(3));
+        header.add(buttons);
+        header.setPreferredSize(new Dimension(170, header.getPreferredSize().height));
+        return header;
+    }
+
+    JPopupMenu refreshMenu(String watchId) {
+        JPopupMenu menu = new JPopupMenu();
+        long current = actions.autoRefresh(watchId);
+        for (long millis : REFRESH) {
+            JCheckBoxMenuItem item = new JCheckBoxMenuItem(millis == 0 ? "Off" : "Every " + label(millis), millis == current);
+            item.addActionListener(e -> {
+                if (millis == 0 || actions.focus(watchId)) actions.autoRefresh(watchId, millis);
+                setRows(rows, expanded);
+            });
+            menu.add(item);
+        }
+        return menu;
+    }
+
+    private static String label(long millis) {
+        return millis >= 60_000 ? millis / 60_000 + " min" : millis / 1000 + " s";
+    }
+
+    private static JLabel muted(String text) {
+        JLabel label = new JLabel(text) {
+            @Override public Color getForeground() { return UiPalette.muted(); }
+        };
+        label.setAlignmentX(LEFT_ALIGNMENT);
+        return label;
+    }
+
+    // ── Scrollable: rows follow the viewport width so the tiles wrap ──────────
+
+    @Override public Dimension getPreferredScrollableViewportSize() { return getPreferredSize(); }
+    @Override public int getScrollableUnitIncrement(Rectangle r, int o, int d) { return 24; }
+    @Override public int getScrollableBlockIncrement(Rectangle r, int o, int d) { return Math.max(24, r.height - 24); }
+    @Override public boolean getScrollableTracksViewportWidth() { return true; }
+    @Override public boolean getScrollableTracksViewportHeight() { return false; }
+
+    /** One observation: name, a line per account, sparkline; border by expectations; WARN flash when it changed. */
+    static final class TileView extends JComponent {
+        private final WatchBoardModel.Tile tile;
+        private boolean flashing;
+
+        TileView(WatchBoardModel.Tile tile, boolean flash) {
+            this.tile = tile;
+            setName("watchBoardTile");
+            Font font = UIManager.getFont("Label.font");
+            if (font != null) setFont(font);
+            StringBuilder tip = new StringBuilder(tile.name());
+            for (WatchBoardModel.Line line : tile.lines()) {
+                tip.append('\n').append(line.account().isEmpty() ? "" : line.account() + (line.triggering() ? " (triggering)" : "") + ": ")
+                        .append(line.value()).append(line.change().isEmpty() ? "" : "  " + line.change());
+            }
+            setToolTipText(Tooltips.text(tip.toString()));
+            if (flash) {
+                flashing = true;
+                Timer timer = new Timer(FLASH_MILLIS, e -> {
+                    flashing = false;
+                    repaint();
+                });
+                timer.setRepeats(false);
+                timer.start();
+            }
+        }
+
+        boolean flashing() { return flashing; }
+
+        @Override public Dimension getPreferredSize() {
+            return new Dimension(TILE_WIDTH, TILE_HEIGHT_BASE + LINE_HEIGHT * Math.max(0, tile.lines().size() - 1));
+        }
+
+        @Override protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            int w = getWidth(), h = getHeight();
+            g2.setColor(flashing ? Tone.WARN.background() : UiPalette.panel());
+            g2.fillRoundRect(0, 0, w - 1, h - 1, 8, 8);
+            g2.setColor(UiPalette.line());
+            g2.drawRoundRect(0, 0, w - 1, h - 1, 8, 8);
+            if (tile.verdict() != null) {
+                g2.setColor(tile.verdict().foreground());
+                g2.fillRoundRect(0, 0, 4, h - 1, 4, 4);
+            }
+            FontMetrics fm = g2.getFontMetrics();
+            int x = 10, y = 4 + fm.getAscent();
+            g2.setFont(getFont().deriveFont(Font.BOLD));
+            g2.setColor(UiPalette.text());
+            g2.drawString(clip(tile.name(), g2.getFontMetrics(), w - 16), x, y);
+            g2.setFont(getFont());
+            fm = g2.getFontMetrics();
+            for (WatchBoardModel.Line line : tile.lines()) {
+                y += LINE_HEIGHT;
+                String change = line.change();
+                int changeWidth = change.isEmpty() ? 0 : fm.stringWidth(change) + 6;
+                String left = (line.triggering() ? "➜ " : "") + (line.account().isEmpty() ? "" : line.account() + " ") + line.value();
+                g2.setColor(UiPalette.text());
+                g2.drawString(clip(left, fm, w - 16 - changeWidth), x, y);
+                if (!change.isEmpty()) {
+                    g2.setColor(line.tone().foreground());
+                    g2.drawString(change, w - 6 - fm.stringWidth(change), y);
+                }
+            }
+            paintSpark(g2, x, h - 18, w - 16, 12);
+            g2.dispose();
+        }
+
+        private void paintSpark(Graphics2D g2, int x, int y, int width, int height) {
+            List<BigDecimal> points = tile.spark();
+            if (points.size() < 2) return;
+            BigDecimal min = points.stream().min(BigDecimal::compareTo).orElseThrow();
+            BigDecimal max = points.stream().max(BigDecimal::compareTo).orElseThrow();
+            double range = max.subtract(min).doubleValue();
+            g2.setColor(UiPalette.accent());
+            g2.setStroke(new BasicStroke(1.3f));
+            int prevX = 0, prevY = 0;
+            for (int i = 0; i < points.size(); i++) {
+                int px = x + (int) Math.round((double) i * width / (points.size() - 1));
+                double ratio = range == 0 ? 0.5 : points.get(i).subtract(min).divide(max.subtract(min), MathContext.DECIMAL64).doubleValue();
+                int py = y + height - (int) Math.round(ratio * height);
+                if (i > 0) g2.drawLine(prevX, prevY, px, py);
+                prevX = px;
+                prevY = py;
+            }
+        }
+
+        private static String clip(String text, FontMetrics fm, int width) {
+            if (fm.stringWidth(text) <= width) return text;
+            String dots = "…";
+            int end = text.length();
+            while (end > 0 && fm.stringWidth(text.substring(0, end) + dots) > width) end--;
+            return text.substring(0, end) + dots;
+        }
+    }
+}

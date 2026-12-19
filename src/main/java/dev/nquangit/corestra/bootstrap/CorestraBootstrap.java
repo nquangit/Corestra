@@ -410,6 +410,8 @@ public final class CorestraBootstrap {
         WatchPanel watchPanel = new WatchPanel(watchRepository, api,
                 definition -> watchProbeContexts.test(watchEngine, definition), watchEngine);
         registry.registerCloseable(watchPanel);
+        watchPanel.setAccounts(() -> accessRepository.authProfiles().stream()
+                .map(profile -> new WatchPanel.Account(profile.id(), profile.name())).toList());
         // Manual Testing is built earlier; its transport late-binds the Watch hook (off until the user enables it).
         var manualWatch = new dev.nquangit.corestra.manual.ManualWatchHook(watchRepository::load, watchEngine, extractionService);
         manualWatch.setProbeContexts(watchProbeContexts);

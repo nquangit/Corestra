@@ -316,7 +316,7 @@ Một actor: breakpoint chỉ để sửa biến trước khi gửi. Hạn chế
 
 ### Watch khi gửi request Manual
 
-View **Watch** (thanh icon bên phải, Ctrl+Alt+W) → **Console** chạy các Watch đã định nghĩa quanh request Manual:
+View **Watch** (thanh icon bên phải, Ctrl+Alt+W) → **Board**, bấm vào dòng của watch → **Console** chạy các Watch đã định nghĩa quanh request Manual:
 
 - Tick **Run on manual sends** (mặc định tắt, không lưu). Watch bật đầu tiên có scope khớp sẽ probe BEFORE, gửi request, rồi probe AFTER.
 - **Probe as**: dùng header của chính actor đang gửi, hoặc header của request gần nhất mà actor chủ (owner) đã gửi tới cùng origin. Nhờ vậy khi Bob thao tác trên dữ liệu của Alice, probe đọc trạng thái bằng quyền của Alice.

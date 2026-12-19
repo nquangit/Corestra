@@ -417,7 +417,16 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   save on close, Ctrl+S `DRAWER_SAVE`, invalid → "Discard and close / Keep editing"); Access setup uses `AccessDrawers`.
   Flowise ⚙ Flow settings opens as a drawer (`showFlowSettings`); the Flowise request template stays read-only (steps come
   from capture, `AddStepActions` paste raw / Proxy history). Flowise toolbar = `ui.flowise.FlowToolbar`.
-- Watch view (rail): Definition / Console / History; `ui.watch.WatchConsole` (Snapshot baseline, Check now `WATCH_CHECK_NOW` F5,
+- Watch view (rail, `ui.watch.WatchPanel`): `SegmentedControl` Board | Configure (no watch = `EmptyStateCard` "+ New watch" →
+  Configure). Configure = `RecordTabs` (one tab per watch, order = match order) over the definition editor. Board =
+  `WatchBoard` rows built by the pure `WatchBoardModel` from the History (no polling of its own; ▶ / ⟳ drive the console of the
+  focused watch, one poller); clicking a row reparents the shared Console · History tabs under it. Multi-account watches:
+  `WatchDefinition.actors` (Auth Profile ids, ≤ 8, absent = inherit live headers) → `DefaultWatchEngine` probes each account
+  sequentially through `WatchProbeClient.fetchAs` (`integration.watch.WatchAccounts`: linked Session profile, `prepareInjectionRules`
+  + `prepareBoundSession`, required apply, like a FIXED Manual lane); `WatchSnapshot.actors`/`WatchResult.actors` hold per-account
+  parts, flattened values/rows keyed `"<account> · <key>"`; triggering account = `X-Corestra-User` or the Session Handler's
+  `sessionProfileId(messageId)` (`WatchTriggering`); `WatchExpectation.appliesTo` ALL/TRIGGERING/OTHERS (absent = ALL).
+- Watch console: `ui.watch.WatchConsole` (Snapshot baseline, Check now `WATCH_CHECK_NOW` F5,
   `WatchPoller` 5 s/30 s/1 min, compare vs baseline/previous/pick 2 via `WatchCompare`/`WatchBodyDiff`). Probes reuse the
   last live request context per watch (`watch.WatchProbeContexts`); `WatchSnapshot.probeBody` is capped at 256 KB.
 - Form dialogs: `ui.component.FormDialogs.showForm` (resizable, screen-bounded, commits cell edits, never shrinks a size the

@@ -5,6 +5,10 @@ import dev.nquangit.corestra.manual.ManualWatchHook;
 import dev.nquangit.corestra.ui.component.ChipField;
 import dev.nquangit.corestra.ui.component.ChipValues;
 import dev.nquangit.corestra.ui.component.EnumLabels;
+import dev.nquangit.corestra.ui.component.EmptyStateCard;
+import dev.nquangit.corestra.ui.component.RecordTabs;
+import dev.nquangit.corestra.ui.component.SegmentedControl;
+import javax.swing.BorderFactory;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.RegexField;
 import dev.nquangit.corestra.ui.component.Section;
@@ -75,12 +79,13 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 
 /**
- * "Watch" extension tab: before/after state watches around Repeater (and manual) requests.
+ * "Watch" rail view: before/after state watches around Repeater (and manual) requests.
  *
- * <p>Left: watch list with enable checkboxes. Right, per selected watch: <b>Definition</b> (General, Probe,
- * Request variables, Observations, Expectations, Display &amp; timing with Save/Revert), <b>Console</b>
- * ({@link WatchConsole}: capture on demand, timeline, observed keys, body diff) and <b>History</b> (every
- * observation, fed by the live handlers through {@link #showResult}).</p>
+ * <p>Board | Configure. <b>Board</b> ({@link WatchBoard}): one row per enabled watch with a tile per observation and a
+ * line per account; clicking a row opens <b>Console</b> ({@link WatchConsole}: capture on demand, timeline, observed
+ * keys, body diff) and <b>History</b> (every observation, fed by the live handlers through {@link #showResult}) under
+ * it. <b>Configure</b>: one {@link RecordTabs} tab per watch above the definition editor (General, Probe, Request
+ * variables, Observations, Expectations, Display &amp; timing with Save/Revert). No watch = an empty-state card.</p>
  *
  * <p>All record rebuilding lives in {@link WatchEditorModel}; validation in
  * {@link WatchDefinitionValidator}. Probe tests run off the EDT.</p>
@@ -92,10 +97,23 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
     private Predicate<String> confirm = message -> MessageDialogs.showConfirmDialog(this, message, "Watch",
             JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.YES_OPTION;
 
-    // List
-    private final WatchListModel listModel = new WatchListModel();
-    private final JTable watchTable = EmptyHint.table(listModel, "Right-click to add a watch");
-    private boolean adjustingSelection;
+    /** An Auth Profile a watch can probe as. */
+    public record Account(String id, String name) {
+    }
+
+    static final String BOARD = "Board", CONFIGURE = "Configure", EMPTY = "Empty";
+
+    // Board | Configure
+    private List<WatchDefinition> watches = List.of();
+    private final RecordTabs watchTabs = new RecordTabs("watch");
+    private final SegmentedControl<String> mode = new SegmentedControl<>();
+    private final java.awt.CardLayout cards = new java.awt.CardLayout();
+    private final JPanel body = new JPanel(cards);
+    private String shownCard = EMPTY;
+    private WatchBoard board;
+    private java.util.function.Supplier<List<Account>> accounts; // null until bootstrap installs the Auth Profiles
+    private List<String> actorDraft = List.of();
+    private final JPanel actorsPanel = new JPanel(new WrapLayout(FlowLayout.LEFT, 6, 0));
 
     // Editor
     private WatchDefinition current;
@@ -172,21 +190,134 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
         this.console = new WatchConsole(engine, history, this::draftDefinition, api, () -> {
             resultsModel.fireTableDataChanged();
             updateHistoryTitle();
+            if (board != null) syncTabs();
         }, this::addObservation);
 
-        sections.addTab("Definition", editorPanel());
         sections.addTab("Console", console);
         sections.addTab("History", resultsPanel());
-        sections.setSelectedIndex(1);
-        add(new StableSidebarSplitPane(listPanel(), sections, 220), BorderLayout.CENTER);
+        sections.setPreferredSize(new Dimension(460, 420));
+        board = new WatchBoard(sections, boardActions());
+        JScrollPane boardScroll = new JScrollPane(board);
+        boardScroll.setBorder(BorderFactory.createEmptyBorder());
+        boardScroll.getVerticalScrollBar().setUnitIncrement(24);
+
+        JPanel configure = new JPanel(new BorderLayout(0, 2));
+        configure.add(tabsStrip(), BorderLayout.NORTH);
+        configure.add(editorPanel(), BorderLayout.CENTER);
+        body.add(boardScroll, BOARD);
+        body.add(configure, CONFIGURE);
+        body.add(EmptyStateCard.create("No watches yet", "A watch sends a read-only probe (e.g. GET /accounts) before and after each"
+                + " matching Repeater or Manual Testing request, as one or several accounts, and checks how the observed values"
+                + " changed. The Board then shows every watch's values live.", newWatchButton()), EMPTY);
+        // Auth Profiles change elsewhere: re-read them whenever the account list comes on screen.
+        actorsPanel.addAncestorListener(new javax.swing.event.AncestorListener() {
+            @Override public void ancestorAdded(javax.swing.event.AncestorEvent event) { renderActors(); }
+            @Override public void ancestorRemoved(javax.swing.event.AncestorEvent event) { }
+            @Override public void ancestorMoved(javax.swing.event.AncestorEvent event) { }
+        });
+        mode.addSegment(BOARD, "Board", "Live values of every enabled watch")
+                .addSegment(CONFIGURE, "Configure", "Edit the watches");
+        mode.setName("watchMode");
+        mode.addChangeListener(value -> { if (value != null && !watches.isEmpty()) showCard(value); });
+        JPanel top = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
+        top.add(mode);
+        add(top, BorderLayout.NORTH);
+        add(body, BorderLayout.CENTER);
 
         repository.addListener(repositoryListener);
         reloadList();
-        if (listModel.getRowCount() > 0) {
-            watchTable.setRowSelectionInterval(0, 0);
+        if (!watches.isEmpty()) {
+            mode.setSelected(BOARD);
+            showCard(BOARD);
         } else {
             showDefinition(null);
         }
+        syncTabs();
+    }
+
+    private JComponent newWatchButton() {
+        StyledButton button = StyledButton.primary("+ New watch");
+        button.setName("watchNew");
+        button.addActionListener(e -> addWatch());
+        return button;
+    }
+
+    private void showCard(String card) {
+        shownCard = watches.isEmpty() ? EMPTY : card;
+        cards.show(body, shownCard);
+        mode.getParent().setVisible(!watches.isEmpty());
+        if (!watches.isEmpty() && !card.equals(mode.getSelected())) mode.setSelected(card);
+    }
+
+    /** The card on screen: "Board", "Configure" or "Empty" (tests). */
+    String shownCard() {
+        return shownCard;
+    }
+
+    WatchBoard board() {
+        return board;
+    }
+
+    RecordTabs watchTabs() {
+        return watchTabs;
+    }
+
+    /** Lists the Auth Profiles a watch can probe as (names only); read when the editor shows a watch. */
+    public void setAccounts(java.util.function.Supplier<List<Account>> source) {
+        accounts = source;
+        renderActors();
+    }
+
+    private WatchBoard.Actions boardActions() {
+        return new WatchBoard.Actions() {
+            @Override public boolean focus(String watchId) {
+                return current != null && current.id().equals(watchId) || selectWatch(watchId);
+            }
+
+            @Override public void checkNow(String watchId) {
+                if (watchId.equals(console.watchId())) console.checkNow();
+            }
+
+            @Override public void autoRefresh(String watchId, long millis) {
+                if (millis == 0 && !watchId.equals(console.watchId())) return;
+                console.setAutoRefresh(millis);
+            }
+
+            @Override public long autoRefresh(String watchId) {
+                return watchId.equals(console.watchId()) ? console.autoRefreshMillis() : 0;
+            }
+        };
+    }
+
+    private RecordTabs tabsStrip() {
+        watchTabs.setName("watchTabs");
+        watchTabs.setStripToolTip("Order = the order watches are matched in (the first enabled watch whose scope matches runs)"
+                + " and the order of the Board rows.");
+        watchTabs.onSelect(index -> selectWatch(watches.get(index).id()))
+                .onAdd(this::addWatch)
+                .onRename((index, name) -> renameWatch(watches.get(index), name))
+                .onDuplicate(index -> duplicateWatch(watches.get(index)))
+                .onMove(this::moveWatch)
+                .onDelete(index -> deleteWatch(watches.get(index)))
+                .onClearAll(this::deleteAllWatches);
+        return watchTabs;
+    }
+
+    private void syncTabs() {
+        watchTabs.setTabs(watches.stream().map(watch -> new RecordTabs.Tab(watch.name(), dot(watch), tabTip(watch))).toList());
+        watchTabs.setSelectedIndex(current == null ? -1 : indexOf(watches, current.id()));
+        board.setRows(WatchBoardModel.rows(watches, history), board.expanded() != null && current != null
+                && board.expanded().equals(current.id()) ? current.id() : null);
+    }
+
+    private UiPalette.Tone dot(WatchDefinition watch) {
+        if (!watch.enabled()) return UiPalette.Tone.MUTED;
+        List<WatchResultHistory.Entry> own = history.forWatch(watch.id());
+        return !own.isEmpty() && own.getLast().result().status() == WatchResult.Status.FAIL ? UiPalette.Tone.BAD : UiPalette.Tone.OK;
+    }
+
+    private static String tabTip(WatchDefinition watch) {
+        return watch.enabled() ? null : "Disabled: live requests do not start it";
     }
 
     /**
@@ -229,6 +360,7 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
             }
             showResultDetail();
             console.refresh();
+            syncTabs();
         };
         if (SwingUtilities.isEventDispatchThread()) {
             add.run();
@@ -265,9 +397,6 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
         return messages.getText();
     }
 
-    JTable watchTable() {
-        return watchTable;
-    }
 
     JTable resultsTable() {
         return resultsTable;
@@ -297,35 +426,6 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
     }
 
     // ── Layout ──────────────────────────────────────────────────────────────
-
-    private JComponent listPanel() {
-        watchTable.setName("watchList");
-        watchTable.getTableHeader().setToolTipText(Tooltips.text("A read-only probe captures state before and after each watched Repeater (or manual) request;"
-                + " the Console captures on demand."));
-        watchTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        watchTable.getColumnModel().getColumn(0).setMaxWidth(40);
-        watchTable.getSelectionModel().addListSelectionListener(event -> {
-            if (!event.getValueIsAdjusting() && !adjustingSelection) {
-                selectionChanged();
-            }
-        });
-        TableHeaderBar bar = RowActions.on(watchTable)
-                .add("Add watch", this::addWatch)
-                .edit(() -> {
-                    sections.setSelectedIndex(0);
-                    editorTabs.setSelectedIndex(0);
-                    nameField.requestFocusInWindow();
-                })
-                .item("Duplicate", this::duplicateWatch)
-                .remove("Delete", this::deleteWatch)
-                .clearAll("watches", this::deleteAllWatches)
-                .install()
-                .headerBar("Watches");
-        JPanel panel = new JPanel(new BorderLayout(2, 2));
-        panel.add(bar, BorderLayout.NORTH);
-        panel.add(EmptyHint.wrap(watchTable, "No watches yet.", EmptyHint.action("+ Add watch", this::addWatch)), BorderLayout.CENTER);
-        return panel;
-    }
 
     private JComponent editorPanel() {
         editorTabs.addTab("General", generalTab());
@@ -378,7 +478,40 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
         return wrapNorth(Section.stack(
                 Section.of("Watch", null, identity),
                 Section.of("Which requests start it", "Repeater requests (and manual sends when enabled in the Console) that match"
-                        + " all of these run the probe before and after.", scope)));
+                        + " all of these run the probe before and after.", scope),
+                Section.of("Accounts", "Probe once per ticked Auth Profile, with the session of its linked Session profile (enable"
+                        + " that profile in Session Handler). None ticked = the probe copies the inherited headers of the live request."
+                        + " At most " + WatchDefinition.MAX_ACTORS + ".", actorsPanel)));
+    }
+
+    /** Rebuilds the account check boxes from the Auth Profiles and the draft (a deleted one stays listed, ticked). */
+    private void renderActors() {
+        actorsPanel.removeAll();
+        actorsPanel.setName("watchAccounts");
+        List<Account> all = new ArrayList<>(accounts == null ? List.of() : accounts.get());
+        for (String id : actorDraft) {
+            if (all.stream().noneMatch(a -> a.id().equals(id))) all.add(new Account(id, "(deleted profile)"));
+        }
+        if (all.isEmpty()) actorsPanel.add(new JLabel("No Auth Profiles yet (Authentication tab)."));
+        for (Account account : all) {
+            JCheckBox box = new JCheckBox(account.name(), actorDraft.contains(account.id()));
+            box.setEnabled(current != null && (box.isSelected() || actorDraft.size() < WatchDefinition.MAX_ACTORS));
+            box.addActionListener(e -> {
+                List<String> next = new ArrayList<>(actorDraft);
+                if (box.isSelected()) next.add(account.id());
+                else next.remove(account.id());
+                actorDraft = List.copyOf(next);
+                renderActors();
+            });
+            actorsPanel.add(box);
+        }
+        actorsPanel.revalidate();
+        actorsPanel.repaint();
+    }
+
+    /** Auth Profile name, or null when it no longer exists (validation). */
+    private String accountName(String id) {
+        return accounts.get().stream().filter(a -> a.id().equals(id)).map(Account::name).findFirst().orElse(null);
     }
 
     private JComponent probeTab() {
@@ -551,130 +684,118 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
                 new DefaultCellEditor(EnumLabels.combo(WatchObservation.ValueType.values())));
         expectationsTable.setDefaultEditor(WatchExpectation.Type.class,
                 new DefaultCellEditor(EnumLabels.combo(WatchExpectation.Type.values())));
+        expectationsTable.setDefaultEditor(WatchExpectation.AppliesTo.class,
+                new DefaultCellEditor(EnumLabels.combo(WatchExpectation.AppliesTo.values())));
     }
 
-    // ── List / selection ────────────────────────────────────────────────────
+    // ── Watches ─────────────────────────────────────────────────────────────
 
     private void reloadList() {
-        List<WatchDefinition> watches = repository.load();
-        String selectedId = current == null ? null : current.id();
-        adjustingSelection = true;
-        try {
-            listModel.setRows(watches);
-            int index = indexOf(watches, selectedId);
-            if (index >= 0) {
-                watchTable.setRowSelectionInterval(index, index);
-            } else {
-                watchTable.clearSelection();
-            }
-        } finally {
-            adjustingSelection = false;
-        }
+        watches = repository.load();
         if (current != null) {
             int index = indexOf(watches, current.id());
             if (index < 0) {
-                showDefinition(null);
+                showDefinition(watches.isEmpty() ? null : watches.getFirst());
             } else if (!watches.get(index).equals(current) && !isDirty()) {
                 showDefinition(watches.get(index));
             } else {
                 current = current.withEnabled(watches.get(index).enabled());
             }
+        } else if (!watches.isEmpty()) {
+            showDefinition(watches.getFirst());
         }
+        if (watches.isEmpty()) showCard(EMPTY);
+        else if (EMPTY.equals(shownCard)) showCard(BOARD);
+        syncTabs();
         List<String> diagnostics = repository.loadDiagnostics();
         if (!diagnostics.isEmpty() && messages.getText().isBlank()) {
             showMessage(String.join("\n", diagnostics), true);
         }
     }
 
-    private void selectionChanged() {
-        int row = watchTable.getSelectedRow();
-        WatchDefinition selected = row < 0 ? null : listModel.rows.get(row);
-        if (selected != null && current != null && selected.id().equals(current.id())) {
-            return;
-        }
+    /** Shows {@code watchId} in the editor and the console; false when the user kept unsaved edits of another watch. */
+    boolean selectWatch(String watchId) {
+        if (current != null && current.id().equals(watchId)) return true;
+        int index = indexOf(watches, watchId);
+        if (index < 0) return false;
         if (isDirty() && !confirm.test("Discard unsaved changes to \"" + current.name() + "\"?")) {
-            adjustingSelection = true;
-            try {
-                int index = indexOf(listModel.rows, current.id());
-                if (index >= 0) watchTable.setRowSelectionInterval(index, index);
-            } finally {
-                adjustingSelection = false;
-            }
-            return;
+            syncTabs();
+            return false;
         }
-        showDefinition(selected);
+        showDefinition(watches.get(index));
+        syncTabs();
+        return true;
     }
 
     private void addWatch() {
         if (isDirty() && !confirm.test("Discard unsaved changes to \"" + current.name() + "\"?")) return;
-        WatchDefinition created = WatchDefinition.empty(UUID.randomUUID().toString(), "Watch " + (listModel.getRowCount() + 1));
+        WatchDefinition created = WatchDefinition.empty(UUID.randomUUID().toString(), "Watch " + (watches.size() + 1));
         current = null;
         repository.upsert(created);
-        selectById(created.id());
+        watches = repository.load();
+        showDefinition(repository.find(created.id()).orElse(created));
+        showCard(CONFIGURE);
+        syncTabs();
+        nameField.requestFocusInWindow();
     }
 
-    private void duplicateWatch() {
-        if (current == null) return;
-        WatchDefinition stored = repository.find(current.id()).orElse(current);
-        if (isDirty() && !confirm.test("Duplicate the last saved version? Unsaved edits are discarded.")) return;
+    private void renameWatch(WatchDefinition watch, String name) {
+        if (name == null || name.isBlank()) return;
+        if (current != null && current.id().equals(watch.id())) {
+            nameField.setText(name.strip());
+            current = current.withName(name.strip());
+        }
+        repository.upsert(repository.find(watch.id()).orElse(watch).withName(name.strip()));
+    }
+
+    private void duplicateWatch(WatchDefinition watch) {
+        WatchDefinition stored = repository.find(watch.id()).orElse(watch);
+        if (current != null && current.id().equals(watch.id()) && isDirty()
+                && !confirm.test("Duplicate the last saved version? Unsaved edits are discarded.")) return;
+        if (current != null && !current.id().equals(watch.id()) && isDirty()
+                && !confirm.test("Discard unsaved changes to \"" + current.name() + "\"?")) return;
         WatchDefinition copy = WatchEditorModel.duplicate(stored, UUID.randomUUID().toString());
+        List<WatchDefinition> next = new ArrayList<>(watches);
+        next.add(indexOf(next, watch.id()) + 1, copy);
         current = null;
-        repository.upsert(copy);
-        selectById(copy.id());
+        repository.save(next);
+        watches = repository.load();
+        showDefinition(copy);
+        syncTabs();
     }
 
-    private void deleteWatch() {
-        if (current == null) return;
-        if (!confirm.test("Delete watch \"" + current.name() + "\"?")) return;
-        String id = current.id();
-        current = null;
-        repository.delete(id);
+    private void moveWatch(int from, int to) {
+        List<WatchDefinition> next = new ArrayList<>(watches);
+        next.add(to, next.remove(from));
+        repository.save(next);
         reloadList();
-        if (listModel.getRowCount() > 0) watchTable.setRowSelectionInterval(0, 0);
-        else showDefinition(null);
     }
 
-    /** Clear all: deletes every listed watch like Delete does. */
+    private void deleteWatch(WatchDefinition watch) {
+        boolean shown = current != null && current.id().equals(watch.id());
+        if (shown) current = null;
+        repository.delete(watch.id());
+        watches = repository.load();
+        if (watches.isEmpty()) showCard(EMPTY);
+        if (shown) showDefinition(watches.isEmpty() ? null : watches.getFirst());
+        syncTabs();
+    }
+
+    /** Clear all (already confirmed by the tab strip): deletes every watch. */
     void deleteAllWatches() {
         current = null;
-        BulkDelete.each(this, "Watch", listModel.rows, WatchDefinition::name, watch -> repository.delete(watch.id()));
-        reloadList();
+        for (WatchDefinition watch : List.copyOf(watches)) repository.delete(watch.id());
+        watches = repository.load();
         showDefinition(null);
-    }
-
-    private void selectById(String id) {
-        reloadList();
-        int index = indexOf(listModel.rows, id);
-        if (index >= 0) {
-            adjustingSelection = true;
-            try {
-                watchTable.setRowSelectionInterval(index, index);
-            } finally {
-                adjustingSelection = false;
-            }
-            showDefinition(listModel.rows.get(index));
-        }
-    }
-
-    private void toggleEnabled(int row, boolean enabled) {
-        WatchDefinition watch = listModel.rows.get(row);
-        WatchDefinition updated = watch.withEnabled(enabled);
-        WatchDefinitionValidator.Result result = WatchDefinitionValidator.validate(updated);
-        if (!result.valid()) {
-            showMessage("Cannot enable \"" + watch.name() + "\":\n" + String.join("\n", result.errors()), true);
-            listModel.fireTableRowsUpdated(row, row);
-            return;
-        }
-        if (current != null && current.id().equals(watch.id())) {
-            enabledBox.setSelected(enabled);
-        }
-        repository.upsert(updated);
+        showCard(EMPTY);
+        syncTabs();
     }
 
     // ── Editor ──────────────────────────────────────────────────────────────
 
     private void showDefinition(WatchDefinition watch) {
         current = watch;
+        actorDraft = watch == null ? List.of() : watch.actors();
         console.setWatch(watch);
         boolean present = watch != null;
         setEditorEnabled(present);
@@ -706,6 +827,7 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
         stableCount.setValue(timing.settleStableCount());
         settleMax.setValue((int) timing.settleMaxMillis());
         flowWait.setValue((int) timing.flowWaitMillis());
+        renderActors(); // after setEditorEnabled: unticked boxes stay disabled at the account limit
     }
 
     private WatchEditorModel.EditorState readState() {
@@ -735,10 +857,15 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
                         longValue(settleMax), longValue(flowWait)));
     }
 
+    /** The editor's watch: widget values over {@code current}, accounts included. */
+    private WatchDefinition build(boolean commit) {
+        return WatchEditorModel.apply(current, readState(commit)).withActors(actorDraft);
+    }
+
     private boolean isDirty() {
         if (current == null) return false;
         try {
-            return !WatchEditorModel.apply(current, readState()).equals(current);
+            return !build(true).equals(current);
         } catch (IllegalArgumentException exception) {
             return true;
         }
@@ -748,12 +875,12 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
         if (current == null) return;
         WatchDefinition built;
         try {
-            built = WatchEditorModel.apply(current, readState());
+            built = build(true);
         } catch (IllegalArgumentException exception) {
             showMessage(exception.getMessage(), true);
             return;
         }
-        WatchDefinitionValidator.Result result = WatchDefinitionValidator.validate(built);
+        WatchDefinitionValidator.Result result = WatchDefinitionValidator.validate(built, accounts == null ? null : this::accountName);
         if (!result.valid()) {
             showMessage("Not saved:\n" + String.join("\n", result.errors()), true);
             return;
@@ -773,7 +900,7 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
     private WatchDefinition draftDefinition() {
         if (current == null) return null;
         try {
-            return WatchEditorModel.apply(current, readState(false));
+            return build(false);
         } catch (IllegalArgumentException invalid) {
             return current;
         }
@@ -801,21 +928,16 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
             Toast.warn(this, "Select two rows of the same watch.");
             return;
         }
-        if (current == null || !current.id().equals(a.result().watchId())) {
-            int index = indexOf(listModel.rows, a.result().watchId());
-            if (index < 0) {
-                Toast.warn(this, "That watch no longer exists.");
-                return;
-            }
-            watchTable.setRowSelectionInterval(index, index);
-            if (current == null || !current.id().equals(a.result().watchId())) return; // discard refused
+        if (indexOf(watches, a.result().watchId()) < 0) {
+            Toast.warn(this, "That watch no longer exists.");
+            return;
         }
-        sections.setSelectedIndex(1);
+        if (!openOnBoard(a.result().watchId())) return; // discard refused
         console.compare(a, b);
     }
 
     private void updateHistoryTitle() {
-        int index = sections.indexOfTab("History") >= 0 ? sections.indexOfTab("History") : 2;
+        int index = sections.indexOfTab("History") >= 0 ? sections.indexOfTab("History") : 1;
         if (index < sections.getTabCount()) sections.setTitleAt(index, history.size() == 0 ? "History" : "History " + history.size());
     }
 
@@ -833,9 +955,18 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
         console.setContextSources(contexts, hook, laneLabel);
     }
 
-    /** Selects the Console sub-tab. */
+    /** Shows the Console of the current watch, opened under its Board row. */
     public void showConsole() {
-        sections.setSelectedIndex(1);
+        if (current != null) openOnBoard(current.id());
+    }
+
+    /** Board card, the watch's row expanded, Console tab; false when the user kept unsaved edits of another watch. */
+    private boolean openOnBoard(String watchId) {
+        if (!selectWatch(watchId)) return false;
+        showCard(BOARD);
+        if (!watchId.equals(board.expanded())) board.toggle(watchId);
+        sections.setSelectedIndex(0);
+        return true;
     }
 
     private void revert() {
@@ -847,7 +978,7 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
         if (current == null || probeTester == null) return;
         WatchDefinition draft;
         try {
-            draft = WatchEditorModel.apply(current, readState());
+            draft = build(true);
         } catch (IllegalArgumentException exception) {
             showMessage(exception.getMessage(), true);
             return;
@@ -1013,51 +1144,6 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
     }
 
     // ── Models ──────────────────────────────────────────────────────────────
-
-    private final class WatchListModel extends AbstractTableModel {
-        private List<WatchDefinition> rows = List.of();
-
-        void setRows(List<WatchDefinition> watches) {
-            rows = List.copyOf(watches);
-            fireTableDataChanged();
-        }
-
-        @Override
-        public int getRowCount() {
-            return rows.size();
-        }
-
-        @Override
-        public int getColumnCount() {
-            return 2;
-        }
-
-        @Override
-        public String getColumnName(int column) {
-            return column == 0 ? "On" : "Name";
-        }
-
-        @Override
-        public Class<?> getColumnClass(int column) {
-            return column == 0 ? Boolean.class : String.class;
-        }
-
-        @Override
-        public boolean isCellEditable(int row, int column) {
-            return column == 0;
-        }
-
-        @Override
-        public Object getValueAt(int row, int column) {
-            WatchDefinition watch = rows.get(row);
-            return column == 0 ? watch.enabled() : watch.name();
-        }
-
-        @Override
-        public void setValueAt(Object value, int row, int column) {
-            if (column == 0) toggleEnabled(row, Boolean.TRUE.equals(value));
-        }
-    }
 
     private final class ResultsModel extends AbstractTableModel {
         @Override
