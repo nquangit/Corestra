@@ -159,6 +159,7 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
     private final WatchResultHistory history = new WatchResultHistory(WatchResultHistory.DEFAULT_CAPACITY);
     private final ResultsModel resultsModel = new ResultsModel();
     private final JTable resultsTable = new JTable(resultsModel);
+    private final WatchRunViews runViews = new WatchRunViews();
     private final DefaultTableModel detailModel = readOnlyModel("Key", "Before", "After", "Delta", "Verdict", "Explanation");
     private final JTextArea notesArea = new JTextArea(3, 30);
 
@@ -194,6 +195,10 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
         }, this::addObservation);
 
         sections.addTab("Console", console);
+        sections.addTab("Run", runViews.runPanel());
+        sections.setToolTipTextAt(1, "Each account before and after one request (the last one, or the one selected in History)");
+        sections.addTab("Transfers", runViews.ledgerPanel());
+        sections.setToolTipTextAt(2, "Every request on one line: its parameters and each account's change");
         sections.addTab("History", resultsPanel());
         sections.setPreferredSize(new Dimension(460, 420));
         board = new WatchBoard(sections, boardActions());
@@ -308,6 +313,7 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
         watchTabs.setSelectedIndex(current == null ? -1 : indexOf(watches, current.id()));
         board.setRows(WatchBoardModel.rows(watches, history), board.expanded() != null && current != null
                 && board.expanded().equals(current.id()) ? current.id() : null);
+        refreshRunViews();
     }
 
     private UiPalette.Tone dot(WatchDefinition watch) {
@@ -641,7 +647,10 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
                     case NO_CHANGE -> UiPalette.Tone.MUTED;
                 } : UiPalette.Tone.MUTED, EnumLabels::label));
         resultsTable.getSelectionModel().addListSelectionListener(event -> {
-            if (!event.getValueIsAdjusting()) showResultDetail();
+            if (!event.getValueIsAdjusting()) {
+                showResultDetail();
+                refreshRunViews();
+            }
         });
         RowActions.on(resultsTable)
                 .item("Compare the two selected in Console", this::compareSelected).group(dev.nquangit.corestra.ui.component.MenuGroup.RUN)
@@ -795,6 +804,7 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
 
     private void showDefinition(WatchDefinition watch) {
         current = watch;
+        refreshRunViews();
         actorDraft = watch == null ? List.of() : watch.actors();
         console.setWatch(watch);
         boolean present = watch != null;
@@ -1039,6 +1049,15 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
     }
 
     // ── Results ─────────────────────────────────────────────────────────────
+
+    /** Run and Transfers follow the watch shown and the History selection (a run of another watch is ignored). */
+    private void refreshRunViews() {
+        runViews.show(current, current == null ? List.of() : history.forWatch(current.id()), selectedResult());
+    }
+
+    WatchRunViews runViews() {
+        return runViews;
+    }
 
     private WatchResultHistory.Entry selectedResult() {
         int row = resultsTable.getSelectedRow();
