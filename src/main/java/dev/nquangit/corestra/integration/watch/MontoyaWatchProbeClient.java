@@ -40,6 +40,13 @@ public final class MontoyaWatchProbeClient implements WatchProbeClient, AutoClos
         HttpResponse send(HttpRequest request, long timeoutMillis);
     }
 
+    /** Applies an account's session to a rendered probe (blocking); throws with a user-facing reason when it cannot. */
+    @FunctionalInterface
+    public interface AccountSession {
+        HttpRequest apply(String authProfileId, HttpRequest probe);
+    }
+
+    private volatile AccountSession accountSession;
     private final Transport transport;
     private final CorestraTrafficOrigin origin;
     private final ExecutorService executor;
@@ -64,9 +71,27 @@ public final class MontoyaWatchProbeClient implements WatchProbeClient, AutoClos
         });
     }
 
+    /** Late-binds how multi-account watches apply each account's session; null = accounts unavailable. */
+    public void setAccountSession(AccountSession session) {
+        accountSession = session;
+    }
+
     @Override
     public ProbeResponse fetch(WatchDefinition definition, Map<String, String> variables,
                                List<String> inheritedHeaders, long timeoutMillis) {
+        return send(definition, variables, inheritedHeaders, null, timeoutMillis);
+    }
+
+    @Override
+    public ProbeResponse fetchAs(WatchDefinition definition, Map<String, String> variables, String actorId,
+                                 long timeoutMillis) {
+        AccountSession session = accountSession;
+        if (session == null) return ProbeResponse.failure("probing as an account is not available");
+        return send(definition, variables, List.of(), probe -> session.apply(actorId, probe), timeoutMillis);
+    }
+
+    private ProbeResponse send(WatchDefinition definition, Map<String, String> variables, List<String> inheritedHeaders,
+                               java.util.function.UnaryOperator<HttpRequest> session, long timeoutMillis) {
         try {
             if (definition == null || definition.probe() == null || !definition.probe().configured()) {
                 return ProbeResponse.failure("probe request is not configured");
@@ -77,8 +102,14 @@ public final class MontoyaWatchProbeClient implements WatchProbeClient, AutoClos
             } catch (IllegalArgumentException unresolved) {
                 return ProbeResponse.failure(unresolved.getMessage());
             }
-            HttpRequest request = HttpRequest.httpRequest(
+            HttpRequest rawRequest = HttpRequest.httpRequest(
                     HttpService.httpService(rendered.host(), rendered.port(), rendered.secure()), rendered.rawRequest());
+            HttpRequest request;
+            try {
+                request = session == null ? rawRequest : session.apply(rawRequest);
+            } catch (RuntimeException refused) {
+                return ProbeResponse.failure(describe(refused));
+            }
             long timeout = Math.max(1L, timeoutMillis);
             Future<HttpResponse> future;
             try {

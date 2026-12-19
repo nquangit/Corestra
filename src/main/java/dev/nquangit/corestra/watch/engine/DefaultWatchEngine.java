@@ -10,10 +10,15 @@ import dev.nquangit.corestra.watch.WatchResult;
 import dev.nquangit.corestra.watch.WatchSnapshot;
 import dev.nquangit.corestra.watch.WatchTiming;
 
+import dev.nquangit.corestra.diagnostics.CorestraLog;
+
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.function.Function;
 import java.util.function.LongSupplier;
 
 /**
@@ -34,6 +39,7 @@ public final class DefaultWatchEngine implements WatchEngine {
     private final Sleeper sleeper;
     private final WatchObservationReader reader = new WatchObservationReader(new WatchNumberParser());
     private final WatchEvaluator evaluator = new WatchEvaluator();
+    private volatile Function<String, String> actorNames = id -> null;
 
     /**
      * Creates an engine with injected time.
@@ -57,15 +63,57 @@ public final class DefaultWatchEngine implements WatchEngine {
         this(client, System::currentTimeMillis, new ThreadSleeper());
     }
 
+    /** Names accounts (Auth Profile id → name, null when deleted) in multi-account snapshots. */
+    public void setActorNames(Function<String, String> names) {
+        actorNames = names == null ? id -> null : names;
+    }
+
     @Override
     public WatchSnapshot capture(WatchDefinition definition, Map<String, String> variables, List<String> inheritedHeaders) {
+        return capture(definition, variables, inheritedHeaders, null);
+    }
+
+    @Override
+    public WatchSnapshot capture(WatchDefinition definition, Map<String, String> variables, List<String> inheritedHeaders,
+                                 String triggeringActorId) {
+        if (definition == null || definition.actors().isEmpty()) return captureOne(definition, variables, inheritedHeaders, null);
+        // One probe per account, sequentially; a failing account becomes that account's errors, never the others'.
+        List<WatchSnapshot.Actor> parts = new ArrayList<>();
+        Set<String> names = new HashSet<>();
+        for (String actorId : definition.actors()) {
+            String name = actorName(actorId);
+            for (int n = 2; !names.add(name); n++) name = actorName(actorId) + " (" + n + ")";
+            WatchSnapshot snapshot = captureOne(definition, variables, List.of(), actorId);
+            String shown = name;
+            CorestraLog.debug(CorestraLog.Area.WATCH, definition.name(), "Probed as " + shown, () -> CorestraLog.details(
+                    "Status", snapshot.probeStatusCode(), "Values", snapshot.values().size(),
+                    "Errors", String.join("\n", snapshot.errors())));
+            parts.add(new WatchSnapshot.Actor(actorId, name, actorId.equals(triggeringActorId), snapshot));
+        }
+        return WatchSnapshot.ofActors(parts);
+    }
+
+    private String actorName(String actorId) {
+        String name;
+        try {
+            name = actorNames.apply(actorId);
+        } catch (RuntimeException unavailable) {
+            name = null;
+        }
+        return name == null || name.isBlank() ? "(deleted profile)" : name.strip();
+    }
+
+    private WatchSnapshot captureOne(WatchDefinition definition, Map<String, String> variables, List<String> inheritedHeaders,
+                                     String actorId) {
         if (definition == null || !definition.probe().configured()) {
             return WatchSnapshot.failed(clock.getAsLong(), 0, "Probe request is not configured");
         }
         ProbeResponse response;
         try {
-            response = client.fetch(definition, variables == null ? Map.of() : variables,
-                    inheritedHeaders == null ? List.of() : inheritedHeaders, definition.timing().probeTimeoutMillis());
+            Map<String, String> vars = variables == null ? Map.of() : variables;
+            long timeout = definition.timing().probeTimeoutMillis();
+            response = actorId == null ? client.fetch(definition, vars, inheritedHeaders == null ? List.of() : inheritedHeaders, timeout)
+                    : client.fetchAs(definition, vars, actorId, timeout);
         } catch (RuntimeException failed) {
             response = ProbeResponse.failure("Probe failed: " + Objects.requireNonNullElse(failed.getMessage(),
                     failed.getClass().getSimpleName()));
@@ -91,7 +139,8 @@ public final class DefaultWatchEngine implements WatchEngine {
     public WatchResult complete(WatchDefinition definition, Map<String, String> variables, List<String> inheritedHeaders,
                                 WatchSnapshot before, List<String> extraNotes) {
         List<String> notes = new ArrayList<>(extraNotes == null ? List.of() : extraNotes);
-        WatchSnapshot first = capture(definition, variables, inheritedHeaders);
+        String triggering = before == null ? null : before.triggeringActorId();
+        WatchSnapshot first = capture(definition, variables, inheritedHeaders, triggering);
         WatchTiming timing = definition == null ? WatchTiming.defaults() : definition.timing();
         WatchSnapshot last = first;
         WatchSnapshot lastGood = first.failed() ? null : first;
@@ -116,7 +165,7 @@ public final class DefaultWatchEngine implements WatchEngine {
                     notes.add("Settling was interrupted after " + captures + " captures");
                     break;
                 }
-                WatchSnapshot next = capture(definition, variables, inheritedHeaders);
+                WatchSnapshot next = capture(definition, variables, inheritedHeaders, triggering);
                 captures++;
                 if (next.failed()) {
                     streak = 0;

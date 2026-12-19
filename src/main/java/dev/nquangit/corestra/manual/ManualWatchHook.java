@@ -75,6 +75,7 @@ public final class ManualWatchHook {
     private volatile Function<String, String> laneResolver = Function.identity();
     private volatile String probeAs = "";
     private volatile WatchProbeContexts probeContexts;
+    private volatile dev.nquangit.corestra.watch.WatchTriggering triggering;
 
     /** Creates a disabled hook over the Watch repository contents and engine. */
     public ManualWatchHook(Supplier<List<WatchDefinition>> definitions, WatchEngine engine, ExtractionService extraction) {
@@ -104,6 +105,8 @@ public final class ManualWatchHook {
     public String probeAs() { return probeAs; }
     /** Remembers each matched send's variables and probe header lines here (for "Test probe"); null = off. */
     public void setProbeContexts(WatchProbeContexts contexts) { probeContexts = contexts; }
+    /** Detects the account that sent a manual request (multi-account watches); null = never detected. */
+    public void setTriggering(dev.nquangit.corestra.watch.WatchTriggering detector) { triggering = detector; }
     /** Adds a result listener (called on the sending thread). */
     public void addListener(Consumer<Result> listener) { listeners.add(Objects.requireNonNull(listener)); }
     /** Removes a result listener. */
@@ -160,7 +163,9 @@ public final class ManualWatchHook {
             inherited = WatchProbeContexts.inherited(definition, lines);
             WatchProbeContexts contexts = probeContexts;
             if (contexts != null) contexts.remember(definition.id(), variables, lines, "Manual Testing");
-            before = engine.capture(definition, variables, inherited);
+            dev.nquangit.corestra.watch.WatchTriggering detector = triggering;
+            String account = detector == null || definition.actors().isEmpty() ? null : detector.account(definition, ownLines, -1);
+            before = engine.capture(definition, variables, inherited, account);
             if (before == null) before = WatchSnapshot.failed(System.currentTimeMillis(), 0, "BEFORE capture returned nothing");
         } catch (RuntimeException failure) {
             notes.add("BEFORE failed: " + describe(failure));

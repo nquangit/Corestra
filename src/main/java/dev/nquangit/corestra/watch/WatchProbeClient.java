@@ -26,6 +26,21 @@ public interface WatchProbeClient {
                         List<String> inheritedHeaders, long timeoutMillis);
 
     /**
+     * Sends the probe as one account: the session of the Session profile linked to Auth Profile {@code actorId} is
+     * applied to the rendered probe (nothing is inherited from the live request). Never throws.
+     *
+     * @param definition    watch definition
+     * @param variables     request variables
+     * @param actorId       Auth Profile id
+     * @param timeoutMillis maximum time for this send
+     * @return response or error
+     */
+    default ProbeResponse fetchAs(WatchDefinition definition, Map<String, String> variables, String actorId,
+                                  long timeoutMillis) {
+        return ProbeResponse.failure("probing as an account is not available");
+    }
+
+    /**
      * Probe response.
      *
      * @param statusCode HTTP status, or 0 on error

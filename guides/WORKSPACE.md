@@ -114,9 +114,34 @@ bằng bản xem chỉ đọc của cùng message:
 - Thông báo ngắn (Saved, Copied…) hiện ở góc dưới phải và tự ẩn.
 - Dialog giữ kích thước bạn kéo; lần mở sau nhớ lại kích thước đó.
 
-## Watch console
+## Watch: Board và Configure
 
-View **Watch** (thanh icon, Ctrl+Alt+W) → **Console**: **Snapshot baseline** lưu lần probe hiện tại, **Check now** (F5) probe
+View **Watch** (thanh icon, Ctrl+Alt+W) có hai chế độ ở trên cùng:
+
+- **Board** (mặc định khi đã có watch): mỗi watch đang bật là một dòng, như bảng điện chứng khoán. Ô bên trái: tên,
+  trạng thái (`OK`, `N failed`, `error`, `not run yet`), giờ chạy gần nhất và request kích hoạt
+  (`POST /api/transfer (alice)`), nút **▶** (Check now) và **⟳** (tự probe 5 s / 30 s / 1 min, mặc định Off, mỗi lúc
+  một watch; không bao giờ tự gửi khi bạn chưa bật). Bên phải là một ô cho mỗi observation: mỗi account một dòng
+  (giá trị, thay đổi so với lần chạy trước `▲ +3` / `▼ -50` / `=`; `➜` = account đã gửi request), sparkline ~30 giá
+  trị gần nhất, viền trái xanh/đỏ theo expectation của key đó, nền vàng ~1 s khi giá trị vừa đổi. Collection hiện số
+  phần tử. Bấm vào dòng để mở **Console · History** của watch đó ngay bên dưới.
+- **Configure**: mỗi watch một tab (chấm xanh = bật, đỏ = lần chạy gần nhất có expectation fail, xám = tắt; `+` tạo
+  mới, double-click đổi tên, kéo để đổi thứ tự, chuột phải Duplicate / Delete). Bên dưới là trình sửa General · Probe ·
+  Request variables · Observations · Expectations · Display & timing.
+- Chưa có watch nào: thẻ "No watches yet" với nút **+ New watch**.
+
+**Nhiều account trong một watch.** General › **Accounts**: tick tối đa 8 Auth Profile. Mỗi lần chạy, probe được gửi
+một lần cho từng account (lần lượt, trước và sau request) với session của Session profile liên kết với Auth Profile
+đó (bật profile đó trong Session Handler), giống lane FIXED của Manual Testing. Không tick account nào = như cũ: probe
+copy header (Cookie, Authorization…) của request sống. Account gửi request được nhận ra qua header `X-Corestra-User`
+hoặc session mà Session Handler đã áp. Cột **Applies to** của expectation: **All accounts**, **Triggering account**
+(chỉ account gửi request) hoặc **Other accounts** (các account còn lại). Ví dụ: alice chuyển tiền → `balance
+DELTA_EQUALS -50` cho Triggering account và `balance UNCHANGED` cho Other accounts; nếu số dư của carol cũng giảm thì
+dòng `carol · balance` fail và lời giải thích ghi tên carol. Khi không nhận ra account gửi (Check now, Poll), các
+expectation Triggering/Other được bỏ qua kèm ghi chú. Một account lỗi (session tắt, probe lỗi) chỉ làm dòng của
+account đó lỗi, các account khác vẫn có kết quả.
+
+**Console** (trong dòng Board đang mở): **Snapshot baseline** lưu lần probe hiện tại, **Check now** (F5) probe
 lại, **Poll** 5 s / 30 s / 1 min. So sánh **vs baseline**, **vs previous** hoặc **pick 2** điểm trên
 timeline (Ctrl+click điểm thứ hai). Bảng Observed keys hiện Baseline / Now / Δ / Expect / Result;
 khung diff (JSON/Raw) liệt kê mọi path đổi, **Watch this JSON path** biến một dòng diff thành

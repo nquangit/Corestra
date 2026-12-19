@@ -80,17 +80,75 @@ class WatchPanelTest {
     }
 
     @Test
-    void enablingAnInvalidWatchFromTheListIsRefused() throws Exception {
+    void emptyStateCreatesAWatchAndOpensConfigure() throws Exception {
         WatchRepository repository = new WatchRepository();
-        repository.save(List.of(WatchDefinition.empty("draft", "Draft")));
         AtomicReference<WatchPanel> panel = new AtomicReference<>();
         onEdt(() -> panel.set(new WatchPanel(repository, null, null)));
         onEdt(() -> {
-            panel.get().watchTable().setValueAt(Boolean.TRUE, 0, 0);
-            assertFalse(repository.load().getFirst().enabled());
-            assertTrue(panel.get().messageText().contains("Cannot enable"), panel.get().messageText());
+            assertEquals(WatchPanel.EMPTY, panel.get().shownCard());
+            javax.swing.JButton create = find(panel.get(), javax.swing.JButton.class, "watchNew");
+            create.doClick();
+            assertEquals(1, repository.load().size());
+            assertEquals(WatchPanel.CONFIGURE, panel.get().shownCard());
+            assertEquals(1, panel.get().watchTabs().tabs().size());
+            assertEquals(0, panel.get().watchTabs().selectedIndex());
             panel.get().close();
         });
+    }
+
+    @Test
+    void boardIsTheDefaultAndListsEnabledWatchesInTabOrder() throws Exception {
+        WatchRepository repository = new WatchRepository();
+        repository.save(List.of(WatchConfigFixtures.fullWatch("w1"), WatchDefinition.empty("draft", "Draft"),
+                WatchConfigFixtures.fullWatch("w2")));
+        AtomicReference<WatchPanel> panel = new AtomicReference<>();
+        onEdt(() -> panel.set(new WatchPanel(repository, null, null)));
+        onEdt(() -> {
+            assertEquals(WatchPanel.BOARD, panel.get().shownCard());
+            assertEquals(List.of("w1", "w2"), panel.get().board().rows().stream().map(WatchBoardModel.Row::watchId).toList());
+            assertEquals("not run yet", panel.get().board().rows().getFirst().status());
+            assertEquals(List.of("Transfer w1", "Draft", "Transfer w2"),
+                    panel.get().watchTabs().tabs().stream().map(dev.nquangit.corestra.ui.component.RecordTabs.Tab::name).toList());
+            assertEquals(dev.nquangit.corestra.ui.component.UiPalette.Tone.MUTED, panel.get().watchTabs().tabs().get(1).tone());
+
+            assertTrue(panel.get().selectWatch("w2"));
+            assertEquals("w2", panel.get().currentDefinition().id());
+            panel.get().board().toggle("w1");
+            assertEquals("w1", panel.get().board().expanded());
+            assertEquals("w1", panel.get().currentDefinition().id(), "expanding a row shows that watch in the console");
+            panel.get().close();
+        });
+    }
+
+    @Test
+    void accountsAreSavedWithTheWatch() throws Exception {
+        WatchRepository repository = new WatchRepository();
+        repository.save(List.of(WatchConfigFixtures.fullWatch("w1").withActors(List.of())));
+        AtomicReference<WatchPanel> panel = new AtomicReference<>();
+        onEdt(() -> panel.set(new WatchPanel(repository, null, null)));
+        onEdt(() -> {
+            panel.get().setAccounts(() -> List.of(new WatchPanel.Account("ap1", "alice"), new WatchPanel.Account("ap2", "bob")));
+            panel.get().selectWatch("w1");
+            javax.swing.JCheckBox bob = findAll(panel.get(), javax.swing.JCheckBox.class).stream()
+                    .filter(b -> b.getText().equals("bob")).findFirst().orElseThrow();
+            bob.doClick();
+            invokeSave(panel.get());
+            assertEquals(List.of("ap2"), repository.load().getFirst().actors());
+            panel.get().close();
+        });
+    }
+
+    private static <T extends java.awt.Component> T find(java.awt.Container root, Class<T> type, String name) {
+        return findAll(root, type).stream().filter(c -> name.equals(c.getName())).findFirst().orElseThrow();
+    }
+
+    private static <T extends java.awt.Component> List<T> findAll(java.awt.Container root, Class<T> type) {
+        List<T> found = new java.util.ArrayList<>();
+        for (java.awt.Component child : root.getComponents()) {
+            if (type.isInstance(child)) found.add(type.cast(child));
+            if (child instanceof java.awt.Container container) found.addAll(findAll(container, type));
+        }
+        return found;
     }
 
     private static void invokeSave(WatchPanel panel) {

@@ -398,15 +398,24 @@ public final class CorestraBootstrap {
         WatchRepository watchRepository = new WatchRepository(api.persistence());
         MontoyaWatchProbeClient watchProbeClient = new MontoyaWatchProbeClient(api, trafficOrigin);
         registry.registerCloseable(watchProbeClient);
-        WatchEngine watchEngine = new DefaultWatchEngine(watchProbeClient);
+        DefaultWatchEngine watchEngine = new DefaultWatchEngine(watchProbeClient);
+        // Multi-account watches: names from the Auth Profiles, sessions applied like a FIXED Manual Testing lane.
+        java.util.function.Function<String, String> watchAccountNames = id -> accessRepository.authProfile(id)
+                .map(dev.nquangit.corestra.access.auth.AuthProfile::name).orElse(null);
+        watchEngine.setActorNames(watchAccountNames);
+        var watchAccounts = new dev.nquangit.corestra.integration.watch.WatchAccounts(sessionManager, injectionService, watchAccountNames);
+        watchProbeClient.setAccountSession(watchAccounts);
         // "Test probe" reuses the variables/headers of the last live request each watch matched (memory only).
         var watchProbeContexts = new dev.nquangit.corestra.watch.WatchProbeContexts();
         WatchPanel watchPanel = new WatchPanel(watchRepository, api,
                 definition -> watchProbeContexts.test(watchEngine, definition), watchEngine);
         registry.registerCloseable(watchPanel);
+        watchPanel.setAccounts(() -> accessRepository.authProfiles().stream()
+                .map(profile -> new WatchPanel.Account(profile.id(), profile.name())).toList());
         // Manual Testing is built earlier; its transport late-binds the Watch hook (off until the user enables it).
         var manualWatch = new dev.nquangit.corestra.manual.ManualWatchHook(watchRepository::load, watchEngine, extractionService);
         manualWatch.setProbeContexts(watchProbeContexts);
+        manualWatch.setTriggering((watch, lines, messageId) -> watchAccounts.triggering(watch, lines, -1, null));
         manualTransport.setWatchHook(manualWatch);
         manualPanel.installWatch(manualWatch);
         manualWatch.addListener(result -> javax.swing.SwingUtilities.invokeLater(() -> watchPanel.showResult(
@@ -594,6 +603,8 @@ public final class CorestraBootstrap {
                 watchRepository::load, watchEngine, extractionService, autoTriggerHttpHandler,
                 trafficOrigin, watchPanel::showResult, errorLog.sink(CorestraLog.Area.WATCH, CorestraLog.Level.WARN));
         repeaterWatchHttpHandler.setProbeContexts(watchProbeContexts);
+        repeaterWatchHttpHandler.setTriggering((watch, lines, messageId) ->
+                watchAccounts.triggering(watch, lines, messageId, sessionHttpHandler::sessionProfileId));
         repeaterWatchHttpHandler.setDeliveryListener(delivery -> watchPanel.showResult(delivery.result(), "Repeater",
                 new dev.nquangit.corestra.ui.watch.WatchResultHistory.Trigger(
                         dev.nquangit.corestra.integration.RequestLogText.of(delivery.request()), delivery.request(), delivery.variables())));

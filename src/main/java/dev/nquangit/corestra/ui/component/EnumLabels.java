@@ -58,6 +58,9 @@ public final class EnumLabels {
         put(StepConditionOperator.NUMERIC_LTE, "<= (number)");
         put(ConditionMatchPolicy.ALL, "All conditions (AND)");
         put(ConditionMatchPolicy.ANY, "Any condition (OR)");
+        put(dev.nquangit.corestra.watch.WatchExpectation.AppliesTo.ALL, "All accounts");
+        put(dev.nquangit.corestra.watch.WatchExpectation.AppliesTo.TRIGGERING, "Triggering account");
+        put(dev.nquangit.corestra.watch.WatchExpectation.AppliesTo.OTHERS, "Other accounts");
     }
 
     private EnumLabels() {

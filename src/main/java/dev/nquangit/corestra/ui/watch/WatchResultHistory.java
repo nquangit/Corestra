@@ -104,13 +104,19 @@ public final class WatchResultHistory {
             WatchResult r = result;
             WatchResult stripped = new WatchResult(r.watchId(), r.watchName(), r.status(), r.rows(), r.settled(),
                     r.settleMillis(), r.before() == null ? null : r.before().withoutBody(),
-                    r.after() == null ? null : r.after().withoutBody(), r.notes());
+                    r.after() == null ? null : r.after().withoutBody(), r.notes(), r.actors());
             return new Entry(seq, receivedAtMillis, stripped, source, kind, trigger);
         }
 
         long bodyChars() {
-            return (result.before() == null ? 0 : result.before().probeBody().length())
-                    + (result.after() == null ? 0 : result.after().probeBody().length());
+            return bodyChars(result.before()) + bodyChars(result.after());
+        }
+
+        private static long bodyChars(WatchSnapshot snapshot) {
+            if (snapshot == null) return 0;
+            long chars = snapshot.probeBody().length();
+            for (WatchSnapshot.Actor actor : snapshot.actors()) chars += actor.snapshot().probeBody().length();
+            return chars;
         }
     }
 
