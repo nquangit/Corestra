@@ -180,7 +180,12 @@ final class WatchConsole extends JPanel implements AutoCloseable {
     void setWatch(WatchDefinition selected) {
         boolean same = selected != null && watch != null && selected.id().equals(watch.id());
         watch = selected;
-        if (same) { refresh(); return; }
+        if (same) { // the same watch saved again: its probe or scope may have changed
+            refreshContexts();
+            updateStatus();
+            refresh();
+            return;
+        }
         stopPolling();
         picks = List.of();
         selectedSeq = -1;
@@ -199,6 +204,8 @@ final class WatchConsole extends JPanel implements AutoCloseable {
         String id = watch == null ? null : watch.id();
         points = id == null ? List.of() : WatchCompare.timeline(baselines.get(id), history.forWatch(id));
         if (followNewest && !points.isEmpty()) selectedSeq = points.getLast().seq();
+        if (context.isPopupVisible()) updateStatus(); // a new model would close the open list
+        else refreshContexts(); // a matched request is the new "last live request"
         timeline.setPoints(points, picks, selectedSeq);
         updateCaption();
         updateComparison();
@@ -458,6 +465,10 @@ final class WatchConsole extends JPanel implements AutoCloseable {
     }
 
     // ── context ─────────────────────────────────────────────────────────────
+
+    String statusText() {
+        return status.getText();
+    }
 
     private void refreshContexts() {
         Object selected = context.getSelectedItem();

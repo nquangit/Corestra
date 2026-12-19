@@ -65,6 +65,8 @@ final class WatchBoard extends JPanel implements Scrollable {
     static final int LINE_HEIGHT = 16;
     /** Width of the small per-account sparkline on a line of a multi-account tile. */
     static final int MINI_SPARK = 40;
+    /** Widest a tile grows to fit its values; longer text is clipped with … and shown in the tooltip. */
+    static final int MAX_TILE_WIDTH = 420;
     static final int FLASH_MILLIS = 1_000;
     private static final long[] REFRESH = {0, 5_000, 30_000, 60_000};
 
@@ -324,9 +326,15 @@ final class WatchBoard extends JPanel implements Scrollable {
 
         @Override public Dimension getPreferredSize() {
             int lines = tile.lines().size();
-            return lines > 1 // per-line sparklines replace the bottom one
-                    ? new Dimension(TILE_WIDTH + MINI_SPARK, TILE_HEIGHT_BASE - 14 + LINE_HEIGHT * (lines - 1))
-                    : new Dimension(TILE_WIDTH, TILE_HEIGHT_BASE);
+            int spark = lines > 1 ? MINI_SPARK : 0; // per-line sparklines replace the bottom one
+            // Wide enough for the longest line: values are never clipped (6-decimal balances, long names).
+            FontMetrics fm = getFontMetrics(getFont());
+            int content = fm.stringWidth(tile.name()) + 16;
+            for (WatchBoardModel.Line line : tile.lines()) {
+                content = Math.max(content, fm.stringWidth(left(line)) + fm.stringWidth(line.change()) + 6 + spark + 22);
+            }
+            int width = Math.min(MAX_TILE_WIDTH, Math.max(TILE_WIDTH + spark, content));
+            return new Dimension(width, lines > 1 ? TILE_HEIGHT_BASE - 14 + LINE_HEIGHT * (lines - 1) : TILE_HEIGHT_BASE);
         }
 
         @Override protected void paintComponent(Graphics g) {
@@ -359,7 +367,7 @@ final class WatchBoard extends JPanel implements Scrollable {
                     paintSpark(g2, spark(i), w - 6 - changeWidth - MINI_SPARK, y - fm.getAscent() + 3, MINI_SPARK - 6, fm.getAscent() - 3);
                     changeWidth += MINI_SPARK;
                 }
-                String left = (line.triggering() ? "➜ " : "") + (line.account().isEmpty() ? "" : line.account() + " ") + line.value();
+                String left = left(line);
                 g2.setColor(UiPalette.text());
                 g2.drawString(clip(left, fm, w - 16 - changeWidth), x, y);
                 if (!change.isEmpty()) {
@@ -369,6 +377,10 @@ final class WatchBoard extends JPanel implements Scrollable {
             }
             if (!perLine) paintSpark(g2, spark(0), x, h - 18, w - 16, 12);
             g2.dispose();
+        }
+
+        private static String left(WatchBoardModel.Line line) {
+            return (line.triggering() ? "➜ " : "") + (line.account().isEmpty() ? "" : line.account() + " ") + line.value();
         }
 
         private List<BigDecimal> spark(int line) {
