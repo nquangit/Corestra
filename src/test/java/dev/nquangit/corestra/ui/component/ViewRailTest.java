@@ -83,10 +83,47 @@ class ViewRailTest {
         assertTrue(log.isVisible() && log.getParent() != null);
         rail.toggle("Log");
         assertFalse(rail.shown("Log"));
-        assertTrue(host.isDrawerOpen(), "hidden, not closed");
-        assertNull(visibleStashItem(), "a rail view's own stash has no extra item");
+        assertFalse(host.isDrawerOpen(), "nothing unsaved: closed, so no outline is left on the icon");
         rail.toggle("Log");
         assertTrue(rail.shown("Log"));
+    }
+
+    /** A view with an edit open. */
+    private static final class Editing extends JLabel implements UnsavedChanges {
+        boolean unsaved = true;
+
+        @Override public boolean hasUnsavedChanges() { return unsaved; }
+    }
+
+    @Test
+    void aViewWithUnsavedEditsIsStashedAndOutlinedWithoutAnExtraItem() {
+        Editing view = new Editing();
+        rail.addView("If/Then", ViewRail.Icon.BRANCH, "If/Then", view, first, null);
+        rail.show("If/Then");
+        rail.toggle("If/Then");
+        assertFalse(rail.shown("If/Then"));
+        assertTrue(host.isDrawerOpen(), "stashed, the edit is kept");
+        assertNull(visibleStashItem(), "a rail view's own stash has no extra item");
+        assertTrue(((javax.swing.JComponent) visibleItems().get(0)).getToolTipText().contains("unsaved"));
+        rail.toggle("If/Then");
+        assertTrue(rail.shown("If/Then"));
+    }
+
+    @Test
+    void stashesOfDifferentKindsWaitSideBySide() {
+        rail.addView("Log", ViewRail.Icon.LOG, "Log", new JLabel());
+        JLabel anchor = new JLabel();
+        first.add(anchor);
+
+        Drawer.Handle flow = Drawer.open(anchor, new Drawer.Spec("Flow settings").body(new JLabel()).key("t.flow").dirty(() -> true));
+        Drawer.Handle provider = Drawer.open(anchor, new Drawer.Spec("Okta SSO").body(new JLabel()).key("t.provider").dirty(() -> true));
+        assertTrue(flow.isOpen() && flow.isStashed(), "set aside, not closed");
+        provider.stash();
+        assertEquals(List.of("Flow settings", "Okta SSO"), rail.stashedItemTitles());
+        rail.show("Log"); // a clean rail view does not push them out
+        assertEquals(List.of("Flow settings", "Okta SSO"), rail.stashedItemTitles());
+        tabs.setSelectedComponent(second);
+        assertEquals(List.of(), rail.stashedItemTitles(), "only while their tab is selected");
     }
 
     @Test
