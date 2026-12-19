@@ -23,11 +23,16 @@ import java.util.List;
  * @param expectations     checks over before/after values
  * @param display          response display options
  * @param timing           waiting behaviour
+ * @param actors           Auth Profile ids the probe runs as, one probe per account (at most {@link #MAX_ACTORS});
+ *                         empty = the probe inherits the headers of the live request (absent in older documents)
  */
 public record WatchDefinition(String id, String name, boolean enabled, WatchScope scope, WatchProbe probe,
                               List<ExtractRule> requestVariables, List<WatchObservation> observations,
                               List<WatchExpectation> expectations, WatchDisplayOptions display,
-                              WatchTiming timing) {
+                              WatchTiming timing, List<String> actors) {
+    /** Most accounts one watch probes as. */
+    public static final int MAX_ACTORS = 8;
+
     /**
      * Normalizes null fields so older documents keep loading.
      *
@@ -52,7 +57,8 @@ public record WatchDefinition(String id, String name, boolean enabled, WatchScop
                            @JsonProperty("observations") List<WatchObservation> observations,
                            @JsonProperty("expectations") List<WatchExpectation> expectations,
                            @JsonProperty("display") WatchDisplayOptions display,
-                           @JsonProperty("timing") WatchTiming timing) {
+                           @JsonProperty("timing") WatchTiming timing,
+                           @JsonProperty("actors") List<String> actors) {
         this.id = id == null ? "" : id;
         this.name = name == null || name.isBlank() ? "Watch" : name.strip();
         this.enabled = enabled;
@@ -63,6 +69,15 @@ public record WatchDefinition(String id, String name, boolean enabled, WatchScop
         this.expectations = expectations == null ? List.of() : List.copyOf(expectations);
         this.display = display == null ? WatchDisplayOptions.defaults() : display;
         this.timing = timing == null ? WatchTiming.defaults() : timing;
+        this.actors = actors == null ? List.of()
+                : actors.stream().filter(a -> a != null && !a.isBlank()).map(String::strip).distinct().toList();
+    }
+
+    /** A watch without accounts (the probe inherits the live request's headers). */
+    public WatchDefinition(String id, String name, boolean enabled, WatchScope scope, WatchProbe probe,
+                           List<ExtractRule> requestVariables, List<WatchObservation> observations,
+                           List<WatchExpectation> expectations, WatchDisplayOptions display, WatchTiming timing) {
+        this(id, name, enabled, scope, probe, requestVariables, observations, expectations, display, timing, null);
     }
 
     /**
@@ -73,25 +88,27 @@ public record WatchDefinition(String id, String name, boolean enabled, WatchScop
      * @return empty definition
      */
     public static WatchDefinition empty(String id, String name) {
-        return new WatchDefinition(id, name, false, null, null, null, null, null, null, null);
+        return new WatchDefinition(id, name, false, null, null, null, null, null, null, null, null);
     }
 
     /** @param value new value @return copy */
-    public WatchDefinition withName(String value) { return new WatchDefinition(id, value, enabled, scope, probe, requestVariables, observations, expectations, display, timing); }
+    public WatchDefinition withName(String value) { return new WatchDefinition(id, value, enabled, scope, probe, requestVariables, observations, expectations, display, timing, actors); }
     /** @param value new value @return copy */
-    public WatchDefinition withEnabled(boolean value) { return new WatchDefinition(id, name, value, scope, probe, requestVariables, observations, expectations, display, timing); }
+    public WatchDefinition withEnabled(boolean value) { return new WatchDefinition(id, name, value, scope, probe, requestVariables, observations, expectations, display, timing, actors); }
     /** @param value new value @return copy */
-    public WatchDefinition withScope(WatchScope value) { return new WatchDefinition(id, name, enabled, value, probe, requestVariables, observations, expectations, display, timing); }
+    public WatchDefinition withScope(WatchScope value) { return new WatchDefinition(id, name, enabled, value, probe, requestVariables, observations, expectations, display, timing, actors); }
     /** @param value new value @return copy */
-    public WatchDefinition withProbe(WatchProbe value) { return new WatchDefinition(id, name, enabled, scope, value, requestVariables, observations, expectations, display, timing); }
+    public WatchDefinition withProbe(WatchProbe value) { return new WatchDefinition(id, name, enabled, scope, value, requestVariables, observations, expectations, display, timing, actors); }
     /** @param value new value @return copy */
-    public WatchDefinition withRequestVariables(List<ExtractRule> value) { return new WatchDefinition(id, name, enabled, scope, probe, value, observations, expectations, display, timing); }
+    public WatchDefinition withRequestVariables(List<ExtractRule> value) { return new WatchDefinition(id, name, enabled, scope, probe, value, observations, expectations, display, timing, actors); }
     /** @param value new value @return copy */
-    public WatchDefinition withObservations(List<WatchObservation> value) { return new WatchDefinition(id, name, enabled, scope, probe, requestVariables, value, expectations, display, timing); }
+    public WatchDefinition withObservations(List<WatchObservation> value) { return new WatchDefinition(id, name, enabled, scope, probe, requestVariables, value, expectations, display, timing, actors); }
     /** @param value new value @return copy */
-    public WatchDefinition withExpectations(List<WatchExpectation> value) { return new WatchDefinition(id, name, enabled, scope, probe, requestVariables, observations, value, display, timing); }
+    public WatchDefinition withExpectations(List<WatchExpectation> value) { return new WatchDefinition(id, name, enabled, scope, probe, requestVariables, observations, value, display, timing, actors); }
     /** @param value new value @return copy */
-    public WatchDefinition withDisplay(WatchDisplayOptions value) { return new WatchDefinition(id, name, enabled, scope, probe, requestVariables, observations, expectations, value, timing); }
+    public WatchDefinition withDisplay(WatchDisplayOptions value) { return new WatchDefinition(id, name, enabled, scope, probe, requestVariables, observations, expectations, value, timing, actors); }
     /** @param value new value @return copy */
-    public WatchDefinition withTiming(WatchTiming value) { return new WatchDefinition(id, name, enabled, scope, probe, requestVariables, observations, expectations, display, value); }
+    public WatchDefinition withTiming(WatchTiming value) { return new WatchDefinition(id, name, enabled, scope, probe, requestVariables, observations, expectations, display, value, actors); }
+    /** @param value new value @return copy */
+    public WatchDefinition withActors(List<String> value) { return new WatchDefinition(id, name, enabled, scope, probe, requestVariables, observations, expectations, display, timing, value); }
 }

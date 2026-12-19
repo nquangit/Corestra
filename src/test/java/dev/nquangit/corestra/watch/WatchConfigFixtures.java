@@ -30,12 +30,12 @@ public final class WatchConfigFixtures {
         WatchObservation status = new WatchObservation("o2", "status", WatchObservation.Source.REGEX,
                 "status=(\\w+)", "", "", "", WatchObservation.ValueType.TEXT, null);
         WatchExpectation fee = new WatchExpectation("e1", true, "balance[*]", WatchExpectation.Type.DELTA_BETWEEN,
-                "-{{amount}} - 10", "-{{amount}}", "0.01");
+                "-{{amount}} - 10", "-{{amount}}", "0.01", WatchExpectation.AppliesTo.TRIGGERING);
         return new WatchDefinition(id, "Transfer " + id, true,
                 new WatchScope(List.of("post", "PUT"), "bank\\.test", "^/transfer"),
                 new WatchProbe(probe, List.of("Authorization", "X-Csrf")),
                 List.of(amount, account), List.of(balances, status), List.of(fee),
                 new WatchDisplayOptions(false, true, true, false),
-                new WatchTiming(2_000, 300, 3, 9_000, 20_000));
+                new WatchTiming(2_000, 300, 3, 9_000, 20_000), List.of("ap-alice", "ap-bob"));
     }
 }
