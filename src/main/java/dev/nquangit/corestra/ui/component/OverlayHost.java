@@ -59,6 +59,7 @@ public final class OverlayHost extends JLayeredPane {
     private JTabbedPane tabs;
     private Component ownerTab;
     private Consumer<Component> themeApplier = UiPolish::apply;
+    private final Object lookAndFeelAtStart = UIManager.getLookAndFeel();
     private Component previousFocus;
     /** Client property: a press inside a component carrying it never auto-hides the drawer (e.g. a view rail). */
     public static final String KEEP_OPEN = "corestra.drawer.keepOpen";
@@ -280,6 +281,7 @@ public final class OverlayHost extends JLayeredPane {
         ownerTab = live.spec.isGlobal() ? null : owner;
         // Themed and laid out at full width before it is added: the first frame is the finished drawer (no slide-in,
         // which used to show only its shadow strip next to the rail until the EDT got round to the next timer tick).
+        for (Component c : live.spec.contents()) refreshIfStale(c);
         themeApplier.accept(live.panel);
         add(scrim, PALETTE_LAYER, -1);
         add(live.panel, PALETTE_LAYER, 0);
@@ -345,6 +347,37 @@ public final class OverlayHost extends JLayeredPane {
         scrim.setVisible(shown && !live.stashed && !live.pinned);
         live.spec.stateChanged();
         fireDrawerChanged();
+    }
+
+    private static final String LOOK_AND_FEEL = "corestra.drawer.lookAndFeel";
+
+    /**
+     * A rail view or drawer page that was off screen when Burp switched theme still has the old look-and-feel
+     * delegates (white tables, dark labels on a dark drawer): rebuild them once before it is shown again.
+     */
+    void refreshIfStale(Component component) {
+        Object laf = UIManager.getLookAndFeel();
+        if (!(component instanceof JComponent c)) return;
+        Object seen = c.getClientProperty(LOOK_AND_FEEL);
+        if (seen == laf) return;
+        c.putClientProperty(LOOK_AND_FEEL, laf);
+        // Never shown yet and no theme change since this host was built: it was made with the current delegates.
+        if (seen == null && laf == lookAndFeelAtStart) return;
+        SwingUtilities.updateComponentTreeUI(component);
+        // Heights that follow the width (wrapping chips, wrapped text) settle only after one layout at the new metrics.
+        // Cached sizes of the panels in between hide them otherwise, so drop the whole subtree's.
+        SwingUtilities.invokeLater(() -> {
+            invalidateTree(c);
+            c.revalidate();
+            c.repaint();
+        });
+    }
+
+    private static void invalidateTree(Component component) {
+        component.invalidate();
+        if (component instanceof java.awt.Container container) {
+            for (Component child : container.getComponents()) invalidateTree(child);
+        }
     }
 
     private void applyThemeToDrawer() {

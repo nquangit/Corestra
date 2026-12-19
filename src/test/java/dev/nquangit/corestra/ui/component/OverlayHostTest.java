@@ -235,6 +235,48 @@ class OverlayHostTest {
         }
     }
 
+    @Test
+    void onlyTheLeftGripCarriesTheResizeCursor() throws Exception { // the drawer itself once kept it after a drag
+        Drawer.Handle h = Drawer.open(anchor, new Drawer.Spec("view").body(new JLabel("body")));
+        settle();
+        host.doLayout();
+        javax.swing.JPanel panel = live(h).panel;
+        panel.doLayout();
+        Component grip = java.util.Arrays.stream(panel.getComponents())
+                .filter(c -> "drawer.resizeGrip".equals(c.getName())).findFirst().orElseThrow();
+        assertEquals(java.awt.Cursor.W_RESIZE_CURSOR, grip.getCursor().getType());
+        assertEquals(panel.getHeight(), grip.getHeight());
+        assertFalse(panel.isCursorSet(), "the drawer panel never sets a cursor its children would inherit");
+        for (Component c : panel.getComponents()) {
+            if (c != grip) assertTrue(c.getX() >= grip.getWidth(), "content starts right of the grip");
+        }
+        java.awt.event.MouseEvent down = new java.awt.event.MouseEvent(grip, java.awt.event.MouseEvent.MOUSE_PRESSED, 0, 0, 2, 50, 1, false);
+        for (var l : grip.getMouseListeners()) l.mousePressed(down);
+        java.awt.event.MouseEvent up = new java.awt.event.MouseEvent(grip, java.awt.event.MouseEvent.MOUSE_RELEASED, 0, 0, 2, 50, 1, false);
+        for (var l : grip.getMouseListeners()) l.mouseReleased(up);
+        assertFalse(panel.isCursorSet());
+        h.dispose();
+    }
+
+    @Test
+    void aViewLastShownUnderAnotherThemeGetsFreshDelegatesWhenItOpens() throws Exception {
+        int[] updates = {0};
+        JLabel view = new JLabel("view") {
+            @Override public void updateUI() { super.updateUI(); updates[0]++; }
+        };
+        updates[0] = 0;
+        Drawer.open(anchor, new Drawer.Spec("view").body(view)).dispose();
+        settle();
+        assertEquals(0, updates[0], "made under the current look and feel: left alone");
+        view.putClientProperty("corestra.drawer.lookAndFeel", new Object()); // as if shown before a theme switch
+        Drawer.open(anchor, new Drawer.Spec("view").body(view)).dispose();
+        settle();
+        assertEquals(1, updates[0], "stale delegates rebuilt once");
+        Drawer.open(anchor, new Drawer.Spec("view").body(view)).dispose();
+        settle();
+        assertEquals(1, updates[0], "not again while the theme is unchanged");
+    }
+
     private static java.awt.event.MouseEvent press(Component source) {
         return new java.awt.event.MouseEvent(source, java.awt.event.MouseEvent.MOUSE_PRESSED, 0, 0, 1, 1, 1, false);
     }

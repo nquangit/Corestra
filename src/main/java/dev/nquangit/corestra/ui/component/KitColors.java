@@ -40,21 +40,24 @@ final class KitColors {
 
     static Color focus() { return UiPalette.selectionBar(); }
 
-    // ── View rail: a cool slate bar, darker than the tab content, so it reads as its own strip ──
+    // ── View rail: Burp's panel colour a shade darker; every icon sits on a grey tile, the open one on Burp orange ──
 
-    static Color rail() { return UiTheme.pick(new Color(0xD6DDE7), new Color(0x17191D)); }
+    static Color rail() { return UiTheme.blend(UiPalette.panel(), UiTheme.pick(Color.BLACK, Color.WHITE), UiTheme.isDark() ? 0.03f : 0.035f); }
 
-    static Color railEdge() { return UiTheme.pick(new Color(0xBCC5D1), new Color(0x3B414B)); }
+    static Color railEdge() { return UiPalette.line(); }
 
-    static Color railGlyph() { return UiTheme.pick(new Color(0x334155), new Color(0xC7CFDA)); }
+    /** Tile behind every icon at rest, so each reads as a button. */
+    static Color railTile() { return UiTheme.blend(rail(), UiTheme.pick(Color.BLACK, Color.WHITE), UiTheme.isDark() ? 0.08f : 0.07f); }
 
-    static Color railHover() { return UiTheme.pick(new Color(0xCDD5E0), new Color(0x2D333C)); }
+    static Color railHover() { return UiTheme.blend(rail(), UiTheme.pick(Color.BLACK, Color.WHITE), UiTheme.isDark() ? 0.16f : 0.14f); }
 
-    /** Fill behind the icon of the view on screen (accent glyph and side bar on top). */
-    static Color railSelected() { return UiTheme.blend(rail(), UiPalette.accent(), UiTheme.isDark() ? 0.22f : 0.16f); }
+    static Color railGlyph() { return UiTheme.pick(new Color(0x45484D), new Color(0xCFD1D4)); }
 
-    /** Count badge: blue pill, readable on the rail and on the selected fill in both themes. */
-    static Color railCount() { return UiPalette.selectionBar(); }
+    /** Tile of the view on screen (glyph in {@link UiPalette#onAccent()}). */
+    static Color railSelected() { return UiPalette.accent(); }
 
-    static Color railCountText() { return UiTheme.pick(Color.WHITE, new Color(0x0D1117)); }
+    /** Count badge: neutral, so it never blends into the orange tile. */
+    static Color railCount() { return UiTheme.pick(new Color(0x45484D), new Color(0xDADCDF)); }
+
+    static Color railCountText() { return UiTheme.pick(Color.WHITE, new Color(0x1F2328)); }
 }

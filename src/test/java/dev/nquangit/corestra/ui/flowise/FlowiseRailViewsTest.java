@@ -123,36 +123,34 @@ class FlowiseRailViewsTest {
         assertEquals(0, StepTargetPanel.count(disabled, plain));
     }
 
-    @Test void flowAggregationListsEveryStepAndTogglesIncludeInAggregation() throws Exception {
+
+    @Test void triggerViewShowsTheFormAtOnceWithSummaryAndWarnings() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             var controller = controller();
-            FlowDefinition base = FlowisePerformanceTest.flow("agg-" + System.nanoTime()); // the test store is shared
-            FlowStep first = base.steps().getFirst();
-            FlowStep second = new FlowStep("step-B", "Second", true, "", first.requestTemplate(), List.of(), List.of(), List.of(),
-                    FlowStep.StepErrorStrategy.FAIL_FLOW);
-            FlowDefinition flow = withSteps(base, List.of(first, second));
+            FlowDefinition base = FlowisePerformanceTest.flow("tab-" + System.nanoTime()); // the test store is shared
+            FlowStep step = base.steps().getFirst().withTriggerRule(new StepTriggerRule(true, List.of("PROXY"), List.of()));
+            FlowDefinition flow = withSteps(base, List.of(step));
             controller.addFlow(flow);
             controller.setActiveFlow(flow);
-            controller.setSelectedStep(second);
-            var flowPart = new AggregationPanel(controller, AggregationPanel.Part.FLOW);
-            var stepPart = new AggregationPanel(controller, AggregationPanel.Part.STEP);
-            assertEquals("0 of 2 steps included", ((JLabel) named(flowPart, "aggregationStepCount")).getText());
-            var box = (JCheckBox) named(flowPart.stepList, "aggregationStep.step-B");
-            assertNotNull(box);
-            assertEquals("2 · GET · Second", box.getText());
-
-            box.doClick();
-            assertTrue(controller.activeFlow().steps().get(1).includeInAggregation());
-            assertFalse(controller.activeFlow().steps().get(0).includeInAggregation());
-            assertEquals("1 of 2 steps included", ((JLabel) named(flowPart, "aggregationStepCount")).getText());
-            assertTrue(((JCheckBox) named(flowPart.stepList, "aggregationStep.step-B")).isSelected());
-            JCheckBox stepBox = firstCheckBox(stepPart);
-            assertTrue(stepBox.isSelected(), "the step view's check box follows");
-
-            stepBox.doClick(); // and the other way round
-            assertFalse(controller.activeFlow().steps().get(1).includeInAggregation());
-            assertFalse(((JCheckBox) named(flowPart.stepList, "aggregationStep.step-B")).isSelected());
+            controller.setSelectedStep(step);
+            var tab = new TriggerTab(controller, null);
+            assertNotNull(named(tab, "triggerCriteria"), "the form is shown directly");
+            org.junit.jupiter.api.Assertions.assertNull(findButton(tab, "Edit…"));
+            assertEquals(TriggerPanel.summary(flow, step, ""), tab.summary.getText());
+            assertFalse(named(tab.form, "triggerSummary").isVisible(), "the header carries the summary");
+            assertTrue(tab.problems.isVisible());
+            assertEquals("Matches every request from the selected tools",
+                    ((dev.nquangit.corestra.ui.component.StatusPill) tab.problems.getComponent(0)).getText());
         });
+    }
+
+    private static javax.swing.JButton findButton(Component root, String text) {
+        if (root instanceof javax.swing.JButton button && text.equals(button.getText())) return button;
+        if (root instanceof Container c) for (Component child : c.getComponents()) {
+            javax.swing.JButton found = findButton(child, text);
+            if (found != null) return found;
+        }
+        return null;
     }
 
     @Test void triggerEditorUsesTwoColumnsWhenWide() throws Exception {

@@ -17,6 +17,7 @@ import java.awt.BasicStroke;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.Component;
+import java.awt.Container;
 import java.awt.Cursor;
 import java.awt.Color;
 import java.awt.Dimension;
@@ -113,6 +114,14 @@ public final class Drawer {
         public Spec body(Component body) {
             this.body = body;
             return this;
+        }
+
+        /** The caller's components (body or section pages): they may outlive one drawer and miss a theme change. */
+        List<Component> contents() {
+            List<Component> out = new ArrayList<>();
+            if (sections.isEmpty() && body != null) out.add(body);
+            for (Section s : sections) out.add(s.component());
+            return out;
         }
 
         /** Pages with a left nav; the first is selected on open. */
@@ -446,45 +455,32 @@ public final class Drawer {
         private final JComponent bodyHolder;
         private final IconButton pin;
         private final IconButton stash;
+        private final Grip grip;
 
         Panel(Spec spec, Live live) {
-            super(new BorderLayout());
+            super(null);
+            grip = new Grip(live);
+            setLayout(new BorderLayout() { // the grip covers the left border; the rest is an ordinary BorderLayout
+                @Override public void addLayoutComponent(Component comp, Object constraints) {
+                    if (comp != grip) super.addLayoutComponent(comp, constraints);
+                }
+
+                @Override public void layoutContainer(Container target) {
+                    super.layoutContainer(target);
+                    grip.setBounds(0, 0, ResizeEdge.WIDTH, target.getHeight());
+                }
+            });
+            add(grip);
             Runnable close = live::close;
             this.sections = spec.sections;
             setBorder(new ResizeEdge());
             setFocusCycleRoot(true);
             // Swing routes a click to the deepest component with a mouse listener; without one here, clicks on labels
-            // and empty space would fall through to the content underneath. The left edge (border) drags the width.
-            MouseAdapter edge = new MouseAdapter() {
-                private int startX = -1, startWidth;
-
-                @Override
-                public void mouseMoved(MouseEvent e) {
-                    setCursor(Cursor.getPredefinedCursor(e.getX() < ResizeEdge.WIDTH ? Cursor.W_RESIZE_CURSOR : Cursor.DEFAULT_CURSOR));
-                }
-
-                @Override
-                public void mousePressed(MouseEvent e) {
-                    if (e.getX() < ResizeEdge.WIDTH && live.host != null) {
-                        startX = e.getXOnScreen();
-                        startWidth = getWidth();
-                    }
-                }
-
-                @Override
-                public void mouseDragged(MouseEvent e) {
-                    if (startX >= 0) live.resizedTo(startWidth + startX - e.getXOnScreen());
-                }
-
-                @Override
-                public void mouseReleased(MouseEvent e) {
-                    if (startX >= 0) live.resizeDone();
-                    startX = -1;
-                }
-            };
-            addMouseListener(edge);
-            addMouseMotionListener(edge);
-            addMouseWheelListener(edge);
+            // and empty space would fall through to the content underneath.
+            MouseAdapter swallow = new MouseAdapter() { };
+            addMouseListener(swallow);
+            addMouseMotionListener(swallow);
+            addMouseWheelListener(swallow);
             getAccessibleContext().setAccessibleName(spec.title);
 
             JPanel header = new Bar();
@@ -809,6 +805,38 @@ public final class Drawer {
     }
 
     /** The drawer's left edge: a 1 px line plus a grab strip (the panel's own area) for drag-to-resize. */
+    /**
+     * The drag handle over the drawer's left border. It owns the resize cursor: set on the drawer itself, the cursor
+     * was inherited by every child and stayed after a drag.
+     */
+    static final class Grip extends JComponent {
+        private int startX = -1, startWidth;
+
+        Grip(Live live) {
+            setName("drawer.resizeGrip");
+            setOpaque(false); // the border paints the edge underneath
+            setCursor(Cursor.getPredefinedCursor(Cursor.W_RESIZE_CURSOR));
+            MouseAdapter drag = new MouseAdapter() {
+                @Override public void mousePressed(MouseEvent e) {
+                    if (live.host == null || getParent() == null) return;
+                    startX = e.getXOnScreen();
+                    startWidth = getParent().getWidth();
+                }
+
+                @Override public void mouseDragged(MouseEvent e) {
+                    if (startX >= 0) live.resizedTo(startWidth + startX - e.getXOnScreen());
+                }
+
+                @Override public void mouseReleased(MouseEvent e) {
+                    if (startX >= 0) live.resizeDone();
+                    startX = -1;
+                }
+            };
+            addMouseListener(drag);
+            addMouseMotionListener(drag);
+        }
+    }
+
     private static final class ResizeEdge extends Line {
         static final int WIDTH = 5;
 

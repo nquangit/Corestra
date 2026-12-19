@@ -38,10 +38,10 @@ import java.util.Objects;
  * <p>Clicking an icon opens its view in a {@link Drawer}; clicking the icon of the view on screen (or Esc) hides
  * (stashes) it, and clicking a stashed one (outlined) brings it back. The same component instance is moved into each
  * new drawer, so a view keeps its state. A dot marks news in a view that is not on screen. Pinned state and width are
- * remembered per view. A small blue pill with a number ({@link #setCount}) says how much a view holds (e.g. rules).</p>
+ * remembered per view. A small neutral pill with a number ({@link #setCount}) says how much a view holds (e.g. rules).</p>
  *
- * <p>Look: a cool slate strip darker than the tab content with a separator on its left; the view on screen gets an
- * accent-tinted square, an accent bar on the side facing its drawer and an accent glyph; a stashed one an accent
+ * <p>Look: Burp's panel colour a shade darker with a separator on its left; every icon sits on a grey tile, the view on
+ * screen on a Burp-orange tile with a white glyph; a stashed one gets an accent
  * outline; news = amber dot bottom-right, count = pill top-right, so the two never overlap.</p>
  */
 public final class ViewRail extends JPanel {
@@ -291,21 +291,15 @@ public final class ViewRail extends JPanel {
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             int w = getWidth(), h = getHeight();
             boolean selected = open() && !isStashed();
-            if (selected) {
-                g2.setColor(KitColors.railSelected());
-                g2.fillRoundRect(2, 1, w - 3, h - 2, 8, 8);
-                g2.setColor(UiPalette.accent());
-                g2.fillRoundRect(0, 5, 3, h - 10, 3, 3); // left: the side facing the drawer
-            } else if (hover) {
-                g2.setColor(KitColors.railHover());
-                g2.fillRoundRect(2, 1, w - 3, h - 2, 8, 8);
-            }
+            // Every icon sits on a tile (reads as a button at rest); the open view's tile is Burp orange.
+            g2.setColor(selected ? KitColors.railSelected() : hover ? KitColors.railHover() : KitColors.railTile());
+            g2.fillRoundRect(3, 2, w - 6, h - 4, 7, 7);
             if (isStashed()) {
                 g2.setColor(UiPalette.accent());
                 g2.setStroke(new BasicStroke(1.5f));
-                g2.drawRoundRect(2, 1, w - 4, h - 3, 8, 8);
+                g2.drawRoundRect(3, 2, w - 7, h - 5, 7, 7);
             }
-            g2.setColor(selected ? UiPalette.accent() : KitColors.railGlyph());
+            g2.setColor(selected ? UiPalette.onAccent() : KitColors.railGlyph());
             int box = 18, ox = (w - box) / 2, oy = (h - box) / 2;
             java.awt.geom.AffineTransform base = g2.getTransform();
             g2.translate(ox, oy);

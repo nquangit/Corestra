@@ -32,7 +32,7 @@ class TriggerPanelTest {
             var step = original.steps().getFirst().withTriggerRule(StepTriggerRule.fromTemplate(original.steps().getFirst().requestTemplate()));
             var flow = new FlowDefinition(original.id(), original.name(), "", true, List.of(step), null, null, null);
             controller.addFlow(flow); controller.setActiveFlow(flow); controller.setSelectedStep(step);
-            assertEquals(2, step.triggerRule().criteria().size());
+            assertEquals(3, step.triggerRule().criteria().size());
             var panel = new TriggerPanel(controller);
             panel.clearAllCriteria();
             assertTrue(controller.selectedStep().triggerRule().criteria().isEmpty());
@@ -57,7 +57,7 @@ class TriggerPanelTest {
             assertTrue(controller.selectedStep().triggerRule().allowedToolTypes().contains("EXTENSIONS"));
             String saved = new FlowSerializer().serialize(controller.flows());
             assertTrue(new FlowSerializer().deserialize(saved).getFirst().steps().getFirst().triggerRule()
-                    .matches("EXTENSIONS", "host", "/", List.of(), ""));
+                    .matchesRequest("EXTENSIONS", "GET", "example.test", "/tools", "", List.of(), ""));
             for (String label : List.of("Proxy", "Repeater", "Scanner", "Intruder", "Target", "Logger", "Extensions")) {
                 var chip = toolChip(panel, label); if (chip.isSelected()) chip.doClick();
             }
@@ -271,6 +271,136 @@ class TriggerPanelTest {
             assertEquals("role", built.selector());
             assertTrue(built.ignoreCase());
         });
+    }
+
+    private static FlowWorkspaceController controllerWith(FlowDefinition flow, int selected) {
+        FlowisePerformanceTest.store = new java.util.concurrent.ConcurrentHashMap<>();
+        var controller = new FlowWorkspaceController(new FlowRepository(FlowisePerformanceTest.persistence(), new FlowSerializer(), new PersistenceMigrationService()));
+        controller.addFlow(flow); controller.setActiveFlow(flow); controller.setSelectedStep(flow.steps().get(selected));
+        return controller;
+    }
+
+    @Test void enablingWithoutMatchRulesFillsMethodHostAndPathAndFromRequestAddsOnlyMissingOnes() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var controller = controllerWith(FlowisePerformanceTest.flow("gen"), 0);
+            var panel = new TriggerPanel(controller);
+            assertEquals(List.of("Matches every request from the selected tools"), TriggerPanel.problems(controller.activeFlow(),
+                    controller.selectedStep().withTriggerRule(new StepTriggerRule(true, List.of(), List.of()))));
+            findCheckbox(panel, "Enable auto-trigger for this step").doClick();
+            var rule = controller.selectedStep().triggerRule();
+            assertTrue(rule.enabled());
+            assertEquals(List.of("Method is GET", "Host is example.test", "Path is /gen"),
+                    rule.criteria().stream().map(StepTriggerRule.MatchCriterion::describe).toList());
+            assertEquals(List.of(), TriggerPanel.problems(controller.activeFlow(), controller.selectedStep()));
+
+            panel.addFromRequest(); // nothing missing: unchanged
+            assertEquals(3, controller.selectedStep().triggerRule().criteria().size());
+            ((JTable) find(panel, "triggerCriteria")).setRowSelectionInterval(0, 0);
+            findCheckbox(panel, "Enable auto-trigger for this step").doClick(); // off keeps the rules
+            assertEquals(3, controller.selectedStep().triggerRule().criteria().size());
+            panel.clearAllCriteria();
+            panel.addFromRequest();
+            assertEquals(3, controller.selectedStep().triggerRule().criteria().size());
+        });
+    }
+
+    @Test void missingCriteriaComparesTypeSelectorAndPattern() {
+        var template = FlowisePerformanceTest.flow("m").steps().getFirst().requestTemplate();
+        var host = StepTriggerRule.criteriaFromTemplate(template).get(1);
+        var negatedHost = new StepTriggerRule.MatchCriterion(host.type(), "", host.pattern(), true, false);
+        assertEquals(List.of(StepTriggerRule.MatchCriterion.MatchType.METHOD, StepTriggerRule.MatchCriterion.MatchType.PATH),
+                TriggerPanel.missingCriteria(List.of(negatedHost), template).stream().map(StepTriggerRule.MatchCriterion::type).toList());
+        assertEquals(3, TriggerPanel.missingCriteria(List.of(), template).size());
+    }
+
+    @Test void matchRulesEditInlineWithValidationApplyAndCancel() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var controller = controllerWith(FlowisePerformanceTest.flow("inline"), 0);
+            var panel = new TriggerPanel(controller);
+            assertNull(find(panel, "triggerCriterionEditor"));
+            panel.addCriterion();
+            assertNotNull(find(panel, "triggerCriterionEditor"));
+            var form = panel.criterionEditor;
+            assertFalse(panel.applyCriterionEditor(), "a method rule needs a method");
+            assertTrue(form.errorLabel.isVisible());
+            assertTrue(controller.selectedStep().triggerRule().criteria().isEmpty(), "nothing saved while invalid");
+            form.methodBoxes.get("POST").doClick();
+            assertTrue(panel.applyCriterionEditor());
+            assertNull(panel.criterionEditor);
+            assertEquals("Method is POST", controller.selectedStep().triggerRule().criteria().getFirst().describe());
+
+            var table = (JTable) find(panel, "triggerCriteria");
+            table.setRowSelectionInterval(0, 0); // selecting a rule opens it
+            assertNotNull(panel.criterionEditor);
+            panel.criterionEditor.typeCombo.setSelectedIndex(2); // Path
+            panel.criterionEditor.patternField.setText("^/admin");
+            assertTrue(panel.applyCriterionEditor());
+            assertEquals(List.of("Path ~ ^/admin"), controller.selectedStep().triggerRule().criteria().stream()
+                    .map(StepTriggerRule.MatchCriterion::describe).toList(), "edited in place, not added");
+
+            panel.addCriterion();
+            panel.closeCriterionEditor();
+            assertNull(find(panel, "triggerCriterionEditor"));
+            assertEquals(1, controller.selectedStep().triggerRule().criteria().size());
+        });
+    }
+
+    @Test void liveResponseAggregationIsPerTriggerAndDefaultsToTheRunRange() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var base = FlowisePerformanceTest.flow("live");
+            var first = base.steps().getFirst();
+            var second = StepListPanel.copyOf(first, "s2").withName("Second");
+            var third = StepListPanel.copyOf(first, "s3").withName("Third");
+            var flow = new FlowDefinition(base.id(), base.name(), "", true, List.of(first, second, third), null, null, null);
+            var controller = controllerWith(flow, 1);
+            var panel = new TriggerPanel(controller);
+            assertEquals(2, panel.aggSteps.getComponentCount(), "run range = steps 1–2");
+            assertEquals("0 of 2 steps included", ((JLabel) find(panel, "aggregationStepCount")).getText());
+
+            ((JCheckBox) find(panel, "triggerAggregationEnabled")).doClick();
+            var agg = controller.selectedStep().triggerRule().aggregation();
+            assertTrue(agg.enabled());
+            assertEquals(List.of(first.id(), "s2"), agg.includedStepIds());
+            assertEquals("2 of 2 steps included", ((JLabel) find(panel, "aggregationStepCount")).getText());
+
+            ((JCheckBox) find(panel.aggSteps, "aggregationStep." + first.id())).doClick();
+            assertEquals(List.of("s2"), controller.selectedStep().triggerRule().aggregation().includedStepIds());
+            panel.aggMode.setSelected(AggregationPlan.Mode.APPEND_SELECTED_EXTRACTS);
+            assertEquals(AggregationPlan.Mode.APPEND_SELECTED_EXTRACTS, controller.selectedStep().triggerRule().aggregation().mode());
+            assertTrue(panel.aggVars.isVisible() || panel.aggVars.getParent().isVisible());
+
+            findCheckbox(panel, "Enable auto-trigger for this step").doClick(); // other trigger edits keep it
+            assertEquals(List.of("s2"), controller.selectedStep().triggerRule().aggregation().includedStepIds());
+            assertFalse(controller.activeFlow().steps().getFirst().triggerRule().aggregation().enabled(), "only this trigger");
+            var saved = new FlowSerializer().deserialize(new FlowSerializer().serialize(controller.flows())).getFirst();
+            assertEquals(controller.selectedStep().triggerRule().aggregation(), saved.steps().get(1).triggerRule().aggregation());
+        });
+    }
+
+    @Test void wideAndNarrowLayoutsKeepTheMatchRulesListAndChipFieldsAtFullHeight() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var controller = controllerWith(FlowisePerformanceTest.flow("layout"), 0);
+            var panel = new TriggerPanel(controller);
+            var table = (JTable) find(panel, "triggerCriteria");
+            for (int width : new int[]{640, 900}) {
+                panel.layoutColumns(width >= TriggerPanel.TWO_COLUMNS_WIDTH);
+                panel.setSize(width, 1400);
+                layoutAll(panel);
+                layoutAll(panel); // wrapped chip fields measure at their laid-out width (a revalidate in Burp)
+                var scroll = (JScrollPane) SwingUtilities.getAncestorOfClass(JScrollPane.class, table);
+                assertTrue(scroll.getHeight() >= table.getRowHeight() * 4, width + ": list height " + scroll.getHeight());
+                assertTrue(panel.sessionOrigins.getHeight() >= panel.sessionOrigins.getPreferredSize().height - 1,
+                        width + ": Where keeps its height " + panel.sessionOrigins.getHeight());
+                assertTrue(panel.toolChips.getHeight() >= panel.toolChips.getPreferredSize().height - 1, width + ": tools");
+            }
+        });
+    }
+
+    private static void layoutAll(Component component) {
+        if (component instanceof Container container) {
+            container.doLayout();
+            for (Component child : container.getComponents()) layoutAll(child);
+        }
     }
 
     @Test void stopStepLabelsUseNamesAndPositionsNeverIds() {
