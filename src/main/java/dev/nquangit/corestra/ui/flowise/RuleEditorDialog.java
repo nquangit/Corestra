@@ -1336,6 +1336,7 @@ public final class RuleEditorDialog extends JDialog {
             Component component = part instanceof Component given ? given : new JLabel(part.toString());
             boolean grow = component instanceof JTextField || component instanceof JScrollPane;
             grows |= grow;
+            if (component instanceof javax.swing.JComboBox<?> combo) component = capped(combo, 170);
             c.weightx = grow ? 1 : 0;
             c.fill = grow ? GridBagConstraints.HORIZONTAL : GridBagConstraints.NONE;
             c.insets = new Insets(0, c.gridx == 0 ? 0 : 6, 0, 0);
@@ -1347,6 +1348,33 @@ public final class RuleEditorDialog extends JDialog {
             row.add(Box.createHorizontalGlue(), c);
         }
         return row;
+    }
+
+    /**
+     * A combo in a row: as wide as its longest label up to {@code maxWidth} (an enum such as the inject target has
+     * labels of 300+ px that would push the fields next to it out of a narrow page), and able to shrink further.
+     */
+    private static JComponent capped(javax.swing.JComboBox<?> combo, int maxWidth) {
+        JPanel holder = new JPanel(new BorderLayout()) {
+            @Override public java.awt.Dimension getPreferredSize() {
+                java.awt.Dimension size = combo.getPreferredSize();
+                return new java.awt.Dimension(Math.min(size.width, maxWidth), size.height);
+            }
+
+            @Override public java.awt.Dimension getMinimumSize() {
+                return new java.awt.Dimension(60, combo.getMinimumSize().height);
+            }
+        };
+        holder.setOpaque(false);
+        holder.add(combo, BorderLayout.CENTER);
+        holder.setVisible(combo.isVisible());
+        // Callers show/hide the combo itself; the holder follows so the row keeps no empty slot.
+        combo.addComponentListener(new java.awt.event.ComponentAdapter() {
+            @Override public void componentShown(java.awt.event.ComponentEvent e) { holder.setVisible(true); }
+
+            @Override public void componentHidden(java.awt.event.ComponentEvent e) { holder.setVisible(false); }
+        });
+        return holder;
     }
 
     private static ExtractRule createExtractRule(

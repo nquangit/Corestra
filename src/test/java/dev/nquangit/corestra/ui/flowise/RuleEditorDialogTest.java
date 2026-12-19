@@ -203,6 +203,14 @@ class RuleEditorDialogTest {
                 int line = transforms.getFontMetrics(transforms.getFont()).getHeight();
                 assertTrue(box.getHeight() >= 3 * line, "transforms box is " + box.getHeight() + " px high");
                 assertTrue(box.getWidth() >= 150, "transforms box is " + box.getWidth() + " px wide");
+                // The long target labels must not push the selector or the Enabled box off the right edge.
+                for (String name : List.of("injectSelector", "extractSelector")) {
+                    java.awt.Component field = named(page, name, java.awt.Component.class);
+                    if (field == null || !field.isVisible()) continue;
+                    java.awt.Rectangle r = javax.swing.SwingUtilities.convertRectangle(field.getParent(), field.getBounds(), page);
+                    assertTrue(r.width >= 40, name + " is " + r.width + " px wide");
+                    assertTrue(r.x + r.width <= 420, name + " ends at " + (r.x + r.width));
+                }
             }
         });
     }
