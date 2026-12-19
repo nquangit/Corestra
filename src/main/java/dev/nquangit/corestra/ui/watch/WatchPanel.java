@@ -888,6 +888,7 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
         try {
             current = built;
             repository.upsert(built);
+            console.setWatch(built); // same watch: keeps the console's history, refreshes its status (probe now set)
         } catch (RuntimeException exception) {
             showMessage("Save failed: " + exception.getMessage(), true);
             return;

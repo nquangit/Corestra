@@ -512,7 +512,7 @@ final class WatchConsole extends JPanel implements AutoCloseable {
         if (watch == null) { status.setText("Select a watch."); return; }
         StringBuilder text = new StringBuilder();
         if (engine == null) text.append("Capturing is not available here.");
-        else if (!watch.probe().configured()) text.append("This watch has no probe request yet: add one in Definition › Probe.");
+        else if (!watch.probe().configured()) text.append("This watch has no probe request yet: add one in Configure › Probe and Save.");
         else {
             ContextChoice choice = context.getSelectedItem() instanceof ContextChoice c ? c : null;
             if (choice != null && choice.kind == ContextKind.LIVE && liveContext() == null) {
@@ -567,7 +567,7 @@ final class WatchConsole extends JPanel implements AutoCloseable {
         if (watch == null || engine == null) return;
         WatchDefinition draft = definition.get();
         if (draft == null || !draft.probe().configured()) {
-            Toast.warn(this, "Add a probe request first (Definition › Probe).");
+            Toast.warn(this, "Add a probe request first (Configure › Probe).");
             return;
         }
         if (kind == WatchResultHistory.Kind.CHECK && !baselines.containsKey(draft.id())) kind = WatchResultHistory.Kind.BASELINE;
