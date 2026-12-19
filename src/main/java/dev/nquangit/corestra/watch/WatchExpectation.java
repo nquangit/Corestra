@@ -23,9 +23,20 @@ import com.fasterxml.jackson.annotation.JsonProperty;
  * @param expression  DELTA_EQUALS: expected delta; DELTA_BETWEEN and AFTER_AT_LEAST: lower bound
  * @param expression2 DELTA_BETWEEN: upper bound; otherwise unused
  * @param tolerance   absolute tolerance for DELTA_EQUALS as a decimal string ("" = 0)
+ * @param appliesTo   which accounts of a multi-account watch it checks (absent = ALL)
  */
 public record WatchExpectation(String id, boolean enabled, String keyPattern, Type type,
-                               String expression, String expression2, String tolerance) {
+                               String expression, String expression2, String tolerance, AppliesTo appliesTo) {
+    /** Accounts an expectation checks. Append new values only. */
+    public enum AppliesTo {
+        /** Every account (and the single probe of a watch without accounts). */
+        ALL,
+        /** Only the account that sent the triggering request. */
+        TRIGGERING,
+        /** Every account except the one that sent the triggering request. */
+        OTHERS
+    }
+
     /** Expectation kinds. Append new values only. */
     public enum Type {
         /** Value must differ. */
@@ -58,7 +69,8 @@ public record WatchExpectation(String id, boolean enabled, String keyPattern, Ty
                             @JsonProperty("type") Type type,
                             @JsonProperty("expression") String expression,
                             @JsonProperty("expression2") String expression2,
-                            @JsonProperty("tolerance") String tolerance) {
+                            @JsonProperty("tolerance") String tolerance,
+                            @JsonProperty("appliesTo") AppliesTo appliesTo) {
         this.id = id == null ? "" : id;
         this.enabled = enabled;
         this.keyPattern = keyPattern == null ? "" : keyPattern.strip();
@@ -66,5 +78,17 @@ public record WatchExpectation(String id, boolean enabled, String keyPattern, Ty
         this.expression = expression == null ? "" : expression.strip();
         this.expression2 = expression2 == null ? "" : expression2.strip();
         this.tolerance = tolerance == null ? "" : tolerance.strip();
+        this.appliesTo = appliesTo == null ? AppliesTo.ALL : appliesTo;
+    }
+
+    /** An expectation for every account. */
+    public WatchExpectation(String id, boolean enabled, String keyPattern, Type type, String expression, String expression2,
+                            String tolerance) {
+        this(id, enabled, keyPattern, type, expression, expression2, tolerance, AppliesTo.ALL);
+    }
+
+    /** @param value accounts it checks @return copy */
+    public WatchExpectation withAppliesTo(AppliesTo value) {
+        return new WatchExpectation(id, enabled, keyPattern, type, expression, expression2, tolerance, value);
     }
 }

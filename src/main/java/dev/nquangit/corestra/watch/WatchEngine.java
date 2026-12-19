@@ -19,6 +19,22 @@ public interface WatchEngine {
     WatchSnapshot capture(WatchDefinition definition, Map<String, String> variables, List<String> inheritedHeaders);
 
     /**
+     * Captures one snapshot around a live request. A watch with accounts probes once per account (sequentially) and
+     * marks {@code triggeringActorId} (the account that sent the live request, null when unknown) as triggering;
+     * {@link #complete} keeps that mark for AFTER.
+     *
+     * @param definition        watch
+     * @param variables         request variables
+     * @param inheritedHeaders  header lines from the live request (unused for a watch with accounts)
+     * @param triggeringActorId Auth Profile id of the sender, or null
+     * @return snapshot (possibly failed)
+     */
+    default WatchSnapshot capture(WatchDefinition definition, Map<String, String> variables, List<String> inheritedHeaders,
+                                  String triggeringActorId) {
+        return capture(definition, variables, inheritedHeaders);
+    }
+
+    /**
      * Captures AFTER, re-capturing every {@code settleIntervalMillis} until
      * {@code settleStableCount} consecutive identical captures or {@code settleMaxMillis} elapse,
      * then evaluates expectations against {@code before}.

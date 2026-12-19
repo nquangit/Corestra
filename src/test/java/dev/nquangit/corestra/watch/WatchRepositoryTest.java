@@ -43,6 +43,8 @@ class WatchRepositoryTest {
         assertEquals(WatchExpectation.Type.DELTA_BETWEEN, reloaded.expectations().getFirst().type());
         assertEquals(WatchObservation.ValueType.TEXT, reloaded.observations().get(1).valueType());
         assertEquals(2, reloaded.observations().getFirst().numberFormat().minorUnitScale());
+        assertEquals(List.of("ap-alice", "ap-bob"), reloaded.actors());
+        assertEquals(WatchExpectation.AppliesTo.TRIGGERING, reloaded.expectations().getFirst().appliesTo());
         assertTrue(persistence.state().getString(CorestraSettingsKeys.WATCH_DOCUMENT).contains("\"version\":1"));
     }
 
@@ -61,7 +63,8 @@ class WatchRepositoryTest {
     void missingFieldsLoadWithDefaults() {
         FakePersistence persistence = new FakePersistence();
         persistence.state().seed(CorestraSettingsKeys.WATCH_DOCUMENT,
-                "{\"version\":1,\"watches\":[{\"id\":\"w1\",\"futureField\":42}]}");
+                "{\"version\":1,\"watches\":[{\"id\":\"w1\",\"futureField\":42,"
+                        + "\"expectations\":[{\"id\":\"e1\",\"enabled\":true,\"keyPattern\":\"b\",\"type\":\"UNCHANGED\"}]}]}");
 
         WatchDefinition loaded = new WatchRepository(persistence.persistence()).load().getFirst();
 
@@ -72,6 +75,8 @@ class WatchRepositoryTest {
         assertEquals(WatchProbe.DEFAULT_INHERIT_HEADERS, loaded.probe().inheritHeaders());
         assertEquals(WatchDisplayOptions.defaults(), loaded.display());
         assertEquals(WatchTiming.defaults(), loaded.timing());
+        assertEquals(List.of(), loaded.actors());
+        assertEquals(WatchExpectation.AppliesTo.ALL, loaded.expectations().getFirst().appliesTo());
         assertNull(persistence.state().getString(CorestraSettingsKeys.WATCH_DOCUMENT_QUARANTINE));
     }
 

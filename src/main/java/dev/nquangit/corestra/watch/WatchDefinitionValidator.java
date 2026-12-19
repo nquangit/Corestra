@@ -67,14 +67,44 @@ public final class WatchDefinitionValidator {
      * @return errors and warnings
      */
     public static Result validate(WatchDefinition watch) {
+        return validate(watch, null);
+    }
+
+    /**
+     * Validates a definition, also checking that every account still exists.
+     *
+     * @param watch      definition
+     * @param actorNames Auth Profile id → name (null when deleted); null skips the existence check
+     * @return errors and warnings
+     */
+    public static Result validate(WatchDefinition watch, java.util.function.Function<String, String> actorNames) {
         List<String> errors = new ArrayList<>();
         List<String> warnings = new ArrayList<>();
+        actors(watch, actorNames, errors, warnings);
         scope(watch.scope(), errors);
         probe(watch, errors);
         Set<String> variables = variables(watch.requestVariables(), errors);
         observations(watch, errors);
         expectations(watch.expectations(), variables, errors, warnings);
         return new Result(errors, warnings);
+    }
+
+    private static void actors(WatchDefinition watch, java.util.function.Function<String, String> actorNames,
+                               List<String> errors, List<String> warnings) {
+        if (watch.actors().size() > WatchDefinition.MAX_ACTORS) {
+            errors.add("Accounts: at most " + WatchDefinition.MAX_ACTORS + " accounts per watch (" + watch.actors().size() + " selected).");
+        }
+        if (actorNames != null) {
+            long deleted = watch.actors().stream().filter(id -> actorNames.apply(id) == null).count();
+            if (deleted > 0) {
+                errors.add("Accounts: " + deleted + " selected account" + (deleted == 1 ? " is a deleted profile" : "s are deleted profiles")
+                        + "; untick " + (deleted == 1 ? "it" : "them") + ".");
+            }
+        }
+        if (watch.actors().isEmpty() && watch.expectations().stream()
+                .anyMatch(e -> e.enabled() && e.appliesTo() == WatchExpectation.AppliesTo.OTHERS)) {
+            warnings.add("Expectations for \"Other accounts\" are never checked without accounts (General › Accounts).");
+        }
     }
 
     private static void scope(WatchScope scope, List<String> errors) {

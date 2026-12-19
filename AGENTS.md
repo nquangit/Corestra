@@ -232,6 +232,10 @@ Templates, Flow Targets, Evaluation Profiles, Matrix and Results tabs.
   write rule JSON only through `RuleClipboard` (never concatenate strings).
 - UI kit, drawers, view rail (`ui.component.ViewRail`: Watch, Global Retry, Log, Sessions (`ui.session.SessionQuickPanel`: live-session pause switch `ProjectSettings.liveSessions`, per-profile enable/bind/auth/open) and per-tab views such as Flowise Target/If/Then/Trigger and Manual If/Then/Compare),
   palette, CollapsibleTabs, `EmptyStateCard` and Watch console: see the root UI paragraph and UI conventions in `CLAUDE.md`.
+- Watch (Board | Configure, multi-account watches): see the Watch bullets in `CLAUDE.md`. Keep one session path: account
+  probes go through `integration.watch.WatchAccounts` (the FIXED Manual lane calls), never a second injector. Board values
+  come only from `WatchResultHistory` (`WatchBoardModel` is pure and unit-tested); the board never sends traffic itself.
+  `WatchResult`/`WatchSnapshot` keep their single-account constructors; multi-account parts live in `actors()`.
 - Flowise and Manual Testing detail pop-out (`ui.flowise.StepDetailColumn` + `ui.component.PopOutWindow`, one reused JFrame per workspace, real tabs reparented, bounds pref
   `corestra.detailWindow.bounds` clamped to connected screens): see the Flowise layout bullet in `CLAUDE.md`.
 - Flowise Highlight view (`ui.flowise.highlight`): `RuleHighlighter` locates rules with the runtime's own code (never a
