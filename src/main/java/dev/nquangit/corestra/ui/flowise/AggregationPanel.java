@@ -7,9 +7,7 @@ import dev.nquangit.corestra.flow.rule.ExtractRule;
 import dev.nquangit.corestra.ui.component.ChipField;
 import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.Section;
-import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.component.UiPalette;
-import dev.nquangit.corestra.ui.component.WrappedText;
 
 import javax.swing.BorderFactory;
 import javax.swing.DefaultComboBoxModel;
@@ -29,20 +27,18 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * Response aggregation, in two parts: {@link Part#STEP} (the Trigger tab: this step's participation plus a one-line
- * summary of the flow's aggregation with a link to ⚙ Flow settings) and {@link Part#FLOW} (the Flow settings section:
- * mode, final step, variables). Auto-saves on change.
+ * The flow-level response aggregation page of ⚙ Flow settings (mode, final step, variables, per-step participation).
  *
- * <p>Aggregation is active when a final step target is configured (finalStepId or useTriggeredStep); per-step
- * participation is {@link FlowStep#includeInAggregation()}.</p>
+ * @deprecated aggregation now belongs to each auto trigger ({@link dev.nquangit.corestra.flow.TriggerAggregation},
+ * Trigger view "Live response"); older flow plans are migrated on load. Kept only until Flow settings drops the page.
  */
+@Deprecated
 public final class AggregationPanel extends JPanel {
-    /** Which half of the aggregation settings a panel shows. */
-    public enum Part { STEP, FLOW }
+    /** Which part of the aggregation settings a panel shows (only the flow page is left). */
+    @Deprecated
+    public enum Part { FLOW }
 
     private final FlowWorkspaceController controller;
-    private final JCheckBox includeInAggBox = new JCheckBox("Include this step's response in the live response");
-    private final WrappedText flowSummary = new WrappedText(" ", 380);
     private final JComboBox<AggregationPlan.Mode> modeCombo = EnumLabels.combo(AggregationPlan.Mode.values());
     private final JComboBox<StepItem> finalStepCombo = new JComboBox<>();
     final ChipField varsField = ChipField.free("Variable name, then Enter");
@@ -57,8 +53,6 @@ public final class AggregationPanel extends JPanel {
         super(new BorderLayout());
         this.controller = Objects.requireNonNull(controller, "controller");
         this.part = Objects.requireNonNull(part, "part");
-        includeInAggBox.setOpaque(false);
-        includeInAggBox.setToolTipText("When this step runs via auto-trigger, append its response body to the aggregation result");
         varsField.splitOnWhitespace(true);
         varsField.suggestions(this::extractedVariables);
 
@@ -72,7 +66,7 @@ public final class AggregationPanel extends JPanel {
         lc.gridy = fc.gridy = 1; form.add(new JLabel("Final step:"), lc); form.add(finalStepCombo, fc);
         lc.gridy = fc.gridy = 2; form.add(varsLabel, lc); form.add(varsField, fc);
 
-        if (part == Part.FLOW) {
+        {
             stepList.setOpaque(false);
             stepList.setName("aggregationSteps");
             stepCount.setName("aggregationStepCount");
@@ -89,24 +83,8 @@ public final class AggregationPanel extends JPanel {
             JScrollPane scroll = new JScrollPane(content);
             scroll.setBorder(BorderFactory.createEmptyBorder());
             add(scroll, BorderLayout.CENTER);
-        } else {
-            dev.nquangit.corestra.ui.component.ThemeChanges.foreground(flowSummary, () -> UiPalette.muted());
-            flowSummary.setName("aggregationSummary");
-            StyledButton edit = StyledButton.ghost("Edit in ⚙ Flow settings");
-            edit.setToolTipText("Mode, final step and variables of the flow's aggregation");
-            edit.addActionListener(e -> controller.showFlowSettings(true));
-            JPanel link = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 0, 0));
-            link.setOpaque(false);
-            link.add(edit);
-            JPanel body = new JPanel(new BorderLayout(0, 2));
-            body.setOpaque(false);
-            body.add(includeInAggBox, BorderLayout.NORTH);
-            body.add(flowSummary, BorderLayout.CENTER);
-            body.add(link, BorderLayout.SOUTH);
-            add(body, BorderLayout.CENTER);
         }
 
-        includeInAggBox.addActionListener(e -> saveStep());
         modeCombo.addActionListener(e -> { updateVarsVisibility(); saveAgg(); });
         finalStepCombo.addActionListener(e -> saveAgg());
         varsField.addChangeListener(values -> saveAgg());
@@ -126,16 +104,11 @@ public final class AggregationPanel extends JPanel {
         refreshing = true;
         try {
             FlowDefinition active = controller.activeFlow();
-            FlowStep step = controller.selectedStep();
             boolean hasFlow = active != null;
-            boolean hasStep = hasFlow && step != null && active.steps().stream().anyMatch(s -> s.id().equals(step.id()));
-            includeInAggBox.setEnabled(hasStep);
             modeCombo.setEnabled(hasFlow);
             finalStepCombo.setEnabled(hasFlow);
             varsField.setEnabled(hasFlow);
-            includeInAggBox.setSelected(hasStep && step.includeInAggregation());
-            flowSummary.setText(hasFlow ? summary(active) : " ");
-            if (part == Part.FLOW) refreshSteps(active);
+            refreshSteps(active);
             if (!hasFlow) {
                 modeCombo.setSelectedIndex(0);
                 finalStepCombo.setModel(new DefaultComboBoxModel<>());
@@ -189,27 +162,10 @@ public final class AggregationPanel extends JPanel {
         stepList.repaint();
     }
 
-    /** One line about the flow's aggregation, for the step Trigger tab. */
-    static String summary(FlowDefinition flow) {
-        AggregationPlan plan = flow.aggregation();
-        if (!plan.enabled()) return "Flow aggregation is off (no final step), so nothing is added.";
-        String target = plan.useTriggeredStep() ? "the triggered step" : FlowLabels.stepLabel(flow, plan.finalStepId());
-        long included = flow.steps().stream().filter(FlowStep::includeInAggregation).count();
-        return "Flow: " + EnumLabels.label(plan.mode()) + " into " + target + "'s response · "
-                + included + (included == 1 ? " step opts in" : " steps opt in")
-                + (plan.mode() == AggregationPlan.Mode.APPEND_SELECTED_EXTRACTS && !plan.selectedExtractVariables().isEmpty()
-                ? " · " + String.join(", ", plan.selectedExtractVariables()) : "");
-    }
-
     private void updateVarsVisibility() {
         boolean show = modeCombo.getSelectedItem() == AggregationPlan.Mode.APPEND_SELECTED_EXTRACTS;
         varsLabel.setVisible(show);
         varsField.setVisible(show);
-    }
-
-    private void saveStep() {
-        FlowStep step = controller.selectedStep();
-        if (step != null) setIncluded(step.id(), includeInAggBox.isSelected());
     }
 
     /** Sets one step's {@link FlowStep#includeInAggregation()} in one flow update (no-op when unchanged or missing). */

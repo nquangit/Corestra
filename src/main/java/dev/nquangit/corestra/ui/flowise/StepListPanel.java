@@ -810,7 +810,6 @@ public final class StepListPanel extends JPanel {
         if (presentation == Presentation.FLOWISE) {
             parts.add("Extract " + step.extractRules().size() + " · Inject " + step.injectRules().size()
                     + " · If/Then " + step.conditionActionRules().size());
-            if (step.includeInAggregation() && active != null && active.aggregation().enabled()) parts.add("Included in the flow's response aggregation");
             String notes = Objects.requireNonNullElse(step.notes(), "").strip();
             if (!notes.isEmpty()) parts.add("Notes: " + ChooserPopup.clip(notes.replaceAll("\\s*\\R\\s*", " ⏎ "), 200));
         }
