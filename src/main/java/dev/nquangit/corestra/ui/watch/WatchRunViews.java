@@ -47,6 +47,7 @@ final class WatchRunViews {
     private WatchDefinition watch;
     private List<WatchResultHistory.Entry> timeline = List.of();
     private WatchResultHistory.Entry pinned;
+    private WatchResultHistory.Entry shownRun;
 
     WatchRunViews() {
         runTable.setName("watchRunTable");
@@ -89,6 +90,11 @@ final class WatchRunViews {
         return ledgerPanel;
     }
 
+    /** The run the Run tab shows, or null. */
+    WatchResultHistory.Entry shownRun() {
+        return shownRun;
+    }
+
     JTable runTable() {
         return runTable;
     }
@@ -114,6 +120,7 @@ final class WatchRunViews {
 
     private void refreshRun() {
         WatchResultHistory.Entry entry = pinned != null ? pinned : WatchRuns.lastRequest(timeline);
+        shownRun = watch == null ? null : entry;
         runHeader.removeAll();
         if (watch == null || entry == null) {
             runModel.set(null);
@@ -137,6 +144,11 @@ final class WatchRunViews {
 
     private void refreshLedger() {
         ledgerModel.set(watch == null ? null : WatchRuns.ledger(watch, timeline, hideUnchanged.isSelected()));
+        int[] widths = {64, 200, 70, 300}; // Time, Request, From, Parameters; change columns keep the default
+        for (int c = 0; c < Math.min(widths.length, ledgerTable.getColumnCount()); c++) {
+            ledgerTable.getColumnModel().getColumn(c).setPreferredWidth(widths[c]);
+        }
+        if (ledgerTable.getColumnCount() > 0) ledgerTable.getColumnModel().getColumn(0).setMaxWidth(90);
     }
 
     private void copyCsv() {

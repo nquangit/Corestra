@@ -160,6 +160,10 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
     private final ResultsModel resultsModel = new ResultsModel();
     private final JTable resultsTable = new JTable(resultsModel);
     private final WatchRunViews runViews = new WatchRunViews();
+    private JComponent historyPanel;
+    /** Seq of the History row the user picked (Run shows it), -1 = Run follows the newest request. */
+    private long pickedSeq = -1;
+    private boolean selectingResult;
     private final DefaultTableModel detailModel = readOnlyModel("Key", "Before", "After", "Delta", "Verdict", "Explanation");
     private final JTextArea notesArea = new JTextArea(3, 30);
 
@@ -199,7 +203,8 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
         sections.setToolTipTextAt(1, "Each account before and after one request (the last one, or the one selected in History)");
         sections.addTab("Transfers", runViews.ledgerPanel());
         sections.setToolTipTextAt(2, "Every request on one line: its parameters and each account's change");
-        sections.addTab("History", resultsPanel());
+        historyPanel = resultsPanel();
+        sections.addTab("History", historyPanel);
         sections.setPreferredSize(new Dimension(460, 420));
         board = new WatchBoard(sections, boardActions());
         JScrollPane boardScroll = new JScrollPane(board);
@@ -356,13 +361,15 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
         Objects.requireNonNull(result, "result");
         long receivedAt = System.currentTimeMillis();
         Runnable add = () -> {
-            WatchResultHistory.Entry selected = selectedResult();
-            history.add(receivedAt, result, source, WatchResultHistory.Kind.PASSIVE, trigger);
-            resultsModel.fireTableDataChanged();
-            updateHistoryTitle();
-            int index = selected == null ? 0 : indexOfSeq(selected.seq());
-            if (index >= 0 && index < resultsModel.getRowCount()) {
-                resultsTable.setRowSelectionInterval(index, index);
+            selectingResult = true; // reloading and keeping a row selected is not the user picking it
+            try {
+                history.add(receivedAt, result, source, WatchResultHistory.Kind.PASSIVE, trigger);
+                resultsModel.fireTableDataChanged();
+                updateHistoryTitle();
+                int index = pickedSeq < 0 ? 0 : indexOfSeq(pickedSeq); // unpicked: the newest row, like Run
+                if (index >= 0 && index < resultsModel.getRowCount()) resultsTable.setRowSelectionInterval(index, index);
+            } finally {
+                selectingResult = false;
             }
             showResultDetail();
             console.refresh();
@@ -648,6 +655,8 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
                 } : UiPalette.Tone.MUTED, EnumLabels::label));
         resultsTable.getSelectionModel().addListSelectionListener(event -> {
             if (!event.getValueIsAdjusting()) {
+                WatchResultHistory.Entry picked = selectedResult();
+                if (!selectingResult && picked != null) pickedSeq = picked.seq(); // a reload's empty selection keeps it
                 showResultDetail();
                 refreshRunViews();
             }
@@ -656,6 +665,7 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
                 .item("Compare the two selected in Console", this::compareSelected).group(dev.nquangit.corestra.ui.component.MenuGroup.RUN)
                 .add("Clear results", () -> {
                     history.clear();
+                    pickedSeq = -1;
                     resultsModel.fireTableDataChanged();
                     updateHistoryTitle();
                     showResultDetail();
@@ -948,8 +958,8 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
     }
 
     private void updateHistoryTitle() {
-        int index = sections.indexOfTab("History") >= 0 ? sections.indexOfTab("History") : 1;
-        if (index < sections.getTabCount()) sections.setTitleAt(index, history.size() == 0 ? "History" : "History " + history.size());
+        int index = sections.indexOfComponent(historyPanel); // by component: the title itself changes
+        if (index >= 0) sections.setTitleAt(index, history.size() == 0 ? "History" : "History " + history.size());
     }
 
     private int indexOfSeq(long seq) {
@@ -1052,7 +1062,13 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
 
     /** Run and Transfers follow the watch shown and the History selection (a run of another watch is ignored). */
     private void refreshRunViews() {
-        runViews.show(current, current == null ? List.of() : history.forWatch(current.id()), selectedResult());
+        int picked = pickedSeq < 0 ? -1 : indexOfSeq(pickedSeq);
+        runViews.show(current, current == null ? List.of() : history.forWatch(current.id()),
+                picked < 0 ? null : history.entries().get(picked));
+    }
+
+    WatchConsole console() {
+        return console;
     }
 
     WatchRunViews runViews() {
