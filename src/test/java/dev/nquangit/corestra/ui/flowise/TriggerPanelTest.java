@@ -289,7 +289,7 @@ class TriggerPanelTest {
             findCheckbox(panel, "Enable auto-trigger for this step").doClick();
             var rule = controller.selectedStep().triggerRule();
             assertTrue(rule.enabled());
-            assertEquals(List.of("Method is GET", "Host ~ \\Qexample.test\\E", "Path ~ \\Q/gen\\E"),
+            assertEquals(List.of("Method is GET", "Host is example.test", "Path is /gen"),
                     rule.criteria().stream().map(StepTriggerRule.MatchCriterion::describe).toList());
             assertEquals(List.of(), TriggerPanel.problems(controller.activeFlow(), controller.selectedStep()));
 

@@ -144,7 +144,7 @@ public final class StepTriggerRule {
 
     /**
      * Match rules that recognise the request of {@code template}: exact Method, then Host and Path (no query), all
-     * literal ({@link Pattern#quote}, method anchored); empty parts are skipped and a null template gives none.
+     * exact (anchored; host and path are {@link Pattern#quote} literals, so /login does not match /login2); empty parts are skipped and a null template gives none.
      */
     public static List<MatchCriterion> criteriaFromTemplate(StoredRequestTemplate template) {
         if (template == null) return List.of();
@@ -153,13 +153,13 @@ public final class StepTriggerRule {
         if (!method.isEmpty()) criteria.add(new MatchCriterion(MatchCriterion.MatchType.METHOD, "", method));
         String host = template.host();
         if (host != null && !host.isEmpty()) {
-            criteria.add(new MatchCriterion(MatchCriterion.MatchType.HOST, "", Pattern.quote(host)));
+            criteria.add(new MatchCriterion(MatchCriterion.MatchType.HOST, "", "^" + Pattern.quote(host) + "$"));
         }
         String pathAndQuery = template.pathAndQuery() != null ? template.pathAndQuery() : "";
         int qIdx = pathAndQuery.indexOf('?');
         String pathOnly = qIdx >= 0 ? pathAndQuery.substring(0, qIdx) : pathAndQuery;
         if (!pathOnly.isEmpty()) {
-            criteria.add(new MatchCriterion(MatchCriterion.MatchType.PATH, "", Pattern.quote(pathOnly)));
+            criteria.add(new MatchCriterion(MatchCriterion.MatchType.PATH, "", "^" + Pattern.quote(pathOnly) + "$"));
         }
         return List.copyOf(criteria);
     }
@@ -447,8 +447,12 @@ public final class StepTriggerRule {
             if (pattern.isEmpty()) {
                 return not + displayType() + (type.needsSelector() ? " present" : " (any)");
             }
+            java.util.regex.Matcher exact = EXACT_LITERAL.matcher(pattern); // ^\Q…\E$ from criteriaFromTemplate
+            if (exact.matches()) return not + displayType() + " is " + exact.group(1) + (ignoreCase ? " (ignore case)" : "");
             return not + displayType() + " ~ " + pattern + (ignoreCase ? " (ignore case)" : "");
         }
+
+        private static final Pattern EXACT_LITERAL = Pattern.compile("\\^\\\\Q((?:(?!\\\\E).)*)\\\\E\\$");
     }
 
     // ── Method pattern helpers ────────────────────────────────────────────────

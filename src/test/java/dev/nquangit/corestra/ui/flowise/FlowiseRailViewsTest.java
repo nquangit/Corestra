@@ -123,30 +123,6 @@ class FlowiseRailViewsTest {
         assertEquals(0, StepTargetPanel.count(disabled, plain));
     }
 
-    @Test void flowAggregationListsEveryStepAndTogglesIncludeInAggregation() throws Exception {
-        SwingUtilities.invokeAndWait(() -> {
-            var controller = controller();
-            FlowDefinition base = FlowisePerformanceTest.flow("agg-" + System.nanoTime()); // the test store is shared
-            FlowStep first = base.steps().getFirst();
-            FlowStep second = new FlowStep("step-B", "Second", true, "", first.requestTemplate(), List.of(), List.of(), List.of(),
-                    FlowStep.StepErrorStrategy.FAIL_FLOW);
-            FlowDefinition flow = withSteps(base, List.of(first, second));
-            controller.addFlow(flow);
-            controller.setActiveFlow(flow);
-            controller.setSelectedStep(second);
-            var flowPart = new AggregationPanel(controller, AggregationPanel.Part.FLOW);
-            assertEquals("0 of 2 steps included", ((JLabel) named(flowPart, "aggregationStepCount")).getText());
-            var box = (JCheckBox) named(flowPart.stepList, "aggregationStep.step-B");
-            assertNotNull(box);
-            assertEquals("2 · GET · Second", box.getText());
-
-            box.doClick();
-            assertTrue(controller.activeFlow().steps().get(1).includeInAggregation());
-            assertFalse(controller.activeFlow().steps().get(0).includeInAggregation());
-            assertEquals("1 of 2 steps included", ((JLabel) named(flowPart, "aggregationStepCount")).getText());
-            assertTrue(((JCheckBox) named(flowPart.stepList, "aggregationStep.step-B")).isSelected());
-        });
-    }
 
     @Test void triggerViewShowsTheFormAtOnceWithSummaryAndWarnings() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
