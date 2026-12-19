@@ -95,6 +95,7 @@ class SessionQuickPanelTest {
     void detailNamesTheSourceAndTheLastChange() {
         assertEquals("Standalone", SessionQuickPanel.detail("", false, Optional.empty()));
         assertEquals("Okta", SessionQuickPanel.detail("Okta", true, Optional.empty()));
+        assertEquals("Linked", SessionQuickPanel.detail("", true, Optional.empty()), "no user picked: the pill says so");
         String text = SessionQuickPanel.detail("Okta", true, Optional.of(new AuthChangeCause("live re-login", "L-7", 0L)));
         assertTrue(text.startsWith("Okta · ") && text.endsWith(" live re-login (L-7)"), text);
     }

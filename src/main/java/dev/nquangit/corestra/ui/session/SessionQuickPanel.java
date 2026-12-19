@@ -192,7 +192,7 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
 
     /** "Auth Provider · 14:01 re-login after 401 (L-12)" or "Standalone · …". */
     static String detail(String providerName, boolean linked, Optional<AuthChangeCause> change) {
-        String source = linked ? (providerName.isBlank() ? "Auth Profile" : providerName) : "Standalone";
+        String source = linked ? (providerName.isBlank() ? "Linked" : providerName) : "Standalone";
         return change.map(cause -> source + " · " + TIME.format(Instant.ofEpochMilli(cause.atEpochMillis())
                 .atZone(ZoneId.systemDefault())) + " " + cause.describe()).orElse(source);
     }
