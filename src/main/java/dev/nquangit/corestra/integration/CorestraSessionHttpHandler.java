@@ -578,6 +578,12 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
         return Optional.of(marker.session());
     }
 
+    /** The Session profile (bind target included) this handler applied to the live request {@code messageId}, if any. */
+    public synchronized Optional<String> sessionProfileId(int messageId) {
+        SessionRequestMarker marker = requestMarkers.get(messageId);
+        return closed || marker == null ? Optional.empty() : Optional.of(marker.profileId());
+    }
+
     private synchronized SessionRequestMarker takeGeneration(int messageId) {
         pruneExpired();
         return requestMarkers.remove(messageId);

@@ -89,6 +89,7 @@ public final class RepeaterWatchHttpHandler implements HttpHandler, AutoCloseabl
     private final AtomicBoolean closed = new AtomicBoolean();
     private final ConcurrentHashMap<Integer, PendingWatch> pending = new ConcurrentHashMap<>();
     private volatile WatchProbeContexts probeContexts;
+    private volatile dev.nquangit.corestra.watch.WatchTriggering triggering;
     private volatile Consumer<Delivery> deliveries;
 
     /**
@@ -149,6 +150,11 @@ public final class RepeaterWatchHttpHandler implements HttpHandler, AutoCloseabl
     /** Remembers each matched request's variables and header lines here (for "Test probe"); null = off. */
     public void setProbeContexts(WatchProbeContexts contexts) {
         probeContexts = contexts;
+    }
+
+    /** Detects the account that sent a matched request (multi-account watches); null = never detected. */
+    public void setTriggering(dev.nquangit.corestra.watch.WatchTriggering detector) {
+        triggering = detector;
     }
 
     @Override
@@ -253,12 +259,13 @@ public final class RepeaterWatchHttpHandler implements HttpHandler, AutoCloseabl
         if (definition == null) return null;
         Extracted extracted = extractVariables(definition, request);
         List<String> inherited = inheritedHeaders(definition, request);
+        List<String> lines = request.headers().stream().map(header -> header.name() + ": " + header.value()).toList();
         WatchProbeContexts contexts = probeContexts;
-        if (contexts != null) {
-            contexts.remember(definition.id(), extracted.variables, request.headers().stream()
-                    .map(header -> header.name() + ": " + header.value()).toList(), "Repeater");
-        }
-        WatchSnapshot before = engine.capture(definition, extracted.variables, inherited);
+        if (contexts != null) contexts.remember(definition.id(), extracted.variables, lines, "Repeater");
+        dev.nquangit.corestra.watch.WatchTriggering detector = triggering;
+        String account = detector == null || definition.actors().isEmpty() ? null
+                : detector.account(definition, lines, request.messageId());
+        WatchSnapshot before = engine.capture(definition, extracted.variables, inherited, account);
         if (before == null) before = WatchSnapshot.failed(clock.millis(), 0, "BEFORE capture returned nothing");
         logBefore(definition.name(), before, RequestLogText.of(request));
         return new Prepared(definition, extracted.variables, inherited, before, extracted.notes);
@@ -425,6 +432,8 @@ public final class RepeaterWatchHttpHandler implements HttpHandler, AutoCloseabl
                     CorestraLog.Area.WATCH, result.watchName(), "AFTER probe: " + result.status() + " ("
                             + changed + " of " + result.rows().size() + " value(s) changed)",
                     CorestraLog.details("request", request,
+                            "accounts", result.actors().isEmpty() ? null : String.join(", ", result.actors().stream()
+                                    .map(a -> a.name() + (a.triggering() ? " (triggering)" : "") + " " + a.status()).toList()),
                             "after", result.after() == null ? null : "HTTP " + result.after().probeStatusCode(),
                             "errors", result.after() == null ? null : String.join("; ", result.after().errors()),
                             "notes", String.join("\n             ", result.notes())));
