@@ -1290,7 +1290,7 @@ public final class RuleEditorDialog extends JDialog {
     }
 
     private static JPanel buildGridForm(Object[][] rows) {
-        JPanel panel = new JPanel(new GridBagLayout());
+        JPanel panel = new JPanel(new dev.nquangit.corestra.ui.component.ShrinkingGridBagLayout());
         panel.setBorder(BorderFactory.createEmptyBorder(0, 0, 8, 0));
 
         GridBagConstraints lc = new GridBagConstraints();
@@ -1327,7 +1327,7 @@ public final class RuleEditorDialog extends JDialog {
 
     /** Lays related small fields out on one row; text fields and scroll panes take the spare width. */
     private static JPanel inline(Object... parts) {
-        JPanel row = new JPanel(new GridBagLayout());
+        JPanel row = new JPanel(new dev.nquangit.corestra.ui.component.ShrinkingGridBagLayout());
         GridBagConstraints c = new GridBagConstraints();
         c.gridx = 0;
         c.anchor = GridBagConstraints.WEST;

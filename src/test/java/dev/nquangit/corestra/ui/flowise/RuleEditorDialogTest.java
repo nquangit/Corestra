@@ -188,6 +188,43 @@ class RuleEditorDialogTest {
         assertEquals("token  —  Login / Extract token", option.displayLabel());
     }
 
+    /** Issue #168: in the ~420 px inline editor the transforms field kept 3 lines (GridBag used to fall back to minimum sizes). */
+    @Test
+    void transformsFieldKeepsItsLinesInANarrowInlinePage() throws Exception {
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            FlowStep step = step("s", "Login", true, List.of());
+            for (javax.swing.JPanel page : List.of(
+                    RuleEditorDialog.buildInjectForm(null, step, null, null, rule -> { }, true),
+                    RuleEditorDialog.buildExtractForm(step, null, java.util.Optional::empty, java.util.Optional::empty, rule -> { }, true))) {
+                page.setSize(420, 1200);
+                for (int pass = 0; pass < 3; pass++) layoutTree(page);
+                javax.swing.JTextArea transforms = transformsArea(page);
+                java.awt.Component box = javax.swing.SwingUtilities.getAncestorOfClass(javax.swing.JScrollPane.class, transforms);
+                int line = transforms.getFontMetrics(transforms.getFont()).getHeight();
+                assertTrue(box.getHeight() >= 3 * line, "transforms box is " + box.getHeight() + " px high");
+                assertTrue(box.getWidth() >= 150, "transforms box is " + box.getWidth() + " px wide");
+            }
+        });
+    }
+
+    private static void layoutTree(java.awt.Component component) {
+        if (component instanceof java.awt.Container container) {
+            container.doLayout();
+            for (java.awt.Component child : container.getComponents()) layoutTree(child);
+        }
+    }
+
+    private static javax.swing.JTextArea transformsArea(java.awt.Component root) {
+        if (root instanceof javax.swing.JTextArea area && "One transform per line, applied top to bottom".equals(area.getToolTipText())) return area;
+        if (root instanceof java.awt.Container container) {
+            for (java.awt.Component child : container.getComponents()) {
+                javax.swing.JTextArea found = transformsArea(child);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
     private static FlowStep step(
             String id,
             String name,
