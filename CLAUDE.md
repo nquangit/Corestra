@@ -436,7 +436,11 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   focused watch, one poller); clicking a row reparents the shared Console · History tabs under it. A tile shows the last request's
   own before→after (`WatchRuns.lastRequest`; values and Δ never mix runs, a later poll/check that differs adds "now X"); the row's
   request strip = `WatchRuns.params` chips (request variables, then request parameters except cookies). No automatic verdict,
-  FX or conservation check: the user reads the numbers. Tiles widen to fit values (≤ `MAX_TILE_WIDTH`). Multi-account watches:
+  FX or conservation check: the user reads the numbers. Tiles widen to fit values (≤ `MAX_TILE_WIDTH`). Under an open row:
+  Console · Run · Transfers · History (`WatchRunViews`, pure data in `WatchRuns`): Run = `runTable` accounts × (before, after, Δ)
+  for the newest request, or the History row the user picked (`WatchPanel.pickedSeq`; History follows the newest row until then);
+  Transfers = `ledger` one line per PASSIVE request, newest first, a signed Δ column per account × observation (hide unchanged
+  columns, default on), decimals aligned with figure spaces, "Copy all as CSV" (`WatchRuns.csv`, RFC 4180). Multi-account watches:
   `WatchDefinition.actors` (Auth Profile ids, ≤ 8, absent = inherit live headers) → `DefaultWatchEngine` probes each account
   sequentially through `WatchProbeClient.fetchAs` (`integration.watch.WatchAccounts`: linked Session profile, `prepareInjectionRules`
   + `prepareBoundSession`, required apply, like a FIXED Manual lane); `WatchSnapshot.actors`/`WatchResult.actors` hold per-account

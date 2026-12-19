@@ -128,7 +128,16 @@ View **Watch** (thanh icon, Ctrl+Alt+W) có hai chế độ ở trên cùng:
   phần tử. Phía trên các ô là chip tham số của request đó (`amount = 10`, `currency = KHR`, `to = bob`,
   `target_currency = USD`: request variables trước, rồi tham số query/body, bỏ cookie) để đối chiếu "yêu cầu chuyển gì"
   với "mỗi account thực mất/nhận bao nhiêu". Corestra không tự quy đổi tiền tệ hay tự kết luận đúng/sai. Bấm vào dòng
-  để mở **Console · History** của watch đó ngay bên dưới.
+  để mở ngay bên dưới:
+  - **Console**: như trước.
+  - **Run**: request gần nhất (hoặc dòng History bạn chọn): mỗi account một dòng với before, after, Δ của từng
+    observation; dấu thập phân thẳng hàng, account gửi request in đậm.
+  - **Transfers**: mỗi request một dòng, mới nhất trên cùng: giờ, request, người gửi, tham số, rồi cột Δ có dấu cho
+    từng account × observation (`alice Δ balance_khr -10`, `bob Δ balance_usd +0.0024`). **Hide unchanged columns**
+    bật sẵn; bấm tiêu đề cột để sắp xếp; chuột phải **Copy all as CSV**. Đọc: tham số = "yêu cầu gì", cột Δ = "thực
+    tế mỗi account mất/nhận bao nhiêu". Mất lẻ khi đổi tiền, phí không ai yêu cầu, tiền vào nhầm account hay trừ
+    hai lần đều lộ ra thành con số không khớp với request.
+  - **History**: như trước.
 - **Configure**: mỗi watch một tab (chấm xanh = bật, đỏ = lần chạy gần nhất có expectation fail, xám = tắt; `+` tạo
   mới, double-click đổi tên, kéo để đổi thứ tự, chuột phải Duplicate / Delete). Bên dưới là trình sửa General · Probe ·
   Request variables · Observations · Expectations · Display & timing.
