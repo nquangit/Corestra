@@ -3,17 +3,20 @@ package dev.nquangit.corestra.ui.watch;
 import burp.api.montoya.http.message.params.HttpParameterType;
 import burp.api.montoya.http.message.params.ParsedHttpParameter;
 import dev.nquangit.corestra.ui.component.UiPalette.Tone;
+import dev.nquangit.corestra.watch.WatchDefinition;
 import dev.nquangit.corestra.watch.WatchObservation;
 import dev.nquangit.corestra.watch.WatchResult;
 import dev.nquangit.corestra.watch.WatchSnapshot;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * Shared, pure reading of Watch runs for the Board, the run table and the transfer ledger. Display only: values are
@@ -161,5 +164,174 @@ final class WatchRuns {
     /** Name of the account that sent the request, "" when none. */
     static String sender(WatchResult result) {
         return result.actors().stream().filter(WatchResult.Actor::triggering).map(WatchResult.Actor::name).findFirst().orElse("");
+    }
+
+    // ── Run table (one run: accounts × observations) ──────────────────────────────────────────────
+
+    /**
+     * One run laid out for reading: a row per account, a column per observation.
+     *
+     * @param time         "HH:mm:ss"
+     * @param request      e.g. "POST https://bank/api/transfer", or the run's source
+     * @param sender       account that sent it, "" when none
+     * @param params       request parameters, "name = value"
+     * @param observations column names
+     * @param accounts     row accounts (name, triggering)
+     * @param cells        [account][observation]
+     */
+    record RunTable(String time, String request, String sender, List<String> params, List<String> observations,
+                    List<Account> accounts, List<List<Cell>> cells) {
+    }
+
+    static RunTable runTable(WatchDefinition watch, WatchResultHistory.Entry entry) {
+        List<Account> accounts = accounts(entry.result());
+        List<List<Cell>> cells = new ArrayList<>();
+        for (Account account : accounts) {
+            List<Cell> row = new ArrayList<>();
+            for (WatchObservation observation : watch.observations()) row.add(cell(observation, account.before(), account.after()));
+            cells.add(row);
+        }
+        return new RunTable(WatchResultHistory.time(entry.receivedAtMillis()), request(entry), sender(entry.result()),
+                params(entry.trigger()), watch.observations().stream().map(WatchObservation::name).toList(), accounts, cells);
+    }
+
+    // ── Ledger (one line per request) ─────────────────────────────────────────────────────────────
+
+    /** One ledger column: an account's change of one observation. */
+    record LedgerColumn(String account, String observation) {
+        String title() {
+            return account.isEmpty() ? "Δ " + observation : account + " Δ " + observation;
+        }
+    }
+
+    /**
+     * One request.
+     *
+     * @param entry   the run
+     * @param time    "HH:mm:ss"
+     * @param request e.g. "POST https://bank/api/transfer"
+     * @param sender  account that sent it, "" when none
+     * @param params  "name = value, …"
+     * @param cells   one per column of the ledger, null when that run did not have the account
+     */
+    record LedgerRow(WatchResultHistory.Entry entry, String time, String request, String sender, String params, List<Cell> cells) {
+    }
+
+    record Ledger(List<LedgerColumn> columns, List<LedgerRow> rows) {
+    }
+
+    /**
+     * Every run made around a live request, newest first, with each account's change per observation.
+     *
+     * @param hideUnchanged leave out columns that are unchanged (or missing) in every row
+     */
+    static Ledger ledger(WatchDefinition watch, List<WatchResultHistory.Entry> timeline, boolean hideUnchanged) {
+        List<WatchResultHistory.Entry> requests = new ArrayList<>();
+        for (int i = timeline.size() - 1; i >= 0; i--) {
+            if (timeline.get(i).kind() == WatchResultHistory.Kind.PASSIVE) requests.add(timeline.get(i));
+        }
+        List<String> accountNames = new ArrayList<>();
+        List<Map<String, Account>> byName = new ArrayList<>();
+        for (WatchResultHistory.Entry entry : requests) {
+            Map<String, Account> accounts = new LinkedHashMap<>();
+            for (Account account : accounts(entry.result())) {
+                accounts.put(account.name(), account);
+                if (!accountNames.contains(account.name())) accountNames.add(account.name());
+            }
+            byName.add(accounts);
+        }
+        List<LedgerColumn> columns = new ArrayList<>();
+        for (String account : accountNames) {
+            for (WatchObservation observation : watch.observations()) columns.add(new LedgerColumn(account, observation.name()));
+        }
+        List<List<Cell>> grid = new ArrayList<>();
+        for (Map<String, Account> accounts : byName) {
+            List<Cell> row = new ArrayList<>();
+            for (LedgerColumn column : columns) {
+                Account account = accounts.get(column.account());
+                WatchObservation observation = watch.observations().stream()
+                        .filter(o -> o.name().equals(column.observation())).findFirst().orElseThrow();
+                row.add(account == null ? null : cell(observation, account.before(), account.after()));
+            }
+            grid.add(row);
+        }
+        List<Integer> kept = new ArrayList<>();
+        for (int c = 0; c < columns.size(); c++) {
+            final int column = c;
+            if (!hideUnchanged || grid.stream().anyMatch(row -> row.get(column) != null && !row.get(column).zero())) kept.add(c);
+        }
+        List<LedgerRow> rows = new ArrayList<>();
+        for (int r = 0; r < requests.size(); r++) {
+            WatchResultHistory.Entry entry = requests.get(r);
+            List<Cell> cells = new ArrayList<>();
+            for (int c : kept) cells.add(grid.get(r).get(c));
+            rows.add(new LedgerRow(entry, WatchResultHistory.time(entry.receivedAtMillis()), request(entry),
+                    sender(entry.result()), String.join(", ", params(entry.trigger())), cells));
+        }
+        return new Ledger(kept.stream().map(columns::get).toList(), rows);
+    }
+
+    /** Signed change for the ledger: "+0.0024", "-10", "0", "changed", "—" (account missing). */
+    static String signed(Cell cell) {
+        if (cell == null) return "—";
+        if (cell.delta() != null) return (cell.delta().signum() > 0 ? "+" : "") + plain(cell.delta());
+        return cell.changed() ? "changed" : "0";
+    }
+
+    /** The ledger as CSV (RFC 4180 quoting), columns as shown. */
+    static String csv(Ledger ledger) {
+        StringBuilder out = new StringBuilder();
+        List<String> header = new ArrayList<>(List.of("Time", "Request", "From", "Parameters"));
+        ledger.columns().forEach(c -> header.add(c.title()));
+        appendCsv(out, header);
+        for (LedgerRow row : ledger.rows()) {
+            List<String> line = new ArrayList<>(List.of(row.time(), row.request(), row.sender(), row.params()));
+            row.cells().forEach(cell -> line.add(signed(cell)));
+            appendCsv(out, line);
+        }
+        return out.toString();
+    }
+
+    private static void appendCsv(StringBuilder out, List<String> fields) {
+        for (int i = 0; i < fields.size(); i++) {
+            String field = fields.get(i);
+            if (i > 0) out.append(',');
+            if (field.matches("(?s).*[\",\r\n].*")) out.append('"').append(field.replace("\"", "\"\"")).append('"');
+            else out.append(field);
+        }
+        out.append("\r\n");
+    }
+
+    // ── Decimal alignment ─────────────────────────────────────────────────────────────────────────
+
+    private static final Pattern DECIMAL = Pattern.compile("[+\\-−]?[0-9][0-9,  ]*(\\.[0-9]+)?");
+    /** Same width as a digit in most fonts, so right-aligned numbers line up on the decimal point. */
+    static final char FIGURE_SPACE = '\u2007';
+
+    /**
+     * Pads decimal numbers of one column on the right with figure spaces so that, right-aligned, their decimal
+     * points line up ("100000.00", "25.0024" → "100000.00\u2007\u2007", "25.0024"). Non-numbers are left alone.
+     */
+    static List<String> alignDecimals(List<String> column) {
+        int fraction = 0;
+        for (String value : column) fraction = Math.max(fraction, fractionWidth(value));
+        List<String> out = new ArrayList<>();
+        for (String value : column) {
+            int own = fractionWidth(value);
+            if (own < 0 || fraction == 0) {
+                out.add(value);
+                continue;
+            }
+            int pad = own == 0 ? fraction + 1 : fraction - own; // + 1 for the missing point
+            out.add(value + String.valueOf(FIGURE_SPACE).repeat(pad));
+        }
+        return out;
+    }
+
+    /** Digits after the point, 0 for an integer, -1 when not a plain decimal number. */
+    private static int fractionWidth(String value) {
+        if (value == null || !DECIMAL.matcher(value.strip()).matches()) return -1;
+        int dot = value.indexOf('.');
+        return dot < 0 ? 0 : value.strip().length() - value.strip().indexOf('.') - 1;
     }
 }
