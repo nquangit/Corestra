@@ -7,12 +7,14 @@ Mặc định tính năng **tắt**. Tick **Enable global retry** rồi nhấn *
 ## 1. Ba tầng cấu hình
 
 ```text
-Profile (chọn theo request)          ← thử từ trên xuống, profile đầu tiên khớp được dùng
+Profile (chọn theo request)          ← thử từ trái sang phải, profile đầu tiên khớp được dùng
  └─ Rule (quyết định theo response)  ← thử từ trên xuống, rule đầu tiên khớp quyết định
      └─ Điều kiện (group)            ← cùng group = AND, khác group = OR
 ```
 
 ### Profile
+
+Các profile là **dải tab** phía trên form, theo thứ tự ưu tiên (tab trái nhất được thử trước). Chấm xanh = profile bật, chấm xám = tắt. Tab **+** tạo profile mới; double-click tab để đổi tên tại chỗ (Enter lưu, Esc huỷ); kéo tab để đổi thứ tự; chuột phải: Rename, Duplicate, Move left/right, Delete…, Clear all…. Chưa có profile nào thì view hiện thẻ "No retry profiles" với nút **+ New profile**. Mọi thay đổi vẫn chỉ được lưu khi nhấn **Save**.
 
 Mỗi profile gồm:
 
@@ -28,7 +30,7 @@ Mỗi profile gồm:
 | Max total wait per request | Tổng thời gian chờ tối đa cho một request |
 | Host cooldown | Khi host đang bị retry, các request khác tới host đó chờ trước khi gửi |
 
-Ví dụ: cùng `api.example.com` nhưng `/login` cần rule khác `/api/v2` → tạo hai profile, profile cụ thể hơn đặt **trên**. Một profile "Default" không lọc host đặt cuối cùng.
+Ví dụ: cùng `api.example.com` nhưng `/login` cần rule khác `/api/v2` → tạo hai profile, profile cụ thể hơn đặt **bên trái**. Một profile "Default" không lọc host đặt cuối cùng (phải nhất).
 
 ### Rule
 
