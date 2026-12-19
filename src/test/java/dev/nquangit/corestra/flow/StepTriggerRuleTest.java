@@ -43,17 +43,36 @@ class StepTriggerRuleTest {
     }
 
     @Test
-    void fromTemplatePrePopulatesHostAndPathCriteria() {
+    void fromTemplatePrePopulatesMethodHostAndPathCriteria() {
         StoredRequestTemplate template = new StoredRequestTemplate(
                 "GET", "https", "api.example.com", 443, "/v1/login?t=1", List.of(), "");
         StepTriggerRule rule = StepTriggerRule.fromTemplate(template);
 
         assertFalse(rule.enabled(), "should start disabled");
-        assertEquals(2, rule.criteria().size());
-        assertEquals(MatchType.HOST, rule.criteria().get(0).type());
-        assertEquals(MatchType.PATH, rule.criteria().get(1).type());
+        assertEquals(3, rule.criteria().size());
+        assertEquals(MatchType.METHOD, rule.criteria().get(0).type());
+        assertEquals("Method is GET", rule.criteria().get(0).describe());
+        assertEquals(MatchType.HOST, rule.criteria().get(1).type());
+        assertEquals(MatchType.PATH, rule.criteria().get(2).type());
         // Path criterion must NOT include query string
-        assertFalse(rule.criteria().get(1).pattern().contains("?"));
+        assertFalse(rule.criteria().get(2).pattern().contains("?"));
+        assertTrue(rule.matchesRequest("PROXY", "GET", "api.example.com", "/v1/login", "t=2", List.of(), ""));
+        assertFalse(rule.matchesRequest("PROXY", "POST", "api.example.com", "/v1/login", "t=2", List.of(), ""));
+        assertEquals(List.of(), StepTriggerRule.criteriaFromTemplate(null));
+    }
+
+    @Test
+    void aggregationRoundTripsAndAbsentMeansDisabled() throws Exception {
+        ObjectMapper mapper = new ObjectMapper();
+        TriggerAggregation agg = new TriggerAggregation(true, AggregationPlan.Mode.APPEND_SELECTED_EXTRACTS,
+                List.of("s1", "s2"), List.of("token"));
+        StepTriggerRule rule = new StepTriggerRule(true, List.of("PROXY"), List.of()).withAggregation(agg);
+        String json = mapper.writeValueAsString(rule);
+        assertEquals(rule, mapper.readValue(json, StepTriggerRule.class));
+        assertNotEquals(rule, rule.withAggregation(TriggerAggregation.disabled()));
+        assertEquals(TriggerAggregation.disabled(), mapper.readValue("{\"enabled\":true}", StepTriggerRule.class).aggregation());
+        assertEquals(agg, rule.withCriteria(List.of()).aggregation(), "copies keep the aggregation");
+        assertEquals(AggregationPlan.Mode.APPEND_SELECTED_EXTRACTS, AggregationPlan.Mode.values()[2], "mode values appended only");
     }
 
     // ── MatchCriterion.matches ─────────────────────────────────────────────────

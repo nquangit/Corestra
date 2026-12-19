@@ -57,6 +57,7 @@ public final class StepTriggerRule {
     private final List<String> sessionOrigins;
     private final TriggerInputBindings inputBindings;
     private final MatchMode matchMode;
+    private final TriggerAggregation aggregation;
 
     /** Creates a trigger with optional execution-wide session inheritance and exact extra origins. */
     @JsonCreator
@@ -69,7 +70,9 @@ public final class StepTriggerRule {
             @JsonProperty("inheritSession") boolean inheritSession,
             @JsonProperty("sessionOrigins") List<String> sessionOrigins,
             @JsonProperty("inputBindings") TriggerInputBindings inputBindings,
-            @JsonProperty("matchMode") MatchMode matchMode) {
+            @JsonProperty("matchMode") MatchMode matchMode,
+            @JsonProperty("aggregation") TriggerAggregation aggregation) {
+        this.aggregation = Objects.requireNonNullElse(aggregation, TriggerAggregation.disabled());
         this.matchMode = Objects.requireNonNullElse(matchMode, MatchMode.ALL);
         this.inputBindings = Objects.requireNonNullElseGet(inputBindings, TriggerInputBindings::none);
         this.inheritSession = inheritSession;
@@ -82,6 +85,13 @@ public final class StepTriggerRule {
         this.scope = scope != null ? scope : ExecutionScope.MATCHED_STEP;
         String rawStopId = stopAtStepId == null ? "" : stopAtStepId.strip();
         this.stopAtStepId = (this.scope == ExecutionScope.STOP_AT_STEP) ? rawStopId : "";
+    }
+
+    /** Creates a trigger without live-response aggregation. */
+    public StepTriggerRule(boolean enabled, List<String> tools, List<MatchCriterion> criteria, ExecutionScope scope,
+                           String stopAtStepId, boolean inheritSession, List<String> origins, TriggerInputBindings inputs,
+                           MatchMode matchMode) {
+        this(enabled, tools, criteria, scope, stopAtStepId, inheritSession, origins, inputs, matchMode, null);
     }
 
     /** Creates a trigger whose criteria are all required (match mode ALL). */
@@ -122,31 +132,36 @@ public final class StepTriggerRule {
     }
 
     /**
-     * Returns a disabled rule pre-populated with HOST and PATH criteria derived from a captured
-     * request template. The patterns are literal (via {@link Pattern#quote}) so they match the
-     * exact host and path of the original request.
+     * Returns a disabled rule pre-populated with {@link #criteriaFromTemplate} (Method, Host, Path of the captured
+     * request).
      *
      * @param template the captured request template
      * @return a pre-populated, disabled rule
      */
     public static StepTriggerRule fromTemplate(StoredRequestTemplate template) {
-        if (template == null) return disabled();
+        return new StepTriggerRule(false, List.of(), criteriaFromTemplate(template));
+    }
 
+    /**
+     * Match rules that recognise the request of {@code template}: exact Method, then Host and Path (no query), all
+     * literal ({@link Pattern#quote}, method anchored); empty parts are skipped and a null template gives none.
+     */
+    public static List<MatchCriterion> criteriaFromTemplate(StoredRequestTemplate template) {
+        if (template == null) return List.of();
         List<MatchCriterion> criteria = new ArrayList<>();
-
+        String method = methodPattern(template.method() == null ? List.of() : List.of(template.method()));
+        if (!method.isEmpty()) criteria.add(new MatchCriterion(MatchCriterion.MatchType.METHOD, "", method));
         String host = template.host();
         if (host != null && !host.isEmpty()) {
             criteria.add(new MatchCriterion(MatchCriterion.MatchType.HOST, "", Pattern.quote(host)));
         }
-
         String pathAndQuery = template.pathAndQuery() != null ? template.pathAndQuery() : "";
         int qIdx = pathAndQuery.indexOf('?');
         String pathOnly = qIdx >= 0 ? pathAndQuery.substring(0, qIdx) : pathAndQuery;
         if (!pathOnly.isEmpty()) {
             criteria.add(new MatchCriterion(MatchCriterion.MatchType.PATH, "", Pattern.quote(pathOnly)));
         }
-
-        return new StepTriggerRule(false, List.of(), List.copyOf(criteria));
+        return List.copyOf(criteria);
     }
 
     // ── Accessors ─────────────────────────────────────────────────────────────
@@ -157,6 +172,20 @@ public final class StepTriggerRule {
     public ExecutionScope scope() { return scope; }
     public String stopAtStepId() { return stopAtStepId; }
     public MatchMode matchMode() { return matchMode; }
+    /** What this trigger adds to the live response; {@link TriggerAggregation#disabled()} when absent. */
+    public TriggerAggregation aggregation() { return aggregation; }
+
+    /** Copy with another live-response aggregation; every other field is kept. */
+    public StepTriggerRule withAggregation(TriggerAggregation value) {
+        return new StepTriggerRule(enabled, allowedToolTypes, criteria, scope, stopAtStepId, inheritSession, sessionOrigins,
+                inputBindings, matchMode, value);
+    }
+
+    /** Copy with other match rules; every other field is kept. */
+    public StepTriggerRule withCriteria(List<MatchCriterion> value) {
+        return new StepTriggerRule(enabled, allowedToolTypes, value, scope, stopAtStepId, inheritSession, sessionOrigins,
+                inputBindings, matchMode, aggregation);
+    }
 
     // ── Matching ──────────────────────────────────────────────────────────────
 
@@ -225,12 +254,13 @@ public final class StepTriggerRule {
                 && Objects.equals(criteria, that.criteria)
                 && scope == that.scope
                 && Objects.equals(stopAtStepId, that.stopAtStepId)
-                && matchMode == that.matchMode;
+                && matchMode == that.matchMode
+                && aggregation.equals(that.aggregation);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(enabled, allowedToolTypes, criteria, scope, stopAtStepId, inheritSession, sessionOrigins, inputBindings, matchMode);
+        return Objects.hash(enabled, allowedToolTypes, criteria, scope, stopAtStepId, inheritSession, sessionOrigins, inputBindings, matchMode, aggregation);
     }
 
     @Override
