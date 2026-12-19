@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.nquangit.corestra.access.evaluate.JsonPathSelector;
 import dev.nquangit.corestra.http.transform.JsonCast;
+import dev.nquangit.corestra.http.transform.ValueTransformService;
 import java.util.*;
 
 /** Copies a flow and its explicit child-flow dependencies into independent, editable manual drafts. */
@@ -39,10 +40,11 @@ public final class ManualFlowImporter {
         List<String> notices = new ArrayList<>(); List<FlowDefinition> drafts = new ArrayList<>();
         for (String oldId : order) {
             FlowDefinition flow = source.get(oldId);
+            Map<String, String> defaults = new LinkedHashMap<>(flow.rules() == null ? Map.of() : flow.rules().defaultVariables());
             Map<String, String> stepIds = new HashMap<>(); flow.steps().forEach(s -> stepIds.put(s.id(), UUID.randomUUID().toString()));
             List<FlowStep> steps = new ArrayList<>();
             for (FlowStep step : flow.steps()) {
-                var converted = convert(step, notices);
+                var converted = convert(step, notices, defaults);
                 var actions = step.conditionActionRules().stream().map(rule -> new StepConditionActionRule(rule.id(), rule.name(), rule.enabled(),
                         rule.matchPolicy(), rule.conditions(), rule.actions().stream().map(a -> {
                             Map<String, String> params = new LinkedHashMap<>(a.parameters());
@@ -56,7 +58,8 @@ public final class ManualFlowImporter {
                         step.includeInAggregation(), actions, step.sendModeOverride()).withOrganizerLog(step.organizerLog()));
             }
             drafts.add(new FlowDefinition(ids.get(oldId), flow.name() + " (manual)", flow.description(), true, steps,
-                    flow.rules().withTargetRules(List.of()), AggregationPlan.disabled(), FlowTriggerConfig.none()));
+                    (flow.rules() == null ? FlowRuleSet.empty() : flow.rules()).withTargetRules(List.of()).withDefaultVariables(defaults),
+                    AggregationPlan.disabled(), FlowTriggerConfig.none()));
         }
         return new Result(drafts, notices);
     }
@@ -78,12 +81,16 @@ public final class ManualFlowImporter {
     public FlowDefinition inlineChangedInjectRules(FlowDefinition before, FlowDefinition after) {
         Map<String, FlowStep> old = new HashMap<>(); before.steps().forEach(s -> old.put(s.id(), s));
         List<String> ignored = new ArrayList<>();
+        FlowRuleSet baseRules = after.rules() == null ? FlowRuleSet.empty() : after.rules();
+        Map<String, String> defaults = new LinkedHashMap<>(baseRules.defaultVariables());
         List<FlowStep> steps = after.steps().stream().map(s -> old.containsKey(s.id()) && old.get(s.id()).injectRules().equals(s.injectRules())
-                ? s : convert(s, ignored)).toList();
-        return new FlowDefinition(after.id(), after.name(), after.description(), after.enabled(), steps, after.rules(), after.aggregation(), after.triggerConfig());
+                ? s : convert(s, ignored, defaults)).toList();
+        FlowRuleSet rules = after.rules();
+        if (!defaults.equals(baseRules.defaultVariables())) rules = baseRules.withDefaultVariables(defaults);
+        return new FlowDefinition(after.id(), after.name(), after.description(), after.enabled(), steps, rules, after.aggregation(), after.triggerConfig());
     }
 
-    private FlowStep convert(FlowStep step, List<String> notices) {
+    private FlowStep convert(FlowStep step, List<String> notices, Map<String, String> defaultVariables) {
         StoredRequestTemplate t = step.requestTemplate();
         var mutable = new InjectionService.MutableHttpRequest(t.method() + " " + t.pathAndQuery() + " HTTP/1.1", t.headerLines(), t.body());
         Map<String, String> markers = new LinkedHashMap<>(); List<InjectRule> remaining = new ArrayList<>(); boolean keepRest = false;
@@ -101,11 +108,23 @@ public final class ManualFlowImporter {
                             : List.of(jsonEncoding(mutable.body(), rule.targetSelector()));
                     default -> List.of();
                 };
-                if (rule.valueSourceType() == InjectRule.ValueSourceType.VARIABLE) {
-                    if (rule.valueSourceKey().chars().anyMatch(c -> Character.isWhitespace(c) || c == '|' || c == '{' || c == '}')) throw new IllegalArgumentException();
+                boolean sendTimeStatic = rule.valueSourceType() == InjectRule.ValueSourceType.STATIC
+                        && ValueTransformService.sendTimeOnlyError(rule.transformChain()).isPresent();
+                if (rule.valueSourceType() == InjectRule.ValueSourceType.STATIC && !sendTimeStatic
+                        && rule.transformChain().stream().anyMatch(s -> s != null && (s.contains("{{") || s.contains("}}"))))
+                    throw new IllegalArgumentException(); // transform arguments resolve per send: keep the rule in Rules
+                if (rule.valueSourceType() == InjectRule.ValueSourceType.VARIABLE || sendTimeStatic) {
+                    String key = rule.valueSourceKey();
+                    if (sendTimeStatic) {
+                        if (rule.transformChain().stream().anyMatch(s -> s != null && (s.contains("|") || s.contains("{") || s.contains("}"))))
+                            throw new IllegalArgumentException();
+                        key = staticVariableKey(rule, defaultVariables);
+                    }
+                    if (key.chars().anyMatch(c -> Character.isWhitespace(c) || c == '|' || c == '{' || c == '}')) throw new IllegalArgumentException();
                     var chain = new ArrayList<>(rule.transformChain()); chain.addAll(encoding);
                     if (chain.stream().anyMatch(s -> s.contains("|") || s.contains("{{") || s.contains("}}"))) throw new IllegalArgumentException();
-                    expression = "{{" + rule.valueSourceKey() + (chain.isEmpty() ? "" : "|" + String.join("|", chain)) + "}}";
+                    if (sendTimeStatic) defaultVariables.put(key, Objects.requireNonNullElse(rule.staticValue(), ""));
+                    expression = "{{" + key + (chain.isEmpty() ? "" : "|" + String.join("|", chain)) + "}}";
                 } else if (rule.valueSourceType() == InjectRule.ValueSourceType.TEMPLATE && rule.transformChain().isEmpty() && encoding.isEmpty()) {
                     if (dev.nquangit.corestra.flow.rule.InjectValueTemplate.variableKeys(rule.staticValue()).stream().anyMatch(k -> k.contains("|"))) throw new IllegalArgumentException();
                     expression = rule.staticValue();
@@ -129,6 +148,17 @@ public final class ManualFlowImporter {
                 mutable.headers().stream().filter(h -> !h.regionMatches(true, 0, "Content-Length:", 0, 15)).map(h -> replaceMarkers(h, markers)).toList(),
                 replaceMarkers(mutable.body(), markers));
         return step.withRequestTemplate(request).withInjectRules(remaining);
+    }
+
+
+    /** A readable flow default-variable key for a static rule whose chain runs at send time; suffixed on collision. */
+    private static String staticVariableKey(InjectRule rule, Map<String, String> defaults) {
+        String name = Objects.requireNonNullElse(rule.name(), "").strip().toLowerCase(Locale.ROOT)
+                .replaceAll("[^a-z0-9_.-]+", "_").replaceAll("^_+|_+$", "");
+        String base = "static." + (name.isEmpty() ? "rule" : name);
+        String key = base;
+        for (int suffix = 2; defaults.containsKey(key); suffix++) key = base + "_" + suffix;
+        return key;
     }
 
     /** The cast keeping the JSON type of the field the rule writes (number, bool, json); strings get jsonEscape. */
