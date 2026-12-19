@@ -229,6 +229,30 @@ class CorestraSessionHttpHandlerTest {
     }
 
     @Test
+    void pausedLiveHandlingInjectsAndExtractsNothing() {
+        SessionInjectionRule bearer = new SessionInjectionRule("auth", true, InjectRule.Target.REQUEST_HEADER,
+                "Authorization", "Bearer {{session.accessToken}}", InjectRule.WriteStrategy.OVERWRITE, List.of());
+        repository.saveProfile(profile("", List.of(bearer)));
+        java.util.concurrent.atomic.AtomicBoolean paused = new java.util.concurrent.atomic.AtomicBoolean(true);
+        handler.setLivePaused(paused::get);
+
+        assertNull(handler.handleHttpRequestToBeSent(request(150, "/api", List.of())).request().headerValue("Authorization"));
+        handler.handleHttpResponseReceived(response(150, request(150, "/api", List.of()), "rotated"));
+        assertEquals("old", stateToken(), "no live extraction while paused");
+
+        // In flight when paused: the response is not processed either.
+        paused.set(false);
+        handler.handleHttpRequestToBeSent(request(151, "/api", List.of()));
+        paused.set(true);
+        handler.handleHttpResponseReceived(response(151, request(151, "/api", List.of()), "rotated"));
+        assertEquals("old", stateToken());
+
+        paused.set(false);
+        assertEquals("Bearer old", handler.handleHttpRequestToBeSent(request(152, "/api", List.of())).request()
+                .headerValue("Authorization"));
+    }
+
+    @Test
     void responseWithoutRequestContextCannotChangeSessionState() {
         handler.handleHttpResponseReceived(response(104, request(104, "/api", List.of()), "unknown"));
         assertEquals("old", stateToken());

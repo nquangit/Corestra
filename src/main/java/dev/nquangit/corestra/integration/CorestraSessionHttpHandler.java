@@ -55,6 +55,7 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
     private volatile HttpClient retrySender;
     private final Predicate<SessionTrafficContext> captureSession;
     private CorestraTrafficOrigin origin;
+    private volatile java.util.function.BooleanSupplier livePaused = () -> false;
 
     /**
      * Creates a Session Handler HTTP integration.
@@ -110,6 +111,11 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
         this.retentionMillis = retentionMillis;
     }
 
+    /** While {@code paused} returns true, live traffic passes through untouched: no injection, extraction or re-login. */
+    public void setLivePaused(java.util.function.BooleanSupplier paused) {
+        this.livePaused = Objects.requireNonNull(paused, "paused");
+    }
+
     /**
      * Applies matching session injection rules before a request is sent.
      *
@@ -139,6 +145,10 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                 debug("Skipped: Corestra's own request", () -> CorestraLog.details("Request", describe(requestToBeSent),
                         "Reason", origin != null && origin.owns(requestToBeSent) ? "Corestra-origin send"
                                 : SessionGuard.isActive() ? "inside a Corestra session/auth run (guard)" : "Auto Trigger proxy pipeline"));
+                return RequestToBeSentAction.continueWith(withoutActorHeader(requestToBeSent));
+            }
+            if (livePaused.getAsBoolean()) {
+                debug("Skipped: live session handling is paused", () -> CorestraLog.details("Request", describe(requestToBeSent)));
                 return RequestToBeSentAction.continueWith(withoutActorHeader(requestToBeSent));
             }
             SessionTrafficContext context = requestContext(requestToBeSent);
@@ -382,7 +392,7 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
             // The initiating request may be a copy, and AutoTrigger removes the proxy marker
             // before transmission. Only requests admitted here may update live session state.
             SessionRequestMarker marker = takeGeneration(responseReceived.messageId());
-            if (closed || marker == null) {
+            if (closed || marker == null || livePaused.getAsBoolean()) {
                 return ResponseReceivedAction.continueWith(responseReceived);
             }
             HttpRequest initiating = responseReceived.initiatingRequest();
