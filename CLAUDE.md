@@ -330,7 +330,9 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   uses the matched step's aggregation (waits for downstream only when an included step is downstream). `FlowSerializer` migrates
   an enabled flow `AggregationPlan` into the triggers it applied to (included = `includeInAggregation` steps), then stores it
   disabled; `FlowDefinition.aggregation`/`FlowStep.includeInAggregation` are read-only legacy. No flow Aggregation page.
-  If/Then rows: `ConditionActionText` sentences + last-run pill. Target view (`StepTargetPanel`): pill + one line + check box
+  If/Then rows: `ConditionActionText` sentences + last-run pill; add/edit opens the inline card editor `ConditionActionEditorPage`
+  (no dialog; When cards All/Any, Then cards, ⋮ menus, same Save/Discard/Keep editing + selection veto + Ctrl+S as the rule page;
+  `ConditionActionPanel` implements `ui.component.UnsavedChanges`, which drawers read to stash instead of close). Target view (`StepTargetPanel`): pill + one line + check box
   "Override the target for this step" (tick = rule from the matching flow rule or captured origin; untick confirms "Use the
   flow target instead?") over the embedded `TargetRuleForm` (text fields save on focus loss/Enter, combos/check boxes at once,
   only when valid; state line "Saved · …"/error; live preview). Flow settings Target page = rule table + the same inline form

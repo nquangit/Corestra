@@ -200,7 +200,8 @@ Do not restore the historical left-tab
 layout unless the requested UI change calls for it.
 
 Flowise contains per-flow tabs; each has a left column (one-line reorderable/toggleable step
-rows over the Rules tab; Target, If/Then and Trigger are rail views) and Burp-native request | response editors
+rows over the Rules tab; Target, If/Then and Trigger are rail views; If/Then rules are edited on an inline card page,
+`ConditionActionEditorPage`, and the view implements `ui.component.UnsavedChanges`) and Burp-native request | response editors
 at full height on the right. Authentication
 contains the shared Auth Providers and Auth Profiles. Access Testing contains Data Profiles,
 Templates, Flow Targets, Evaluation Profiles, Matrix and Results tabs.
