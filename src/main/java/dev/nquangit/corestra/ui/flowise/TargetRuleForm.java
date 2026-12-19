@@ -50,21 +50,21 @@ final class TargetRuleForm extends JPanel {
     private TargetRule saved;
     private boolean loading;
     private Consumer<TargetRule> onCommit = rule -> { };
-    final JTextField nameField = new JTextField(22);
+    final JTextField nameField = new JTextField(12);
     final JCheckBox enabledBox = new JCheckBox("Enabled");
     final JComboBox<String> matchMode = new JComboBox<>(new String[]{ANY, GLOB, REGEX});
-    final JTextField matchField = new JTextField(28);
-    final JTextField connectField = new JTextField(38);
+    final JTextField matchField = new JTextField(12);
+    final JTextField connectField = new JTextField(16);
     final JCheckBox pathBox = new JCheckBox("Take path + query from the URL");
     final JComboBox<String> hostMode = new JComboBox<>(HOST_LABELS);
-    final JTextField hostField = new JTextField(24);
+    final JTextField hostField = new JTextField(12);
     final JComboBox<String> sniMode = new JComboBox<>(SNI_LABELS);
-    final JTextField sniField = new JTextField(24);
+    final JTextField sniField = new JTextField(12);
     /** "Saved" (muted) or the validation error (red). */
-    final WrappedText stateLine = new WrappedText(" ", 620) {
+    final WrappedText stateLine = new WrappedText(" ", 300) {
         @Override public Color getForeground() { return error() == null ? UiPalette.muted() : UiPalette.Tone.BAD.foreground(); }
     };
-    private final JTextArea preview = new JTextArea(5, 60);
+    private final JTextArea preview = new JTextArea(5, 20); // small preferred widths: the form lives in a drawer and fills it (fields stretch)
 
     TargetRuleForm(FlowDefinition flow, FlowStep stepOrNull, TargetRule existing) {
         super(new GridBagLayout());
@@ -85,7 +85,7 @@ final class TargetRuleForm extends JPanel {
         matchLabel.setVisible(stepOrNull == null);
         match.setVisible(stepOrNull == null);
         addRow(row++, "Connect to", connectField);
-        addWide(row++, new WrappedText("Origin or full URL · {{var}} · {{var | urlOrigin}} · $1 from Regex", 620));
+        addWide(row++, new WrappedText("Origin or full URL · {{var}} · {{var | urlOrigin}} · $1 from Regex", 300));
         addWide(row++, pathBox);
 
         JPanel host = new JPanel(new GridBagLayout());
@@ -96,7 +96,7 @@ final class TargetRuleForm extends JPanel {
         sni.add(sniMode, constraints(0, 0, 1, 1, 0));
         sni.add(sniField, constraints(1, 0, 1, 1, 1));
         addRow(row++, "SNI", sni);
-        addWide(row++, new WrappedText("Custom SNI needs the Montoya send mode.", 620));
+        addWide(row++, new WrappedText("Custom SNI needs the Montoya send mode.", 300));
 
         stateLine.setName("targetRuleState");
         addWide(row++, stateLine);

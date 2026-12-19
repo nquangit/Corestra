@@ -258,6 +258,25 @@ class OverlayHostTest {
         h.dispose();
     }
 
+    @Test
+    void aViewLastShownUnderAnotherThemeGetsFreshDelegatesWhenItOpens() throws Exception {
+        int[] updates = {0};
+        JLabel view = new JLabel("view") {
+            @Override public void updateUI() { super.updateUI(); updates[0]++; }
+        };
+        updates[0] = 0;
+        Drawer.open(anchor, new Drawer.Spec("view").body(view)).dispose();
+        settle();
+        assertEquals(0, updates[0], "made under the current look and feel: left alone");
+        view.putClientProperty("corestra.drawer.lookAndFeel", new Object()); // as if shown before a theme switch
+        Drawer.open(anchor, new Drawer.Spec("view").body(view)).dispose();
+        settle();
+        assertEquals(1, updates[0], "stale delegates rebuilt once");
+        Drawer.open(anchor, new Drawer.Spec("view").body(view)).dispose();
+        settle();
+        assertEquals(1, updates[0], "not again while the theme is unchanged");
+    }
+
     private static java.awt.event.MouseEvent press(Component source) {
         return new java.awt.event.MouseEvent(source, java.awt.event.MouseEvent.MOUSE_PRESSED, 0, 0, 1, 1, 1, false);
     }

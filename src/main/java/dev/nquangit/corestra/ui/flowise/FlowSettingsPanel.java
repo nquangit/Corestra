@@ -161,10 +161,15 @@ public final class FlowSettingsPanel extends JPanel {
             part.setAlignmentX(LEFT_ALIGNMENT);
             targetEditor.add(part);
         }
-        JPanel targetEditorTop = new JPanel(new BorderLayout());
+        // Tracks the viewport width so fields and the preview never run past the drawer.
+        JPanel targetEditorTop = new dev.nquangit.corestra.ui.component.WidthTrackingPanel(new BorderLayout());
         targetEditorTop.add(targetEditor, BorderLayout.NORTH);
-        JSplitPane targetSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, targetList, new JScrollPane(targetEditorTop));
-        targetSplit.setResizeWeight(0.35);
+        JScrollPane targetEditorScroll = new JScrollPane(targetEditorTop,
+                JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        targetEditorScroll.setBorder(BorderFactory.createEmptyBorder());
+        targetEditorScroll.getVerticalScrollBar().setUnitIncrement(16);
+        JSplitPane targetSplit = new dev.nquangit.corestra.ui.component.ProportionalSplitPane(
+                JSplitPane.VERTICAL_SPLIT, targetList, targetEditorScroll, 0.3);
         targetSplit.setBorder(BorderFactory.createEmptyBorder());
         targetPage = targetSplit;
         targetFormHost.setVisible(false);

@@ -116,6 +116,14 @@ public final class Drawer {
             return this;
         }
 
+        /** The caller's components (body or section pages): they may outlive one drawer and miss a theme change. */
+        List<Component> contents() {
+            List<Component> out = new ArrayList<>();
+            if (sections.isEmpty() && body != null) out.add(body);
+            for (Section s : sections) out.add(s.component());
+            return out;
+        }
+
         /** Pages with a left nav; the first is selected on open. */
         public Spec sections(List<Section> sections) {
             this.sections = List.copyOf(sections);
