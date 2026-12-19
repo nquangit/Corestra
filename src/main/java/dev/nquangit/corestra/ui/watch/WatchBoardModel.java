@@ -45,11 +45,11 @@ final class WatchBoardModel {
      *
      * @param name     observation name
      * @param lines    one per account (one unnamed line for a watch without accounts)
-     * @param spark    last numeric values (oldest first) of the first line's account
+     * @param sparks   per line (same order as {@code lines}): last numeric values of that account, oldest first
      * @param verdict  OK / BAD by the expectations for its keys in the latest run, null when none applied
      * @param changed  whether any line changed in the latest run
      */
-    record Tile(String name, List<Line> lines, List<BigDecimal> spark, Tone verdict, boolean changed) {
+    record Tile(String name, List<Line> lines, List<List<BigDecimal>> sparks, Tone verdict, boolean changed) {
     }
 
     /**
@@ -116,7 +116,7 @@ final class WatchBoardModel {
         String name = observation.name();
         boolean collection = observation.source() == WatchObservation.Source.JSON_COLLECTION
                 || observation.source() == WatchObservation.Source.REGEX_COLLECTION;
-        if (latest == null) return new Tile(name, List.of(new Line("", false, "—", "", Tone.MUTED)), List.of(), null, false);
+        if (latest == null) return new Tile(name, List.of(new Line("", false, "—", "", Tone.MUTED)), List.of(List.of()), null, false);
         List<Line> lines = new ArrayList<>();
         boolean changed = false;
         for (Account account : accounts(latest.result())) {
@@ -132,15 +132,17 @@ final class WatchBoardModel {
             if (row.verdict() == WatchResult.Verdict.FAIL || row.verdict() == WatchResult.Verdict.ERROR) verdict = Tone.BAD;
             else if (row.verdict() == WatchResult.Verdict.OK && verdict == null) verdict = Tone.OK;
         }
-        String sparkAccount = accounts(latest.result()).getFirst().id;
-        List<BigDecimal> spark = new ArrayList<>();
-        for (WatchResultHistory.Entry entry : timeline) {
-            WatchSnapshot after = afterOf(entry.result(), sparkAccount);
-            BigDecimal point = after == null ? null : collection ? BigDecimal.valueOf(count(after, name)) : number(after, name);
-            if (point != null) spark.add(point);
+        List<List<BigDecimal>> sparks = new ArrayList<>();
+        for (Account account : accounts(latest.result())) {
+            List<BigDecimal> spark = new ArrayList<>();
+            for (WatchResultHistory.Entry entry : timeline) {
+                WatchSnapshot after = afterOf(entry.result(), account.id);
+                BigDecimal point = after == null ? null : collection ? BigDecimal.valueOf(count(after, name)) : number(after, name);
+                if (point != null) spark.add(point);
+            }
+            sparks.add(spark.size() > SPARK_POINTS ? List.copyOf(spark.subList(spark.size() - SPARK_POINTS, spark.size())) : spark);
         }
-        if (spark.size() > SPARK_POINTS) spark = new ArrayList<>(spark.subList(spark.size() - SPARK_POINTS, spark.size()));
-        return new Tile(name, lines, spark, verdict, changed);
+        return new Tile(name, lines, sparks, verdict, changed);
     }
 
     private record Account(String id, String name, boolean triggering, WatchSnapshot after) {

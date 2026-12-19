@@ -63,6 +63,8 @@ final class WatchBoard extends JPanel implements Scrollable {
     static final int TILE_WIDTH = 156;
     static final int TILE_HEIGHT_BASE = 58;
     static final int LINE_HEIGHT = 16;
+    /** Width of the small per-account sparkline on a line of a multi-account tile. */
+    static final int MINI_SPARK = 40;
     static final int FLASH_MILLIS = 1_000;
     private static final long[] REFRESH = {0, 5_000, 30_000, 60_000};
 
@@ -73,8 +75,22 @@ final class WatchBoard extends JPanel implements Scrollable {
     private List<WatchBoardModel.Row> rows = List.of();
     private String expanded;
 
+    private static final String DETAIL_LAF = "corestra.watch.detailLookAndFeel";
+
+    /**
+     * The detail is off screen (no parent) until a row opens, so a Burp theme switch in between never reached it
+     * (seen in dark mode: a light Console under a dark board). Rebuild its delegates once before it is shown again.
+     */
+    void refreshDetailLook() {
+        Object laf = javax.swing.UIManager.getLookAndFeel();
+        if (detail.getClientProperty(DETAIL_LAF) == laf) return;
+        detail.putClientProperty(DETAIL_LAF, laf);
+        javax.swing.SwingUtilities.updateComponentTreeUI(detail);
+    }
+
     WatchBoard(JComponent detail, Actions actions) {
         this.detail = Objects.requireNonNull(detail);
+        detail.putClientProperty(DETAIL_LAF, javax.swing.UIManager.getLookAndFeel());
         this.actions = Objects.requireNonNull(actions);
         setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
         setBorder(BorderFactory.createEmptyBorder(4, 4, 4, 4));
@@ -151,7 +167,10 @@ final class WatchBoard extends JPanel implements Scrollable {
         top.add(tiles, BorderLayout.CENTER);
         view.add(top, BorderLayout.CENTER);
         boolean open = row.watchId().equals(expanded);
-        if (open && detail.getParent() != view) view.add(detail, BorderLayout.SOUTH);
+        if (open && detail.getParent() != view) {
+            refreshDetailLook();
+            view.add(detail, BorderLayout.SOUTH);
+        }
         else if (!open && detail.getParent() == view) view.remove(detail);
         MouseAdapter toggle = new MouseAdapter() {
             @Override public void mouseClicked(MouseEvent e) {
@@ -279,7 +298,10 @@ final class WatchBoard extends JPanel implements Scrollable {
         boolean flashing() { return flashing; }
 
         @Override public Dimension getPreferredSize() {
-            return new Dimension(TILE_WIDTH, TILE_HEIGHT_BASE + LINE_HEIGHT * Math.max(0, tile.lines().size() - 1));
+            int lines = tile.lines().size();
+            return lines > 1 // per-line sparklines replace the bottom one
+                    ? new Dimension(TILE_WIDTH + MINI_SPARK, TILE_HEIGHT_BASE - 14 + LINE_HEIGHT * (lines - 1))
+                    : new Dimension(TILE_WIDTH, TILE_HEIGHT_BASE);
         }
 
         @Override protected void paintComponent(Graphics g) {
@@ -302,10 +324,16 @@ final class WatchBoard extends JPanel implements Scrollable {
             g2.drawString(clip(tile.name(), g2.getFontMetrics(), w - 16), x, y);
             g2.setFont(getFont());
             fm = g2.getFontMetrics();
-            for (WatchBoardModel.Line line : tile.lines()) {
+            boolean perLine = tile.lines().size() > 1; // one account's trend each, never one line standing for all
+            for (int i = 0; i < tile.lines().size(); i++) {
+                WatchBoardModel.Line line = tile.lines().get(i);
                 y += LINE_HEIGHT;
                 String change = line.change();
                 int changeWidth = change.isEmpty() ? 0 : fm.stringWidth(change) + 6;
+                if (perLine) {
+                    paintSpark(g2, spark(i), w - 6 - changeWidth - MINI_SPARK, y - fm.getAscent() + 3, MINI_SPARK - 6, fm.getAscent() - 3);
+                    changeWidth += MINI_SPARK;
+                }
                 String left = (line.triggering() ? "➜ " : "") + (line.account().isEmpty() ? "" : line.account() + " ") + line.value();
                 g2.setColor(UiPalette.text());
                 g2.drawString(clip(left, fm, w - 16 - changeWidth), x, y);
@@ -314,12 +342,15 @@ final class WatchBoard extends JPanel implements Scrollable {
                     g2.drawString(change, w - 6 - fm.stringWidth(change), y);
                 }
             }
-            paintSpark(g2, x, h - 18, w - 16, 12);
+            if (!perLine) paintSpark(g2, spark(0), x, h - 18, w - 16, 12);
             g2.dispose();
         }
 
-        private void paintSpark(Graphics2D g2, int x, int y, int width, int height) {
-            List<BigDecimal> points = tile.spark();
+        private List<BigDecimal> spark(int line) {
+            return line < tile.sparks().size() ? tile.sparks().get(line) : List.of();
+        }
+
+        private static void paintSpark(Graphics2D g2, List<BigDecimal> points, int x, int y, int width, int height) {
             if (points.size() < 2) return;
             BigDecimal min = points.stream().min(BigDecimal::compareTo).orElseThrow();
             BigDecimal max = points.stream().max(BigDecimal::compareTo).orElseThrow();

@@ -108,7 +108,8 @@ class WatchBoardModelTest {
         assertEquals("▼ -50", alice.change());
         assertEquals(Tone.BAD, alice.tone());
         assertEquals("▼ -3", bob.change());
-        assertEquals(List.of(new BigDecimal("100"), new BigDecimal("50")), balance.spark());
+        assertEquals(List.of(new BigDecimal("100"), new BigDecimal("50")), balance.sparks().getFirst());
+        assertEquals(balance.lines().size(), balance.sparks().size(), "one trend per account, in line order");
 
         WatchBoardModel.Tile cards = row.tiles().get(1);
         assertEquals("2 items", cards.lines().getFirst().value());

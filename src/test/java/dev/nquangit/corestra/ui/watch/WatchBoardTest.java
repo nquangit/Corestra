@@ -21,6 +21,24 @@ class WatchBoardTest {
         @Override public long autoRefresh(String watchId) { return 0; }
     };
 
+    @Test
+    void aDetailBuiltUnderAnotherLookAndFeelIsRefreshedBeforeItIsShown() {
+        int[] updates = {0};
+        JPanel detail = new JPanel() {
+            @Override public void updateUI() {
+                super.updateUI();
+                updates[0]++;
+            }
+        };
+        WatchBoard board = new WatchBoard(detail, NONE);
+        int before = updates[0];
+        board.refreshDetailLook();
+        assertEquals(before, updates[0], "same look and feel: nothing to do");
+        detail.putClientProperty("corestra.watch.detailLookAndFeel", new Object()); // as after a theme switch
+        board.refreshDetailLook();
+        assertEquals(before + 1, updates[0]);
+    }
+
     /** Seen in Burp: watches existed but none was enabled, and the board was blank with no hint. */
     @Test
     void noEnabledWatchSaysHowToGetOne() {
