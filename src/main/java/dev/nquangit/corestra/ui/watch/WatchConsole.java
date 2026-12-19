@@ -374,7 +374,7 @@ final class WatchConsole extends JPanel implements AutoCloseable {
         header.add(keysFilter, BorderLayout.EAST);
         JPanel panel = new JPanel(new BorderLayout(0, 4));
         panel.add(header, BorderLayout.NORTH);
-        panel.add(EmptyHint.wrap(keysTable, "No observed keys to compare: add observations in Definition, or pick a JSON path in the diff."),
+        panel.add(EmptyHint.wrap(keysTable, "No observed keys to compare: add observations in Configure › Observations, or pick a JSON path in the diff."),
                 BorderLayout.CENTER);
         panel.add(new WrappedText("Tip: select a row in the diff and click \"Watch this JSON path\" to add it as an observation.", 360) {
             @Override public java.awt.Color getForeground() { return UiPalette.muted(); }
@@ -390,7 +390,7 @@ final class WatchConsole extends JPanel implements AutoCloseable {
         toComparer.setVisible(api != null);
         toComparer.addActionListener(e -> sendToComparer());
         watchPath.setEnabled(false);
-        watchPath.setToolTipText("Add the selected JSON path to this watch's observations (Definition tab; save to keep it)");
+        watchPath.setToolTipText("Add the selected JSON path to this watch's observations (Configure › Observations; Save to keep it)");
         watchPath.addActionListener(e -> watchSelectedPath());
 
         jsonTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
@@ -635,6 +635,14 @@ final class WatchConsole extends JPanel implements AutoCloseable {
     }
 
     private void pollChanged(Long millis) {
+        try {
+            applyPoll(millis);
+        } finally {
+            historyChanged.run(); // the Board's ⟳ button shows the interval; Off here must reach it too
+        }
+    }
+
+    private void applyPoll(Long millis) {
         if (millis == null || millis == 0 || watch == null || engine == null) {
             stopPolling();
             return;
