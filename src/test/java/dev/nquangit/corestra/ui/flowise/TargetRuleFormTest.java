@@ -63,6 +63,27 @@ class TargetRuleFormTest {
         });
     }
 
+    @Test
+    void reloadKeepsUncommittedEditsOnlyForTheSameStepAndRule() throws Exception {
+        FlowStep first = step("a", "A", "dev.example");
+        FlowStep second = step("b", "B", "dev.example");
+        FlowDefinition flow = flow(List.of(first, second), FlowRuleSet.empty());
+        TargetRule existing = rule("rule", "Prod", "*", "https://prod.example",
+                TargetRule.HostMode.FOLLOW_CONNECT, "", TargetRule.SniMode.DEFAULT, "");
+        SwingUtilities.invokeAndWait(() -> {
+            List<TargetRule> committed = new java.util.ArrayList<>();
+            TargetRuleForm form = new TargetRuleForm(flow, first, existing);
+            form.onCommit(committed::add);
+            form.connectField.setText("https://typing.example");
+            form.load(flow, first, existing);
+            assertEquals("https://typing.example", form.connectField.getText(), "same step: edits kept");
+            form.load(flow, second, existing);
+            assertEquals("https://prod.example", form.connectField.getText(), "another step: reloaded");
+            assertTrue(form.commit());
+            assertTrue(committed.isEmpty(), "nothing changed, nothing committed");
+        });
+    }
+
     private static TargetRule rule(String id, String name, String match, String connect,
                                    TargetRule.HostMode hostMode, String host,
                                    TargetRule.SniMode sniMode, String sni) {
