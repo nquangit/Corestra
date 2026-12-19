@@ -1,0 +1,131 @@
+package dev.nquangit.corestra.ui.session;
+
+import dev.nquangit.corestra.flow.execution.FlowEngine;
+import dev.nquangit.corestra.http.extract.ExtractionService;
+import dev.nquangit.corestra.http.inject.InjectionService;
+import dev.nquangit.corestra.persistence.ProjectSettingsRepository;
+import dev.nquangit.corestra.session.AuthChangeCause;
+import dev.nquangit.corestra.session.SessionAuthConfig;
+import dev.nquangit.corestra.session.SessionAuthSource;
+import dev.nquangit.corestra.session.SessionManager;
+import dev.nquangit.corestra.session.SessionProfile;
+import dev.nquangit.corestra.session.SessionProfileRepository;
+import dev.nquangit.corestra.session.SessionSchedulerConfig;
+import dev.nquangit.corestra.session.SessionScope;
+import dev.nquangit.corestra.session.SessionState;
+import dev.nquangit.corestra.session.StateEntry;
+import dev.nquangit.corestra.session.StateSnapshot;
+import dev.nquangit.corestra.ui.component.UiPalette;
+import org.junit.jupiter.api.Test;
+
+import javax.swing.JComboBox;
+import javax.swing.SwingUtilities;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class SessionQuickPanelTest {
+
+    @Test
+    void listsProfilesInOrderAndBindsThroughTheCombo() throws Exception {
+        SessionManager manager = manager(repository());
+        SessionQuickPanel panel = panel(manager, new ProjectSettingsRepository(), new ArrayList<>());
+
+        assertEquals(List.of("General", "Alice"), panel.rowNames());
+        JComboBox<SessionBinds.Choice> bind = panel.bindCombo(SessionProfile.GENERAL_ID);
+        assertEquals("None — no user", bind.getItemAt(0).toString());
+        onEdt(() -> bind.setSelectedIndex(1));
+        assertEquals("alice", manager.boundTarget(SessionProfile.GENERAL_ID).orElseThrow().id());
+
+        onEdt(() -> panel.bindCombo(SessionProfile.GENERAL_ID).setSelectedIndex(0));
+        assertTrue(manager.bindings().isEmpty());
+    }
+
+    @Test
+    void enablingSavesTheProfileAndOpenPassesTheId() throws Exception {
+        SessionProfileRepository repository = repository();
+        List<String> opened = new ArrayList<>();
+        SessionQuickPanel panel = panel(manager(repository), new ProjectSettingsRepository(), opened);
+
+        onEdt(() -> panel.enabledBox("alice").doClick()); // off → on saves without asking
+        assertTrue(repository.profile("alice").orElseThrow().enabled());
+        assertTrue(panel.enabledBox("alice").isSelected());
+    }
+
+    @Test
+    void pauseSwitchPersistsAndTellsTheRail() throws Exception {
+        ProjectSettingsRepository settings = new ProjectSettingsRepository();
+        SessionQuickPanel panel = panel(manager(repository()), settings, new ArrayList<>());
+        List<Boolean> paused = new ArrayList<>();
+        onEdt(() -> panel.setPausedListener(paused::add));
+        assertTrue(panel.liveSwitch().isSelected());
+
+        onEdt(() -> panel.liveSwitch().doClick());
+        assertFalse(settings.load().liveSessions());
+        assertEquals(Boolean.TRUE, paused.getLast());
+
+        onEdt(() -> panel.liveSwitch().doClick());
+        assertTrue(settings.load().liveSessions());
+        assertEquals(Boolean.FALSE, paused.getLast());
+    }
+
+    @Test
+    void statusPillReadsTheState() {
+        SessionProfile alice = repository().profile("alice").orElseThrow();
+        long now = 1_000_000L;
+        StateSnapshot filled = new StateSnapshot(List.of(new StateEntry(StateEntry.Bucket.VARIABLE, "t", "x")), 0L, 5L);
+        assertEquals("disabled", SessionQuickPanel.status(alice, false, Optional.of(filled), now).text());
+        assertEquals("not authenticated", SessionQuickPanel.status(alice, true, Optional.empty(), now).text());
+        assertEquals("valid · no expiry", SessionQuickPanel.status(alice, true, Optional.of(filled), now).text());
+        var expired = SessionQuickPanel.status(alice, true, Optional.of(new StateSnapshot(filled.entries(), now - 1, 5L)), now);
+        assertEquals(new SessionQuickPanel.Status("expired", UiPalette.Tone.BAD), expired);
+        assertEquals("12 min left", SessionQuickPanel.status(alice, true,
+                Optional.of(new StateSnapshot(filled.entries(), now + 12 * 60_000L + 5, 5L)), now).text());
+        SessionProfile idle = repository().profile(SessionProfile.GENERAL_ID).orElseThrow();
+        assertEquals("no user", SessionQuickPanel.status(idle, true, Optional.of(filled), now).text());
+    }
+
+    @Test
+    void detailNamesTheSourceAndTheLastChange() {
+        assertEquals("Standalone", SessionQuickPanel.detail("", false, Optional.empty()));
+        assertEquals("Okta", SessionQuickPanel.detail("Okta", true, Optional.empty()));
+        String text = SessionQuickPanel.detail("Okta", true, Optional.of(new AuthChangeCause("live re-login", "L-7", 0L)));
+        assertTrue(text.startsWith("Okta · ") && text.endsWith(" live re-login (L-7)"), text);
+    }
+
+    private static SessionProfileRepository repository() {
+        SessionProfileRepository repository = new SessionProfileRepository();
+        repository.saveProfile(new SessionProfile(SessionProfile.GENERAL_ID, "General", true, true,
+                SessionScope.burpTargetScope(), SessionAuthSource.LINKED, "", SessionAuthConfig.defaults(),
+                SessionSchedulerConfig.disabled(), SessionState.empty(), List.of(), List.of()));
+        repository.saveProfile(new SessionProfile("alice", "Alice", false, false, SessionScope.burpTargetScope(),
+                "auth-alice", SessionAuthConfig.defaults(), SessionSchedulerConfig.disabled(), SessionState.empty(),
+                List.of(), List.of()));
+        return repository;
+    }
+
+    private static SessionManager manager(SessionProfileRepository repository) {
+        ExtractionService extraction = new ExtractionService();
+        InjectionService injection = new InjectionService();
+        return new SessionManager(repository, List::of,
+                new FlowEngine(extraction, injection, request -> { throw new UnsupportedOperationException(); }),
+                extraction, Clock.fixed(Instant.ofEpochMilli(1000L), ZoneOffset.UTC));
+    }
+
+    private static SessionQuickPanel panel(SessionManager manager, ProjectSettingsRepository settings, List<String> opened)
+            throws Exception {
+        AtomicReference<SessionQuickPanel> panel = new AtomicReference<>();
+        onEdt(() -> panel.set(new SessionQuickPanel(manager, settings, opened::add)));
+        return panel.get();
+    }
+
+    private static void onEdt(Runnable runnable) throws Exception {
+        SwingUtilities.invokeAndWait(runnable);
+    }
+}

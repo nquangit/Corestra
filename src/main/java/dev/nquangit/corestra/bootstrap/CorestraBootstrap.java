@@ -422,6 +422,14 @@ public final class CorestraBootstrap {
                 level -> api.persistence().preferences().setString(logLevelPref, level.name()));
         registry.registerCloseable(logPanel);
         rootPanel.installLog(logPanel, api);
+        // Sessions (rail): quick switches over Session Handler; "Open" selects the profile in the root tab.
+        var sessionsPanel = new dev.nquangit.corestra.ui.session.SessionQuickPanel(sessionManager, settingsRepo, id -> {
+            if (rootPanel.viewRail().shown("Sessions")) rootPanel.viewRail().toggle("Sessions");
+            rootPanel.showTab("Session Handler");
+            sessionHandlerPanel.selectProfile(id);
+        });
+        registry.registerCloseable(sessionsPanel);
+        rootPanel.installSessions(sessionsPanel, api);
         // Command palette (Ctrl+Alt+K inside the Corestra tab): providers read the current flows/profiles on open.
         var commandPalette = new dev.nquangit.corestra.ui.palette.CommandRegistry();
         dev.nquangit.corestra.ui.palette.PaletteCommands.install(commandPalette, rootPanel, controller, manualController,
@@ -543,13 +551,17 @@ public final class CorestraBootstrap {
 
         // Session-handling integration: run opted-in prerequisite flows before Burp's request.
         RunFlowAction runFlowAction = new RunFlowAction(flowEngine);
-        api.http().registerSessionHandlingAction(new CorestraSessionHandlingAction(
+        // The Sessions view's "Live session handling" switch (project setting) pauses both live session paths.
+        java.util.function.BooleanSupplier liveSessionsPaused = () -> !settingsRepo.load().liveSessions();
+        CorestraSessionHandlingAction sessionRuleAction = new CorestraSessionHandlingAction(
                 controller::flows, flow -> {
                     var result = runFlowAction.run(flow);
                     if (InteractionAbortedException.isAborted(result.failureMessage())) {
                         throw new InteractionAbortedException("Prerequisite interaction aborted");
                     }
-                }, new SessionHandlingFlowMapper(), trafficOrigin));
+                }, new SessionHandlingFlowMapper(), trafficOrigin);
+        sessionRuleAction.setLivePaused(liveSessionsPaused);
+        api.http().registerSessionHandlingAction(sessionRuleAction);
 
         // Project-level Session Handler: scoped extraction/injection for live Burp/Corestra traffic.
         CorestraSessionHttpHandler sessionHttpHandler = new CorestraSessionHttpHandler(sessionManager, injectionService,
@@ -562,6 +574,7 @@ public final class CorestraBootstrap {
         // Resend a live request once after the user's "session lost" conditions trigger re-auth.
         // Corestra-origin sends are skipped by this handler and Auto Trigger, so there is no loop.
         sessionHttpHandler.setRetrySender(new MontoyaHttpClient(api, trafficOrigin));
+        sessionHttpHandler.setLivePaused(liveSessionsPaused);
         registry.registerCloseable(sessionHttpHandler);
         api.http().registerHttpHandler(sessionHttpHandler);
 

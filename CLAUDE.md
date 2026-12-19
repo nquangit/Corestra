@@ -49,8 +49,8 @@ Corestra (`dev.nquangit.corestra`) is a Burp Suite extension with four feature a
 Root UI (`CorestraRootPanel`) uses `JTabbedPane.TOP`: Flowise, Manual Testing, Authentication, Session Handler,
 Access Testing, Project. Right edge (outside the host): `ui.component.ViewRail` (36 px icon rail, Burp's panel colour a shade darker, `KitColors.rail/railTile/railHover/railGlyph/railSelected/railCount`;
 every icon on a grey tile, view on screen = Burp-orange tile + white glyph, stashed = orange outline; `setCount(name, n)` = neutral dark/light pill top-right ("9+" above 9),
-`setNews` = amber dot bottom-right; top = views of the selected tab via `addView(name, icon, title, view, tab, region)`, bottom = global views Watch, Global Retry, Log, toggled by
-`HotkeyAction.VIEW_WATCH/VIEW_GLOBAL_RETRY/VIEW_LOG` Ctrl+Alt+W/G/N; `showTab(name)` falls back to `rail.show`). Rail views
+`setNews` = amber dot bottom-right; top = views of the selected tab via `addView(name, icon, title, view, tab, region)`, bottom = global views Watch, Global Retry, Log, Sessions, toggled by
+`HotkeyAction.VIEW_WATCH/VIEW_GLOBAL_RETRY/VIEW_LOG/VIEW_SESSIONS` Ctrl+Alt+W/G/N/U; `setAlert(name, note)` = lasting dot + tooltip note (kept while shown); `showTab(name)` falls back to `rail.show`). Rail views
 open as `Drawer`s (`Spec.global` = belongs to no tab, survives tab switches, docks into the selected tab when pinned;
 `Spec.escapeStashes` = Esc hides; pinned/width remembered per `Spec.key`; `Drawer.open` with the key of the drawer the host holds, shown or stashed, brings that
 drawer back instead of opening a second one; drawers appear at full width at once, no slide animation; the left edge is a
@@ -59,6 +59,13 @@ body/section page built under an older look and feel (client property `corestra.
 temporary rail item (`OverlayHost.addDrawerListener`/`stashedTitle`/`restoreStashed`). The root is wrapped in `ui.component.OverlayHost`
 (drawers) and installs the command palette (`ui.palette`, `HotkeyAction.COMMAND_PALETTE` Ctrl+Alt+K, window-wide while
 Corestra is shown, opens top-centre). Access Testing is a left stepper (`ui.access.AccessSteps`), not sub-tabs.
+- **Sessions** view (`ui.session.SessionQuickPanel`, rail, key icon): quick switches only (Session Handler stays the editor). Top switch
+  "Live session handling" = `ProjectSettings.liveSessions` (absent = on): off pauses `CorestraSessionHttpHandler` (request and response:
+  injection, live extraction, re-login/resend) and `CorestraSessionHandlingAction` via `setLivePaused(BooleanSupplier)` (wired in bootstrap);
+  Flowise/Manual/Access sends unaffected; INFO on toggle, DEBUG per skipped request; rail `setAlert` while paused. One row per profile
+  (`SessionManager.profiles()` order): enabled box (`EnabledToggle.toggle`), name, state pill (`SessionQuickPanel.status`), provider/Standalone +
+  `lastAuthChange`, ⇄ bind combo (`ui.session.SessionBinds`, shared with Session Handler's strip), ▶ Auth ▾ (`SessionActionMenu`, SwingWorker),
+  Open (`SessionHandlerPanel.selectProfile`). Rebuilds on profile events (coalesced) and every 30 s while showing.
 - **Log** view (`ui.log.LogPanel`, rail) shows `diagnostics.CorestraLog`, the only runtime log — **never use `api.logging()`**
   (only exception: the "Corestra <version> loaded" line bootstrap writes to Burp's Extensions output). Levels ERROR/WARN/INFO/DEBUG; record level = Burp preference
   `corestra.log.level` (default INFO). Static helpers `CorestraLog.error/warn/info(area, source, message, details)`,

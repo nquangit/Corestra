@@ -72,7 +72,7 @@ public final class ViewRail extends JPanel {
     }
 
     /** Painted icons (no font glyphs: Burp's fonts lack most symbols). {@link #DRAWER} = a hidden drawer. */
-    public enum Icon { COMPARE, BRANCH, EYE, PULSE, LOG, RETRY, DRAWER, TARGET, TRIGGER }
+    public enum Icon { COMPARE, BRANCH, EYE, PULSE, LOG, RETRY, DRAWER, TARGET, TRIGGER, SESSION }
 
     /** Adds a global view (shown over any root tab, bottom group). */
     public void addView(String name, Icon icon, String title, JComponent view) {
@@ -124,6 +124,20 @@ public final class ViewRail extends JPanel {
         item.news = note != null && !shown(item);
         item.newsNote = note == null ? "" : note.strip();
         item.repaint();
+    }
+
+    /** A lasting warning on a view's icon (dot + tooltip note), kept while the view is open, e.g. "paused"; null = none. */
+    public void setAlert(String name, String note) {
+        Item item = items.get(name);
+        if (item == null) return;
+        item.alert = note == null || note.isBlank() ? null : note.strip();
+        item.repaint();
+    }
+
+    /** The alert note of a view, or null without one. */
+    String alert(String name) {
+        Item item = items.get(name);
+        return item == null ? null : item.alert;
     }
 
     /** Number badge on a view's icon (e.g. its rule count); 0 or less = none, above 9 = "9+". */
@@ -239,6 +253,7 @@ public final class ViewRail extends JPanel {
         final Component tab, region;
         String title;
         String newsNote = "";
+        String alert;
         HotkeyAction hotkey;
         int count;
         boolean news, hover;
@@ -281,7 +296,7 @@ public final class ViewRail extends JPanel {
         public String getToolTipText() {
             if (name == null) return Tooltips.text("Bring back " + title + Hotkeys.hint(HotkeyAction.DRAWER_STASH));
             String state = !open() ? "" : isStashed() ? " — click to bring back" : " — click to hide (keeps its state)";
-            String note = news && !newsNote.isEmpty() ? " — " + newsNote : "";
+            String note = (alert == null ? "" : " — " + alert) + (news && !newsNote.isEmpty() ? " — " + newsNote : "");
             return Tooltips.text(title + note + (hotkey == null ? "" : Hotkeys.hint(hotkey)) + state);
         }
 
@@ -332,13 +347,17 @@ public final class ViewRail extends JPanel {
                 }
                 case TRIGGER -> // lightning bolt
                     g2.drawPolygon(new int[] {9, 3, 8, 6, 13, 8}, new int[] {1, 9, 9, 15, 6, 6}, 6);
+                case SESSION -> { // a key
+                    g2.drawOval(1, 1, 7, 7);
+                    g2.drawLine(7, 7, 14, 14); g2.drawLine(11, 11, 13, 9); g2.drawLine(13, 13, 15, 11);
+                }
                 case DRAWER -> { // a side panel with a "bring back" chevron
                     g2.drawRoundRect(1, 2, 14, 12, 3, 3); g2.drawLine(10, 2, 10, 14);
                     g2.drawLine(6, 5, 3, 8); g2.drawLine(3, 8, 6, 11);
                 }
             }
             g2.setTransform(base);
-            if (news) { // bottom-right, ringed in the rail colour
+            if (news || alert != null) { // bottom-right, ringed in the rail colour
                 g2.setColor(KitColors.rail());
                 g2.fillOval(w - 11, h - 11, 10, 10);
                 g2.setColor(UiPalette.Tone.WARN.foreground());

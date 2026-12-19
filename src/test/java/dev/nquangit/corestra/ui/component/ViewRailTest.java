@@ -102,6 +102,22 @@ class ViewRailTest {
     }
 
     @Test
+    void anAlertStaysWhileShownUntilCleared() {
+        rail.addView("Sessions", ViewRail.Icon.SESSION, "Sessions", new JLabel());
+        rail.setAlert("Sessions", "live session handling paused");
+        javax.swing.JComponent item = (javax.swing.JComponent) visibleItems().get(0);
+        rail.show("Sessions");
+        assertTrue(item.getToolTipText().contains("paused"), "kept while on screen");
+        assertEquals("live session handling paused", rail.alert("Sessions"));
+        java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(32, 32, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        java.awt.Graphics2D g = image.createGraphics();
+        item.paint(g); // key glyph and dot paint without errors
+        g.dispose();
+        rail.setAlert("Sessions", null);
+        assertFalse(item.getToolTipText().contains("paused"));
+    }
+
+    @Test
     void aStashedForeignDrawerGetsATemporaryItemUntilItIsBack() {
         rail.addView("Log", ViewRail.Icon.LOG, "Log", new JLabel());
         JLabel anchor = new JLabel();

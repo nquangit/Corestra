@@ -1,0 +1,379 @@
+package dev.nquangit.corestra.ui.session;
+
+import dev.nquangit.corestra.diagnostics.CorestraLog;
+import dev.nquangit.corestra.persistence.ProjectSettingsRepository;
+import dev.nquangit.corestra.session.AuthChangeCause;
+import dev.nquangit.corestra.session.SessionAction;
+import dev.nquangit.corestra.session.SessionAuthenticationResult;
+import dev.nquangit.corestra.session.SessionManager;
+import dev.nquangit.corestra.session.SessionProfile;
+import dev.nquangit.corestra.session.SessionProfileChangeEvent;
+import dev.nquangit.corestra.session.StateSnapshot;
+import dev.nquangit.corestra.ui.component.ChooserPopup;
+import dev.nquangit.corestra.ui.component.EmptyStateCard;
+import dev.nquangit.corestra.ui.component.EnabledToggle;
+import dev.nquangit.corestra.ui.component.MessageDialogs;
+import dev.nquangit.corestra.ui.component.StatusPill;
+import dev.nquangit.corestra.ui.component.StyledButton;
+import dev.nquangit.corestra.ui.component.Toast;
+import dev.nquangit.corestra.ui.component.Tooltips;
+import dev.nquangit.corestra.ui.component.UiPalette;
+
+import javax.swing.BorderFactory;
+import javax.swing.BoxLayout;
+import javax.swing.DefaultListCellRenderer;
+import javax.swing.JButton;
+import javax.swing.JCheckBox;
+import javax.swing.JComboBox;
+import javax.swing.JComponent;
+import javax.swing.JLabel;
+import javax.swing.JList;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.SwingUtilities;
+import javax.swing.SwingWorker;
+import javax.swing.Timer;
+import java.awt.BorderLayout;
+import java.awt.Component;
+import java.awt.Dimension;
+import java.awt.FlowLayout;
+import java.awt.Font;
+import java.awt.event.HierarchyEvent;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.function.Consumer;
+
+/**
+ * The global "Sessions" rail view: quick switches over Session Handler, which stays the place to edit profiles. Top: the
+ * project switch that pauses everything Session Handler does on live Burp traffic. Then one row per profile in match
+ * order: enabled box, name, state pill, provider and last change, a bind selector, Run Auth ▾ and Open.
+ */
+public final class SessionQuickPanel extends JPanel implements AutoCloseable {
+    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm");
+
+    /** A row's state pill. */
+    record Status(String text, UiPalette.Tone tone) { }
+
+    private final SessionManager sessions;
+    private final ProjectSettingsRepository settings;
+    private final Consumer<String> openProfile;
+    private final JCheckBox liveSwitch = new JCheckBox("Live session handling");
+    private final JLabel liveNote = new JLabel();
+    private final JPanel rows = new JPanel();
+    private final Map<String, Row> rowsById = new LinkedHashMap<>();
+    private final Consumer<SessionProfileChangeEvent> listener = event -> scheduleRefresh();
+    private final Timer refreshSoon = new Timer(250, event -> refreshIfIdle());
+    private final Timer clock = new Timer(30_000, event -> refreshIfIdle());
+    private Consumer<Boolean> pausedListener = paused -> { };
+
+    /**
+     * @param openProfile selects the root Session Handler tab and the profile with this id
+     */
+    public SessionQuickPanel(SessionManager sessions, ProjectSettingsRepository settings, Consumer<String> openProfile) {
+        super(new BorderLayout());
+        this.sessions = Objects.requireNonNull(sessions, "sessions");
+        this.settings = Objects.requireNonNull(settings, "settings");
+        this.openProfile = Objects.requireNonNull(openProfile, "openProfile");
+        refreshSoon.setRepeats(false);
+        add(buildLiveBar(), BorderLayout.NORTH);
+        rows.setLayout(new BoxLayout(rows, BoxLayout.Y_AXIS));
+        JPanel top = new JPanel(new BorderLayout()); // rows stay at the top instead of stretching
+        top.add(rows, BorderLayout.NORTH);
+        JScrollPane scroll = new JScrollPane(top);
+        scroll.setBorder(BorderFactory.createEmptyBorder());
+        scroll.getVerticalScrollBar().setUnitIncrement(16);
+        add(scroll, BorderLayout.CENTER);
+        sessions.addProfileChangeListener(listener);
+        // "12 min left" only needs a tick while someone can see it.
+        addHierarchyListener(event -> {
+            if ((event.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) == 0) return;
+            if (isShowing()) { refresh(); clock.start(); } else clock.stop();
+        });
+        refresh();
+    }
+
+    /** Called with {@code true} while live handling is paused (and once now), e.g. to mark the rail icon. */
+    public void setPausedListener(Consumer<Boolean> listener) {
+        pausedListener = Objects.requireNonNull(listener, "listener");
+        listener.accept(!settings.load().liveSessions());
+    }
+
+    @Override
+    public void close() {
+        sessions.removeProfileChangeListener(listener);
+        refreshSoon.stop();
+        clock.stop();
+    }
+
+    private JComponent buildLiveBar() {
+        liveSwitch.setFont(liveSwitch.getFont().deriveFont(Font.BOLD));
+        liveSwitch.setToolTipText(Tooltips.text("Off pauses what Session Handler does on live Burp traffic: injection, "
+                + "live extraction, re-login and resend, and Burp session rules. Flowise, Manual Testing and Access "
+                + "Testing sends are not affected. Saved with the project."));
+        liveSwitch.addActionListener(event -> setLive(liveSwitch.isSelected()));
+        liveNote.setForeground(UiPalette.muted());
+        JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        bar.add(liveSwitch);
+        bar.add(liveNote);
+        bar.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, UiPalette.hairline()));
+        return bar;
+    }
+
+    private void setLive(boolean on) {
+        if (settings.load().liveSessions() == on) return;
+        settings.save(settings.load().withLiveSessions(on));
+        CorestraLog.info(CorestraLog.Area.SESSION, "Sessions", on ? "Live session handling resumed"
+                : "Live session handling paused", on ? "" : "Live Burp traffic passes through without session "
+                + "injection, extraction, re-login or session rules until resumed.");
+        refresh();
+    }
+
+    /** Coalesces bursts of state events from live traffic into one rebuild. */
+    private void scheduleRefresh() {
+        if (SwingUtilities.isEventDispatchThread()) refreshSoon.restart();
+        else SwingUtilities.invokeLater(refreshSoon::restart);
+    }
+
+    /** A rebuild would close an open bind list: wait until it is closed. */
+    private void refreshIfIdle() {
+        if (rowsById.values().stream().anyMatch(row -> row.bind.isPopupVisible())) refreshSoon.restart();
+        else refresh();
+    }
+
+    /** Rebuilds the pause bar and every row from the stored profiles. */
+    void refresh() {
+        boolean live = settings.load().liveSessions();
+        liveSwitch.setSelected(live);
+        liveNote.setText(live ? "on" : "paused: live traffic passes through untouched");
+        liveNote.setForeground(live ? UiPalette.muted() : UiPalette.Tone.WARN.foreground());
+        pausedListener.accept(!live);
+        rows.removeAll();
+        rowsById.clear();
+        List<SessionProfile> profiles = sessions.profiles();
+        if (profiles.isEmpty()) {
+            JButton open = StyledButton.primary("Open Session Handler");
+            open.addActionListener(event -> openProfile.accept(""));
+            rows.add(EmptyStateCard.create("No session profiles",
+                    "Session profiles inject and refresh sessions on live Burp traffic. Create one in Session Handler.", open));
+        } else {
+            long now = System.currentTimeMillis();
+            for (SessionProfile profile : profiles) {
+                Row row = new Row(profile, now);
+                rowsById.put(profile.id(), row);
+                rows.add(row);
+            }
+        }
+        rows.revalidate();
+        rows.repaint();
+    }
+
+    /** The pill text and tone for one profile. */
+    static Status status(SessionProfile profile, boolean effectivelyEnabled, Optional<StateSnapshot> state, long now) {
+        if (profile.idleLinked()) return new Status("no user", UiPalette.Tone.MUTED);
+        if (!effectivelyEnabled) return new Status("disabled", UiPalette.Tone.MUTED);
+        StateSnapshot snapshot = state.orElse(null);
+        if (snapshot == null || (snapshot.updatedAt() <= 0L && snapshot.entries().isEmpty())) {
+            return new Status("not authenticated", UiPalette.Tone.MUTED);
+        }
+        long expiresAt = snapshot.expiresAt();
+        if (expiresAt == 0L) return new Status("valid · no expiry", UiPalette.Tone.OK);
+        if (expiresAt <= now) return new Status("expired", UiPalette.Tone.BAD);
+        long minutes = (expiresAt - now) / 60_000L;
+        if (minutes < 1) return new Status("< 1 min left", UiPalette.Tone.WARN);
+        return new Status(minutes < 120 ? minutes + " min left" : minutes / 60 + " h left", UiPalette.Tone.OK);
+    }
+
+    /** "Auth Provider · 14:01 re-login after 401 (L-12)" or "Standalone · …". */
+    static String detail(String providerName, boolean linked, Optional<AuthChangeCause> change) {
+        String source = linked ? (providerName.isBlank() ? "Auth Profile" : providerName) : "Standalone";
+        return change.map(cause -> source + " · " + TIME.format(Instant.ofEpochMilli(cause.atEpochMillis())
+                .atZone(ZoneId.systemDefault())) + " " + cause.describe()).orElse(source);
+    }
+
+    // --- test seams ---
+
+    List<String> rowNames() {
+        return rowsById.values().stream().map(row -> row.name.getText()).toList();
+    }
+
+    JCheckBox enabledBox(String profileId) {
+        return rowsById.get(profileId).enabled;
+    }
+
+    JComboBox<SessionBinds.Choice> bindCombo(String profileId) {
+        return rowsById.get(profileId).bind;
+    }
+
+    StatusPill pill(String profileId) {
+        return rowsById.get(profileId).pill;
+    }
+
+    JCheckBox liveSwitch() {
+        return liveSwitch;
+    }
+
+    /** One profile. */
+    private final class Row extends JPanel {
+        final SessionProfile profile;
+        final JCheckBox enabled = new JCheckBox();
+        final JLabel name = new JLabel();
+        final StatusPill pill;
+        final JComboBox<SessionBinds.Choice> bind = new JComboBox<>();
+        private boolean updating;
+
+        Row(SessionProfile profile, long now) {
+            super(new BorderLayout(6, 0));
+            this.profile = profile;
+            setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, UiPalette.hairline()),
+                    BorderFactory.createEmptyBorder(6, 6, 6, 6)));
+            setAlignmentX(Component.LEFT_ALIGNMENT);
+
+            enabled.setSelected(profile.enabled());
+            enabled.setToolTipText(profile.enabled() ? "On — click to turn off" : "Off — click to turn on");
+            enabled.setVerticalAlignment(JCheckBox.TOP);
+            enabled.addActionListener(event -> toggleEnabled());
+            add(enabled, BorderLayout.WEST);
+
+            Status status = status(profile, sessions.effectivelyEnabled(profile), sessions.stateSnapshot(profile.id()), now);
+            pill = new StatusPill(status.text(), status.tone());
+            name.setText(profile.name()); // pill and ⇄ combo already show "no user" and the bind
+            name.setFont(name.getFont().deriveFont(Font.BOLD));
+            if (!profile.enabled()) name.setForeground(UiPalette.muted());
+            JPanel first = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+            first.setOpaque(false);
+            first.add(name);
+            first.add(pill);
+            String detailText = detail(sessions.linkedAuthProviderName(profile.linkedAuthProfileId()), profile.linkedMode(),
+                    sessions.lastAuthChange(profile.id()));
+            JLabel second = new JLabel(ChooserPopup.clip(detailText, 90));
+            second.setToolTipText(Tooltips.text(detailText));
+            second.setForeground(UiPalette.muted());
+            second.setBorder(BorderFactory.createEmptyBorder(2, 6, 0, 0));
+            JPanel text = new JPanel(new BorderLayout());
+            text.setOpaque(false);
+            text.add(first, BorderLayout.NORTH);
+            text.add(second, BorderLayout.CENTER);
+            add(text, BorderLayout.CENTER);
+
+            JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
+            actions.setOpaque(false);
+            addBind(actions);
+            JButton auth = StyledButton.neutral("▶ Auth ▾");
+            auth.setToolTipText("Run one auth action now (Run Auth Now ▾ in Session Handler)");
+            auth.addActionListener(event -> SessionActionMenu.popup(sessions.actionProblems(profile.id()), this::run)
+                    .show(auth, 0, auth.getHeight()));
+            actions.add(auth);
+            JButton open = StyledButton.ghost("Open");
+            open.setToolTipText("Open in Session Handler");
+            open.addActionListener(event -> openProfile.accept(profile.id()));
+            actions.add(open);
+            add(actions, BorderLayout.EAST);
+        }
+
+        @Override
+        public Dimension getMaximumSize() {
+            return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
+        }
+
+        private void addBind(JPanel actions) {
+            List<String> users = sessions.bindings().entrySet().stream().filter(e -> e.getValue().equals(profile.id()))
+                    .map(e -> sessions.profiles().stream().filter(p -> p.id().equals(e.getKey()))
+                            .map(SessionProfile::name).findFirst().orElse("(missing)")).sorted().toList();
+            if (!users.isEmpty()) { // a bind target: its sources send with this session
+                JLabel used = new JLabel("⇄ used by " + ChooserPopup.clip(String.join(", ", users), 30));
+                used.setToolTipText(Tooltips.text(String.join(", ", users) + " send their requests with this session. "
+                        + "Release them in Session Handler or from their own row."));
+                actions.add(used);
+                return;
+            }
+            if (!profile.linkedMode()) return;
+            String target = sessions.boundTarget(profile.id()).map(SessionProfile::id).orElse("");
+            updating = true;
+            for (SessionBinds.Choice choice : SessionBinds.choices(sessions, profile)) {
+                bind.addItem(choice);
+                if (choice.id().equals(target)) bind.setSelectedItem(choice);
+            }
+            updating = false;
+            bind.setRenderer(new DefaultListCellRenderer() {
+                @Override
+                public Component getListCellRendererComponent(JList<?> list, Object value, int index, boolean selected,
+                                                              boolean focus) {
+                    JLabel label = (JLabel) super.getListCellRendererComponent(list, value, index, selected, focus);
+                    if (index >= 0 && value instanceof SessionBinds.Choice choice && !choice.problem().isEmpty()) {
+                        label.setText(choice.label() + "  — " + choice.problem());
+                        if (!selected) label.setForeground(UiPalette.muted());
+                    }
+                    return label;
+                }
+            });
+            bind.setToolTipText("⇄ Send this profile's requests with another linked profile's session (runtime only)");
+            bind.addActionListener(event -> pickBind());
+            JLabel arrow = new JLabel("⇄");
+            arrow.setForeground(target.isEmpty() ? UiPalette.muted() : UiPalette.Tone.WARN.foreground());
+            actions.add(arrow);
+            actions.add(bind);
+            if (!target.isEmpty()) {
+                JButton reset = StyledButton.icon("↺", "Back to own session (None)");
+                reset.addActionListener(event -> bind.setSelectedIndex(0));
+                actions.add(reset);
+            }
+        }
+
+        private void pickBind() {
+            if (updating || !(bind.getSelectedItem() instanceof SessionBinds.Choice choice)) return;
+            String result = SessionBinds.apply(sessions, profile, choice);
+            if (result == null) return;
+            if (result.startsWith("Cannot")) Toast.warn(SessionQuickPanel.this, result);
+            else Toast.success(SessionQuickPanel.this, result);
+            refresh(); // reverts a refused choice and shows the new bind
+        }
+
+        private void toggleEnabled() {
+            enabled.setSelected(profile.enabled()); // the stored value until the save below
+            SessionProfile current = sessions.profiles().stream().filter(p -> p.id().equals(profile.id())).findFirst()
+                    .orElse(profile);
+            EnabledToggle.toggle(enabled, "Session profile", EnabledToggle.row(current.name(), current.enabled(),
+                    () -> List.of("Live requests in its scope go out without this session",
+                            "Scheduled re-authentication for it stops"),
+                    value -> sessions.saveProfile(current.withEnabled(value))), SessionQuickPanel.this::refresh);
+        }
+
+        private void run(SessionAction action) {
+            if (action == SessionAction.CLEAR && MessageDialogs.showConfirmDialog(SessionQuickPanel.this,
+                    "Clear stored values for \"" + profile.name() + "\"? Credentials are kept.", "Clear Session State",
+                    JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.OK_OPTION) {
+                return;
+            }
+            pill.setText(action.label() + " running…");
+            pill.setTone(UiPalette.Tone.INFO);
+            new SwingWorker<SessionAuthenticationResult, Void>() {
+                @Override protected SessionAuthenticationResult doInBackground() {
+                    return sessions.run(profile.id(), action);
+                }
+
+                @Override protected void done() {
+                    try {
+                        SessionAuthenticationResult result = get();
+                        String text = profile.name() + ": " + SessionActionMenu.describe(action, result);
+                        if (result.outcome() == SessionAuthenticationResult.Outcome.FAILED) Toast.error(SessionQuickPanel.this, text);
+                        else Toast.show(SessionQuickPanel.this, text);
+                    } catch (Exception exception) {
+                        if (exception instanceof InterruptedException) Thread.currentThread().interrupt();
+                        Throwable cause = exception.getCause() == null ? exception : exception.getCause();
+                        CorestraLog.warn(CorestraLog.Area.SESSION, "Sessions", action.label() + " failed",
+                                CorestraLog.describe(cause));
+                        Toast.error(SessionQuickPanel.this, action.label() + " failed: " + cause.getMessage());
+                    }
+                    refresh();
+                }
+            }.execute();
+        }
+    }
+}
