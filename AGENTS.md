@@ -131,6 +131,9 @@ added to the annotations. `RetryRuleTester` backs the tab's offline Test view; `
 holds WAF/rate-limit templates; `LegacyGlobalRetryPolicy` only migrates the first flat
 `globalRetry` format. It must stay before the Session Handler so session-lost detection and Auto
 Trigger see the final response. No-response failures never reach a response handler.
+UI (`ui.retry.GlobalRetryPanel`): profiles are a tab strip (`ui.component.RecordTabs`, generic: dot tone, "+",
+inline rename, drag reorder, MenuGroup menu with confirmed Delete/Clear all) in priority order, leftmost tried first;
+no profiles = `EmptyStateCard` "No retry profiles". Edits stay in the form until the explicit Save.
 
 Everything Corestra logs goes to `diagnostics.CorestraLog` (Log view on the right-edge icon rail, `ui.log.LogPanel`); `api.logging()` is not
 used at all. It is created and installed first in bootstrap (record level from the Burp preference `corestra.log.level`,

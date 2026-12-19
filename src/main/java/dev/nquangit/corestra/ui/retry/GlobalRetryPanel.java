@@ -17,12 +17,14 @@ import dev.nquangit.corestra.ui.component.ChipField;
 import dev.nquangit.corestra.ui.component.ChipValues;
 import dev.nquangit.corestra.ui.component.ConditionGroups;
 import dev.nquangit.corestra.ui.component.EmptyHint;
+import dev.nquangit.corestra.ui.component.EmptyStateCard;
+import dev.nquangit.corestra.ui.component.RecordTabs;
+import dev.nquangit.corestra.util.Duplicates;
 import dev.nquangit.corestra.ui.component.RegexEval;
 import dev.nquangit.corestra.ui.component.RegexField;
 import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.Section;
 import dev.nquangit.corestra.ui.component.SegmentedControl;
-import dev.nquangit.corestra.ui.component.StableSidebarSplitPane;
 import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.component.UiPalette;
 import dev.nquangit.corestra.ui.component.WrapLayout;
@@ -51,6 +53,9 @@ public final class GlobalRetryPanel extends JPanel {
     private final ProjectSettingsRepository repository;
     private final RetryRuleTester tester = new RetryRuleTester(Clock.systemUTC());
 
+    private static final String EDITOR = "editor";
+    private static final String EMPTY = "empty";
+
     // Working copy
     private final List<RetryProfile> profiles = new ArrayList<>();
     private final List<RetryRule> rules = new ArrayList<>();
@@ -63,8 +68,9 @@ public final class GlobalRetryPanel extends JPanel {
     private final JLabel status = new JLabel(" ");
 
     // Profiles
-    private final DefaultListModel<String> profileListModel = new DefaultListModel<>();
-    private final JList<String> profileList = EmptyHint.list(profileListModel, "Right-click to add a profile");
+    private final RecordTabs profileStrip = new RecordTabs("profile");
+    private final CardLayout cards = new CardLayout();
+    private final JPanel body = new JPanel(cards);
     private final JTabbedPane tabs = new JTabbedPane();
 
     // Profile form
@@ -135,7 +141,15 @@ public final class GlobalRetryPanel extends JPanel {
         }
         setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
         add(topBar(), BorderLayout.NORTH);
-        add(new StableSidebarSplitPane(profilesPanel(), profileTabs(), 200), BorderLayout.CENTER);
+        JPanel editor = new JPanel(new BorderLayout(0, 4));
+        editor.add(profilesStrip(), BorderLayout.NORTH);
+        editor.add(profileTabs(), BorderLayout.CENTER);
+        JButton create = StyledButton.primary("+ New profile");
+        create.addActionListener(event -> addProfile());
+        body.add(editor, EDITOR);
+        body.add(EmptyStateCard.create("No retry profiles", "Profiles resend rate-limited (429) and failing (5xx) responses"
+                + " before Session Handler and Auto Trigger see them.", create), EMPTY);
+        add(body, BorderLayout.CENTER);
         load(repository.load().retry());
         addHierarchyListener(event -> {
             if ((event.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0 && isShowing()
@@ -182,45 +196,63 @@ public final class GlobalRetryPanel extends JPanel {
         return bar;
     }
 
-    private JPanel profilesPanel() {
-        profileList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        profileList.getAccessibleContext().setAccessibleDescription("Tried top to bottom: the first enabled profile covering the request"
-                + " (tool, scope, host, path, method) handles it. Put specific profiles first.");
-        profileList.addListSelectionListener(event -> {
-            if (!event.getValueIsAdjusting() && !updating) selectProfile(profileList.getSelectedIndex());
+    private RecordTabs profilesStrip() {
+        profileStrip.setStripToolTip("Profiles are tried left to right: the first enabled profile covering the request"
+                + " (tool, scope, host, path, method) handles it. Put specific profiles first; drag a tab to reorder.");
+        profileStrip.onSelect(this::selectProfile)
+                .onAdd(this::addProfile)
+                .onRename(this::renameProfile)
+                .onDuplicate(index -> mutateProfiles(() -> {
+                    RetryProfile source = profiles.get(index);
+                    profiles.add(index + 1, source.copyNamed(Duplicates.copyName(source.name(), names())));
+                    return index + 1;
+                }))
+                .onMove(this::moveProfile)
+                .onDelete(index -> mutateProfiles(() -> {
+                    profiles.remove((int) index);
+                    return Math.min(index, profiles.size() - 1);
+                }))
+                .onClearAll(this::clearAllProfiles);
+        return profileStrip;
+    }
+
+    /** Adds a standard profile with a unique name and selects it. */
+    void addProfile() {
+        mutateProfiles(() -> {
+            String name = "Profile 1";
+            for (int n = 2; names().contains(name); n++) name = "Profile " + n;
+            profiles.add(RetryProfile.standard(name));
+            return profiles.size() - 1;
         });
-        RowActions profileActions = RowActions.on(profileList)
-                .add("Add profile", () -> mutateProfiles(() -> {
-                    profiles.add(RetryProfile.standard("Profile " + (profiles.size() + 1)));
-                    return profiles.size() - 1;
-                }))
-                .edit("Edit scope & limits", () -> {
-                    tabs.setSelectedIndex(1);
-                    profileName.requestFocusInWindow();
-                })
-                .item("Duplicate", () -> mutateProfiles(() -> {
-                    if (profileIndex < 0) return profileIndex;
-                    RetryProfile source = profiles.get(profileIndex);
-                    profiles.add(profileIndex + 1, source.copyNamed(source.name() + " copy"));
-                    return profileIndex + 1;
-                }))
-                .item("Move up", () -> mutateProfiles(() -> move(profiles, profileIndex, -1)))
-                .item("Move down", () -> mutateProfiles(() -> move(profiles, profileIndex, 1)))
-                .remove(() -> mutateProfiles(() -> {
-                    if (profileIndex < 0) return profileIndex;
-                    profiles.remove(profileIndex);
-                    return Math.min(profileIndex, profiles.size() - 1);
-                }))
-                .clearAll("profiles", this::clearAllProfiles)
-                .install();
-        JPanel panel = new JPanel(new BorderLayout(0, 2));
-        panel.add(profileActions.headerBar("Profiles"), BorderLayout.NORTH);
-        panel.add(new JScrollPane(profileList), BorderLayout.CENTER);
-        JLabel order = new JLabel("First match wins");
-        order.setToolTipText("Reorder with ⋯ (Move up / Move down)");
-        dev.nquangit.corestra.ui.component.ThemeChanges.foreground(order, () -> UiPalette.muted());
-        panel.add(order, BorderLayout.SOUTH);
-        return panel;
+    }
+
+    /** Moves a profile to another priority position and keeps it selected. */
+    void moveProfile(int from, int to) {
+        mutateProfiles(() -> {
+            profiles.add(to, profiles.remove(from));
+            return to;
+        });
+    }
+
+    private void renameProfile(int index, String name) {
+        selectProfile(index);
+        if (profileIndex != index) return;
+        profileName.setText(name);
+        tryCommit();
+    }
+
+    private List<String> names() {
+        return profiles.stream().map(RetryProfile::name).toList();
+    }
+
+    /** Whether the "No retry profiles" card is shown (for tests). */
+    boolean showsEmptyState() {
+        return profiles.isEmpty();
+    }
+
+    /** Index of the selected profile tab (for tests). */
+    int selectedProfileTab() {
+        return profileStrip.selectedIndex();
     }
 
     private JTabbedPane profileTabs() {
@@ -263,7 +295,7 @@ public final class GlobalRetryPanel extends JPanel {
                 + " and IP bans repeat on resend: STOP them instead.", 600));
         JPanel page = new JPanel(new BorderLayout());
         page.add(Section.stack(
-                Section.of("Coverage", "Which requests this profile handles. Profiles are tried top to bottom.",
+                Section.of("Coverage", "Which requests this profile handles. Profiles are tried left to right.",
                         coverage.panel),
                 Section.of("Waiting", "Used by RETRY rules without their own delay or limit.", limits.panel)),
                 BorderLayout.NORTH);
@@ -444,7 +476,7 @@ public final class GlobalRetryPanel extends JPanel {
         if (!tryCommit()) {
             updating = true;
             try {
-                profileList.setSelectedIndex(profileIndex);
+                profileStrip.setSelectedIndex(profileIndex);
             } finally {
                 updating = false;
             }
@@ -453,7 +485,7 @@ public final class GlobalRetryPanel extends JPanel {
         profileIndex = index;
         updating = true;
         try {
-            if (profileList.getSelectedIndex() != index) profileList.setSelectedIndex(index);
+            profileStrip.setSelectedIndex(index);
             RetryProfile profile = index < 0 ? null : profiles.get(index);
             setProfileFormEnabled(profile != null);
             rules.clear();
@@ -556,7 +588,7 @@ public final class GlobalRetryPanel extends JPanel {
         profiles.set(profileIndex, updated);
         updating = true;
         try {
-            profileListModel.set(profileIndex, label(profileIndex, updated));
+            refreshProfileList();
         } finally {
             updating = false;
         }
@@ -660,8 +692,10 @@ public final class GlobalRetryPanel extends JPanel {
     // ── Refresh helpers ─────────────────────────────────────────────────────
 
     private void refreshProfileList() {
-        profileListModel.clear();
-        for (int i = 0; i < profiles.size(); i++) profileListModel.addElement(label(i, profiles.get(i)));
+        profileStrip.setTabs(profiles.stream().map(profile -> new RecordTabs.Tab(profile.name(),
+                profile.enabled() ? UiPalette.Tone.OK : UiPalette.Tone.MUTED,
+                (profile.enabled() ? "" : "Disabled · ") + profile.scopeSummary())).toList());
+        cards.show(body, profiles.isEmpty() ? EMPTY : EDITOR);
     }
 
     private void refreshExpression() {
@@ -693,11 +727,6 @@ public final class GlobalRetryPanel extends JPanel {
     private void showStatus(String text, boolean error) {
         status.setText(text);
         status.setForeground(error ? UiPalette.Tone.BAD.foreground() : UiPalette.text());
-    }
-
-    /** Numbered so order (first match wins) is visible and equal names stay distinguishable. */
-    private static String label(int index, RetryProfile profile) {
-        return (index + 1) + ". " + (profile.enabled() ? "" : "(off) ") + profile.name();
     }
 
     private static String message(IllegalArgumentException exception) {
