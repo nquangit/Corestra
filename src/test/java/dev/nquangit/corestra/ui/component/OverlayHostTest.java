@@ -77,7 +77,7 @@ class OverlayHostTest {
         Drawer.Handle h = Drawer.open(anchor, new Drawer.Spec("Flow settings").body(new JLabel()).key("test.same")
                 .onClosed(closed::incrementAndGet));
         h.stash();
-        assertEquals("Flow settings", host.stashedTitle());
+        assertEquals(List.of("Flow settings"), host.stashedTitles());
         int before = changes.get();
         Drawer.Handle again = Drawer.open(anchor, new Drawer.Spec("Flow settings").body(new JLabel()).key("test.same"));
         assertSame(h, again, "no second drawer");
@@ -85,10 +85,83 @@ class OverlayHostTest {
         assertTrue(live(h).panel.isVisible());
         assertEquals(0, closed.get(), "the held drawer was not replaced");
         assertTrue(changes.get() > before, "drawer listeners hear the restore");
-        assertEquals(null, host.stashedTitle());
+        assertEquals(List.of(), host.stashedTitles());
         assertSame(h, Drawer.open(anchor, new Drawer.Spec("Flow settings").key("test.same")), "shown: same handle");
         Drawer.Handle other = Drawer.open(anchor, new Drawer.Spec("Other").body(new JLabel()).key("test.other"));
         assertTrue(other != h && other.isOpen() && !h.isOpen(), "another key replaces it");
+    }
+
+    private void pressOutside() {
+        host.outsideClick(new java.awt.event.MouseEvent(first, java.awt.event.MouseEvent.MOUSE_PRESSED, 0, 0, 5, 5, 1, false));
+    }
+
+    @Test
+    void aClickOutsideClosesADrawerWithNothingUnsaved() {
+        Drawer.Handle h = Drawer.open(anchor, new Drawer.Spec("Target").body(new JLabel()).key("t.target"));
+        pressOutside();
+        assertFalse(h.isOpen(), "closed, not stashed");
+        assertEquals(List.of(), host.stashedTitles());
+    }
+
+    @Test
+    void aClickOutsideStashesADrawerWithUnsavedEdits() {
+        AtomicBoolean dirty = new AtomicBoolean(true);
+        Drawer.Handle h = Drawer.open(anchor, new Drawer.Spec("Okta SSO").body(new JLabel()).key("t.provider").dirty(dirty::get));
+        pressOutside();
+        assertTrue(h.isOpen() && h.isStashed());
+        assertEquals(List.of("Okta SSO"), host.stashedTitles());
+    }
+
+    @Test
+    void contentWithUnsavedChangesCountsAsDirty() {
+        class Editing extends JLabel implements UnsavedChanges {
+            @Override public boolean hasUnsavedChanges() { return true; }
+        }
+        JPanel body = new JPanel();
+        body.add(new Editing());
+        Drawer.Handle h = Drawer.open(anchor, new Drawer.Spec("If/Then").body(body).key("t.ifThen"));
+        pressOutside();
+        assertTrue(h.isStashed());
+    }
+
+    @Test
+    void oneStashPerKeyAndOpeningAnotherKindSetsTheDirtyOneAside() {
+        AtomicInteger closed = new AtomicInteger();
+        Drawer.Handle flow = Drawer.open(anchor, new Drawer.Spec("Flow settings").body(new JLabel()).key("t.flow")
+                .dirty(() -> true).onClosed(closed::incrementAndGet));
+        Drawer.Handle profile = Drawer.open(anchor, new Drawer.Spec("alice").body(new JLabel()).key("t.profile").dirty(() -> true));
+        assertTrue(profile.isOpen() && !profile.isStashed());
+        assertTrue(flow.isOpen() && flow.isStashed(), "kept aside with its edits");
+        assertFalse(live(flow).panel.getParent() == host, "its panel left the host");
+        assertEquals(List.of("Flow settings"), host.stashedTitles());
+        // Back to the flow settings: the profile (dirty, keyed) waits in turn.
+        assertSame(flow, Drawer.open(anchor, new Drawer.Spec("Flow settings").key("t.flow")));
+        assertFalse(flow.isStashed());
+        assertTrue(live(flow).panel.isVisible());
+        assertEquals(List.of("alice"), host.stashedTitles());
+        assertEquals(0, closed.get());
+        // Closing a stash that waits aside runs its close callback.
+        profile.dispose();
+        assertFalse(profile.isOpen());
+        assertEquals(List.of(), host.stashedTitles());
+    }
+
+    @Test
+    void aCleanDrawerOfTheSameKindForAnotherRecordIsReplaced() {
+        Drawer.Handle a = Drawer.open(anchor, new Drawer.Spec("Okta SSO").body(new JLabel()).key("t.provider"));
+        Drawer.Handle b = Drawer.open(anchor, new Drawer.Spec("Keycloak").body(new JLabel()).key("t.provider"));
+        assertTrue(b != a && b.isOpen());
+        assertFalse(a.isOpen());
+    }
+
+    @Test
+    void aStashOfAnotherTabIsListedOnlyWhileThatTabIsSelected() {
+        Drawer.Handle h = Drawer.open(anchor, new Drawer.Spec("alice").body(new JLabel()).key("t.profile").dirty(() -> true));
+        h.stash();
+        tabs.setSelectedComponent(second);
+        assertEquals(List.of(), host.stashedTitles());
+        tabs.setSelectedComponent(first);
+        assertEquals(List.of("alice"), host.stashedTitles());
     }
 
     @Test
@@ -158,7 +231,7 @@ class OverlayHostTest {
 
     @Test
     void globalDrawerStaysOverEveryTabAndATabStripClickKeepsIt() {
-        Drawer.Handle h = Drawer.open(host, new Drawer.Spec("Log").body(new JLabel()).global(true));
+        Drawer.Handle h = Drawer.open(host, new Drawer.Spec("Log").body(new JLabel()).global(true).dirty(() -> true));
         tabs.setSelectedComponent(second);
         assertTrue(live(h).panel.isVisible(), "a global drawer belongs to no tab");
         host.outsideClick(press(tabs));
@@ -169,7 +242,7 @@ class OverlayHostTest {
 
     @Test
     void tabStripClickHidesATabDrawer() {
-        Drawer.Handle h = Drawer.open(anchor, new Drawer.Spec("x").body(new JLabel()));
+        Drawer.Handle h = Drawer.open(anchor, new Drawer.Spec("x").body(new JLabel()).dirty(() -> true));
         host.outsideClick(press(tabs));
         assertTrue(h.isStashed());
     }
@@ -197,7 +270,10 @@ class OverlayHostTest {
 
     @Test
     void escapeHidesADrawerThatAsksForIt() {
-        Drawer.Handle rail = Drawer.open(anchor, new Drawer.Spec("view").body(new JLabel()).escapeStashes(true));
+        Drawer.Handle clean = Drawer.open(anchor, new Drawer.Spec("view").body(new JLabel()).escapeStashes(true));
+        escape();
+        assertFalse(clean.isOpen(), "nothing unsaved: Esc closes a rail view");
+        Drawer.Handle rail = Drawer.open(anchor, new Drawer.Spec("view").body(new JLabel()).escapeStashes(true).dirty(() -> true));
         escape();
         assertTrue(rail.isOpen());
         assertTrue(rail.isStashed());

@@ -38,6 +38,7 @@ public final class CorestraSessionHandlingAction implements SessionHandlingActio
     private final Consumer<FlowDefinition> flowRunner;
     private final SessionHandlingFlowMapper mapper;
     private final CorestraTrafficOrigin origin;
+    private volatile java.util.function.BooleanSupplier livePaused = () -> false;
 
     /**
      * Creates a session-handling action.
@@ -64,6 +65,11 @@ public final class CorestraSessionHandlingAction implements SessionHandlingActio
         this.origin = origin;
     }
 
+    /** While {@code paused} returns true, Burp session rules run no prerequisite flow (the request goes out as is). */
+    public void setLivePaused(java.util.function.BooleanSupplier paused) {
+        this.livePaused = Objects.requireNonNull(paused, "paused");
+    }
+
     @Override
     public String name() {
         return NAME;
@@ -88,6 +94,11 @@ public final class CorestraSessionHandlingAction implements SessionHandlingActio
      */
     void runApplicableFlows() {
         if (SessionGuard.isActive()) return;
+        if (livePaused.getAsBoolean()) {
+            CorestraLog.debug(CorestraLog.Area.SESSION, NAME, "Skipped: live session handling is paused",
+                    () -> "Burp session rule called Corestra; no prerequisite flow was run");
+            return;
+        }
         for (FlowDefinition flow : mapper.applicableFlows(flowsSupplier.get())) {
             SessionGuard.enter();
             try {

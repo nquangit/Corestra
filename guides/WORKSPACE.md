@@ -26,7 +26,11 @@ Dải icon rộng 36 px, màu nền panel của Burp đậm hơn một chút, �
   hiện `9+`). Chấm ở góc dưới phải = có tin mới (tooltip của Log ghi số lỗi/cảnh báo mới).
 - View mở thành drawer từ mép phải: kéo mép trái (thanh grip, chỉ ở đó có con trỏ resize) để đổi độ rộng, **ghim** (pin) để drawer chiếm chỗ
   và nội dung tab co lại thay vì bị che; độ rộng và trạng thái ghim được nhớ theo từng view.
-- Esc hoặc bấm ra ngoài là ẩn view chưa ghim. Watch, Global Retry, Log vẫn mở khi chuyển tab gốc.
+- Esc hoặc bấm ra ngoài một view chưa ghim: nếu **không có gì chưa lưu** thì view **đóng hẳn** (icon không còn viền);
+  nếu đang sửa dở (ví dụ trang sửa rule If/Then, Auth Provider chưa lưu) thì view được **cất tạm (stash)**, icon có viền cam.
+- Mỗi **loại** drawer giữ được một bản cất tạm cùng lúc: ví dụ một Flow settings, một Auth Provider, một Auth Profile
+  có thể cùng chờ; mỗi bản có một ô trên rail. Mở cùng loại cho bản ghi khác khi bản cũ còn sửa dở sẽ hỏi quay lại hay đóng nó.
+- Watch, Global Retry, Log, Sessions vẫn mở khi chuyển tab gốc.
 
 ## Drawer (panel bên phải)
 

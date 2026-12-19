@@ -131,6 +131,9 @@ added to the annotations. `RetryRuleTester` backs the tab's offline Test view; `
 holds WAF/rate-limit templates; `LegacyGlobalRetryPolicy` only migrates the first flat
 `globalRetry` format. It must stay before the Session Handler so session-lost detection and Auto
 Trigger see the final response. No-response failures never reach a response handler.
+UI (`ui.retry.GlobalRetryPanel`): profiles are a tab strip (`ui.component.RecordTabs`, generic: dot tone, "+",
+inline rename, drag reorder, MenuGroup menu with confirmed Delete/Clear all) in priority order, leftmost tried first;
+no profiles = `EmptyStateCard` "No retry profiles". Edits stay in the form until the explicit Save.
 
 Everything Corestra logs goes to `diagnostics.CorestraLog` (Log view on the right-edge icon rail, `ui.log.LogPanel`); `api.logging()` is not
 used at all. It is created and installed first in bootstrap (record level from the Burp preference `corestra.log.level`,
@@ -194,13 +197,16 @@ The root `CorestraRootPanel` uses **`JTabbedPane.TOP`** with tabs in this order:
 Flowise, Manual Testing, Authentication, Session Handler, Access Testing, Project. Watch, Global Retry and Log are
 not tabs: they are global views on the `ui.component.ViewRail` icon rail at Corestra's right edge (Ctrl+Alt+W/G/N),
 opened as drawers; per-tab views (Flowise Target, If/Then, Trigger; Manual Testing If/Then, Compare) sit at the top of
-the same rail, with number badges (`ViewRail.setCount`). Opening a drawer whose key the host already holds (shown or
-stashed) brings that drawer back; drawers open at full width at once.
+the same rail, with number badges (`ViewRail.setCount`). A click outside or Esc closes a drawer with nothing unsaved and
+stashes it only when it is dirty (`Drawer.Spec.dirty`, `ui.component.UnsavedChanges`); the host keeps one stash per drawer key
+(Flow settings, Auth Provider, Auth Profile, If/Then, …) aside while another drawer is open, each with its own rail item.
+Opening a held key with the same title brings that drawer back; drawers open at full width at once.
 Do not restore the historical left-tab
 layout unless the requested UI change calls for it.
 
 Flowise contains per-flow tabs; each has a left column (one-line reorderable/toggleable step
-rows over the Rules tab; Target, If/Then and Trigger are rail views) and Burp-native request | response editors
+rows over the Rules tab; Target, If/Then and Trigger are rail views; If/Then rules are edited on an inline card page,
+`ConditionActionEditorPage`, and the view implements `ui.component.UnsavedChanges`) and Burp-native request | response editors
 at full height on the right. Authentication
 contains the shared Auth Providers and Auth Profiles. Access Testing contains Data Profiles,
 Templates, Flow Targets, Evaluation Profiles, Matrix and Results tabs.
@@ -224,7 +230,7 @@ Templates, Flow Targets, Evaluation Profiles, Matrix and Results tabs.
   `.group(...)`; there is no `separator()` any more.
 - Rule clipboard/copy: `flow.rule.RuleClipboard` + `flow.rule.RuleCopy`, UI in `ui.flowise.RuleTransfer`. Read and
   write rule JSON only through `RuleClipboard` (never concatenate strings).
-- UI kit, drawers, view rail (`ui.component.ViewRail`: Watch, Global Retry, Log and per-tab views such as Flowise Target/If/Then/Trigger and Manual If/Then/Compare),
+- UI kit, drawers, view rail (`ui.component.ViewRail`: Watch, Global Retry, Log, Sessions (`ui.session.SessionQuickPanel`: live-session pause switch `ProjectSettings.liveSessions`, per-profile enable/bind/auth/open) and per-tab views such as Flowise Target/If/Then/Trigger and Manual If/Then/Compare),
   palette, CollapsibleTabs, `EmptyStateCard` and Watch console: see the root UI paragraph and UI conventions in `CLAUDE.md`.
 - Flowise and Manual Testing detail pop-out (`ui.flowise.StepDetailColumn` + `ui.component.PopOutWindow`, one reused JFrame per workspace, real tabs reparented, bounds pref
   `corestra.detailWindow.bounds` clamped to connected screens): see the Flowise layout bullet in `CLAUDE.md`.

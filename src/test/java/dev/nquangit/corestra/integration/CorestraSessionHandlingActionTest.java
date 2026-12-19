@@ -70,6 +70,19 @@ class CorestraSessionHandlingActionTest {
     }
 
     @Test
+    void pausedLiveHandlingRunsNoPrerequisiteFlow() {
+        List<String> ran = new ArrayList<>();
+        AtomicBoolean paused = new AtomicBoolean(true);
+        CorestraSessionHandlingAction action = action(List.of(flow("f1", true, true)), ran::add);
+        action.setLivePaused(paused::get);
+        action.runApplicableFlows();
+        assertTrue(ran.isEmpty());
+        paused.set(false);
+        action.runApplicableFlows();
+        assertEquals(List.of("f1"), ran);
+    }
+
+    @Test
     void noApplicableFlowsRunsNothing() {
         List<String> ran = new ArrayList<>();
         CorestraSessionHandlingAction action = action(List.of(flow("f1", true, false)), ran::add);

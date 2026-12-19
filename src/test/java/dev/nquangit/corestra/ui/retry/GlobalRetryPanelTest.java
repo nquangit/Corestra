@@ -36,6 +36,28 @@ class GlobalRetryPanelTest {
     }
 
     @Test
+    void emptyStateCreatesAProfileAndReorderingChangesPriority() throws Exception {
+        ProjectSettingsRepository repository = new ProjectSettingsRepository();
+        SwingUtilities.invokeAndWait(() -> {
+            GlobalRetryPanel panel = new GlobalRetryPanel(repository);
+            panel.clearAllProfiles();
+            assertTrue(panel.showsEmptyState());
+            assertEquals(-1, panel.selectedProfileTab());
+            panel.addProfile();
+            assertFalse(panel.showsEmptyState());
+            assertEquals(List.of("Profile 1"), panel.workingProfiles().stream().map(RetryProfile::name).toList());
+            assertEquals(0, panel.selectedProfileTab());
+            panel.addProfile();
+            assertEquals(1, panel.selectedProfileTab(), "a new profile is selected");
+            panel.moveProfile(1, 0);
+            assertEquals(0, panel.selectedProfileTab(), "the moved profile stays selected");
+            assertTrue(panel.save());
+        });
+        assertEquals(List.of("Profile 2", "Profile 1"),
+                repository.load().retry().profiles().stream().map(RetryProfile::name).toList());
+    }
+
+    @Test
     void savingTheLoadedFormKeepsProfilesRulesAndOtherSettings() throws Exception {
         ProjectSettingsRepository repository = new ProjectSettingsRepository();
         RetryProfile cdn = new RetryProfile(null, "CDN host", true, List.of("PROXY", "SCANNER"), false, "cdn\\..*",

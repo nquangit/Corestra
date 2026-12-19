@@ -49,16 +49,27 @@ Corestra (`dev.nquangit.corestra`) is a Burp Suite extension with four feature a
 Root UI (`CorestraRootPanel`) uses `JTabbedPane.TOP`: Flowise, Manual Testing, Authentication, Session Handler,
 Access Testing, Project. Right edge (outside the host): `ui.component.ViewRail` (36 px icon rail, Burp's panel colour a shade darker, `KitColors.rail/railTile/railHover/railGlyph/railSelected/railCount`;
 every icon on a grey tile, view on screen = Burp-orange tile + white glyph, stashed = orange outline; `setCount(name, n)` = neutral dark/light pill top-right ("9+" above 9),
-`setNews` = amber dot bottom-right; top = views of the selected tab via `addView(name, icon, title, view, tab, region)`, bottom = global views Watch, Global Retry, Log, toggled by
-`HotkeyAction.VIEW_WATCH/VIEW_GLOBAL_RETRY/VIEW_LOG` Ctrl+Alt+W/G/N; `showTab(name)` falls back to `rail.show`). Rail views
+`setNews` = amber dot bottom-right; top = views of the selected tab via `addView(name, icon, title, view, tab, region)`, bottom = global views Watch, Global Retry, Log, Sessions, toggled by
+`HotkeyAction.VIEW_WATCH/VIEW_GLOBAL_RETRY/VIEW_LOG/VIEW_SESSIONS` Ctrl+Alt+W/G/N/U; `setAlert(name, note)` = lasting dot + tooltip note (kept while shown); `showTab(name)` falls back to `rail.show`). Rail views
 open as `Drawer`s (`Spec.global` = belongs to no tab, survives tab switches, docks into the selected tab when pinned;
-`Spec.escapeStashes` = Esc hides; pinned/width remembered per `Spec.key`; `Drawer.open` with the key of the drawer the host holds, shown or stashed, brings that
-drawer back instead of opening a second one; drawers appear at full width at once, no slide animation; the left edge is a
+`Spec.escapeStashes` = Esc hides; pinned/width remembered per `Spec.key`. A click outside, Esc on a rail view or its rail icon closes a drawer with nothing
+unsaved and stashes it only when dirty (`Spec.dirty(BooleanSupplier)` or content implementing `ui.component.UnsavedChanges`); the host keeps one stash per
+`Spec.key` aside while another drawer is open (Auth Provider/Profile and Access drawers have per-kind keys). `Drawer.open` with a held key and the same title brings
+that drawer back; another title (another record) closes it first, asking "Back to … / Close it and open …" when it is dirty; drawers appear at full width at once, no slide animation; the left edge is a
 separate `Drawer.Grip` that owns the W-resize cursor; `OverlayHost.refreshIfStale` runs `updateComponentTreeUI` once on a drawer
 body/section page built under an older look and feel (client property `corestra.drawer.lookAndFeel`) when it opens, then revalidates). A stashed drawer not opened from the rail gets a
-temporary rail item (`OverlayHost.addDrawerListener`/`stashedTitle`/`restoreStashed`). The root is wrapped in `ui.component.OverlayHost`
+temporary rail item, one per stash of the selected tab (`OverlayHost.addDrawerListener`/`stashedTitles`/`restoreStashed`).
+Narrow forms use `ui.component.ShrinkingGridBagLayout` (keeps preferred sizes and shrinks the weighted columns; plain GridBag drops every cell to its
+minimum size once a row is too wide, which squeezed the rule editor's transforms box to a line); rule editor rows cap combo widths at 170 px. The root is wrapped in `ui.component.OverlayHost`
 (drawers) and installs the command palette (`ui.palette`, `HotkeyAction.COMMAND_PALETTE` Ctrl+Alt+K, window-wide while
 Corestra is shown, opens top-centre). Access Testing is a left stepper (`ui.access.AccessSteps`), not sub-tabs.
+- **Sessions** view (`ui.session.SessionQuickPanel`, rail, key icon): quick switches only (Session Handler stays the editor). Top switch
+  "Live session handling" = `ProjectSettings.liveSessions` (absent = on): off pauses `CorestraSessionHttpHandler` (request and response:
+  injection, live extraction, re-login/resend) and `CorestraSessionHandlingAction` via `setLivePaused(BooleanSupplier)` (wired in bootstrap);
+  Flowise/Manual/Access sends unaffected; INFO on toggle, DEBUG per skipped request; rail `setAlert` while paused. One row per profile
+  (`SessionManager.profiles()` order): enabled box (`EnabledToggle.toggle`), name, state pill (`SessionQuickPanel.status`), provider/Standalone +
+  `lastAuthChange`, ⇄ bind combo (`ui.session.SessionBinds`, shared with Session Handler's strip), ▶ Auth ▾ (`SessionActionMenu`, SwingWorker),
+  Open (`SessionHandlerPanel.selectProfile`). Rebuilds on profile events (coalesced) and every 30 s while showing.
 - **Log** view (`ui.log.LogPanel`, rail) shows `diagnostics.CorestraLog`, the only runtime log — **never use `api.logging()`**
   (only exception: the "Corestra <version> loaded" line bootstrap writes to Burp's Extensions output). Levels ERROR/WARN/INFO/DEBUG; record level = Burp preference
   `corestra.log.level` (default INFO). Static helpers `CorestraLog.error/warn/info(area, source, message, details)`,
@@ -127,7 +138,7 @@ everything and registers tabs, context menus, the session-handling action and HT
   (scoped session injection), `AutoTriggerHttpHandler` (per-step trigger rules; prerequisites →
   inject → send → **extract from live response before running downstream steps**).
   `CorestraTrafficOrigin` (per-send nonce + message IDs) stops Corestra reprocessing its own traffic.
-- `GlobalRetryHttpHandler` (**Global Retry** rail view, `ui.retry.GlobalRetryPanel`; ordered profiles → rules → AND/OR condition groups in `ProjectSettings.retry`, `http.retry`) is registered first among live
+- `GlobalRetryHttpHandler` (**Global Retry** rail view, `ui.retry.GlobalRetryPanel`; ordered profiles (tab strip `ui.component.RecordTabs`, leftmost first; empty → `EmptyStateCard`; explicit Save) → rules → AND/OR condition groups in `ProjectSettings.retry`, `http.retry`) is registered first among live
   handlers: host cooldown before session injection; retryable responses are resent
   (Corestra-origin) and replaced before Session Handler / Auto Trigger see them.
 
@@ -330,7 +341,9 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   uses the matched step's aggregation (waits for downstream only when an included step is downstream). `FlowSerializer` migrates
   an enabled flow `AggregationPlan` into the triggers it applied to (included = `includeInAggregation` steps), then stores it
   disabled; `FlowDefinition.aggregation`/`FlowStep.includeInAggregation` are read-only legacy. No flow Aggregation page.
-  If/Then rows: `ConditionActionText` sentences + last-run pill. Target view (`StepTargetPanel`): pill + one line + check box
+  If/Then rows: `ConditionActionText` sentences + last-run pill; add/edit opens the inline card editor `ConditionActionEditorPage`
+  (no dialog; When cards All/Any, Then cards, ⋮ menus, same Save/Discard/Keep editing + selection veto + Ctrl+S as the rule page;
+  `ConditionActionPanel` implements `ui.component.UnsavedChanges`, which drawers read to stash instead of close). Target view (`StepTargetPanel`): pill + one line + check box
   "Override the target for this step" (tick = rule from the matching flow rule or captured origin; untick confirms "Use the
   flow target instead?") over the embedded `TargetRuleForm` (text fields save on focus loss/Enter, combos/check boxes at once,
   only when valid; state line "Saved · …"/error; live preview). Flow settings Target page = rule table + the same inline form
@@ -412,7 +425,7 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
 - New per-tab side views go on the rail (`ViewRail.addView(name, icon, title, view, tab, region)`; `setNews` = dot), not as
   extra detail tabs or root tabs. Workspace first-use screens: `ui.component.EmptyStateCard.create(title, guidance, actions…)`
   (centred block, guidance ≤ 620 px).
-- Overlays: `Drawer.open(anchor, Spec)` → `Handle` inside the root `OverlayHost` (one drawer at a time, hidden while another
+- Overlays: `Drawer.open(anchor, Spec)` → `Handle` inside the root `OverlayHost` (one drawer on screen, one stash per key aside, hidden while another
   root tab is shown unless `Spec.global`, Esc/Close run the close veto). Nav: category titles are muted with a rule, items indented with hover; badges are coloured by text (`Drawer.badgeTone`: error red, warning amber, on/OK green). Record editors use `ui.access.RecordDrawer` (Auth Provider/Profile:
   save on close, Ctrl+S `DRAWER_SAVE`, invalid → "Discard and close / Keep editing"); Access setup uses `AccessDrawers`.
   Flowise ⚙ Flow settings opens as a drawer (`showFlowSettings`); the Flowise request template stays read-only (steps come

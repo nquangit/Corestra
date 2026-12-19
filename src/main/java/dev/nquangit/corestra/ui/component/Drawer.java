@@ -105,6 +105,7 @@ public final class Drawer {
         private boolean global;
         private boolean escapeStashes;
         private Runnable onStateChange;
+        private BooleanSupplier dirty;
 
         public Spec(String title) {
             this.title = Objects.requireNonNullElse(title, "");
@@ -162,6 +163,16 @@ public final class Drawer {
             return this;
         }
 
+        /**
+         * Unsaved edits: while {@code true}, a click outside or Esc hides (stashes) the drawer instead of closing it,
+         * and opening another drawer keeps this one aside (one per {@link #key}). Content implementing
+         * {@link UnsavedChanges} counts too.
+         */
+        public Spec dirty(BooleanSupplier dirty) {
+            this.dirty = dirty;
+            return this;
+        }
+
         /** Runs once after the drawer closed. */
         public Spec onClosed(Runnable onClosed) {
             this.onClosed = onClosed;
@@ -170,8 +181,8 @@ public final class Drawer {
 
         /**
          * Stable key of one feature's drawer: the width the user drags to and the pinned state are remembered per key
-         * (prefs), and opening a spec whose key is that of the drawer the host holds brings that drawer back instead
-         * of opening a second one (one drawer, one stash per feature).
+         * (prefs). The host keeps at most one drawer per key (shown or stashed): opening a spec with the same key and
+         * title brings that drawer back; another title (another record) closes it first.
          */
         public Spec key(String key) {
             this.key = key;
@@ -280,19 +291,23 @@ public final class Drawer {
 
     /**
      * Opens a drawer for {@code anchor}. When another drawer is open in the same host it must agree to close
-     * first; if it refuses, the returned handle reports {@link Handle#isOpen()} {@code false}. When the host already
-     * holds a drawer with the same {@link Spec#key key} (shown or stashed), that drawer is brought back and its handle
-     * returned; {@code spec} is then ignored.
+     * first, unless it has unsaved edits and a {@link Spec#key key}: then it is stashed instead. If it refuses, the
+     * returned handle reports {@link Handle#isOpen()} {@code false}. When the host already holds a drawer with the
+     * same key (shown or stashed) and the same title, that drawer is brought back and its handle returned
+     * ({@code spec} is then ignored); with another title (another record of the same kind) the held one is closed
+     * first, after asking when it has unsaved edits.
      */
     public static Handle open(Component anchor, Spec spec) {
         Objects.requireNonNull(spec, "spec");
         OverlayHost host = anchor == null ? null
                 : anchor instanceof OverlayHost h ? h
                 : (OverlayHost) SwingUtilities.getAncestorOfClass(OverlayHost.class, anchor);
-        Live held = host == null ? null : host.held();
-        if (held != null && spec.key != null && spec.key.equals(held.spec.key)) {
-            host.reveal(held);
-            return held;
+        Live held = host == null ? null : host.byKey(spec.key);
+        if (held != null) {
+            if (held.spec.title.equals(spec.title) || held.dirty() && !host.confirmReplace(held, spec) || !held.close()) {
+                host.reveal(held);
+                return held;
+            }
         }
         Live live = new Live(spec);
         if (host != null) {
@@ -322,8 +337,23 @@ public final class Drawer {
         boolean open;
         boolean pinned;
         boolean stashed;
+        /** The root tab it belongs to (null = global or a host without tabs). */
+        Component owner;
         /** Width the user dragged to (0 = from the spec's ratio). */
         int userWidth;
+
+        /** Unsaved edits: the spec's supplier, or content implementing {@link UnsavedChanges}. */
+        boolean dirty() {
+            return spec.dirty != null && spec.dirty.getAsBoolean() || hasUnsaved(panel);
+        }
+
+        private static boolean hasUnsaved(Component component) {
+            if (component instanceof UnsavedChanges changes && changes.hasUnsavedChanges()) return true;
+            if (component instanceof java.awt.Container container) {
+                for (Component child : container.getComponents()) if (hasUnsaved(child)) return true;
+            }
+            return false;
+        }
 
         Live(Spec spec) {
             this.spec = spec;

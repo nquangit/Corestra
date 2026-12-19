@@ -53,9 +53,8 @@ public final class ViewRail extends JPanel {
     private final OverlayHost host;
     private final JTabbedPane tabs;
     private final Map<String, Item> items = new LinkedHashMap<>();
-    private final Item stashed;
-    private Drawer.Handle handle;
-    private Item current;
+    /** Temporary items, one per stashed drawer not opened from the rail (reused between layouts). */
+    private final List<Item> stashedItems = new ArrayList<>();
 
     /** A rail for drawers in {@code host} over the root {@code tabs}. */
     public ViewRail(OverlayHost host, JTabbedPane tabs) {
@@ -64,15 +63,12 @@ public final class ViewRail extends JPanel {
         setLayout(null); // fixed slots, laid out in doLayout (no layout manager or theme can shrink them)
         setOpaque(true);
         setName("viewRail");
-        stashed = new Item(null, Icon.DRAWER, "", null, null, null);
-        stashed.setVisible(false);
-        add(stashed);
         tabs.addChangeListener(e -> relayout());
         host.addDrawerListener(this::relayout);
     }
 
     /** Painted icons (no font glyphs: Burp's fonts lack most symbols). {@link #DRAWER} = a hidden drawer. */
-    public enum Icon { COMPARE, BRANCH, EYE, PULSE, LOG, RETRY, DRAWER, TARGET, TRIGGER }
+    public enum Icon { COMPARE, BRANCH, EYE, PULSE, LOG, RETRY, DRAWER, TARGET, TRIGGER, SESSION }
 
     /** Adds a global view (shown over any root tab, bottom group). */
     public void addView(String name, Icon icon, String title, JComponent view) {
@@ -126,6 +122,20 @@ public final class ViewRail extends JPanel {
         item.repaint();
     }
 
+    /** A lasting warning on a view's icon (dot + tooltip note), kept while the view is open, e.g. "paused"; null = none. */
+    public void setAlert(String name, String note) {
+        Item item = items.get(name);
+        if (item == null) return;
+        item.alert = note == null || note.isBlank() ? null : note.strip();
+        item.repaint();
+    }
+
+    /** The alert note of a view, or null without one. */
+    String alert(String name) {
+        Item item = items.get(name);
+        return item == null ? null : item.alert;
+    }
+
     /** Number badge on a view's icon (e.g. its rule count); 0 or less = none, above 9 = "9+". */
     public void setCount(String name, int count) {
         Item item = items.get(name);
@@ -151,37 +161,32 @@ public final class ViewRail extends JPanel {
     }
 
     private boolean shown(Item item) {
-        return current == item && ownsDrawer() && !handle.isStashed();
+        Drawer.Live live = item.live();
+        return live != null && !live.stashed && live == host.shownDrawer();
     }
 
-    /** {@code true} while the host's drawer is one this rail opened (one drawer per host). */
-    private boolean ownsDrawer() {
-        return handle != null && handle.isOpen();
-    }
-
+    /** Hidden → open (or bring back); on screen → hide: stashed when it has unsaved edits, otherwise closed. */
     private void toggle(Item item) {
-        if (current == item && ownsDrawer()) {
-            if (handle.isStashed()) handle.restore();
-            else handle.stash();
+        Drawer.Live live = item.live();
+        if (live != null && shown(item)) {
+            host.dismiss(live);
+        } else if (live != null) {
+            host.reveal(live);
         } else {
             boolean global = item.tab == null;
-            Drawer.Handle next = Drawer.open(host, new Drawer.Spec(item.title).body(item.view).region(item.region)
-                    .global(global).escapeStashes(true).key("rail." + item.name)
+            Drawer.open(host, new Drawer.Spec(item.title).body(item.view).region(item.region)
+                    .global(global).escapeStashes(true).key(item.key())
                     .width(global ? 0.55 : 0.6, 360, global ? 1300 : 1100)
-                    .footerText("Drag the left edge to resize · Esc or a click outside hides (unless pinned)")
+                    .footerText("Drag the left edge to resize · Esc or a click outside closes (unless pinned)")
                     .onStateChange(this::stateChanged)
                     .onClosed(this::relayout));
-            if (next.isOpen()) {
-                handle = next;
-                current = item;
-            }
         }
         if (shown(item)) item.news = false;
         relayout();
     }
 
     private void stateChanged() {
-        if (current != null && shown(current)) current.news = false;
+        for (Item item : items.values()) if (shown(item)) item.news = false;
         repaint();
     }
 
@@ -207,15 +212,37 @@ public final class ViewRail extends JPanel {
             global.get(i).setBounds(2, bottom, size, size);
             bottom -= 2;
         }
-        String title = ownsDrawer() ? null : host.stashedTitle();
-        stashed.title = title == null ? "" : title;
-        stashed.setVisible(title != null);
-        stashed.setBounds(2, Math.max(top, (top + bottom - size) / 2), size, size);
+        List<Drawer.Live> stashes = new ArrayList<>();
+        for (Drawer.Live live : host.stashes()) {
+            String key = live.spec.key();
+            if (key == null || !key.startsWith(KEY_PREFIX) || !items.containsKey(key.substring(KEY_PREFIX.length()))) stashes.add(live);
+        }
+        while (stashedItems.size() < stashes.size()) {
+            Item item = new Item(null, Icon.DRAWER, "", null, null, null);
+            stashedItems.add(item);
+            add(item);
+        }
+        int y = Math.max(top, (top + bottom - stashes.size() * (size + 2)) / 2);
+        for (int i = 0; i < stashedItems.size(); i++) {
+            Item item = stashedItems.get(i);
+            item.stash = i < stashes.size() ? stashes.get(i) : null;
+            item.title = item.stash == null ? "" : item.stash.spec.title();
+            item.setVisible(item.stash != null);
+            if (item.stash != null) item.setBounds(2, y + i * (size + 2), size, size);
+        }
     }
+
+    /** Titles of the temporary items on screen (stashed drawers not opened from the rail). */
+    List<String> stashedItemTitles() {
+        doLayout();
+        return stashedItems.stream().filter(Item::isVisible).map(item -> item.title).toList();
+    }
+
+    private static final String KEY_PREFIX = "rail.";
 
     @Override
     public Dimension getPreferredSize() {
-        return new Dimension(WIDTH, 16 + (items.size() + 1) * (WIDTH - 2));
+        return new Dimension(WIDTH, 16 + (items.size() + 2) * (WIDTH - 2));
     }
 
     @Override
@@ -239,9 +266,12 @@ public final class ViewRail extends JPanel {
         final Component tab, region;
         String title;
         String newsNote = "";
+        String alert;
         HotkeyAction hotkey;
         int count;
         boolean news, hover;
+        /** For a temporary item: the stashed drawer it brings back. */
+        Drawer.Live stash;
 
         Item(String name, Icon icon, String title, JComponent view, Component tab, Component region) {
             this.tab = tab;
@@ -265,23 +295,36 @@ public final class ViewRail extends JPanel {
         }
 
         void click() {
-            if (name == null) host.restoreStashed();
-            else toggle(this);
+            if (name == null) {
+                if (stash != null) host.reveal(stash);
+            } else {
+                toggle(this);
+            }
+        }
+
+        String key() {
+            return KEY_PREFIX + name;
+        }
+
+        /** This view's drawer held by the host (shown or stashed), or null. */
+        Drawer.Live live() {
+            return name == null ? stash : host.byKey(key());
         }
 
         boolean open() {
-            return name == null || current == this && ownsDrawer();
+            return live() != null;
         }
 
         boolean isStashed() {
-            return name == null || open() && handle.isStashed();
+            Drawer.Live live = live();
+            return live != null && live.stashed;
         }
 
         @Override
         public String getToolTipText() {
             if (name == null) return Tooltips.text("Bring back " + title + Hotkeys.hint(HotkeyAction.DRAWER_STASH));
-            String state = !open() ? "" : isStashed() ? " — click to bring back" : " — click to hide (keeps its state)";
-            String note = news && !newsNote.isEmpty() ? " — " + newsNote : "";
+            String state = !open() ? "" : isStashed() ? " — unsaved edits, click to bring back" : " — click to hide";
+            String note = (alert == null ? "" : " — " + alert) + (news && !newsNote.isEmpty() ? " — " + newsNote : "");
             return Tooltips.text(title + note + (hotkey == null ? "" : Hotkeys.hint(hotkey)) + state);
         }
 
@@ -332,13 +375,17 @@ public final class ViewRail extends JPanel {
                 }
                 case TRIGGER -> // lightning bolt
                     g2.drawPolygon(new int[] {9, 3, 8, 6, 13, 8}, new int[] {1, 9, 9, 15, 6, 6}, 6);
+                case SESSION -> { // a key
+                    g2.drawOval(1, 1, 7, 7);
+                    g2.drawLine(7, 7, 14, 14); g2.drawLine(11, 11, 13, 9); g2.drawLine(13, 13, 15, 11);
+                }
                 case DRAWER -> { // a side panel with a "bring back" chevron
                     g2.drawRoundRect(1, 2, 14, 12, 3, 3); g2.drawLine(10, 2, 10, 14);
                     g2.drawLine(6, 5, 3, 8); g2.drawLine(3, 8, 6, 11);
                 }
             }
             g2.setTransform(base);
-            if (news) { // bottom-right, ringed in the rail colour
+            if (news || alert != null) { // bottom-right, ringed in the rail colour
                 g2.setColor(KitColors.rail());
                 g2.fillOval(w - 11, h - 11, 10, 10);
                 g2.setColor(UiPalette.Tone.WARN.foreground());

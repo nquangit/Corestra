@@ -129,3 +129,13 @@ Xem thêm [hướng dẫn chung](../USAGE.md), [Keep-alive](KEEP_ALIVE.md) và [
 ## Dùng session đã chọn cho cả auto-trigger flow
 
 Bật **Use the session of the triggering request for the whole run** trong view **Trigger** (thanh icon, mục **As whom**) của request để các bước snapshot cùng dùng session đã chọn. Không cần thêm header chọn actor vào từng snapshot. Origin mặc định giới hạn theo request kích hoạt; session đổi giữa chừng thì flow dừng. Xem [hướng dẫn ràng buộc session cho flow](TRIGGER_SESSION.md).
+
+## Thao tác nhanh: view Sessions trên rail
+
+Biểu tượng chìa khoá ở nhóm dưới của rail bên phải (cạnh Watch, Global Retry, Log; phím `Ctrl+Alt+U`, đổi được trong Project > Hotkeys; command palette: "Open Sessions") mở view **Sessions**. Tab Session Handler vẫn là nơi sửa scope, rule và state; view này chỉ để thao tác nhanh khi đang test ở tab khác.
+
+- **Live session handling** (công tắc trên cùng, lưu theo project, mặc định bật): tắt để tạm dừng mọi thứ Session Handler làm trên traffic live của Burp — inject session, live extract, re-login/resend và Burp session rules ("Corestra: run prerequisite flows"). Request đi qua nguyên vẹn. Flowise, Manual Testing và Access Testing **không** bị ảnh hưởng. Khi đang tạm dừng, biểu tượng trên rail có chấm cam và tooltip ghi "paused"; Log ghi một dòng INFO mỗi lần bật/tắt (từng request bị bỏ qua chỉ ghi ở mức DEBUG).
+- Mỗi Session profile một dòng, theo thứ tự ưu tiên match: ô bật/tắt (tắt sẽ hỏi lại), tên, trạng thái (`12 min left`, `valid · no expiry`, `expired`, `not authenticated`, `no user` = slot linked chưa có user, `disabled`), dòng phụ ghi Auth Provider (hoặc Standalone) và lần đổi auth gần nhất kèm giờ và trace id để tìm trong Log.
+- **⇄** (chỉ profile Linked): bind nhanh sang session của profile khác, cùng luật với dải "⇄ Session" trong Session Handler (một bước, chỉ runtime); ↺ quay về session của chính nó. Profile đang được profile khác dùng hiện "⇄ used by …".
+- **▶ Auth ▾**: cùng menu Run Auth Now (Login, Refresh, Validate, Keep-alive, …), chạy nền; mục không chạy được vẫn hiện kèm lý do.
+- **Open**: chuyển sang tab Session Handler và chọn đúng profile đó.
