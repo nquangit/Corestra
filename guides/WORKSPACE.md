@@ -14,34 +14,43 @@ Enter / → để mở, Esc để đóng. Phím tắt chỉ có hiệu lực khi
 
 ## Thanh icon bên phải (view rail)
 
-Dải icon rộng 32 px ở mép phải ngoài cùng của Corestra, có ở mọi tab:
+Dải icon rộng 36 px, màu nền panel của Burp đậm hơn một chút, ở mép phải ngoài cùng của Corestra, có ở mọi tab:
 
-- **Nhóm trên**: view của tab đang mở (Manual Testing: **Compare**).
+- **Nhóm trên**: view của tab đang mở (Flowise: **Target**, **If/Then**, **Trigger** của step đang chọn;
+  Manual Testing: **If/Then**, **Compare**).
 - **Nhóm dưới** (luôn có): **Watch** (Ctrl+Alt+W), **Global Retry** (Ctrl+Alt+G), **Log** (Ctrl+Alt+N).
   Watch, Global Retry và Log không còn là tab gốc. Phím đổi được trong Project > Hotkeys.
-- Bấm icon để mở view, bấm lại để ẩn (giữ nguyên trạng thái); view đang ẩn có icon viền rỗng.
-  Chấm trên icon = có tin mới (tooltip của Log ghi số lỗi/cảnh báo mới).
-- View mở thành drawer từ mép phải: kéo mép trái để đổi độ rộng, **ghim** (pin) để drawer chiếm chỗ
+- Bấm icon để mở view, bấm lại để ẩn (giữ nguyên trạng thái). Mọi icon nằm trên ô xám; view đang hiện
+  có ô màu cam của Burp với icon trắng; view đang ẩn có viền cam.
+- Số (pill trung tính) ở góc trên phải = số thứ view đang có cho step đang chọn (ví dụ số rule If/Then đang bật; trên 9
+  hiện `9+`). Chấm ở góc dưới phải = có tin mới (tooltip của Log ghi số lỗi/cảnh báo mới).
+- View mở thành drawer từ mép phải: kéo mép trái (thanh grip, chỉ ở đó có con trỏ resize) để đổi độ rộng, **ghim** (pin) để drawer chiếm chỗ
   và nội dung tab co lại thay vì bị che; độ rộng và trạng thái ghim được nhớ theo từng view.
-- Esc hoặc bấm ra ngoài là ẩn view chưa ghim. Watch, Global Retry, Log vẫn mở khi chuyển tab gốc.
+- Esc hoặc bấm ra ngoài một view chưa ghim: nếu **không có gì chưa lưu** thì view **đóng hẳn** (icon không còn viền);
+  nếu đang sửa dở (ví dụ trang sửa rule If/Then, Auth Provider chưa lưu) thì view được **cất tạm (stash)**, icon có viền cam.
+- Mỗi **loại** drawer giữ được một bản cất tạm cùng lúc: ví dụ một Flow settings, một Auth Provider, một Auth Profile
+  có thể cùng chờ; mỗi bản có một ô trên rail. Mở cùng loại cho bản ghi khác khi bản cũ còn sửa dở sẽ hỏi quay lại hay đóng nó.
+- Watch, Global Retry, Log, Sessions vẫn mở khi chuyển tab gốc.
 
-## Drawer (panel trượt)
+## Drawer (panel bên phải)
 
 Auth Provider, Auth Profile, **⚙ Flow settings** của Flowise và các trình sửa trong Access Testing
-mở thành panel đè lên bên phải tab thay vì dialog:
+mở thành panel đè lên bên phải tab thay vì dialog (hiện đủ độ rộng ngay, không có hiệu ứng trượt):
 
 - Đóng drawer (Close hoặc Esc) là **lưu**; **Ctrl+S** lưu ngay mà không đóng.
 - Bản ghi chưa hợp lệ (ví dụ Flow Contract còn lỗi) sẽ hỏi **Discard and close** hoặc
   **Keep editing**.
 - Menu bên trái là các mục; huy hiệu cạnh mục cho biết số lỗi/số rule.
-- Chuyển sang tab gốc khác thì drawer tạm ẩn, quay lại vẫn còn.
+- Chuyển sang tab gốc khác thì drawer tạm ẩn, quay lại vẫn còn. Đổi theme Burp khi drawer/trang đang ẩn
+  thì trang đó được vẽ lại theo theme mới khi mở.
 - Mỗi lúc chỉ một drawer. Drawer bị ẩn (ví dụ ⚙ Flow settings) hiện thành một icon tạm ở giữa
-  thanh icon bên phải; bấm icon đó hoặc **Ctrl+Alt+B** để mở lại.
+  thanh icon bên phải; bấm icon đó, **Ctrl+Alt+B**, hoặc mở lại đúng chức năng đó (ví dụ bấm lại
+  **⚙ Flow settings**) để hiện lại chính drawer đó. Mỗi chức năng chỉ có một drawer, không mở thêm bản thứ hai.
 
 ## Cột trái và vùng chi tiết (Flowise, Manual Testing)
 
-- Cột trái (~450 px): danh sách step ở trên, tab chi tiết ở dưới (Flowise: **Rules · Target ·
-  If/Then · Trigger**; Manual Testing: **Variables · Rules · If/Then**; Compare nằm trên thanh icon). Request |
+- Cột trái (~450 px): danh sách step ở trên, tab chi tiết ở dưới (Flowise: **Rules**; Manual Testing:
+  **Variables · Rules**; Target, If/Then, Trigger và Compare nằm trên thanh icon). Request |
   response bên phải chiếm hết chiều cao.
 - **⤢** phóng to vùng tab (danh sách step thành bộ chọn `Step n/N · tên ▾ ◀ ▶`); **▾** thu gọn
   (Ctrl+Alt+D); double-click tên tab cũng phóng to. Chế độ và divider được nhớ theo từng flow.
@@ -60,7 +69,7 @@ mở thành panel đè lên bên phải tab thay vì dialog:
   Data Profile, Custom variables… cho lần chạy bấm tay), rồi trạng thái chạy. Step lỗi: bấm vào trạng
   thái để chọn step đó. Không còn tab Execution và Notes.
 - Mỗi step một dòng: số thứ tự · method · tên · status/ms của lần chạy gần nhất (cập nhật khi đang
-  chạy) · badge `E`/`I` (extract/inject), `⑂ If` (bấm để mở If/Then), `⚡` (auto trigger). Hover xem
+  chạy) · badge `E`/`I` (extract/inject), `⑂ If` (bấm để mở view If/Then), `⚡` (auto trigger). Hover xem
   endpoint, số rule và ghi chú; chuột phải **Clear note** xoá ghi chú.
 - Tab **Rules**: **Inject** ở trên **Extract**, mỗi rule một câu kèm pill kết quả lần chạy gần nhất
   (giá trị, `no match`, `missing x`); rule chung nằm dưới **⚙ From flow settings**. Hover xem đủ mọi
@@ -68,11 +77,17 @@ mở thành panel đè lên bên phải tab thay vì dialog:
   **Save** hoặc Ctrl+S). Rời trang khi còn thay đổi chưa lưu (Cancel, Esc, đổi step/flow/tab) sẽ hỏi
   **Save / Discard / Keep editing**; rule/step đã bị xoá thì có **Save as new rule**. Manual Testing
   và Flow settings vẫn dùng dialog.
-- Tab **If/Then**: mỗi rule điều kiện/hành động là một câu, kèm `fired ×N` của lần chạy gần nhất.
-- Tab **Target**: pill + một dòng mô tả nơi gửi, **Override…** để thêm rule riêng của step.
-- Tab **Trigger**: thẻ tóm tắt (khi nào chạy, chạy gì, với session nào, lỗi cấu hình); **Edit…** mở
-  form đầy đủ (Done quay lại). Ô *Include this step's response in the live response* ở đây;
-  aggregation của flow ở **⚙ Flow settings → Aggregation**.
+- View **If/Then** (thanh icon, badge = số rule đang bật): mỗi rule điều kiện/hành động là một câu, kèm `fired ×N` của lần chạy gần nhất.
+- View **Target** (thanh icon, badge 1 khi có target rule áp cho step): pill + một dòng mô tả nơi gửi;
+  tick **Override the target for this step** để sửa rule riêng của step ngay trong view (tự lưu), xem
+  [Target rules](TARGET_RULES.md).
+- View **Trigger** (thanh icon, badge 1 khi auto trigger bật): form hiện sẵn, không có nút Edit. Đầu
+  view: **Auto trigger On/Off**, một dòng tóm tắt và pill cảnh báo (ví dụ không có match rule = khớp mọi
+  request của tool đã chọn). Match rule sửa trong thẻ ngay dưới danh sách (**Apply**/Enter,
+  **Cancel**/Esc); **Requests must match: All rules / Any rule**; **↻ From request** thêm rule
+  Method/Host/Path chính xác còn thiếu. Mục **Live response**: tổng hợp output riêng của trigger này
+  (Raw responses / Summaries / Extracted variables, tick các step trong phạm vi chạy của trigger).
+  Drawer hẹp hơn 760 px thì một cột, rộng hơn thì When | phần còn lại.
 
 ## Flowise: Highlight view
 
@@ -99,9 +114,47 @@ bằng bản xem chỉ đọc của cùng message:
 - Thông báo ngắn (Saved, Copied…) hiện ở góc dưới phải và tự ẩn.
 - Dialog giữ kích thước bạn kéo; lần mở sau nhớ lại kích thước đó.
 
-## Watch console
+## Watch: Board và Configure
 
-View **Watch** (thanh icon, Ctrl+Alt+W) → **Console**: **Snapshot baseline** lưu lần probe hiện tại, **Check now** (F5) probe
+View **Watch** (thanh icon, Ctrl+Alt+W) có hai chế độ ở trên cùng:
+
+- **Board** (mặc định khi đã có watch): mỗi watch đang bật là một dòng, như bảng điện chứng khoán. Ô bên trái: tên,
+  trạng thái (`OK`, `N failed`, `error`, `not run yet`), giờ chạy gần nhất và request kích hoạt
+  (`POST /api/transfer (alice)`), nút **▶** (Check now) và **⟳** (tự probe 5 s / 30 s / 1 min, mặc định Off, mỗi lúc
+  một watch; không bao giờ tự gửi khi bạn chưa bật). Bên phải là một ô cho mỗi observation: mỗi account một dòng
+  (giá trị sau request gần nhất và thay đổi before→after của chính request đó `▲ +3` / `▼ -50` / `=`; `➜` = account
+  đã gửi request; nếu lần poll sau đọc ra giá trị khác thì thêm `now X`), sparkline ~30 giá
+  trị gần nhất, viền trái xanh/đỏ theo expectation của key đó, nền vàng ~1 s khi giá trị vừa đổi. Collection hiện số
+  phần tử. Phía trên các ô là chip tham số của request đó (`amount = 10`, `currency = KHR`, `to = bob`,
+  `target_currency = USD`: request variables trước, rồi tham số query/body, bỏ cookie) để đối chiếu "yêu cầu chuyển gì"
+  với "mỗi account thực mất/nhận bao nhiêu". Corestra không tự quy đổi tiền tệ hay tự kết luận đúng/sai. Bấm vào dòng
+  để mở ngay bên dưới:
+  - **Console**: như trước.
+  - **Run**: request gần nhất (hoặc dòng History bạn chọn): mỗi account một dòng với before, after, Δ của từng
+    observation; dấu thập phân thẳng hàng, account gửi request in đậm.
+  - **Transfers**: mỗi request một dòng, mới nhất trên cùng: giờ, request, người gửi, tham số, rồi cột Δ có dấu cho
+    từng account × observation (`alice Δ balance_khr -10`, `bob Δ balance_usd +0.0024`). **Hide unchanged columns**
+    bật sẵn; bấm tiêu đề cột để sắp xếp; chuột phải **Copy all as CSV**. Đọc: tham số = "yêu cầu gì", cột Δ = "thực
+    tế mỗi account mất/nhận bao nhiêu". Mất lẻ khi đổi tiền, phí không ai yêu cầu, tiền vào nhầm account hay trừ
+    hai lần đều lộ ra thành con số không khớp với request.
+  - **History**: như trước.
+- **Configure**: mỗi watch một tab (chấm xanh = bật, đỏ = lần chạy gần nhất có expectation fail, xám = tắt; `+` tạo
+  mới, double-click đổi tên, kéo để đổi thứ tự, chuột phải Duplicate / Delete). Bên dưới là trình sửa General · Probe ·
+  Request variables · Observations · Expectations · Display & timing.
+- Chưa có watch nào: thẻ "No watches yet" với nút **+ New watch**.
+
+**Nhiều account trong một watch.** General › **Accounts**: tick tối đa 8 Auth Profile. Mỗi lần chạy, probe được gửi
+một lần cho từng account (lần lượt, trước và sau request) với session của Session profile liên kết với Auth Profile
+đó (bật profile đó trong Session Handler), giống lane FIXED của Manual Testing. Không tick account nào = như cũ: probe
+copy header (Cookie, Authorization…) của request sống. Account gửi request được nhận ra qua header `X-Corestra-User`
+hoặc session mà Session Handler đã áp. Cột **Applies to** của expectation: **All accounts**, **Triggering account**
+(chỉ account gửi request) hoặc **Other accounts** (các account còn lại). Ví dụ: alice chuyển tiền → `balance
+DELTA_EQUALS -50` cho Triggering account và `balance UNCHANGED` cho Other accounts; nếu số dư của carol cũng giảm thì
+dòng `carol · balance` fail và lời giải thích ghi tên carol. Khi không nhận ra account gửi (Check now, Poll), các
+expectation Triggering/Other được bỏ qua kèm ghi chú. Một account lỗi (session tắt, probe lỗi) chỉ làm dòng của
+account đó lỗi, các account khác vẫn có kết quả.
+
+**Console** (trong dòng Board đang mở): **Snapshot baseline** lưu lần probe hiện tại, **Check now** (F5) probe
 lại, **Poll** 5 s / 30 s / 1 min. So sánh **vs baseline**, **vs previous** hoặc **pick 2** điểm trên
 timeline (Ctrl+click điểm thứ hai). Bảng Observed keys hiện Baseline / Now / Δ / Expect / Result;
 khung diff (JSON/Raw) liệt kê mọi path đổi, **Watch this JSON path** biến một dòng diff thành

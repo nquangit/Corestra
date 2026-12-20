@@ -99,6 +99,8 @@ public final class PaletteCommands {
             out.add(new CommandRegistry.Command(ACTIONS, "Run Auth Now · " + profile.displayName(), "Session Handler", null, children));
         }
         out.add(new CommandRegistry.Command(ACTIONS, "Open Log", "Runtime log" + Hotkeys.hint(HotkeyAction.VIEW_LOG), () -> root.showTab("Log")));
+        out.add(new CommandRegistry.Command(ACTIONS, "Open Sessions", "Quick session switches, binds and auth"
+                + Hotkeys.hint(HotkeyAction.VIEW_SESSIONS), () -> root.showTab("Sessions")));
         out.add(new CommandRegistry.Command(ACTIONS, "Open Watch", "Before/after state checks" + Hotkeys.hint(HotkeyAction.VIEW_WATCH),
                 () -> root.showTab("Watch")));
         out.add(new CommandRegistry.Command(ACTIONS, "Open Global Retry", "Retry rules for live traffic"

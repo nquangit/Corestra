@@ -187,11 +187,12 @@ class FlowisePerformanceTest {
         var tabs=new FlowTabsPanel(controller,api(persistence),null,new FlowExecutionLog());
         var workspaceField=FlowTabsPanel.class.getDeclaredField("workspace");workspaceField.setAccessible(true);
         var workspace=(FlowWorkspacePanel)workspaceField.get(tabs);
-        workspace.restoreViewState(new FlowWorkspacePanel.ViewState(2,350,false));
+        var collapsed=dev.nquangit.corestra.ui.component.CollapsibleTabs.Mode.COLLAPSED;
+        workspace.restoreViewState(new FlowWorkspacePanel.ViewState(0,350,false,collapsed));
         controller.setActiveFlow(b);
-        assertEquals(0,workspace.viewState().detailTab());
+        assertEquals(dev.nquangit.corestra.ui.component.CollapsibleTabs.Mode.NORMAL,workspace.viewState().detailMode());
         controller.setActiveFlow(a);
-        assertEquals(new FlowWorkspacePanel.ViewState(2,350,false),workspace.viewState());
+        assertEquals(new FlowWorkspacePanel.ViewState(0,350,false,collapsed),workspace.viewState());
       }catch(Exception e){throw new RuntimeException(e);}
     });
   }
@@ -483,7 +484,7 @@ class FlowisePerformanceTest {
         var detail = component(leftSplit.getBottomComponent(), javax.swing.JTabbedPane.class);
         var titles = new ArrayList<String>();
         for (int i = 0; i < detail.getTabCount(); i++) titles.add(detail.getTitleAt(i));
-        assertEquals(List.of("Rules", "Target", "If/Then", "Trigger"), titles);
+        assertEquals(List.of("Rules"), titles, "Target, If/Then and Trigger are rail views");
         assertNull(component(column, RequestResponsePanel.class));
         assertNotNull(component(split.getRightComponent(), RequestResponsePanel.class));
 
@@ -513,13 +514,17 @@ class FlowisePerformanceTest {
         assertTrue(row.getToolTipText().contains("Extract 1 · Inject 1 · If/Then 1"), row.getToolTipText());
         assertFalse(labelTexts(row).contains("remember the nonce"));
 
-        // The ⑂ If badge opens the If/Then tab.
-        detail.setSelectedIndex(0);
+        // The ⑂ If badge opens the If/Then rail view.
+        var rootTabs = new javax.swing.JTabbedPane(); rootTabs.addTab("Flowise", tabs);
+        var host = new dev.nquangit.corestra.ui.component.OverlayHost(rootTabs); host.setTabs(rootTabs);
+        host.setSize(1200, 700); host.doLayout();
+        var rail = new dev.nquangit.corestra.ui.component.ViewRail(host, rootTabs);
+        tabs.setViewRail(rail, tabs);
         var ifBadge = named(row, "stepIfThenBadge");
         long now = System.currentTimeMillis();
         ifBadge.dispatchEvent(new java.awt.event.MouseEvent(ifBadge, java.awt.event.MouseEvent.MOUSE_CLICKED, now, 0, 2, 2, 1, false,
             java.awt.event.MouseEvent.BUTTON1));
-        assertEquals(FlowWorkspacePanel.IF_THEN_TAB, detail.getSelectedIndex());
+        assertTrue(rail.shown(FlowWorkspacePanel.IF_THEN_VIEW));
         assertEquals(4, created);
       } catch (Exception e) { throw new RuntimeException(e); }
     });

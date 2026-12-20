@@ -77,7 +77,7 @@ final class ValueTransformHelp {
     private ValueTransformHelp() { }
 
     static JPanel controls(JTextArea transforms) {
-        JPanel panel = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+        JPanel panel = new JPanel(new dev.nquangit.corestra.ui.component.WrapLayout(dev.nquangit.corestra.ui.component.WrapLayout.LEFT, 4, 2));
         JButton help = new JButton("Syntax & test…");
         JButton bearer = new JButton("Add Bearer prefix");
         help.addActionListener(event -> showTester(transforms));

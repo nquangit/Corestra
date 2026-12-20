@@ -61,7 +61,7 @@ class FlowWorkspacePopOutTest {
             Container left = field(workspace, "leftColumn");
             Component steps = field(workspace, "stepList");
             Component rules = tabs.getComponentAt(FlowWorkspacePanel.RULES_TAB);
-            tabs.setSelectedIndex(FlowWorkspacePanel.TRIGGER_TAB);
+            tabs.setSelectedIndex(FlowWorkspacePanel.RULES_TAB);
             split.setMode(CollapsibleTabs.Mode.MAXIMIZED);
 
             workspace.popOut();
@@ -81,7 +81,7 @@ class FlowWorkspacePopOutTest {
             assertTrue(SwingUtilities.isDescendingFrom(tabs, split), "tabs docked");
             assertTrue(SwingUtilities.isDescendingFrom(split, left));
             assertSame(steps, split.getTopComponent());
-            assertEquals(FlowWorkspacePanel.TRIGGER_TAB, tabs.getSelectedIndex());
+            assertEquals(FlowWorkspacePanel.RULES_TAB, tabs.getSelectedIndex());
 
             workspace.popOut(); // reuses the window
             assertEquals(1, windows.size());

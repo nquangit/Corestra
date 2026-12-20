@@ -17,6 +17,7 @@ import java.awt.BasicStroke;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.Component;
+import java.awt.Container;
 import java.awt.Cursor;
 import java.awt.Color;
 import java.awt.Dimension;
@@ -46,7 +47,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 /**
- * A non-modal, web-style side drawer that slides in from the right over the Corestra tab that opened it.
+ * A non-modal, web-style side drawer at the right of the Corestra tab that opened it (shown at full width at once).
  *
  * <pre>{@code
  * Drawer.Handle h = Drawer.open(table, new Drawer.Spec("Corp SSO")
@@ -104,6 +105,7 @@ public final class Drawer {
         private boolean global;
         private boolean escapeStashes;
         private Runnable onStateChange;
+        private BooleanSupplier dirty;
 
         public Spec(String title) {
             this.title = Objects.requireNonNullElse(title, "");
@@ -113,6 +115,14 @@ public final class Drawer {
         public Spec body(Component body) {
             this.body = body;
             return this;
+        }
+
+        /** The caller's components (body or section pages): they may outlive one drawer and miss a theme change. */
+        List<Component> contents() {
+            List<Component> out = new ArrayList<>();
+            if (sections.isEmpty() && body != null) out.add(body);
+            for (Section s : sections) out.add(s.component());
+            return out;
         }
 
         /** Pages with a left nav; the first is selected on open. */
@@ -153,13 +163,27 @@ public final class Drawer {
             return this;
         }
 
+        /**
+         * Unsaved edits: while {@code true}, a click outside or Esc hides (stashes) the drawer instead of closing it,
+         * and opening another drawer keeps this one aside (one per {@link #key}). Content implementing
+         * {@link UnsavedChanges} counts too.
+         */
+        public Spec dirty(BooleanSupplier dirty) {
+            this.dirty = dirty;
+            return this;
+        }
+
         /** Runs once after the drawer closed. */
         public Spec onClosed(Runnable onClosed) {
             this.onClosed = onClosed;
             return this;
         }
 
-        /** Stable key: the width the user drags to and the pinned state are remembered per key (prefs). */
+        /**
+         * Stable key of one feature's drawer: the width the user drags to and the pinned state are remembered per key
+         * (prefs). The host keeps at most one drawer per key (shown or stashed): opening a spec with the same key and
+         * title brings that drawer back; another title (another record) closes it first.
+         */
         public Spec key(String key) {
             this.key = key;
             return this;
@@ -267,14 +291,25 @@ public final class Drawer {
 
     /**
      * Opens a drawer for {@code anchor}. When another drawer is open in the same host it must agree to close
-     * first; if it refuses, the returned handle reports {@link Handle#isOpen()} {@code false}.
+     * first, unless it has unsaved edits and a {@link Spec#key key}: then it is stashed instead. If it refuses, the
+     * returned handle reports {@link Handle#isOpen()} {@code false}. When the host already holds a drawer with the
+     * same key (shown or stashed) and the same title, that drawer is brought back and its handle returned
+     * ({@code spec} is then ignored); with another title (another record of the same kind) the held one is closed
+     * first, after asking when it has unsaved edits.
      */
     public static Handle open(Component anchor, Spec spec) {
         Objects.requireNonNull(spec, "spec");
-        Live live = new Live(spec);
         OverlayHost host = anchor == null ? null
                 : anchor instanceof OverlayHost h ? h
                 : (OverlayHost) SwingUtilities.getAncestorOfClass(OverlayHost.class, anchor);
+        Live held = host == null ? null : host.byKey(spec.key);
+        if (held != null) {
+            if (held.spec.title.equals(spec.title) || held.dirty() && !host.confirmReplace(held, spec) || !held.close()) {
+                host.reveal(held);
+                return held;
+            }
+        }
+        Live live = new Live(spec);
         if (host != null) {
             live.host = host;
             live.pinned = spec.pinned;
@@ -302,8 +337,23 @@ public final class Drawer {
         boolean open;
         boolean pinned;
         boolean stashed;
+        /** The root tab it belongs to (null = global or a host without tabs). */
+        Component owner;
         /** Width the user dragged to (0 = from the spec's ratio). */
         int userWidth;
+
+        /** Unsaved edits: the spec's supplier, or content implementing {@link UnsavedChanges}. */
+        boolean dirty() {
+            return spec.dirty != null && spec.dirty.getAsBoolean() || hasUnsaved(panel);
+        }
+
+        private static boolean hasUnsaved(Component component) {
+            if (component instanceof UnsavedChanges changes && changes.hasUnsavedChanges()) return true;
+            if (component instanceof java.awt.Container container) {
+                for (Component child : container.getComponents()) if (hasUnsaved(child)) return true;
+            }
+            return false;
+        }
 
         Live(Spec spec) {
             this.spec = spec;
@@ -417,7 +467,7 @@ public final class Drawer {
                     : GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
             int baseWidth = owner != null ? owner.getWidth() : 1280;
             Rectangle size = DrawerState.bounds(new Rectangle(0, 0, Math.min(baseWidth, screen.width), 0),
-                    spec.widthRatio, spec.minWidth, spec.maxWidth, 1);
+                    spec.widthRatio, spec.minWidth, spec.maxWidth);
             int height = Math.min(screen.height - 40, owner != null ? (int) (owner.getHeight() * 0.85) : 640);
             dialog.setSize(Math.max(size.width, 360), Math.max(height, 320));
             dialog.setLocationRelativeTo(owner);
@@ -435,45 +485,32 @@ public final class Drawer {
         private final JComponent bodyHolder;
         private final IconButton pin;
         private final IconButton stash;
+        private final Grip grip;
 
         Panel(Spec spec, Live live) {
-            super(new BorderLayout());
+            super(null);
+            grip = new Grip(live);
+            setLayout(new BorderLayout() { // the grip covers the left border; the rest is an ordinary BorderLayout
+                @Override public void addLayoutComponent(Component comp, Object constraints) {
+                    if (comp != grip) super.addLayoutComponent(comp, constraints);
+                }
+
+                @Override public void layoutContainer(Container target) {
+                    super.layoutContainer(target);
+                    grip.setBounds(0, 0, ResizeEdge.WIDTH, target.getHeight());
+                }
+            });
+            add(grip);
             Runnable close = live::close;
             this.sections = spec.sections;
             setBorder(new ResizeEdge());
             setFocusCycleRoot(true);
             // Swing routes a click to the deepest component with a mouse listener; without one here, clicks on labels
-            // and empty space would fall through to the content underneath. The left edge (border) drags the width.
-            MouseAdapter edge = new MouseAdapter() {
-                private int startX = -1, startWidth;
-
-                @Override
-                public void mouseMoved(MouseEvent e) {
-                    setCursor(Cursor.getPredefinedCursor(e.getX() < ResizeEdge.WIDTH ? Cursor.W_RESIZE_CURSOR : Cursor.DEFAULT_CURSOR));
-                }
-
-                @Override
-                public void mousePressed(MouseEvent e) {
-                    if (e.getX() < ResizeEdge.WIDTH && live.host != null) {
-                        startX = e.getXOnScreen();
-                        startWidth = getWidth();
-                    }
-                }
-
-                @Override
-                public void mouseDragged(MouseEvent e) {
-                    if (startX >= 0) live.resizedTo(startWidth + startX - e.getXOnScreen());
-                }
-
-                @Override
-                public void mouseReleased(MouseEvent e) {
-                    if (startX >= 0) live.resizeDone();
-                    startX = -1;
-                }
-            };
-            addMouseListener(edge);
-            addMouseMotionListener(edge);
-            addMouseWheelListener(edge);
+            // and empty space would fall through to the content underneath.
+            MouseAdapter swallow = new MouseAdapter() { };
+            addMouseListener(swallow);
+            addMouseMotionListener(swallow);
+            addMouseWheelListener(swallow);
             getAccessibleContext().setAccessibleName(spec.title);
 
             JPanel header = new Bar();
@@ -798,6 +835,38 @@ public final class Drawer {
     }
 
     /** The drawer's left edge: a 1 px line plus a grab strip (the panel's own area) for drag-to-resize. */
+    /**
+     * The drag handle over the drawer's left border. It owns the resize cursor: set on the drawer itself, the cursor
+     * was inherited by every child and stayed after a drag.
+     */
+    static final class Grip extends JComponent {
+        private int startX = -1, startWidth;
+
+        Grip(Live live) {
+            setName("drawer.resizeGrip");
+            setOpaque(false); // the border paints the edge underneath
+            setCursor(Cursor.getPredefinedCursor(Cursor.W_RESIZE_CURSOR));
+            MouseAdapter drag = new MouseAdapter() {
+                @Override public void mousePressed(MouseEvent e) {
+                    if (live.host == null || getParent() == null) return;
+                    startX = e.getXOnScreen();
+                    startWidth = getParent().getWidth();
+                }
+
+                @Override public void mouseDragged(MouseEvent e) {
+                    if (startX >= 0) live.resizedTo(startWidth + startX - e.getXOnScreen());
+                }
+
+                @Override public void mouseReleased(MouseEvent e) {
+                    if (startX >= 0) live.resizeDone();
+                    startX = -1;
+                }
+            };
+            addMouseListener(drag);
+            addMouseMotionListener(drag);
+        }
+    }
+
     private static final class ResizeEdge extends Line {
         static final int WIDTH = 5;
 

@@ -17,9 +17,9 @@ Bản sao có ID riêng, không sửa flow gốc và không được dùng làm 
 
 Danh sách request dùng item hai dòng: tên request và method/số rule/trạng thái. Không hiển thị thêm dòng host/path; hover item hoặc method để xem endpoint đầy đủ. Tên bạn đã đặt được giữ nguyên; tên dài hiển thị dấu `…`. Kéo trực tiếp trên item hoặc tên để đổi thứ tự, không cần biểu tượng kéo riêng. Checkbox bật/tắt và menu chuột phải vẫn dùng như trước.
 
-Bố cục: cột trái (~450 px) có danh sách request ở trên và các tab **Variables · Rules · If/Then** ở dưới (**Compare** nằm trên thanh icon bên phải); request | response bên phải chiếm hết chiều cao. **⤢** phóng to vùng tab, **▾** thu gọn (Ctrl+Alt+D), **«** thu cả cột; **⧉** đưa các tab sang cửa sổ riêng (`Corestra · Manual · flow › Step n: tên`), **Bring back** hoặc đóng cửa sổ để gắn lại. Tab đang mở được nhớ theo flow. Xem [Workspace](WORKSPACE.md).
+Bố cục: cột trái (~450 px) có danh sách request ở trên và các tab **Variables · Rules** ở dưới (**If/Then** và **Compare** nằm trên thanh icon bên phải; badge của If/Then = số rule đang bật); request | response bên phải chiếm hết chiều cao. **⤢** phóng to vùng tab, **▾** thu gọn (Ctrl+Alt+D), **«** thu cả cột; **⧉** đưa các tab sang cửa sổ riêng (`Corestra · Manual · flow › Step n: tên`), **Bring back** hoặc đóng cửa sổ để gắn lại. Tab đang mở được nhớ theo flow. Xem [Workspace](WORKSPACE.md).
 
-Flowise dùng cùng cột trái nhưng mỗi step chỉ một dòng (số thứ tự · method · tên · status/ms · badge `E`, `I`, `⑂ If`, `⚡`) và tab **Rules · Target · If/Then · Trigger**. Trên hai editor read-only, **Template/Saved** là nội dung đã lưu; chọn **Last sent/Last run** để xem request/response mới nhất của step trong Flow Log mà không render, gửi hay lưu lại gì. Lựa chọn này được giữ khi đổi step/flow và tự cập nhật khi Flow Log có entry mới.
+Flowise dùng cùng cột trái nhưng mỗi step chỉ một dòng (số thứ tự · method · tên · status/ms · badge `E`, `I`, `⑂ If`, `⚡`) và tab **Rules**; **Target**, **If/Then**, **Trigger** nằm trên thanh icon. Trên hai editor read-only, **Template/Saved** là nội dung đã lưu; chọn **Last sent/Last run** để xem request/response mới nhất của step trong Flow Log mà không render, gửi hay lưu lại gì. Lựa chọn này được giữ khi đổi step/flow và tự cập nhật khi Flow Log có entry mới.
 
 “Template” chỉ request text có thể chứa `{{biến}}`; không phải một loại dữ liệu cần lưu ở nơi khác. Ví dụ bạn sửa body thành `id={{objectId}}`, Corestra lưu đúng chuỗi này; khi nhấn Run mới thay biến và gửi.
 
@@ -316,7 +316,7 @@ Một actor: breakpoint chỉ để sửa biến trước khi gửi. Hạn chế
 
 ### Watch khi gửi request Manual
 
-View **Watch** (thanh icon bên phải, Ctrl+Alt+W) → **Console** chạy các Watch đã định nghĩa quanh request Manual:
+View **Watch** (thanh icon bên phải, Ctrl+Alt+W) → **Board**, bấm vào dòng của watch → **Console** chạy các Watch đã định nghĩa quanh request Manual:
 
 - Tick **Run on manual sends** (mặc định tắt, không lưu). Watch bật đầu tiên có scope khớp sẽ probe BEFORE, gửi request, rồi probe AFTER.
 - **Probe as**: dùng header của chính actor đang gửi, hoặc header của request gần nhất mà actor chủ (owner) đã gửi tới cùng origin. Nhờ vậy khi Bob thao tác trên dữ liệu của Alice, probe đọc trạng thái bằng quyền của Alice.

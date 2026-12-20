@@ -6,7 +6,7 @@ HTTP 403/429/500: khi có HTTP response hợp lệ, bản thân việc gửi v�
 
 ## 1. Chọn điều kiện phù hợp
 
-Mở request trong Flowise hoặc Manual Testing, mở tab **If/Then** của bước đó.
+Mở request trong Flowise hoặc Manual Testing, mở view **If/Then** trên thanh icon bên phải (bước đó đang được chọn).
 
 | Source | Operator / Expected mẫu | Ý nghĩa |
 | --- | --- | --- |

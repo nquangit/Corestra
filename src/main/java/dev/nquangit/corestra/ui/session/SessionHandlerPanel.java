@@ -176,7 +176,7 @@ public final class SessionHandlerPanel extends JPanel {
     private final JTable extractionTable = EnumLabels.install(new JTable(extractionModel));
     private final JTable stateTable = new JTable(stateModel);
     private final JTabbedPane editorTabs = new JTabbedPane();
-    private final JComboBox<BindChoice> bindCombo = new JComboBox<>();
+    private final JComboBox<SessionBinds.Choice> bindCombo = new JComboBox<>();
     private final JButton resetBindButton = new JButton(new ResetIcon());
     private final JButton releaseButton = StyledButton.neutral("Release");
     private final JLabel bindLabel = new JLabel("Session");
@@ -902,14 +902,14 @@ public final class SessionHandlerPanel extends JPanel {
             public java.awt.Component getListCellRendererComponent(
                     JList<?> list, Object value, int index, boolean isSelected, boolean cellHasFocus) {
                 JLabel label = (JLabel) super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
-                if (value instanceof BindChoice choice && !choice.problem().isEmpty()) {
+                if (value instanceof SessionBinds.Choice choice && !choice.problem().isEmpty()) {
                     label.setText(choice.label() + "  — " + choice.problem());
                     if (!isSelected) label.setForeground(UiPalette.muted());
                 }
                 return label;
             }
         });
-        bindCombo.setPrototypeDisplayValue(new BindChoice("", "None — own session (Auth Profile)", ""));
+        bindCombo.setPrototypeDisplayValue(new SessionBinds.Choice("", "None — own session (Auth Profile)", ""));
         bindCombo.putClientProperty("JComboBox.isTableCellEditor", Boolean.TRUE); // arrow keys browse, Enter/click commits
         bindCombo.setToolTipText("Send this profile's requests with another linked profile's session. Runtime only.");
         bindCombo.addActionListener(event -> onBindChoice());
@@ -947,23 +947,11 @@ public final class SessionHandlerPanel extends JPanel {
     private void onBindChoice() {
         if (bindUpdating) return;
         SessionProfile source = profileList.getSelectedValue();
-        BindChoice choice = (BindChoice) bindCombo.getSelectedItem();
+        SessionBinds.Choice choice = (SessionBinds.Choice) bindCombo.getSelectedItem();
         if (source == null || choice == null) return;
-        String current = sessionManager.boundTarget(source.id()).map(SessionProfile::id).orElse("");
-        if (choice.id().equals(current)) return;
-        if (!choice.problem().isEmpty()) {
-            setStatus("Cannot bind: " + choice.problem());
-        } else if (choice.id().isEmpty()) {
-            sessionManager.unbind(source.id());
-            setStatus(source.name() + " uses its own session again.");
-        } else {
-            try {
-                sessionManager.bind(source.id(), choice.id());
-                setStatus(source.name() + " → " + choice.label() + " until you pick None or Burp restarts.");
-            } catch (IllegalArgumentException refused) {
-                setStatus("Cannot bind: " + refused.getMessage());
-            }
-        }
+        String status = SessionBinds.apply(sessionManager, source, choice);
+        if (status == null) return;
+        setStatus(status);
         updateBindStrip(); // reverts a refused choice
     }
 
@@ -1003,18 +991,9 @@ public final class SessionHandlerPanel extends JPanel {
             if (usedBy) {
                 status = String.join(", ", sources) + " send their requests with this session.";
             } else {
-                bindCombo.addItem(new BindChoice("", selected.idleLinked() ? "None — no user" : "None — own session", ""));
-                if (selected.linkedMode()) {
-                    List<SessionProfile> profiles = sessionManager.profiles();
-                    List<String> names = UniqueLabels.of(profiles.stream().map(SessionProfile::name).toList());
-                    for (int i = 0; i < profiles.size(); i++) {
-                        SessionProfile candidate = profiles.get(i);
-                        if (candidate.id().equals(selected.id()) || !candidate.usesLinkedAuthProfile()) continue;
-                        String problem = sessionManager.bindProblem(selected.id(), candidate.id()).orElse("");
-                        BindChoice choice = new BindChoice(candidate.id(), names.get(i), problem);
-                        bindCombo.addItem(choice);
-                        if (target != null && candidate.id().equals(target.id())) bindCombo.setSelectedItem(choice);
-                    }
+                for (SessionBinds.Choice choice : SessionBinds.choices(sessionManager, selected)) {
+                    bindCombo.addItem(choice);
+                    if (target != null && choice.id().equals(target.id())) bindCombo.setSelectedItem(choice);
                 }
                 bindCombo.setEnabled(selected.linkedMode());
                 resetBindButton.setEnabled(target != null);
@@ -1244,11 +1223,6 @@ public final class SessionHandlerPanel extends JPanel {
         }
     }
 
-    /** Selector row: a linked profile to bind to, or None (empty id); {@code problem} explains a refused one. */
-    private record BindChoice(String id, String label, String problem) {
-        @Override public String toString() { return label; }
-    }
-
     /** Counter-clockwise arrow drawn with Java2D, so it does not depend on Burp's font having a glyph. */
     private static final class ResetIcon implements Icon {
         @Override public void paintIcon(java.awt.Component c, java.awt.Graphics g, int x, int y) {
@@ -1272,12 +1246,33 @@ public final class SessionHandlerPanel extends JPanel {
             });
             return;
         }
+        if (event != null && event.type() == SessionProfileChangeType.PROFILE_SAVED && !saving) {
+            // Saved elsewhere (e.g. the Sessions view's switch): keep the row and the Enabled box current, or the next
+            // save from this form would write the old value back.
+            String id = event.profileId();
+            SwingUtilities.invokeLater(() -> syncSavedElsewhere(id));
+            return;
+        }
         if (event == null
                 || (event.type() != SessionProfileChangeType.STATE_UPDATED
                 && event.type() != SessionProfileChangeType.STATE_CLEARED)) {
             return;
         }
         scheduleSelectedStateRefresh(event.profileId());
+    }
+
+    private void syncSavedElsewhere(String profileId) {
+        if (saving || profileId == null) return;
+        SessionProfile latest = sessionManager.profiles().stream().filter(p -> p.id().equals(profileId)).findFirst().orElse(null);
+        if (latest == null) return;
+        updateProfileListElement(latest);
+        if (!profileId.equals(loadedProfileId)) return;
+        refreshing = true;
+        try {
+            enabledCheck.setSelected(latest.enabled());
+        } finally {
+            refreshing = false;
+        }
     }
 
     private void scheduleSelectedStateRefresh(String profileId) {
@@ -1349,6 +1344,17 @@ public final class SessionHandlerPanel extends JPanel {
             refreshing = false;
         }
         loadSelectedProfile();
+    }
+
+    /** Selects the profile with {@code profileId} as a click would (saves the open one first); unknown ids are ignored. */
+    public void selectProfile(String profileId) {
+        for (int i = 0; i < profileListModel.size(); i++) {
+            if (profileListModel.get(i).id().equals(profileId)) {
+                profileList.setSelectedIndex(i);
+                profileList.ensureIndexIsVisible(i);
+                return;
+            }
+        }
     }
 
     private void selectProfileWithoutLoading(String profileId) {

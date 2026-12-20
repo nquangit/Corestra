@@ -6,7 +6,6 @@ import javax.swing.JLayeredPane;
 import javax.swing.JTabbedPane;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
-import javax.swing.Timer;
 import javax.swing.UIManager;
 import java.awt.Color;
 import java.awt.Component;
@@ -49,7 +48,6 @@ import java.util.function.Consumer;
  * }</pre>
  */
 public final class OverlayHost extends JLayeredPane {
-    private static final int ANIMATION_MS = 120;
     private static final int SHADOW = 12;
 
     private final JComponent content;
@@ -59,11 +57,10 @@ public final class OverlayHost extends JLayeredPane {
         if ("lookAndFeel".equals(event.getPropertyName())) SwingUtilities.invokeLater(this::applyThemeToDrawer);
     };
     private JTabbedPane tabs;
-    private Component ownerTab;
+    /** Stashed drawers set aside while another one is open: at most one per {@link Drawer.Spec#key key}. */
+    private final java.util.LinkedHashMap<String, Drawer.Live> parked = new java.util.LinkedHashMap<>();
     private Consumer<Component> themeApplier = UiPolish::apply;
-    private boolean animated = true;
-    private double progress = 1;
-    private Timer animation;
+    private final Object lookAndFeelAtStart = UIManager.getLookAndFeel();
     private Component previousFocus;
     /** Client property: a press inside a component carrying it never auto-hides the drawer (e.g. a view rail). */
     public static final String KEEP_OPEN = "corestra.drawer.keepOpen";
@@ -147,7 +144,7 @@ public final class OverlayHost extends JLayeredPane {
         if (state.current() != live || !live.stashed) return;
         live.stashed = false;
         updateVisibility();
-        startAnimation();
+        layoutOverlay();
         relayout();
         if (live.panel.isVisible()) live.panel.focusFirst();
     }
@@ -175,11 +172,28 @@ public final class OverlayHost extends JLayeredPane {
         for (Component c = source; c != null; c = c.getParent()) {
             if (c instanceof JComponent j && j.getClientProperty(KEEP_OPEN) != null) return;
         }
-        stash(live);
+        dismiss(live);
+    }
+
+    /** Click outside, Esc on a rail view, or its rail icon: unsaved edits → stash; otherwise close. */
+    void dismiss(Drawer.Live live) {
+        if (state.current() != live) return;
+        if (live.dirty()) stash(live);
+        else requestClose(live);
     }
 
     private boolean ownerSelected() {
-        return DrawerState.shownFor(ownerTab, tabs == null ? null : tabs.getSelectedComponent());
+        Drawer.Live live = state.current();
+        return live != null && ownerSelected(live);
+    }
+
+    private boolean ownerSelected(Drawer.Live live) {
+        return DrawerState.shownFor(live.owner, tabs == null ? null : tabs.getSelectedComponent());
+    }
+
+    private Component ownerTab() {
+        Drawer.Live live = state.current();
+        return live == null ? null : live.owner;
     }
 
     /**
@@ -219,20 +233,21 @@ public final class OverlayHost extends JLayeredPane {
         this.themeApplier = Objects.requireNonNull(themeApplier, "themeApplier");
     }
 
-    /** Turns the ~120 ms slide-in on or off (always off when headless). */
-    public void setAnimated(boolean animated) {
-        this.animated = animated;
-    }
-
     /** {@code true} while a drawer is open (also while hidden behind another root tab). */
     public boolean isDrawerOpen() {
         return state.current() != null;
     }
 
+    /** {@code true} while any drawer is held, shown or stashed. */
+    public boolean holdsDrawers() {
+        return state.current() != null || !parked.isEmpty();
+    }
+
     /** Esc: hides a drawer whose spec says so, otherwise asks it to close. */
     private void escape() {
         Drawer.Live live = state.current();
-        if (live != null && live.spec.escapeStashes()) stash(live);
+        if (live != null && live.spec.escapeStashes()) dismiss(live);
+        else if (live != null && live.dirty() && live.spec.key() != null && !live.stashed) stash(live);
         else closeDrawer();
     }
 
@@ -241,16 +256,93 @@ public final class OverlayHost extends JLayeredPane {
         drawerListeners.add(Objects.requireNonNull(listener, "listener"));
     }
 
-    /** Title of the drawer hidden by a stash, while its tab is selected (global: always); otherwise null. */
-    public String stashedTitle() {
-        Drawer.Live live = state.current();
-        return live != null && live.stashed && ownerSelected() ? live.spec.title() : null;
+    /** Titles of the stashed drawers of the selected tab (and global ones), oldest first. */
+    public java.util.List<String> stashedTitles() {
+        return stashes().stream().map(live -> live.spec.title()).toList();
     }
 
-    /** Brings back the stashed drawer (no-op when none is). */
-    public void restoreStashed() {
+    /** Stashed drawers shown on the rail now: those of the selected tab and global ones, oldest first. */
+    java.util.List<Drawer.Live> stashes() {
+        java.util.List<Drawer.Live> out = new java.util.ArrayList<>();
+        for (Drawer.Live live : parked.values()) if (ownerSelected(live)) out.add(live);
+        Drawer.Live current = state.current();
+        if (current != null && current.stashed && ownerSelected(current)) out.add(current);
+        return out;
+    }
+
+    /** The open drawer when it is not stashed (it may still be hidden behind another root tab), or null. */
+    Drawer.Live shownDrawer() {
         Drawer.Live live = state.current();
-        if (live != null && live.stashed) restore(live);
+        return live == null || live.stashed ? null : live;
+    }
+
+    /** The drawer held with {@code key} (shown or stashed), or null. */
+    Drawer.Live byKey(String key) {
+        if (key == null) return null;
+        Drawer.Live current = state.current();
+        if (current != null && key.equals(current.spec.key())) return current;
+        return parked.get(key);
+    }
+
+    /** {@code held} has unsaved edits and {@code next} is another record of its kind: close it, or go back to it? */
+    boolean confirmReplace(Drawer.Live held, Drawer.Spec next) {
+        String back = "Back to \"" + ChooserPopup.clip(held.spec.title(), 40) + "\"";
+        String close = "Close it and open \"" + ChooserPopup.clip(next.title(), 40) + "\"";
+        Object[] options = {close, back};
+        int answer = MessageDialogs.showOptionDialog(this, "\"" + held.spec.title() + "\" has unsaved changes.",
+                "Unsaved changes", javax.swing.JOptionPane.DEFAULT_OPTION, javax.swing.JOptionPane.WARNING_MESSAGE, null,
+                options, back);
+        return answer == 0;
+    }
+
+    /** Brings {@code live} back when stashed (setting the open drawer aside), otherwise focuses it. */
+    void reveal(Drawer.Live live) {
+        if (state.current() == live) {
+            if (live.stashed) restore(live);
+            else if (live.panel.isVisible()) live.panel.focusFirst();
+            return;
+        }
+        if (parked.get(live.spec.key()) != live) return;
+        Drawer.Live current = state.current();
+        if (current != null && !setAside(current)) return;
+        parked.remove(live.spec.key());
+        state.open(live, l -> true, this::detach);
+        live.stashed = false;
+        for (Component c : live.spec.contents()) refreshIfStale(c);
+        themeApplier.accept(live.panel);
+        add(scrim, PALETTE_LAYER, -1);
+        add(live.panel, PALETTE_LAYER, 0);
+        updateVisibility();
+        layoutOverlay();
+        relayout();
+        if (live.panel.isVisible()) live.panel.focusFirst();
+    }
+
+    /** Brings back the newest stashed drawer of the selected tab (no-op when there is none). */
+    public void restoreStashed() {
+        java.util.List<Drawer.Live> stashes = stashes();
+        if (!stashes.isEmpty()) reveal(stashes.getLast());
+    }
+
+    /**
+     * Makes room for another drawer: one with a key and unsaved edits (or already stashed) is stashed aside;
+     * any other is asked to close. @return {@code false} when it refused
+     */
+    private boolean setAside(Drawer.Live current) {
+        String key = current.spec.key();
+        if (key != null && (current.stashed || current.dirty())) {
+            current.stashed = true;
+            remove(current.panel);
+            remove(scrim);
+            state.forceClose(l -> { });
+            parked.put(key, current);
+            syncDock();
+            revalidate();
+            repaint();
+            fireDrawerChanged();
+            return true;
+        }
+        return state.requestClose(Drawer.Live::mayClose, this::detach);
     }
 
     /** {@code width} limited to what the last layout could show (a drag past the edge is saved as what fit). */
@@ -273,21 +365,31 @@ public final class OverlayHost extends JLayeredPane {
     boolean show(Drawer.Live live, Component anchor) {
         Component focus = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
         Component owner = ownerOf(anchor);
-        if (!state.open(live, Drawer.Live::mayClose, this::detach)) return false;
+        Drawer.Live current = state.current();
+        if (current != null && !setAside(current)) return false;
+        state.open(live, l -> true, this::detach);
         if (!Drawer.insideDrawer(focus) || previousFocus == null) previousFocus = focus;
-        ownerTab = live.spec.isGlobal() ? null : owner;
+        live.owner = live.spec.isGlobal() ? null : owner;
+        // Themed and laid out at full width before it is added: the first frame is the finished drawer (no slide-in,
+        // which used to show only its shadow strip next to the rail until the EDT got round to the next timer tick).
+        for (Component c : live.spec.contents()) refreshIfStale(c);
+        themeApplier.accept(live.panel);
         add(scrim, PALETTE_LAYER, -1);
         add(live.panel, PALETTE_LAYER, 0);
-        themeApplier.accept(live.panel);
         live.open = true;
         updateVisibility();
-        startAnimation();
+        layoutOverlay();
         relayout();
         if (live.panel.isVisible()) live.panel.focusFirst();
         return true;
     }
 
     boolean requestClose(Drawer.Live live) {
+        if (live.spec.key() != null && parked.get(live.spec.key()) == live) {
+            if (!live.mayClose()) return false;
+            dropParked(live);
+            return true;
+        }
         if (state.current() != live) return !live.open;
         if (!state.requestClose(Drawer.Live::mayClose, this::detach)) return false;
         restoreFocus();
@@ -295,16 +397,24 @@ public final class OverlayHost extends JLayeredPane {
     }
 
     void forceClose(Drawer.Live live) {
+        if (live.spec.key() != null && parked.get(live.spec.key()) == live) {
+            dropParked(live);
+            return;
+        }
         if (state.current() != live) return;
         state.forceClose(this::detach);
         restoreFocus();
     }
 
+    private void dropParked(Drawer.Live live) {
+        parked.remove(live.spec.key());
+        live.closed();
+        fireDrawerChanged();
+    }
+
     private void detach(Drawer.Live live) {
-        if (animation != null) animation.stop();
         remove(live.panel);
         remove(scrim);
-        ownerTab = null;
         syncDock();
         revalidate();
         repaint();
@@ -322,7 +432,7 @@ public final class OverlayHost extends JLayeredPane {
     /** The root tab that contains {@code anchor}; the current owner for anchors inside the drawer. */
     private Component ownerOf(Component anchor) {
         if (tabs == null) return null;
-        if (Drawer.insideDrawer(anchor) && ownerTab != null) return ownerTab;
+        if (Drawer.insideDrawer(anchor) && ownerTab() != null) return ownerTab();
         for (Component c = anchor; c != null; c = c.getParent()) {
             if (c.getParent() == tabs && tabs.indexOfComponent(c) >= 0) return c;
         }
@@ -337,37 +447,47 @@ public final class OverlayHost extends JLayeredPane {
     private void updateVisibility() {
         Drawer.Live live = state.current();
         if (live == null) return;
-        boolean shown = DrawerState.shownFor(ownerTab, tabs == null ? null : tabs.getSelectedComponent());
+        boolean shown = ownerSelected(live);
         live.panel.setVisible(shown && !live.stashed);
         scrim.setVisible(shown && !live.stashed && !live.pinned);
         live.spec.stateChanged();
         fireDrawerChanged();
     }
 
+    private static final String LOOK_AND_FEEL = "corestra.drawer.lookAndFeel";
+
+    /**
+     * A rail view or drawer page that was off screen when Burp switched theme still has the old look-and-feel
+     * delegates (white tables, dark labels on a dark drawer): rebuild them once before it is shown again.
+     */
+    void refreshIfStale(Component component) {
+        Object laf = UIManager.getLookAndFeel();
+        if (!(component instanceof JComponent c)) return;
+        Object seen = c.getClientProperty(LOOK_AND_FEEL);
+        if (seen == laf) return;
+        c.putClientProperty(LOOK_AND_FEEL, laf);
+        // Never shown yet and no theme change since this host was built: it was made with the current delegates.
+        if (seen == null && laf == lookAndFeelAtStart) return;
+        SwingUtilities.updateComponentTreeUI(component);
+        // Heights that follow the width (wrapping chips, wrapped text) settle only after one layout at the new metrics.
+        // Cached sizes of the panels in between hide them otherwise, so drop the whole subtree's.
+        SwingUtilities.invokeLater(() -> {
+            invalidateTree(c);
+            c.revalidate();
+            c.repaint();
+        });
+    }
+
+    private static void invalidateTree(Component component) {
+        component.invalidate();
+        if (component instanceof java.awt.Container container) {
+            for (Component child : container.getComponents()) invalidateTree(child);
+        }
+    }
+
     private void applyThemeToDrawer() {
         Drawer.Live live = state.current();
         if (live != null) themeApplier.accept(live.panel);
-    }
-
-    private void startAnimation() {
-        if (animation != null) animation.stop();
-        if (!animated || GraphicsEnvironment.isHeadless()) {
-            progress = 1;
-            return;
-        }
-        progress = 0;
-        long start = System.nanoTime();
-        animation = new Timer(15, e -> {
-            double t = (System.nanoTime() - start) / 1_000_000.0 / ANIMATION_MS;
-            progress = DrawerState.easeOut(t);
-            if (t >= 1) {
-                progress = 1;
-                ((Timer) e.getSource()).stop();
-            }
-            layoutOverlay();
-            repaint();
-        });
-        animation.start();
     }
 
     // ── Layout ──────────────────────────────────────────────────────────────
@@ -400,7 +520,7 @@ public final class OverlayHost extends JLayeredPane {
         lastWidth = width;
         if (live.pinned && live.userWidth <= 0 && width > 0) live.userWidth = width; // docking shrinks the region: freeze
         scrim.setBounds(area);
-        live.panel.setBounds(DrawerState.bounds(area, 0, width, width, progress));
+        live.panel.setBounds(DrawerState.bounds(area, 0, width, width));
         live.panel.validate();
         if (live.pinned && !live.stashed && width != dockedInset) SwingUtilities.invokeLater(this::syncDock);
     }
@@ -414,7 +534,8 @@ public final class OverlayHost extends JLayeredPane {
 
     /** The tab a drawer covers: its owner, or the selected tab for a global drawer. */
     private Component dockTab() {
-        return ownerTab != null ? ownerTab : tabs == null ? null : tabs.getSelectedComponent();
+        Component owner = ownerTab();
+        return owner != null ? owner : tabs == null ? null : tabs.getSelectedComponent();
     }
 
     private Rectangle area() {

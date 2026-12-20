@@ -26,7 +26,6 @@ class ViewRailTest {
         tabs.addTab("First", first);
         tabs.addTab("Second", second);
         host.setTabs(tabs);
-        host.setAnimated(false);
         host.setSize(1000, 600);
         host.doLayout();
         rail.setSize(ViewRail.WIDTH, 400);
@@ -49,6 +48,13 @@ class ViewRailTest {
         for (var c : items) assertTrue(c.getWidth() > 20 && c.getHeight() > 20);
         assertTrue(items.get(1).getY() > items.get(0).getY()); // global views stack at the bottom, in order
         assertTrue(items.get(1).getY() + items.get(1).getHeight() > 400 - 10);
+    }
+
+    @Test
+    void aSecondViewWithTheSameNameIsRefused() { // Manual's If/Then once silently replaced Flowise's
+        rail.addView("If/Then", ViewRail.Icon.BRANCH, "A", new JLabel(), first, null);
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> rail.addView("If/Then", ViewRail.Icon.BRANCH, "B", new JLabel(), new JLabel(), null));
     }
 
     @Test
@@ -77,10 +83,47 @@ class ViewRailTest {
         assertTrue(log.isVisible() && log.getParent() != null);
         rail.toggle("Log");
         assertFalse(rail.shown("Log"));
-        assertTrue(host.isDrawerOpen(), "hidden, not closed");
-        assertNull(visibleStashItem(), "a rail view's own stash has no extra item");
+        assertFalse(host.isDrawerOpen(), "nothing unsaved: closed, so no outline is left on the icon");
         rail.toggle("Log");
         assertTrue(rail.shown("Log"));
+    }
+
+    /** A view with an edit open. */
+    private static final class Editing extends JLabel implements UnsavedChanges {
+        boolean unsaved = true;
+
+        @Override public boolean hasUnsavedChanges() { return unsaved; }
+    }
+
+    @Test
+    void aViewWithUnsavedEditsIsStashedAndOutlinedWithoutAnExtraItem() {
+        Editing view = new Editing();
+        rail.addView("If/Then", ViewRail.Icon.BRANCH, "If/Then", view, first, null);
+        rail.show("If/Then");
+        rail.toggle("If/Then");
+        assertFalse(rail.shown("If/Then"));
+        assertTrue(host.isDrawerOpen(), "stashed, the edit is kept");
+        assertNull(visibleStashItem(), "a rail view's own stash has no extra item");
+        assertTrue(((javax.swing.JComponent) visibleItems().get(0)).getToolTipText().contains("unsaved"));
+        rail.toggle("If/Then");
+        assertTrue(rail.shown("If/Then"));
+    }
+
+    @Test
+    void stashesOfDifferentKindsWaitSideBySide() {
+        rail.addView("Log", ViewRail.Icon.LOG, "Log", new JLabel());
+        JLabel anchor = new JLabel();
+        first.add(anchor);
+
+        Drawer.Handle flow = Drawer.open(anchor, new Drawer.Spec("Flow settings").body(new JLabel()).key("t.flow").dirty(() -> true));
+        Drawer.Handle provider = Drawer.open(anchor, new Drawer.Spec("Okta SSO").body(new JLabel()).key("t.provider").dirty(() -> true));
+        assertTrue(flow.isOpen() && flow.isStashed(), "set aside, not closed");
+        provider.stash();
+        assertEquals(List.of("Flow settings", "Okta SSO"), rail.stashedItemTitles());
+        rail.show("Log"); // a clean rail view does not push them out
+        assertEquals(List.of("Flow settings", "Okta SSO"), rail.stashedItemTitles());
+        tabs.setSelectedComponent(second);
+        assertEquals(List.of(), rail.stashedItemTitles(), "only while their tab is selected");
     }
 
     @Test
@@ -93,6 +136,22 @@ class ViewRailTest {
         assertFalse(item.getToolTipText().contains("new errors"));
         rail.setNews("Log", "1 new error/warning");
         assertFalse(item.getToolTipText().contains("new error"), "ignored while on screen");
+    }
+
+    @Test
+    void anAlertStaysWhileShownUntilCleared() {
+        rail.addView("Sessions", ViewRail.Icon.SESSION, "Sessions", new JLabel());
+        rail.setAlert("Sessions", "live session handling paused");
+        javax.swing.JComponent item = (javax.swing.JComponent) visibleItems().get(0);
+        rail.show("Sessions");
+        assertTrue(item.getToolTipText().contains("paused"), "kept while on screen");
+        assertEquals("live session handling paused", rail.alert("Sessions"));
+        java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(32, 32, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        java.awt.Graphics2D g = image.createGraphics();
+        item.paint(g); // key glyph and dot paint without errors
+        g.dispose();
+        rail.setAlert("Sessions", null);
+        assertFalse(item.getToolTipText().contains("paused"));
     }
 
     @Test
@@ -120,6 +179,25 @@ class ViewRailTest {
         assertTrue(visibleStashItem() != null);
         settings.dispose();
         assertNull(visibleStashItem(), "gone once closed");
+    }
+
+    @Test
+    void countBadgeShowsUpToNinePlus() {
+        rail.addView("Target", ViewRail.Icon.BRANCH, "Target", new JLabel(), first, null);
+        assertNull(rail.countText("Target"));
+        rail.setCount("Target", 3);
+        assertEquals("3", rail.countText("Target"));
+        rail.setCount("Target", 12);
+        assertEquals("9+", rail.countText("Target"));
+        rail.setCount("Target", 0);
+        assertNull(rail.countText("Target"));
+        rail.setCount("Nope", 2); // unknown names are ignored
+        rail.setCount("Target", 4);
+        rail.setNews("Target", true);
+        java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(32, 32, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        java.awt.Graphics2D g = image.createGraphics();
+        visibleItems().get(0).paint(g); // pill and dot paint without errors
+        g.dispose();
     }
 
     /** The visible item that is not a registered view (the stashed-drawer item), or null. */

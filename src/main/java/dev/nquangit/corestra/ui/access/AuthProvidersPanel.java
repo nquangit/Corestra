@@ -209,7 +209,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
         form.testLogin(controller, savedId, () -> drawer[0].saveIfChanged(form.header()));
         EnabledToggle.confirmUntick(form.enabled, () -> savedId[0].isEmpty() || !stored[0].enabled() ? null
                 : EnabledToggle.disableMessage("Auth Provider", stored[0].name(), disableConsequences(controller, savedId[0])));
-        Drawer.Spec spec = new Drawer.Spec(existing == null ? "New Auth Provider" : existing.name())
+        Drawer.Spec spec = new Drawer.Spec(existing == null ? "New Auth Provider" : existing.name()).key("access.authProvider")
                 .header(form.header(), drawer[0].statePill())
                 .sections(form.sections())
                 .footerText(RecordDrawer.footer())

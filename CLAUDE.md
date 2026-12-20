@@ -47,14 +47,29 @@ Corestra (`dev.nquangit.corestra`) is a Burp Suite extension with four feature a
 4. **Manual Testing** — editable request templates (`{{var}}`) run with session selection.
 
 Root UI (`CorestraRootPanel`) uses `JTabbedPane.TOP`: Flowise, Manual Testing, Authentication, Session Handler,
-Access Testing, Project. Right edge (outside the host): `ui.component.ViewRail` (32 px icon rail; top = views of the selected
-tab via `addView(name, icon, title, view, tab, region)`, bottom = global views Watch, Global Retry, Log, toggled by
-`HotkeyAction.VIEW_WATCH/VIEW_GLOBAL_RETRY/VIEW_LOG` Ctrl+Alt+W/G/N; `showTab(name)` falls back to `rail.show`). Rail views
+Access Testing, Project. Right edge (outside the host): `ui.component.ViewRail` (36 px icon rail, Burp's panel colour a shade darker, `KitColors.rail/railTile/railHover/railGlyph/railSelected/railCount`;
+every icon on a grey tile, view on screen = Burp-orange tile + white glyph, stashed = orange outline; `setCount(name, n)` = neutral dark/light pill top-right ("9+" above 9),
+`setNews` = amber dot bottom-right; top = views of the selected tab via `addView(name, icon, title, view, tab, region)`, bottom = global views Watch, Global Retry, Log, Sessions, toggled by
+`HotkeyAction.VIEW_WATCH/VIEW_GLOBAL_RETRY/VIEW_LOG/VIEW_SESSIONS` Ctrl+Alt+W/G/N/U; `setAlert(name, note)` = lasting dot + tooltip note (kept while shown); `showTab(name)` falls back to `rail.show`). Rail views
 open as `Drawer`s (`Spec.global` = belongs to no tab, survives tab switches, docks into the selected tab when pinned;
-`Spec.escapeStashes` = Esc hides; pinned/width remembered per `Spec.key`). A stashed drawer not opened from the rail gets a
-temporary rail item (`OverlayHost.addDrawerListener`/`stashedTitle`/`restoreStashed`). The root is wrapped in `ui.component.OverlayHost`
+`Spec.escapeStashes` = Esc hides; pinned/width remembered per `Spec.key`. A click outside, Esc on a rail view or its rail icon closes a drawer with nothing
+unsaved and stashes it only when dirty (`Spec.dirty(BooleanSupplier)` or content implementing `ui.component.UnsavedChanges`); the host keeps one stash per
+`Spec.key` aside while another drawer is open (Auth Provider/Profile and Access drawers have per-kind keys). `Drawer.open` with a held key and the same title brings
+that drawer back; another title (another record) closes it first, asking "Back to … / Close it and open …" when it is dirty; drawers appear at full width at once, no slide animation; the left edge is a
+separate `Drawer.Grip` that owns the W-resize cursor; `OverlayHost.refreshIfStale` runs `updateComponentTreeUI` once on a drawer
+body/section page built under an older look and feel (client property `corestra.drawer.lookAndFeel`) when it opens, then revalidates). A stashed drawer not opened from the rail gets a
+temporary rail item, one per stash of the selected tab (`OverlayHost.addDrawerListener`/`stashedTitles`/`restoreStashed`).
+Narrow forms use `ui.component.ShrinkingGridBagLayout` (keeps preferred sizes and shrinks the weighted columns; plain GridBag drops every cell to its
+minimum size once a row is too wide, which squeezed the rule editor's transforms box to a line); rule editor rows cap combo widths at 170 px. The root is wrapped in `ui.component.OverlayHost`
 (drawers) and installs the command palette (`ui.palette`, `HotkeyAction.COMMAND_PALETTE` Ctrl+Alt+K, window-wide while
 Corestra is shown, opens top-centre). Access Testing is a left stepper (`ui.access.AccessSteps`), not sub-tabs.
+- **Sessions** view (`ui.session.SessionQuickPanel`, rail, key icon): quick switches only (Session Handler stays the editor). Top switch
+  "Live session handling" = `ProjectSettings.liveSessions` (absent = on): off pauses `CorestraSessionHttpHandler` (request and response:
+  injection, live extraction, re-login/resend) and `CorestraSessionHandlingAction` via `setLivePaused(BooleanSupplier)` (wired in bootstrap);
+  Flowise/Manual/Access sends unaffected; INFO on toggle, DEBUG per skipped request; rail `setAlert` while paused. One row per profile
+  (`SessionManager.profiles()` order): enabled box (`EnabledToggle.toggle`), name, state pill (`SessionQuickPanel.status`), provider/Standalone +
+  `lastAuthChange`, ⇄ bind combo (`ui.session.SessionBinds`, shared with Session Handler's strip), ▶ Auth ▾ (`SessionActionMenu`, SwingWorker),
+  Open (`SessionHandlerPanel.selectProfile`). Rebuilds on profile events (coalesced) and every 30 s while showing.
 - **Log** view (`ui.log.LogPanel`, rail) shows `diagnostics.CorestraLog`, the only runtime log — **never use `api.logging()`**
   (only exception: the "Corestra <version> loaded" line bootstrap writes to Burp's Extensions output). Levels ERROR/WARN/INFO/DEBUG; record level = Burp preference
   `corestra.log.level` (default INFO). Static helpers `CorestraLog.error/warn/info(area, source, message, details)`,
@@ -100,7 +115,7 @@ everything and registers tabs, context menus, the session-handling action and HT
   Render, Reset runtime…); `Range` split button (pref `corestra.manual.rangeAction`, actor-mode radios with 2+ lanes; `runMode`
   combo is state only). Variables: `ManualVariablesView` (source badges, key fit that survives Burp's stale header resizing
   column, filter, changed marks, JWT/JSON detail; detail stacks under the table below 600 px). Layout: left column (~450 px) =
-  `StepDetailColumn` (as Flowise): step pane over Variables · Rules · If/Then (view kept per flow id; Compare = rail view `addView("Compare", …, this, region)`), ⧉ pop-out
+  `StepDetailColumn` (as Flowise): step pane over Variables · Rules (view kept per flow id; Compare and If/Then = rail views `addView(…, this, region)`, If/Then badge = enabled rules), ⧉ pop-out
   "Corestra · Manual · flow › Step n: name" (pref `corestra.manual.detailWindow.bounds`); request | response at full height; no Save button
   (focus-loss save + Ctrl+S), ⚙ Options dialog, `LaneBar` keeps chips on one line (compact, then a "+N" menu). Flows: a
   selector-only `FlowTabsPanel` (`TabsHost`, groups in `ProjectSettings.manualFlowGroups`, status dot `FlowStatusDot`) above the
@@ -125,7 +140,7 @@ everything and registers tabs, context menus, the session-handling action and HT
   (scoped session injection), `AutoTriggerHttpHandler` (per-step trigger rules; prerequisites →
   inject → send → **extract from live response before running downstream steps**).
   `CorestraTrafficOrigin` (per-send nonce + message IDs) stops Corestra reprocessing its own traffic.
-- `GlobalRetryHttpHandler` (**Global Retry** rail view, `ui.retry.GlobalRetryPanel`; ordered profiles → rules → AND/OR condition groups in `ProjectSettings.retry`, `http.retry`) is registered first among live
+- `GlobalRetryHttpHandler` (**Global Retry** rail view, `ui.retry.GlobalRetryPanel`; ordered profiles (tab strip `ui.component.RecordTabs`, leftmost first; empty → `EmptyStateCard`; explicit Save) → rules → AND/OR condition groups in `ProjectSettings.retry`, `http.retry`) is registered first among live
   handlers: host cooldown before session injection; retryable responses are resent
   (Corestra-origin) and replaced before Session Handler / Auto Trigger see them.
 
@@ -135,7 +150,7 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
 `new FlowStep(…) → new FlowDefinition(…) → controller.updateFlow(updated)`, preserving every field.
 
 - `FlowStep` has ~15 fields (request template, extract/inject rules, preconditions, error
-  strategy, `lastResponseRaw`, `triggerRule`, `includeInAggregation`, `conditionActionRules`,
+  strategy, `lastResponseRaw`, `triggerRule`, `includeInAggregation` (read-only legacy), `conditionActionRules`,
   `sendModeOverride`, `manualInjectRulesEnabled`). Prefer the `with…` copy methods; if you use a
   constructor, use the full one so nothing is dropped.
 - `ExecutionContext` is immutable — always use the returned instance.
@@ -146,7 +161,7 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
   `StepListPanel` (outside `listContainer`, so component index == step index), `FlowWorkspaceController.selectFlowSettings()`
   (then `selectedStep()` is null), `ui.flowise.FlowSettingsPanel.withStepDetail` swaps the detail area.
   `InjectRule.Target.REQUEST_REMOVE_HEADER` removes headers by name (no value; refused for session binding).
-- Target rules (`flow.TargetRule`, Flow settings tab Target + step tab Target, step wins): connect origin/URL, Host, SNI rendered
+- Target rules (`flow.TargetRule`, Flow settings tab Target + step Target rail view, step wins): connect origin/URL, Host, SNI rendered
   at send time (`{{var}}`, pipes, `$1` of a `re:` match) in `StepExecutor` before inject rules; render failure stops the step
   (never falls back). SNI via `integration.TransportOptions` → `RequestOptions.withServerNameIndicator` (Montoya only). Not in
   Manual Testing. Transforms `urlOrigin/urlHost/urlPort/urlPath`. Guide `guides/TARGET_RULES.md`.
@@ -311,13 +326,30 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
 - Flowise layout (`FlowWorkspacePanel`): toolbar (`FlowToolbar`: runs report live step state to the step rows through
   `ManualRunProgress`; the run status names the outcome and a click selects the failed step) over a left column (~450 px,
   `StableSidebarSplitPane`, « hides it) = one-line step rows (position · method · name · status code/ms · E/I/⑂ If/⚡
-  badges; endpoint, notes and counts in the tooltip; "Clear note" in the menu, no notes editor) over the detail tabs
-  Rules · Target · If/Then · Trigger (`CollapsibleTabs`, `MODE_PROPERTY`; maximized = "Step n/N · name ▾ ◀ ▶" selector,
+  badges; endpoint, notes and counts in the tooltip; "Clear note" in the menu, no notes editor; ⑂ If opens the If/Then view)
+  over the Rules tab only (`CollapsibleTabs` strip kept for ⤢/▾/⧉, `MODE_PROPERTY`; maximized = "Step n/N · name ▾ ◀ ▶" selector,
   Ctrl+Alt+D collapses the tabs; mode/divider kept per flow in `ViewState`); request | response on the right at full height.
   The column (split, selector, pop-out) is `ui.flowise.StepDetailColumn`, shared with Manual Testing.
-  No Execution or Notes tab. Trigger tab = `TriggerTab` (summary card, Edit… shows the one-column `TriggerPanel`, step
-  aggregation check box via `AggregationPanel.Part.STEP`; flow aggregation is the ⚙ Flow settings "Aggregation" page).
-  If/Then rows: `ConditionActionText` sentences + last-run pill. Target tab: pill + one line + Override….
+  No Execution or Notes tab. Target, If/Then and Trigger of the selected step are rail views of Flowise
+  (`FlowisePanel.setViewRail` → `FlowWorkspacePanel.setViewRail(rail, tab)`, region = request | response; badges via
+  `setCount`: Target 1 when the step's own or a matching flow target rule applies, If/Then = enabled rules, Trigger 1 when
+  enabled). Trigger = `TriggerTab` → `TriggerPanel` form directly (header "Auto trigger [On/Off]" + one-line summary + WARN
+  pills; one column below 760 px, When | rest from 760 px); match rules edited in an inline card under the list (Apply/Cancel,
+  Enter/Esc; menu Add/Edit/Duplicate/Remove/Clear all), "Requests must match: All rules / Any rule"; generated rules =
+  `StepTriggerRule.criteriaFromTemplate` (exact Method/Host/Path, `^\Q…\E$`, shown "Host is x") on capture, on ticking Enable
+  with no rules (Toast) and via "↻ From request" (missing ones only); enabled with no rules = WARN. Section "Live response" =
+  the trigger's own `flow.TriggerAggregation` (mode Raw responses / Summaries / Extracted variables, check list of the steps in
+  this trigger's run range, first enable = all; JSON `"aggregation"` in `StepTriggerRule`, absent = off). `AutoTriggerHttpHandler`
+  uses the matched step's aggregation (waits for downstream only when an included step is downstream). `FlowSerializer` migrates
+  an enabled flow `AggregationPlan` into the triggers it applied to (included = `includeInAggregation` steps), then stores it
+  disabled; `FlowDefinition.aggregation`/`FlowStep.includeInAggregation` are read-only legacy. No flow Aggregation page.
+  If/Then rows: `ConditionActionText` sentences + last-run pill; add/edit opens the inline card editor `ConditionActionEditorPage`
+  (no dialog; When cards All/Any, Then cards, ⋮ menus, same Save/Discard/Keep editing + selection veto + Ctrl+S as the rule page;
+  `ConditionActionPanel` implements `ui.component.UnsavedChanges`, which drawers read to stash instead of close). Target view (`StepTargetPanel`): pill + one line + check box
+  "Override the target for this step" (tick = rule from the matching flow rule or captured origin; untick confirms "Use the
+  flow target instead?") over the embedded `TargetRuleForm` (text fields save on focus loss/Enter, combos/check boxes at once,
+  only when valid; state line "Saved · …"/error; live preview). Flow settings Target page = rule table + the same inline form
+  for the selected rule; "Steps using '…'" (excluded steps) opens inline under the rule on Shared rules and Target pages.
   Pop out (⧉ strip button, `CollapsibleTabs.addStripButton`): `ui.component.PopOutWindow` = one independent JFrame per
   workspace (not owned by Burp's frame), the real detail tabs are reparented into it (never copied; ⧉/Focus/Ctrl+Alt+D
   bring it to front); title "Corestra · flow › Step n: name"; the column shows the steps + "Bring back · Focus" bar; X/Esc/
@@ -395,12 +427,28 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
 - New per-tab side views go on the rail (`ViewRail.addView(name, icon, title, view, tab, region)`; `setNews` = dot), not as
   extra detail tabs or root tabs. Workspace first-use screens: `ui.component.EmptyStateCard.create(title, guidance, actions…)`
   (centred block, guidance ≤ 620 px).
-- Overlays: `Drawer.open(anchor, Spec)` → `Handle` inside the root `OverlayHost` (one drawer at a time, hidden while another
+- Overlays: `Drawer.open(anchor, Spec)` → `Handle` inside the root `OverlayHost` (one drawer on screen, one stash per key aside, hidden while another
   root tab is shown unless `Spec.global`, Esc/Close run the close veto). Nav: category titles are muted with a rule, items indented with hover; badges are coloured by text (`Drawer.badgeTone`: error red, warning amber, on/OK green). Record editors use `ui.access.RecordDrawer` (Auth Provider/Profile:
   save on close, Ctrl+S `DRAWER_SAVE`, invalid → "Discard and close / Keep editing"); Access setup uses `AccessDrawers`.
   Flowise ⚙ Flow settings opens as a drawer (`showFlowSettings`); the Flowise request template stays read-only (steps come
   from capture, `AddStepActions` paste raw / Proxy history). Flowise toolbar = `ui.flowise.FlowToolbar`.
-- Watch view (rail): Definition / Console / History; `ui.watch.WatchConsole` (Snapshot baseline, Check now `WATCH_CHECK_NOW` F5,
+- Watch view (rail, `ui.watch.WatchPanel`): `SegmentedControl` Board | Configure (no watch = `EmptyStateCard` "+ New watch" →
+  Configure). Configure = `RecordTabs` (one tab per watch, order = match order) over the definition editor. Board =
+  `WatchBoard` rows built by the pure `WatchBoardModel` from the History (no polling of its own; ▶ / ⟳ drive the console of the
+  focused watch, one poller); clicking a row reparents the shared Console · History tabs under it. A tile shows the last request's
+  own before→after (`WatchRuns.lastRequest`; values and Δ never mix runs, a later poll/check that differs adds "now X"); the row's
+  request strip = `WatchRuns.params` chips (request variables, then request parameters except cookies). No automatic verdict,
+  FX or conservation check: the user reads the numbers. Tiles widen to fit values (≤ `MAX_TILE_WIDTH`). Under an open row:
+  Console · Run · Transfers · History (`WatchRunViews`, pure data in `WatchRuns`): Run = `runTable` accounts × (before, after, Δ)
+  for the newest request, or the History row the user picked (`WatchPanel.pickedSeq`; History follows the newest row until then);
+  Transfers = `ledger` one line per PASSIVE request, newest first, a signed Δ column per account × observation (hide unchanged
+  columns, default on), decimals aligned with figure spaces, "Copy all as CSV" (`WatchRuns.csv`, RFC 4180). Multi-account watches:
+  `WatchDefinition.actors` (Auth Profile ids, ≤ 8, absent = inherit live headers) → `DefaultWatchEngine` probes each account
+  sequentially through `WatchProbeClient.fetchAs` (`integration.watch.WatchAccounts`: linked Session profile, `prepareInjectionRules`
+  + `prepareBoundSession`, required apply, like a FIXED Manual lane); `WatchSnapshot.actors`/`WatchResult.actors` hold per-account
+  parts, flattened values/rows keyed `"<account> · <key>"`; triggering account = `X-Corestra-User` or the Session Handler's
+  `sessionProfileId(messageId)` (`WatchTriggering`); `WatchExpectation.appliesTo` ALL/TRIGGERING/OTHERS (absent = ALL).
+- Watch console: `ui.watch.WatchConsole` (Snapshot baseline, Check now `WATCH_CHECK_NOW` F5,
   `WatchPoller` 5 s/30 s/1 min, compare vs baseline/previous/pick 2 via `WatchCompare`/`WatchBodyDiff`). Probes reuse the
   last live request context per watch (`watch.WatchProbeContexts`); `WatchSnapshot.probeBody` is capped at 256 KB.
 - Form dialogs: `ui.component.FormDialogs.showForm` (resizable, screen-bounded, commits cell edits, never shrinks a size the

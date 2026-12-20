@@ -237,7 +237,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         header.add(form.enabled);
         header.add(authActions);
         header.add(drawer.statePill());
-        Drawer.Spec spec = new Drawer.Spec(existing == null ? "New Auth Profile" : existing.name())
+        Drawer.Spec spec = new Drawer.Spec(existing == null ? "New Auth Profile" : existing.name()).key("access.authProfile")
                 .header(header)
                 .sections(form.sections())
                 .footerText(RecordDrawer.footer())

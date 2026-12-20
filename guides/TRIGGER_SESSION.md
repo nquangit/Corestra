@@ -19,10 +19,10 @@ Có thể dùng standalone Session Profiles tương tự. Khi request kích ho�
 ## 2. Cấu hình Trigger
 
 1. Trong **Flowise**, mở flow, chọn request sẽ được kích hoạt bằng request thật của Burp.
-2. Mở tab **Trigger** → **Edit…**, bật **Enable auto-trigger for this step**.
+2. Mở view **Trigger** (thanh icon bên phải; form hiện sẵn), bật **Enable auto-trigger for this step** (step chưa có match rule thì Corestra tự thêm rule Method/Host/Path chính xác của request).
 3. Chọn source tool, ví dụ **Repeater**, và đặt Match rules đủ cụ thể theo host/path.
 4. Chọn phạm vi thực thi: **Up to this step**, **Up to step**, hoặc **Full flow**.
-5. Bật **Use session from triggering request for the entire execution**.
+5. Bật **Use the session of the triggering request for the whole run**.
 6. Thông thường để trống **Additional session origins**. Nếu các bước cần gửi session sang origin khác, điền các origin chính xác, ngăn bằng dấu phẩy, rồi nhấn **Enter** để lưu:
 
    ```text

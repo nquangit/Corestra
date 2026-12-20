@@ -139,7 +139,7 @@ class ExtensionAutoTriggerTest {
                 step("after").withIncludeInAggregation(true).withInjectRules(List.of(inject("next"))),
                 step("last").withIncludeInAggregation(true)), null,
                 new AggregationPlan(true, AggregationPlan.Mode.APPEND_RAW_RESPONSES, "", List.of(), true), null);
-        handler = new AutoTriggerHttpHandler(() -> List.of(flow), engine, extraction, injection, null,
+        handler = new AutoTriggerHttpHandler(() -> List.of(dev.nquangit.corestra.flow.TriggerAggregation.migrate(flow)), engine, extraction, injection, null,
                 new TriggerInputService(dev.nquangit.corestra.access.workspace.AccessWorkspace::empty, Clock.systemUTC()),
                 errors::add, origin);
 

@@ -110,13 +110,13 @@ class ManualTestingPanelTest {
             var column=field("leftColumn",dev.nquangit.corestra.ui.flowise.StepDetailColumn.class);
             var tabs=field("details",JTabbedPane.class);var steps=field("steps",java.awt.Component.class);
             var split=column.split();
-            assertEquals(List.of("Variables","Rules","If/Then"),java.util.stream.IntStream.range(0,tabs.getTabCount()).mapToObj(tabs::getTitleAt).toList());
+            assertEquals(List.of("Variables","Rules"),java.util.stream.IntStream.range(0,tabs.getTabCount()).mapToObj(tabs::getTitleAt).toList());
             assertTrue(SwingUtilities.isDescendingFrom(steps,split.getTopComponent()),"steps on top");
             assertTrue(SwingUtilities.isDescendingFrom(tabs,split.getBottomComponent()),"detail tabs below");
             var main=(javax.swing.JSplitPane)named(panel,"manualRequestListSplit");
             assertTrue(SwingUtilities.isDescendingFrom(column,main.getLeftComponent()));
             assertFalse(SwingUtilities.isDescendingFrom(tabs,main.getRightComponent()),"request | response keep the full height");
-            tabs.setSelectedIndex(2);
+            tabs.setSelectedIndex(1);
             column.popOut();
             assertTrue(column.isPoppedOut());
             assertFalse(SwingUtilities.isDescendingFrom(tabs,column));
@@ -135,7 +135,7 @@ class ManualTestingPanelTest {
             windows.getFirst().close();
             assertFalse(column.isPoppedOut());
             assertTrue(SwingUtilities.isDescendingFrom(tabs,split));
-            assertEquals(2,tabs.getSelectedIndex());
+            assertEquals(1,tabs.getSelectedIndex());
             split0[0]=split;
         });
         SwingUtilities.invokeAndWait(()->{});
@@ -143,12 +143,11 @@ class ManualTestingPanelTest {
     }
     @Test void detailViewIsKeptPerFlow() throws Exception {
         SwingUtilities.invokeAndWait(()->{copy();var first=manual.activeFlow();
-            var tabs=field("details",JTabbedPane.class);tabs.setSelectedIndex(2);
+            var tabs=field("details",JTabbedPane.class);tabs.setSelectedIndex(1);
             var second=validFlow("second");source.addFlow(second);panel.copyFrom(second);
             assertEquals(0,tabs.getSelectedIndex(),"new flow starts on Variables");
-            tabs.setSelectedIndex(1);
             manual.setActiveFlow(manual.flows().stream().filter(f->f.id().equals(first.id())).findFirst().orElseThrow());
-            assertEquals(2,tabs.getSelectedIndex());
+            assertEquals(1,tabs.getSelectedIndex());
         });
     }
     private static java.awt.Component named(java.awt.Container root,String name){
@@ -478,6 +477,7 @@ class ManualTestingPanelTest {
             var root=new JTabbedPane();root.addTab("Manual Testing",panel);
             var rail=new dev.nquangit.corestra.ui.component.ViewRail(new dev.nquangit.corestra.ui.component.OverlayHost(root),root);
             panel.setViewRail(rail);
+            assertSame(field("ifThenView",dev.nquangit.corestra.ui.flowise.ConditionActionPanel.class),rail.show(ManualTestingPanel.IF_THEN_VIEW),"If/Then is a rail view too");
             assertSame(compare,rail.show("Compare"));
             var row=compare.result().rows().getFirst();
             var cells=List.copyOf(row.cells().values());

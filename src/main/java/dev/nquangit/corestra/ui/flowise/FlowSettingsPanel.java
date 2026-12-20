@@ -14,7 +14,6 @@ import dev.nquangit.corestra.ui.component.Drawer;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 import dev.nquangit.corestra.ui.component.Section;
 import dev.nquangit.corestra.ui.component.TableHeaderBar;
-import dev.nquangit.corestra.ui.component.FormDialogs;
 import dev.nquangit.corestra.ui.component.MenuGroup;
 import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.Toast;
@@ -77,6 +76,16 @@ public final class FlowSettingsPanel extends JPanel {
     private final JComponent targetPage;
     private final JComponent flowPage;
     private final JComponent flowSwitches;
+    final InlineExclude sharedExclude = new InlineExclude();
+    final InlineExclude targetExclude = new InlineExclude();
+    /** Embedded editor of the selected target rule; created with the first selection (it needs a flow). */
+    TargetRuleForm targetForm;
+    private final JPanel targetFormHost = new JPanel(new BorderLayout());
+    private final WrappedText targetFormHint = new WrappedText("Select a target rule to edit it here.", 620) {
+        @Override public java.awt.Color getForeground() { return dev.nquangit.corestra.ui.component.UiPalette.muted(); }
+    };
+    private String targetFormFlowId;
+    private String selectedTargetId;
 
     public FlowSettingsPanel(FlowWorkspaceController controller, AccessUiController accessController) {
         super(new BorderLayout());
@@ -135,13 +144,41 @@ public final class FlowSettingsPanel extends JPanel {
                                 EmptyHint.action("Paste rules", () -> transfer.pasteToSettings(this, true)))));
         rulesSplit.setResizeWeight(0.5);
         rulesSplit.setBorder(BorderFactory.createEmptyBorder());
-        rulesPage = rulesSplit;
+        JPanel rules = new JPanel(new BorderLayout());
+        rules.add(rulesSplit, BorderLayout.CENTER);
+        rules.add(sharedExclude, BorderLayout.SOUTH);
+        rulesPage = rules;
         variablesPage = page(variablesBar, "Initial values of every run. Run Context or lane values win; values extracted during "
                 + "the run win over both. Edit cells in place.", EmptyHint.wrap(variablesTable, "No default variables.",
                 EmptyHint.action("+ Add variable", this::addVariable)));
-        targetPage = page(targetBar, "The first enabled rule whose Match fits a step's captured host decides where it connects; a "
-                + "step's own target rule wins. Fields render at send time ({{var}}, pipes, $1).",
+        JComponent targetList = page(targetBar, "The first enabled rule whose Match fits a step's captured host decides where it "
+                + "connects; a step's own target rule wins. Fields render at send time ({{var}}, pipes, $1).",
                 EmptyHint.wrap(targetTable, "No target rules (e.g. dev → prod).", EmptyHint.action("+ Add target rule", this::addTarget)));
+        JPanel targetEditor = new JPanel();
+        targetEditor.setLayout(new BoxLayout(targetEditor, BoxLayout.Y_AXIS));
+        targetEditor.setBorder(BorderFactory.createEmptyBorder(0, 8, 8, 8));
+        for (JComponent part : List.<JComponent>of(targetExclude, targetFormHint, targetFormHost)) {
+            part.setAlignmentX(LEFT_ALIGNMENT);
+            targetEditor.add(part);
+        }
+        // Tracks the viewport width so fields and the preview never run past the drawer.
+        JPanel targetEditorTop = new dev.nquangit.corestra.ui.component.WidthTrackingPanel(new BorderLayout());
+        targetEditorTop.add(targetEditor, BorderLayout.NORTH);
+        JScrollPane targetEditorScroll = new JScrollPane(targetEditorTop,
+                JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        targetEditorScroll.setBorder(BorderFactory.createEmptyBorder());
+        targetEditorScroll.getVerticalScrollBar().setUnitIncrement(16);
+        JSplitPane targetSplit = new dev.nquangit.corestra.ui.component.ProportionalSplitPane(
+                JSplitPane.VERTICAL_SPLIT, targetList, targetEditorScroll, 0.3);
+        targetSplit.setBorder(BorderFactory.createEmptyBorder());
+        targetPage = targetSplit;
+        targetFormHost.setVisible(false);
+        targetTable.getSelectionModel().addListSelectionListener(event -> {
+            if (refreshing || event.getValueIsAdjusting()) return;
+            TargetRule rule = selectedTarget();
+            selectedTargetId = rule == null ? null : rule.id();
+            bindTargetForm();
+        });
 
         flowEnabledBox.setToolTipText("Master switch — when disabled this flow is skipped by session handling and auto-trigger");
         flowEnabledBox.addActionListener(event -> saveFlowSwitches());
@@ -173,28 +210,19 @@ public final class FlowSettingsPanel extends JPanel {
         refresh();
     }
 
-    /**
-     * Flowise: shows "Enable this flow" and "Register as session-handling prerequisite" on the Flow page, and adds the
-     * Aggregation page (live response aggregation of auto-triggered runs).
-     */
+    /** Flowise: shows "Enable this flow" and "Register as session-handling prerequisite" on the Flow page. */
     public void showFlowSwitches() {
         flowSwitches.setVisible(true);
-        if (aggregationPage == null) aggregationPage = new AggregationPanel(controller, AggregationPanel.Part.FLOW);
     }
 
-    /** The overlay pages: Shared rules, Default variables, Target, [Aggregation,] Flow. */
+    /** The overlay pages: Shared rules, Default variables, Target, Flow. */
     List<Drawer.Section> drawerSections() {
-        List<Drawer.Section> sections = new java.util.ArrayList<>(List.of(
+        return List.of(
                 new Drawer.Section("Shared rules", () -> badge(rules().sharedInjectRules().size() + rules().sharedExtractRules().size()), rulesPage),
                 new Drawer.Section("Default variables", () -> badge(rules().defaultVariables().size()), variablesPage),
-                new Drawer.Section("Target", () -> badge(rules().targetRules().size()), targetPage)));
-        if (aggregationPage != null) sections.add(new Drawer.Section("Aggregation",
-                () -> controller.activeFlow() != null && controller.activeFlow().aggregation().enabled() ? "on" : null, aggregationPage));
-        sections.add(new Drawer.Section("Flow", null, flowPage));
-        return sections;
+                new Drawer.Section("Target", () -> badge(rules().targetRules().size()), targetPage),
+                new Drawer.Section("Flow", null, flowPage));
     }
-
-    private javax.swing.JComponent aggregationPage;
 
     private static String badge(int count) {
         return count == 0 ? null : Integer.toString(count);
@@ -210,12 +238,18 @@ public final class FlowSettingsPanel extends JPanel {
         panel.add(stepDetail, BorderLayout.CENTER);
         Drawer.Handle[] drawer = {null};
         String[] lastStep = {null};
+        int[] reveals = {controller.flowSettingsReveals()};
         Runnable sync = () -> {
             FlowStep step = controller.selectedStep();
             if (step != null) lastStep[0] = step.id();
             boolean open = drawer[0] != null && drawer[0].isOpen();
             boolean wanted = controller.flowSettingsShown();
-            if (wanted && !open && panel.isShowing()) {
+            boolean reveal = reveals[0] != controller.flowSettingsReveals();
+            reveals[0] = controller.flowSettingsReveals();
+            if (wanted && open && reveal && drawer[0].isStashed()) {
+                drawer[0].restore(); // asked again while hidden by a click outside: the same overlay comes back
+                drawer[0].refresh();
+            } else if (wanted && !open && panel.isShowing()) {
                 FlowDefinition flow = controller.activeFlow();
                 drawer[0] = Drawer.open(panel, new Drawer.Spec("Flow settings · " + ChooserPopup.clip(flow.name(), 40))
                         .sections(settings.drawerSections())
@@ -269,11 +303,18 @@ public final class FlowSettingsPanel extends JPanel {
             flowEnabledBox.setSelected(flow != null && flow.enabled());
             sessionHandlingBox.setSelected(flow != null && flow.triggerConfig().sessionHandlingIntegrationEnabled());
             targetModel.setRowCount(0);
+            if (flow == null || !flow.id().equals(targetFormFlowId)) selectedTargetId = null; // another flow: nothing kept
             for (TargetRule rule : rules.targetRules()) {
-                targetModel.addRow(new Object[]{rule.enabled(), rule.name(), targetMatch(rule), targetConnect(rule),
-                        rule.pathFromUrl() ? "URL" : "Template", targetHost(rule), targetSni(rule),
-                        skips(flow, rules.excludedSteps(rule.id()))});
+                if (rule.id().equals(selectedTargetId)) {
+                    int row = targetModel.getRowCount();
+                    targetModel.addRow(targetRow(flow, rules, rule));
+                    targetTable.setRowSelectionInterval(row, row);
+                } else {
+                    targetModel.addRow(targetRow(flow, rules, rule));
+                }
             }
+            sharedExclude.sync(flow);
+            targetExclude.sync(flow);
             List<Object[]> rows = new ArrayList<>();
             rules.defaultVariables().forEach((key, value) -> rows.add(new Object[]{key, value}));
             if (!sameRows(rows)) {
@@ -283,6 +324,13 @@ public final class FlowSettingsPanel extends JPanel {
         } finally {
             refreshing = false;
         }
+        bindTargetForm();
+    }
+
+    private static Object[] targetRow(FlowDefinition flow, FlowRuleSet rules, TargetRule rule) {
+        return new Object[]{rule.enabled(), rule.name(), targetMatch(rule), targetConnect(rule),
+                rule.pathFromUrl() ? "URL" : "Template", targetHost(rule), targetSni(rule),
+                skips(flow, rules.excludedSteps(rule.id()))};
     }
 
     private boolean sameRows(List<Object[]> rows) {
@@ -417,51 +465,87 @@ public final class FlowSettingsPanel extends JPanel {
                 .mapToObj(rules.sharedInjectRules()::get).toList());
     }
 
-    /** Opens a step checklist for the selected rule: checked steps get the rule, unchecked ones skip it. */
-    private void excludeSteps(boolean extract) {
+    /** Opens the step checklist of the selected rule in place: checked steps get the rule, unchecked ones skip it. */
+    void excludeSteps(boolean extract) {
         FlowDefinition flow = controller.activeFlow();
         JTable table = extract ? extractTable : injectTable;
         int row = table.getSelectedRowCount() == 1 ? table.getSelectedRow() : -1;
         if (flow == null || row < 0) return;
         String ruleId = extract ? flow.rules().sharedExtractRules().get(row).id() : flow.rules().sharedInjectRules().get(row).id();
         String ruleName = extract ? flow.rules().sharedExtractRules().get(row).name() : flow.rules().sharedInjectRules().get(row).name();
-        ExcludeForm form = new ExcludeForm(flow, ruleName, flow.rules().excludedSteps(ruleId));
-        if (!FormDialogs.showForm(this, form.panel, "Steps using '" + dev.nquangit.corestra.ui.component.ChooserPopup.clip(ruleName, 40) + "'")) return;
-        controller.updateActiveFlowRules(rules().withExcludedSteps(ruleId, form.excluded()));
+        sharedExclude.open(flow, ruleId, ruleName);
     }
 
     // -------------------------------------------------------------------------
     // Target rules
     // -------------------------------------------------------------------------
 
-    private void addTarget() {
+    /** Adds an enabled catch-all rule, selects it and puts the caret in its name. */
+    void addTarget() {
         FlowDefinition flow = controller.activeFlow();
         if (flow == null) return;
-        TargetRule saved = TargetRuleForm.show(this, flow, null, null);
-        if (saved == null) return;
+        List<String> names = rules().targetRules().stream().map(TargetRule::name).toList();
+        String name = "Target";
+        for (int n = 2; names.contains(name); n++) name = "Target " + n;
+        TargetRule rule = new TargetRule(UUID.randomUUID().toString(), name, true, "*", "", false,
+                TargetRule.HostMode.FOLLOW_CONNECT, "", TargetRule.SniMode.DEFAULT, "");
         List<TargetRule> next = new ArrayList<>(rules().targetRules());
-        next.add(saved);
+        next.add(rule);
+        selectedTargetId = rule.id();
+        targetFormFlowId = flow.id();
         saveTargets(next);
+        focusTargetName();
     }
 
     private void editTarget() {
-        FlowDefinition flow = controller.activeFlow();
+        if (selectedTarget() != null) focusTargetName();
+    }
+
+    private void focusTargetName() {
+        if (targetForm == null || !targetFormHost.isVisible()) return;
+        targetForm.nameField.requestFocusInWindow();
+        targetForm.nameField.selectAll();
+    }
+
+    /** The single selected target rule, or null. */
+    private TargetRule selectedTarget() {
         int row = targetTable.getSelectedRowCount() == 1 ? targetTable.getSelectedRow() : -1;
-        if (flow == null || row < 0 || row >= rules().targetRules().size()) return;
-        TargetRule existing = rules().targetRules().get(row);
-        TargetRule saved = TargetRuleForm.show(this, flow, null, existing);
-        if (saved != null) saveTargets(replace(rules().targetRules(), existing.id(), saved, TargetRule::id));
+        List<TargetRule> targets = rules().targetRules();
+        return row < 0 || row >= targets.size() ? null : targets.get(row);
+    }
+
+    /** Shows the selected target rule in the embedded form, or the hint when none (or several) is selected. */
+    private void bindTargetForm() {
+        FlowDefinition flow = controller.activeFlow();
+        TargetRule rule = flow == null ? null : selectedTarget();
+        if (rule != null) {
+            if (targetForm == null) {
+                targetForm = new TargetRuleForm(flow, null, rule);
+                targetForm.onCommit(this::saveTarget);
+                targetFormHost.add(targetForm, BorderLayout.CENTER);
+            } else {
+                targetForm.load(flow, null, rule);
+            }
+            targetFormFlowId = flow.id();
+        }
+        targetFormHost.setVisible(rule != null);
+        targetFormHint.setVisible(rule == null);
+        targetFormHost.revalidate();
+    }
+
+    /** Saves an edited rule into the flow the form was showing, replacing the rule with its id (gone = dropped). */
+    private void saveTarget(TargetRule rule) {
+        FlowDefinition flow = controller.activeFlow();
+        if (refreshing || flow == null || !flow.id().equals(targetFormFlowId)
+                || flow.rules().targetRules().stream().noneMatch(existing -> existing.id().equals(rule.id()))) return;
+        saveTargets(replace(flow.rules().targetRules(), rule.id(), rule, TargetRule::id));
     }
 
     private void excludeTargetSteps() {
         FlowDefinition flow = controller.activeFlow();
-        int row = targetTable.getSelectedRowCount() == 1 ? targetTable.getSelectedRow() : -1;
-        if (flow == null || row < 0 || row >= flow.rules().targetRules().size()) return;
-        TargetRule rule = flow.rules().targetRules().get(row);
-        ExcludeForm form = new ExcludeForm(flow, rule.name(), flow.rules().excludedSteps(rule.id()));
-        if (!FormDialogs.showForm(this, form.panel, "Steps using '"
-                + dev.nquangit.corestra.ui.component.ChooserPopup.clip(rule.name(), 40) + "'")) return;
-        controller.updateActiveFlowRules(rules().withExcludedSteps(rule.id(), form.excluded()));
+        TargetRule rule = selectedTarget();
+        if (flow == null || rule == null) return;
+        targetExclude.open(flow, rule.id(), rule.name());
     }
 
     private void duplicateTarget() {
@@ -558,6 +642,75 @@ public final class FlowSettingsPanel extends JPanel {
         List<String> excluded() {
             return boxes.entrySet().stream().filter(entry -> !entry.getValue().isSelected()).map(Map.Entry::getKey).toList();
         }
+    }
+
+    /**
+     * "Steps using '…'" opened in place under a page's rules: one check box per step, each toggle saves the rule's
+     * excluded steps at once. Closes itself when the rule or the flow goes away; rebuilt when the steps change.
+     */
+    final class InlineExclude extends JPanel {
+        private String flowId;
+        private String ruleId;
+        private String ruleName;
+        private List<String> stepIds = List.of();
+        ExcludeForm form;
+
+        InlineExclude() {
+            super(new BorderLayout(0, 4));
+            setBorder(BorderFactory.createEmptyBorder(4, 8, 6, 8));
+            setVisible(false);
+        }
+
+        void open(FlowDefinition flow, String ruleId, String ruleName) {
+            this.flowId = flow.id();
+            this.ruleId = ruleId;
+            this.ruleName = ruleName;
+            this.stepIds = flow.steps().stream().map(FlowStep::id).toList();
+            removeAll();
+            form = new ExcludeForm(flow, ruleName, flow.rules().excludedSteps(ruleId));
+            form.boxes.values().forEach(box -> box.addActionListener(event -> apply()));
+            JPanel head = new JPanel(new BorderLayout(6, 0));
+            head.setOpaque(false);
+            head.add(Section.header("Steps using '" + ChooserPopup.clip(ruleName, 40) + "'", null), BorderLayout.CENTER);
+            dev.nquangit.corestra.ui.component.StyledButton close = dev.nquangit.corestra.ui.component.StyledButton.ghost("Done");
+            close.addActionListener(event -> close());
+            head.add(close, BorderLayout.EAST);
+            add(head, BorderLayout.NORTH);
+            add(form.panel, BorderLayout.CENTER);
+            setVisible(true);
+            revalidate();
+            repaint();
+        }
+
+        void close() {
+            ruleId = null;
+            form = null;
+            removeAll();
+            setVisible(false);
+            revalidate();
+        }
+
+        boolean isOpen() {
+            return ruleId != null;
+        }
+
+        private void apply() {
+            FlowDefinition flow = controller.activeFlow();
+            if (refreshing || form == null || flow == null || !flow.id().equals(flowId)) return;
+            controller.updateActiveFlowRules(flow.rules().withExcludedSteps(ruleId, form.excluded()));
+        }
+
+        void sync(FlowDefinition flow) {
+            if (ruleId == null) return;
+            if (flow == null || !flow.id().equals(flowId) || !hasRule(flow.rules(), ruleId)) close();
+            else if (!stepIds.equals(flow.steps().stream().map(FlowStep::id).toList())) open(flow, ruleId, ruleName);
+        }
+    }
+
+    private static boolean hasRule(FlowRuleSet rules, String id) {
+        return rules.sharedInjectRules().stream().anyMatch(rule -> rule.id().equals(id))
+                || rules.sharedExtractRules().stream().anyMatch(rule -> rule.id().equals(id))
+                || rules.targetRules().stream().anyMatch(rule -> rule.id().equals(id));
     }
 
     // -------------------------------------------------------------------------

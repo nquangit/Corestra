@@ -32,6 +32,7 @@ import burp.api.montoya.http.message.requests.HttpRequest;
 import dev.nquangit.corestra.diagnostics.CorestraLog;
 import dev.nquangit.corestra.diagnostics.LogTrace;
 import dev.nquangit.corestra.flow.AggregationPlan;
+import dev.nquangit.corestra.flow.TriggerAggregation;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.flow.StepTriggerRule;
@@ -63,19 +64,19 @@ import dev.nquangit.corestra.http.transform.PkceValues;
  *   <li>The matched step's extract/inject rules apply to the live request (Phase 2).</li>
  *   <li>Post-trigger steps run once the live response arrives and its extract rules have been
  *       applied (Phase 3), so that response-extracted variables are available to downstream steps.
- *       They run asynchronously, except when the flow's {@link AggregationPlan} targets the
- *       triggered step and an included downstream step contributes to it: then the callback waits
+ *       They run asynchronously, except when the matched trigger's {@link TriggerAggregation} is
+ *       enabled and includes a downstream step: then the callback waits
  *       for them (bounded by {@link #DEFAULT_SYNC_DOWNSTREAM_TIMEOUT_MILLIS}) so their responses
  *       can be shown in the live response. A caller (Watch) can also require the wait for one
  *       message with {@link #requireSynchronousDownstream}, which never changes the live body.</li>
  * </ol>
  *
  * <p>When the response arrives ({@link #handleHttpResponseReceived}), the handler looks up
- * the stored context, then combines, in step order:
+ * the stored context, then combines, in step order, for the steps the trigger's aggregation includes:
  * <ul>
- *   <li>prerequisite responses for steps with {@code includeInAggregation = true},</li>
- *   <li>the triggered step's live response if it also has {@code includeInAggregation = true}, and</li>
- *   <li>downstream responses (up to the trigger's stop step) with {@code includeInAggregation = true};
+ *   <li>prerequisite responses,</li>
+ *   <li>the triggered step's live response, and</li>
+ *   <li>downstream responses (up to the trigger's stop step);
  *       on downstream timeout, failure or cancellation a {@code [Corestra] ...} marker line is
  *       appended and whatever completed is kept</li>
  * </ul>
@@ -305,11 +306,10 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
             ExecutionContext updatedCtx = applyExtractRulesToContext(
                     triggeredStep, pending.requestSnapshot, liveResponseSnapshot, pending.ctx, ExtractRule.SourceSide.RESPONSE);
 
-            AggregationPlan agg = flow.aggregation();
-            // The live response is the only message Burp displays, so it receives the synthetic
-            // body only when the plan targets the triggered step.
-            boolean aggregateIntoLive = agg.enabled()
-                    && (agg.useTriggeredStep() || triggeredStep.id().equals(agg.finalStepId()));
+            // Each trigger has its own aggregation: the live response (the only message Burp displays)
+            // gets the output of the included steps of this trigger's run range.
+            TriggerAggregation agg = steps.get(pending.matchedStepIndex).triggerRule().aggregation();
+            boolean aggregateIntoLive = agg.enabled();
             boolean hasDownstream = pending.stopIdx > pending.matchedStepIndex;
 
             DownstreamOutcome downstream = DownstreamOutcome.NONE;
@@ -353,20 +353,20 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
             StringBuilder aggregated = new StringBuilder();
             for (int idx = 0; idx < pending.matchedStepIndex; idx++) {
                 FlowStep prereq = steps.get(idx);
-                if (!prereq.includeInAggregation()) continue;
+                if (!agg.includes(prereq.id())) continue;
                 List<StepExecutionRecord> recs = updatedCtx.stepHistory().get(prereq.id());
                 if (recs == null || recs.isEmpty()) continue;
                 StepExecutionRecord rec = recs.getLast();
                 appendAggregatedEntry(aggregated, extractBodyFromRaw(rec.receivedResponse()),
                         rec.responseStatusCode(), agg, prereq.id(), rec.extractedVariables());
             }
-            if (triggeredStep.includeInAggregation()) {
+            if (agg.includes(triggeredStep.id())) {
                 appendAggregatedEntry(aggregated, responseReceived.bodyToString(),
                         responseReceived.statusCode(), agg, triggeredStep.id(), liveExtracts(triggeredStep, updatedCtx));
             }
             for (int idx = pending.matchedStepIndex + 1; idx <= pending.stopIdx; idx++) {
                 FlowStep next = steps.get(idx);
-                if (!next.includeInAggregation()) continue;
+                if (!agg.includes(next.id())) continue;
                 StepExecutionRecord rec = downstream.lastRecords().get(next.id());
                 if (rec == null) continue;
                 appendAggregatedEntry(aggregated, extractBodyFromRaw(rec.receivedResponse()),
@@ -688,10 +688,10 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
      * Returns whether any downstream step in the trigger's range can add content to the live
      * aggregated response.
      */
-    private static boolean downstreamContributes(AggregationPlan agg, List<FlowStep> steps, PendingTrigger pending) {
+    private static boolean downstreamContributes(TriggerAggregation agg, List<FlowStep> steps, PendingTrigger pending) {
         for (int idx = pending.matchedStepIndex + 1; idx <= pending.stopIdx; idx++) {
             FlowStep step = steps.get(idx);
-            if (step.enabled() && step.includeInAggregation()) return true;
+            if (step.enabled() && agg.includes(step.id())) return true;
         }
         return false;
     }
@@ -875,7 +875,7 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
     }
 
     private static void appendAggregatedEntry(StringBuilder sb, String body, int statusCode,
-                                               AggregationPlan agg, String stepId, Map<String, String> extracted) {
+                                               TriggerAggregation agg, String stepId, Map<String, String> extracted) {
         switch (agg.mode()) {
             case APPEND_RAW_RESPONSES -> sb.append(body == null ? "" : body).append("\n");
             case APPEND_NORMALIZED_SUMMARIES -> sb.append("[Step: ").append(stepId)

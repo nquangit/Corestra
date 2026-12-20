@@ -752,6 +752,11 @@ public final class SessionManager {
 
     private static final String NO_LINKED_PROFILE = "No Session profile is linked to this Auth Profile.";
 
+    /** The Session profile linked to {@code authProfileId} (one per Auth Profile), if any. */
+    public Optional<SessionProfile> linkedProfile(String authProfileId) {
+        return linkedProfileFor(authProfileId);
+    }
+
     private Optional<SessionProfile> linkedProfileFor(String authProfileId) {
         if (authProfileId == null || authProfileId.isBlank()) return Optional.empty();
         return repository.loadProfiles().stream()

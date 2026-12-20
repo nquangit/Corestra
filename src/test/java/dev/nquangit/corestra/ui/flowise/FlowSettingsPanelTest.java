@@ -81,6 +81,23 @@ class FlowSettingsPanelTest {
         });
     }
 
+    @Test void showingFlowSettingsAgainAsksForAReveal() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            int[] notified = {0};
+            controller.addFlowChangeListener(() -> notified[0]++);
+            controller.showFlowSettings(true);
+            int reveals = controller.flowSettingsReveals();
+            int calls = notified[0];
+            controller.showFlowSettings(true); // already shown (maybe stashed by a click outside): listeners must hear it
+            assertEquals(reveals + 1, controller.flowSettingsReveals());
+            assertTrue(notified[0] > calls);
+            controller.showFlowSettings(false);
+            int after = notified[0];
+            controller.showFlowSettings(false);
+            assertEquals(after, notified[0], "closing twice is a no-op");
+        });
+    }
+
     @Test void pastesTogglesExcludesAndRemovesSharedRules() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             controller.selectFlowSettings();
@@ -111,6 +128,50 @@ class FlowSettingsPanelTest {
             assertFalse(form.boxes.get("step-2").isSelected());
             form.boxes.get(flow.steps().getFirst().id()).setSelected(false);
             assertEquals(List.of(flow.steps().getFirst().id(), "step-2"), form.excluded());
+        });
+    }
+
+    @Test void excludeStepsOpensInlineAndSavesEachToggle() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            controller.updateActiveFlowRules(rules().withSharedRules(List.of(), List.of(header("ua", "User-Agent", "A"))));
+            FlowSettingsPanel panel = new FlowSettingsPanel(controller, null);
+            String id = rules().sharedInjectRules().getFirst().id();
+            panel.injectTable.setRowSelectionInterval(0, 0);
+            panel.excludeSteps(false);
+            assertTrue(panel.sharedExclude.isOpen());
+            panel.sharedExclude.form.boxes.get("step-2").doClick();
+            assertEquals(Set.of("step-2"), rules().excludedSteps(id));
+            assertTrue(panel.sharedExclude.isOpen(), "stays open while the rule exists");
+            panel.injectTable.setRowSelectionInterval(0, 0);
+            panel.remove(false);
+            assertFalse(panel.sharedExclude.isOpen(), "closes when its rule is removed");
+        });
+    }
+
+    @Test void targetPageAddsARuleAndEditsItInlineSavingOnlyValidRules() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            FlowSettingsPanel panel = new FlowSettingsPanel(controller, null);
+            panel.addTarget();
+            assertEquals(1, rules().targetRules().size());
+            assertEquals(0, panel.targetTable.getSelectedRow(), "the new rule is selected");
+            TargetRuleForm form = panel.targetForm;
+            assertNotNull(form);
+            assertEquals(rules().targetRules().getFirst().id(), form.ruleValue().id());
+
+            form.connectField.setText("https://prod.example");
+            assertTrue(form.commit());
+            assertEquals("https://prod.example", rules().targetRules().getFirst().connectTo());
+
+            form.matchField.setText("(");
+            form.matchMode.setSelectedItem("Regex");
+            assertFalse(form.commit());
+            assertEquals("*", rules().targetRules().getFirst().match(), "nothing saved while invalid");
+            assertTrue(form.stateLine.getText().startsWith("invalid match regex"), form.stateLine.getText());
+
+            panel.addTarget();
+            assertEquals(List.of("Target", "Target 2"), rules().targetRules().stream().map(dev.nquangit.corestra.flow.TargetRule::name).toList());
+            assertEquals(1, panel.targetTable.getSelectedRow());
+            assertEquals(rules().targetRules().get(1).id(), form.ruleValue().id(), "the form follows the selection");
         });
     }
 
@@ -155,7 +216,7 @@ class FlowSettingsPanelTest {
         SwingUtilities.invokeAndWait(() -> {
             FlowSettingsPanel panel = new FlowSettingsPanel(controller, null);
             panel.showFlowSwitches();
-            assertEquals(List.of("Shared rules", "Default variables", "Target", "Aggregation", "Flow"),
+            assertEquals(List.of("Shared rules", "Default variables", "Target", "Flow"),
                     panel.drawerSections().stream().map(dev.nquangit.corestra.ui.component.Drawer.Section::name).toList());
             assertTrue(panel.flowEnabledBox.isSelected());
             panel.flowEnabledBox.doClick();

@@ -73,7 +73,10 @@ final class AccessDrawers {
         AtomicBoolean dirty = new AtomicBoolean();
         AtomicReference<Drawer.Handle> handle = new AtomicReference<>();
         Component watched = sections.isEmpty() ? body : null;
+        // One drawer of each kind (the panel that opens it + its button) can wait stashed while it has unsaved edits.
         Drawer.Spec spec = new Drawer.Spec(title)
+                .key(anchor == null ? null : "access." + anchor.getClass().getSimpleName() + "." + buttonLabel)
+                .dirty(() -> dirty.get() || body instanceof DirtySource source && source.dirty())
                 .footerText("Save".equals(buttonLabel) ? "Nothing is stored until Save · Esc to close" : "Esc to close")
                 .footerButtons(error, saveButton)
                 .onCloseRequest(() -> !(dirty.get() || body instanceof DirtySource source && source.dirty()) || MessageDialogs.showConfirmDialog(anchor,

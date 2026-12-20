@@ -8,6 +8,7 @@ import dev.nquangit.corestra.ui.access.AccessUiController;
 import dev.nquangit.corestra.ui.component.CollapsibleTabs;
 import dev.nquangit.corestra.ui.component.PopOutWindow;
 import dev.nquangit.corestra.ui.component.StableSidebarSplitPane;
+import dev.nquangit.corestra.ui.component.ViewRail;
 
 import javax.swing.JPanel;
 import javax.swing.JTabbedPane;
@@ -21,9 +22,11 @@ import java.util.Objects;
  * <ul>
  *   <li><b>Top:</b> {@link FlowToolbar}: run buttons, run status, Run Context, Send via and the Editor / Flow Log switch.</li>
  *   <li><b>Left column</b> (resizable, ~450 px): a {@link StepDetailColumn} (shared with Manual Testing): the one-line
- *       {@link StepListPanel} over the detail tabs (Rules · Target · If/Then · Trigger), collapse / maximize with a
- *       "Step n/N · name ▾" selector, and the ⧉ pop-out to one {@link PopOutWindow} per workspace.</li>
+ *       {@link StepListPanel} over the Rules tab, collapse / maximize with a "Step n/N · name ▾" selector, and the ⧉
+ *       pop-out to one {@link PopOutWindow} per workspace.</li>
  *   <li><b>Right:</b> {@link RequestResponsePanel} (request | response) at full height.</li>
+ *   <li><b>Rail</b> ({@link #setViewRail}): Target, If/Then and Trigger of the selected step, floating over the
+ *       request | response area, with a count badge each.</li>
  * </ul>
  */
 public final class FlowWorkspacePanel extends JPanel {
@@ -32,7 +35,8 @@ public final class FlowWorkspacePanel extends JPanel {
     static final int LEFT_COLUMN_WIDTH = 450;
     /** The request/response editors keep at least 55% of the width. */
     static final double MAX_LEFT_RATIO = 0.45;
-    static final int RULES_TAB = 0, TARGET_TAB = 1, IF_THEN_TAB = 2, TRIGGER_TAB = 3;
+    static final int RULES_TAB = 0;
+    static final String TARGET_VIEW = "Target", IF_THEN_VIEW = "If/Then", TRIGGER_VIEW = "Trigger";
     static final String POP_OUT_BOUNDS_KEY = "corestra.detailWindow.bounds";
     private final StepListPanel stepList;
     private final StepDetailColumn leftColumn;
@@ -41,6 +45,12 @@ public final class FlowWorkspacePanel extends JPanel {
     private final CollapsibleTabs leftSplit;
     private final StableSidebarSplitPane mainSplit;
     private final FlowEditorLogPanel editorLog;
+    private final FlowWorkspaceController controller;
+    final StepTargetPanel targetView;
+    final ConditionActionPanel ifThenView;
+    final TriggerTab triggerView;
+    private final java.awt.Component viewRegion;
+    private ViewRail rail;
 
     /**
      * Creates a workspace panel for one flow, wired to the supplied controller.
@@ -77,6 +87,10 @@ public final class FlowWorkspacePanel extends JPanel {
         super(new BorderLayout());
         Objects.requireNonNull(controller, "controller");
         Objects.requireNonNull(api, "api");
+        this.controller = controller;
+        targetView = new StepTargetPanel(controller);
+        ifThenView = new ConditionActionPanel(controller);
+        triggerView = new TriggerTab(controller, accessController);
 
         stepList = new StepListPanel(controller, accessController, StepListPanel.Presentation.FLOWISE);
         RequestResponsePanel reqResp = new RequestResponsePanel(controller, api, executionLog);
@@ -89,7 +103,8 @@ public final class FlowWorkspacePanel extends JPanel {
         editorLog = new FlowEditorLogPanel(reqResp, new FlowLogPanel(controller, executionLog, api), null, false);
         FlowSettingsPanel settings = new FlowSettingsPanel(controller, accessController);
         settings.showFlowSwitches();
-        mainSplit = new StableSidebarSplitPane(leftColumn, FlowSettingsPanel.withStepDetail(controller, editorLog, settings), LEFT_COLUMN_WIDTH);
+        viewRegion = FlowSettingsPanel.withStepDetail(controller, editorLog, settings);
+        mainSplit = new StableSidebarSplitPane(leftColumn, viewRegion, LEFT_COLUMN_WIDTH);
         mainSplit.setMaxSidebarRatio(MAX_LEFT_RATIO);
         mainSplit.setName("flowRequestListSplit");
         leftColumn.bindToggleKey(this);
@@ -98,11 +113,38 @@ public final class FlowWorkspacePanel extends JPanel {
         AddStepActions addStep = new AddStepActions(controller, api);
         stepList.setAddAction("Paste raw request…", () -> addStep.pasteRaw(this));
         stepList.addAddAction("From Proxy history…", () -> addStep.fromProxyHistory(this));
-        stepList.setConditionHintAction(step -> showDetailTab(IF_THEN_TAB));
+        stepList.setConditionHintAction(step -> { if (rail != null) rail.show(IF_THEN_VIEW); });
 
         add(mainSplit, BorderLayout.CENTER); // first child: tests and callers read the split at index 0
         add(new FlowToolbar(controller, accessController, mainSplit.collapseButton(),
                 new RequestSendModeControl(controller), editorLog.viewSwitch(), stepList::setExecutionStatuses), BorderLayout.NORTH);
+    }
+
+    /**
+     * Puts Target, If/Then and Trigger of the selected step on the root rail as views of root tab {@code tab}; they float
+     * over the request | response area. Count badges follow the selected step.
+     */
+    void setViewRail(ViewRail rail, java.awt.Component tab) {
+        this.rail = Objects.requireNonNull(rail, "rail");
+        rail.addView(TARGET_VIEW, ViewRail.Icon.TARGET, "Target: connect origin, Host and SNI of the selected step", targetView, tab, viewRegion);
+        rail.addView(IF_THEN_VIEW, ViewRail.Icon.BRANCH, "If/Then: conditions and actions of the selected step", ifThenView, tab, viewRegion);
+        rail.addView(TRIGGER_VIEW, ViewRail.Icon.TRIGGER, "Trigger: auto trigger and aggregation of the selected step", triggerView, tab, viewRegion);
+        controller.addFlowChangeListener(this::updateCounts);
+        updateCounts();
+    }
+
+    private void updateCounts() {
+        FlowDefinition flow = controller.activeFlow();
+        FlowStep step = currentStep(flow, controller.selectedStep());
+        rail.setCount(TARGET_VIEW, StepTargetPanel.count(flow, step));
+        rail.setCount(IF_THEN_VIEW, ConditionActionPanel.count(step));
+        rail.setCount(TRIGGER_VIEW, TriggerTab.count(step));
+    }
+
+    /** The active flow's copy of {@code selected} (null when it is not in the flow). */
+    public static FlowStep currentStep(FlowDefinition flow, FlowStep selected) {
+        if (flow == null || selected == null) return null;
+        return flow.steps().stream().filter(s -> s.id().equals(selected.id())).findFirst().orElse(null);
     }
 
     boolean isPoppedOut() {
@@ -166,9 +208,6 @@ public final class FlowWorkspacePanel extends JPanel {
             if (tabs.getSelectedComponent() != rules && !rules.confirmLeaveEditor()) tabs.setSelectedComponent(rules);
         });
         requestResponsePanel.highlight().linkRules(rules, () -> tabs.setSelectedComponent(rules));
-        tabs.addTab("Target", new StepTargetPanel(controller));
-        tabs.addTab("If/Then", new ConditionActionPanel(controller));
-        tabs.addTab("Trigger", new TriggerTab(controller, accessController));
         return tabs;
     }
 }

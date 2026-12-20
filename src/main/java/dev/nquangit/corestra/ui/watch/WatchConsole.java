@@ -180,7 +180,12 @@ final class WatchConsole extends JPanel implements AutoCloseable {
     void setWatch(WatchDefinition selected) {
         boolean same = selected != null && watch != null && selected.id().equals(watch.id());
         watch = selected;
-        if (same) { refresh(); return; }
+        if (same) { // the same watch saved again: its probe or scope may have changed
+            refreshContexts();
+            updateStatus();
+            refresh();
+            return;
+        }
         stopPolling();
         picks = List.of();
         selectedSeq = -1;
@@ -199,6 +204,8 @@ final class WatchConsole extends JPanel implements AutoCloseable {
         String id = watch == null ? null : watch.id();
         points = id == null ? List.of() : WatchCompare.timeline(baselines.get(id), history.forWatch(id));
         if (followNewest && !points.isEmpty()) selectedSeq = points.getLast().seq();
+        if (context.isPopupVisible()) updateStatus(); // a new model would close the open list
+        else refreshContexts(); // a matched request is the new "last live request"
         timeline.setPoints(points, picks, selectedSeq);
         updateCaption();
         updateComparison();
@@ -231,6 +238,26 @@ final class WatchConsole extends JPanel implements AutoCloseable {
 
     // package-private for tests
     WatchPoller poller() { return poller; }
+
+    /** Board ▶: Check now for the shown watch (a baseline first when it has none). */
+    void checkNow() {
+        if (checkButton.isEnabled()) captureNow(WatchResultHistory.Kind.CHECK);
+    }
+
+    /** Board ⟳: polling interval of the shown watch (0 = off). */
+    long autoRefreshMillis() {
+        return poller.running() && poll.getSelected() != null ? poll.getSelected() : 0L;
+    }
+
+    /** Board ⟳: polls the shown watch every {@code millis} (0 = off). */
+    void setAutoRefresh(long millis) {
+        poll.setSelected(millis);
+    }
+
+    /** Id of the watch the console shows, or null. */
+    String watchId() {
+        return watch == null ? null : watch.id();
+    }
 
     // ── layout ──────────────────────────────────────────────────────────────
 
@@ -354,7 +381,7 @@ final class WatchConsole extends JPanel implements AutoCloseable {
         header.add(keysFilter, BorderLayout.EAST);
         JPanel panel = new JPanel(new BorderLayout(0, 4));
         panel.add(header, BorderLayout.NORTH);
-        panel.add(EmptyHint.wrap(keysTable, "No observed keys to compare: add observations in Definition, or pick a JSON path in the diff."),
+        panel.add(EmptyHint.wrap(keysTable, "No observed keys to compare: add observations in Configure › Observations, or pick a JSON path in the diff."),
                 BorderLayout.CENTER);
         panel.add(new WrappedText("Tip: select a row in the diff and click \"Watch this JSON path\" to add it as an observation.", 360) {
             @Override public java.awt.Color getForeground() { return UiPalette.muted(); }
@@ -370,7 +397,7 @@ final class WatchConsole extends JPanel implements AutoCloseable {
         toComparer.setVisible(api != null);
         toComparer.addActionListener(e -> sendToComparer());
         watchPath.setEnabled(false);
-        watchPath.setToolTipText("Add the selected JSON path to this watch's observations (Definition tab; save to keep it)");
+        watchPath.setToolTipText("Add the selected JSON path to this watch's observations (Configure › Observations; Save to keep it)");
         watchPath.addActionListener(e -> watchSelectedPath());
 
         jsonTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
@@ -439,6 +466,10 @@ final class WatchConsole extends JPanel implements AutoCloseable {
 
     // ── context ─────────────────────────────────────────────────────────────
 
+    String statusText() {
+        return status.getText();
+    }
+
     private void refreshContexts() {
         Object selected = context.getSelectedItem();
         ContextChoice previous = selected instanceof ContextChoice choice ? choice : null;
@@ -492,7 +523,7 @@ final class WatchConsole extends JPanel implements AutoCloseable {
         if (watch == null) { status.setText("Select a watch."); return; }
         StringBuilder text = new StringBuilder();
         if (engine == null) text.append("Capturing is not available here.");
-        else if (!watch.probe().configured()) text.append("This watch has no probe request yet: add one in Definition › Probe.");
+        else if (!watch.probe().configured()) text.append("This watch has no probe request yet: add one in Configure › Probe and Save.");
         else {
             ContextChoice choice = context.getSelectedItem() instanceof ContextChoice c ? c : null;
             if (choice != null && choice.kind == ContextKind.LIVE && liveContext() == null) {
@@ -547,7 +578,7 @@ final class WatchConsole extends JPanel implements AutoCloseable {
         if (watch == null || engine == null) return;
         WatchDefinition draft = definition.get();
         if (draft == null || !draft.probe().configured()) {
-            Toast.warn(this, "Add a probe request first (Definition › Probe).");
+            Toast.warn(this, "Add a probe request first (Configure › Probe).");
             return;
         }
         if (kind == WatchResultHistory.Kind.CHECK && !baselines.containsKey(draft.id())) kind = WatchResultHistory.Kind.BASELINE;
@@ -592,7 +623,7 @@ final class WatchConsole extends JPanel implements AutoCloseable {
         if (kind == WatchResultHistory.Kind.BASELINE) {
             WatchResult same = engine.evaluate(def, input.variables, snapshot, snapshot, true, 0, notes);
             result = new WatchResult(def.id(), def.name(), snapshot.failed() ? WatchResult.Status.ERROR : WatchResult.Status.NO_CHANGE,
-                    same.rows(), true, 0, snapshot, snapshot, notes);
+                    same.rows(), true, 0, snapshot, snapshot, notes, same.actors());
         } else {
             result = engine.evaluate(def, input.variables, base.snapshot(), snapshot, true, 0, notes);
         }
@@ -615,6 +646,14 @@ final class WatchConsole extends JPanel implements AutoCloseable {
     }
 
     private void pollChanged(Long millis) {
+        try {
+            applyPoll(millis);
+        } finally {
+            historyChanged.run(); // the Board's ⟳ button shows the interval; Off here must reach it too
+        }
+    }
+
+    private void applyPoll(Long millis) {
         if (millis == null || millis == 0 || watch == null || engine == null) {
             stopPolling();
             return;

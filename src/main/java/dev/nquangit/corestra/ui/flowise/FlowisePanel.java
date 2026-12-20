@@ -78,6 +78,11 @@ public final class FlowisePanel extends JPanel {
         refresh();
     }
 
+    /** Puts Target, If/Then and Trigger of the selected step on the root rail (views of this tab). */
+    public void setViewRail(dev.nquangit.corestra.ui.component.ViewRail rail) {
+        flowTabsPanel.setViewRail(rail, this);
+    }
+
     /** Adds copy-to-manual to each flow tab's context menu. */
     public void setManualTestingAction(java.util.function.Consumer<dev.nquangit.corestra.flow.FlowDefinition> copy) {
         flowTabsPanel.setManualTestingAction(copy);

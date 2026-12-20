@@ -195,7 +195,12 @@ class FlowRepositoryTest {
         assertEquals(1, persistence.extensionDataState().deleteStringCallCount());
     }
 
+    /** Stored form: the flow-level aggregation plan moves into the trigger on load, so compare the migrated flow. */
     private static FlowDefinition sampleFlowDefinition() {
+        return dev.nquangit.corestra.flow.TriggerAggregation.migrate(legacySampleFlowDefinition());
+    }
+
+    private static FlowDefinition legacySampleFlowDefinition() {
         FlowStep authStep = new FlowStep(
                 "step-auth",
                 "Authentication step",

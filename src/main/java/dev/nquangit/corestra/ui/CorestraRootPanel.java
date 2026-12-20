@@ -103,6 +103,7 @@ public final class CorestraRootPanel extends JPanel {
         // Outside the host: a drawer never covers the rail.
         rail = new ViewRail(overlayHost, tabs);
         add(rail, BorderLayout.EAST);
+        flowisePanel.setViewRail(rail);
 
         ThemeCoordinator.applyTheme(this, api);
         UiPolish.apply(this);
@@ -153,6 +154,19 @@ public final class CorestraRootPanel extends JPanel {
                 ? count + " new error" + (count == 1 ? "" : "s") + "/warning" + (count == 1 ? "" : "s") : null));
         // Seen once the Log is really on screen (drawer shown, not stashed or behind another drawer).
         panel.addHierarchyListener(event -> { if (panel.isShowing()) panel.markSeen(); });
+    }
+
+    /**
+     * Installs Sessions as a global view on the rail ({@link HotkeyAction#VIEW_SESSIONS}). A lasting dot marks paused
+     * live session handling.
+     *
+     * @param panel Sessions panel
+     * @param api   Montoya API used for theming
+     */
+    public void installSessions(dev.nquangit.corestra.ui.session.SessionQuickPanel panel, MontoyaApi api) {
+        installGlobalView("Sessions", ViewRail.Icon.SESSION, "Sessions: switch, bind and authenticate session profiles",
+                panel, HotkeyAction.VIEW_SESSIONS, api);
+        panel.setPausedListener(paused -> rail.setAlert("Sessions", paused ? "live session handling paused" : null));
     }
 
     private void installGlobalView(String name, ViewRail.Icon icon, String title, JPanel panel, HotkeyAction key, MontoyaApi api) {

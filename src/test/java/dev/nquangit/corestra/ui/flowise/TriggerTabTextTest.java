@@ -54,15 +54,6 @@ class TriggerTabTextTest {
         assertEquals("session shared with https://b.test:443", card.get(3)[1]);
     }
 
-    @Test void aggregationSummaryIsOneLine() {
-        FlowDefinition off = flow(step("a"));
-        assertEquals("Flow aggregation is off (no final step), so nothing is added.", AggregationPanel.summary(off));
-        FlowDefinition on = new FlowDefinition("f", "Flow", "", true, List.of(step("a").withIncludeInAggregation(true), step("b")),
-                FlowRuleSet.empty(), new AggregationPlan(true, AggregationPlan.Mode.APPEND_RAW_RESPONSES, "", List.of(), true),
-                FlowTriggerConfig.none());
-        assertEquals(true, AggregationPanel.summary(on).contains("into the triggered step's response · 1 step opts in"), AggregationPanel.summary(on));
-    }
-
     @Test void runStatusNamesOnlyUnusualCompletions() {
         assertEquals("", FlowToolbar.completionText("COMPLETED"));
         assertEquals("", FlowToolbar.completionText(null));

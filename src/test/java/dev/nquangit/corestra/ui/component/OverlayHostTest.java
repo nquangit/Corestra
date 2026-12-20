@@ -32,7 +32,6 @@ class OverlayHostTest {
         tabs.addTab("First", first);
         tabs.addTab("Second", second);
         host.setTabs(tabs);
-        host.setAnimated(false);
         host.setThemeApplier(themed::add);
         host.setSize(1000, 600);
         host.doLayout();
@@ -55,6 +54,114 @@ class OverlayHostTest {
         java.awt.Rectangle tab = javax.swing.SwingUtilities.convertRectangle(tabs, first.getBounds(), host);
         assertEquals(tab.x + tab.width, panel.getX() + panel.getWidth(), "right-aligned over the tab content");
         assertEquals(tab.y, panel.getY(), "tab strip stays uncovered");
+    }
+
+    @Test
+    void opensAtFullWidthImmediatelyWithoutLayoutOrAnimation() {
+        Drawer.Handle h = Drawer.open(anchor, new Drawer.Spec("x").body(new JLabel("body")).width(0.5, 100, 2000));
+        Drawer.Panel panel = live(h).panel;
+        // No doLayout()/timer in between: the very first bounds are the final ones.
+        assertEquals(first.getWidth() / 2, panel.getWidth(), 1);
+        java.awt.Rectangle tab = javax.swing.SwingUtilities.convertRectangle(tabs, first.getBounds(), host);
+        assertEquals(tab.x + tab.width, panel.getX() + panel.getWidth());
+        h.stash();
+        h.restore();
+        assertEquals(first.getWidth() / 2, panel.getWidth(), 1, "restore also comes back at full width");
+    }
+
+    @Test
+    void openingTheSameKeyAgainBringsBackTheStashedDrawer() {
+        AtomicInteger changes = new AtomicInteger();
+        host.addDrawerListener(changes::incrementAndGet);
+        AtomicInteger closed = new AtomicInteger();
+        Drawer.Handle h = Drawer.open(anchor, new Drawer.Spec("Flow settings").body(new JLabel()).key("test.same")
+                .onClosed(closed::incrementAndGet));
+        h.stash();
+        assertEquals(List.of("Flow settings"), host.stashedTitles());
+        int before = changes.get();
+        Drawer.Handle again = Drawer.open(anchor, new Drawer.Spec("Flow settings").body(new JLabel()).key("test.same"));
+        assertSame(h, again, "no second drawer");
+        assertFalse(h.isStashed());
+        assertTrue(live(h).panel.isVisible());
+        assertEquals(0, closed.get(), "the held drawer was not replaced");
+        assertTrue(changes.get() > before, "drawer listeners hear the restore");
+        assertEquals(List.of(), host.stashedTitles());
+        assertSame(h, Drawer.open(anchor, new Drawer.Spec("Flow settings").key("test.same")), "shown: same handle");
+        Drawer.Handle other = Drawer.open(anchor, new Drawer.Spec("Other").body(new JLabel()).key("test.other"));
+        assertTrue(other != h && other.isOpen() && !h.isOpen(), "another key replaces it");
+    }
+
+    private void pressOutside() {
+        host.outsideClick(new java.awt.event.MouseEvent(first, java.awt.event.MouseEvent.MOUSE_PRESSED, 0, 0, 5, 5, 1, false));
+    }
+
+    @Test
+    void aClickOutsideClosesADrawerWithNothingUnsaved() {
+        Drawer.Handle h = Drawer.open(anchor, new Drawer.Spec("Target").body(new JLabel()).key("t.target"));
+        pressOutside();
+        assertFalse(h.isOpen(), "closed, not stashed");
+        assertEquals(List.of(), host.stashedTitles());
+    }
+
+    @Test
+    void aClickOutsideStashesADrawerWithUnsavedEdits() {
+        AtomicBoolean dirty = new AtomicBoolean(true);
+        Drawer.Handle h = Drawer.open(anchor, new Drawer.Spec("Okta SSO").body(new JLabel()).key("t.provider").dirty(dirty::get));
+        pressOutside();
+        assertTrue(h.isOpen() && h.isStashed());
+        assertEquals(List.of("Okta SSO"), host.stashedTitles());
+    }
+
+    @Test
+    void contentWithUnsavedChangesCountsAsDirty() {
+        class Editing extends JLabel implements UnsavedChanges {
+            @Override public boolean hasUnsavedChanges() { return true; }
+        }
+        JPanel body = new JPanel();
+        body.add(new Editing());
+        Drawer.Handle h = Drawer.open(anchor, new Drawer.Spec("If/Then").body(body).key("t.ifThen"));
+        pressOutside();
+        assertTrue(h.isStashed());
+    }
+
+    @Test
+    void oneStashPerKeyAndOpeningAnotherKindSetsTheDirtyOneAside() {
+        AtomicInteger closed = new AtomicInteger();
+        Drawer.Handle flow = Drawer.open(anchor, new Drawer.Spec("Flow settings").body(new JLabel()).key("t.flow")
+                .dirty(() -> true).onClosed(closed::incrementAndGet));
+        Drawer.Handle profile = Drawer.open(anchor, new Drawer.Spec("alice").body(new JLabel()).key("t.profile").dirty(() -> true));
+        assertTrue(profile.isOpen() && !profile.isStashed());
+        assertTrue(flow.isOpen() && flow.isStashed(), "kept aside with its edits");
+        assertFalse(live(flow).panel.getParent() == host, "its panel left the host");
+        assertEquals(List.of("Flow settings"), host.stashedTitles());
+        // Back to the flow settings: the profile (dirty, keyed) waits in turn.
+        assertSame(flow, Drawer.open(anchor, new Drawer.Spec("Flow settings").key("t.flow")));
+        assertFalse(flow.isStashed());
+        assertTrue(live(flow).panel.isVisible());
+        assertEquals(List.of("alice"), host.stashedTitles());
+        assertEquals(0, closed.get());
+        // Closing a stash that waits aside runs its close callback.
+        profile.dispose();
+        assertFalse(profile.isOpen());
+        assertEquals(List.of(), host.stashedTitles());
+    }
+
+    @Test
+    void aCleanDrawerOfTheSameKindForAnotherRecordIsReplaced() {
+        Drawer.Handle a = Drawer.open(anchor, new Drawer.Spec("Okta SSO").body(new JLabel()).key("t.provider"));
+        Drawer.Handle b = Drawer.open(anchor, new Drawer.Spec("Keycloak").body(new JLabel()).key("t.provider"));
+        assertTrue(b != a && b.isOpen());
+        assertFalse(a.isOpen());
+    }
+
+    @Test
+    void aStashOfAnotherTabIsListedOnlyWhileThatTabIsSelected() {
+        Drawer.Handle h = Drawer.open(anchor, new Drawer.Spec("alice").body(new JLabel()).key("t.profile").dirty(() -> true));
+        h.stash();
+        tabs.setSelectedComponent(second);
+        assertEquals(List.of(), host.stashedTitles());
+        tabs.setSelectedComponent(first);
+        assertEquals(List.of("alice"), host.stashedTitles());
     }
 
     @Test
@@ -124,7 +231,7 @@ class OverlayHostTest {
 
     @Test
     void globalDrawerStaysOverEveryTabAndATabStripClickKeepsIt() {
-        Drawer.Handle h = Drawer.open(host, new Drawer.Spec("Log").body(new JLabel()).global(true));
+        Drawer.Handle h = Drawer.open(host, new Drawer.Spec("Log").body(new JLabel()).global(true).dirty(() -> true));
         tabs.setSelectedComponent(second);
         assertTrue(live(h).panel.isVisible(), "a global drawer belongs to no tab");
         host.outsideClick(press(tabs));
@@ -135,7 +242,7 @@ class OverlayHostTest {
 
     @Test
     void tabStripClickHidesATabDrawer() {
-        Drawer.Handle h = Drawer.open(anchor, new Drawer.Spec("x").body(new JLabel()));
+        Drawer.Handle h = Drawer.open(anchor, new Drawer.Spec("x").body(new JLabel()).dirty(() -> true));
         host.outsideClick(press(tabs));
         assertTrue(h.isStashed());
     }
@@ -163,7 +270,10 @@ class OverlayHostTest {
 
     @Test
     void escapeHidesADrawerThatAsksForIt() {
-        Drawer.Handle rail = Drawer.open(anchor, new Drawer.Spec("view").body(new JLabel()).escapeStashes(true));
+        Drawer.Handle clean = Drawer.open(anchor, new Drawer.Spec("view").body(new JLabel()).escapeStashes(true));
+        escape();
+        assertFalse(clean.isOpen(), "nothing unsaved: Esc closes a rail view");
+        Drawer.Handle rail = Drawer.open(anchor, new Drawer.Spec("view").body(new JLabel()).escapeStashes(true).dirty(() -> true));
         escape();
         assertTrue(rail.isOpen());
         assertTrue(rail.isStashed());
@@ -199,6 +309,48 @@ class OverlayHostTest {
         } finally {
             FormDialogs.installSizeStore(null, null);
         }
+    }
+
+    @Test
+    void onlyTheLeftGripCarriesTheResizeCursor() throws Exception { // the drawer itself once kept it after a drag
+        Drawer.Handle h = Drawer.open(anchor, new Drawer.Spec("view").body(new JLabel("body")));
+        settle();
+        host.doLayout();
+        javax.swing.JPanel panel = live(h).panel;
+        panel.doLayout();
+        Component grip = java.util.Arrays.stream(panel.getComponents())
+                .filter(c -> "drawer.resizeGrip".equals(c.getName())).findFirst().orElseThrow();
+        assertEquals(java.awt.Cursor.W_RESIZE_CURSOR, grip.getCursor().getType());
+        assertEquals(panel.getHeight(), grip.getHeight());
+        assertFalse(panel.isCursorSet(), "the drawer panel never sets a cursor its children would inherit");
+        for (Component c : panel.getComponents()) {
+            if (c != grip) assertTrue(c.getX() >= grip.getWidth(), "content starts right of the grip");
+        }
+        java.awt.event.MouseEvent down = new java.awt.event.MouseEvent(grip, java.awt.event.MouseEvent.MOUSE_PRESSED, 0, 0, 2, 50, 1, false);
+        for (var l : grip.getMouseListeners()) l.mousePressed(down);
+        java.awt.event.MouseEvent up = new java.awt.event.MouseEvent(grip, java.awt.event.MouseEvent.MOUSE_RELEASED, 0, 0, 2, 50, 1, false);
+        for (var l : grip.getMouseListeners()) l.mouseReleased(up);
+        assertFalse(panel.isCursorSet());
+        h.dispose();
+    }
+
+    @Test
+    void aViewLastShownUnderAnotherThemeGetsFreshDelegatesWhenItOpens() throws Exception {
+        int[] updates = {0};
+        JLabel view = new JLabel("view") {
+            @Override public void updateUI() { super.updateUI(); updates[0]++; }
+        };
+        updates[0] = 0;
+        Drawer.open(anchor, new Drawer.Spec("view").body(view)).dispose();
+        settle();
+        assertEquals(0, updates[0], "made under the current look and feel: left alone");
+        view.putClientProperty("corestra.drawer.lookAndFeel", new Object()); // as if shown before a theme switch
+        Drawer.open(anchor, new Drawer.Spec("view").body(view)).dispose();
+        settle();
+        assertEquals(1, updates[0], "stale delegates rebuilt once");
+        Drawer.open(anchor, new Drawer.Spec("view").body(view)).dispose();
+        settle();
+        assertEquals(1, updates[0], "not again while the theme is unchanged");
     }
 
     private static java.awt.event.MouseEvent press(Component source) {

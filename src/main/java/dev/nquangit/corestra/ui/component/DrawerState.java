@@ -60,20 +60,12 @@ final class DrawerState<D> {
 
     /**
      * Drawer bounds inside {@code area}: right-aligned, full height, width {@code ratio} of the area clamped to
-     * {@code [min, max]} and never wider than the area. {@code progress} 0..1 slides it in from the right edge.
+     * {@code [min, max]} and never wider than the area. No slide-in: a drawer appears at full width in one frame.
      */
-    static Rectangle bounds(Rectangle area, double ratio, int min, int max, double progress) {
+    static Rectangle bounds(Rectangle area, double ratio, int min, int max) {
         int width = (int) Math.round(area.width * ratio);
         width = Math.min(Math.max(width, min), Math.max(min, max));
         width = Math.max(0, Math.min(width, area.width));
-        double p = Math.max(0, Math.min(1, progress));
-        int x = area.x + area.width - (int) Math.round(width * p);
-        return new Rectangle(x, area.y, width, area.height);
-    }
-
-    /** Ease-out curve for the slide-in animation. */
-    static double easeOut(double t) {
-        double c = Math.max(0, Math.min(1, t));
-        return 1 - (1 - c) * (1 - c) * (1 - c);
+        return new Rectangle(area.x + area.width - width, area.y, width, area.height);
     }
 }

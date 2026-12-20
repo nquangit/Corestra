@@ -1,8 +1,8 @@
 # Auto Trigger: dùng chung flow với Auth Profile và Data Profile
 
 Một flow có thể tiếp tục làm Login/Refresh Flow của Auth Provider, đồng thời dùng để
-scan bằng Auto Trigger. Chọn nguồn input tại **Flowise > chọn request > tab
-Trigger > Edit…**, không cần đổi inject rule của flow hoặc sao chép flow theo từng user.
+scan bằng Auto Trigger. Chọn nguồn input tại **Flowise > chọn request > view
+Trigger (thanh icon), mục As whom**, không cần đổi inject rule của flow hoặc sao chép flow theo từng user.
 
 ## 1. Hai lựa chọn profile đều là tùy chọn
 
@@ -131,7 +131,7 @@ Flow dùng chung:
 ```
 
 1. Giữ nguyên cấu hình Auth Provider/Session Handler đang tham chiếu flow này.
-2. Trong Flowise chọn request **3**, mở tab **Trigger** → **Edit…**.
+2. Trong Flowise chọn request **3**, mở view **Trigger** (thanh icon); form hiện sẵn.
 3. Chọn **Auth Profile** chứa credentials cho actor cần scan.
 4. Chọn **Data Profile** nếu các inject rule thực sự cần `data.*`; nếu không cần thì
    chọn **None**.
@@ -158,7 +158,7 @@ request của step đó đã gửi và nhận response; không dùng extractor c
 Nếu Scanner đang fuzz `accountId` mà rule của step 3 luôn ghi `data.accountId`, payload
 của Scanner sẽ bị ghi đè. Profile selection không tự biết tham số nào Scanner đang fuzz.
 
-1. Trong tab **Trigger** → **Edit…**, bấm **Target inject rules…**.
+1. Trong view **Trigger**, bấm **Target inject rules…**.
 2. Bỏ chọn **Apply on live target** cho rule inject `accountId`.
 3. Giữ chọn các rule cần thiết khác, ví dụ token và processorId.
 4. Xác nhận để lưu. Muốn bật lại thì mở bảng và chọn lại rule đó.
@@ -180,8 +180,8 @@ tại. Mở lại **Target inject rules…**, review và xác nhận để xoá 
   muốn cập nhật Auth State dùng chung vẫn dùng luồng authentication hiện có.
 - Chọn profile tại trigger không thay các profile mà Session Handler hoặc Access
   Testing đang sử dụng. Chạy qua Auth Provider không áp các lựa chọn riêng của trigger.
-- Session Handler, session-selection và **Use session from triggering request for the
-  entire execution** vẫn là cơ chế riêng. Profile selection không tự kích hoạt chúng.
+- Session Handler, session-selection và **Use the session of the triggering request
+  for the whole run** vẫn là cơ chế riêng. Profile selection không tự kích hoạt chúng.
 - Khi bật kế thừa session, session được áp **sau** inject rules, có thể thay cookie/header
   mà flow vừa inject. Không chọn credentials của Alice rồi kỳ vọng option kế thừa một
   session Bob sẽ tự chuyển thành Alice; chọn actor/session phù hợp với mục đích chạy.
@@ -195,7 +195,7 @@ và không có rule exclusion; các trigger thiếu biến nay dừng thay vì �
 
 ## 6. Auto Trigger từ extension khác, ví dụ Active Scan++
 
-1. Chọn request target trong Flowise, mở tab **Trigger** → **Edit…**.
+1. Chọn request target trong Flowise, mở view **Trigger**.
 2. Trong **Source tools**, bật **Extensions / Extender**. Có thể bật cả Scanner nếu
    Burp báo request của công cụ đó là Scanner thay vì Extensions.
 3. Giữ criteria host/path/header/body đủ cụ thể và chọn Auth/Data Profile nếu cần.

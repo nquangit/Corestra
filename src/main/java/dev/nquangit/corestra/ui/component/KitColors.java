@@ -39,4 +39,25 @@ final class KitColors {
     }
 
     static Color focus() { return UiPalette.selectionBar(); }
+
+    // ── View rail: Burp's panel colour a shade darker; every icon sits on a grey tile, the open one on Burp orange ──
+
+    static Color rail() { return UiTheme.blend(UiPalette.panel(), UiTheme.pick(Color.BLACK, Color.WHITE), UiTheme.isDark() ? 0.03f : 0.035f); }
+
+    static Color railEdge() { return UiPalette.line(); }
+
+    /** Tile behind every icon at rest, so each reads as a button. */
+    static Color railTile() { return UiTheme.blend(rail(), UiTheme.pick(Color.BLACK, Color.WHITE), UiTheme.isDark() ? 0.08f : 0.07f); }
+
+    static Color railHover() { return UiTheme.blend(rail(), UiTheme.pick(Color.BLACK, Color.WHITE), UiTheme.isDark() ? 0.16f : 0.14f); }
+
+    static Color railGlyph() { return UiTheme.pick(new Color(0x45484D), new Color(0xCFD1D4)); }
+
+    /** Tile of the view on screen (glyph in {@link UiPalette#onAccent()}). */
+    static Color railSelected() { return UiPalette.accent(); }
+
+    /** Count badge: neutral, so it never blends into the orange tile. */
+    static Color railCount() { return UiTheme.pick(new Color(0x45484D), new Color(0xDADCDF)); }
+
+    static Color railCountText() { return UiTheme.pick(Color.WHITE, new Color(0x1F2328)); }
 }

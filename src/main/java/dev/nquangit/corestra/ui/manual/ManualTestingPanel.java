@@ -145,21 +145,28 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private final JCheckBox keepVariables = new JCheckBox("Keep variables when changing session");
     private final JCheckBox applyInjectRules = new JCheckBox("Apply inject rules for this request", true);
     private JTabbedPane details;
-    /** Steps over the detail tabs (Variables · Rules · If/Then); view kept per flow. */
+    /** Steps over the detail tabs (Variables · Rules); view kept per flow. */
     private final StepDetailColumn leftColumn;
     private final Map<String, StepDetailColumn.ViewState> viewStates = new HashMap<>();
     java.util.function.Supplier<dev.nquangit.corestra.ui.component.PopOutWindow> popOutFactory; // tests: a headless window
     static final int LEFT_COLUMN_WIDTH = 450;
     static final String POP_OUT_BOUNDS_KEY = "corestra.manual.detailWindow.bounds";
     private final ManualCompareView compareView;
+    static final String IF_THEN_VIEW = "Manual If/Then"; // rail names are unique; Flowise owns "If/Then"
     private dev.nquangit.corestra.ui.component.ViewRail rail;
     private JComponent railRegion;
+    private ConditionActionPanel ifThenView;
 
     /** Puts this tab's Compare view on the root rail; it floats over the request | response area; news dot when actors differ. */
     public void setViewRail(dev.nquangit.corestra.ui.component.ViewRail rail) {
         this.rail = rail;
         rail.addView("Compare", dev.nquangit.corestra.ui.component.ViewRail.Icon.COMPARE, "Compare actors (steps × actors matrix, pair diff)", compareView, this, railRegion);
         compareView.setOnResult(differs -> rail.setNews("Compare", differs));
+        rail.addView(IF_THEN_VIEW, dev.nquangit.corestra.ui.component.ViewRail.Icon.BRANCH, "If/Then: conditions and actions of the selected step", ifThenView, this, railRegion);
+        Runnable count = () -> rail.setCount(IF_THEN_VIEW, ConditionActionPanel.count(
+                dev.nquangit.corestra.ui.flowise.FlowWorkspacePanel.currentStep(controller.activeFlow(), controller.selectedStep())));
+        controller.addFlowChangeListener(count);
+        count.run();
     }
 
     /** Resolves manual runs to their lane for the shared Watch hook; results are shown in the global Watch view. */
@@ -283,7 +290,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         ruleTables.setBeforeBulkEdit(() -> commitDisplayed(true)); // paste/copy-to-steps rewrite the flow; save editor text first
         rules.add(ruleTables, BorderLayout.CENTER);
         details.addTab("Rules", rules);
-        details.addTab("If/Then", new ConditionActionPanel(controller));
+        ifThenView = new ConditionActionPanel(controller); // a rail view (setViewRail)
         // Left column = steps over the detail tabs (shared with Flowise); request | response keep the full height.
         leftColumn = new StepDetailColumn("manual", controller, left, details, "Manual",
                 () -> popOutFactory != null ? popOutFactory.get() : StepDetailColumn.window(api, POP_OUT_BOUNDS_KEY));

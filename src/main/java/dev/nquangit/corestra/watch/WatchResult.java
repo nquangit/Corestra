@@ -15,9 +15,12 @@ import java.util.List;
  * @param before        BEFORE capture (may be failed)
  * @param after         final AFTER capture (may be failed)
  * @param notes         human-readable diagnostics (probe errors, unresolved variables, flow wait…)
+ * @param actors        per-account outcome of a multi-account watch, in the watch's account order (empty without
+ *                      accounts); then {@code rows} holds every account's rows keyed {@code "<account> · <key>"}
  */
 public record WatchResult(String watchId, String watchName, Status status, List<Row> rows, boolean settled,
-                          long settleMillis, WatchSnapshot before, WatchSnapshot after, List<String> notes) {
+                          long settleMillis, WatchSnapshot before, WatchSnapshot after, List<String> notes,
+                          List<Actor> actors) {
     /**
      * Copies collections defensively.
      *
@@ -34,6 +37,28 @@ public record WatchResult(String watchId, String watchName, Status status, List<
     public WatchResult {
         rows = rows == null ? List.of() : List.copyOf(rows);
         notes = notes == null ? List.of() : List.copyOf(notes);
+        actors = actors == null ? List.of() : List.copyOf(actors);
+    }
+
+    /** A single-account result. */
+    public WatchResult(String watchId, String watchName, Status status, List<Row> rows, boolean settled,
+                       long settleMillis, WatchSnapshot before, WatchSnapshot after, List<String> notes) {
+        this(watchId, watchName, status, rows, settled, settleMillis, before, after, notes, List.of());
+    }
+
+    /**
+     * One account's outcome.
+     *
+     * @param actorId    Auth Profile id
+     * @param name       account name
+     * @param triggering whether this account sent the triggering request
+     * @param status     its own status
+     * @param rows       its rows with plain keys (e.g. {@code balance})
+     */
+    public record Actor(String actorId, String name, boolean triggering, Status status, List<Row> rows) {
+        public Actor {
+            rows = rows == null ? List.of() : List.copyOf(rows);
+        }
     }
 
     /** Overall status, most severe wins: ERROR &gt; FAIL &gt; PASS &gt; CHANGED &gt; NO_CHANGE. */

@@ -137,6 +137,8 @@ public final class FlowTabsPanel extends JTabbedPane {
     private FlowWorkspacePanel workspace;
     private final Map<String, FlowWorkspacePanel.ViewState> viewStates = new LinkedHashMap<>();
     private String workspaceFlowId;
+    private dev.nquangit.corestra.ui.component.ViewRail rail;
+    private java.awt.Component railTab;
     // What the tab strip shows, by tab index; the "+" pseudo-tab follows the last entry.
     private List<FlowGroups.Entry> entries = List.of();
     // Drag state: the dragged tab or group label, and the tab index/side it would drop on.
@@ -270,6 +272,7 @@ public final class FlowTabsPanel extends JTabbedPane {
             boolean rebuild = getTabCount() == 0 || !entries.equals(layout);
             if (workspace == null && !flows.isEmpty() && !selectorOnly) {
                 workspace = new FlowWorkspacePanel(controller, api, accessController, executionLog);
+                if (rail != null) workspace.setViewRail(rail, railTab);
             }
             if (rebuild) {
                 for (FlowDefinition flow : flows) {
@@ -427,6 +430,13 @@ public final class FlowTabsPanel extends JTabbedPane {
     // ─────────────────────────────────────────────────────────────────────────
     // Context menu
     // ─────────────────────────────────────────────────────────────────────────
+
+    /** Puts the workspace's step views on the root rail as views of root tab {@code tab} (now, or once it exists). */
+    void setViewRail(dev.nquangit.corestra.ui.component.ViewRail rail, java.awt.Component tab) {
+        this.rail = Objects.requireNonNull(rail, "rail");
+        railTab = tab;
+        if (workspace != null) workspace.setViewRail(rail, tab);
+    }
 
     /** Installs the copy action in flow tab context menus, without a workspace toolbar. */
     public void setManualTestingAction(java.util.function.Consumer<FlowDefinition> action) {

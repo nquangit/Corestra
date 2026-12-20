@@ -78,7 +78,7 @@ final class RecordDrawer {
                 }
             });
         }
-        spec.onCloseRequest(this::mayClose).onClosed(() -> {
+        spec.dirty(dirty).onCloseRequest(this::mayClose).onClosed(() -> {
             lockTimer.stop();
             if (onClosed != null) onClosed.run();
         });

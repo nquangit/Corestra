@@ -2,8 +2,9 @@
 
 Mỗi flow Flowise và Manual Testing có một mục **⚙ Flow settings** ghim ở đầu danh sách step (trên
 step 1). Badge cạnh tên là số rule dùng chung đang bật + số biến mặc định. Bấm mục này: trong Flowise
-Flow settings mở thành drawer với các trang **Shared rules**, **Default variables**, **Target**,
-**Aggregation** và **Flow** (bật/tắt flow, Organizer log). Mục này không kéo thả, không xoá được.
+Flow settings mở thành drawer (bấm lại khi drawer đang ẩn thì hiện lại đúng drawer đó) với các trang **Shared rules**, **Default variables**, **Target**
+và **Flow** (bật/tắt flow, Organizer log). Mục này không kéo thả, không xoá được.
+Không còn trang Aggregation: tổng hợp output nằm ở mục **Live response** của từng trigger (view Trigger).
 
 ## Trang "Shared rules"
 
@@ -25,7 +26,7 @@ Thao tác (chuột phải trên bảng):
 | Mục | Tác dụng |
 | --- | --- |
 | Add / Edit (double-click, Enter) | Mở editor rule như ở step |
-| Exclude steps… | Danh sách step có checkbox: bỏ chọn = step đó bỏ qua rule. Cột *Skips steps* hiện các step bị bỏ qua |
+| Exclude steps… | Mở **Steps using '…'** ngay dưới bảng: mỗi step một checkbox, bỏ chọn = step đó bỏ qua rule (lưu ngay), **Done** để đóng. Cột *Skips steps* hiện các step bị bỏ qua |
 | Copy rule(s) to clipboard / Paste rules | Dùng chung clipboard rule với bảng rule của step (Ctrl+Alt+C / Ctrl+V) |
 | Duplicate, Remove (Delete), Clear all | Như các bảng khác |
 
@@ -35,7 +36,8 @@ thế nó). Double-click dòng đó mở Flow settings.
 
 ## Trang "Target"
 
-Đổi nơi kết nối, header Host và SNI cho các step khớp host, xem [Target rules](TARGET_RULES.md).
+Đổi nơi kết nối, header Host và SNI cho các step khớp host. Bảng rule ở trên, form của rule đang chọn ở
+dưới (tự lưu khi hợp lệ). Xem [Target rules](TARGET_RULES.md).
 
 ## Trang "Default variables"
 
@@ -46,12 +48,13 @@ Bảng `key = value`, sửa trực tiếp trong ô, là giá trị ban đầu c�
 Dùng được trong rule (`{{device}}`) và trong template Manual Testing. Key trống bị bỏ; key trùng
 giữ giá trị đầu tiên.
 
-## Trang "Aggregation" (Flowise)
+## Tổng hợp output (Aggregation) đã chuyển sang trigger
 
-Khi flow chạy qua Auto Trigger, response live được ghép thêm response của các step chọn tham gia:
-chọn **Mode**, **Final step** (hoặc step được trigger) và biến cần lấy. Từng step chọn tham gia ở tab
-**Trigger** của step (ô *Include this step's response in the live response*). Không có final step =
-tắt aggregation.
+Mỗi trigger có mục **Live response** riêng trong view **Trigger**: tick **Add the output of these steps
+to the live response**, chọn **Raw responses**, **Summaries** hoặc **Extracted variables** (có thể giới
+hạn biến), rồi tick các step trong phạm vi chạy của trigger ("k of N steps included"; lần bật đầu tick
+tất cả). Nhờ vậy 3 trigger trong một flow có thể tổng hợp khác nhau. Project cũ: aggregation cấp flow
+đang bật được chuyển vào các trigger nó từng áp dụng khi mở project (step được tick cũ giữ nguyên).
 
 ## Áp dụng ở đâu
 

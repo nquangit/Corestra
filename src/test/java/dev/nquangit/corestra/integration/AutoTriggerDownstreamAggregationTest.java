@@ -225,7 +225,7 @@ class AutoTriggerDownstreamAggregationTest {
     private AutoTriggerHttpHandler handler(FlowDefinition flow, Function<HttpRequest, HttpResponse> client) {
         var extraction = new ExtractionService();
         var injection = new InjectionService();
-        return new AutoTriggerHttpHandler(() -> List.of(flow), new FlowEngine(extraction, injection, client::apply),
+        return new AutoTriggerHttpHandler(() -> List.of(dev.nquangit.corestra.flow.TriggerAggregation.migrate(flow)), new FlowEngine(extraction, injection, client::apply),
                 extraction, injection, null,
                 new TriggerInputService(dev.nquangit.corestra.access.workspace.AccessWorkspace::empty, Clock.systemUTC()),
                 errors::add);

@@ -7,10 +7,7 @@ import dev.nquangit.corestra.flow.control.StepAction;
 import dev.nquangit.corestra.flow.control.StepActionType;
 import org.junit.jupiter.api.Test;
 
-import javax.swing.JTable;
 import javax.swing.SwingUtilities;
-import java.awt.Component;
-import java.awt.Container;
 import java.util.List;
 import java.util.Map;
 
@@ -35,15 +32,14 @@ class FlowLabelsTest {
         SwingUtilities.invokeAndWait(() -> {
             var target = flow("f-uuid-2", "Refresh");
             var action = new StepAction("a", "Trigger flow", true, StepActionType.TRIGGER_FLOW, Map.of("flowId", "f-uuid-2"));
-            var editor = new ConditionActionPanel.ActionTable(List.of(action), List.of(flow("f-uuid-1", "Main"), target));
-            JTable table = findTable(editor);
-            assertEquals("Refresh", table.getValueAt(0, 2).toString());
-            assertEquals("f-uuid-2", editor.actions().getFirst().parameters().get("flowId"));
+            var editor = actionCard(action, List.of(flow("f-uuid-1", "Main"), target));
+            assertEquals("Refresh", editor.flow.getSelectedItem().toString());
+            assertEquals("f-uuid-2", editor.action().parameters().get("flowId"));
 
-            var orphan = new ConditionActionPanel.ActionTable(List.of(new StepAction("b", "Trigger flow", true,
-                    StepActionType.TRIGGER_FLOW, Map.of("flowId", "deleted-uuid"))), List.of(target));
-            assertEquals("(missing flow)", findTable(orphan).getValueAt(0, 2).toString());
-            assertEquals("deleted-uuid", orphan.actions().getFirst().parameters().get("flowId"));
+            var orphan = actionCard(new StepAction("b", "Trigger flow", true,
+                    StepActionType.TRIGGER_FLOW, Map.of("flowId", "deleted-uuid")), List.of(target));
+            assertEquals("(missing flow)", orphan.flow.getSelectedItem().toString());
+            assertEquals("deleted-uuid", orphan.action().parameters().get("flowId"));
         });
     }
 
@@ -56,11 +52,8 @@ class FlowLabelsTest {
                 List.of(), List.of(), List.of(), FlowStep.StepErrorStrategy.FAIL_FLOW);
     }
 
-    private static JTable findTable(Component component) {
-        if (component instanceof JTable table) return table;
-        if (component instanceof Container container) for (Component child : container.getComponents()) {
-            JTable found = findTable(child); if (found != null) return found;
-        }
-        return null;
+    private static ConditionActionEditorPage.ActionCard actionCard(StepAction action, List<FlowDefinition> flows) {
+        var rule = new dev.nquangit.corestra.flow.control.StepConditionActionRule("r", "Rule", true, null, List.of(), List.of(action));
+        return new ConditionActionEditorPage("f", "s", rule, flows, () -> { }, () -> { }).actionCards().getFirst();
     }
 }

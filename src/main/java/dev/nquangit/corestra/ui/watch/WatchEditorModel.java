@@ -195,7 +195,7 @@ public final class WatchEditorModel {
      */
     public static WatchDefinition duplicate(WatchDefinition watch, String newId) {
         return new WatchDefinition(newId, watch.name() + " (copy)", false, watch.scope(), watch.probe(),
-                watch.requestVariables(), watch.observations(), watch.expectations(), watch.display(), watch.timing());
+                watch.requestVariables(), watch.observations(), watch.expectations(), watch.display(), watch.timing(), watch.actors());
     }
 
     /**
@@ -380,20 +380,22 @@ public final class WatchEditorModel {
     /** Expectation columns. */
     public static final List<Column<WatchExpectation>> EXPECTATION_COLUMNS = List.of(
             new Column<>("On", Boolean.class, WatchExpectation::enabled,
-                    (e, v) -> new WatchExpectation(e.id(), bool(v), e.keyPattern(), e.type(), e.expression(), e.expression2(), e.tolerance())),
+                    (e, v) -> new WatchExpectation(e.id(), bool(v), e.keyPattern(), e.type(), e.expression(), e.expression2(), e.tolerance(), e.appliesTo())),
             new Column<>("Key glob", String.class, WatchExpectation::keyPattern,
-                    (e, v) -> new WatchExpectation(e.id(), e.enabled(), text(v), e.type(), e.expression(), e.expression2(), e.tolerance())),
+                    (e, v) -> new WatchExpectation(e.id(), e.enabled(), text(v), e.type(), e.expression(), e.expression2(), e.tolerance(), e.appliesTo())),
             new Column<>("Type", WatchExpectation.Type.class, WatchExpectation::type,
                     (e, v) -> withType(e, (WatchExpectation.Type) v)),
             new Column<>("Expression", String.class, WatchExpectation::expression,
-                    (e, v) -> new WatchExpectation(e.id(), e.enabled(), e.keyPattern(), e.type(), text(v), e.expression2(), e.tolerance()),
+                    (e, v) -> new WatchExpectation(e.id(), e.enabled(), e.keyPattern(), e.type(), text(v), e.expression2(), e.tolerance(), e.appliesTo()),
                     e -> usesExpression(e.type())),
             new Column<>("Expression 2", String.class, WatchExpectation::expression2,
-                    (e, v) -> new WatchExpectation(e.id(), e.enabled(), e.keyPattern(), e.type(), e.expression(), text(v), e.tolerance()),
+                    (e, v) -> new WatchExpectation(e.id(), e.enabled(), e.keyPattern(), e.type(), e.expression(), text(v), e.tolerance(), e.appliesTo()),
                     e -> e.type() == WatchExpectation.Type.DELTA_BETWEEN),
             new Column<>("Tolerance", String.class, WatchExpectation::tolerance,
-                    (e, v) -> new WatchExpectation(e.id(), e.enabled(), e.keyPattern(), e.type(), e.expression(), e.expression2(), text(v)),
-                    e -> e.type() == WatchExpectation.Type.DELTA_EQUALS));
+                    (e, v) -> new WatchExpectation(e.id(), e.enabled(), e.keyPattern(), e.type(), e.expression(), e.expression2(), text(v), e.appliesTo()),
+                    e -> e.type() == WatchExpectation.Type.DELTA_EQUALS),
+            new Column<>("Applies to", WatchExpectation.AppliesTo.class, WatchExpectation::appliesTo,
+                    (e, v) -> e.withAppliesTo((WatchExpectation.AppliesTo) v)));
 
     // Type setters clear the fields the new type does not read; re-selecting the same type changes nothing.
     private static VariableDraft withType(VariableDraft r, ExtractRule.ExtractorType type) {
@@ -418,7 +420,7 @@ public final class WatchEditorModel {
         return new WatchExpectation(e.id(), e.enabled(), e.keyPattern(), type,
                 usesExpression(type) ? e.expression() : "",
                 type == WatchExpectation.Type.DELTA_BETWEEN ? e.expression2() : "",
-                type == WatchExpectation.Type.DELTA_EQUALS ? e.tolerance() : "");
+                type == WatchExpectation.Type.DELTA_EQUALS ? e.tolerance() : "", e.appliesTo());
     }
 
     private static boolean usesExpression(WatchExpectation.Type type) {

@@ -33,6 +33,11 @@ import java.util.Set;
  * <p>Overall status: ERROR when BEFORE or AFTER failed entirely or any row is ERROR; else FAIL
  * when any row failed or an expectation matched nothing; else PASS when an expectation was
  * checked; else CHANGED or NO_CHANGE.</p>
+ *
+ * <p>Multi-account snapshots ({@link WatchSnapshot#actors()}) are evaluated per account with the expectations whose
+ * {@link WatchExpectation#appliesTo()} covers it (TRIGGERING/OTHERS need a detected triggering account, else they are
+ * skipped with a note); rows and notes are prefixed with the account name and the overall status is the most severe
+ * account status. A watch without accounts has one implicit triggering account: OTHERS expectations never apply.</p>
  */
 public final class WatchEvaluator {
 
@@ -50,6 +55,72 @@ public final class WatchEvaluator {
      */
     public WatchResult evaluate(WatchDefinition definition, Map<String, String> variables, WatchSnapshot before,
                                 WatchSnapshot after, boolean settled, long settleMillis, List<String> notes) {
+        boolean multi = before != null && !before.actors().isEmpty() || after != null && !after.actors().isEmpty();
+        if (multi) return evaluateActors(definition, variables, before, after, settled, settleMillis, notes);
+        List<WatchExpectation> single = definition.expectations().stream()
+                .filter(e -> e == null || e.appliesTo() != WatchExpectation.AppliesTo.OTHERS).toList();
+        return evaluateOne(definition.withExpectations(single), variables, before, after, settled, settleMillis, notes);
+    }
+
+    private WatchResult evaluateActors(WatchDefinition definition, Map<String, String> variables, WatchSnapshot before,
+                                       WatchSnapshot after, boolean settled, long settleMillis, List<String> notes) {
+        List<String> allNotes = new ArrayList<>(notes == null ? List.of() : notes);
+        Map<String, WatchSnapshot.Actor> befores = new java.util.LinkedHashMap<>();
+        Map<String, WatchSnapshot.Actor> afters = new java.util.LinkedHashMap<>();
+        if (before != null) before.actors().forEach(a -> befores.put(a.actorId(), a));
+        if (after != null) after.actors().forEach(a -> afters.put(a.actorId(), a));
+        Set<String> ids = new LinkedHashSet<>(afters.keySet());
+        ids.addAll(befores.keySet());
+        String triggering = before != null && before.triggeringActorId() != null ? before.triggeringActorId()
+                : after == null ? null : after.triggeringActorId();
+        boolean scoped = definition.expectations().stream()
+                .anyMatch(e -> e != null && e.enabled() && e.appliesTo() != WatchExpectation.AppliesTo.ALL);
+        if (triggering == null && scoped) {
+            allNotes.add("Triggering account unknown: expectations for the triggering or the other accounts were not checked");
+        }
+        List<Row> rows = new ArrayList<>();
+        List<WatchResult.Actor> actors = new ArrayList<>();
+        for (String id : ids) {
+            WatchSnapshot.Actor b = befores.get(id), a = afters.get(id);
+            String name = (a != null ? a : b).name();
+            boolean isTriggering = id.equals(triggering);
+            List<WatchExpectation> applicable = definition.expectations().stream().filter(e -> e == null || switch (e.appliesTo()) {
+                case ALL -> true;
+                case TRIGGERING -> triggering != null && isTriggering;
+                case OTHERS -> triggering != null && !isTriggering;
+            }).toList();
+            WatchResult own = evaluateOne(definition.withExpectations(applicable), variables,
+                    b != null ? b.snapshot() : WatchSnapshot.failed(0, 0, "not captured for this account"),
+                    a != null ? a.snapshot() : WatchSnapshot.failed(0, 0, "not captured for this account"),
+                    settled, settleMillis, List.of());
+            actors.add(new WatchResult.Actor(id, name, isTriggering, own.status(), own.rows()));
+            for (Row row : own.rows()) {
+                rows.add(new Row(name + WatchSnapshot.ACTOR_KEY_SEPARATOR + row.key(), row.beforeRaw(), row.afterRaw(),
+                        row.delta(), row.changed(), row.verdict(), row.explanation().isEmpty() ? "" : name + ": " + row.explanation()));
+            }
+            own.notes().forEach(note -> allNotes.add(name + ": " + note));
+        }
+        Status status = actors.stream().map(WatchResult.Actor::status).min(java.util.Comparator.comparingInt(WatchEvaluator::severity))
+                .orElse(Status.ERROR);
+        if (actors.isEmpty()) allNotes.add("No account was probed");
+        return new WatchResult(definition.id(), definition.name(), status, rows, settled, settleMillis,
+                before == null ? WatchSnapshot.failed(0, 0, "BEFORE was not captured") : before,
+                after == null ? WatchSnapshot.failed(0, 0, "AFTER was not captured") : after, allNotes, actors);
+    }
+
+    /** Lower = more severe: ERROR, FAIL, PASS, CHANGED, NO_CHANGE. */
+    static int severity(Status status) {
+        return switch (status) {
+            case ERROR -> 0;
+            case FAIL -> 1;
+            case PASS -> 2;
+            case CHANGED -> 3;
+            case NO_CHANGE -> 4;
+        };
+    }
+
+    private WatchResult evaluateOne(WatchDefinition definition, Map<String, String> variables, WatchSnapshot before,
+                                    WatchSnapshot after, boolean settled, long settleMillis, List<String> notes) {
         List<String> allNotes = new ArrayList<>(notes == null ? List.of() : notes);
         WatchSnapshot safeBefore = before == null ? WatchSnapshot.failed(0, 0, "BEFORE was not captured") : before;
         WatchSnapshot safeAfter = after == null ? WatchSnapshot.failed(0, 0, "AFTER was not captured") : after;
