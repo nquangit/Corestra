@@ -23,6 +23,28 @@ class StableSidebarSplitPaneTest {
             split.updateUI(); layout(split, 1000); assertEquals(340, sidebar.getWidth());
         });
     }
+    @Test void remembersTheDraggedWidthUnderItsKey() throws Exception {
+        java.util.Map<String, String> prefs = new java.util.HashMap<>();
+        FormDialogs.installSizeStore(prefs::get, prefs::put);
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                JPanel sidebar = new JPanel(), content = new JPanel();
+                var split = new StableSidebarSplitPane(sidebar, content, 300).rememberWidth("sidebar.test");
+                layout(split, 1200); assertEquals(300, sidebar.getWidth());
+                split.setDividerLocation(360); split.saveWidth();
+                assertEquals("360", prefs.get(FormDialogs.SIZE_PREFIX + "sidebar.test"));
+                JPanel again = new JPanel();
+                var reopened = new StableSidebarSplitPane(again, new JPanel(), 300).rememberWidth("sidebar.test");
+                layout(reopened, 1200); assertEquals(360, again.getWidth());
+                prefs.put(FormDialogs.SIZE_PREFIX + "sidebar.test", "junk");
+                JPanel bad = new JPanel();
+                var fallback = new StableSidebarSplitPane(bad, new JPanel(), 300).rememberWidth("sidebar.test");
+                layout(fallback, 1200); assertEquals(300, bad.getWidth());
+            });
+        } finally {
+            FormDialogs.installSizeStore(null, null);
+        }
+    }
     @Test void maxRatioCapsSidebarOnResizeAndKeepsDragsWithinTheCap() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             JPanel sidebar = new JPanel(), content = new JPanel();

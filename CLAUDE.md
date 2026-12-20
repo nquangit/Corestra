@@ -423,7 +423,8 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   `ChipField`/`ChipValues`, `RegexField` (+ `RegexTester`), `ConditionGroups` (OR of AND cards; Global Retry, auth outcome rules).
   `EmptyHint.wrap(table, hint, actions…)` = hint + up to 3 buttons below the header; it replaces the table's own painted hint.
 - Detail panes: `CollapsibleTabs` (⤢ maximize / ▾ collapse, double-click a tab, `HotkeyAction.TOGGLE_DETAILS` Ctrl+Alt+D);
-  sidebars collapse to a 28 px strip (`StableSidebarSplitPane`).
+  sidebars collapse to a 28 px strip (`StableSidebarSplitPane`; `rememberWidth(key)` keeps the dragged width in the FormDialogs size store,
+  Session Handler list 300 px by default).
 - New per-tab side views go on the rail (`ViewRail.addView(name, icon, title, view, tab, region)`; `setNews` = dot), not as
   extra detail tabs or root tabs. Workspace first-use screens: `ui.component.EmptyStateCard.create(title, guidance, actions…)`
   (centred block, guidance ≤ 620 px).
