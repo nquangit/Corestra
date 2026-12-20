@@ -15,6 +15,7 @@ Features:
 
 Documentation:
 - [Usage guide](USAGE.md)
+- [FAQ: how sessions, Flowise and actors behave by design](guides/FAQ.md) (Vietnamese; English on the [wiki](https://github.com/nquangit/Corestra/wiki/FAQ))
 - [Access Testing setup](guides/ACCESS_TESTING.md)
 - [Authentication recipes](guides/AUTH_RECIPES.md)
 - [Architecture](docs/architecture.md)
