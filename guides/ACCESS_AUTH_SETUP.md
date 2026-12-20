@@ -111,7 +111,7 @@ Không dùng endpoint thay đổi dữ liệu làm validate flow.
 
 Mở **Authentication > Auth Providers > Add**.
 
-Mỗi provider là một thẻ: icon theo kiểu đăng nhập (token, cookie, SigV4, flow; suy ra từ Injection rule), các chip **Login / Refresh / Validate / Keep-alive** (chấm xanh = đã gán flow), pill Health, TTL, số rule Inject/OK/Fail và avatar các user đang dùng (tối đa 5, phần còn lại ghi `+N`). Công tắc góc phải bật/tắt provider (tắt sẽ hỏi trước, kèm hệ quả); Space cũng bật/tắt thẻ đang chọn. Double-click hoặc Enter mở editor, chuột phải để thêm/nhân bản/xoá. Rê chuột lên thẻ để xem đủ tên flow, Fallback, Retry và danh sách user.
+Mỗi provider là một thẻ: icon theo kiểu đăng nhập (token, cookie, SigV4, flow; suy ra từ Injection rule), các chip **Login / Refresh / Validate / Keep-alive** (nền xanh có dấu ✓ = đã gán flow, viền nét đứt = chưa), pill Health, TTL, số rule Inject/OK/Fail và avatar các user đang dùng (tối đa 5, phần còn lại ghi `+N`). Công tắc góc phải bật/tắt provider (tắt sẽ hỏi trước, kèm hệ quả); Space cũng bật/tắt thẻ đang chọn. Double-click hoặc Enter mở editor, chuột phải để thêm/nhân bản/xoá. Rê chuột lên thẻ để xem đủ tên flow, Fallback, Retry và danh sách user.
 
 Cách nhanh hơn: chuột phải tab flow login trong **Flowise** > **Create Auth Provider from Flow…**. Hộp thoại tạo Auth Provider mở ra với flow đó đã chọn sẵn làm **Login Flow** và tên provider lấy theo tên flow; chỉ cần điền phần còn lại rồi lưu. Mục này bị tắt khi một Access plan đang chạy.
 
@@ -148,7 +148,7 @@ Không dùng `jwtClaim:exp` để extract vào `expiresAt`: `exp` tính bằng g
 
 Mở **Authentication > Auth Profiles > Add**.
 
-Danh sách profile được nhóm theo Auth Provider (Anonymous của provider đứng đầu nhóm, nhóm **Manual** ở cuối). Mỗi dòng: avatar (chữ viết tắt, màu theo role; cùng user mang cùng màu ở Session Handler), tên, chip role và `TOTP`, credential nhận diện (username/email/login…), pill trạng thái với thời gian tương đối (`Valid · 12 min left`, `Expired 5 min ago`; giờ đầy đủ trong tooltip) và công tắc bật/tắt. Tiêu đề nhóm không chọn được; phím ↑/↓ nhảy qua.
+Danh sách profile được nhóm theo Auth Provider (Anonymous của provider là dòng mảnh cuối nhóm, nhóm **Manual** ở cuối). Bấm tiêu đề nhóm để thu gọn/mở; nhóm đã thu gọn hiện pill tóm tắt (`2 valid`, `1 expired`); chuột phải có **Collapse all groups** / **Expand all groups**. Nút **▦ / ☰** ở góc phải dải sub-tab (cạnh **+** và **⋯**) đổi giữa dạng thẻ (mặc định) và dạng hàng; Corestra nhớ dạng dùng lần cuối và các nhóm đã thu gọn. Mỗi profile: avatar (chữ viết tắt, màu nhạt theo role; cùng user mang cùng màu ở Session Handler), tên, chip role và `TOTP`, credential nhận diện (username/email/login…), pill trạng thái với thời gian tương đối (`Valid · 12 min left`, `Expired 5 min ago`; giờ đầy đủ trong tooltip) và công tắc bật/tắt. Ở dạng thẻ, phím ↑/↓ ở mép nhóm nhảy sang nhóm kế. Chuột phải → **Open session profile** mở Session profile của user đó (sub-tab **Session Handler**); ngược lại, chuột phải một Session profile Linked → **Open Auth Profile**.
 
 Ví dụ Alice:
 
@@ -194,7 +194,7 @@ Khi đổi provider, nghi ngờ token/cookie bị sai, hoặc muốn buộc logi
 
 Không cần tạo `Login - Alice`, `Login - Bob` và thêm một bản login khác cho Session Handler. Sau khi provider và các profile Alice/Bob đã hoạt động:
 
-1. Mở **Session Handler** và tạo một Session Profile dùng để xác định scope traffic.
+1. Mở **Authentication > Session Handler** và tạo một Session Profile dùng để xác định scope traffic.
 2. Chọn **Authentication = Linked Auth Profile**.
 3. Chọn Alice, Bob hoặc actor cần dùng trong Burp Proxy/Repeater/Scanner.
 4. Cấu hình Scope và Scheduler của Session Handler.

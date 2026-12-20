@@ -325,6 +325,17 @@ public final class CorestraBootstrap {
         sessionHandlerPanel.setAuthProviderOpener(providerId -> dev.nquangit.corestra.ui.access.AuthProviderEditor
                 .open(sessionHandlerPanel, accessUiController, providerId));
         sessionHandlerPanel.setSchedulerSnapshot(sessionSchedulerService::snapshot);
+        // Authentication: Auth Profiles layout/folds remembered per user; Auth Profile <-> Session profile links.
+        authenticationPanel.usePreferences(api.persistence().preferences()::getString,
+                api.persistence().preferences()::setString);
+        sessionHandlerPanel.setAuthProfileOpener(authenticationPanel::showAuthProfile);
+        authenticationPanel.setSessionOpener(authProfileId -> sessionManager.profiles().stream()
+                .filter(profile -> authProfileId.equals(profile.linkedAuthProfileId())).findFirst()
+                .ifPresentOrElse(profile -> {
+                    authenticationPanel.showSubTab("Session Handler");
+                    sessionHandlerPanel.selectProfile(profile.id());
+                }, () -> dev.nquangit.corestra.ui.component.Toast.show(authenticationPanel,
+                        "This Auth Profile has no Session profile")));
         // Every new actor gets a Session Handler profile selected by its X-Corestra-User header: disabled, except an
         // Auth Provider's Anonymous profile (it only removes auth, so it starts on).
         accessUiController.setAuthProfileCreatedListener(profile -> sessionManager

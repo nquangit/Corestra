@@ -46,8 +46,8 @@ Corestra (`dev.nquangit.corestra`) is a Burp Suite extension with four feature a
    runs, evaluation, evidence, findings.
 4. **Manual Testing** — editable request templates (`{{var}}`) run with session selection.
 
-Root UI (`CorestraRootPanel`) uses `JTabbedPane.TOP`: Flowise, Manual Testing, Authentication, Session Handler,
-Access Testing, Project. Right edge (outside the host): `ui.component.ViewRail` (36 px icon rail, Burp's panel colour a shade darker, `KitColors.rail/railTile/railHover/railGlyph/railSelected/railCount`;
+Root UI (`CorestraRootPanel`) uses `JTabbedPane.TOP`: Flowise, Manual Testing, Authentication (sub-tabs Auth Providers,
+Auth Profiles, Session Handler; `showTab("Session Handler")` selects the sub-tab), Access Testing, Project. Right edge (outside the host): `ui.component.ViewRail` (36 px icon rail, Burp's panel colour a shade darker, `KitColors.rail/railTile/railHover/railGlyph/railSelected/railCount`;
 every icon on a grey tile, view on screen = Burp-orange tile + white glyph, stashed = orange outline; `setCount(name, n)` = neutral dark/light pill top-right ("9+" above 9),
 `setNews` = amber dot bottom-right; top = views of the selected tab via `addView(name, icon, title, view, tab, region)`, bottom = global views Watch, Global Retry, Log, Sessions, toggled by
 `HotkeyAction.VIEW_WATCH/VIEW_GLOBAL_RETRY/VIEW_LOG/VIEW_SESSIONS` Ctrl+Alt+W/G/N/U; `setAlert(name, note)` = lasting dot + tooltip note (kept while shown); `showTab(name)` falls back to `rail.show`). Rail views
@@ -392,8 +392,14 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   `ui.access.DisableConsequences`; drawers keep one header Enabled checkbox, `confirmUntick`).
 - Authentication lists are painted JLists, not tables: Auth Providers = card grid (`HORIZONTAL_WRAP`, `ui.access.ProviderCardRenderer`:
   kind glyph inferred from injection rules, Login/Refresh/Validate/Keep-alive chips, Health pill, rule counts, "Used by" avatars);
-  Auth Profiles = two-line rows grouped by provider (`ProfileRows.rows` header items, `ProfileRows.SelectionModel` skips headers;
-  `ProfileRowRenderer`, pill = relative expiry, 30 s repaint while shown); Session Handler list = two-line avatar rows
+  Auth Profiles = groups by provider, foldable (heading click; folded = valid/expired pills), two layouts switched by the ☰/▦
+  button on the sub-tab strip, last used kept in pref `corestra.authProfiles.layout` (absent = cards), folds in
+  `corestra.authProfiles.collapsed`: rows (one JList, `ProfileRows.rows` header items, `ProfileRows.SelectionModel` skips
+  headers, zebra, Anonymous = thin last line) and cards (`ProfileCardGroups`: per group a heading strip + its own
+  HORIZONTAL_WRAP JList; one wrap JList gives every cell one height, headings included; one selection across groups, ↑/↓ hop
+  groups); `ProfileRowRenderer` paints all, pill = relative expiry, 30 s repaint while shown. "+"/"⋯" sit on the sub-tab strip
+  (`AccessTabPanel.tabActions`, FlatLaf trailing component), no title row. Auth Profile "Open session profile" ↔ Session
+  profile "Open Auth Profile" (wired in bootstrap); Session Handler list = two-line avatar rows
   (`SessionHandlerPanel.ProfileCellRenderer`, `text()` unchanged). Avatars via `ui.component.ActorAvatar` (initials, colour by
   role else name, glyphs for anonymous/General/standalone/empty slot). Switches only inside painted cards/rows (forms and drawers keep
   JCheckBox): `ActorAvatar.switchBounds`/`switchHit`/`geometryFontHeight` are shared by paint and hit test, list toggles via

@@ -137,6 +137,7 @@ public final class SessionHandlerPanel extends JPanel {
     private final Supplier<List<FlowDefinition>> flowsSupplier;
     private final DefaultListModel<SessionProfile> profileListModel = new DefaultListModel<>();
     private final JList<SessionProfile> profileList = new JList<>(profileListModel);
+    private volatile java.util.function.Consumer<String> authProfileOpener;
     private final JTextField nameField = new JTextField();
     private final JCheckBox enabledCheck = new JCheckBox("Enabled");
     /** Editor tabs, or the read-only card of an Auth Provider's Anonymous Session profile. */
@@ -321,6 +322,8 @@ public final class SessionHandlerPanel extends JPanel {
                 .edit("Rename", this::focusNameField)
                 .item("Duplicate", this::duplicateSelectedProfile)
                 .item("Auth actions…", this::showActionMenuOnList).group(dev.nquangit.corestra.ui.component.MenuGroup.RUN)
+                .item("Open Auth Profile", this::openLinkedAuthProfile)
+                .hiddenWhen(() -> authProfileOpener == null || linkedAuthProfileOfSelection().isEmpty())
                 .item("Bind to session…", this::openBindSelector)
                 .item("Unbind / back to own session", this::unbindSelectedProfile)
                 .item("Move up", dev.nquangit.corestra.actions.HotkeyAction.MOVE_UP, () -> moveSelectedProfile(-1))
@@ -1432,6 +1435,22 @@ public final class SessionHandlerPanel extends JPanel {
     }
 
     /** Selects the profile with {@code profileId} as a click would (saves the open one first); unknown ids are ignored. */
+    /** Opens an Auth Profile by id (bootstrap: Authentication > Auth Profiles); enables "Open Auth Profile". */
+    public void setAuthProfileOpener(java.util.function.Consumer<String> opener) {
+        authProfileOpener = opener;
+    }
+
+    private java.util.Optional<String> linkedAuthProfileOfSelection() {
+        SessionProfile selected = profileList.getSelectedValue();
+        String id = selected == null ? null : selected.linkedAuthProfileId();
+        return id == null || id.isBlank() ? java.util.Optional.empty() : java.util.Optional.of(id);
+    }
+
+    private void openLinkedAuthProfile() {
+        java.util.function.Consumer<String> opener = authProfileOpener;
+        if (opener != null) linkedAuthProfileOfSelection().ifPresent(opener);
+    }
+
     public void selectProfile(String profileId) {
         for (int i = 0; i < profileListModel.size(); i++) {
             if (profileListModel.get(i).id().equals(profileId)) {

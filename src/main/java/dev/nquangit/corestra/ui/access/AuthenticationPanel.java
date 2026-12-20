@@ -70,6 +70,23 @@ public final class AuthenticationPanel extends JPanel {
         tabs.setToolTipTextAt(tabs.getTabCount() - 1, "Apply scoped authentication and session state to Burp traffic.");
     }
 
+    /** Remembers the Auth Profiles layout and folded groups in user preferences (bootstrap: Burp preferences). */
+    public void usePreferences(java.util.function.Function<String, String> reader,
+                               java.util.function.BiConsumer<String, String> writer) {
+        profilesPanel.usePreferences(reader, writer);
+    }
+
+    /** Enables "Open session profile" on Auth Profiles: {@code opener} gets the Auth Profile id. */
+    public void setSessionOpener(java.util.function.Consumer<String> opener) {
+        profilesPanel.setSessionOpener(opener);
+    }
+
+    /** Shows Auth Profiles with the profile {@code id} selected (its group unfolded). */
+    public void showAuthProfile(String id) {
+        showSubTab("Auth Profiles");
+        profilesPanel.show(id);
+    }
+
     /** Selects the sub-tab titled {@code title}; returns its component, or null when there is none. */
     public java.awt.Component showSubTab(String title) {
         int index = tabs.indexOfTab(title);

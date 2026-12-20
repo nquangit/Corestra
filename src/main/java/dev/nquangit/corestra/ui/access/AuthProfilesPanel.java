@@ -53,12 +53,18 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
     private final DefaultListModel<Object> listModel = new DefaultListModel<>();
     private final JList<Object> list;
     private boolean editingEnabled = true;
-    // shortcut: fold state and layout live for the Burp session only; persist them (preferences) if kept.
-    private static final java.util.Set<String> COLLAPSED = new java.util.HashSet<>();
-    private static boolean cardLayout;
+    /** User preferences: last used layout ({@code cards} | {@code rows}, absent = cards) and folded group keys. */
+    static final String LAYOUT_PREF = "corestra.authProfiles.layout";
+    static final String COLLAPSED_PREF = "corestra.authProfiles.collapsed";
+    private final java.util.Set<String> collapsed = new java.util.LinkedHashSet<>();
+    private boolean cardLayout = true;
+    private java.util.function.BiConsumer<String, String> prefWriter = (key, value) -> { };
+    private java.util.function.Consumer<String> sessionOpener;
     private final java.awt.CardLayout views = new java.awt.CardLayout();
     private final JPanel viewHost = new JPanel(views);
     private final ProfileCardGroups cards;
+    private final dev.nquangit.corestra.ui.component.StyledButton layoutButton =
+            dev.nquangit.corestra.ui.component.StyledButton.icon("☰", "Show as rows");
 
     AuthProfilesPanel(AccessUiController controller) {
         super(new BorderLayout(0, 4));
@@ -103,6 +109,8 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         list.setToolTipText("");
         RowActions actions = installActions(list);
         tabActions = TabActions.of(actions.headerBar("Auth Profiles"));
+        tabActions.add(layoutButton, 0);
+        layoutButton.addActionListener(event -> toggleLayout());
         cards = new ProfileCardGroups(this::toggleGroup, this::installActions, this::profileTooltip);
         viewHost.add(EmptyHint.wrap(list, "No auth profiles yet. Add one per real user (actor).",
                 EmptyHint.action("+ Add profile", whenEditable(() -> openEditor(null)))), "rows");
@@ -126,6 +134,8 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
                 .edit(whenEditable(() -> selectedProfile().ifPresent(this::openEditor)))
                 .item("Duplicate", whenEditable(() -> duplicate(false))).hiddenWhen(this::anonymousSelected)
                 .item("Duplicate as blank template", whenEditable(() -> duplicate(true))).hiddenWhen(this::anonymousSelected)
+                .item("Open session profile", () -> selectedProfile().ifPresent(profile -> sessionOpener.accept(profile.id())))
+                .hiddenWhen(() -> sessionOpener == null || selectedProfile().isEmpty())
                 .item("Auth actions…", () -> selectedProfile().ifPresent(this::showSessionActions))
                 .group(MenuGroup.RUN).hiddenWhen(this::anonymousSelected)
                 .item("Clear auth state", whenEditable(() -> selectedProfile().ifPresent(this::clearState))).group(MenuGroup.DELETE)
@@ -133,7 +143,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
                 .remove("Delete", whenEditable(() -> selectedProfile().ifPresent(this::deleteProfile))).hiddenWhen(this::anonymousSelected)
                 .clearAll("auth profiles", () -> controller.authProfiles().size(), whenEditable(this::deleteAllProfiles))
                 .add("Collapse all groups", this::collapseAll).group(MenuGroup.EDIT)
-                .add("Expand all groups", this::expandAll).group(MenuGroup.EDIT).hiddenWhen(COLLAPSED::isEmpty)
+                .add("Expand all groups", this::expandAll).group(MenuGroup.EDIT).hiddenWhen(collapsed::isEmpty)
                 .add("Show as cards", this::toggleLayout).group(MenuGroup.EDIT)
                 .shownAs(() -> cardLayout ? "Show as rows" : "Show as cards")
                 .install();
@@ -155,27 +165,54 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         return actions;
     }
 
+    /** Reads and then keeps the layout and folded groups in user preferences (bootstrap: Burp preferences). */
+    void usePreferences(java.util.function.Function<String, String> reader, java.util.function.BiConsumer<String, String> writer) {
+        cardLayout = !"rows".equals(reader.apply(LAYOUT_PREF));
+        collapsed.clear();
+        String folded = reader.apply(COLLAPSED_PREF);
+        if (folded != null) java.util.Arrays.stream(folded.split("\n")).filter(key -> !key.isBlank()).forEach(collapsed::add);
+        prefWriter = writer;
+        refresh();
+    }
+
+    boolean cardLayout() {
+        return cardLayout;
+    }
+
+    /** Opens the Session profile linked to an Auth Profile id; enables "Open session profile". */
+    void setSessionOpener(java.util.function.Consumer<String> opener) {
+        sessionOpener = opener;
+    }
+
+    private void saveCollapsed() {
+        prefWriter.accept(COLLAPSED_PREF, String.join("\n", collapsed));
+    }
+
     private void toggleLayout() {
         String selected = selectedProfile().map(AuthProfile::id).orElse(""); // keep it selected in the other view
         cardLayout = !cardLayout;
+        prefWriter.accept(LAYOUT_PREF, cardLayout ? "cards" : "rows"); // last used wins next time
         refresh();
         if (!selected.isEmpty()) select(selected);
     }
 
     private void toggleGroup(String key) {
-        if (!COLLAPSED.remove(key)) COLLAPSED.add(key);
+        if (!collapsed.remove(key)) collapsed.add(key);
+        saveCollapsed();
         refresh();
     }
 
     private void collapseAll() {
         listModel.elements().asIterator().forEachRemaining(row -> {
-            if (row instanceof ProfileRows.Header header) COLLAPSED.add(header.key());
+            if (row instanceof ProfileRows.Header header) collapsed.add(header.key());
         });
+        saveCollapsed();
         refresh();
     }
 
     private void expandAll() {
-        COLLAPSED.clear();
+        collapsed.clear();
+        saveCollapsed();
         refresh();
     }
 
@@ -489,12 +526,29 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
     private void refresh() {
         String selected = selectedProfile().map(AuthProfile::id).orElse("");
         listModel.clear();
-        List<Object> rows = ProfileRows.rows(controller.authProviders(), controller.authProfiles(), COLLAPSED);
+        List<Object> rows = ProfileRows.rows(controller.authProviders(), controller.authProfiles(), collapsed);
         rows.forEach(listModel::addElement);
         cards.rebuild(rows);
         // Cards only when there is a profile to show: the row view carries the empty-state hint.
+        layoutButton.setText(cardLayout ? "☰" : "▦");
+        layoutButton.setToolTipText(cardLayout ? "Show as rows" : "Show as cards");
         views.show(viewHost, cardLayout && rows.stream().anyMatch(AuthProfile.class::isInstance) ? "cards" : "rows");
         if (!selected.isEmpty()) select(selected);
+    }
+
+    /** Selects and shows the profile {@code id}, unfolding its group first. */
+    void show(String id) {
+        controller.authProfile(id).ifPresent(profile -> {
+            String provider = profile.anonymous() ? profile.anonymousOf() : profile.providerId();
+            String key = AuthProfile.MANUAL_PROVIDER_ID.equals(provider) ? ProfileRows.MANUAL_KEY
+                    : controller.authProviders().stream().anyMatch(p -> p.id().equals(provider)) ? provider
+                    : ProfileRows.UNKNOWN_KEY;
+            if (collapsed.remove(key)) {
+                saveCollapsed();
+                refresh();
+            }
+            select(id);
+        });
     }
 
     private void select(String id) {

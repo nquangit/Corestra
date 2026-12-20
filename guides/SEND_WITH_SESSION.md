@@ -1,6 +1,6 @@
 # Send with session: chọn session cho một live request
 
-Tính năng này hỏi session nào sẽ được áp dụng khi gửi request từ công cụ Burp đã chọn. Nó dùng các **Session Profile đã tồn tại và có session dùng được** trong tab Session Handler; không tự đăng nhập để tạo một session mới trong popup.
+Tính năng này hỏi session nào sẽ được áp dụng khi gửi request từ công cụ Burp đã chọn. Nó dùng các **Session Profile đã tồn tại và có session dùng được** trong **Authentication > Session Handler**; không tự đăng nhập để tạo một session mới trong popup.
 
 ## 1. Chuẩn bị session của từng người dùng
 
