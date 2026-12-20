@@ -401,7 +401,7 @@ public final class CorestraBootstrap {
         DefaultWatchEngine watchEngine = new DefaultWatchEngine(watchProbeClient);
         // Multi-account watches: names from the Auth Profiles, sessions applied like a FIXED Manual Testing lane.
         java.util.function.Function<String, String> watchAccountNames = id -> accessRepository.authProfile(id)
-                .map(dev.nquangit.corestra.access.auth.AuthProfile::name).orElse(null);
+                .map(dev.nquangit.corestra.auth.AuthProfile::name).orElse(null);
         watchEngine.setActorNames(watchAccountNames);
         var watchAccounts = new dev.nquangit.corestra.integration.watch.WatchAccounts(sessionManager, injectionService, watchAccountNames);
         watchProbeClient.setAccountSession(watchAccounts);
