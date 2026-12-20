@@ -163,7 +163,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         rail.addView("Compare", dev.nquangit.corestra.ui.component.ViewRail.Icon.COMPARE, "Compare actors (steps × actors matrix, pair diff)", compareView, this, railRegion);
         compareView.setOnResult(differs -> rail.setNews("Compare", differs));
         rail.addView(IF_THEN_VIEW, dev.nquangit.corestra.ui.component.ViewRail.Icon.BRANCH, "If/Then: conditions and actions of the selected step", ifThenView, this, railRegion);
-        Runnable count = () -> rail.setCount(IF_THEN_VIEW, ConditionActionPanel.count(
+        Runnable count = () -> rail.setCount(IF_THEN_VIEW, ConditionActionPanel.count(controller.activeFlow(),
                 dev.nquangit.corestra.ui.flowise.FlowWorkspacePanel.currentStep(controller.activeFlow(), controller.selectedStep())));
         controller.addFlowChangeListener(count);
         count.run();

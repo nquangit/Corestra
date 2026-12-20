@@ -72,12 +72,15 @@ public final class FlowSettingsPanel extends JPanel {
     final JCheckBox flowEnabledBox = new JCheckBox("Enable this flow");
     final JCheckBox sessionHandlingBox = new JCheckBox("Register as session-handling prerequisite");
     private final JComponent rulesPage;
+    private final JComponent ifThenPage;
+    final ConditionActionPanel ifThen;
     private final JComponent variablesPage;
     private final JComponent targetPage;
     private final JComponent flowPage;
     private final JComponent flowSwitches;
     final InlineExclude sharedExclude = new InlineExclude();
     final InlineExclude targetExclude = new InlineExclude();
+    final InlineExclude ifThenExclude = new InlineExclude();
     /** Embedded editor of the selected target rule; created with the first selection (it needs a flow). */
     TargetRuleForm targetForm;
     private final JPanel targetFormHost = new JPanel(new BorderLayout());
@@ -99,6 +102,8 @@ public final class FlowSettingsPanel extends JPanel {
 
         TableHeaderBar injectBar = RowActions.on(injectTable).add("Add inject rule", this::addInject).edit(this::editInject)
                 .item("Exclude steps…", () -> excludeSteps(false))
+                .add("Enable all", () -> setAllEnabled(false, true)).group(MenuGroup.EDIT)
+                .add("Disable all", () -> setAllEnabled(false, false)).group(MenuGroup.EDIT)
                 .item("Copy rule(s) to clipboard", dev.nquangit.corestra.actions.HotkeyAction.COPY_RULES, () -> copySelected(false)).group(MenuGroup.CLIPBOARD)
                 .add("Paste rules", dev.nquangit.corestra.actions.HotkeyAction.PASTE_RULES, () -> transfer.pasteToSettings(this, false)).group(MenuGroup.CLIPBOARD)
                 .item("Duplicate", () -> duplicate(false))
@@ -107,6 +112,8 @@ public final class FlowSettingsPanel extends JPanel {
                 .headerBar("Inject rules");
         TableHeaderBar extractBar = RowActions.on(extractTable).add("Add extract rule", this::addExtract).edit(this::editExtract)
                 .item("Exclude steps…", () -> excludeSteps(true))
+                .add("Enable all", () -> setAllEnabled(true, true)).group(MenuGroup.EDIT)
+                .add("Disable all", () -> setAllEnabled(true, false)).group(MenuGroup.EDIT)
                 .item("Copy rule(s) to clipboard", dev.nquangit.corestra.actions.HotkeyAction.COPY_RULES, () -> copySelected(true)).group(MenuGroup.CLIPBOARD)
                 .add("Paste rules", dev.nquangit.corestra.actions.HotkeyAction.PASTE_RULES, () -> transfer.pasteToSettings(this, true)).group(MenuGroup.CLIPBOARD)
                 .item("Duplicate", () -> duplicate(true))
@@ -121,6 +128,8 @@ public final class FlowSettingsPanel extends JPanel {
                 .headerBar("Default variables");
         TableHeaderBar targetBar = RowActions.on(targetTable).add("Add target rule", this::addTarget).edit(this::editTarget)
                 .item("Exclude steps…", this::excludeTargetSteps)
+                .add("Enable all", () -> setAllTargetsEnabled(true)).group(MenuGroup.EDIT)
+                .add("Disable all", () -> setAllTargetsEnabled(false)).group(MenuGroup.EDIT)
                 .item("Duplicate", this::duplicateTarget)
                 .item("Move up", () -> moveTarget(-1)).group(MenuGroup.EDIT)
                 .item("Move down", () -> moveTarget(1)).group(MenuGroup.EDIT)
@@ -148,6 +157,14 @@ public final class FlowSettingsPanel extends JPanel {
         rules.add(rulesSplit, BorderLayout.CENTER);
         rules.add(sharedExclude, BorderLayout.SOUTH);
         rulesPage = rules;
+        ifThen = ConditionActionPanel.forFlowSettings(controller, rule -> {
+            FlowDefinition flow = controller.activeFlow();
+            if (flow != null) ifThenExclude.open(flow, rule.id(), rule.name());
+        });
+        JPanel ifThenPanel = new JPanel(new BorderLayout());
+        ifThenPanel.add(ifThen, BorderLayout.CENTER);
+        ifThenPanel.add(ifThenExclude, BorderLayout.SOUTH);
+        ifThenPage = ifThenPanel;
         variablesPage = page(variablesBar, "Initial values of every run. Run Context or lane values win; values extracted during "
                 + "the run win over both. Edit cells in place.", EmptyHint.wrap(variablesTable, "No default variables.",
                 EmptyHint.action("+ Add variable", this::addVariable)));
@@ -215,10 +232,11 @@ public final class FlowSettingsPanel extends JPanel {
         flowSwitches.setVisible(true);
     }
 
-    /** The overlay pages: Shared rules, Default variables, Target, Flow. */
+    /** The overlay pages: Shared rules, If/Then, Default variables, Target, Flow. */
     List<Drawer.Section> drawerSections() {
         return List.of(
                 new Drawer.Section("Shared rules", () -> badge(rules().sharedInjectRules().size() + rules().sharedExtractRules().size()), rulesPage),
+                new Drawer.Section("If/Then", () -> badge(rules().sharedConditionActionRules().size()), ifThenPage),
                 new Drawer.Section("Default variables", () -> badge(rules().defaultVariables().size()), variablesPage),
                 new Drawer.Section("Target", () -> badge(rules().targetRules().size()), targetPage),
                 new Drawer.Section("Flow", null, flowPage));
@@ -315,6 +333,7 @@ public final class FlowSettingsPanel extends JPanel {
             }
             sharedExclude.sync(flow);
             targetExclude.sync(flow);
+            ifThenExclude.sync(flow);
             List<Object[]> rows = new ArrayList<>();
             rules.defaultVariables().forEach((key, value) -> rows.add(new Object[]{key, value}));
             if (!sameRows(rows)) {
@@ -456,6 +475,15 @@ public final class FlowSettingsPanel extends JPanel {
         }
     }
 
+    /** Turns every shared extract (or inject) rule on or off. */
+    void setAllEnabled(boolean extract, boolean enabled) {
+        FlowRuleSet rules = rules();
+        if (extract) saveRules(rules.sharedExtractRules().stream().map(rule -> rule.enabled() == enabled ? rule
+                : rule.copyAs(rule.id(), rule.name(), enabled)).toList(), rules.sharedInjectRules());
+        else saveRules(rules.sharedExtractRules(), rules.sharedInjectRules().stream().map(rule -> rule.enabled() == enabled ? rule
+                : rule.copyAs(rule.id(), rule.name(), enabled)).toList());
+    }
+
     private void copySelected(boolean extract) {
         FlowRuleSet rules = rules();
         int[] rows = (extract ? extractTable : injectTable).getSelectedRows();
@@ -588,6 +616,10 @@ public final class FlowSettingsPanel extends JPanel {
         saveTargets(next);
     }
 
+    void setAllTargetsEnabled(boolean enabled) {
+        saveTargets(rules().targetRules().stream().map(rule -> rule.withEnabled(enabled)).toList());
+    }
+
     private void saveTargets(List<TargetRule> targets) {
         controller.updateActiveFlowRules(rules().withTargetRules(targets));
     }
@@ -710,7 +742,8 @@ public final class FlowSettingsPanel extends JPanel {
     private static boolean hasRule(FlowRuleSet rules, String id) {
         return rules.sharedInjectRules().stream().anyMatch(rule -> rule.id().equals(id))
                 || rules.sharedExtractRules().stream().anyMatch(rule -> rule.id().equals(id))
-                || rules.targetRules().stream().anyMatch(rule -> rule.id().equals(id));
+                || rules.targetRules().stream().anyMatch(rule -> rule.id().equals(id))
+                || rules.sharedConditionActionRules().stream().anyMatch(rule -> rule.id().equals(id));
     }
 
     // -------------------------------------------------------------------------

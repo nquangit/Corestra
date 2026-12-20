@@ -604,7 +604,8 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
     private ExecutionContext runPrerequisites(FlowDefinition flow, List<FlowStep> steps,
                                               int matchedIndex, ExecutionContext context) {
         boolean hasRetry = steps.subList(0, matchedIndex).stream().filter(FlowStep::enabled)
-                .flatMap(step -> step.conditionActionRules().stream()).filter(rule -> rule.enabled())
+                .flatMap(step -> dev.nquangit.corestra.flow.FlowStepEffective.of(flow, step).conditionActionRules().stream())
+                .filter(rule -> rule.enabled())
                 .flatMap(rule -> rule.actions().stream()).anyMatch(action -> action.enabled()
                         && (action.type() == StepActionType.RETRY_CURRENT_STEP
                         || action.type() == StepActionType.RETRY_FLOW_FROM_START));

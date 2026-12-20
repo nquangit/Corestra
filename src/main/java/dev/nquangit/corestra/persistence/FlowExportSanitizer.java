@@ -50,7 +50,8 @@ public final class FlowExportSanitizer {
                 flow.rules().excludedSteps(),
                 defaults,
                 flow.rules().targetRules(),
-                flow.rules().organizerLog());
+                flow.rules().organizerLog(),
+                flow.rules().sharedConditionActionRules());
         return new FlowDefinition(
                 flow.id(),
                 flow.name(),

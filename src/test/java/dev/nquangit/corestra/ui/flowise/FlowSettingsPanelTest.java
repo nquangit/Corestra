@@ -193,11 +193,23 @@ class FlowSettingsPanelTest {
         FlowDefinition withSettings = new FlowDefinition(flow.id(), flow.name(), "", true, flow.steps(),
                 new FlowRuleSet(List.of(), List.of(header("ua", "User-Agent", "A")), Map.of("ua", List.of("step-2")), null), null, null);
         var first = RuleSummaryPanel.sharedRules(withSettings, withSettings.steps().getFirst());
-        assertEquals(List.of("ua"), first.inject().keySet().stream().map(rule -> rule.name()).toList());
-        assertFalse(first.inject().values().iterator().next(), "applies, not overridden");
-        assertTrue(RuleSummaryPanel.sharedRules(withSettings, withSettings.steps().get(1)).inject().isEmpty(), "excluded step");
+        assertEquals(List.of("ua"), first.inject().stream().map(row -> row.rule().name()).toList());
+        assertTrue(first.inject().getFirst().applies());
+        assertFalse(first.inject().getFirst().overridden(), "applies, not overridden");
+        var skipped = RuleSummaryPanel.sharedRules(withSettings, withSettings.steps().get(1)).inject().getFirst();
+        assertFalse(skipped.applies(), "excluded step still lists the rule, unticked");
+        assertFalse(skipped.overridden());
         var own = withSettings.steps().getFirst().withInjectRules(List.of(header("own", "User-Agent", "B")));
-        assertTrue(RuleSummaryPanel.sharedRules(withSettings, own).inject().values().iterator().next(), "a step rule on the same header overrides it");
+        assertTrue(RuleSummaryPanel.sharedRules(withSettings, own).inject().getFirst().overridden(), "a step rule on the same header overrides it");
+    }
+
+    @Test void stepRulesCheckBoxAppliesOrSkipsASharedRuleForThatStepOnly() {
+        controller.updateActiveFlowRules(rules().withSharedRules(List.of(), List.of(header("ua", "User-Agent", "A"))));
+        FlowStep first = controller.activeFlow().steps().getFirst();
+        var skipped = RuleSummaryPanel.withApplies(rules(), "ua", first.id(), false);
+        assertEquals(Set.of(first.id()), skipped.excludedSteps("ua"));
+        assertEquals(Set.of(), RuleSummaryPanel.withApplies(skipped, "ua", first.id(), true).excludedSteps("ua"));
+        assertEquals(Set.of(first.id()), RuleSummaryPanel.withApplies(skipped, "ua", first.id(), false).excludedSteps("ua"), "idempotent");
     }
 
     private static Component find(Container root, String name) {
@@ -216,7 +228,7 @@ class FlowSettingsPanelTest {
         SwingUtilities.invokeAndWait(() -> {
             FlowSettingsPanel panel = new FlowSettingsPanel(controller, null);
             panel.showFlowSwitches();
-            assertEquals(List.of("Shared rules", "Default variables", "Target", "Flow"),
+            assertEquals(List.of("Shared rules", "If/Then", "Default variables", "Target", "Flow"),
                     panel.drawerSections().stream().map(dev.nquangit.corestra.ui.component.Drawer.Section::name).toList());
             assertTrue(panel.flowEnabledBox.isSelected());
             panel.flowEnabledBox.doClick();

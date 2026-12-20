@@ -269,7 +269,7 @@ public final class FlowEngine {
 
             ActionOutcome actionOutcome = processConditionActions(
                     flow,
-                    step,
+                    effective, // Flow settings If/Then rules run after the step's own
                     record,
                     currentContext,
                     context,

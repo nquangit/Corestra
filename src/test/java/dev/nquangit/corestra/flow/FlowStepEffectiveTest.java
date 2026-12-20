@@ -13,6 +13,42 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class FlowStepEffectiveTest {
     @Test
+    void sharedConditionActionsRunAfterStepRulesAndSkipDisabledOrExcludedRules() {
+        var own = conditionAction("own", true);
+        var shared = conditionAction("shared", true);
+        var disabled = conditionAction("disabled", false);
+        FlowStep first = step("first").withConditionActionRules(List.of(own));
+        FlowStep second = step("second");
+        FlowRuleSet rules = new FlowRuleSet(List.of(), List.of(),
+                Map.of("shared", List.of("second")), null, List.of(), null, List.of(shared, disabled));
+        FlowDefinition flow = flow(rules, first, second);
+
+        assertEquals(List.of(own, shared), FlowStepEffective.of(flow, first).conditionActionRules());
+        assertSame(second, FlowStepEffective.of(flow, second));
+    }
+
+    @Test
+    void returnsSameStepWhenThereIsNothingToMerge() {
+        FlowStep step = step("s");
+
+        assertSame(step, FlowStepEffective.of(flow(FlowRuleSet.empty(), step), step));
+    }
+
+    @Test
+    void replacingSharedConditionActionsDropsOnlyRemovedRuleExclusionsAndCountsEnabledRules() {
+        var kept = conditionAction("kept", true);
+        var removed = conditionAction("removed", false);
+        FlowRuleSet rules = new FlowRuleSet(List.of(), List.of(),
+                Map.of("kept", List.of("s1"), "removed", List.of("s2")), null,
+                List.of(), null, List.of(kept, removed));
+
+        FlowRuleSet updated = rules.withSharedConditionActionRules(List.of(kept));
+
+        assertEquals(Map.of("kept", List.of("s1")), updated.excludedSteps());
+        assertEquals(1, updated.activeCount());
+    }
+
+    @Test
     void sharedInjectRulesRunBeforeStepRulesAndSameTargetStepRuleWins() {
         InjectRule sharedUa = header("ua", "User-Agent", "App/1");
         InjectRule sharedAuth = header("auth", "Authorization", "Bearer {{token}}");
@@ -64,13 +100,16 @@ class FlowStepEffectiveTest {
     @Test
     void materializeMergesOnceAndKeepsDefaults() {
         FlowStep step = step("s");
-        FlowDefinition flow = flow(settings(List.of(), List.of(header("ua", "User-Agent", "A")), null,
-                Map.of("device", "pixel")), step);
+        var sharedConditionAction = conditionAction("shared-condition", true);
+        FlowDefinition flow = flow(new FlowRuleSet(List.of(), List.of(header("ua", "User-Agent", "A")), null,
+                Map.of("device", "pixel"), List.of(), null, List.of(sharedConditionAction)), step);
 
         FlowDefinition materialized = FlowStepEffective.materialize(flow);
 
         assertEquals(1, materialized.steps().getFirst().injectRules().size());
+        assertEquals(List.of(sharedConditionAction), materialized.steps().getFirst().conditionActionRules());
         assertTrue(materialized.rules().sharedInjectRules().isEmpty());
+        assertTrue(materialized.rules().sharedConditionActionRules().isEmpty());
         assertEquals(Map.of("device", "pixel"), materialized.rules().defaultVariables());
         assertEquals(materialized, FlowStepEffective.materialize(materialized), "idempotent");
         FlowDefinition plain = flow(FlowRuleSet.empty(), step);

@@ -22,8 +22,9 @@ import java.util.Map;
 
 /**
  * Draws one rule row (extract/inject rule, or an If/Then rule) on one line: check box (enabled) · sentence ({@link RuleRowText#line}) · optional pill (last-run
- * value, {@code no match}, {@code missing x}). Rows from ⚙ Flow settings are italic with a {@code flow} pill (struck
- * through with {@code overridden} when a step rule replaces them) under a muted "⚙ From flow settings" sub-header.
+ * value, {@code no match}, {@code missing x}). Rows from ⚙ Flow settings are italic with a {@code flow} pill under a muted
+ * "⚙ From flow settings" sub-header; their check box says whether the rule applies to this step ({@code enabled}), and
+ * they are struck through when skipped here or when a step rule replaces them ({@code overridden}).
  */
 final class RuleRowRenderer implements TableCellRenderer {
     /** Clicks left of this x hit the check box. */
@@ -34,6 +35,12 @@ final class RuleRowRenderer implements TableCellRenderer {
      * {@code pill} may be null.
      */
     record Row(Object rule, String text, boolean enabled, boolean shared, boolean overridden, String pill, UiPalette.Tone tone) {
+        /** A Flow settings rule shown in a step's list: checked when it applies to the step. */
+        static Row shared(Object rule, String text, boolean applies, boolean overridden) {
+            return new Row(rule, text, applies, true, overridden,
+                    !applies ? "skipped here" : overridden ? "overridden" : "flow", UiPalette.Tone.MUTED);
+        }
+
         static final Row SHARED_HEADER = new Row(null, "⚙ From flow settings", true, true, false, null, null);
 
         /** A row for an extract or inject rule, its text from {@link RuleRowText#line}. */
@@ -76,7 +83,7 @@ final class RuleRowRenderer implements TableCellRenderer {
         Row shown = value instanceof Row given ? given : Row.of(value, false, false, null, null);
         boolean enabled = shown.enabled();
         boxColumn.removeAll();
-        boxColumn.add(shown.shared() ? boxSpace : box, BorderLayout.CENTER);
+        boxColumn.add(shown.header() ? boxSpace : box, BorderLayout.CENTER);
         box.setSelected(enabled);
         text.setText(shown.text());
         Font font = table.getFont();
@@ -84,7 +91,7 @@ final class RuleRowRenderer implements TableCellRenderer {
             font = font.deriveFont(Font.BOLD, Math.max(9f, font.getSize2D() - 1f));
         } else if (shown.shared()) {
             font = font.deriveFont(Font.ITALIC);
-            if (shown.overridden()) font = font.deriveFont(Map.of(TextAttribute.STRIKETHROUGH, TextAttribute.STRIKETHROUGH_ON));
+            if (shown.overridden() || !enabled) font = font.deriveFont(Map.of(TextAttribute.STRIKETHROUGH, TextAttribute.STRIKETHROUGH_ON));
         }
         text.setFont(font);
         Color ink = selected ? table.getSelectionForeground() : table.getForeground();
