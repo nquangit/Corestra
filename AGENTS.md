@@ -186,7 +186,11 @@ local Javadocs before implementation.
 - Flowise flow tab menu "Create Auth Provider from Flow…" opens the Auth Provider editor via
   `ui.access.AuthProviderEditor.createFromFlow` (shared `AuthProvidersPanel.showEditor` loop).
 - `SingleAccessTestRunner` supports request templates and flow targets, scenario setup,
-  authentication, target execution, evaluation, post-checks, teardown and evidence.
+  authentication, target execution, evaluation, post-checks, teardown and evidence. It delegates to
+  package-private parts in `access.runner`: `FlowTargetRunner` (flow-target rows), `PostCheckRunner` +
+  `PostCheckAssertions`, `TeardownSteps`, `TargetSender` (send + target auth retry decision) and
+  `RunnerSupport` (stateless helpers). Target requests are rendered by `AccessTargetRequestPreparer`
+  (shared with `RaceRunner`).
   `AccessPlanRunner` orchestrates batches; `RaceRunner` runs synchronized parallel batches.
 - Preserve dry-run/validation behavior, cancellation, concurrency limits, actor/scenario
   isolation, and distinctions between run status and evaluation verdict.

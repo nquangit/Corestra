@@ -1,0 +1,96 @@
+package dev.nquangit.corestra.access.runner;
+
+import burp.api.montoya.http.message.HttpHeader;
+import burp.api.montoya.http.message.responses.HttpResponse;
+import dev.nquangit.corestra.auth.AuthProfile;
+import dev.nquangit.corestra.auth.AuthProvider;
+import dev.nquangit.corestra.auth.AuthRetryPolicy;
+import dev.nquangit.corestra.diagnostics.CorestraLog;
+import dev.nquangit.corestra.auth.runtime.AuthManager;
+import dev.nquangit.corestra.flow.StoredRequestTemplate;
+import dev.nquangit.corestra.integration.HttpClient;
+
+import java.util.ArrayList;
+import java.util.Map;
+import java.util.Objects;
+
+import static dev.nquangit.corestra.access.runner.RunnerSupport.isManual;
+
+/** Sends a prepared Access target request and decides whether a target auth failure gets one retry. */
+final class TargetSender {
+    private final HttpClient httpClient;
+    private final StoredRequestHttpRequestAdapter requestAdapter;
+    private final AuthManager authManager;
+    private final TargetAuthFailureDetector targetAuthFailureDetector;
+
+    TargetSender(HttpClient httpClient, StoredRequestHttpRequestAdapter requestAdapter, AuthManager authManager,
+                 TargetAuthFailureDetector targetAuthFailureDetector) {
+        this.httpClient = httpClient;
+        this.requestAdapter = requestAdapter;
+        this.authManager = authManager;
+        this.targetAuthFailureDetector = targetAuthFailureDetector;
+    }
+
+    SentTargetRequest send(StoredRequestTemplate request, String rawRequest) {
+        HttpResponse response = httpClient.send(requestAdapter.toHttpRequest(request));
+        return new SentTargetRequest(request, rawRequest, response, rawResponse(response));
+    }
+
+    static void logAuthRetry(AuthProfile actor, AuthProvider provider, SentTargetRequest sent) {
+        if (!CorestraLog.isEnabled(CorestraLog.Level.INFO)) return;
+        try {
+            String rule = dev.nquangit.corestra.auth.runtime.AuthRuleMatcher.firstMatch(
+                    dev.nquangit.corestra.auth.runtime.AuthRuleMatcher.Rule.of(provider.failureRules()),
+                    dev.nquangit.corestra.auth.AuthRuleScope.TARGET,
+                    new dev.nquangit.corestra.auth.runtime.AuthRuleMatcher.Subject(
+                            sent.response().statusCode(), sent.rawResponse(), Map.of()),
+                    new ArrayList<>()).orElse("?");
+            CorestraLog.info(CorestraLog.Area.ACCESS, actor.name(), "Target response matched failure rule \""
+                            + rule + "\" (HTTP " + sent.response().statusCode() + "); re-authenticating and resending once",
+                    CorestraLog.details("provider", provider.name(), "policy", provider.targetRetryPolicy()));
+        } catch (RuntimeException ignored) {
+            // Logging must never change a run result.
+        }
+    }
+
+    boolean shouldRetryAuth(
+            AuthProfile authProfile,
+            AuthProvider authProvider,
+            SentTargetRequest sent) {
+        return authManager != null
+                && authProvider != null
+                && authProvider.enabled()
+                && !isManual(authProfile)
+                && authProvider.targetRetryPolicy() != AuthRetryPolicy.NO_RETRY
+                && targetAuthFailureDetector.isAuthFailure(
+                        authProvider,
+                        sent.response().statusCode(),
+                        sent.rawResponse());
+    }
+
+    static String rawResponse(HttpResponse response) {
+        StringBuilder raw = new StringBuilder();
+        raw.append(response.httpVersion()).append(' ')
+                .append(response.statusCode()).append(' ')
+                .append(response.reasonPhrase()).append('\n');
+        for (HttpHeader header : response.headers()) {
+            raw.append(header).append('\n');
+        }
+        raw.append('\n');
+        raw.append(response.bodyToString());
+        return raw.toString();
+    }
+
+    record SentTargetRequest(
+            StoredRequestTemplate request,
+            String rawRequest,
+            HttpResponse response,
+            String rawResponse) {
+        SentTargetRequest {
+            request = Objects.requireNonNull(request, "request");
+            rawRequest = Objects.requireNonNull(rawRequest, "rawRequest");
+            response = Objects.requireNonNull(response, "response");
+            rawResponse = Objects.requireNonNull(rawResponse, "rawResponse");
+        }
+    }
+}
