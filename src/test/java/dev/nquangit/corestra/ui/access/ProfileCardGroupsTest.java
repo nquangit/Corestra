@@ -20,7 +20,7 @@ class ProfileCardGroupsTest {
     void oneHeadingAndOneCardListPerOpenGroupAndOneSelectionAcrossGroups() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             List<JList<Object>> installed = new ArrayList<>();
-            ProfileCardGroups view = new ProfileCardGroups(key -> { }, installed::add, profile -> profile.name());
+            ProfileCardGroups view = new ProfileCardGroups(key -> { }, installed::add);
             List<Object> rows = ProfileRows.rows(List.of(), List.of(
                     profile("a", "a"), profile("b", "b"),
                     new AuthProfile("c", "c", "", "gone", Map.of(), AuthState.empty(), true)), Set.of());

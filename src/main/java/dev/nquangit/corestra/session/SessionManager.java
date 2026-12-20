@@ -138,8 +138,8 @@ public final class SessionManager {
     public String linkedAuthProviderName(String authProfileId) {
         if (accessRepository == null || authProfileId == null || authProfileId.isBlank()) return "";
         return accessRepository.authProfile(authProfileId)
-                .flatMap(actor -> accessRepository.authProvider(actor.providerId()))
-                .map(AuthProvider::name).orElse("");
+                .flatMap(actor -> accessRepository.authProvider(actor.anonymous() ? actor.anonymousOf() : actor.providerId()))
+                .map(AuthProvider::name).orElse(""); // an Anonymous profile names the provider it belongs to
     }
 
     /** Returns whether this runtime was wired with shared authentication support. */
