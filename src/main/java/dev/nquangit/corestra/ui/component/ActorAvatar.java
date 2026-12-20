@@ -19,9 +19,11 @@ import java.util.Locale;
 public final class ActorAvatar implements Icon {
     private enum Shape { PERSON, ANONYMOUS, GENERAL, STANDALONE, EMPTY }
 
+    // Pastel pairs (fill, initials) for light and dark: strong fills with white text looked loud side by side.
     private static final int[][] COLOURS = {
-            {0x2563EB, 0x3B82F6}, {0x0F766E, 0x14897F}, {0x7C3AED, 0x8B5CF6}, {0xBE185D, 0xDB2777},
-            {0xB45309, 0xC2610F}, {0x0E7490, 0x0891B2}, {0x15803D, 0x16A34A}, {0x4338CA, 0x6366F1}
+            {0xDBE4F3, 0x1E3A8A, 0x2C3A55, 0xBCD0F5}, {0xF3DDE6, 0x831843, 0x4A2C39, 0xF3BFD2},
+            {0xE4E1F5, 0x3730A3, 0x363253, 0xCFCAF5}, {0xD9EDE9, 0x115E59, 0x24413D, 0xA8DDD3},
+            {0xF3E7D6, 0x7C4A03, 0x4A3A24, 0xF0D3A6}, {0xDFEEDD, 0x166534, 0x2C4430, 0xB9E2BF}
     };
 
     private final Shape shape;
@@ -86,11 +88,21 @@ public final class ActorAvatar implements Icon {
         return new String(Character.toChars(value.codePointAt(0)));
     }
 
-    /** Stable role/name colour selected from eight light/dark theme pairs. */
+    /** Stable role/name fill colour, one of six soft light/dark pairs. */
     public static Color colour(String key) {
+        int[] entry = entry(key);
+        return UiTheme.pick(new Color(entry[0]), new Color(entry[2]));
+    }
+
+    /** Initials colour matching {@link #colour(String)}. */
+    public static Color ink(String key) {
+        int[] entry = entry(key);
+        return UiTheme.pick(new Color(entry[1]), new Color(entry[3]));
+    }
+
+    private static int[] entry(String key) {
         String normalized = key == null ? "" : key.strip().toLowerCase(Locale.ROOT);
-        int[] pair = COLOURS[Math.floorMod(normalized.hashCode(), COLOURS.length)];
-        return UiTheme.pick(new Color(pair[0]), new Color(pair[1]));
+        return COLOURS[Math.floorMod(normalized.hashCode(), COLOURS.length)];
     }
 
     /** Returns the standard enabled-switch bounds at the right edge of a list cell. */
@@ -172,7 +184,7 @@ public final class ActorAvatar implements Icon {
             }
             g.setColor(fill());
             g.fillOval(x, y, diameter, diameter);
-            g.setColor(UiPalette.onAccent());
+            g.setColor(glyph());
             switch (shape) {
                 case PERSON -> paintInitials(g, x, y);
                 case ANONYMOUS -> paintAnonymous(g, x, y, stroke);
@@ -188,10 +200,20 @@ public final class ActorAvatar implements Icon {
     private Color fill() {
         return switch (shape) {
             case PERSON -> colour(colourKey);
-            case ANONYMOUS -> UiPalette.Tone.MUTED.foreground();
-            case GENERAL -> UiTheme.pick(new Color(0x526777), new Color(0x71899B));
-            case STANDALONE -> UiTheme.pick(new Color(0xA65320), new Color(0xBD7042));
+            case ANONYMOUS -> UiPalette.Tone.MUTED.background();
+            case GENERAL -> UiTheme.pick(new Color(0xE2E8F0), new Color(0x37414F));
+            case STANDALONE -> UiTheme.pick(new Color(0xF6E3D6), new Color(0x4A3426));
             case EMPTY -> UiPalette.panel();
+        };
+    }
+
+    private Color glyph() {
+        return switch (shape) {
+            case PERSON -> ink(colourKey);
+            case ANONYMOUS -> UiPalette.Tone.MUTED.foreground();
+            case GENERAL -> UiTheme.pick(new Color(0x334155), new Color(0xCBD5E1));
+            case STANDALONE -> UiTheme.pick(new Color(0x9A3412), new Color(0xF3C4A4));
+            case EMPTY -> UiPalette.muted();
         };
     }
 

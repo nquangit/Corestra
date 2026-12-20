@@ -79,6 +79,7 @@ import java.util.function.Consumer;
 
 final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
     private final AccessUiController controller;
+    private final javax.swing.JComponent tabActions;
     private final DefaultListModel<AuthProvider> listModel = new DefaultListModel<>();
     private final Map<String, ProviderCardRenderer.CardData> cardData = new HashMap<>();
     private final JList<AuthProvider> list;
@@ -119,7 +120,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                     return ActorAvatar.switchHit(ProviderCardRenderer.toggleBounds(cell.width, cell.height, fh), fh, point);
                 },
                 this::refresh);
-        add(actions.headerBar("Auth Providers"), BorderLayout.NORTH);
+        tabActions = TabActions.of(actions.headerBar("Auth Providers"));
         add(EmptyHint.wrap(list, "No auth providers yet. A provider holds the shared login, refresh and injection.",
                 EmptyHint.action("+ Add provider", whenEditable(() -> openEditor(null))),
                 EmptyHint.action("Create from flow…", whenEditable(this::createFromFlow))), BorderLayout.CENTER);
@@ -279,6 +280,11 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
 
     private java.util.Optional<AuthProvider> selectedProvider() {
         return java.util.Optional.ofNullable(list.getSelectedValue());
+    }
+
+    @Override
+    public javax.swing.JComponent tabActions() {
+        return tabActions;
     }
 
     @Override

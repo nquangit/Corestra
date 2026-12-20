@@ -29,7 +29,7 @@ Hướng dẫn chuyên sâu:
 
 ## 1. Các tab và thứ tự thiết lập
 
-Auth Providers và Auth Profiles nằm ở tab gốc **Authentication**, dùng chung với Session Handler. Bên trong **Access Testing** có:
+Auth Providers, Auth Profiles và Session Handler là ba sub-tab của tab gốc **Authentication**. Bên trong **Access Testing** có:
 
 | Tab | Dùng để làm gì? | Chuẩn bị trước |
 | --- | --- | --- |

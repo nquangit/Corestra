@@ -28,6 +28,7 @@ public final class CorestraRootPanel extends JPanel {
     private final JTabbedPane tabs;
     private JPanel manualTesting;
     private final ViewRail rail;
+    private final AuthenticationPanel authenticationPanel;
 
     /**
      * Creates the root panel and applies the active Burp theme.
@@ -71,8 +72,13 @@ public final class CorestraRootPanel extends JPanel {
             tabs.addTab("Authentication", authenticationPanel);
             tabs.setToolTipTextAt(tabs.getTabCount() - 1, "Manage shared providers, actors, credentials, and auth state.");
         }
-        tabs.addTab("Session Handler", sessionHandlerPanel);
-        tabs.setToolTipTextAt(tabs.getTabCount() - 1, "Apply scoped authentication and session state to Burp traffic.");
+        if (authenticationPanel != null) {
+            authenticationPanel.addSessionHandler(sessionHandlerPanel); // third sub-tab of Authentication
+        } else {
+            tabs.addTab("Session Handler", sessionHandlerPanel);
+            tabs.setToolTipTextAt(tabs.getTabCount() - 1, "Apply scoped authentication and session state to Burp traffic.");
+        }
+        this.authenticationPanel = authenticationPanel;
         tabs.addTab("Access Testing", accessTestingPanel);
         tabs.setToolTipTextAt(tabs.getTabCount() - 1, "Build and execute access-control test matrices.");
         tabs.addTab("Project", projectPanel);
@@ -200,6 +206,14 @@ public final class CorestraRootPanel extends JPanel {
      *  component, or null when there is neither. */
     public java.awt.Component showTab(String title) {
         int index = tabs.indexOfTab(title);
+        if (index < 0 && authenticationPanel != null) { // Session Handler is a sub-tab of Authentication
+            int auth = tabs.indexOfComponent(authenticationPanel);
+            java.awt.Component sub = authenticationPanel.showSubTab(title);
+            if (sub != null) {
+                tabs.setSelectedIndex(auth);
+                return sub;
+            }
+        }
         if (index < 0) return rail.show(title);
         tabs.setSelectedIndex(index);
         return tabs.getComponentAt(index);
