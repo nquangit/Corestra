@@ -1,8 +1,8 @@
 package dev.nquangit.corestra.ui.access;
 
-import dev.nquangit.corestra.access.auth.AuthProfile;
-import dev.nquangit.corestra.access.auth.AuthState;
-import dev.nquangit.corestra.access.auth.TotpReuse;
+import dev.nquangit.corestra.auth.AuthProfile;
+import dev.nquangit.corestra.auth.AuthState;
+import dev.nquangit.corestra.auth.TotpReuse;
 
 import java.util.LinkedHashMap;
 import java.util.Map;

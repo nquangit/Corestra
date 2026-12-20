@@ -2,9 +2,9 @@ package dev.nquangit.corestra.access.dependency;
 
 import dev.nquangit.corestra.access.matrix.ScenarioPolicy;
 import dev.nquangit.corestra.access.matrix.SetupMode;
-import dev.nquangit.corestra.access.variable.RenderMode;
-import dev.nquangit.corestra.access.variable.ScopedVariableRef;
-import dev.nquangit.corestra.access.variable.VariableScope;
+import dev.nquangit.corestra.variable.RenderMode;
+import dev.nquangit.corestra.variable.ScopedVariableRef;
+import dev.nquangit.corestra.variable.VariableScope;
 import dev.nquangit.corestra.flow.AggregationPlan;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowRuleSet;

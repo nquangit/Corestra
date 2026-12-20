@@ -6,7 +6,7 @@ import dev.nquangit.corestra.access.result.AccessTestResult;
 import dev.nquangit.corestra.access.result.Verdict;
 import dev.nquangit.corestra.access.template.AccessRequestTemplate;
 import dev.nquangit.corestra.access.template.OperationMetadata;
-import dev.nquangit.corestra.access.variable.ScopedVariableRef;
+import dev.nquangit.corestra.variable.ScopedVariableRef;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
 import org.junit.jupiter.api.Test;
 

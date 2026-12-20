@@ -379,8 +379,8 @@ public final class TriggerPanel extends JPanel {
             String error = null;
             if (type.needsSelector() && selector.isEmpty()) {
                 error = selectorLabel.getText().replace(":", "") + " is required";
-            } else if (type == MatchType.JSON_PATH && dev.nquangit.corestra.access.evaluate.JsonPathSelector.validate(selector).isPresent()) {
-                error = dev.nquangit.corestra.access.evaluate.JsonPathSelector.validate(selector).get();
+            } else if (type == MatchType.JSON_PATH && dev.nquangit.corestra.http.json.JsonPathSelector.validate(selector).isPresent()) {
+                error = dev.nquangit.corestra.http.json.JsonPathSelector.validate(selector).get();
             } else if (type == MatchType.METHOD && pattern.isEmpty()) {
                 error = "Select at least one method or enter a regex";
             } else {

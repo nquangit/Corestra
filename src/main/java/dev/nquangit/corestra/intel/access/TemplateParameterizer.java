@@ -7,8 +7,8 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.TextNode;
-import dev.nquangit.corestra.access.variable.ScopedVariableRef;
-import dev.nquangit.corestra.access.variable.VariableScope;
+import dev.nquangit.corestra.variable.ScopedVariableRef;
+import dev.nquangit.corestra.variable.VariableScope;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
 
 import java.net.URLDecoder;

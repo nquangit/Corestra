@@ -1,7 +1,7 @@
 package dev.nquangit.corestra.access.matrix;
 
-import dev.nquangit.corestra.access.auth.AuthProfile;
-import dev.nquangit.corestra.access.auth.AuthState;
+import dev.nquangit.corestra.auth.AuthProfile;
+import dev.nquangit.corestra.auth.AuthState;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;

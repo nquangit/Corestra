@@ -1,6 +1,6 @@
 package dev.nquangit.corestra.access.profile;
 
-import dev.nquangit.corestra.access.auth.AuthProfile;
+import dev.nquangit.corestra.auth.AuthProfile;
 import dev.nquangit.corestra.access.data.DataProfile;
 import org.junit.jupiter.api.Test;
 

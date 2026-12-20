@@ -1,6 +1,6 @@
 package dev.nquangit.corestra.access.template;
 
-import dev.nquangit.corestra.access.variable.UnresolvedVariable;
+import dev.nquangit.corestra.variable.UnresolvedVariable;
 
 import java.util.Objects;
 

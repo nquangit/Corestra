@@ -7,7 +7,7 @@ import dev.nquangit.corestra.ui.component.Drawer;
 import dev.nquangit.corestra.ui.component.Section;
 import dev.nquangit.corestra.ui.component.Toast;
 
-import dev.nquangit.corestra.access.auth.AuthProfile;
+import dev.nquangit.corestra.auth.AuthProfile;
 import dev.nquangit.corestra.intel.access.AccessInsight;
 import dev.nquangit.corestra.intel.access.IdentifierOccurrence;
 import dev.nquangit.corestra.ui.component.RowActions;

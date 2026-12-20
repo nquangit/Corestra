@@ -1,6 +1,6 @@
 package dev.nquangit.corestra.ui.manual;
 
-import dev.nquangit.corestra.access.auth.AuthProfile;
+import dev.nquangit.corestra.auth.AuthProfile;
 import dev.nquangit.corestra.access.data.DataProfile;
 import dev.nquangit.corestra.access.matrix.AccessTestCase;
 import dev.nquangit.corestra.access.matrix.ExpectedResult;

@@ -5,7 +5,7 @@ import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 
-import dev.nquangit.corestra.access.auth.AuthProfile;
+import dev.nquangit.corestra.auth.AuthProfile;
 import dev.nquangit.corestra.access.data.DataProfile;
 import dev.nquangit.corestra.access.dependency.SetupSuggestionResult;
 import dev.nquangit.corestra.access.flow.AccessTargetType;
@@ -38,7 +38,7 @@ import dev.nquangit.corestra.access.runner.AccessPlanSummary;
 import dev.nquangit.corestra.access.runner.AccessRunResult;
 import dev.nquangit.corestra.access.runner.PlanSafetySummary;
 import dev.nquangit.corestra.access.runner.PlanValidationIssue;
-import dev.nquangit.corestra.access.variable.RenderMode;
+import dev.nquangit.corestra.variable.RenderMode;
 import dev.nquangit.corestra.access.template.AccessRequestTemplate;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.ui.component.ConditionalCells;

@@ -1,8 +1,8 @@
 package dev.nquangit.corestra.ui.access;
 
-import dev.nquangit.corestra.access.auth.AuthProfile;
-import dev.nquangit.corestra.access.auth.AuthProvider;
-import dev.nquangit.corestra.access.auth.AuthState;
+import dev.nquangit.corestra.auth.AuthProfile;
+import dev.nquangit.corestra.auth.AuthProvider;
+import dev.nquangit.corestra.auth.AuthState;
 import dev.nquangit.corestra.access.data.DataProfile;
 import dev.nquangit.corestra.access.dependency.SetupSuggestionEngine;
 import dev.nquangit.corestra.access.dependency.SetupSuggestionResult;
@@ -63,13 +63,13 @@ import dev.nquangit.corestra.access.template.RenderedAccessRequest;
 import dev.nquangit.corestra.access.teardown.TeardownMode;
 import dev.nquangit.corestra.access.validation.AccessProjectValidator;
 import dev.nquangit.corestra.access.validation.AccessValidationReport;
-import dev.nquangit.corestra.access.variable.DefaultRuntimeValueProvider;
-import dev.nquangit.corestra.access.variable.RenderMode;
-import dev.nquangit.corestra.access.variable.ScopedVariableRef;
-import dev.nquangit.corestra.access.variable.ScopedVariableStore;
-import dev.nquangit.corestra.access.variable.TemplateRenderer;
-import dev.nquangit.corestra.access.variable.VariableResolver;
-import dev.nquangit.corestra.access.variable.VariableScope;
+import dev.nquangit.corestra.variable.DefaultRuntimeValueProvider;
+import dev.nquangit.corestra.variable.RenderMode;
+import dev.nquangit.corestra.variable.ScopedVariableRef;
+import dev.nquangit.corestra.variable.ScopedVariableStore;
+import dev.nquangit.corestra.variable.TemplateRenderer;
+import dev.nquangit.corestra.variable.VariableResolver;
+import dev.nquangit.corestra.variable.VariableScope;
 import dev.nquangit.corestra.access.workspace.AccessWorkspace;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowStep;
@@ -576,7 +576,7 @@ public final class AccessUiController {
                 .orElseThrow(() -> new IllegalArgumentException("Auth profile not found: " + id));
         AuthProfile cleared = new AuthProfile(
                 current.id(), current.name(), current.role(), current.providerId(), current.credentials(),
-                dev.nquangit.corestra.access.auth.AuthState.empty(), current.enabled(), current.totpReuse());
+                dev.nquangit.corestra.auth.AuthState.empty(), current.enabled(), current.totpReuse());
         repository.saveAuthProfile(cleared);
         return cleared;
     }
@@ -839,7 +839,7 @@ public final class AccessUiController {
         if (result.dataValues().isEmpty()) {
             throw new IllegalArgumentException("No literal object identifiers to parameterize in " + original.name());
         }
-        java.util.LinkedHashSet<dev.nquangit.corestra.access.variable.ScopedVariableRef> placeholders =
+        java.util.LinkedHashSet<dev.nquangit.corestra.variable.ScopedVariableRef> placeholders =
                 new java.util.LinkedHashSet<>(original.placeholders());
         placeholders.addAll(result.addedPlaceholders());
         DataProfile data = null;
@@ -1923,7 +1923,7 @@ public final class AccessUiController {
             if (!override.enabled()) {
                 continue;
             }
-            dev.nquangit.corestra.access.variable.RenderResult rendered = renderer.render(
+            dev.nquangit.corestra.variable.RenderResult rendered = renderer.render(
                     override.valueTemplate(),
                     store,
                     runConfig.renderMode());

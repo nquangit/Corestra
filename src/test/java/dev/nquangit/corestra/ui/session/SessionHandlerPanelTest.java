@@ -499,7 +499,7 @@ class SessionHandlerPanelTest {
     @Test
     void standaloneLiveTrafficLoadsSavesWarnsAndRejectsInvalidPatterns() throws Exception {
         SessionProfileRepository repository = new SessionProfileRepository();
-        var custom = new dev.nquangit.corestra.access.auth.LiveResendPolicy(List.of("GET", "DELETE"), "(?i)/bye");
+        var custom = new dev.nquangit.corestra.auth.LiveResendPolicy(List.of("GET", "DELETE"), "(?i)/bye");
         SessionProfile standalone = profile("p1", "Owner", true);
         repository.saveProfile(standalone.withConfig(standalone.name(), standalone.scope(),
                 standalone.authConfig().withLiveResend(custom), standalone.scheduler(), List.of(), List.of()));
@@ -519,7 +519,7 @@ class SessionHandlerPanelTest {
         assertTrue(panel.statusText().contains("state-changing"), panel.statusText());
 
         runOnEdt(() -> traffic.modeControl().setSelected(dev.nquangit.corestra.ui.component.LiveTrafficPanel.Mode.OFF));
-        assertEquals(dev.nquangit.corestra.access.auth.AuthRetryPolicy.NO_RETRY,
+        assertEquals(dev.nquangit.corestra.auth.AuthRetryPolicy.NO_RETRY,
                 repository.profile("p1").orElseThrow().authConfig().retryPolicy());
 
         runOnEdt(() -> {
@@ -531,7 +531,7 @@ class SessionHandlerPanelTest {
         assertEquals("(?i)/bye", repository.profile("p1").orElseThrow().authConfig().liveResend().ignorePathRegex());
 
         runOnEdt(() -> traffic.resetPatternsButton().doClick());
-        assertEquals(dev.nquangit.corestra.access.auth.LiveResendPolicy.DEFAULT_IGNORE_PATH_REGEX,
+        assertEquals(dev.nquangit.corestra.auth.LiveResendPolicy.DEFAULT_IGNORE_PATH_REGEX,
                 repository.profile("p1").orElseThrow().authConfig().liveResend().ignorePathRegex());
     }
 

@@ -35,7 +35,7 @@ class SessionProfileRepositoryTest {
     @Test
     void liveResendPolicySurvivesReloadAndOldConfigsLoadDefaults() throws Exception {
         var persistence = new FakePersistence();
-        var policy = new dev.nquangit.corestra.access.auth.LiveResendPolicy(List.of("GET", "PATCH"), "(?i)/quit");
+        var policy = new dev.nquangit.corestra.auth.LiveResendPolicy(List.of("GET", "PATCH"), "(?i)/quit");
         var profile = new SessionProfile("lr", "Standalone", true, false, SessionScope.burpTargetScope(),
                 SessionAuthConfig.defaults().withLiveResend(policy), SessionSchedulerConfig.disabled(),
                 SessionState.empty(), List.of(), List.of());
@@ -46,7 +46,7 @@ class SessionProfileRepositoryTest {
         SessionAuthConfig old = new com.fasterxml.jackson.databind.ObjectMapper().readValue(
                 "{\"mainAuthFlowId\":\"login\",\"ttlSeconds\":60,\"retryPolicy\":\"LOGIN_AND_RETRY_ONCE\"}",
                 SessionAuthConfig.class);
-        assertEquals(dev.nquangit.corestra.access.auth.LiveResendPolicy.defaults(), old.liveResend());
+        assertEquals(dev.nquangit.corestra.auth.LiveResendPolicy.defaults(), old.liveResend());
     }
 
     @Test

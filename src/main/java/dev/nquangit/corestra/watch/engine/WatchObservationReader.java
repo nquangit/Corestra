@@ -11,7 +11,7 @@ import com.jayway.jsonpath.spi.json.JacksonJsonNodeJsonProvider;
 import com.jayway.jsonpath.spi.mapper.JacksonMappingProvider;
 import dev.nquangit.corestra.flow.rule.ExtractRule.JsonResultMode;
 import dev.nquangit.corestra.http.extract.ExtractionResult;
-import dev.nquangit.corestra.access.evaluate.JsonPathSelector;
+import dev.nquangit.corestra.http.json.JsonPathSelector;
 import dev.nquangit.corestra.http.extract.JsonBodyExtractor;
 import dev.nquangit.corestra.watch.WatchObservation;
 import dev.nquangit.corestra.watch.WatchProbeClient.ProbeResponse;

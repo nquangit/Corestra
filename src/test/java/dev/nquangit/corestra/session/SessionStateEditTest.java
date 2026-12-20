@@ -1,7 +1,7 @@
 package dev.nquangit.corestra.session;
 
-import dev.nquangit.corestra.access.auth.*;
-import dev.nquangit.corestra.access.auth.runtime.*;
+import dev.nquangit.corestra.auth.*;
+import dev.nquangit.corestra.auth.runtime.*;
 import dev.nquangit.corestra.access.repository.InMemoryAccessRepository;
 import dev.nquangit.corestra.flow.execution.TestFlowEngineFactory;
 import dev.nquangit.corestra.http.extract.ExtractionService;

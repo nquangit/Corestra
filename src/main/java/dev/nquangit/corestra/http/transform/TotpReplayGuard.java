@@ -1,6 +1,6 @@
 package dev.nquangit.corestra.http.transform;
 
-import dev.nquangit.corestra.access.auth.TotpReuse;
+import dev.nquangit.corestra.auth.TotpReuse;
 
 import java.util.Base64;
 import java.util.HashSet;

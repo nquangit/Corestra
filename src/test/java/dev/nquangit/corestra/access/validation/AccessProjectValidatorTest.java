@@ -1,10 +1,10 @@
 package dev.nquangit.corestra.access.validation;
 
-import dev.nquangit.corestra.access.auth.AuthFallbackPolicy;
-import dev.nquangit.corestra.access.auth.AuthProfile;
-import dev.nquangit.corestra.access.auth.AuthProvider;
-import dev.nquangit.corestra.access.auth.AuthRetryPolicy;
-import dev.nquangit.corestra.access.auth.AuthState;
+import dev.nquangit.corestra.auth.AuthFallbackPolicy;
+import dev.nquangit.corestra.auth.AuthProfile;
+import dev.nquangit.corestra.auth.AuthProvider;
+import dev.nquangit.corestra.auth.AuthRetryPolicy;
+import dev.nquangit.corestra.auth.AuthState;
 import dev.nquangit.corestra.access.data.DataProfile;
 import dev.nquangit.corestra.access.evaluate.EvaluationProfile;
 import dev.nquangit.corestra.access.matrix.AccessTestCase;
@@ -74,11 +74,11 @@ class AccessProjectValidatorTest {
 
     @Test
     void liveResendOfStateChangingRequestsWarnsOnceWithOrWithoutFlows() {
-        dev.nquangit.corestra.access.auth.AuthProvider provider = new dev.nquangit.corestra.access.auth.AuthProvider(
+        dev.nquangit.corestra.auth.AuthProvider provider = new dev.nquangit.corestra.auth.AuthProvider(
                 "provider", "SSO", "", true, "", "", "", List.of(), List.of(), List.of(),
-                dev.nquangit.corestra.access.auth.AuthFallbackPolicy.MANUAL_ONLY,
-                dev.nquangit.corestra.access.auth.AuthRetryPolicy.LOGIN_AND_RETRY_ONCE, 300L)
-                .withLiveResend(new dev.nquangit.corestra.access.auth.LiveResendPolicy(List.of("*"), null));
+                dev.nquangit.corestra.auth.AuthFallbackPolicy.MANUAL_ONLY,
+                dev.nquangit.corestra.auth.AuthRetryPolicy.LOGIN_AND_RETRY_ONCE, 300L)
+                .withLiveResend(new dev.nquangit.corestra.auth.LiveResendPolicy(List.of("*"), null));
         AccessWorkspace workspace = AccessWorkspace.empty().withAuthProvider(provider);
 
         for (AccessValidationReport report : List.of(validator.validate(workspace),
@@ -89,7 +89,7 @@ class AccessProjectValidatorTest {
                     .count(), report.issues().toString());
         }
         AccessWorkspace safe = AccessWorkspace.empty().withAuthProvider(
-                provider.withLiveResend(dev.nquangit.corestra.access.auth.LiveResendPolicy.defaults()));
+                provider.withLiveResend(dev.nquangit.corestra.auth.LiveResendPolicy.defaults()));
         assertTrue(validator.validate(safe).issues().stream()
                 .noneMatch(issue -> issue.message().contains("state-changing")));
     }

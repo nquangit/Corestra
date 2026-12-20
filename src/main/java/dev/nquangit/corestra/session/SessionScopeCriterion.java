@@ -49,7 +49,7 @@ public final class SessionScopeCriterion {
         }
         if (this.type == SessionCriterionType.JSON_PATH) {
             error = this.selector.isBlank() ? "JSON_PATH requires a JSON path in Selector"
-                    : dev.nquangit.corestra.access.evaluate.JsonPathSelector.validate(this.selector).orElse(error);
+                    : dev.nquangit.corestra.http.json.JsonPathSelector.validate(this.selector).orElse(error);
         }
         this.compiledPattern = compiled;
         this.validationError = error;
@@ -106,7 +106,7 @@ public final class SessionScopeCriterion {
     public boolean matches(SessionTrafficContext context) {
         if (!validationError.isEmpty()) return false;
         if (type == SessionCriterionType.JSON_PATH) {
-            return dev.nquangit.corestra.access.evaluate.JsonPathSelector.bodyValues(context.body(), selector).stream()
+            return dev.nquangit.corestra.http.json.JsonPathSelector.bodyValues(context.body(), selector).stream()
                     .anyMatch(value -> pattern.isBlank() || compiledPattern.matcher(value).find());
         }
         String value = switch (type) {

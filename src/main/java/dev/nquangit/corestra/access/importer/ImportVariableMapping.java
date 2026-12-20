@@ -1,6 +1,6 @@
 package dev.nquangit.corestra.access.importer;
 
-import dev.nquangit.corestra.access.variable.ScopedVariableRef;
+import dev.nquangit.corestra.variable.ScopedVariableRef;
 
 import java.util.Objects;
 

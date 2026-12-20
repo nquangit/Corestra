@@ -1,7 +1,7 @@
 package dev.nquangit.corestra.intel.access;
 
-import dev.nquangit.corestra.access.auth.AuthProfile;
-import dev.nquangit.corestra.access.auth.AuthState;
+import dev.nquangit.corestra.auth.AuthProfile;
+import dev.nquangit.corestra.auth.AuthState;
 import dev.nquangit.corestra.access.data.DataProfile;
 import dev.nquangit.corestra.access.id.UuidAccessIdGenerator;
 import dev.nquangit.corestra.access.matrix.ExpectedResult;
@@ -15,11 +15,11 @@ import dev.nquangit.corestra.access.template.AccessScopedVariableStoreFactory;
 import dev.nquangit.corestra.access.template.OperationMetadata;
 import dev.nquangit.corestra.access.template.OperationType;
 import dev.nquangit.corestra.access.template.RenderedAccessRequest;
-import dev.nquangit.corestra.access.variable.DefaultRuntimeValueProvider;
-import dev.nquangit.corestra.access.variable.RenderMode;
-import dev.nquangit.corestra.access.variable.ScopedVariableRef;
-import dev.nquangit.corestra.access.variable.TemplateRenderer;
-import dev.nquangit.corestra.access.variable.VariableResolver;
+import dev.nquangit.corestra.variable.DefaultRuntimeValueProvider;
+import dev.nquangit.corestra.variable.RenderMode;
+import dev.nquangit.corestra.variable.ScopedVariableRef;
+import dev.nquangit.corestra.variable.TemplateRenderer;
+import dev.nquangit.corestra.variable.VariableResolver;
 import dev.nquangit.corestra.access.workspace.AccessWorkspace;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
 import dev.nquangit.corestra.http.extract.HttpMessageSnapshot;

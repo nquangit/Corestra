@@ -1,10 +1,10 @@
 package dev.nquangit.corestra.session;
 
-import dev.nquangit.corestra.access.auth.AuthProfile;
-import dev.nquangit.corestra.access.auth.AuthState;
-import dev.nquangit.corestra.access.auth.runtime.AuthFlowRunResult;
-import dev.nquangit.corestra.access.auth.runtime.AuthManager;
-import dev.nquangit.corestra.access.auth.runtime.AuthRuleEvaluator;
+import dev.nquangit.corestra.auth.AuthProfile;
+import dev.nquangit.corestra.auth.AuthState;
+import dev.nquangit.corestra.auth.runtime.AuthFlowRunResult;
+import dev.nquangit.corestra.auth.runtime.AuthManager;
+import dev.nquangit.corestra.auth.runtime.AuthRuleEvaluator;
 import dev.nquangit.corestra.access.repository.InMemoryAccessRepository;
 import dev.nquangit.corestra.flow.rule.ExtractRule;
 import dev.nquangit.corestra.flow.rule.InjectRule;

@@ -1,11 +1,11 @@
 package dev.nquangit.corestra.access.template;
 
 import dev.nquangit.corestra.access.id.AccessIdGenerator;
-import dev.nquangit.corestra.access.variable.RenderMode;
-import dev.nquangit.corestra.access.variable.ScopedVariableRef;
-import dev.nquangit.corestra.access.variable.TemplateRenderer;
-import dev.nquangit.corestra.access.variable.VariableResolver;
-import dev.nquangit.corestra.access.variable.VariableScope;
+import dev.nquangit.corestra.variable.RenderMode;
+import dev.nquangit.corestra.variable.ScopedVariableRef;
+import dev.nquangit.corestra.variable.TemplateRenderer;
+import dev.nquangit.corestra.variable.VariableResolver;
+import dev.nquangit.corestra.variable.VariableScope;
 import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
 import org.junit.jupiter.api.Test;

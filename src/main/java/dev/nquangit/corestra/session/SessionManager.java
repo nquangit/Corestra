@@ -1,17 +1,17 @@
 package dev.nquangit.corestra.session;
 
 import dev.nquangit.corestra.interaction.InteractionAbortedException;
-import dev.nquangit.corestra.access.auth.AuthProfile;
-import dev.nquangit.corestra.access.auth.AuthProvider;
-import dev.nquangit.corestra.access.auth.AuthState;
-import dev.nquangit.corestra.access.auth.analysis.AuthProviderFlowAnalyzer;
-import dev.nquangit.corestra.access.auth.runtime.AuthEnsureResult;
-import dev.nquangit.corestra.access.auth.runtime.AuthEnsureStatus;
-import dev.nquangit.corestra.access.auth.runtime.AuthFlowPurpose;
-import dev.nquangit.corestra.access.auth.runtime.AuthInjectionRuleRenderer;
-import dev.nquangit.corestra.access.auth.runtime.AuthManager;
-import dev.nquangit.corestra.access.repository.InMemoryAccessRepository;
-import dev.nquangit.corestra.access.variable.RenderMode;
+import dev.nquangit.corestra.auth.AuthProfile;
+import dev.nquangit.corestra.auth.AuthProvider;
+import dev.nquangit.corestra.auth.AuthState;
+import dev.nquangit.corestra.auth.analysis.AuthProviderFlowAnalyzer;
+import dev.nquangit.corestra.auth.runtime.AuthEnsureResult;
+import dev.nquangit.corestra.auth.runtime.AuthEnsureStatus;
+import dev.nquangit.corestra.auth.runtime.AuthFlowPurpose;
+import dev.nquangit.corestra.auth.runtime.AuthInjectionRuleRenderer;
+import dev.nquangit.corestra.auth.runtime.AuthManager;
+import dev.nquangit.corestra.auth.AuthStore;
+import dev.nquangit.corestra.variable.RenderMode;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.execution.ExecutionContext;
 import dev.nquangit.corestra.flow.execution.ExecutionResult;
@@ -23,7 +23,7 @@ import dev.nquangit.corestra.http.extract.ExtractionResult;
 import dev.nquangit.corestra.http.extract.ExtractionService;
 import dev.nquangit.corestra.http.extract.HttpMessageSnapshot;
 import dev.nquangit.corestra.http.transform.JwtExpiry;
-import dev.nquangit.corestra.access.auth.LiveResendPolicy;
+import dev.nquangit.corestra.auth.LiveResendPolicy;
 import dev.nquangit.corestra.diagnostics.CorestraLog;
 import dev.nquangit.corestra.diagnostics.LogTrace;
 
@@ -59,7 +59,7 @@ public final class SessionManager {
     private final FlowEngine flowEngine;
     private final ExtractionService extractionService;
     private final Clock clock;
-    private final InMemoryAccessRepository accessRepository;
+    private final AuthStore accessRepository;
     private final AuthManager authManager;
     private final AuthInjectionRuleRenderer authInjectionRuleRenderer;
     private final ConcurrentHashMap<String, ReentrantLock> locks = new ConcurrentHashMap<>();
@@ -115,7 +115,7 @@ public final class SessionManager {
             FlowEngine flowEngine,
             ExtractionService extractionService,
             Clock clock,
-            InMemoryAccessRepository accessRepository,
+            AuthStore accessRepository,
             AuthManager authManager,
             AuthInjectionRuleRenderer authInjectionRuleRenderer) {
         this.repository = Objects.requireNonNull(repository, "repository");
@@ -1233,7 +1233,7 @@ public final class SessionManager {
         }
         SessionProfile profile = stored.get();
         String raw = Objects.requireNonNullElse(rawResponse, "");
-        dev.nquangit.corestra.access.auth.AuthRetryPolicy policy;
+        dev.nquangit.corestra.auth.AuthRetryPolicy policy;
         Optional<String> matched;
         if (profile.usesLinkedAuthProfile()) {
             AuthProvider provider = linkedProvider(profile).orElse(null);
@@ -1264,7 +1264,7 @@ public final class SessionManager {
             log(CorestraLog.Level.INFO, source, message, details);
             return new LiveAuthRecovery(LiveAuthRecovery.Outcome.IGNORED, false, message);
         }
-        if (policy == dev.nquangit.corestra.access.auth.AuthRetryPolicy.NO_RETRY) {
+        if (policy == dev.nquangit.corestra.auth.AuthRetryPolicy.NO_RETRY) {
             log(CorestraLog.Level.DEBUG, source, "Retry policy is NO_RETRY; response delivered unchanged", details);
             return new LiveAuthRecovery(LiveAuthRecovery.Outcome.POLICY_NO_RETRY, false,
                     "Session '" + profile.name() + "': failure rule matched (HTTP " + statusCode
@@ -1368,7 +1368,7 @@ public final class SessionManager {
 
     /** Returns null on success, otherwise the failure reason. */
     private String reauthenticateLinked(SessionProfile profile,
-                                        dev.nquangit.corestra.access.auth.AuthRetryPolicy policy) {
+                                        dev.nquangit.corestra.auth.AuthRetryPolicy policy) {
         if (!linkedAuthAvailable()) {
             return "Shared Authentication runtime is unavailable.";
         }

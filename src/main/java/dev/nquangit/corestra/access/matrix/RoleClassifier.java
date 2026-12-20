@@ -1,6 +1,6 @@
 package dev.nquangit.corestra.access.matrix;
 
-import dev.nquangit.corestra.access.auth.AuthProfile;
+import dev.nquangit.corestra.auth.AuthProfile;
 
 import java.util.ArrayList;
 import java.util.List;

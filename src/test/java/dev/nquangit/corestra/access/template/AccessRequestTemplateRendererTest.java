@@ -1,13 +1,13 @@
 package dev.nquangit.corestra.access.template;
 
-import dev.nquangit.corestra.access.variable.RenderMode;
-import dev.nquangit.corestra.access.variable.ScopedVariableRef;
-import dev.nquangit.corestra.access.variable.ScopedVariableStore;
-import dev.nquangit.corestra.access.variable.TemplateRenderer;
-import dev.nquangit.corestra.access.variable.UnresolvedVariable;
-import dev.nquangit.corestra.access.variable.VariableErrorType;
-import dev.nquangit.corestra.access.variable.VariableResolver;
-import dev.nquangit.corestra.access.variable.VariableScope;
+import dev.nquangit.corestra.variable.RenderMode;
+import dev.nquangit.corestra.variable.ScopedVariableRef;
+import dev.nquangit.corestra.variable.ScopedVariableStore;
+import dev.nquangit.corestra.variable.TemplateRenderer;
+import dev.nquangit.corestra.variable.UnresolvedVariable;
+import dev.nquangit.corestra.variable.VariableErrorType;
+import dev.nquangit.corestra.variable.VariableResolver;
+import dev.nquangit.corestra.variable.VariableScope;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
 import org.junit.jupiter.api.Test;
 
@@ -163,7 +163,7 @@ class AccessRequestTemplateRendererTest {
         assertEquals("{\"requestId\":\"uuid-2\"}", second.renderedRequest().body());
     }
 
-    private static AccessRequestTemplateRenderer renderer(dev.nquangit.corestra.access.variable.RuntimeValueProvider provider) {
+    private static AccessRequestTemplateRenderer renderer(dev.nquangit.corestra.variable.RuntimeValueProvider provider) {
         return new AccessRequestTemplateRenderer(new TemplateRenderer(new VariableResolver(provider)));
     }
 

@@ -1,6 +1,6 @@
 package dev.nquangit.corestra.access.importer;
 
-import dev.nquangit.corestra.access.variable.VariableScope;
+import dev.nquangit.corestra.variable.VariableScope;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;

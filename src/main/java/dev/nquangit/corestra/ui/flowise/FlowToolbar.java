@@ -1,7 +1,7 @@
 package dev.nquangit.corestra.ui.flowise;
 
 import dev.nquangit.corestra.ui.component.Tooltips;
-import dev.nquangit.corestra.access.auth.AuthProfile;
+import dev.nquangit.corestra.auth.AuthProfile;
 import dev.nquangit.corestra.access.data.DataProfile;
 import dev.nquangit.corestra.actions.RunFlowAction;
 import dev.nquangit.corestra.flow.AggregationPlan;

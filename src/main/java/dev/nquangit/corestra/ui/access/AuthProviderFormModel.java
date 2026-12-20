@@ -1,14 +1,14 @@
 package dev.nquangit.corestra.ui.access;
 
 import dev.nquangit.corestra.flow.rule.ExtractRule;
-import dev.nquangit.corestra.access.auth.AuthFailureRule;
-import dev.nquangit.corestra.access.auth.AuthFallbackPolicy;
-import dev.nquangit.corestra.access.auth.AuthInjectionRule;
-import dev.nquangit.corestra.access.auth.AuthProvider;
-import dev.nquangit.corestra.access.auth.AuthKeepAliveConfig;
-import dev.nquangit.corestra.access.auth.AuthRetryPolicy;
-import dev.nquangit.corestra.access.auth.AuthSuccessRule;
-import dev.nquangit.corestra.access.auth.LiveResendPolicy;
+import dev.nquangit.corestra.auth.AuthFailureRule;
+import dev.nquangit.corestra.auth.AuthFallbackPolicy;
+import dev.nquangit.corestra.auth.AuthInjectionRule;
+import dev.nquangit.corestra.auth.AuthProvider;
+import dev.nquangit.corestra.auth.AuthKeepAliveConfig;
+import dev.nquangit.corestra.auth.AuthRetryPolicy;
+import dev.nquangit.corestra.auth.AuthSuccessRule;
+import dev.nquangit.corestra.auth.LiveResendPolicy;
 
 import java.util.ArrayList;
 import java.util.List;

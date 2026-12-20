@@ -14,7 +14,7 @@ import dev.nquangit.corestra.access.template.AccessRequestTemplate;
 import dev.nquangit.corestra.access.template.OperationMetadata;
 import dev.nquangit.corestra.access.template.OperationType;
 import dev.nquangit.corestra.access.template.TemplateRenderIssue;
-import dev.nquangit.corestra.access.variable.RenderMode;
+import dev.nquangit.corestra.variable.RenderMode;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
 import dev.nquangit.corestra.ui.component.BulkDelete;

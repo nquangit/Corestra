@@ -1,9 +1,9 @@
 package dev.nquangit.corestra.ui.access;
 
 import dev.nquangit.corestra.ui.component.Tooltips;
-import dev.nquangit.corestra.access.auth.AuthProfile;
-import dev.nquangit.corestra.access.auth.AuthProvider;
-import dev.nquangit.corestra.access.auth.TotpReuse;
+import dev.nquangit.corestra.auth.AuthProfile;
+import dev.nquangit.corestra.auth.AuthProvider;
+import dev.nquangit.corestra.auth.TotpReuse;
 import dev.nquangit.corestra.session.SessionAction;
 import dev.nquangit.corestra.session.SessionAuthenticationResult;
 import dev.nquangit.corestra.ui.component.BulkDelete;
@@ -542,7 +542,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
             Object selected = provider.getSelectedItem();
             return selected instanceof AuthProviderOption option
                     ? option.id()
-                    : dev.nquangit.corestra.access.auth.AuthProfile.MANUAL_PROVIDER_ID;
+                    : dev.nquangit.corestra.auth.AuthProfile.MANUAL_PROVIDER_ID;
         }
     }
 }

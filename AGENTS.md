@@ -56,9 +56,12 @@ the bootstrap registers the session scheduler for cleanup through the unloading 
 | `flow`, `flow.rule`, `flow.control` | Flow/step definitions, extraction/injection rules, triggers, conditions and actions. |
 | `flow.execution` | Step execution, immutable context/results, dependencies, recovery and aggregation. |
 | `http.extract`, `http.inject` | Snapshot-based extraction and request-template mutation. |
+| `http.json` | `JsonPathSelector`, the one JSON selector every feature uses. |
 | `integration` | HTTP transport, live traffic handlers and Burp session-handling action. |
 | `session` | Project session profiles, scoped selection, authentication, extraction/injection and scheduling. |
-| `access` and subpackages | Access Testing domain, auth, scenarios, matrices, runners, evaluation, evidence and persistence. |
+| `auth`, `auth.runtime`, `auth.analysis` | Auth Providers/Profiles, auth flows and rules; shared by Session Handler and Access Testing. Storage behind `auth.AuthStore` (implemented by `InMemoryAccessRepository`). |
+| `variable` | `{{scope.key}}` template rendering and variable resolution (shared). |
+| `access` and subpackages | Access Testing domain, scenarios, matrices, runners, evaluation, evidence and persistence. |
 | `intel`, `intel.flow`, `intel.access` | Offline, deterministic suggestions (no LLM, no traffic): value-based extract→inject correlation for flows; identifier detection, operation inference, risk scoring, strategy readiness and template parameterization for Access Testing. |
 | `persistence` | Flow/project JSON, metadata, settings, migration and UI preferences. |
 | `actions` | Burp context menus, request capture and flow execution actions. |
@@ -93,7 +96,7 @@ large controllers/runners with unrelated responsibilities.
   `StepExecutionRecord.target` / `FlowExecutionLog.Entry.target` carry the summary.
 - Every JSON value selection (extract, inject, conditions, auth/session outcome rules, Access evaluation,
   Global Retry, transforms, Watch, Manual ignore rules, Auto Trigger and Session scope criteria) goes through
-  `access.evaluate.JsonPathSelector`: legacy dot/index paths keep their old meaning, other paths are full
+  `http.json.JsonPathSelector`: legacy dot/index paths keep their old meaning, other paths are full
   Jayway JSONPath. New JSON features must reuse it rather than walking paths by hand.
 - Transport is `SessionAwareHttpClient -> RoutingHttpClient -> MontoyaHttpClient` or
   `ProxyPipelineHttpClient`, selected by project settings. Preserve both sending modes.
@@ -168,7 +171,7 @@ local Javadocs before implementation.
 - `AccessWorkspace` is an immutable snapshot; `InMemoryAccessRepository` owns updates and
   invokes the project persistence callback. `AccessUiController` connects it to the UI.
 - Auth providers describe flow-backed authentication; auth profiles describe actors and
-  bindings/manual auth. `access.auth.runtime.AuthManager` manages Access Testing auth.
+  bindings/manual auth. `auth.runtime.AuthManager` manages Access Testing auth.
   This is a different service from the project-wide `session.SessionManager`.
 - Data profiles, request templates and saved flow targets feed `AccessTestCase` matrix rows.
   `MatrixGenerator` and dependency analysis assist setup and row generation.

@@ -10,9 +10,9 @@ import dev.nquangit.corestra.access.template.AccessRequestTemplateAnalyzer;
 import dev.nquangit.corestra.access.template.OperationMetadata;
 import dev.nquangit.corestra.access.template.OperationType;
 import dev.nquangit.corestra.access.template.RequestTemplateHasher;
-import dev.nquangit.corestra.access.variable.DefaultRuntimeValueProvider;
-import dev.nquangit.corestra.access.variable.TemplateRenderer;
-import dev.nquangit.corestra.access.variable.VariableResolver;
+import dev.nquangit.corestra.variable.DefaultRuntimeValueProvider;
+import dev.nquangit.corestra.variable.TemplateRenderer;
+import dev.nquangit.corestra.variable.VariableResolver;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
 
 import java.net.URI;

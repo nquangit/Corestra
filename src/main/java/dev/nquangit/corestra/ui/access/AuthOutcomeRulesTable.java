@@ -1,12 +1,12 @@
 package dev.nquangit.corestra.ui.access;
 
 import dev.nquangit.corestra.ui.component.Tooltips;
-import dev.nquangit.corestra.access.auth.AuthFailureRule;
-import dev.nquangit.corestra.access.auth.AuthRuleOptions;
-import dev.nquangit.corestra.access.auth.AuthRuleScope;
-import dev.nquangit.corestra.access.auth.AuthRuleType;
-import dev.nquangit.corestra.access.auth.AuthSuccessRule;
-import dev.nquangit.corestra.access.auth.runtime.AuthRuleMatcher;
+import dev.nquangit.corestra.auth.AuthFailureRule;
+import dev.nquangit.corestra.auth.AuthRuleOptions;
+import dev.nquangit.corestra.auth.AuthRuleScope;
+import dev.nquangit.corestra.auth.AuthRuleType;
+import dev.nquangit.corestra.auth.AuthSuccessRule;
+import dev.nquangit.corestra.auth.runtime.AuthRuleMatcher;
 import dev.nquangit.corestra.flow.control.StepConditionOperator;
 import dev.nquangit.corestra.ui.access.AuthOutcomeRows.Cells;
 import dev.nquangit.corestra.ui.access.AuthOutcomeRows.Row;
