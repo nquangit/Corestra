@@ -109,7 +109,9 @@ final class RunnerSupport {
                 .anyMatch(ref -> ref.scope() == dev.nquangit.corestra.variable.VariableScope.DATA);
     }
 
+    /** The actor's provider; for an Anonymous profile the provider it removes auth of (never used to log in). */
     static AuthProvider providerFor(AuthProfile authProfile, AccessWorkspace workspace) {
+        if (authProfile != null && authProfile.anonymous()) return workspace.authProviders().get(authProfile.anonymousOf());
         if (authProfile == null || isManual(authProfile)) {
             return null;
         }
@@ -147,7 +149,7 @@ final class RunnerSupport {
     }
 
     static boolean isManual(AuthProfile authProfile) {
-        return authProfile.providerId().isBlank() || AuthProfile.MANUAL_PROVIDER_ID.equals(authProfile.providerId());
+        return authProfile.manualAuth(); // manual and Anonymous profiles never log in
     }
 
     record DryRunScenario(

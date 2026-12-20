@@ -498,7 +498,7 @@ public final class TeardownFlowRunner {
         }
         StoredRequestTemplate template = teardownAuth == null
                 ? step.requestTemplate()
-                : dev.nquangit.corestra.access.runner.CapturedIdentityScrubber.forActor(teardownAuth, null)
+                : dev.nquangit.corestra.auth.runtime.AuthInjectionRuleRenderer.identityScrubber(teardownAuth, null)
                         .scrub(step.requestTemplate());
         MutableHttpRequest mutableRequest = new MutableHttpRequest(
                 template.method() + " " + template.pathAndQuery() + " HTTP/1.1",
@@ -702,7 +702,7 @@ public final class TeardownFlowRunner {
             Map<String, String> variables) {
         StoredRequestTemplate template = teardownAuth == null
                 ? step.requestTemplate()
-                : dev.nquangit.corestra.access.runner.CapturedIdentityScrubber.forActor(teardownAuth, null)
+                : dev.nquangit.corestra.auth.runtime.AuthInjectionRuleRenderer.identityScrubber(teardownAuth, null)
                         .scrub(step.requestTemplate());
         String requestLine =template.method() + " " + template.pathAndQuery() + " HTTP/1.1";
         RequestMutationResult mutation = injectionService.apply(

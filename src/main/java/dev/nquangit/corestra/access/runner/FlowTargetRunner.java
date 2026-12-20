@@ -561,8 +561,8 @@ final class FlowTargetRunner {
             List<String> warnings) {
         // Strip the browsing user's captured identity before inject rules and actor auth run, so the
         // step is sent strictly as the tested actor (explicit inject rules still apply afterwards).
-        StoredRequestTemplate template = CapturedIdentityScrubber.forActor(authProfile,
-                isManual(authProfile) ? null : authProvider).scrub(step.requestTemplate());
+        StoredRequestTemplate template = dev.nquangit.corestra.auth.runtime.AuthInjectionRuleRenderer.identityScrubber(authProfile,
+                isManual(authProfile) && !authProfile.anonymous() ? null : authProvider).scrub(step.requestTemplate());
         InjectionService.MutableHttpRequest mutableRequest = new InjectionService.MutableHttpRequest(
                 template.method() + " " + template.pathAndQuery() + " HTTP/1.1",
                 template.headerLines(),

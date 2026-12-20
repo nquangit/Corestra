@@ -12,6 +12,7 @@ import dev.nquangit.corestra.variable.TemplateRenderer;
 import dev.nquangit.corestra.variable.VariableResolver;
 import dev.nquangit.corestra.variable.VariableScope;
 import dev.nquangit.corestra.flow.rule.InjectRule;
+import dev.nquangit.corestra.http.inject.IdentityScrubber;
 import dev.nquangit.corestra.session.RequestTemplateRenderer;
 
 import java.util.ArrayList;
@@ -41,6 +42,7 @@ public final class AuthInjectionRuleRenderer {
      */
     public List<InjectRule> render(AuthProfile profile, AuthProvider provider) {
         Objects.requireNonNull(profile, "profile");
+        if (profile.anonymous()) return List.of(anonymousRule(provider));
         ArrayList<InjectRule> rendered = new ArrayList<>();
         if (provider != null && provider.enabled()) {
             ScopedVariableStore store = authStore(profile);
@@ -124,6 +126,60 @@ public final class AuthInjectionRuleRenderer {
         profile.state().headers().forEach((key, value) -> authValues.put("header." + key, value));
         profile.state().cookies().forEach((key, value) -> authValues.put("cookie." + key, value));
         return authValues;
+    }
+
+    /**
+     * The one rule of an Anonymous profile: removes {@code provider}'s auth material (every header, query parameter and
+     * cookie name its injection rules set, AWS SigV4 headers) plus the well-known identity names ({@link IdentityScrubber}).
+     * A deleted provider leaves the well-known names only.
+     */
+    public static InjectRule anonymousRule(AuthProvider provider) {
+        return staticRule("anonymous-strip", "Remove auth (Anonymous)", InjectRule.Target.REQUEST_STRIP_IDENTITY, "",
+                identityScrubber(null, provider).config(), InjectRule.WriteStrategy.OVERWRITE);
+    }
+
+    /**
+     * A scrubber that removes captured identity plus every header, query parameter and cookie name {@code provider}'s
+     * rules or {@code profile}'s manual auth state will set, so a rule using {@code SKIP_IF_PRESENT} or {@code APPEND}
+     * never keeps the captured identity. Both may be null.
+     */
+    public static IdentityScrubber identityScrubber(AuthProfile profile, AuthProvider provider) {
+        java.util.LinkedHashSet<String> headers = new java.util.LinkedHashSet<>();
+        java.util.LinkedHashSet<String> query = new java.util.LinkedHashSet<>();
+        java.util.LinkedHashSet<String> cookies = new java.util.LinkedHashSet<>();
+        if (provider != null) {
+            for (AuthInjectionRule rule : provider.injectionRules()) {
+                String target = Objects.requireNonNullElse(rule.target(), "").strip();
+                AuthInjectionLocation location = Objects.requireNonNullElse(rule.location(), AuthInjectionLocation.HEADER);
+                if (location == AuthInjectionLocation.AWS_SIGV4) {
+                    headers.addAll(List.of("Authorization", "X-Amz-Date", "X-Amz-Security-Token", "X-Amz-Content-Sha256"));
+                    continue;
+                }
+                if (target.isEmpty() || hasPlaceholder(target)) continue;
+                switch (location) {
+                    case HEADER -> {
+                        if (!"cookie".equalsIgnoreCase(target)) headers.add(target);
+                    }
+                    case QUERY -> query.add(target);
+                    case COOKIE -> cookies.add(target);
+                    default -> { }
+                }
+            }
+        }
+        if (profile != null && profile.state() != null) {
+            profile.state().cookies().keySet().forEach(name -> {
+                if (!hasPlaceholder(name)) cookies.add(name);
+            });
+            profile.state().headers().keySet().forEach(name -> {
+                if (!hasPlaceholder(name) && !"cookie".equalsIgnoreCase(name)) headers.add(name);
+            });
+        }
+        return new IdentityScrubber(headers, query, cookies);
+    }
+
+    private static boolean hasPlaceholder(String value) {
+        int open = value.indexOf("{{");
+        return open >= 0 && value.indexOf("}}", open + 2) > open;
     }
 
     private static InjectRule staticRule(

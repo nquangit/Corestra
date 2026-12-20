@@ -241,7 +241,9 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
             enabled.addActionListener(event -> toggleEnabled());
             add(enabled, BorderLayout.WEST);
 
-            Status status = status(profile, sessions.effectivelyEnabled(profile), sessions.stateSnapshot(profile.id()), now);
+            Status status = sessions.anonymousManaged(profile) && sessions.effectivelyEnabled(profile)
+                    ? new Status("anonymous · removes auth", UiPalette.Tone.INFO)
+                    : status(profile, sessions.effectivelyEnabled(profile), sessions.stateSnapshot(profile.id()), now);
             pill = new StatusPill(status.text(), status.tone());
             name.setText(profile.name()); // pill and ⇄ combo already show "no user" and the bind
             name.setFont(name.getFont().deriveFont(Font.BOLD));

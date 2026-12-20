@@ -1,6 +1,6 @@
 package dev.nquangit.corestra.manual;
 
-import dev.nquangit.corestra.access.runner.CapturedIdentityScrubber;
+import dev.nquangit.corestra.http.inject.IdentityScrubber;
 
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
@@ -17,7 +17,7 @@ import java.util.Map;
 public final class ManualRequestIdentity {
     private ManualRequestIdentity() { }
 
-    private static final CapturedIdentityScrubber IDENTITY = new CapturedIdentityScrubber();
+    private static final IdentityScrubber IDENTITY = new IdentityScrubber();
 
     public enum State {
         IDENTICAL("identical"), DIFFERS("differs"), ONLY_REFERENCE("only in reference"), ONLY_OTHER("only in other");

@@ -194,6 +194,10 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
 
     /** Opens the Auth Profile drawer; saved on close or with the save hotkey. {@code section} null = General. */
     private void openEditor(AuthProfile existing, String section) {
+        if (existing != null && existing.anonymous()) {
+            openAnonymous(existing);
+            return;
+        }
         AuthProfileFormPanel form = new AuthProfileFormPanel(controller.authProviderOptions(), existing == null
                 ? null
                 : AuthProfileFormModel.from(existing));
@@ -256,6 +260,43 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         if (section != null) handle[0].select(section);
     }
 
+    /**
+     * An Auth Provider's Anonymous profile: read-only (name, provider, what sending as it removes); only Enabled
+     * changes, saved at once.
+     */
+    private void openAnonymous(AuthProfile profile) {
+        String provider = controller.authProvider(profile.anonymousOf()).map(AuthProvider::name).orElse("(deleted provider)");
+        JCheckBox enabled = new JCheckBox("Enabled", profile.enabled());
+        EnabledToggle.confirmUntick(enabled, () -> controller.authProfile(profile.id()).filter(AuthProfile::enabled)
+                .map(stored -> EnabledToggle.disableMessage("Auth Profile", stored.name(), disableConsequences(controller, stored)))
+                .orElse(null));
+        enabled.addActionListener(event -> controller.authProfile(profile.id()).ifPresent(stored -> {
+            try {
+                controller.saveAuthProfile(stored.id(), AuthProfileFormModel.from(stored).withEnabled(enabled.isSelected()));
+                refresh();
+            } catch (IllegalArgumentException | IllegalStateException exception) {
+                showEditError(exception);
+            }
+        }));
+        List<String> lines = new ArrayList<>();
+        lines.add("Provider: " + provider);
+        lines.add("Role: " + profile.role());
+        lines.add("");
+        lines.add("Sending as this profile removes auth instead of adding it; it never logs in and keeps no session.");
+        lines.addAll(dev.nquangit.corestra.auth.runtime.AuthInjectionRuleRenderer.identityScrubber(null,
+                controller.authProvider(profile.anonymousOf()).orElse(null)).describe());
+        lines.add("");
+        lines.add("Managed by Auth Provider '" + provider + "': its name and removals follow the provider. "
+                + "Delete the provider to remove this profile.");
+        WrappedText body = new WrappedText(String.join("\n", lines), 620);
+        body.setBorder(javax.swing.BorderFactory.createEmptyBorder(8, 10, 8, 10));
+        Drawer.open(table, new Drawer.Spec(profile.name()).key("access.authProfile")
+                .header(enabled)
+                .body(body)
+                .footerText("Read-only · Enabled saves at once")
+                .width(0.5, 420, 800));
+    }
+
     /** After an auth action the stored state changed: show it by reopening the drawer (nothing unsaved is left). */
     private void reopen(Drawer.Handle handle, String profileId, String section) {
         if (handle == null || !handle.isOpen()) return;
@@ -299,7 +340,9 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
 
     /** Clear all: deletes every profile like Delete does, skipping refused ones. */
     void deleteAllProfiles() {
-        BulkDelete.each(this, "Cannot delete Auth Profile", controller.authProfiles(), AuthProfile::name,
+        // Anonymous profiles belong to their Auth Provider: they stay until it is deleted.
+        BulkDelete.each(this, "Cannot delete Auth Profile",
+                controller.authProfiles().stream().filter(profile -> !profile.anonymous()).toList(), AuthProfile::name,
                 profile -> controller.deleteAuthProfile(profile.id()));
         refresh();
     }
@@ -347,6 +390,8 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
 
     private String providerName(String providerId) {
         if (AuthProfile.MANUAL_PROVIDER_ID.equals(providerId)) return "Manual";
+        if (providerId.startsWith(AuthProfile.ANONYMOUS_PROVIDER_PREFIX))
+            return "Anonymous · " + providerName(providerId.substring(AuthProfile.ANONYMOUS_PROVIDER_PREFIX.length()));
         return controller.authProviders().stream()
                 .filter(provider -> provider.id().equals(providerId))
                 .map(AuthProvider::name)
@@ -364,6 +409,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
 
     static AuthStateLabel authState(AuthProfile profile, long now) {
         if (AuthProfile.MANUAL_PROVIDER_ID.equals(profile.providerId())) return new AuthStateLabel("Manual", UiPalette.Tone.MUTED);
+        if (profile.anonymous()) return new AuthStateLabel("Anonymous · no session", UiPalette.Tone.MUTED);
         long expiresAt = profile.state().expiresAtEpochMillis();
         if (profile.state().lastUpdatedAtEpochMillis() == 0L) return new AuthStateLabel("Not acquired", UiPalette.Tone.MUTED);
         if (expiresAt == 0L) return new AuthStateLabel("Valid · expiry unknown", UiPalette.Tone.INFO);

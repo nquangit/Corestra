@@ -136,6 +136,13 @@ public final class InjectionService {
                 }
             }
 
+            if (rule.target() == InjectRule.Target.REQUEST_STRIP_IDENTITY) {
+                IdentityScrubber.Scrubbed scrubbed = IdentityScrubber.fromConfig(rule.staticValue()).scrub(requestLine, headers);
+                requestLine = scrubbed.requestLine();
+                headers = new ArrayList<>(scrubbed.headers());
+                diagnostics.add("Rule '" + rule.name() + "': " + (scrubbed.changed() ? "removed auth material" : "removed nothing (no auth material present)"));
+                continue;
+            }
             if (rule.target() == InjectRule.Target.REQUEST_REMOVE_HEADER) {
                 String name = Objects.requireNonNullElse(rule.targetSelector(), "").strip();
                 int before = headers.size();
@@ -245,7 +252,7 @@ public final class InjectionService {
                         body = value;
                         diagnostics.add("Rule '" + rule.name() + "': replaced raw body content");
                     }
-                    case REQUEST_REMOVE_HEADER -> { } // handled before value resolution
+                    case REQUEST_REMOVE_HEADER, REQUEST_STRIP_IDENTITY -> { } // handled before value resolution
                     case REQUEST_AWS_SIGV4 -> {
                         AwsSigV4Signer.Result signed;
                         try {

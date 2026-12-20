@@ -270,7 +270,7 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
 - `intel.access`: `ObjectIdentifierDetector`, `OperationClassifier`, `AccessInsightService`
   (score + strategy readiness), `TemplateParameterizer` (literal ids → `{{data.*}}`). Used by
   Access Testing > Templates > Insights.
-- Access runs strip captured identity first (`access.runner.CapturedIdentityScrubber`); JSON paths
+- Access runs strip captured identity first (`http.inject.IdentityScrubber` via `AuthInjectionRuleRenderer.identityScrubber`); JSON paths
   in evaluation use `http.json.JsonPathSelector`; `BaselineVerdictReconciler` downgrades
   DENY→OK rows whose ALLOW baseline failed in the same plan run.
 - JWT expiry planning: `http.transform.JwtExpiry` (static toggle, pref `corestra.jwt.expiryPlanning`, default on) — `refreshAt(extractedValues, now)`
@@ -284,6 +284,17 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
 `ui.component.PathPatterns` joins rows into the single stored regex and splits it back, so the schema is unchanged); absent = GET/HEAD/OPTIONS + logout/signout/revoke
   path regex): `ignores(path)` → no re-login, no resend (+ WARN when a session is injected into one); resend (also
   ALREADY_REAUTHENTICATED) only when `allowsResend(method)`. Live traffic only — Access runs ignore it.
+- Anonymous profiles: every Auth Provider owns one `AuthProfile.anonymous(...)` = providerId `anonymous:<providerId>`
+  (`anonymous()`/`anonymousOf()`; `manualAuth()` = manual or anonymous → never logs in, provider lookups by providerId find
+  nothing), role `anonymous`, name "Anonymous - <Provider>". `AccessUiController.ensureAnonymousProfile` on provider
+  save/duplicate + `ensureAnonymousProfiles()` at bootstrap (backfill); deleted with its provider; read-only but Enabled
+  (`saveAuthProfile` keeps everything else; delete/duplicate/credentials refused). Its linked Session profile starts
+  enabled (`createLinkedProfile(..., true)`), `SessionManager.anonymousManaged` → only Enabled saves, no delete/duplicate,
+  always "ready" (no state); ⇄ bind another profile to it to strip that traffic. Sending as it = one
+  `InjectRule.Target.REQUEST_STRIP_IDENTITY` rule (`AuthInjectionRuleRenderer.anonymousRule`, value =
+  `http.inject.IdentityScrubber.config()`: provider header/query/cookie names + SigV4 headers, plus the default identity
+  names). `IdentityScrubber` (was access `CapturedIdentityScrubber`) is shared: Access runs use
+  `AuthInjectionRuleRenderer.identityScrubber(profile, provider)`; `Target.editable()` hides the generated target from editors.
 - On-demand actions: `session.SessionAction` (LOGIN/REFRESH/VALIDATE/KEEP_ALIVE run one flow, no fallback, via
   `AuthManager.run(id, AuthFlowPurpose)`; AUTO = `forceAuth` policy; EXPIRE_NOW; CLEAR) through `SessionManager.run` /
   `runForAuthProfile`; `actionProblems` gives each unavailable action's reason (standalone = login only). UI:

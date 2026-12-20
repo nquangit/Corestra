@@ -39,6 +39,7 @@ public final class EnumLabels {
         put(InjectRule.Target.REQUEST_RAW_BODY_REPLACE, "Replace raw body");
         put(InjectRule.Target.REQUEST_AWS_SIGV4, "AWS SigV4 signature");
         put(InjectRule.Target.REQUEST_REMOVE_HEADER, "Remove header");
+        put(InjectRule.Target.REQUEST_STRIP_IDENTITY, "Remove auth (Anonymous)");
         put(InjectRule.ValueSourceType.STATIC, "Static value");
         put(InjectRule.ValueSourceType.INTERACTIVE, "Ask when sending");
         put(InjectRule.WriteStrategy.SKIP_IF_PRESENT, "Skip if present");

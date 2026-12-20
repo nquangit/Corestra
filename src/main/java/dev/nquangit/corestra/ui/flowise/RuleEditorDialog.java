@@ -558,7 +558,7 @@ public final class RuleEditorDialog extends JDialog {
                                   AccessUiController accessController, Consumer<InjectRule> onSave, boolean page) {
         JTextField nameField = new JTextField(existing != null ? existing.name() : "New Inject Rule", 24);
         JCheckBox enabledBox = new JCheckBox("Enabled", existing == null || existing.enabled());
-        JComboBox<InjectRule.Target> targetCombo = EnumLabels.combo(InjectRule.Target.values());
+        JComboBox<InjectRule.Target> targetCombo = EnumLabels.combo(InjectRule.Target.editable());
         targetCombo.setName("injectTarget");
         JTextField selectorField = new JTextField(existing != null ? existing.targetSelector() : "", 24);
         selectorField.setName("injectSelector");

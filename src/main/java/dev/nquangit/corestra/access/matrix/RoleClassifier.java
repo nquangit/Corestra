@@ -40,7 +40,7 @@ public final class RoleClassifier {
      * @return true for an anonymous-like profile
      */
     public boolean isAnonymous(AuthProfile profile) {
-        return profile != null && containsWord(searchableText(profile), ANONYMOUS_WORDS);
+        return profile != null && (profile.anonymous() || containsWord(searchableText(profile), ANONYMOUS_WORDS));
     }
 
     /**

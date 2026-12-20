@@ -792,7 +792,7 @@ public final class AuthManager {
     }
 
     private boolean isManual(AuthProfile profile) {
-        return profile.providerId().isBlank() || AuthProfile.MANUAL_PROVIDER_ID.equals(profile.providerId());
+        return profile.manualAuth(); // manual and Anonymous profiles never log in
     }
 
     private Map<String, String> environmentVariables(String environmentId, Map<String, String> env) {

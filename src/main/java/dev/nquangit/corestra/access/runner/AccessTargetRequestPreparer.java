@@ -95,7 +95,8 @@ public final class AccessTargetRequestPreparer {
         RenderMode renderMode = Objects.requireNonNullElse(mode, RenderMode.STRICT);
         ScopedVariableStore store = storeFactory.from(env, authProfile.state(), dataProfile, scenario, legacy);
         RenderedAccessRequest rendered = templateRenderer.render(
-                CapturedIdentityScrubber.forActor(authProfile, isManual(authProfile) ? null : authProvider).scrub(template),
+                scrubbed(template, dev.nquangit.corestra.auth.runtime.AuthInjectionRuleRenderer.identityScrubber(authProfile,
+                        isManual(authProfile) && !authProfile.anonymous() ? null : authProvider)),
                 store,
                 renderMode);
         List<String> renderWarnings = warnings(baseWarnings, rendered.warnings());
@@ -143,7 +144,17 @@ public final class AccessTargetRequestPreparer {
         return List.copyOf(values);
     }
 
+    /** {@code template} whose base request no longer carries captured identity (the same instance when nothing was removed). */
+    private static AccessRequestTemplate scrubbed(AccessRequestTemplate template,
+                                                  dev.nquangit.corestra.http.inject.IdentityScrubber scrubber) {
+        dev.nquangit.corestra.flow.StoredRequestTemplate scrubbed = scrubber.scrub(template.baseRequest());
+        if (scrubbed == template.baseRequest()) return template;
+        return new AccessRequestTemplate(template.id(), template.name(), scrubbed, template.placeholders(),
+                template.operationMetadata(), template.sourceFlowId(), template.sourceStepId(),
+                template.sourceRequestHash(), template.enabled());
+    }
+
     private static boolean isManual(AuthProfile authProfile) {
-        return authProfile.providerId().isBlank() || AuthProfile.MANUAL_PROVIDER_ID.equals(authProfile.providerId());
+        return authProfile.manualAuth(); // manual and Anonymous profiles never log in
     }
 }

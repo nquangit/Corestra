@@ -149,7 +149,7 @@ public final class AccessProjectValidator {
                         "Enable the auth profile or disable/update the affected matrix rows.");
             }
 
-            if (manual && authStateEmpty(profile.state()) && enabledRowsUsingAuth(workspace, profile.id()) > 0) {
+            if (manual && !profile.anonymous() && authStateEmpty(profile.state()) && enabledRowsUsingAuth(workspace, profile.id()) > 0) {
                 state.add(AccessValidationSeverity.WARNING, AccessValidationCategory.AUTH_PROFILE,
                         "Manual auth profile has no auth material",
                         "Manual auth profile '" + profile.name() + "' is used by enabled rows but has no variables, headers, or cookies.",
@@ -829,7 +829,7 @@ public final class AccessProjectValidator {
     }
 
     private boolean isManual(AuthProfile profile) {
-        return profile.providerId().isBlank() || AuthProfile.MANUAL_PROVIDER_ID.equals(profile.providerId());
+        return profile.manualAuth(); // manual and Anonymous profiles never log in
     }
 
     private boolean authStateEmpty(AuthState state) {
