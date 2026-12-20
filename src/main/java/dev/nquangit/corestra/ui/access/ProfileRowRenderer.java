@@ -5,6 +5,7 @@ import dev.nquangit.corestra.http.transform.Totp;
 import dev.nquangit.corestra.ui.component.ActorAvatar;
 import dev.nquangit.corestra.ui.component.StatusPill;
 import dev.nquangit.corestra.ui.component.UiPalette;
+import dev.nquangit.corestra.ui.component.UiTheme;
 
 import javax.swing.JComponent;
 import javax.swing.JList;
@@ -25,13 +26,21 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Map;
 
-/** Paints Auth Profile group headings and two-line actor rows. */
+/**
+ * Paints Auth Profile group headings (foldable: ▾/▸, folded = a valid/expired summary), two-line actor rows
+ * (zebra within a group; the provider's Anonymous profile as a thin line) and, in the card layout
+ * ({@link #CARDS} client property on the list), small actor cards.
+ */
 public final class ProfileRowRenderer extends JComponent implements ListCellRenderer<Object> {
+    /** List client property: Boolean.TRUE = card layout (HORIZONTAL_WRAP, fixed cell size). */
+    static final String CARDS = "corestra.authProfiles.cards";
     private static final DateTimeFormatter UPDATED = DateTimeFormatter.ofPattern("HH:mm")
             .withZone(ZoneId.systemDefault());
 
     private Object value;
     private boolean selected;
+    private boolean cards;
+    private boolean zebra;
     private Color background;
 
     /** Creates an Auth Profile row renderer. */
@@ -44,16 +53,32 @@ public final class ProfileRowRenderer extends JComponent implements ListCellRend
                                                    boolean cellHasFocus) {
         this.value = value;
         selected = isSelected && value instanceof AuthProfile;
+        cards = Boolean.TRUE.equals(list.getClientProperty(CARDS));
+        zebra = !cards && value instanceof AuthProfile && positionInGroup(list, index) % 2 == 1;
         background = list.getBackground();
         setFont(list.getFont());
         setEnabled(list.isEnabled());
         return this;
     }
 
+    private static int positionInGroup(JList<?> list, int index) {
+        int position = 0;
+        for (int i = index - 1; i >= 0 && !(list.getModel().getElementAt(i) instanceof ProfileRows.Header); i--) position++;
+        return position;
+    }
+
+    /** Card size for font height {@code fh} (fixed cell size of the card layout). */
+    static Dimension cardSize(int fh) {
+        return new Dimension(fh * 17, Math.round(fh * 4.7f));
+    }
+
     @Override
     public Dimension getPreferredSize() {
         int fh = getFontMetrics(getFont()).getHeight();
-        return new Dimension(1, value instanceof ProfileRows.Header ? Math.round(fh * 1.7f) : Math.round(fh * 2.6f));
+        if (cards) return cardSize(fh);
+        if (value instanceof ProfileRows.Header || value instanceof ProfileRows.Spacer) return new Dimension(1, Math.round(fh * 1.7f));
+        if (value instanceof AuthProfile profile && profile.anonymous()) return new Dimension(1, Math.round(fh * 1.6f));
+        return new Dimension(1, Math.round(fh * 2.6f));
     }
 
     @Override
@@ -62,13 +87,32 @@ public final class ProfileRowRenderer extends JComponent implements ListCellRend
         try {
             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-            g.setColor(selected ? UiPalette.selectionBackground() : background);
+            g.setColor(selected && !cards ? UiPalette.selectionBackground() : background);
             g.fillRect(0, 0, getWidth(), getHeight());
+            if (zebra && !selected) {
+                g.setColor(UiTheme.pick(new Color(0, 0, 0, 11), new Color(255, 255, 255, 9)));
+                g.fillRect(0, 0, getWidth(), getHeight());
+            }
             if (value instanceof ProfileRows.Header header) paintHeader(g, header);
+            else if (value instanceof ProfileRows.Spacer spacer && spacer.owner() != null) paintHeaderLine(g, 0);
+            else if (value instanceof AuthProfile profile && cards) paintCard(g, profile);
+            else if (value instanceof AuthProfile profile && profile.anonymous()) paintAnonymous(g, profile);
             else if (value instanceof AuthProfile profile) paintProfile(g, profile);
         } finally {
             g.dispose();
         }
+    }
+
+    /** Heading text sits low in a tall card-layout cell, so the empty top reads as the gap between groups. */
+    private int headerMiddle() {
+        return cards ? Math.round(getHeight() * 0.68f) : getHeight() / 2;
+    }
+
+    private void paintHeaderLine(Graphics2D g, int fromX) {
+        int pad = Math.max(5, getFontMetrics(getFont()).getHeight() / 2);
+        if (fromX >= getWidth()) return;
+        g.setColor(UiPalette.hairline());
+        g.drawLine(fromX, headerMiddle(), getWidth() - (cards ? 0 : pad), headerMiddle());
     }
 
     private void paintHeader(Graphics2D g, ProfileRows.Header header) {
@@ -77,22 +121,158 @@ public final class ProfileRowRenderer extends JComponent implements ListCellRend
         FontMetrics metrics = g.getFontMetrics();
         int fh = metrics.getHeight();
         int pad = Math.max(5, fh / 2);
+        int middle = headerMiddle();
+        g.setColor(UiPalette.text());
+        int chevron = Math.max(6, fh / 2);
+        paintChevron(g, header.collapsed(), pad, middle, chevron);
+        int x = pad + chevron + Math.max(5, fh / 3);
         int icon = Math.round(fh * 1.15f);
-        int iconY = (getHeight() - icon) / 2;
         if (header.providerOrNull() != null) {
             ProviderCardRenderer.Kind kind = ProviderCardRenderer.kind(header.providerOrNull());
-            ProviderCardRenderer.paintKind(g, kind, ProviderCardRenderer.kindColor(kind), pad, iconY, icon);
+            ProviderCardRenderer.paintKind(g, kind, ProviderCardRenderer.kindColor(kind), x, middle - icon / 2, icon);
+            x += icon + Math.max(5, fh / 3);
         }
-        int textX = pad + icon + Math.max(5, fh / 3);
-        int baseline = (getHeight() - metrics.getHeight()) / 2 + metrics.getAscent();
+        int baseline = middle - metrics.getHeight() / 2 + metrics.getAscent();
         g.setColor(UiPalette.muted());
-        String title = ProviderCardRenderer.fit(header.title(), metrics, getWidth() - textX - pad);
-        g.drawString(title, textX, baseline);
-        int lineX = textX + metrics.stringWidth(title) + Math.max(7, fh / 2);
-        if (lineX < getWidth() - pad) {
-            g.setColor(UiPalette.hairline());
-            g.drawLine(lineX, getHeight() / 2, getWidth() - pad, getHeight() / 2);
+        g.setFont(font);
+        String title = ProviderCardRenderer.fit(header.title(), metrics, getWidth() - x - pad);
+        g.drawString(title, x, baseline);
+        x += metrics.stringWidth(title) + Math.max(7, fh / 2);
+        if (header.collapsed()) x = paintSummary(g, header, x, middle, fh);
+        paintHeaderLine(g, x);
+    }
+
+    private static void paintChevron(Graphics2D g, boolean collapsed, int x, int middle, int size) {
+        java.awt.geom.Path2D arrow = new java.awt.geom.Path2D.Float();
+        if (collapsed) { // ▸
+            arrow.moveTo(x + size * 0.25, middle - size / 2.0);
+            arrow.lineTo(x + size * 0.85, middle);
+            arrow.lineTo(x + size * 0.25, middle + size / 2.0);
+        } else { // ▾
+            arrow.moveTo(x, middle - size * 0.3);
+            arrow.lineTo(x + size, middle - size * 0.3);
+            arrow.lineTo(x + size / 2.0, middle + size * 0.35);
         }
+        arrow.closePath();
+        g.fill(arrow);
+    }
+
+    /** Folded group: "2 valid", "1 expired" pills after the title, while they fit. */
+    private int paintSummary(Graphics2D g, ProfileRows.Header header, int x, int middle, int fh) {
+        long now = System.currentTimeMillis();
+        int valid = 0;
+        int expired = 0;
+        for (AuthProfile profile : header.profiles()) {
+            UiPalette.Tone tone = AuthProfilesPanel.authState(profile, now).tone();
+            if (tone == UiPalette.Tone.OK || tone == UiPalette.Tone.INFO) valid++;
+            if (tone == UiPalette.Tone.BAD) expired++;
+        }
+        Font font = getFont().deriveFont(Font.BOLD, Math.max(9f, getFont().getSize2D() - 1f));
+        g.setFont(font);
+        FontMetrics metrics = g.getFontMetrics();
+        int height = metrics.getHeight() + 2;
+        for (Object[] part : new Object[][]{{valid, " valid", UiPalette.Tone.OK}, {expired, " expired", UiPalette.Tone.BAD}}) {
+            if ((int) part[0] == 0) continue;
+            String text = part[0] + (String) part[1];
+            int width = metrics.stringWidth(text) + metrics.getHeight() + 18; // StatusPill padding + slack
+            if (x + width > getWidth() - fh) break;
+            StatusPill.paint(g, text, (UiPalette.Tone) part[2], x, middle - height / 2, width, height, 0.5f);
+            x += width + Math.max(4, fh / 3);
+        }
+        return x + Math.max(3, fh / 4);
+    }
+
+    private void paintAnonymous(Graphics2D g, AuthProfile profile) {
+        Font small = getFont().deriveFont(Math.max(9f, getFont().getSize2D() - 1f));
+        int fh = ActorAvatar.geometryFontHeight(this);
+        int pad = Math.max(5, fh / 2);
+        if (selected) {
+            g.setColor(UiPalette.selectionBar());
+            g.fillRect(0, 0, Math.max(2, fh / 5), getHeight());
+        }
+        int avatarSize = Math.round(fh * 1.15f);
+        int avatarX = pad + Math.max(2, fh / 4) + Math.round(fh * 0.42f); // centred under the row avatars
+        ActorAvatar avatar = ActorAvatar.anonymous(avatarSize);
+        if (!profile.enabled() || !isEnabled()) avatar = avatar.dimmed();
+        avatar.paintIcon(this, g, avatarX, (getHeight() - avatarSize) / 2);
+        Rectangle toggle = ActorAvatar.switchBounds(getWidth(), getHeight(), fh);
+        ActorAvatar.paintSwitch(g, profile.enabled(), isEnabled(), toggle);
+        g.setFont(small);
+        FontMetrics metrics = g.getFontMetrics();
+        int textX = pad + Math.max(2, fh / 4) + Math.round(fh * 2f) + Math.max(7, fh / 2);
+        g.setColor(UiPalette.muted());
+        g.drawString(ProviderCardRenderer.fit(profile.name() + " · sends no credentials", metrics,
+                        Math.max(0, toggle.x - Math.max(6, fh / 2) - textX)),
+                textX, (getHeight() - metrics.getHeight()) / 2 + metrics.getAscent());
+    }
+
+    /** Switch of a card cell (top-right of the card); paint and hit test share it. */
+    static Rectangle cardToggleBounds(int cellWidth, int cellHeight, int fh) {
+        int margin = Math.max(3, fh / 4);
+        int pad = Math.max(6, fh / 2);
+        int avatar = Math.round(fh * 1.9f);
+        Rectangle toggle = ActorAvatar.switchBounds(cellWidth - margin - pad + Math.max(3, fh / 3), avatar, fh);
+        toggle.y += margin + pad;
+        return toggle;
+    }
+
+    private void paintCard(Graphics2D g, AuthProfile profile) {
+        Font body = getFont();
+        Font bold = body.deriveFont(Font.BOLD);
+        Font small = body.deriveFont(Math.max(9f, body.getSize2D() - 1f));
+        int fh = ActorAvatar.geometryFontHeight(this);
+        int margin = Math.max(3, fh / 4);
+        int pad = Math.max(6, fh / 2);
+        int arc = Math.max(8, fh / 2);
+        int w = getWidth() - margin * 2;
+        int h = getHeight() - margin * 2;
+        g.setColor(selected ? UiPalette.selectionBackground() : background);
+        g.fillRoundRect(margin, margin, w, h, arc, arc);
+        g.setColor(selected ? UiPalette.selectionBar() : UiPalette.line());
+        g.setStroke(new BasicStroke(selected ? 2f : 1f));
+        g.drawRoundRect(margin, margin, w - 1, h - 1, arc, arc);
+        g.setStroke(new BasicStroke(1f));
+
+        int avatarSize = Math.round(fh * 1.9f);
+        int x = margin + pad;
+        int y = margin + pad;
+        ActorAvatar avatar = profile.anonymous() ? ActorAvatar.anonymous(avatarSize)
+                : ActorAvatar.person(profile.name(), profile.role().isBlank() ? profile.name() : profile.role(), avatarSize);
+        if (!profile.enabled() || !isEnabled()) avatar = avatar.dimmed();
+        avatar.paintIcon(this, g, x, y);
+        Rectangle toggle = cardToggleBounds(getWidth(), getHeight(), fh);
+        ActorAvatar.paintSwitch(g, profile.enabled(), isEnabled(), toggle);
+
+        int textX = x + avatarSize + Math.max(6, fh / 3);
+        int textRight = toggle.x - Math.max(5, fh / 3);
+        g.setFont(bold);
+        FontMetrics boldMetrics = g.getFontMetrics();
+        int nameBaseline = y + avatarSize / 2 - 1;
+        g.setColor(profile.enabled() && isEnabled() ? UiPalette.text() : UiPalette.muted());
+        String name = ProviderCardRenderer.fit(profile.name(), boldMetrics, Math.max(0, textRight - textX));
+        g.drawString(name, textX, nameBaseline);
+        int chipX = textX + boldMetrics.stringWidth(name) + Math.max(4, fh / 4);
+        if (!profile.role().isBlank() && chipX < textRight) paintChip(g, profile.role(), chipX, nameBaseline, textRight - chipX, small);
+
+        g.setFont(small);
+        FontMetrics smallMetrics = g.getFontMetrics();
+        g.setColor(UiPalette.muted());
+        g.drawString(ProviderCardRenderer.fit(credentialSummary(profile), smallMetrics,
+                Math.max(0, margin + w - pad - textX)), textX, nameBaseline + smallMetrics.getHeight());
+
+        long now = System.currentTimeMillis();
+        AuthProfilesPanel.AuthStateLabel state = AuthProfilesPanel.authState(profile, now);
+        String pill = pillText(profile, state, now);
+        g.setFont(small.deriveFont(Font.BOLD));
+        FontMetrics pillMetrics = g.getFontMetrics();
+        int pillHeight = fh + 2;
+        int pillY = margin + h - pad - pillHeight + Math.max(1, fh / 6);
+        int pillWidth = Math.min(w - pad * 2, pillMetrics.stringWidth(pill) + pillMetrics.getHeight() + 18);
+        StatusPill.paint(g, pill, state.tone(), x, pillY, pillWidth, pillHeight, 0f);
+        boolean totp = !AuthProfilesPanel.splitTotp(profile.credentials()).get(true).isEmpty();
+        int totpX = x + pillWidth + Math.max(5, fh / 3);
+        if (totp) paintChip(g, "TOTP", totpX, pillY + (pillHeight - smallMetrics.getHeight()) / 2 + smallMetrics.getAscent() + 1,
+                margin + w - pad - totpX, small);
     }
 
     private void paintProfile(Graphics2D g, AuthProfile profile) {
@@ -109,12 +289,9 @@ public final class ProfileRowRenderer extends JComponent implements ListCellRend
         int avatarSize = Math.round(fh * 2f);
         int avatarX = pad + Math.max(2, fh / 4);
         int avatarY = (getHeight() - avatarSize) / 2;
-        ActorAvatar avatar = profile.anonymous()
-                ? ActorAvatar.anonymous(avatarSize)
-                : ActorAvatar.person(profile.name(), profile.role().isBlank() ? profile.name() : profile.role(), avatarSize);
+        ActorAvatar avatar = ActorAvatar.person(profile.name(), profile.role().isBlank() ? profile.name() : profile.role(), avatarSize);
         if (!profile.enabled() || !isEnabled()) avatar = avatar.dimmed();
         avatar.paintIcon(this, g, avatarX, avatarY);
-
         Rectangle toggle = ActorAvatar.switchBounds(getWidth(), getHeight(), fh);
         ActorAvatar.paintSwitch(g, profile.enabled(), isEnabled(), toggle);
         long now = System.currentTimeMillis();

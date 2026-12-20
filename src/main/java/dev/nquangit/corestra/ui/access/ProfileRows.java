@@ -14,11 +14,39 @@ import java.util.Set;
 
 /** Pure grouping and non-header selection behavior for the Auth Profile list. */
 final class ProfileRows {
-    record Header(String title, AuthProvider providerOrNull, int count) { }
+    static final String MANUAL_KEY = "manual";
+    static final String UNKNOWN_KEY = "unknown";
+
+    /**
+     * Group heading. {@code key} = provider id, {@link #MANUAL_KEY} or {@link #UNKNOWN_KEY};
+     * {@code profiles} are the group's members (also when collapsed, for the heading's summary).
+     */
+    record Header(String title, AuthProvider providerOrNull, int count, String key, boolean collapsed,
+                  List<AuthProfile> profiles) {
+        Header(String title, AuthProvider providerOrNull, int count) {
+            this(title, providerOrNull, count, title, false, List.of());
+        }
+    }
+
+    /**
+     * Empty card cell in the card layout: fills the rest of a heading's row ({@code owner} = that heading, so a
+     * click there folds the group too) or the end of a group's last row ({@code owner} null).
+     */
+    record Spacer(Header owner) { }
 
     private ProfileRows() { }
 
     static List<Object> rows(List<AuthProvider> providers, List<AuthProfile> profiles) {
+        return rows(providers, profiles, Set.of(), 1);
+    }
+
+    /**
+     * Rows of the list. {@code collapsed} = group keys shown as a heading only. {@code columns} > 1 = card layout
+     * (JList HORIZONTAL_WRAP): every heading starts a row and fills it with spacers, every group ends its last row
+     * with spacers, so groups never share a row.
+     */
+    static List<Object> rows(List<AuthProvider> providers, List<AuthProfile> profiles, Set<String> collapsed,
+                             int columns) {
         List<AuthProvider> safeProviders = providers == null ? List.of() : providers;
         List<AuthProfile> safeProfiles = profiles == null ? List.of() : profiles;
         List<Object> rows = new ArrayList<>();
@@ -28,29 +56,44 @@ final class ProfileRows {
         for (int providerIndex = 0; providerIndex < safeProviders.size(); providerIndex++) {
             AuthProvider provider = safeProviders.get(providerIndex);
             known.add(provider.id());
+            // The provider's Anonymous profile goes last: it is the same in every group and rarely edited.
             List<AuthProfile> group = safeProfiles.stream()
                     .filter(profile -> provider.id().equals(profile.providerId())
                             || profile.anonymous() && provider.id().equals(profile.anonymousOf()))
-                    .sorted(Comparator.comparing((AuthProfile profile) -> !profile.anonymous()).thenComparing(names))
+                    .sorted(Comparator.comparing((AuthProfile profile) -> profile.anonymous()).thenComparing(names))
                     .toList();
-            add(rows, providerLabels.get(providerIndex), provider, group);
+            add(rows, providerLabels.get(providerIndex), provider, provider.id(), group, collapsed, columns);
         }
-        add(rows, "Manual", null, safeProfiles.stream()
-                .filter(profile -> AuthProfile.MANUAL_PROVIDER_ID.equals(profile.providerId())).sorted(names).toList());
-        add(rows, "Unknown provider", null, safeProfiles.stream()
+        add(rows, "Manual", null, MANUAL_KEY, safeProfiles.stream()
+                .filter(profile -> AuthProfile.MANUAL_PROVIDER_ID.equals(profile.providerId())).sorted(names).toList(),
+                collapsed, columns);
+        add(rows, "Unknown provider", null, UNKNOWN_KEY, safeProfiles.stream()
                 .filter(profile -> !AuthProfile.MANUAL_PROVIDER_ID.equals(profile.providerId()))
                 .filter(profile -> !known.contains(profile.anonymous() ? profile.anonymousOf() : profile.providerId()))
-                .sorted(names).toList());
+                .sorted(names).toList(), collapsed, columns);
         return List.copyOf(rows);
     }
 
-    private static void add(List<Object> rows, String title, AuthProvider provider, List<AuthProfile> profiles) {
+    private static void add(List<Object> rows, String title, AuthProvider provider, String key,
+                            List<AuthProfile> profiles, Set<String> collapsed, int columns) {
         if (profiles.isEmpty()) return;
-        rows.add(new Header(title + " · " + profiles.size(), provider, profiles.size()));
+        boolean folded = collapsed.contains(key);
+        Header header = new Header(title + " · " + profiles.size(), provider, profiles.size(), key, folded, profiles);
+        rows.add(header);
+        int cols = Math.max(1, columns);
+        for (int i = 1; i < cols; i++) rows.add(new Spacer(header));
+        if (folded) return;
         rows.addAll(profiles);
+        for (int i = profiles.size() % cols; i > 0 && i < cols; i++) rows.add(new Spacer(null));
     }
 
-    /** Selection model that walks past group headers instead of selecting them. */
+    /** The heading a click at this row folds, or null (a profile or an end-of-group spacer). */
+    static Header headerOf(Object row) {
+        if (row instanceof Header header) return header;
+        return row instanceof Spacer spacer ? spacer.owner() : null;
+    }
+
+    /** Selection model that walks past group headers and spacers instead of selecting them. */
     static final class SelectionModel extends DefaultListSelectionModel {
         private final ListModel<?> model;
 
@@ -72,11 +115,11 @@ final class ProfileRows {
 
         private int selectable(int requested) {
             if (requested < 0 || requested >= model.getSize()) return -1;
-            if (!(model.getElementAt(requested) instanceof Header)) return requested;
+            if (model.getElementAt(requested) instanceof AuthProfile) return requested;
             int lead = getLeadSelectionIndex();
             int direction = lead >= 0 && requested < lead ? -1 : 1;
             for (int index = requested + direction; index >= 0 && index < model.getSize(); index += direction) {
-                if (!(model.getElementAt(index) instanceof Header)) return index;
+                if (model.getElementAt(index) instanceof AuthProfile) return index;
             }
             return lead;
         }

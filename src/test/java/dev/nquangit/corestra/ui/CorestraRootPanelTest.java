@@ -77,10 +77,11 @@ class CorestraRootPanelTest {
             ExtractionService extraction = new ExtractionService();
             var sessions = new SessionManager(new SessionProfileRepository(), List::of,
                     new FlowEngine(extraction, new InjectionService(), mock(HttpClient.class)), extraction, Clock.systemUTC());
+            SessionHandlerPanel sessionPanel = new SessionHandlerPanel(sessions, List::of);
             var root = new CorestraRootPanel(new FlowisePanel(flows, api),
                     new ProjectPanel(flows, new ProjectMetadataRepository(persistence), new ProjectSerializer(new FlowSerializer())),
                     new dev.nquangit.corestra.ui.access.AuthenticationPanel(access),
-                    new SessionHandlerPanel(sessions, List::of), new AccessTestingPanel(access), api);
+                    sessionPanel, new AccessTestingPanel(access), api);
             root.installManualTesting(new JPanel(), api);
             JPanel watch = new JPanel();
             root.installWatch(watch, api);
@@ -88,8 +89,10 @@ class CorestraRootPanelTest {
             LogPanel log = new LogPanel(new CorestraLog(), level -> { });
             root.installLog(log, api);
 
-            assertEquals(List.of("Flowise", "Manual Testing", "Authentication", "Session Handler", "Access Testing", "Project"),
+            assertEquals(List.of("Flowise", "Manual Testing", "Authentication", "Access Testing", "Project"),
                     root.tabTitles());
+            assertSame(sessionPanel, root.showTab("Session Handler")); // a sub-tab of Authentication
+            assertSame(sessionPanel.getParent(), ((java.awt.Container) root.selectedTab()).getComponent(1));
             assertSame(log, root.showTab("Log"));
             assertTrue(root.viewRail().shown("Log"));
             assertSame(watch, root.showTab("Watch"));

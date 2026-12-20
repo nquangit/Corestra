@@ -261,22 +261,34 @@ public final class ProviderCardRenderer extends JComponent implements ListCellRe
         }
     }
 
+    // Set flows: filled OK chip with a check mark; unset: dashed outline. A thin green outline was too easy to miss.
     private static void paintFlowChip(Graphics2D g, String text, boolean present, int x, int y, int width, int height,
                                       Font font) {
-        Color border = present ? UiPalette.Tone.OK.foreground() : UiPalette.line();
-        g.setColor(border);
-        g.setStroke(new BasicStroke(1f));
-        g.drawRoundRect(x, y, width - 1, height - 1, height / 2, height / 2);
-        int dot = Math.max(4, height / 4);
-        int dotX = x + Math.max(4, height / 4);
-        int dotY = y + (height - dot) / 2;
-        if (present) g.fillOval(dotX, dotY, dot, dot); else g.drawOval(dotX, dotY, dot, dot);
-        g.setFont(font);
-        g.setColor(present ? UiPalette.text() : UiPalette.muted());
+        int arc = height / 2;
+        if (present) {
+            g.setColor(UiPalette.Tone.OK.background());
+            g.fillRoundRect(x, y, width, height, arc, arc);
+        } else {
+            g.setColor(UiPalette.line());
+            g.setStroke(new BasicStroke(1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND, 10f, new float[]{3f, 2f}, 0f));
+            g.drawRoundRect(x, y, width - 1, height - 1, arc, arc);
+        }
+        g.setFont(present ? font : font.deriveFont(Font.PLAIN));
         FontMetrics metrics = g.getFontMetrics();
-        int textX = dotX + dot + Math.max(3, height / 5);
-        g.drawString(fit(text, metrics, x + width - textX - 4), textX,
-                y + (height - metrics.getHeight()) / 2 + metrics.getAscent());
+        int textX = x + Math.max(4, height / 4);
+        int baseline = y + (height - metrics.getHeight()) / 2 + metrics.getAscent();
+        if (present) {
+            g.setColor(UiPalette.Tone.OK.foreground());
+            int mark = Math.max(5, metrics.getAscent() * 2 / 3);
+            int markY = baseline - mark;
+            g.setStroke(new BasicStroke(Math.max(1.4f, height / 10f), BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g.drawPolyline(new int[]{textX, textX + mark * 2 / 5, textX + mark},
+                    new int[]{markY + mark / 2, markY + mark * 9 / 10, markY + mark / 8}, 3);
+            textX += mark + Math.max(3, height / 5);
+        } else {
+            g.setColor(UiPalette.muted());
+        }
+        g.drawString(fit(text, metrics, x + width - textX - 4), textX, baseline);
     }
 
     static String fit(String text, FontMetrics metrics, int width) {

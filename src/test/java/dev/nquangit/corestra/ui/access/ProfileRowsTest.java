@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 
 class ProfileRowsTest {
     @Test
-    void rowsFollowProviderOrderPutAnonymousFirstAndSpecialGroupsLast() {
+    void rowsFollowProviderOrderPutAnonymousLastAndSpecialGroupsLast() {
         AuthProvider empty = provider("empty", "Empty");
         AuthProvider second = provider("second", "Second");
         AuthProvider first = provider("first", "First");
@@ -31,10 +31,28 @@ class ProfileRowsTest {
 
         assertEquals(List.of(
                         "Second · 1", "Alice",
-                        "First · 3", "Anonymous", "Alice", "bob",
+                        "First · 3", "Alice", "bob", "Anonymous",
                         "Manual · 1", "Manual user",
                         "Unknown provider · 1", "Lost"),
                 rows.stream().map(ProfileRowsTest::label).toList());
+    }
+
+    @Test
+    void collapsedGroupsKeepOnlyTheirHeadingAndCardLayoutPadsEveryGroupToWholeRows() {
+        AuthProvider first = provider("first", "First");
+        List<AuthProfile> profiles = List.of(profile("a", "a", "first"), profile("b", "b", "first"),
+                profile("c", "c", "first"), profile("m", "m", AuthProfile.MANUAL_PROVIDER_ID));
+
+        List<Object> folded = ProfileRows.rows(List.of(first), profiles, java.util.Set.of("first"), 1);
+        assertEquals(List.of("First · 3", "Manual · 1", "m"), folded.stream().map(ProfileRowsTest::label).toList());
+        assertEquals(true, ((ProfileRows.Header) folded.get(0)).collapsed());
+        assertEquals(3, ((ProfileRows.Header) folded.get(0)).profiles().size());
+
+        List<Object> cards = ProfileRows.rows(List.of(first), profiles, java.util.Set.of(), 2);
+        assertEquals(List.of("First · 3", "-", "a", "b", "c", ".", "Manual · 1", "-", "m", "."),
+                cards.stream().map(ProfileRowsTest::label).toList());
+        assertEquals(0, cards.size() % 2);
+        assertEquals(cards.get(0), ProfileRows.headerOf(cards.get(1)));
     }
 
     @Test
@@ -74,6 +92,7 @@ class ProfileRowsTest {
     }
 
     private static String label(Object row) {
+        if (row instanceof ProfileRows.Spacer spacer) return spacer.owner() == null ? "." : "-";
         return row instanceof ProfileRows.Header header ? header.title() : ((AuthProfile) row).name();
     }
 

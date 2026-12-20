@@ -21,6 +21,7 @@ public final class AuthenticationPanel extends JPanel {
     private final AuthProvidersPanel providersPanel;
     private final AuthProfilesPanel profilesPanel;
     private final JLabel statusLabel;
+    private final JTabbedPane tabs;
     private final Timer lockTimer;
 
     /** Creates the shared authentication workspace. */
@@ -30,7 +31,7 @@ public final class AuthenticationPanel extends JPanel {
         providersPanel = new AuthProvidersPanel(controller);
         profilesPanel = new AuthProfilesPanel(controller);
 
-        JTabbedPane tabs = new JTabbedPane(JTabbedPane.TOP);
+        tabs = new JTabbedPane(JTabbedPane.TOP);
         tabs.addTab("Auth Providers", providersPanel);
         tabs.setToolTipTextAt(0,
                 "Configure shared login, refresh, validation, injection, and retry behavior.");
@@ -38,6 +39,7 @@ public final class AuthenticationPanel extends JPanel {
         tabs.setToolTipTextAt(1,
                 "Manage shared actors, roles, credentials, and cached authentication state.");
         tabs.addChangeListener(event -> refreshSelectedTab(tabs));
+        showTabActions();
 
         statusLabel = new JLabel(LOCKED) { // tone colours resolved at paint time (theme changes)
             @Override public Color getBackground() { return dev.nquangit.corestra.ui.component.UiPalette.Tone.WARN.background(); }
@@ -62,11 +64,34 @@ public final class AuthenticationPanel extends JPanel {
         updateLockState();
     }
 
+    /** Adds the Session Handler as the third sub-tab (it is not an Authentication record list: no lock, no "+"). */
+    public void addSessionHandler(java.awt.Component sessionHandler) {
+        tabs.addTab("Session Handler", sessionHandler);
+        tabs.setToolTipTextAt(tabs.getTabCount() - 1, "Apply scoped authentication and session state to Burp traffic.");
+    }
+
+    /** Selects the sub-tab titled {@code title}; returns its component, or null when there is none. */
+    public java.awt.Component showSubTab(String title) {
+        int index = tabs.indexOfTab(title);
+        if (index < 0) return null;
+        tabs.setSelectedIndex(index);
+        return tabs.getComponentAt(index);
+    }
+
     private void refreshSelectedTab(JTabbedPane tabs) {
         if (tabs.getSelectedComponent() instanceof AccessTabPanel panel) {
             panel.refreshUi();
         }
+        showTabActions();
         updateLockState();
+    }
+
+    // "+" / "⋯" of the selected list sit at the right of the sub-tab strip (FlatLaf trailing component).
+    private void showTabActions() {
+        tabs.putClientProperty("JTabbedPane.trailingComponent",
+                tabs.getSelectedComponent() instanceof AccessTabPanel panel ? panel.tabActions() : null);
+        tabs.revalidate();
+        tabs.repaint();
     }
 
     private void updateLockState() {
@@ -74,7 +99,7 @@ public final class AuthenticationPanel extends JPanel {
         providersPanel.setEditingEnabled(!locked);
         profilesPanel.setEditingEnabled(!locked);
         // Only shown while it matters; ignored right-click actions show a toast.
-        statusLabel.setVisible(locked);
+        statusLabel.setVisible(locked && tabs.getSelectedComponent() instanceof AccessTabPanel);
     }
 
     @Override
