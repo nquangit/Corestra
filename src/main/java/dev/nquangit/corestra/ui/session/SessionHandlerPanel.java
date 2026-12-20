@@ -222,7 +222,8 @@ public final class SessionHandlerPanel extends JPanel {
         setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
         failureRulesSave.setRepeats(false);
         installTableEditors();
-        add(new StableSidebarSplitPane(buildProfileSide(), buildEditor(), 200), BorderLayout.CENTER);
+        add(new StableSidebarSplitPane(buildProfileSide(), buildEditor(), 300).rememberWidth("sidebar.sessionHandler"),
+                BorderLayout.CENTER);
         wireListeners();
         sessionManager.addProfileChangeListener(profileChangeListener);
         refreshProfiles(SessionProfile.GENERAL_ID);
