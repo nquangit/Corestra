@@ -171,6 +171,15 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         refresh();
     }
 
+    /** Avatar before a drawer title: the user's, the Anonymous glyph, or an empty slot for a new profile. */
+    private javax.swing.Icon drawerAvatar(AuthProfile profile) {
+        int size = Math.round(list.getFontMetrics(list.getFont()).getHeight() * 1.5f);
+        if (profile == null) return dev.nquangit.corestra.ui.component.ActorAvatar.empty(size);
+        if (profile.anonymous()) return dev.nquangit.corestra.ui.component.ActorAvatar.anonymous(size);
+        return dev.nquangit.corestra.ui.component.ActorAvatar.person(profile.name(),
+                profile.role().isBlank() ? profile.name() : profile.role(), size);
+    }
+
     boolean cardLayout() {
         return cardLayout;
     }
@@ -366,6 +375,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         header.add(authActions);
         header.add(drawer.statePill());
         Drawer.Spec spec = new Drawer.Spec(existing == null ? "New Auth Profile" : existing.name()).key("access.authProfile")
+                .icon(drawerAvatar(existing))
                 .header(header)
                 .sections(form.sections())
                 .footerText(RecordDrawer.footer())
@@ -390,7 +400,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
      */
     private void openAnonymous(AuthProfile profile) {
         String provider = controller.authProvider(profile.anonymousOf()).map(AuthProvider::name).orElse("(deleted provider)");
-        JCheckBox enabled = new JCheckBox("Enabled", profile.enabled());
+        JCheckBox enabled = new dev.nquangit.corestra.ui.component.SwitchBox("Enabled", profile.enabled());
         EnabledToggle.confirmUntick(enabled, () -> controller.authProfile(profile.id()).filter(AuthProfile::enabled)
                 .map(stored -> EnabledToggle.disableMessage("Auth Profile", stored.name(), disableConsequences(controller, stored)))
                 .orElse(null));
@@ -414,7 +424,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
                 + "Delete the provider to remove this profile.");
         WrappedText body = new WrappedText(String.join("\n", lines), 620);
         body.setBorder(javax.swing.BorderFactory.createEmptyBorder(8, 10, 8, 10));
-        Drawer.open(list, new Drawer.Spec(profile.name()).key("access.authProfile")
+        Drawer.open(list, new Drawer.Spec(profile.name()).key("access.authProfile").icon(drawerAvatar(profile))
                 .header(enabled)
                 .body(body)
                 .footerText("Read-only · Enabled saves at once")
@@ -610,7 +620,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         private final JTextField name = new JTextField(28);
         private final JTextField role = new JTextField(28);
         private final JComboBox<AuthProviderOption> provider = new JComboBox<>();
-        final JCheckBox enabled = new JCheckBox("Enabled", true);
+        final JCheckBox enabled = new dev.nquangit.corestra.ui.component.SwitchBox("Enabled", true);
         private final KeyValueTablePanel credentials;
         final TotpCredentialsPanel totpCredentials;
         private final KeyValueTablePanel variables;

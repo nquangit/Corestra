@@ -92,6 +92,7 @@ public final class Drawer {
         private Component body;
         private List<Section> sections = List.of();
         private List<Component> header = List.of();
+        private javax.swing.Icon icon;
         private List<Component> footerButtons = List.of();
         private String footerText = "Esc to close";
         private double widthRatio = 0.65;
@@ -128,6 +129,12 @@ public final class Drawer {
         /** Pages with a left nav; the first is selected on open. */
         public Spec sections(List<Section> sections) {
             this.sections = List.copyOf(sections);
+            return this;
+        }
+
+        /** Icon before the title (e.g. the record's avatar or kind glyph). */
+        public Spec icon(javax.swing.Icon icon) {
+            this.icon = icon;
             return this;
         }
 
@@ -517,6 +524,10 @@ public final class Drawer {
             header.setLayout(new BoxLayout(header, BoxLayout.X_AXIS));
             header.setBorder(BorderFactory.createCompoundBorder(new BottomLine(), BorderFactory.createEmptyBorder(6, 12, 6, 8)));
             JLabel title = new JLabel(spec.title);
+            if (spec.icon != null) {
+                title.setIcon(spec.icon);
+                title.setIconTextGap(8);
+            }
             Font base = UIManager.getFont("Label.font");
             if (base != null) title.setFont(base.deriveFont(Font.BOLD, base.getSize2D() + 2f));
             header.add(title);

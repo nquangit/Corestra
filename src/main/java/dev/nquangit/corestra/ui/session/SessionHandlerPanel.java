@@ -1112,6 +1112,18 @@ public final class SessionHandlerPanel extends JPanel {
      * pill (a status dot on the avatar when the row is too narrow for it). Laid out from the visible width: in Burp
      * the cell can be wider than the viewport, so anything right-aligned to the cell never showed.
      */
+    /** Avatar of a Session profile (shared by this list and the Sessions view): the linked user, else a glyph. */
+    static ActorAvatar avatarOf(SessionManager sessions, SessionProfile profile, int diameter) {
+        if (profile.isGeneral()) return ActorAvatar.general(diameter);
+        if (profile.idleLinked()) return ActorAvatar.empty(diameter);
+        if (!profile.linkedMode()) return ActorAvatar.standalone(diameter);
+        AuthProfile actor = sessions.linkedAuthProfiles().stream()
+                .filter(candidate -> candidate.id().equals(profile.linkedAuthProfileId())).findFirst().orElse(null);
+        if (actor != null && actor.anonymous()) return ActorAvatar.anonymous(diameter);
+        return ActorAvatar.person(actor == null ? profile.name() : actor.name(),
+                actor == null || actor.role().isBlank() ? profile.name() : actor.role(), diameter);
+    }
+
     final class ProfileCellRenderer extends JComponent implements ListCellRenderer<SessionProfile>,
             dev.nquangit.corestra.ui.component.PaintedHints.Source {
         enum State { ON, ON_VIA_BIND, OFF }
@@ -1170,24 +1182,16 @@ public final class SessionHandlerPanel extends JPanel {
         }
 
         private void configureProfile(SessionProfile profile) {
-            AuthProfile actor = sessionManager.linkedAuthProfiles().stream()
-                    .filter(candidate -> candidate.id().equals(profile.linkedAuthProfileId())).findFirst().orElse(null);
             int fh = getFontMetrics(getFont()).getHeight();
-            int diameter = Math.round(fh * 1.9f);
+            avatar = avatarOf(sessionManager, profile, Math.round(fh * 1.9f));
             if (profile.isGeneral()) {
-                avatar = ActorAvatar.general(diameter);
                 detailText = "Default · matched last";
             } else if (profile.idleLinked()) {
-                avatar = ActorAvatar.empty(diameter);
                 detailText = "Linked · no user";
             } else if (profile.linkedMode()) {
-                if (actor != null && actor.anonymous()) avatar = ActorAvatar.anonymous(diameter);
-                else avatar = ActorAvatar.person(actor == null ? profile.name() : actor.name(),
-                        actor == null || actor.role().isBlank() ? profile.name() : actor.role(), diameter);
                 String provider = sessionManager.linkedAuthProviderName(profile.linkedAuthProfileId());
                 detailText = provider.isBlank() ? "Linked" : "Linked · " + provider;
             } else {
-                avatar = ActorAvatar.standalone(diameter);
                 detailText = "Standalone";
             }
             if (state == State.OFF && !profile.idleLinked()) avatar = avatar.dimmed(); // a dimmed dashed slot vanishes
