@@ -1,8 +1,8 @@
 package dev.nquangit.corestra.access.template;
 
-import dev.nquangit.corestra.access.variable.RenderMode;
-import dev.nquangit.corestra.access.variable.ScopedVariableRef;
-import dev.nquangit.corestra.access.variable.TemplateRenderer;
+import dev.nquangit.corestra.variable.RenderMode;
+import dev.nquangit.corestra.variable.ScopedVariableRef;
+import dev.nquangit.corestra.variable.TemplateRenderer;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
 
 import java.util.Collections;

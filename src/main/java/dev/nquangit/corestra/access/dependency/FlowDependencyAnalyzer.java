@@ -1,10 +1,10 @@
 package dev.nquangit.corestra.access.dependency;
 
 import dev.nquangit.corestra.access.template.AccessRequestTemplate;
-import dev.nquangit.corestra.access.variable.RenderMode;
-import dev.nquangit.corestra.access.variable.ScopedVariableRef;
-import dev.nquangit.corestra.access.variable.VariableScope;
-import dev.nquangit.corestra.access.variable.VariableResolver;
+import dev.nquangit.corestra.variable.RenderMode;
+import dev.nquangit.corestra.variable.ScopedVariableRef;
+import dev.nquangit.corestra.variable.VariableScope;
+import dev.nquangit.corestra.variable.VariableResolver;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;

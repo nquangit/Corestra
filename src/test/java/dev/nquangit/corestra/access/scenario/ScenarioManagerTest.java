@@ -1,7 +1,7 @@
 package dev.nquangit.corestra.access.scenario;
 
 import burp.api.montoya.http.message.responses.HttpResponse;
-import dev.nquangit.corestra.access.auth.AuthProfile;
+import dev.nquangit.corestra.auth.AuthProfile;
 import dev.nquangit.corestra.access.data.DataProfile;
 import dev.nquangit.corestra.access.id.AccessIdGenerator;
 import dev.nquangit.corestra.access.matrix.AccessTestCase;
@@ -13,7 +13,7 @@ import dev.nquangit.corestra.access.matrix.SetupConfig;
 import dev.nquangit.corestra.access.matrix.SetupMode;
 import dev.nquangit.corestra.access.matrix.TargetBinding;
 import dev.nquangit.corestra.access.repository.InMemoryAccessRepository;
-import dev.nquangit.corestra.access.variable.RenderMode;
+import dev.nquangit.corestra.variable.RenderMode;
 import dev.nquangit.corestra.access.workspace.AccessWorkspace;
 import dev.nquangit.corestra.flow.AggregationPlan;
 import dev.nquangit.corestra.flow.FlowDefinition;

@@ -36,9 +36,9 @@ class CapturedIdentityScrubberTest {
 
     @Test
     void actorScrubberAlsoRemovesNamesTheActorsAuthWillSet() {
-        dev.nquangit.corestra.access.auth.AuthProfile actor = new dev.nquangit.corestra.access.auth.AuthProfile(
+        dev.nquangit.corestra.auth.AuthProfile actor = new dev.nquangit.corestra.auth.AuthProfile(
                 "a1", "Alice", "user", "manual", java.util.Map.of(),
-                new dev.nquangit.corestra.access.auth.AuthState(java.util.Map.of(),
+                new dev.nquangit.corestra.auth.AuthState(java.util.Map.of(),
                         java.util.Map.of("X-Tenant-Auth", "{{auth.t}}"), java.util.Map.of("prefs_id", "p"), 0, 0),
                 true);
 

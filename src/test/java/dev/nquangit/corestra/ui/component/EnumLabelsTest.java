@@ -1,11 +1,11 @@
 package dev.nquangit.corestra.ui.component;
 
-import dev.nquangit.corestra.access.auth.AuthFallbackPolicy;
-import dev.nquangit.corestra.access.auth.AuthInjectionLocation;
-import dev.nquangit.corestra.access.auth.AuthInjectionMode;
-import dev.nquangit.corestra.access.auth.AuthRetryPolicy;
-import dev.nquangit.corestra.access.auth.AuthRuleScope;
-import dev.nquangit.corestra.access.auth.AuthRuleType;
+import dev.nquangit.corestra.auth.AuthFallbackPolicy;
+import dev.nquangit.corestra.auth.AuthInjectionLocation;
+import dev.nquangit.corestra.auth.AuthInjectionMode;
+import dev.nquangit.corestra.auth.AuthRetryPolicy;
+import dev.nquangit.corestra.auth.AuthRuleScope;
+import dev.nquangit.corestra.auth.AuthRuleType;
 import dev.nquangit.corestra.access.flow.AccessTargetType;
 import dev.nquangit.corestra.access.flow.FlowTargetRunMode;
 import dev.nquangit.corestra.access.importer.ImportFormat;

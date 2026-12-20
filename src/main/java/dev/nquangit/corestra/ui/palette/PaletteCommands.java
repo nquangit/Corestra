@@ -1,7 +1,7 @@
 package dev.nquangit.corestra.ui.palette;
 
-import dev.nquangit.corestra.access.auth.AuthProfile;
-import dev.nquangit.corestra.access.auth.AuthProvider;
+import dev.nquangit.corestra.auth.AuthProfile;
+import dev.nquangit.corestra.auth.AuthProvider;
 import dev.nquangit.corestra.actions.HotkeyAction;
 import dev.nquangit.corestra.actions.Hotkeys;
 import dev.nquangit.corestra.actions.RunFlowAction;

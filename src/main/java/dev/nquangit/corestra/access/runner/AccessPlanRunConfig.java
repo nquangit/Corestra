@@ -1,6 +1,6 @@
 package dev.nquangit.corestra.access.runner;
 
-import dev.nquangit.corestra.access.variable.RenderMode;
+import dev.nquangit.corestra.variable.RenderMode;
 
 import java.util.Map;
 import java.util.Objects;

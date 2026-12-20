@@ -5,8 +5,8 @@ import dev.nquangit.corestra.access.matrix.AccessTestCase;
 import dev.nquangit.corestra.access.result.AccessTestResult;
 import dev.nquangit.corestra.access.result.Verdict;
 import dev.nquangit.corestra.access.template.AccessRequestTemplate;
-import dev.nquangit.corestra.access.variable.ScopedVariableRef;
-import dev.nquangit.corestra.access.variable.VariableScope;
+import dev.nquangit.corestra.variable.ScopedVariableRef;
+import dev.nquangit.corestra.variable.VariableScope;
 
 import java.util.HashSet;
 import java.util.List;

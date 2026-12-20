@@ -2,10 +2,10 @@ package dev.nquangit.corestra.access.persistence;
 
 import burp.api.montoya.persistence.Persistence;
 import burp.api.montoya.persistence.PersistedObject;
-import dev.nquangit.corestra.access.auth.AuthFallbackPolicy;
-import dev.nquangit.corestra.access.auth.AuthProfile;
-import dev.nquangit.corestra.access.auth.AuthProvider;
-import dev.nquangit.corestra.access.auth.AuthRetryPolicy;
+import dev.nquangit.corestra.auth.AuthFallbackPolicy;
+import dev.nquangit.corestra.auth.AuthProfile;
+import dev.nquangit.corestra.auth.AuthProvider;
+import dev.nquangit.corestra.auth.AuthRetryPolicy;
 import dev.nquangit.corestra.access.data.DataProfile;
 import dev.nquangit.corestra.access.evaluate.EvaluationProfile;
 import dev.nquangit.corestra.access.flow.AccessFlowTarget;
@@ -122,7 +122,7 @@ class AccessWorkspaceProjectRepositoryTest {
         AccessWorkspaceDocument changed = initial;
         for (int i = 1; i <= 20; i++) {
             AuthProfile updated = new AuthProfile(profile.id(), profile.name(), profile.role(), profile.providerId(),
-                    profile.credentials(), new dev.nquangit.corestra.access.auth.AuthState(Map.of("token", "token-" + i),
+                    profile.credentials(), new dev.nquangit.corestra.auth.AuthState(Map.of("token", "token-" + i),
                     Map.of(), Map.of("sid", "cookie-" + i), 5000 + i, 1000 + i), profile.enabled());
             changed = new AccessWorkspaceDocument(initial.workspace().withAuthProfile(updated), initial.evidence(),
                     initial.latestSummary().orElse(null), initial.reportDrafts());
@@ -153,14 +153,14 @@ class AccessWorkspaceProjectRepositoryTest {
         var initial = documentWithProjectState();
         repository.save(initial);
         var profile = initial.workspace().authProfiles().get("auth-1");
-        var state = new dev.nquangit.corestra.access.auth.AuthState(Map.of("token", "latest"), Map.of(), Map.of(), 2000, 1000);
+        var state = new dev.nquangit.corestra.auth.AuthState(Map.of("token", "latest"), Map.of(), Map.of(), 2000, 1000);
         var updated = new AuthProfile(profile.id(), profile.name(), profile.role(), profile.providerId(), profile.credentials(), state, true);
         var changed = new AccessWorkspaceDocument(initial.workspace().withAuthProfile(updated), initial.evidence(),
                 initial.latestSummary().orElse(null), initial.reportDrafts());
         repository.save(changed);
         String stale = persistence.state().getString(CorestraSettingsKeys.ACCESS_AUTH_PROFILES_CHECKPOINT);
         var renamed = new AuthProfile(profile.id(), "Renamed", profile.role(), profile.providerId(), profile.credentials(),
-                dev.nquangit.corestra.access.auth.AuthState.empty(), true);
+                dev.nquangit.corestra.auth.AuthState.empty(), true);
         var next = new AccessWorkspaceDocument(initial.workspace().withAuthProfile(renamed), initial.evidence(),
                 initial.latestSummary().orElse(null), initial.reportDrafts());
         repository.save(next);
@@ -195,7 +195,7 @@ class AccessWorkspaceProjectRepositoryTest {
         var restored = repository.load();
         var old = restored.workspace().authProfiles().get("auth-1");
         var updated = new AuthProfile(old.id(), old.name(), old.role(), old.providerId(), old.credentials(),
-                new dev.nquangit.corestra.access.auth.AuthState(Map.of("token", "upgraded"), Map.of(), Map.of(), 3000, 1000), true);
+                new dev.nquangit.corestra.auth.AuthState(Map.of("token", "upgraded"), Map.of(), Map.of(), 3000, 1000), true);
         repository.save(new AccessWorkspaceDocument(restored.workspace().withAuthProfile(updated), restored.evidence(),
                 restored.latestSummary().orElse(null), restored.reportDrafts()));
         assertTrue(persistence.state().getString(CorestraSettingsKeys.ACCESS_WORKSPACE_DOCUMENT).contains("persistenceRevision"));
@@ -210,7 +210,7 @@ class AccessWorkspaceProjectRepositoryTest {
         repository.save(initial);
         var old = initial.workspace().authProfiles().get("auth-1");
         var updated = new AuthProfile(old.id(), old.name(), old.role(), old.providerId(), old.credentials(),
-                new dev.nquangit.corestra.access.auth.AuthState(Map.of("token", "retry"), Map.of(), Map.of(), 3000, 1000), true);
+                new dev.nquangit.corestra.auth.AuthState(Map.of("token", "retry"), Map.of(), Map.of(), 3000, 1000), true);
         var changed = new AccessWorkspaceDocument(initial.workspace().withAuthProfile(updated), initial.evidence(),
                 initial.latestSummary().orElse(null), initial.reportDrafts());
         persistence.state().failingWriteKey = CorestraSettingsKeys.ACCESS_AUTH_PROFILES_CHECKPOINT;

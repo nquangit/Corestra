@@ -5,8 +5,8 @@ import dev.nquangit.corestra.access.template.AccessRequestTemplate;
 import dev.nquangit.corestra.access.template.AccessRequestTemplateAnalyzer;
 import dev.nquangit.corestra.access.template.OperationMetadata;
 import dev.nquangit.corestra.access.template.RequestTemplateHasher;
-import dev.nquangit.corestra.access.variable.RenderMode;
-import dev.nquangit.corestra.access.variable.ScopedVariableRef;
+import dev.nquangit.corestra.variable.RenderMode;
+import dev.nquangit.corestra.variable.ScopedVariableRef;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
 
 import java.util.Objects;

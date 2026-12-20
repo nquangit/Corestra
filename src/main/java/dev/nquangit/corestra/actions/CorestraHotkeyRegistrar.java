@@ -7,7 +7,7 @@ import burp.api.montoya.ui.hotkey.HotKey;
 import burp.api.montoya.ui.hotkey.HotKeyContext;
 import burp.api.montoya.ui.hotkey.HotKeyEvent;
 import burp.api.montoya.ui.hotkey.HotKeyHandler;
-import dev.nquangit.corestra.access.auth.AuthProfile;
+import dev.nquangit.corestra.auth.AuthProfile;
 import dev.nquangit.corestra.session.SessionHeaderChoice;
 import dev.nquangit.corestra.session.SessionProfile;
 import dev.nquangit.corestra.ui.component.Toast;

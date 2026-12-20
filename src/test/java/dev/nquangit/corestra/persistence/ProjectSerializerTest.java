@@ -1,10 +1,10 @@
 package dev.nquangit.corestra.persistence;
 
-import dev.nquangit.corestra.access.auth.AuthProfile;
-import dev.nquangit.corestra.access.auth.AuthProvider;
-import dev.nquangit.corestra.access.auth.AuthFallbackPolicy;
-import dev.nquangit.corestra.access.auth.AuthRetryPolicy;
-import dev.nquangit.corestra.access.auth.AuthState;
+import dev.nquangit.corestra.auth.AuthProfile;
+import dev.nquangit.corestra.auth.AuthProvider;
+import dev.nquangit.corestra.auth.AuthFallbackPolicy;
+import dev.nquangit.corestra.auth.AuthRetryPolicy;
+import dev.nquangit.corestra.auth.AuthState;
 import dev.nquangit.corestra.access.data.DataProfile;
 import dev.nquangit.corestra.access.persistence.AccessWorkspaceSerializer;
 import dev.nquangit.corestra.access.matrix.AccessTestCase;
@@ -150,8 +150,8 @@ class ProjectSerializerTest {
 
     @Test
     void liveResendPoliciesSurviveProjectExportAndImport() {
-        var providerPolicy = new dev.nquangit.corestra.access.auth.LiveResendPolicy(List.of("*"), "(?i)/exit");
-        var sessionPolicy = new dev.nquangit.corestra.access.auth.LiveResendPolicy(List.of(), "");
+        var providerPolicy = new dev.nquangit.corestra.auth.LiveResendPolicy(List.of("*"), "(?i)/exit");
+        var sessionPolicy = new dev.nquangit.corestra.auth.LiveResendPolicy(List.of(), "");
         AuthProvider provider = new AuthProvider("provider-lr", "Provider", "", true, "", "", "", List.of(),
                 List.of(), List.of(), AuthFallbackPolicy.MANUAL_ONLY, AuthRetryPolicy.NO_RETRY, 300L)
                 .withLiveResend(providerPolicy);

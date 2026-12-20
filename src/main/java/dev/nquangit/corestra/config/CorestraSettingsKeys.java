@@ -34,10 +34,10 @@ public final class CorestraSettingsKeys {
     public static final String ACCESS_WORKSPACE_DOCUMENT = "corestra.access.workspace.document";
 
     /** Stores small auth-profile checkpoints independently of large access evidence. */
-    public static final String ACCESS_AUTH_PROFILES_CHECKPOINT = "corestra.access.auth.profiles.checkpoint";
+    public static final String ACCESS_AUTH_PROFILES_CHECKPOINT = "corestra.auth.profiles.checkpoint";
 
     /** Stores a malformed auth-profile checkpoint for recovery. */
-    public static final String ACCESS_AUTH_PROFILES_CHECKPOINT_QUARANTINE = "corestra.access.auth.profiles.checkpoint.quarantine";
+    public static final String ACCESS_AUTH_PROFILES_CHECKPOINT_QUARANTINE = "corestra.auth.profiles.checkpoint.quarantine";
 
     /**
      * Stores the last invalid raw Access Testing configuration payload quarantined during recovery.

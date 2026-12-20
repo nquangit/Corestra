@@ -3,7 +3,7 @@ package dev.nquangit.corestra.ui.access;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.UniqueLabels;
 
-import dev.nquangit.corestra.access.auth.AuthProfile;
+import dev.nquangit.corestra.auth.AuthProfile;
 import dev.nquangit.corestra.access.data.DataProfile;
 import dev.nquangit.corestra.ui.component.BulkDelete;
 import dev.nquangit.corestra.ui.component.EmptyHint;

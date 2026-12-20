@@ -1,9 +1,9 @@
 package dev.nquangit.corestra.access.template;
 
-import dev.nquangit.corestra.access.auth.AuthState;
+import dev.nquangit.corestra.auth.AuthState;
 import dev.nquangit.corestra.access.data.DataProfile;
-import dev.nquangit.corestra.access.variable.ScopedVariableStore;
-import dev.nquangit.corestra.access.variable.VariableScope;
+import dev.nquangit.corestra.variable.ScopedVariableStore;
+import dev.nquangit.corestra.variable.VariableScope;
 
 import java.util.Map;
 import java.util.Objects;

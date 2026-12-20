@@ -1,7 +1,7 @@
 package dev.nquangit.corestra.ui.access;
 
-import dev.nquangit.corestra.access.auth.AuthProfile;
-import dev.nquangit.corestra.access.auth.AuthState;
+import dev.nquangit.corestra.auth.AuthProfile;
+import dev.nquangit.corestra.auth.AuthState;
 import dev.nquangit.corestra.access.template.AccessRequestTemplate;
 import dev.nquangit.corestra.access.template.OperationMetadata;
 import dev.nquangit.corestra.access.workspace.AccessWorkspace;

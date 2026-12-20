@@ -133,6 +133,8 @@ everything and registers tabs, context menus, the session-handling action and HT
   SHA-256("corestra:"+area+":"+flowId). Modes `flow.OrganizerLogMode` (FULL/NO_RESPONSE_BODY/OFF): `FlowRuleSet.organizerLog`
   (absent = FULL) < `FlowStep.organizerLog` (null = flow's). Project switch `ProjectSettings.organizerLog` (absent = on; project-scoped).
 - `SessionManager` is late-bound through an `AtomicReference` to break the engine ↔ session cycle.
+- Layering: shared packages (`http`, `flow`, `variable`, `auth`, `session`) never import feature packages (`access`,
+  `manual`, `watch`, `intel`, `actions`, `ui`); `auth`/`session` read Auth Profiles through `auth.AuthStore`. `PackageLayeringTest` enforces it.
 - Three independent automatic paths on live traffic — keep them separate:
   `CorestraSessionHandlingAction` (Burp session rules), `CorestraSessionHttpHandler`
   (scoped session injection), `AutoTriggerHttpHandler` (per-step trigger rules; prerequisites →
@@ -170,7 +172,7 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
 - `ExtractRule` side REQUEST|RESPONSE; types HEADER, COOKIE, JSON_PATH, REGEX, BODY_TEXT,
   BODY_RAW, STATUS_CODE. REGEX has `RegexSource` BODY | HEADERS (start line + headers) |
   FULL_MESSAGE (start line + headers + blank line + body) on **both** sides.
-- **One JSON selector**: `access.evaluate.JsonPathSelector` (`select`, `bodyValues`/`bodyMatches`, `locations`,
+- **One JSON selector**: `http.json.JsonPathSelector` (`select`, `bodyValues`/`bodyMatches`, `locations`,
   `validate`, `isQuery`, `rooted`, shared Jayway config `JAYWAY`). Simple paths (`a.b`, `items.0.id`, `items[*].id`,
   field-on-array broadcast, `$.a.b`) keep the legacy parser; anything else (`$..x`, filters, `['a.b']`, `[-1]`, `[0,1]`)
   goes to Jayway, unrooted queries get `$` prepended; `pointer:` = JSON Pointer. Every JSON selection uses it:
@@ -269,7 +271,7 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   (score + strategy readiness), `TemplateParameterizer` (literal ids → `{{data.*}}`). Used by
   Access Testing > Templates > Insights.
 - Access runs strip captured identity first (`access.runner.CapturedIdentityScrubber`); JSON paths
-  in evaluation use `access.evaluate.JsonPathSelector`; `BaselineVerdictReconciler` downgrades
+  in evaluation use `http.json.JsonPathSelector`; `BaselineVerdictReconciler` downgrades
   DENY→OK rows whose ALLOW baseline failed in the same plan run.
 - JWT expiry planning: `http.transform.JwtExpiry` (static toggle, pref `corestra.jwt.expiryPlanning`, default on) — `refreshAt(extractedValues, now)`
   reads `exp`/`iat` of JWTs in values an enabled injection rule references (`referencedValues`); `combine` only shortens `SessionState`/`AuthState` expiresAt (standalone auth in SessionManager,
@@ -277,7 +279,7 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
 - Live re-login: `SessionManager.recoverFromLiveFailure` checks each Session Handler response against
   the linked provider's failure rules + `targetRetryPolicy` (or a standalone profile's failure rules + policy),
   re-authenticates once per generation with a 30 s failure cooldown, and `CorestraSessionHttpHandler` resends the
-  request once via a Corestra-origin sender. User-defined `access.auth.LiveResendPolicy` (`AuthProvider.liveResend`,
+  request once via a Corestra-origin sender. User-defined `auth.LiveResendPolicy` (`AuthProvider.liveResend`,
   `SessionAuthConfig.liveResend`; UI `ui.component.LiveTrafficPanel` (method chips, one pattern row each, Test path;
 `ui.component.PathPatterns` joins rows into the single stored regex and splits it back, so the schema is unchanged); absent = GET/HEAD/OPTIONS + logout/signout/revoke
   path regex): `ignores(path)` → no re-login, no resend (+ WARN when a session is injected into one); resend (also
@@ -308,7 +310,7 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   `AuthInjectionRuleRenderer.renderSigV4Config`; Session Handler → `REQUEST_AWS_SIGV4` rule, Access runs →
   `AuthProviderRequestApplier.sign` after actor auth) and `AuthProvider.liveExtractRules` (tab "Live extract"; run in
   `SessionManager.applyExtractionRules` for linked profiles, listed by `liveExtractionRules(profileId, tool)`; not in Access runs).
-- Auth success/failure/keep-alive rules (Auth Provider, Session Handler standalone): `access.auth.runtime.AuthRuleMatcher` is the
+- Auth success/failure/keep-alive rules (Auth Provider, Session Handler standalone): `auth.runtime.AuthRuleMatcher` is the
   only matcher (login/refresh/validate via `AuthRuleEvaluator.firstMatch`, keep-alive, `TargetAuthFailureDetector`). It maps each rule
   to a Global Retry `RetryCondition` (`RetryRuleEvaluator`, `matchesValues` for `VARIABLE`). `AuthRuleOptions` (operator, group 0 = alone /
   1-20 = AND, negate, ignoreCase, appliesTo ANY/AUTH_FLOW/TARGET) is absent in old JSON = `LEGACY` (type's fixed operator, case-sensitive).

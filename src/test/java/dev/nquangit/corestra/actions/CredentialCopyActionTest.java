@@ -1,7 +1,7 @@
 package dev.nquangit.corestra.actions;
 
-import dev.nquangit.corestra.access.auth.AuthProfile;
-import dev.nquangit.corestra.access.auth.AuthState;
+import dev.nquangit.corestra.auth.AuthProfile;
+import dev.nquangit.corestra.auth.AuthState;
 import dev.nquangit.corestra.http.transform.Totp;
 import dev.nquangit.corestra.ui.component.ChooserPopup;
 import org.junit.jupiter.api.Test;

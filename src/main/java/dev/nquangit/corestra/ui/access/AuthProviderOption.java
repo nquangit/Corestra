@@ -1,7 +1,7 @@
 package dev.nquangit.corestra.ui.access;
 
-import dev.nquangit.corestra.access.auth.AuthProfile;
-import dev.nquangit.corestra.access.auth.AuthProvider;
+import dev.nquangit.corestra.auth.AuthProfile;
+import dev.nquangit.corestra.auth.AuthProvider;
 
 import java.util.Objects;
 

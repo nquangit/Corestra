@@ -1,8 +1,8 @@
 package dev.nquangit.corestra.access.runner;
 
 
-import dev.nquangit.corestra.access.auth.AuthFailureRule;
-import dev.nquangit.corestra.access.auth.AuthProvider;
+import dev.nquangit.corestra.auth.AuthFailureRule;
+import dev.nquangit.corestra.auth.AuthProvider;
 
 import java.util.Objects;
 
@@ -49,10 +49,10 @@ public final class TargetAuthFailureDetector {
         if (rules == null) {
             return java.util.Optional.empty();
         }
-        return dev.nquangit.corestra.access.auth.runtime.AuthRuleMatcher.firstMatch(
-                dev.nquangit.corestra.access.auth.runtime.AuthRuleMatcher.Rule.of(rules),
-                dev.nquangit.corestra.access.auth.AuthRuleScope.TARGET,
-                new dev.nquangit.corestra.access.auth.runtime.AuthRuleMatcher.Subject(statusCode, rawResponse, java.util.Map.of()),
+        return dev.nquangit.corestra.auth.runtime.AuthRuleMatcher.firstMatch(
+                dev.nquangit.corestra.auth.runtime.AuthRuleMatcher.Rule.of(rules),
+                dev.nquangit.corestra.auth.AuthRuleScope.TARGET,
+                new dev.nquangit.corestra.auth.runtime.AuthRuleMatcher.Subject(statusCode, rawResponse, java.util.Map.of()),
                 new java.util.ArrayList<>());
     }
 }

@@ -1,7 +1,8 @@
 package dev.nquangit.corestra.access.repository;
 
-import dev.nquangit.corestra.access.auth.AuthProfile;
-import dev.nquangit.corestra.access.auth.AuthProvider;
+import dev.nquangit.corestra.auth.AuthProfile;
+import dev.nquangit.corestra.auth.AuthProvider;
+import dev.nquangit.corestra.auth.AuthStore;
 import dev.nquangit.corestra.access.data.DataProfile;
 import dev.nquangit.corestra.access.evaluate.EvaluationProfile;
 import dev.nquangit.corestra.access.flow.AccessFlowTarget;
@@ -25,7 +26,7 @@ import java.util.function.Consumer;
 /**
  * Thread-safe in-memory repository for access-testing workspace objects.
  */
-public final class InMemoryAccessRepository {
+public final class InMemoryAccessRepository implements AuthStore {
     private final LinkedHashMap<String, AuthProvider> authProviders = new LinkedHashMap<>();
     private final LinkedHashMap<String, AuthProfile> authProfiles = new LinkedHashMap<>();
     private final LinkedHashMap<String, DataProfile> dataProfiles = new LinkedHashMap<>();

@@ -10,7 +10,7 @@ import dev.nquangit.corestra.access.template.AccessRequestTemplate;
 import dev.nquangit.corestra.access.template.OperationMetadata;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
-import dev.nquangit.corestra.access.auth.AuthProfile;
+import dev.nquangit.corestra.auth.AuthProfile;
 import dev.nquangit.corestra.session.SessionHeaderChoice;
 import dev.nquangit.corestra.session.SessionProfile;
 import dev.nquangit.corestra.session.SessionTargeting;

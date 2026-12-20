@@ -1,12 +1,12 @@
 package dev.nquangit.corestra.ui.access;
 
-import dev.nquangit.corestra.access.auth.AuthFallbackPolicy;
-import dev.nquangit.corestra.access.auth.AuthKeepAliveConfig;
-import dev.nquangit.corestra.access.auth.AuthProfile;
-import dev.nquangit.corestra.access.auth.AuthProvider;
-import dev.nquangit.corestra.access.auth.AuthRetryPolicy;
-import dev.nquangit.corestra.access.auth.AuthState;
-import dev.nquangit.corestra.access.auth.TotpReuse;
+import dev.nquangit.corestra.auth.AuthFallbackPolicy;
+import dev.nquangit.corestra.auth.AuthKeepAliveConfig;
+import dev.nquangit.corestra.auth.AuthProfile;
+import dev.nquangit.corestra.auth.AuthProvider;
+import dev.nquangit.corestra.auth.AuthRetryPolicy;
+import dev.nquangit.corestra.auth.AuthState;
+import dev.nquangit.corestra.auth.TotpReuse;
 import dev.nquangit.corestra.access.data.DataProfile;
 import dev.nquangit.corestra.access.evaluate.EvaluationProfile;
 import dev.nquangit.corestra.access.flow.AccessFlowTarget;
@@ -18,8 +18,8 @@ import dev.nquangit.corestra.access.template.AccessRequestTemplate;
 import dev.nquangit.corestra.access.template.AccessRequestTemplateRenderer;
 import dev.nquangit.corestra.access.template.AccessScopedVariableStoreFactory;
 import dev.nquangit.corestra.access.template.OperationMetadata;
-import dev.nquangit.corestra.access.variable.TemplateRenderer;
-import dev.nquangit.corestra.access.variable.VariableResolver;
+import dev.nquangit.corestra.variable.TemplateRenderer;
+import dev.nquangit.corestra.variable.VariableResolver;
 import dev.nquangit.corestra.flow.AggregationPlan;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowRuleSet;
@@ -129,7 +129,7 @@ class AccessUiControllerDuplicateTest {
 
     @Test
     void providerEvaluationTemplateAndFlowTargetDuplicatesPreserveEveryOtherField() {
-        var liveResend = new dev.nquangit.corestra.access.auth.LiveResendPolicy(List.of("GET", "POST"), "");
+        var liveResend = new dev.nquangit.corestra.auth.LiveResendPolicy(List.of("GET", "POST"), "");
         AuthProvider provider = new AuthProvider("prov-1", "SSO", "desc", true, "login", "refresh", "validate",
                 List.of(), List.of(), List.of(), AuthFallbackPolicy.MANUAL_ONLY, AuthRetryPolicy.NO_RETRY,
                 600L, AuthKeepAliveConfig.disabled()).withLiveResend(liveResend);

@@ -3,17 +3,17 @@ package dev.nquangit.corestra.access.persistence;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import dev.nquangit.corestra.access.auth.AuthFallbackPolicy;
-import dev.nquangit.corestra.access.auth.AuthFailureRule;
-import dev.nquangit.corestra.access.auth.AuthInjectionLocation;
-import dev.nquangit.corestra.access.auth.AuthInjectionMode;
-import dev.nquangit.corestra.access.auth.AuthInjectionRule;
-import dev.nquangit.corestra.access.auth.AuthProfile;
-import dev.nquangit.corestra.access.auth.AuthProvider;
-import dev.nquangit.corestra.access.auth.AuthRetryPolicy;
-import dev.nquangit.corestra.access.auth.AuthRuleType;
-import dev.nquangit.corestra.access.auth.AuthState;
-import dev.nquangit.corestra.access.auth.AuthSuccessRule;
+import dev.nquangit.corestra.auth.AuthFallbackPolicy;
+import dev.nquangit.corestra.auth.AuthFailureRule;
+import dev.nquangit.corestra.auth.AuthInjectionLocation;
+import dev.nquangit.corestra.auth.AuthInjectionMode;
+import dev.nquangit.corestra.auth.AuthInjectionRule;
+import dev.nquangit.corestra.auth.AuthProfile;
+import dev.nquangit.corestra.auth.AuthProvider;
+import dev.nquangit.corestra.auth.AuthRetryPolicy;
+import dev.nquangit.corestra.auth.AuthRuleType;
+import dev.nquangit.corestra.auth.AuthState;
+import dev.nquangit.corestra.auth.AuthSuccessRule;
 import dev.nquangit.corestra.access.data.DataProfile;
 import dev.nquangit.corestra.access.evaluate.EvaluationProfile;
 import dev.nquangit.corestra.access.evaluate.IndicatorType;
@@ -53,8 +53,8 @@ import dev.nquangit.corestra.access.teardown.TeardownConfig;
 import dev.nquangit.corestra.access.teardown.TeardownEvidence;
 import dev.nquangit.corestra.access.teardown.TeardownMode;
 import dev.nquangit.corestra.access.teardown.TeardownStepEvidence;
-import dev.nquangit.corestra.access.variable.ScopedVariableRef;
-import dev.nquangit.corestra.access.variable.VariableScope;
+import dev.nquangit.corestra.variable.ScopedVariableRef;
+import dev.nquangit.corestra.variable.VariableScope;
 import dev.nquangit.corestra.access.workspace.AccessWorkspace;
 import dev.nquangit.corestra.access.flow.AccessFlowTarget;
 import dev.nquangit.corestra.access.flow.FlowInjectionOverride;
@@ -129,7 +129,7 @@ class AccessWorkspaceSerializerTest {
 
     @Test
     void authProviderLiveResendPolicySurvivesEveryExportModeAndOldDocumentsLoadDefaults() {
-        var custom = new dev.nquangit.corestra.access.auth.LiveResendPolicy(List.of("GET", "PUT"), "");
+        var custom = new dev.nquangit.corestra.auth.LiveResendPolicy(List.of("GET", "PUT"), "");
         AuthProvider provider = new AuthProvider("provider", "Provider", "", true, "", "", "", List.of(), List.of(),
                 List.of(), AuthFallbackPolicy.MANUAL_ONLY, AuthRetryPolicy.NO_RETRY, 300L).withLiveResend(custom);
         AccessWorkspace workspace = AccessWorkspace.builder().authProvider(provider).build();
@@ -141,7 +141,7 @@ class AccessWorkspaceSerializerTest {
         }
         ObjectNode old = serializer.serialize(workspace, List.of(), ExportMode.FULL_EXPORT);
         old.findParents("liveResend").forEach(parent -> ((ObjectNode) parent).remove("liveResend"));
-        assertEquals(dev.nquangit.corestra.access.auth.LiveResendPolicy.defaults(),
+        assertEquals(dev.nquangit.corestra.auth.LiveResendPolicy.defaults(),
                 serializer.deserialize(old).workspace().authProviders().get("provider").liveResend());
     }
 
@@ -153,7 +153,7 @@ class AccessWorkspaceSerializerTest {
                         "accessKey={{credentials.ak}}\nsecretKey=hardcoded-sigv4-secret\nregion=us-east-1\nservice=s3",
                         AuthInjectionMode.OVERRIDE)),
                 List.of(), List.of(), AuthFallbackPolicy.MANUAL_ONLY, AuthRetryPolicy.NO_RETRY, 300L,
-                dev.nquangit.corestra.access.auth.AuthKeepAliveConfig.disabled(),
+                dev.nquangit.corestra.auth.AuthKeepAliveConfig.disabled(),
                 List.of(new dev.nquangit.corestra.flow.rule.ExtractRule("live", "Live", true,
                         dev.nquangit.corestra.flow.rule.ExtractRule.SourceSide.RESPONSE,
                         dev.nquangit.corestra.flow.rule.ExtractRule.ExtractorType.COOKIE, "session", "session",

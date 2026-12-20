@@ -1,10 +1,10 @@
 package dev.nquangit.corestra.access.runner;
 
-import dev.nquangit.corestra.access.auth.AuthFailureRule;
-import dev.nquangit.corestra.access.auth.AuthFallbackPolicy;
-import dev.nquangit.corestra.access.auth.AuthProvider;
-import dev.nquangit.corestra.access.auth.AuthRetryPolicy;
-import dev.nquangit.corestra.access.auth.AuthRuleType;
+import dev.nquangit.corestra.auth.AuthFailureRule;
+import dev.nquangit.corestra.auth.AuthFallbackPolicy;
+import dev.nquangit.corestra.auth.AuthProvider;
+import dev.nquangit.corestra.auth.AuthRetryPolicy;
+import dev.nquangit.corestra.auth.AuthRuleType;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;

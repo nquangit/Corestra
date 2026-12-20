@@ -4,9 +4,9 @@ import com.fasterxml.jackson.annotation.JsonAutoDetect;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import dev.nquangit.corestra.access.auth.AuthFailureRule;
-import dev.nquangit.corestra.access.auth.AuthRetryPolicy;
-import dev.nquangit.corestra.access.auth.AuthRuleType;
+import dev.nquangit.corestra.auth.AuthFailureRule;
+import dev.nquangit.corestra.auth.AuthRetryPolicy;
+import dev.nquangit.corestra.auth.AuthRuleType;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -31,7 +31,7 @@ public final class SessionAuthConfig {
     private final List<SessionScopeCriterion> triggerCriteria;
     private final List<AuthFailureRule> failureRules;
     private final AuthRetryPolicy retryPolicy;
-    private final dev.nquangit.corestra.access.auth.LiveResendPolicy liveResend;
+    private final dev.nquangit.corestra.auth.LiveResendPolicy liveResend;
 
     /**
      * Creates auth configuration without live re-login rules.
@@ -56,7 +56,7 @@ public final class SessionAuthConfig {
     public SessionAuthConfig(String mainAuthFlowId, long ttlSeconds, List<SessionScopeCriterion> triggerCriteria,
                              List<AuthFailureRule> failureRules, AuthRetryPolicy retryPolicy) {
         this(mainAuthFlowId, ttlSeconds, triggerCriteria, failureRules, retryPolicy,
-                dev.nquangit.corestra.access.auth.LiveResendPolicy.defaults());
+                dev.nquangit.corestra.auth.LiveResendPolicy.defaults());
     }
 
     /**
@@ -64,8 +64,8 @@ public final class SessionAuthConfig {
      */
     public SessionAuthConfig(String mainAuthFlowId, long ttlSeconds, List<SessionScopeCriterion> triggerCriteria,
                              List<AuthFailureRule> failureRules, AuthRetryPolicy retryPolicy,
-                             dev.nquangit.corestra.access.auth.LiveResendPolicy liveResend) {
-        this.liveResend = Objects.requireNonNullElseGet(liveResend, dev.nquangit.corestra.access.auth.LiveResendPolicy::defaults);
+                             dev.nquangit.corestra.auth.LiveResendPolicy liveResend) {
+        this.liveResend = Objects.requireNonNullElseGet(liveResend, dev.nquangit.corestra.auth.LiveResendPolicy::defaults);
         this.mainAuthFlowId = normalizeOptionalText(mainAuthFlowId);
         this.ttlSeconds = Math.max(0L, ttlSeconds);
         this.triggerCriteria = copyCriteria(triggerCriteria);
@@ -88,7 +88,7 @@ public final class SessionAuthConfig {
             @JsonProperty("reloginStatusCodes") String legacyStatusCodes,
             @JsonProperty("reloginBodyContains") String legacyBodyContains,
             @JsonProperty("resendAfterRelogin") Boolean legacyResend,
-            @JsonProperty("liveResend") dev.nquangit.corestra.access.auth.LiveResendPolicy liveResend) {
+            @JsonProperty("liveResend") dev.nquangit.corestra.auth.LiveResendPolicy liveResend) {
         List<AuthFailureRule> rules = failureRules != null
                 ? failureRules
                 : legacyRules(legacyStatusCodes, legacyBodyContains);
@@ -190,12 +190,12 @@ public final class SessionAuthConfig {
     }
 
     /** Returns what the Session Handler may resend after a live re-login of this standalone profile. */
-    public dev.nquangit.corestra.access.auth.LiveResendPolicy liveResend() {
+    public dev.nquangit.corestra.auth.LiveResendPolicy liveResend() {
         return liveResend;
     }
 
     /** Returns a copy with another live resend policy. */
-    public SessionAuthConfig withLiveResend(dev.nquangit.corestra.access.auth.LiveResendPolicy policy) {
+    public SessionAuthConfig withLiveResend(dev.nquangit.corestra.auth.LiveResendPolicy policy) {
         return new SessionAuthConfig(mainAuthFlowId, ttlSeconds, triggerCriteria, failureRules, retryPolicy, policy);
     }
 

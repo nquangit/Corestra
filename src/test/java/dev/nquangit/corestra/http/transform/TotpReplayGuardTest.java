@@ -1,6 +1,6 @@
 package dev.nquangit.corestra.http.transform;
 
-import dev.nquangit.corestra.access.auth.TotpReuse;
+import dev.nquangit.corestra.auth.TotpReuse;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

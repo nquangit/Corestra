@@ -291,7 +291,7 @@ class ManualTestingPanelTest {
             panel.addLane();panel.addLane();assertEquals(List.of("A1","A2","A3"),panel.lanes(manual.activeFlow().id()).stream().map(ManualLane::name).toList());
             panel.removeLane(lane(1).id());panel.addLane();
             assertEquals(List.of("A1","A3","A2"),panel.lanes(manual.activeFlow().id()).stream().map(ManualLane::name).toList());
-            accessRepo.saveAuthProfile(new dev.nquangit.corestra.access.auth.AuthProfile("a1","alice","","manual",Map.of("username","alice"),null,true));
+            accessRepo.saveAuthProfile(new dev.nquangit.corestra.auth.AuthProfile("a1","alice","","manual",Map.of("username","alice"),null,true));
             panel.addLane();assertEquals("alice",lane(3).name());});
     }
     @Test void chipsShowShortSessionLabelsAndXRemovesAfterConfirmation() throws Exception {
@@ -397,8 +397,8 @@ class ManualTestingPanelTest {
     }
     private void setRunning(boolean value){try{Method m=ManualTestingPanel.class.getDeclaredMethod("setRunning",boolean.class);m.setAccessible(true);m.invoke(panel,value);}catch(ReflectiveOperationException e){throw new AssertionError(e);}}
     @Test void changingSessionAndProfileWithKeepVariablesDropsTheOldProfileValues() throws Exception {
-        accessRepo.saveAuthProfile(new dev.nquangit.corestra.access.auth.AuthProfile("a1","Alice","","manual",Map.of("username","alice","tenant","t-alice"),null,true));
-        accessRepo.saveAuthProfile(new dev.nquangit.corestra.access.auth.AuthProfile("a2","Bob","","manual",Map.of("username","bob"),null,true));
+        accessRepo.saveAuthProfile(new dev.nquangit.corestra.auth.AuthProfile("a1","Alice","","manual",Map.of("username","alice","tenant","t-alice"),null,true));
+        accessRepo.saveAuthProfile(new dev.nquangit.corestra.auth.AuthProfile("a2","Bob","","manual",Map.of("username","bob"),null,true));
         SwingUtilities.invokeAndWait(()->{copy();panel.updateLane(withProfiles(lane(0),"a1",""));
             field("variables",DefaultTableModel.class).addRow(new String[]{"mine","x"});
             field("keepVariables",JCheckBox.class).setSelected(true);
@@ -497,7 +497,7 @@ class ManualTestingPanelTest {
     }
 
     @Test void promotionRequestUsesCommittedSnapshotLanesSwapsAndMarksWithoutSending() throws Exception {
-        accessRepo.saveAuthProfile(new dev.nquangit.corestra.access.auth.AuthProfile("a1","Alice","","manual",Map.of("username","alice"),null,true));
+        accessRepo.saveAuthProfile(new dev.nquangit.corestra.auth.AuthProfile("a1","Alice","","manual",Map.of("username","alice"),null,true));
         accessRepo.saveDataProfile(dev.nquangit.corestra.access.data.DataProfile.enabled("d1","Alice data","a1",Map.of("orderId","7")));
         SwingUtilities.invokeAndWait(()->{
             copy();panel.updateLane(withProfiles(lane(0),"a1","d1"));panel.addLane();
@@ -615,8 +615,8 @@ class ManualTestingPanelTest {
     }
 
     @Test void profileSelectorsReplaceProfileValuesKeepUserRowsAndAreRememberedPerFlow() throws Exception {
-        accessRepo.saveAuthProfile(new dev.nquangit.corestra.access.auth.AuthProfile("a1","Alice","","manual",Map.of("username","alice"),null,true));
-        accessRepo.saveAuthProfile(new dev.nquangit.corestra.access.auth.AuthProfile("a2","Bob","","manual",Map.of("username","bob"),null,true));
+        accessRepo.saveAuthProfile(new dev.nquangit.corestra.auth.AuthProfile("a1","Alice","","manual",Map.of("username","alice"),null,true));
+        accessRepo.saveAuthProfile(new dev.nquangit.corestra.auth.AuthProfile("a2","Bob","","manual",Map.of("username","bob"),null,true));
         accessRepo.saveDataProfile(dev.nquangit.corestra.access.data.DataProfile.enabled("d1","Alice data","a1",Map.of("id","7")));
         SwingUtilities.invokeAndWait(()->{
             copy(); var first=manual.activeFlow(); var vars=field("variables",DefaultTableModel.class); vars.addRow(new String[]{"mine","x"});

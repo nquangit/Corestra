@@ -3,7 +3,7 @@ package dev.nquangit.corestra.manual;
 import burp.api.montoya.persistence.PersistedObject;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.databind.JsonNode;
-import dev.nquangit.corestra.access.evaluate.JsonPathSelector;
+import dev.nquangit.corestra.http.json.JsonPathSelector;
 import com.fasterxml.jackson.core.type.TypeReference;
 
 import java.util.ArrayList;

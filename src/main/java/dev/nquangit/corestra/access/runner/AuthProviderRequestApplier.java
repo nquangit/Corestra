@@ -1,15 +1,15 @@
 package dev.nquangit.corestra.access.runner;
 
-import dev.nquangit.corestra.access.auth.AuthInjectionLocation;
-import dev.nquangit.corestra.access.auth.AuthInjectionMode;
-import dev.nquangit.corestra.access.auth.AuthInjectionRule;
-import dev.nquangit.corestra.access.auth.AuthProfile;
-import dev.nquangit.corestra.access.auth.AuthProvider;
-import dev.nquangit.corestra.access.auth.runtime.AuthInjectionRuleRenderer;
-import dev.nquangit.corestra.access.variable.RenderMode;
-import dev.nquangit.corestra.access.variable.RenderResult;
-import dev.nquangit.corestra.access.variable.ScopedVariableStore;
-import dev.nquangit.corestra.access.variable.TemplateRenderer;
+import dev.nquangit.corestra.auth.AuthInjectionLocation;
+import dev.nquangit.corestra.auth.AuthInjectionMode;
+import dev.nquangit.corestra.auth.AuthInjectionRule;
+import dev.nquangit.corestra.auth.AuthProfile;
+import dev.nquangit.corestra.auth.AuthProvider;
+import dev.nquangit.corestra.auth.runtime.AuthInjectionRuleRenderer;
+import dev.nquangit.corestra.variable.RenderMode;
+import dev.nquangit.corestra.variable.RenderResult;
+import dev.nquangit.corestra.variable.ScopedVariableStore;
+import dev.nquangit.corestra.variable.TemplateRenderer;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
 import dev.nquangit.corestra.flow.rule.InjectRule.WriteStrategy;
 import dev.nquangit.corestra.http.inject.AwsSigV4Config;

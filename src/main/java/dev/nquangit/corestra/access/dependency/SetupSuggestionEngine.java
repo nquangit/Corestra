@@ -5,8 +5,8 @@ import dev.nquangit.corestra.access.matrix.SetupAuthBinding;
 import dev.nquangit.corestra.access.matrix.SetupConfig;
 import dev.nquangit.corestra.access.matrix.SetupMode;
 import dev.nquangit.corestra.access.template.AccessRequestTemplate;
-import dev.nquangit.corestra.access.variable.RenderMode;
-import dev.nquangit.corestra.access.variable.ScopedVariableRef;
+import dev.nquangit.corestra.variable.RenderMode;
+import dev.nquangit.corestra.variable.ScopedVariableRef;
 import dev.nquangit.corestra.flow.FlowDefinition;
 
 import java.util.ArrayList;

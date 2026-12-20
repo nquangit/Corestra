@@ -1,8 +1,8 @@
 package dev.nquangit.corestra.access.scenario;
 
-import dev.nquangit.corestra.access.auth.AuthProfile;
-import dev.nquangit.corestra.access.auth.runtime.AuthEnsureResult;
-import dev.nquangit.corestra.access.auth.runtime.AuthManager;
+import dev.nquangit.corestra.auth.AuthProfile;
+import dev.nquangit.corestra.auth.runtime.AuthEnsureResult;
+import dev.nquangit.corestra.auth.runtime.AuthManager;
 import dev.nquangit.corestra.access.data.DataProfile;
 import dev.nquangit.corestra.access.id.AccessIdGenerator;
 import dev.nquangit.corestra.access.matrix.AccessTestCase;
@@ -11,7 +11,7 @@ import dev.nquangit.corestra.access.matrix.SetupAuthBinding;
 import dev.nquangit.corestra.access.matrix.SetupConfig;
 import dev.nquangit.corestra.access.matrix.SetupMode;
 import dev.nquangit.corestra.access.repository.InMemoryAccessRepository;
-import dev.nquangit.corestra.access.variable.RenderMode;
+import dev.nquangit.corestra.variable.RenderMode;
 import dev.nquangit.corestra.access.workspace.AccessWorkspace;
 import dev.nquangit.corestra.diagnostics.CorestraLog;
 import dev.nquangit.corestra.flow.FlowDefinition;

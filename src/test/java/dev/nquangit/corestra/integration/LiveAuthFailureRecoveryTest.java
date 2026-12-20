@@ -12,20 +12,20 @@ import burp.api.montoya.http.message.requests.HttpRequest;
 import burp.api.montoya.http.message.responses.HttpResponse;
 import burp.api.montoya.internal.MontoyaObjectFactory;
 import burp.api.montoya.internal.ObjectFactoryLocator;
-import dev.nquangit.corestra.access.auth.AuthFailureRule;
-import dev.nquangit.corestra.access.auth.AuthFallbackPolicy;
-import dev.nquangit.corestra.access.auth.AuthInjectionLocation;
-import dev.nquangit.corestra.access.auth.AuthInjectionMode;
-import dev.nquangit.corestra.access.auth.AuthInjectionRule;
-import dev.nquangit.corestra.access.auth.AuthProfile;
-import dev.nquangit.corestra.access.auth.AuthProvider;
-import dev.nquangit.corestra.access.auth.AuthRetryPolicy;
-import dev.nquangit.corestra.access.auth.AuthRuleType;
-import dev.nquangit.corestra.access.auth.AuthState;
-import dev.nquangit.corestra.access.auth.runtime.AuthFlowRunResult;
-import dev.nquangit.corestra.access.auth.runtime.AuthInjectionRuleRenderer;
-import dev.nquangit.corestra.access.auth.runtime.AuthManager;
-import dev.nquangit.corestra.access.auth.runtime.AuthRuleEvaluator;
+import dev.nquangit.corestra.auth.AuthFailureRule;
+import dev.nquangit.corestra.auth.AuthFallbackPolicy;
+import dev.nquangit.corestra.auth.AuthInjectionLocation;
+import dev.nquangit.corestra.auth.AuthInjectionMode;
+import dev.nquangit.corestra.auth.AuthInjectionRule;
+import dev.nquangit.corestra.auth.AuthProfile;
+import dev.nquangit.corestra.auth.AuthProvider;
+import dev.nquangit.corestra.auth.AuthRetryPolicy;
+import dev.nquangit.corestra.auth.AuthRuleType;
+import dev.nquangit.corestra.auth.AuthState;
+import dev.nquangit.corestra.auth.runtime.AuthFlowRunResult;
+import dev.nquangit.corestra.auth.runtime.AuthInjectionRuleRenderer;
+import dev.nquangit.corestra.auth.runtime.AuthManager;
+import dev.nquangit.corestra.auth.runtime.AuthRuleEvaluator;
 import dev.nquangit.corestra.access.repository.InMemoryAccessRepository;
 import dev.nquangit.corestra.diagnostics.CorestraLog;
 import dev.nquangit.corestra.flow.FlowDefinition;
@@ -184,7 +184,7 @@ class LiveAuthFailureRecoveryTest {
         SessionManager standalone = standaloneManager(AuthRetryPolicy.LOGIN_AND_RETRY_ONCE);
         SessionProfile general = repository.profile(SessionProfile.GENERAL_ID).orElseThrow();
         repository.saveProfile(general.withConfig(general.name(), general.scope(), general.authConfig().withLiveResend(
-                        new dev.nquangit.corestra.access.auth.LiveResendPolicy(List.of("*"), "/bye")),
+                        new dev.nquangit.corestra.auth.LiveResendPolicy(List.of("*"), "/bye")),
                 general.scheduler(), general.injectionRules(), general.extractionRules()));
         CorestraSessionHttpHandler handler = handler(standalone);
 

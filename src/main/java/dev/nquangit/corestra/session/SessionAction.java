@@ -1,6 +1,6 @@
 package dev.nquangit.corestra.session;
 
-import dev.nquangit.corestra.access.auth.runtime.AuthFlowPurpose;
+import dev.nquangit.corestra.auth.runtime.AuthFlowPurpose;
 
 /**
  * What a user can run on a Session profile on demand ({@link SessionManager#run}). The flow actions run exactly one

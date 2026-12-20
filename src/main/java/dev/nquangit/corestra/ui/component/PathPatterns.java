@@ -1,6 +1,6 @@
 package dev.nquangit.corestra.ui.component;
 
-import dev.nquangit.corestra.access.auth.LiveResendPolicy;
+import dev.nquangit.corestra.auth.LiveResendPolicy;
 
 import java.util.ArrayList;
 import java.util.List;

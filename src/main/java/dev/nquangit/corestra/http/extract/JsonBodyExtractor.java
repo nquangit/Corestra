@@ -5,7 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.core.JsonPointer;
 import com.jayway.jsonpath.JsonPath;
 import com.jayway.jsonpath.PathNotFoundException;
-import dev.nquangit.corestra.access.evaluate.JsonPathSelector;
+import dev.nquangit.corestra.http.json.JsonPathSelector;
 import dev.nquangit.corestra.flow.rule.ExtractRule.JsonResultMode;
 
 import java.util.Objects;

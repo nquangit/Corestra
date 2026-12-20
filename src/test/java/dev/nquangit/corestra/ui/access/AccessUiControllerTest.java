@@ -2,16 +2,16 @@ package dev.nquangit.corestra.ui.access;
 
 import burp.api.montoya.http.message.requests.HttpRequest;
 import burp.api.montoya.http.message.responses.HttpResponse;
-import dev.nquangit.corestra.access.auth.AuthProfile;
-import dev.nquangit.corestra.access.auth.AuthFallbackPolicy;
-import dev.nquangit.corestra.access.auth.AuthFailureRule;
-import dev.nquangit.corestra.access.auth.AuthInjectionLocation;
-import dev.nquangit.corestra.access.auth.AuthInjectionMode;
-import dev.nquangit.corestra.access.auth.AuthInjectionRule;
-import dev.nquangit.corestra.access.auth.AuthProvider;
-import dev.nquangit.corestra.access.auth.AuthRetryPolicy;
-import dev.nquangit.corestra.access.auth.AuthRuleType;
-import dev.nquangit.corestra.access.auth.AuthSuccessRule;
+import dev.nquangit.corestra.auth.AuthProfile;
+import dev.nquangit.corestra.auth.AuthFallbackPolicy;
+import dev.nquangit.corestra.auth.AuthFailureRule;
+import dev.nquangit.corestra.auth.AuthInjectionLocation;
+import dev.nquangit.corestra.auth.AuthInjectionMode;
+import dev.nquangit.corestra.auth.AuthInjectionRule;
+import dev.nquangit.corestra.auth.AuthProvider;
+import dev.nquangit.corestra.auth.AuthRetryPolicy;
+import dev.nquangit.corestra.auth.AuthRuleType;
+import dev.nquangit.corestra.auth.AuthSuccessRule;
 import dev.nquangit.corestra.access.data.DataProfile;
 import dev.nquangit.corestra.access.dependency.SetupSuggestionResult;
 import dev.nquangit.corestra.access.evaluate.BasicResultEvaluator;
@@ -67,12 +67,12 @@ import dev.nquangit.corestra.access.template.OperationType;
 import dev.nquangit.corestra.access.teardown.TeardownConfig;
 import dev.nquangit.corestra.access.validation.AccessValidationReport;
 import dev.nquangit.corestra.access.validation.AccessValidationSeverity;
-import dev.nquangit.corestra.access.variable.RenderMode;
-import dev.nquangit.corestra.access.variable.ScopedVariableRef;
-import dev.nquangit.corestra.access.variable.TemplateRenderer;
-import dev.nquangit.corestra.access.variable.VariableErrorType;
-import dev.nquangit.corestra.access.variable.VariableResolver;
-import dev.nquangit.corestra.access.variable.VariableScope;
+import dev.nquangit.corestra.variable.RenderMode;
+import dev.nquangit.corestra.variable.ScopedVariableRef;
+import dev.nquangit.corestra.variable.TemplateRenderer;
+import dev.nquangit.corestra.variable.VariableErrorType;
+import dev.nquangit.corestra.variable.VariableResolver;
+import dev.nquangit.corestra.variable.VariableScope;
 import dev.nquangit.corestra.flow.AggregationPlan;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowRuleSet;
@@ -296,7 +296,7 @@ class AccessUiControllerTest {
         InMemoryAccessRepository repository = new InMemoryAccessRepository();
         AccessUiController controller = controller(repository);
         repository.saveAuthProfile(new AuthProfile("auth-owner", "Owner", "user", AuthProfile.MANUAL_PROVIDER_ID,
-                Map.of(), dev.nquangit.corestra.access.auth.AuthState.empty(), true));
+                Map.of(), dev.nquangit.corestra.auth.AuthState.empty(), true));
         AccessRequestTemplate captured = controller.saveCapturedRequestTemplate(
                 "Delete order",
                 new StoredRequestTemplate("DELETE", "https", "example.test", 443, "/api/orders/4821", List.of(), ""),
@@ -375,14 +375,14 @@ class AccessUiControllerTest {
 
     @Test
     void authProfileFormPreservesPerActorCredentialsAndCachedExpiry() {
-        dev.nquangit.corestra.access.auth.AuthProfile original = new dev.nquangit.corestra.access.auth.AuthProfile(
+        dev.nquangit.corestra.auth.AuthProfile original = new dev.nquangit.corestra.auth.AuthProfile(
                 "auth-1", "Alice", "user", "provider-1",
                 Map.of("username", "alice", "password", "secret"),
-                new dev.nquangit.corestra.access.auth.AuthState(
+                new dev.nquangit.corestra.auth.AuthState(
                         Map.of("accessToken", "token-a"), Map.of(), Map.of(), 9_000L, 1_000L), true);
 
         AuthProfileFormModel model = AuthProfileFormModel.from(original);
-        dev.nquangit.corestra.access.auth.AuthProfile saved = model.toAuthProfile("auth-1");
+        dev.nquangit.corestra.auth.AuthProfile saved = model.toAuthProfile("auth-1");
 
         assertEquals(original.credentials(), saved.credentials());
         assertEquals(9_000L, saved.state().expiresAtEpochMillis());
@@ -396,7 +396,7 @@ class AccessUiControllerTest {
         AuthProfile original = new AuthProfile(
                 "auth-1", "Alice", "user", "provider-1",
                 Map.of("username", "alice", "password", "secret"),
-                new dev.nquangit.corestra.access.auth.AuthState(
+                new dev.nquangit.corestra.auth.AuthState(
                         Map.of("accessToken", "token-a"),
                         Map.of("Authorization", "Bearer token-a"),
                         Map.of("SESSION", "cookie-a"),
@@ -1458,7 +1458,7 @@ class AccessUiControllerTest {
                 "", "Alice", "user", "manual", "credentials.username", "alice");
         repository.saveAuthProfile(new AuthProfile(
                 created.id(), created.name(), created.role(), created.providerId(), created.credentials(),
-                new dev.nquangit.corestra.access.auth.AuthState(
+                new dev.nquangit.corestra.auth.AuthState(
                         Map.of("accessToken", "token"), Map.of(), Map.of(), 0L, 10L), true));
 
         AuthProfile updated = controller.saveCredentialValue(

@@ -48,11 +48,11 @@ import dev.nquangit.corestra.session.SessionManager;
 import dev.nquangit.corestra.session.SessionProfile;
 import dev.nquangit.corestra.session.SessionProfileRepository;
 import dev.nquangit.corestra.session.SessionSchedulerService;
-import dev.nquangit.corestra.access.auth.runtime.AuthFlowExecutor;
-import dev.nquangit.corestra.access.auth.runtime.AuthInjectionRuleRenderer;
-import dev.nquangit.corestra.access.auth.runtime.AuthManager;
-import dev.nquangit.corestra.access.auth.runtime.AuthRuleEvaluator;
-import dev.nquangit.corestra.access.auth.TotpReuse;
+import dev.nquangit.corestra.auth.runtime.AuthFlowExecutor;
+import dev.nquangit.corestra.auth.runtime.AuthInjectionRuleRenderer;
+import dev.nquangit.corestra.auth.runtime.AuthManager;
+import dev.nquangit.corestra.auth.runtime.AuthRuleEvaluator;
+import dev.nquangit.corestra.auth.TotpReuse;
 import dev.nquangit.corestra.access.evaluate.BasicResultEvaluator;
 import dev.nquangit.corestra.access.persistence.AccessWorkspaceProjectRepository;
 import dev.nquangit.corestra.access.repository.InMemoryAccessRepository;
@@ -68,9 +68,9 @@ import dev.nquangit.corestra.access.security.RedactionService;
 import dev.nquangit.corestra.access.teardown.TeardownFlowRunner;
 import dev.nquangit.corestra.access.template.AccessRequestTemplateRenderer;
 import dev.nquangit.corestra.access.template.AccessScopedVariableStoreFactory;
-import dev.nquangit.corestra.access.variable.DefaultRuntimeValueProvider;
-import dev.nquangit.corestra.access.variable.TemplateRenderer;
-import dev.nquangit.corestra.access.variable.VariableResolver;
+import dev.nquangit.corestra.variable.DefaultRuntimeValueProvider;
+import dev.nquangit.corestra.variable.TemplateRenderer;
+import dev.nquangit.corestra.variable.VariableResolver;
 import dev.nquangit.corestra.ui.CorestraRootPanel;
 import dev.nquangit.corestra.ui.access.AccessTestingPanel;
 import dev.nquangit.corestra.ui.access.AuthenticationPanel;
@@ -401,7 +401,7 @@ public final class CorestraBootstrap {
         DefaultWatchEngine watchEngine = new DefaultWatchEngine(watchProbeClient);
         // Multi-account watches: names from the Auth Profiles, sessions applied like a FIXED Manual Testing lane.
         java.util.function.Function<String, String> watchAccountNames = id -> accessRepository.authProfile(id)
-                .map(dev.nquangit.corestra.access.auth.AuthProfile::name).orElse(null);
+                .map(dev.nquangit.corestra.auth.AuthProfile::name).orElse(null);
         watchEngine.setActorNames(watchAccountNames);
         var watchAccounts = new dev.nquangit.corestra.integration.watch.WatchAccounts(sessionManager, injectionService, watchAccountNames);
         watchProbeClient.setAccountSession(watchAccounts);

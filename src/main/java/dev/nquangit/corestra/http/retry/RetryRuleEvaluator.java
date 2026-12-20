@@ -3,7 +3,7 @@ package dev.nquangit.corestra.http.retry;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
-import dev.nquangit.corestra.access.evaluate.JsonPathSelector;
+import dev.nquangit.corestra.http.json.JsonPathSelector;
 import dev.nquangit.corestra.flow.control.StepConditionOperator;
 
 import java.util.List;

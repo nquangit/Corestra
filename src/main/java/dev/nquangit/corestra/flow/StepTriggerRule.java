@@ -1,6 +1,6 @@
 package dev.nquangit.corestra.flow;
 
-import dev.nquangit.corestra.access.evaluate.JsonPathSelector;
+import dev.nquangit.corestra.http.json.JsonPathSelector;
 import dev.nquangit.corestra.session.SessionExecutionBinding;
 import com.fasterxml.jackson.annotation.JsonAutoDetect;
 import com.fasterxml.jackson.annotation.JsonCreator;

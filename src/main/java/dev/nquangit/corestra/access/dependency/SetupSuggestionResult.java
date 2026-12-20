@@ -1,7 +1,7 @@
 package dev.nquangit.corestra.access.dependency;
 
 import dev.nquangit.corestra.access.matrix.SetupConfig;
-import dev.nquangit.corestra.access.variable.ScopedVariableRef;
+import dev.nquangit.corestra.variable.ScopedVariableRef;
 
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;

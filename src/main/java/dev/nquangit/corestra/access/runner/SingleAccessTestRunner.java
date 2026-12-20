@@ -5,18 +5,18 @@ import burp.api.montoya.http.message.responses.HttpResponse;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
-import dev.nquangit.corestra.access.auth.AuthProfile;
-import dev.nquangit.corestra.access.auth.AuthProvider;
-import dev.nquangit.corestra.access.auth.AuthRetryPolicy;
+import dev.nquangit.corestra.auth.AuthProfile;
+import dev.nquangit.corestra.auth.AuthProvider;
+import dev.nquangit.corestra.auth.AuthRetryPolicy;
 import dev.nquangit.corestra.diagnostics.CorestraLog;
 import dev.nquangit.corestra.diagnostics.LogTrace;
-import dev.nquangit.corestra.access.auth.runtime.AuthEnsureResult;
-import dev.nquangit.corestra.access.auth.runtime.AuthManager;
+import dev.nquangit.corestra.auth.runtime.AuthEnsureResult;
+import dev.nquangit.corestra.auth.runtime.AuthManager;
 import dev.nquangit.corestra.access.data.DataProfile;
 import dev.nquangit.corestra.access.evaluate.BasicResultEvaluator;
 import dev.nquangit.corestra.access.evaluate.EvaluationProfile;
 import dev.nquangit.corestra.access.evaluate.EvaluationResult;
-import dev.nquangit.corestra.access.evaluate.JsonPathSelector;
+import dev.nquangit.corestra.http.json.JsonPathSelector;
 import dev.nquangit.corestra.access.flow.AccessFlowTarget;
 import dev.nquangit.corestra.access.flow.AccessTargetType;
 import dev.nquangit.corestra.access.flow.FlowInjectionOverride;
@@ -50,12 +50,12 @@ import dev.nquangit.corestra.access.teardown.TeardownEvidence;
 import dev.nquangit.corestra.access.teardown.TeardownFlowRunner;
 import dev.nquangit.corestra.access.teardown.TeardownMode;
 import dev.nquangit.corestra.access.teardown.TeardownRunResult;
-import dev.nquangit.corestra.access.variable.DefaultRuntimeValueProvider;
-import dev.nquangit.corestra.access.variable.RenderMode;
-import dev.nquangit.corestra.access.variable.RenderResult;
-import dev.nquangit.corestra.access.variable.ScopedVariableStore;
-import dev.nquangit.corestra.access.variable.TemplateRenderer;
-import dev.nquangit.corestra.access.variable.VariableResolver;
+import dev.nquangit.corestra.variable.DefaultRuntimeValueProvider;
+import dev.nquangit.corestra.variable.RenderMode;
+import dev.nquangit.corestra.variable.RenderResult;
+import dev.nquangit.corestra.variable.ScopedVariableStore;
+import dev.nquangit.corestra.variable.TemplateRenderer;
+import dev.nquangit.corestra.variable.VariableResolver;
 import dev.nquangit.corestra.access.workspace.AccessWorkspace;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowStep;
@@ -1496,10 +1496,10 @@ public final class SingleAccessTestRunner {
     private static void logAuthRetry(AuthProfile actor, AuthProvider provider, SentTargetRequest sent) {
         if (!CorestraLog.isEnabled(CorestraLog.Level.INFO)) return;
         try {
-            String rule = dev.nquangit.corestra.access.auth.runtime.AuthRuleMatcher.firstMatch(
-                    dev.nquangit.corestra.access.auth.runtime.AuthRuleMatcher.Rule.of(provider.failureRules()),
-                    dev.nquangit.corestra.access.auth.AuthRuleScope.TARGET,
-                    new dev.nquangit.corestra.access.auth.runtime.AuthRuleMatcher.Subject(
+            String rule = dev.nquangit.corestra.auth.runtime.AuthRuleMatcher.firstMatch(
+                    dev.nquangit.corestra.auth.runtime.AuthRuleMatcher.Rule.of(provider.failureRules()),
+                    dev.nquangit.corestra.auth.AuthRuleScope.TARGET,
+                    new dev.nquangit.corestra.auth.runtime.AuthRuleMatcher.Subject(
                             sent.response().statusCode(), sent.rawResponse(), Map.of()),
                     new ArrayList<>()).orElse("?");
             CorestraLog.info(CorestraLog.Area.ACCESS, actor.name(), "Target response matched failure rule \""
@@ -2211,7 +2211,7 @@ public final class SingleAccessTestRunner {
 
     private boolean requiresData(AccessRequestTemplate template) {
         return template.placeholders().stream()
-                .anyMatch(ref -> ref.scope() == dev.nquangit.corestra.access.variable.VariableScope.DATA);
+                .anyMatch(ref -> ref.scope() == dev.nquangit.corestra.variable.VariableScope.DATA);
     }
 
     private AccessRunResult sentFailure(

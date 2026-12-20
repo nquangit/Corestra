@@ -3,7 +3,7 @@ package dev.nquangit.corestra.access.template;
 import com.fasterxml.jackson.annotation.JsonAutoDetect;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import dev.nquangit.corestra.access.variable.ScopedVariableRef;
+import dev.nquangit.corestra.variable.ScopedVariableRef;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
 
 import java.util.LinkedHashSet;

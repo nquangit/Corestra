@@ -1,14 +1,14 @@
 package dev.nquangit.corestra.session;
 
-import dev.nquangit.corestra.access.auth.AuthInjectionLocation;
-import dev.nquangit.corestra.access.auth.AuthInjectionMode;
-import dev.nquangit.corestra.access.auth.AuthInjectionRule;
-import dev.nquangit.corestra.access.auth.AuthProfile;
-import dev.nquangit.corestra.access.auth.AuthProvider;
-import dev.nquangit.corestra.access.auth.AuthState;
-import dev.nquangit.corestra.access.auth.runtime.AuthFlowRunResult;
-import dev.nquangit.corestra.access.auth.runtime.AuthManager;
-import dev.nquangit.corestra.access.auth.runtime.AuthRuleEvaluator;
+import dev.nquangit.corestra.auth.AuthInjectionLocation;
+import dev.nquangit.corestra.auth.AuthInjectionMode;
+import dev.nquangit.corestra.auth.AuthInjectionRule;
+import dev.nquangit.corestra.auth.AuthProfile;
+import dev.nquangit.corestra.auth.AuthProvider;
+import dev.nquangit.corestra.auth.AuthState;
+import dev.nquangit.corestra.auth.runtime.AuthFlowRunResult;
+import dev.nquangit.corestra.auth.runtime.AuthManager;
+import dev.nquangit.corestra.auth.runtime.AuthRuleEvaluator;
 import dev.nquangit.corestra.access.repository.InMemoryAccessRepository;
 import dev.nquangit.corestra.flow.rule.ExtractRule;
 import dev.nquangit.corestra.flow.rule.InjectRule;
@@ -58,11 +58,11 @@ class AuthProviderLiveFeaturesTest {
 
     @Test
     void sigV4RuleWithBlankTargetAndCredentialPlaceholdersPassesProviderAnalysis() {
-        var issues = new dev.nquangit.corestra.access.auth.analysis.AuthProviderFlowAnalyzer()
+        var issues = new dev.nquangit.corestra.auth.analysis.AuthProviderFlowAnalyzer()
                 .analyze(provider(List.of(sigV4Rule()), List.of()), List.of()).issues();
 
         assertTrue(issues.stream().noneMatch(issue -> issue.detail().contains("'Sign'")
-                && issue.severity() == dev.nquangit.corestra.access.auth.analysis.AuthProviderFlowAnalyzer.Severity.ERROR), issues.toString());
+                && issue.severity() == dev.nquangit.corestra.auth.analysis.AuthProviderFlowAnalyzer.Severity.ERROR), issues.toString());
     }
 
     @Test
