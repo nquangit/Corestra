@@ -271,7 +271,7 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
             auth.setToolTipText("Run one auth action now (Run Auth Now ▾ in Session Handler)");
             auth.addActionListener(event -> SessionActionMenu.popup(sessions.actionProblems(profile.id()), this::run)
                     .show(auth, 0, auth.getHeight()));
-            actions.add(auth);
+            if (!sessions.anonymousManaged(profile)) actions.add(auth); // never logs in
             JButton open = StyledButton.ghost("Open");
             open.setToolTipText("Open in Session Handler");
             open.addActionListener(event -> openProfile.accept(profile.id()));

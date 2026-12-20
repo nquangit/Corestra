@@ -190,6 +190,7 @@ public final class SessionHandlerPanel extends JPanel {
     private JPanel injectionTab;
     private JPanel extractionTab;
     private final StatusPill statePill = new StatusPill("no session", UiPalette.Tone.MUTED);
+    private boolean anonymousSelected;
     private String statusText = " ";
     private final JPanel injectionCards = new JPanel(new CardLayout());
     private final JPanel extractionCards = new JPanel(new CardLayout());
@@ -1461,6 +1462,11 @@ public final class SessionHandlerPanel extends JPanel {
             statePill.setTone(UiPalette.Tone.INFO);
             return;
         }
+        if (anonymousSelected) {
+            statePill.setText("anonymous · removes auth");
+            statePill.setTone(UiPalette.Tone.INFO);
+            return;
+        }
         long now = System.currentTimeMillis();
         long expiresAt = stateSnapshot.expiresAt();
         boolean empty = stateSnapshot.updatedAt() <= 0L && stateSnapshot.entries().isEmpty();
@@ -1572,6 +1578,10 @@ public final class SessionHandlerPanel extends JPanel {
                     + "parameters plus well-known identity ones, never logs in and keeps no session.\n\nManaged by the Auth "
                     + "Provider: read-only but for Enabled; deleting the provider removes it." : "");
             ((java.awt.CardLayout) editorCards.getLayout()).show(editorCards, anonymous ? "anonymous" : "tabs");
+            anonymousSelected = anonymous;
+            runAuthButton.setVisible(!anonymous); // it never logs in
+            actionsButton.setVisible(!anonymous);
+            if (anonymous) updateStatePill(null);
             AuthSourceMode sourceMode = profile.linkedMode()
                     ? AuthSourceMode.LINKED_AUTH_PROFILE : AuthSourceMode.STANDALONE_FLOW;
             authSourceCombo.setSelectedItem(sourceMode);

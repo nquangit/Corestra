@@ -77,12 +77,13 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         RowActions actions = RowActions.on(table)
                 .add("Add profile", whenEditable(() -> openEditor(null)))
                 .edit(whenEditable(() -> selectedProfile().ifPresent(this::openEditor)))
-                .item("Duplicate", whenEditable(() -> duplicate(false)))
-                .item("Duplicate as blank template", whenEditable(() -> duplicate(true)))
+                .item("Duplicate", whenEditable(() -> duplicate(false))).hiddenWhen(this::anonymousSelected)
+                .item("Duplicate as blank template", whenEditable(() -> duplicate(true))).hiddenWhen(this::anonymousSelected)
                 .item("Auth actions…", () -> selectedProfile().ifPresent(this::showSessionActions))
-                .group(MenuGroup.RUN)
+                .group(MenuGroup.RUN).hiddenWhen(this::anonymousSelected)
                 .item("Clear auth state", whenEditable(() -> selectedProfile().ifPresent(this::clearState))).group(MenuGroup.DELETE)
-                .remove("Delete", whenEditable(() -> selectedProfile().ifPresent(this::deleteProfile)))
+                .hiddenWhen(this::anonymousSelected)
+                .remove("Delete", whenEditable(() -> selectedProfile().ifPresent(this::deleteProfile))).hiddenWhen(this::anonymousSelected)
                 .clearAll("auth profiles", whenEditable(this::deleteAllProfiles))
                 .install();
         EnabledToggle.install(table, 4, "Auth Profile", () -> editingEnabled, AuthenticationPanel.LOCKED,
@@ -102,6 +103,10 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
     static List<String> disableConsequences(AccessUiController controller, AuthProfile profile) {
         return DisableConsequences.profile(profile, controller.dataProfiles(), controller.testCases(),
                 controller::linkedSessionNames);
+    }
+
+    private boolean anonymousSelected() {
+        return selectedProfile().map(AuthProfile::anonymous).orElse(false);
     }
 
     private Runnable whenEditable(Runnable action) {

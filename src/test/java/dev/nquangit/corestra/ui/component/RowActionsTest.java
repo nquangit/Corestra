@@ -51,6 +51,23 @@ class RowActionsTest {
     }
 
     @Test
+    void hiddenWhenLeavesTheItemOutWhileTrue() {
+        JTable table = table(false);
+        table.setRowSelectionInterval(0, 0);
+        java.util.concurrent.atomic.AtomicBoolean hide = new java.util.concurrent.atomic.AtomicBoolean(true);
+        RowActions actions = RowActions.on(table).item("Duplicate", () -> { }).hiddenWhen(hide::get).item("Edit", () -> { });
+
+        assertEquals(1, labels(actions).size());
+        hide.set(false);
+        assertEquals(java.util.List.of("Duplicate", "Edit"), labels(actions).stream().sorted().toList());
+    }
+
+    private static java.util.List<String> labels(RowActions actions) {
+        return java.util.Arrays.stream(actions.menu().getComponents())
+                .filter(c -> c instanceof javax.swing.JMenuItem).map(c -> ((javax.swing.JMenuItem) c).getText()).toList();
+    }
+
+    @Test
     void clearAllShowsOnlyWithRowsAndRunsOnlyAfterConfirmation() {
         JTable table = table(false);
         AtomicInteger clears = new AtomicInteger();
