@@ -112,6 +112,50 @@ class ConditionActionPanelInlineEditorTest {
         assertEquals(1, asked.get());
     }
 
+    private static final StepConditionActionRule STOP_ON_401 = new StepConditionActionRule("shared-401", "Stop on 401", true,
+            ConditionMatchPolicy.ALL, List.of(ConditionActionEditorTest.status(StepConditionOperator.EQUALS, "401")), List.of());
+
+    @Test void aStepListsFlowSettingsRulesAfterItsOwnAndItsCheckBoxSkipsThemThere() throws Exception {
+        setUp(RuleEditSession.Leave.KEEP);
+        SwingUtilities.invokeAndWait(() -> {
+            controller.updateActiveFlowRules(controller.activeFlow().rules().withSharedConditionActionRules(List.of(STOP_ON_401)));
+            assertEquals(2, ConditionActionPanel.count(controller.activeFlow(), controller.selectedStep()));
+            panel.selectRow(2); // own rule, "⚙ From flow settings" header, shared rule
+            panel.toggleRule();
+            assertEquals(java.util.Set.of("s"), controller.activeFlow().rules().excludedSteps("shared-401"));
+            assertTrue(controller.activeFlow().rules().sharedConditionActionRules().getFirst().enabled(), "still on for the flow");
+            assertEquals(1, ConditionActionPanel.count(controller.activeFlow(), controller.selectedStep()));
+            panel.selectRow(2);
+            panel.toggleRule();
+            assertTrue(controller.activeFlow().rules().excludedSteps("shared-401").isEmpty());
+            panel.selectRow(1);
+            panel.toggleRule(); // the header does nothing
+            assertEquals(List.of(RETRY), rules());
+        });
+    }
+
+    @Test void theFlowSettingsPageEditsTheSharedRules() throws Exception {
+        setUp(RuleEditSession.Leave.KEEP);
+        SwingUtilities.invokeAndWait(() -> {
+            StepConditionActionRule[] excluded = {null};
+            ConditionActionPanel shared = ConditionActionPanel.forFlowSettings(controller, rule -> excluded[0] = rule);
+            shared.addRule();
+            shared.editorPage().nameField().setText("Stop");
+            shared.editorPage().addAction();
+            shared.saveEditor();
+            assertEquals(List.of("Stop"), controller.activeFlow().rules().sharedConditionActionRules().stream()
+                    .map(StepConditionActionRule::name).toList());
+            assertEquals(List.of(RETRY), rules(), "the step keeps its own rules");
+            shared.setAllEnabled(false);
+            assertFalse(controller.activeFlow().rules().sharedConditionActionRules().getFirst().enabled());
+            shared.selectRow(0);
+            shared.toggleRule();
+            assertTrue(controller.activeFlow().rules().sharedConditionActionRules().getFirst().enabled());
+            shared.clearAllRules();
+            assertTrue(controller.activeFlow().rules().sharedConditionActionRules().isEmpty());
+        });
+    }
+
     private void editFirst() {
         panel.selectRow(0);
         panel.editRule();

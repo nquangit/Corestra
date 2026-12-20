@@ -28,13 +28,15 @@ import java.util.function.Predicate;
 /**
  * Target of the selected Flowise step, edited in place: the step and a pill (Captured / Flow rule / Own rule), an
  * "Override the target for this step" check box, then either the embedded {@link TargetRuleForm} of the step's own rule
- * (auto-saved while valid) or a muted line and preview of the flow rule / captured origin used instead.
+ * (auto-saved while valid) or a muted line and preview of the flow rule / captured origin used instead. Without an
+ * override, "Use the flow target on this step" (shown when the flow has target rules) makes the step skip them all.
  */
 public final class StepTargetPanel extends JPanel {
     private final FlowWorkspaceController controller;
     final JLabel title = new JLabel(" ");
     final StatusPill source = new StatusPill("Captured", UiPalette.Tone.MUTED);
     final JCheckBox overrideBox = new JCheckBox("Override the target for this step");
+    final JCheckBox useFlowBox = new JCheckBox("Use the flow target on this step");
     final WrappedText status = new WrappedText("No step selected.", 420) {
         @Override public Color getForeground() { return UiPalette.muted(); }
     };
@@ -69,6 +71,9 @@ public final class StepTargetPanel extends JPanel {
         content.add(Box.createVerticalStrut(6));
         overrideBox.setAlignmentX(LEFT_ALIGNMENT);
         content.add(overrideBox);
+        useFlowBox.setAlignmentX(LEFT_ALIGNMENT);
+        useFlowBox.setToolTipText("Unticked: this step skips every Flow settings target rule and sends to the captured origin");
+        content.add(useFlowBox);
         content.add(Box.createVerticalStrut(2));
         status.setAlignmentX(LEFT_ALIGNMENT);
         content.add(status);
@@ -80,6 +85,7 @@ public final class StepTargetPanel extends JPanel {
         add(content, BorderLayout.NORTH);
 
         overrideBox.addActionListener(event -> setOverride(overrideBox.isSelected()));
+        useFlowBox.addActionListener(event -> setUseFlow(useFlowBox.isSelected()));
         controller.addFlowChangeListener(this::refresh);
         refresh();
     }
@@ -97,6 +103,17 @@ public final class StepTargetPanel extends JPanel {
                 controller.setSelectedStepTargetRule(null);
         }
         refresh(); // a cancelled confirm puts the check box back
+    }
+
+    /** Applies every Flow settings target rule to this step, or makes it skip them all. */
+    private void setUseFlow(boolean use) {
+        if (refreshing) return;
+        FlowDefinition flow = controller.activeFlow();
+        FlowStep step = currentStep();
+        if (flow == null || step == null) return;
+        var rules = flow.rules();
+        for (TargetRule rule : rules.targetRules()) rules = RuleSummaryPanel.withApplies(rules, rule.id(), step.id(), use);
+        controller.updateActiveFlowRules(rules);
     }
 
     /** A new own rule that sends where the step goes now: a copy of the matching flow rule, else the captured origin. */
@@ -132,6 +149,10 @@ public final class StepTargetPanel extends JPanel {
             title.setText(selected ? (flow.steps().indexOf(step) + 1) + ". " + FlowLabels.stepLabel(flow, step.id()) : " ");
             overrideBox.setEnabled(selected);
             overrideBox.setSelected(overriding);
+            boolean flowTargets = selected && flow.rules().targetRules().stream().anyMatch(TargetRule::enabled);
+            useFlowBox.setVisible(flowTargets && !overriding);
+            useFlowBox.setSelected(flowTargets && flow.rules().targetRules().stream()
+                    .filter(TargetRule::enabled).noneMatch(rule -> flow.rules().excludedSteps(rule.id()).contains(step.id())));
             TargetRule effective = overriding ? own : inherited;
             source.setText(effective == null ? "Captured" : effective == own ? "Own rule" : "Flow rule");
             source.setTone(effective == null ? UiPalette.Tone.MUTED : effective == own ? UiPalette.Tone.WARN : UiPalette.Tone.INFO);

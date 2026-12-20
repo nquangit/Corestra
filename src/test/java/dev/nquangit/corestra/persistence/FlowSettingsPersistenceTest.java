@@ -34,6 +34,20 @@ class FlowSettingsPersistenceTest {
     }
 
     @Test
+    void sharedConditionActionsAndExclusionsRoundTrip() {
+        var shared = conditionAction("shared-condition", true);
+        FlowRuleSet rules = new FlowRuleSet(List.of(), List.of(),
+                Map.of(shared.id(), List.of("s")), null, List.of(), null, List.of(shared));
+        FlowDefinition flow = flow(rules, step("s"));
+
+        FlowDefinition restored = serializer.deserialize(serializer.serialize(List.of(flow))).getFirst();
+
+        assertEquals(flow, restored);
+        assertEquals(List.of(shared), restored.rules().sharedConditionActionRules());
+        assertEquals(java.util.Set.of("s"), restored.rules().excludedSteps(shared.id()));
+    }
+
+    @Test
     void targetRulesRoundTripOnFlowAndStep() {
         dev.nquangit.corestra.flow.TargetRule flowRule = new dev.nquangit.corestra.flow.TargetRule("t", "Prod", true,
                 "re:^(.+)\\.dev\\.test$", "https://$1.test", false, dev.nquangit.corestra.flow.TargetRule.HostMode.CUSTOM,
@@ -56,28 +70,35 @@ class FlowSettingsPersistenceTest {
     void documentWithoutSettingsFieldsStillLoads() {
         String json = serializer.serialize(List.of(flow(FlowRuleSet.empty(), step("s"))))
                 .replace("\"excludedSteps\":{},", "").replace(",\"defaultVariables\":{}", "")
-                .replace("\"defaultVariables\":{},", "").replace(",\"excludedSteps\":{}", "");
+                .replace("\"defaultVariables\":{},", "").replace(",\"excludedSteps\":{}", "")
+                .replace("\"sharedConditionActionRules\":[],", "")
+                .replace(",\"sharedConditionActionRules\":[]", "");
         assertFalse(json.contains("defaultVariables"), json);
         assertFalse(json.contains("excludedSteps"), json);
+        assertFalse(json.contains("sharedConditionActionRules"), json);
 
         FlowDefinition restored = serializer.deserialize(json).getFirst();
 
         assertTrue(restored.rules().isEmpty());
         assertTrue(restored.rules().excludedSteps().isEmpty());
+        assertTrue(restored.rules().sharedConditionActionRules().isEmpty());
     }
 
     @Test
     void exportRedactsSharedInjectValuesAndDefaultVariableValues() {
         FlowExportSanitizer sanitizer = new FlowExportSanitizer(new RedactionService());
-        FlowDefinition flow = flow(settings(List.of(),
+        var sharedConditionAction = conditionAction("shared-condition", true);
+        FlowDefinition flow = flow(new FlowRuleSet(List.of(),
                 List.of(header("auth", "Authorization", "Bearer eyJhbGciOiJIUzI1NiJ9.e30.secret"), header("tpl", "X-T", "{{token}}")),
-                null, Map.of("apiKey", "sk_live_abcdef123456", "ref", "{{credentials.password}}")), step("s"));
+                null, Map.of("apiKey", "sk_live_abcdef123456", "ref", "{{credentials.password}}"),
+                List.of(), null, List.of(sharedConditionAction)), step("s"));
         for (boolean exclude : List.of(false, true)) {
             FlowRuleSet rules = sanitizer.sanitizeFlow(flow, exclude).rules();
             assertFalse(rules.sharedInjectRules().getFirst().staticValue().contains("secret"));
             assertEquals("{{token}}", rules.sharedInjectRules().get(1).staticValue());
             assertFalse(rules.defaultVariables().get("apiKey").contains("abcdef"));
             assertEquals("{{credentials.password}}", rules.defaultVariables().get("ref"));
+            assertEquals(List.of(sharedConditionAction), rules.sharedConditionActionRules());
         }
     }
 

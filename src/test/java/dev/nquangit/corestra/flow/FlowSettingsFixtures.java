@@ -1,5 +1,7 @@
 package dev.nquangit.corestra.flow;
 
+import dev.nquangit.corestra.flow.control.ConditionMatchPolicy;
+import dev.nquangit.corestra.flow.control.StepConditionActionRule;
 import dev.nquangit.corestra.flow.rule.ExtractRule;
 import dev.nquangit.corestra.flow.rule.InjectRule;
 
@@ -23,6 +25,10 @@ public final class FlowSettingsFixtures {
     public static ExtractRule bodyRegex(String id, String regex, String variable) {
         return new ExtractRule(id, id, true, ExtractRule.SourceSide.RESPONSE, ExtractRule.ExtractorType.REGEX,
                 regex, variable, List.of(), ExtractRule.RegexSource.BODY, 1);
+    }
+
+    public static StepConditionActionRule conditionAction(String id, boolean enabled) {
+        return new StepConditionActionRule(id, id, enabled, ConditionMatchPolicy.ALL, List.of(), List.of());
     }
 
     public static FlowStep step(String id, String... headers) {

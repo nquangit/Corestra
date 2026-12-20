@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.flow;
 
+import dev.nquangit.corestra.flow.control.StepConditionActionRule;
 import dev.nquangit.corestra.flow.rule.ExtractRule;
 import dev.nquangit.corestra.flow.rule.InjectRule;
 
@@ -46,9 +47,14 @@ public final class FlowStepEffective {
                 extract.add(shared);
             }
         }
-        if (inject.isEmpty() && extract.size() == step.extractRules().size()) return step;
+        List<StepConditionActionRule> conditionActions = new ArrayList<>(step.conditionActionRules());
+        for (StepConditionActionRule shared : rules.sharedConditionActionRules()) {
+            if (shared.enabled() && !rules.excludedSteps(shared.id()).contains(step.id())) conditionActions.add(shared);
+        }
+        if (inject.isEmpty() && extract.size() == step.extractRules().size()
+                && conditionActions.size() == step.conditionActionRules().size()) return step;
         inject.addAll(step.injectRules());
-        return step.withInjectRules(inject).withExtractRules(extract);
+        return step.withInjectRules(inject).withExtractRules(extract).withConditionActionRules(conditionActions);
     }
 
     /** Returns the flow with shared rules merged into each step and removed from its settings (defaults kept); idempotent. */

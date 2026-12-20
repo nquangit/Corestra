@@ -107,9 +107,9 @@ class FlowiseRailViewsTest {
                 .withTargetRule(new TargetRule("t", "Own", true, "", "https://other.test", false, null, "", null, ""));
         assertEquals(0, StepTargetPanel.count(base, plain));
         assertEquals(1, StepTargetPanel.count(base, busy));
-        assertEquals(1, ConditionActionPanel.count(busy));
-        assertEquals(0, ConditionActionPanel.count(plain));
-        assertEquals(0, ConditionActionPanel.count(null));
+        assertEquals(1, ConditionActionPanel.count(null, busy));
+        assertEquals(0, ConditionActionPanel.count(null, plain));
+        assertEquals(0, ConditionActionPanel.count(null, null));
         assertEquals(1, TriggerTab.count(busy));
         assertEquals(0, TriggerTab.count(plain));
 
