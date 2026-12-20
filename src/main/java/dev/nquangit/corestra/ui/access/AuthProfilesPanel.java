@@ -7,6 +7,7 @@ import dev.nquangit.corestra.auth.TotpReuse;
 import dev.nquangit.corestra.session.SessionAction;
 import dev.nquangit.corestra.session.SessionAuthenticationResult;
 import dev.nquangit.corestra.ui.component.BulkDelete;
+import dev.nquangit.corestra.ui.component.ActorAvatar;
 import dev.nquangit.corestra.ui.component.ChooserPopup;
 import dev.nquangit.corestra.ui.component.Drawer;
 import dev.nquangit.corestra.ui.component.EmptyHint;
@@ -15,7 +16,6 @@ import dev.nquangit.corestra.ui.component.MenuGroup;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.Section;
-import dev.nquangit.corestra.ui.component.StatusPill;
 import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.component.Toast;
 import dev.nquangit.corestra.ui.component.UiPalette;
@@ -27,54 +27,60 @@ import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
+import javax.swing.DefaultListModel;
+import javax.swing.JList;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
-import javax.swing.JTable;
 import javax.swing.JTextField;
-import javax.swing.ListSelectionModel;
 import javax.swing.SwingWorker;
-import javax.swing.table.DefaultTableModel;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.FlowLayout;
+import java.awt.Rectangle;
+import java.awt.event.MouseEvent;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 
 final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
     private static final DateTimeFormatter STATE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
             .withZone(ZoneId.systemDefault());
-    private static final int ID_COLUMN = 5;
     private final AccessUiController controller;
-    private final DefaultTableModel tableModel;
-    private final JTable table;
+    private final DefaultListModel<Object> listModel = new DefaultListModel<>();
+    private final JList<Object> list;
     private boolean editingEnabled = true;
 
     AuthProfilesPanel(AccessUiController controller) {
         super(new BorderLayout(0, 4));
         this.controller = controller;
-        tableModel = new DefaultTableModel(new Object[]{"Name", "Role", "Provider", "Auth State", "Enabled", "Id"}, 0) {
-            @Override
-            public boolean isCellEditable(int row, int column) {
-                return false;
+        list = new JList<>(listModel) {
+            @Override public void setFixedCellHeight(int height) {
+                super.setFixedCellHeight(-1); // group headings and actor rows intentionally have different heights
             }
 
-            @Override
-            public Class<?> getColumnClass(int column) {
-                return column == 4 ? Boolean.class : Object.class;
+            @Override protected void processMouseEvent(MouseEvent event) {
+                int index = locationToIndex(event.getPoint());
+                Rectangle cell = index < 0 ? null : getCellBounds(index, index);
+                if (cell != null && cell.contains(event.getPoint())
+                        && listModel.get(index) instanceof ProfileRows.Header) return;
+                super.processMouseEvent(event);
+            }
+
+            @Override public String getToolTipText(MouseEvent event) {
+                int index = locationToIndex(event.getPoint());
+                Rectangle cell = index < 0 ? null : getCellBounds(index, index);
+                if (cell == null || !cell.contains(event.getPoint())) return null;
+                Object row = listModel.get(index);
+                return row instanceof AuthProfile profile ? profileTooltip(profile) : null;
             }
         };
-        table = AccessTables.table(tableModel, "Right-click to add an auth profile (one per real actor)");
-        table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        table.setAutoCreateRowSorter(true);
-        table.getColumnModel().getColumn(3).setCellRenderer(StatusPill.renderer(
-                value -> value instanceof AuthStateLabel state ? state.tone() : UiPalette.Tone.MUTED, String::valueOf));
-        table.getColumnModel().removeColumn(table.getColumnModel().getColumn(ID_COLUMN));
-        RowActions actions = RowActions.on(table)
+        list.setSelectionModel(new ProfileRows.SelectionModel(listModel));
+        list.setCellRenderer(new ProfileRowRenderer());
+        list.setToolTipText("");
+        RowActions actions = RowActions.on(list)
                 .add("Add profile", whenEditable(() -> openEditor(null)))
                 .edit(whenEditable(() -> selectedProfile().ifPresent(this::openEditor)))
                 .item("Duplicate", whenEditable(() -> duplicate(false))).hiddenWhen(this::anonymousSelected)
@@ -84,13 +90,20 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
                 .item("Clear auth state", whenEditable(() -> selectedProfile().ifPresent(this::clearState))).group(MenuGroup.DELETE)
                 .hiddenWhen(this::anonymousSelected)
                 .remove("Delete", whenEditable(() -> selectedProfile().ifPresent(this::deleteProfile))).hiddenWhen(this::anonymousSelected)
-                .clearAll("auth profiles", whenEditable(this::deleteAllProfiles))
+                .clearAll("auth profiles", () -> controller.authProfiles().size(), whenEditable(this::deleteAllProfiles))
                 .install();
-        EnabledToggle.install(table, 4, "Auth Profile", () -> editingEnabled, AuthenticationPanel.LOCKED,
-                modelRow -> controller.authProfile((String) tableModel.getValueAt(modelRow, ID_COLUMN)).map(this::toggleRow),
+        EnabledToggle.install(list, "Auth Profile", () -> editingEnabled, AuthenticationPanel.LOCKED,
+                index -> index >= 0 && index < listModel.size() && listModel.get(index) instanceof AuthProfile profile
+                        ? java.util.Optional.of(toggleRow(profile)) : java.util.Optional.empty(),
+                (index, point) -> {
+                    if (!(listModel.get(index) instanceof AuthProfile)) return false;
+                    java.awt.Rectangle cell = list.getCellBounds(index, index);
+                    int fh = ActorAvatar.geometryFontHeight(list);
+                    return ActorAvatar.switchHit(ActorAvatar.switchBounds(cell.width, cell.height, fh), fh, point);
+                },
                 this::refresh);
         add(actions.headerBar("Auth Profiles"), BorderLayout.NORTH);
-        add(EmptyHint.wrap(table, "No auth profiles yet. Add one per real user (actor).",
+        add(EmptyHint.wrap(list, "No auth profiles yet. Add one per real user (actor).",
                 EmptyHint.action("+ Add profile", whenEditable(() -> openEditor(null)))), BorderLayout.CENTER);
         refresh();
     }
@@ -114,7 +127,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
             if (editingEnabled) {
                 action.run();
             } else {
-                Toast.show(table, AuthenticationPanel.LOCKED);
+                Toast.show(list, AuthenticationPanel.LOCKED);
             }
         };
     }
@@ -124,7 +137,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
             try {
                 AuthProfile copy = controller.duplicateAuthProfile(profile.id(), blankValues);
                 refresh();
-                AccessTables.selectId(table, ID_COLUMN, copy.id());
+                select(copy.id());
                 openEditor(copy);
             } catch (IllegalArgumentException | IllegalStateException exception) {
                 showEditError(exception);
@@ -133,9 +146,9 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
     }
 
     private void showSessionActions(AuthProfile profile) {
-        java.awt.Rectangle cell = table.getCellRect(table.getSelectedRow(), 0, true);
+        Rectangle cell = list.getCellBounds(list.getSelectedIndex(), list.getSelectedIndex());
         actionMenu(profile, () -> clearState(profile), () -> {
-        }).ifPresent(menu -> menu.show(table, cell.x + 16, cell.y + cell.height));
+        }).ifPresent(menu -> menu.show(list, cell.x + 16, cell.y + cell.height));
     }
 
     /**
@@ -169,7 +182,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
                         text = action.label() + " failed: " + cause.getMessage();
                     }
                     refresh();
-                    Toast.show(table, ChooserPopup.clip(text, 160));
+                    Toast.show(list, ChooserPopup.clip(text, 160));
                     afterRun.run();
                 }
             }.execute();
@@ -260,7 +273,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
             });
             spec.footerButtons(create);
         }
-        handle[0] = drawer.open(table, spec, form.pages(), () -> form.totpCredentials.setLive(false));
+        handle[0] = drawer.open(list, spec, form.pages(), () -> form.totpCredentials.setLive(false));
         form.totpCredentials.setLive(true); // ticks only while the TOTP page is on screen
         if (section != null) handle[0].select(section);
     }
@@ -295,7 +308,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
                 + "Delete the provider to remove this profile.");
         WrappedText body = new WrappedText(String.join("\n", lines), 620);
         body.setBorder(javax.swing.BorderFactory.createEmptyBorder(8, 10, 8, 10));
-        Drawer.open(table, new Drawer.Spec(profile.name()).key("access.authProfile")
+        Drawer.open(list, new Drawer.Spec(profile.name()).key("access.authProfile")
                 .header(enabled)
                 .body(body)
                 .footerText("Read-only · Enabled saves at once")
@@ -353,13 +366,8 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
     }
 
     private java.util.Optional<AuthProfile> selectedProfile() {
-        int row = table.getSelectedRow();
-        if (row < 0) {
-            return java.util.Optional.empty();
-        }
-        int modelRow = table.convertRowIndexToModel(row);
-        String id = (String) tableModel.getValueAt(modelRow, ID_COLUMN);
-        return controller.authProfile(id);
+        return list.getSelectedValue() instanceof AuthProfile profile
+                ? controller.authProfile(profile.id()) : java.util.Optional.empty();
     }
 
     @Override
@@ -369,7 +377,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
 
     void setEditingEnabled(boolean enabled) {
         editingEnabled = enabled;
-        table.setEnabled(enabled); // greyed while locked; actions explain why they are ignored
+        list.setEnabled(enabled); // greyed while locked; actions explain why they are ignored
     }
 
     private void showEditError(RuntimeException exception) {
@@ -377,31 +385,66 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
                 "Cannot edit Auth Profile", JOptionPane.ERROR_MESSAGE);
     }
 
+    // Rows show relative expiry ("12 min left"): repaint while shown. Stopped in removeNotify, like
+    // AuthenticationPanel's timer, so an unloaded extension is not kept alive.
+    private final javax.swing.Timer relativeTime = new javax.swing.Timer(30_000, event -> repaintRows());
+
+    private void repaintRows() {
+        list.repaint();
+    }
+
+    @Override
+    public void addNotify() {
+        super.addNotify();
+        relativeTime.start();
+    }
+
+    @Override
+    public void removeNotify() {
+        relativeTime.stop();
+        super.removeNotify();
+    }
+
     private void refresh() {
         String selected = selectedProfile().map(AuthProfile::id).orElse("");
-        tableModel.setRowCount(0);
-        List<AuthProfile> profiles = controller.authProfiles();
-        for (AuthProfile profile : profiles) {
-            tableModel.addRow(new Object[]{
-                    profile.name(),
-                    profile.role(),
-                    providerName(profile.providerId()),
-                    authState(profile, System.currentTimeMillis()),
-                    profile.enabled(),
-                    profile.id()});
+        listModel.clear();
+        ProfileRows.rows(controller.authProviders(), controller.authProfiles()).forEach(listModel::addElement);
+        if (!selected.isEmpty()) select(selected);
+    }
+
+    private void select(String id) {
+        for (int index = 0; index < listModel.size(); index++) {
+            if (listModel.get(index) instanceof AuthProfile profile && profile.id().equals(id)) {
+                list.setSelectedIndex(index);
+                list.ensureIndexIsVisible(index);
+                return;
+            }
         }
-        if (!selected.isEmpty()) AccessTables.selectId(table, ID_COLUMN, selected);
+    }
+
+    private String profileTooltip(AuthProfile profile) {
+        StringBuilder text = new StringBuilder(profile.name());
+        if (!profile.role().isBlank()) text.append("\nRole: ").append(profile.role());
+        text.append("\nProvider: ").append(providerName(profile.providerId()));
+        profile.credentials().forEach((key, value) -> text.append("\n").append(key).append("=").append(value));
+        AuthStateLabel state = authState(profile, System.currentTimeMillis());
+        text.append("\nState: ").append(state.text());
+        if (!profile.state().variables().isEmpty()) text.append("\nVariables: ").append(profile.state().variables());
+        if (!profile.state().headers().isEmpty()) text.append("\nHeaders: ").append(profile.state().headers());
+        if (!profile.state().cookies().isEmpty()) text.append("\nCookies: ").append(profile.state().cookies());
+        return Tooltips.text(text.toString());
     }
 
     private String providerName(String providerId) {
         if (AuthProfile.MANUAL_PROVIDER_ID.equals(providerId)) return "Manual";
         if (providerId.startsWith(AuthProfile.ANONYMOUS_PROVIDER_PREFIX))
             return "Anonymous · " + providerName(providerId.substring(AuthProfile.ANONYMOUS_PROVIDER_PREFIX.length()));
-        return controller.authProviders().stream()
-                .filter(provider -> provider.id().equals(providerId))
-                .map(AuthProvider::name)
-                .findFirst()
-                .orElse("Missing provider");
+        List<AuthProvider> providers = controller.authProviders();
+        List<String> labels = UniqueLabels.of(providers.stream().map(AuthProvider::name).toList());
+        for (int index = 0; index < providers.size(); index++) {
+            if (providers.get(index).id().equals(providerId)) return labels.get(index);
+        }
+        return "Missing provider";
     }
 
     /** Auth State cell: the text keeps the timestamp, the tone says valid / expired / not acquired. */

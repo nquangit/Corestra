@@ -3,11 +3,14 @@ package dev.nquangit.corestra.ui.component;
 import javax.swing.AbstractAction;
 import javax.swing.JCheckBox;
 import javax.swing.JComponent;
+import javax.swing.JList;
 import javax.swing.JOptionPane;
 import javax.swing.JTable;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 import java.awt.Component;
+import java.awt.Point;
+import java.awt.Rectangle;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
@@ -28,6 +31,8 @@ import java.util.function.Supplier;
 public final class EnabledToggle {
     /** Table client property: the model column whose clicks toggle (RowActions then skips double-click edit there). */
     public static final String COLUMN_KEY = "corestra.enabledToggleColumn";
+    /** List client property: hit test whose clicks toggle (RowActions skips double-click edit there). */
+    static final String LIST_HIT_KEY = "corestra.enabledToggleHit";
     private static final int MAX_NAMES = 5;
 
     /** Asks before disabling; true = go ahead. Replaced in tests (headless). */
@@ -91,6 +96,43 @@ public final class EnabledToggle {
             @Override
             public void actionPerformed(ActionEvent event) {
                 if (table.isEnabled()) forView.apply(table.getSelectedRow()).run();
+            }
+        });
+    }
+
+    /**
+     * Makes the painted switch in each list cell toggle its row. {@code inToggle} receives the row index and a point
+     * relative to that cell; Space toggles the selected row.
+     */
+    public static void install(JList<?> list, String what, BooleanSupplier editable, String lockedText,
+                               IntFunction<Optional<Row>> rowAt, BiPredicate<Integer, Point> inToggle,
+                               Runnable refresh) {
+        list.putClientProperty(LIST_HIT_KEY, inToggle);
+        IntFunction<Runnable> forIndex = index -> () -> {
+            if (index < 0) return;
+            if (!editable.getAsBoolean()) {
+                Toast.show(list, lockedText);
+                return;
+            }
+            rowAt.apply(index).ifPresent(row -> toggle(list, what, row, refresh));
+        };
+        list.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent event) {
+                if (event.getClickCount() != 1 || !SwingUtilities.isLeftMouseButton(event)) return;
+                int index = list.locationToIndex(event.getPoint());
+                Rectangle cell = index < 0 ? null : list.getCellBounds(index, index);
+                if (cell == null || !cell.contains(event.getPoint())) return;
+                Point relative = new Point(event.getX() - cell.x, event.getY() - cell.y);
+                if (inToggle.test(index, relative)) forIndex.apply(index).run();
+            }
+        });
+        list.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, 0),
+                "corestra.toggleEnabled");
+        list.getActionMap().put("corestra.toggleEnabled", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent event) {
+                if (list.isEnabled()) forIndex.apply(list.getSelectedIndex()).run();
             }
         });
     }

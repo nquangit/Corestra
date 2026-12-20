@@ -111,6 +111,8 @@ Không dùng endpoint thay đổi dữ liệu làm validate flow.
 
 Mở **Authentication > Auth Providers > Add**.
 
+Mỗi provider là một thẻ: icon theo kiểu đăng nhập (token, cookie, SigV4, flow; suy ra từ Injection rule), các chip **Login / Refresh / Validate / Keep-alive** (chấm xanh = đã gán flow), pill Health, TTL, số rule Inject/OK/Fail và avatar các user đang dùng (tối đa 5, phần còn lại ghi `+N`). Công tắc góc phải bật/tắt provider (tắt sẽ hỏi trước, kèm hệ quả); Space cũng bật/tắt thẻ đang chọn. Double-click hoặc Enter mở editor, chuột phải để thêm/nhân bản/xoá. Rê chuột lên thẻ để xem đủ tên flow, Fallback, Retry và danh sách user.
+
 Cách nhanh hơn: chuột phải tab flow login trong **Flowise** > **Create Auth Provider from Flow…**. Hộp thoại tạo Auth Provider mở ra với flow đó đã chọn sẵn làm **Login Flow** và tên provider lấy theo tên flow; chỉ cần điền phần còn lại rồi lưu. Mục này bị tắt khi một Access plan đang chạy.
 
 Body JSON lồng nhau (ví dụ `{"user":{"meta":{}}}`) có `}}` đứng một mình vẫn hợp lệ: Flow Contract chỉ kiểm tra placeholder `{{...}}` thật, nên flow chạy tay được trong Flowise thì cũng lưu được làm login flow.
@@ -145,6 +147,8 @@ Không dùng `jwtClaim:exp` để extract vào `expiresAt`: `exp` tính bằng g
 ## 5. Tạo đúng profile cho từng user/role
 
 Mở **Authentication > Auth Profiles > Add**.
+
+Danh sách profile được nhóm theo Auth Provider (Anonymous của provider đứng đầu nhóm, nhóm **Manual** ở cuối). Mỗi dòng: avatar (chữ viết tắt, màu theo role; cùng user mang cùng màu ở Session Handler), tên, chip role và `TOTP`, credential nhận diện (username/email/login…), pill trạng thái với thời gian tương đối (`Valid · 12 min left`, `Expired 5 min ago`; giờ đầy đủ trong tooltip) và công tắc bật/tắt. Tiêu đề nhóm không chọn được; phím ↑/↓ nhảy qua.
 
 Ví dụ Alice:
 
@@ -228,7 +232,7 @@ Tab **State** liệt kê mọi giá trị đã lưu kèm **Type** (`value` với
 
 Header debug trên response (mặc định tắt): Project > General > *Debug: add X-Corestra-Session headers to live responses* (preference của Burp, áp cho mọi project). Khi bật, mọi response live mà Session Handler xử lý sẽ có thêm (thấy trong Proxy history, Repeater, Logger): `X-Corestra-Session` (profile có session được dùng, hoặc `none (no session profile matched)`), `X-Corestra-Session-Bound` (`General -> Alice` khi profile được chọn đang bind) và `X-Corestra-Session-Detail` (`tool=…; selected-by=scope|choice; generation=…; rules=N applied, M skipped (tên rule); templates=rendered; relogin=…`). Chỉ response hiển thị trong Burp bị thêm header; request gửi tới target không đổi. Request do Corestra tự gửi (flow, Access run) không có header này.
 
-Màu trong danh sách profile: chấm xanh lá = đang bật, xanh dương = đang tắt nhưng chạy nhờ có profile bật bind vào, vòng xám (tên xám) = tắt. Profile đang bind có chip cam `→ Alice` ngay sau tên; profile đích không có chip. Rê chuột vào dòng để xem trạng thái bằng chữ.
+Danh sách profile: mỗi dòng có avatar (Linked = avatar của Auth Profile, General = quả địa cầu, Standalone = phích cắm, Linked chưa gắn user = vòng nét đứt), dòng dưới ghi nguồn (`Linked · <provider>`, `Standalone`, `Default · matched last`) và pill trạng thái session (khi danh sách quá hẹp, pill thành chấm màu trên avatar). Avatar mờ = tắt; viền xanh dương = đang tắt nhưng chạy nhờ có profile bật bind vào. Profile đang bind có chip cam `→ Alice` ngay sau tên; profile đích không có chip. Rê chuột vào dòng để xem trạng thái bằng chữ.
 
 Chọn profile ở chế độ **Linked Auth Profile**, rồi chọn linked profile khác trong dải **⇄ Session** phía trên các tab của editor (hiện ở mọi tab; chuột phải → **Bind to session…** mở đúng ô chọn này), vd. General → Alice. Dải được tô màu khi đang bind; chọn **None** hoặc bấm nút ↺ để quay về. Xem profile đích thì dải hiện **⇄ Used by** kèm nút **Release**. Profile được bind giữ nguyên scope của nó, nên traffic Proxy/Repeater/Flowise/Manual Testing vẫn rơi vào nó như cũ, nhưng mọi xử lý sau đó giống hệt Alice: injection, giá trị `{{auth.*}}`/`{{credentials.*}}`/`{{session.*}}`, login khi cần, re-login khi mất session, cập nhật state. State của General không bị đụng, nên chọn lại **None** là quay về ngay, không cần **Run auth now**.
 

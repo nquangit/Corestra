@@ -1,0 +1,247 @@
+package dev.nquangit.corestra.ui.component;
+
+import javax.swing.Icon;
+import java.awt.AlphaComposite;
+import java.awt.BasicStroke;
+import java.awt.Color;
+import java.awt.Component;
+import java.awt.Font;
+import java.awt.FontMetrics;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.Rectangle;
+import java.awt.RenderingHints;
+import java.awt.geom.Path2D;
+import java.util.Arrays;
+import java.util.Locale;
+
+/** Theme-aware Java2D avatar shared by actor and session lists. */
+public final class ActorAvatar implements Icon {
+    private enum Shape { PERSON, ANONYMOUS, GENERAL, STANDALONE, EMPTY }
+
+    private static final int[][] COLOURS = {
+            {0x2563EB, 0x3B82F6}, {0x0F766E, 0x14897F}, {0x7C3AED, 0x8B5CF6}, {0xBE185D, 0xDB2777},
+            {0xB45309, 0xC2610F}, {0x0E7490, 0x0891B2}, {0x15803D, 0x16A34A}, {0x4338CA, 0x6366F1}
+    };
+
+    private final Shape shape;
+    private final String name;
+    private final String colourKey;
+    private final int diameter;
+    private final float alpha;
+
+    private ActorAvatar(Shape shape, String name, String colourKey, int diameter, float alpha) {
+        this.shape = shape;
+        this.name = name == null ? "" : name;
+        this.colourKey = colourKey == null || colourKey.isBlank() ? this.name : colourKey;
+        this.diameter = Math.max(1, diameter);
+        this.alpha = alpha;
+    }
+
+    /** Creates an initials avatar; {@code colourKey} is normally the role, falling back to the name. */
+    public static ActorAvatar person(String name, String colourKey, int diameter) {
+        return new ActorAvatar(Shape.PERSON, name, colourKey, diameter, 1f);
+    }
+
+    /** Creates the built-in anonymous actor avatar. */
+    public static ActorAvatar anonymous(int diameter) {
+        return new ActorAvatar(Shape.ANONYMOUS, "", "", diameter, 1f);
+    }
+
+    /** Creates the General session avatar. */
+    public static ActorAvatar general(int diameter) {
+        return new ActorAvatar(Shape.GENERAL, "", "", diameter, 1f);
+    }
+
+    /** Creates the standalone-session avatar. */
+    public static ActorAvatar standalone(int diameter) {
+        return new ActorAvatar(Shape.STANDALONE, "", "", diameter, 1f);
+    }
+
+    /** Creates an unfilled dashed avatar slot. */
+    public static ActorAvatar empty(int diameter) {
+        return new ActorAvatar(Shape.EMPTY, "", "", diameter, 1f);
+    }
+
+    /** Returns the same avatar painted at reduced opacity. */
+    public ActorAvatar dimmed() {
+        return new ActorAvatar(shape, name, colourKey, diameter, 0.45f);
+    }
+
+    /** Two-character initials split on whitespace and common account-name separators. */
+    public static String initials(String name) {
+        String normalized = name == null ? "" : name.strip();
+        if (normalized.isEmpty()) return "?";
+        String[] parts = Arrays.stream(normalized.split("[\\s._@-]+"))
+                .filter(part -> !part.isEmpty()).toArray(String[]::new);
+        if (parts.length == 0) return "?";
+        if (parts.length > 1) return first(parts[0]).toUpperCase(Locale.ROOT)
+                + first(parts[1]).toUpperCase(Locale.ROOT);
+        int[] codePoints = parts[0].codePoints().limit(2).toArray();
+        String first = new String(codePoints, 0, 1).toUpperCase(Locale.ROOT);
+        return codePoints.length == 1 ? first : first + new String(codePoints, 1, 1).toLowerCase(Locale.ROOT);
+    }
+
+    private static String first(String value) {
+        return new String(Character.toChars(value.codePointAt(0)));
+    }
+
+    /** Stable role/name colour selected from eight light/dark theme pairs. */
+    public static Color colour(String key) {
+        String normalized = key == null ? "" : key.strip().toLowerCase(Locale.ROOT);
+        int[] pair = COLOURS[Math.floorMod(normalized.hashCode(), COLOURS.length)];
+        return UiTheme.pick(new Color(pair[0]), new Color(pair[1]));
+    }
+
+    /** Returns the standard enabled-switch bounds at the right edge of a list cell. */
+    public static Rectangle switchBounds(int cellWidth, int cellHeight, int fontHeight) {
+        int height = Math.max(8, Math.round(fontHeight * 0.95f));
+        int width = Math.max(height + 4, Math.round(fontHeight * 1.7f));
+        int gap = Math.max(3, fontHeight / 3);
+        return new Rectangle(Math.max(0, cellWidth - width - gap), Math.max(0, (cellHeight - height) / 2), width, height);
+    }
+
+    /**
+     * Font height every switch geometry uses, for painting and hit tests alike. Component metrics (not the
+     * Graphics', whose transform differs under HiDPI) so both sides compute the same rectangle.
+     */
+    public static int geometryFontHeight(java.awt.Component component) {
+        return component.getFontMetrics(component.getFont()).getHeight();
+    }
+
+    /** True when {@code point} hits {@code bounds}, with a small margin: the painted switch is a small target. */
+    public static boolean switchHit(Rectangle bounds, int fontHeight, java.awt.Point point) {
+        Rectangle target = new Rectangle(bounds);
+        int slack = Math.max(3, fontHeight / 4);
+        target.grow(slack, slack);
+        return target.contains(point);
+    }
+
+    /** Paints the compact enabled switch; {@code active} false (list locked) draws it faded. */
+    public static void paintSwitch(Graphics2D graphics, boolean enabled, boolean active, Rectangle bounds) {
+        Graphics2D g = (Graphics2D) graphics.create();
+        try {
+            if (!active) g.setComposite(java.awt.AlphaComposite.getInstance(java.awt.AlphaComposite.SRC_OVER, 0.45f));
+            paintSwitch(g, enabled, bounds);
+        } finally {
+            g.dispose();
+        }
+    }
+
+    private static void paintSwitch(Graphics2D graphics, boolean enabled, Rectangle bounds) {
+        int arc = bounds.height;
+        graphics.setColor(enabled ? UiPalette.accent() : UiPalette.Tone.MUTED.background());
+        graphics.fillRoundRect(bounds.x, bounds.y, bounds.width, bounds.height, arc, arc);
+        int inset = Math.max(2, bounds.height / 6);
+        int dot = Math.max(2, bounds.height - inset * 2);
+        int x = enabled ? bounds.x + bounds.width - inset - dot : bounds.x + inset;
+        if (!enabled) { // the muted track alone vanishes on Burp's dark panels: outline it, light knob
+            graphics.setColor(UiPalette.muted());
+            graphics.drawRoundRect(bounds.x, bounds.y, bounds.width - 1, bounds.height - 1, arc, arc);
+        }
+        graphics.setColor(enabled ? UiPalette.onAccent() : UiPalette.muted());
+        graphics.fillOval(x, bounds.y + inset, dot, dot);
+    }
+
+    @Override
+    public int getIconWidth() {
+        return diameter;
+    }
+
+    @Override
+    public int getIconHeight() {
+        return diameter;
+    }
+
+    @Override
+    public void paintIcon(Component component, Graphics graphics, int x, int y) {
+        Graphics2D g = (Graphics2D) graphics.create();
+        try {
+            g.setComposite(AlphaComposite.SrcOver.derive(alpha));
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            float stroke = Math.max(1f, diameter / 12f);
+            g.setStroke(new BasicStroke(stroke, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            if (shape == Shape.EMPTY) {
+                g.setColor(UiPalette.muted());
+                g.setStroke(new BasicStroke(stroke, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND,
+                        10f, new float[]{stroke * 2f, stroke * 2f}, 0f));
+                int inset = Math.max(1, Math.round(stroke));
+                g.drawOval(x + inset, y + inset, diameter - inset * 2 - 1, diameter - inset * 2 - 1);
+                return;
+            }
+            g.setColor(fill());
+            g.fillOval(x, y, diameter, diameter);
+            g.setColor(UiPalette.onAccent());
+            switch (shape) {
+                case PERSON -> paintInitials(g, x, y);
+                case ANONYMOUS -> paintAnonymous(g, x, y, stroke);
+                case GENERAL -> paintGlobe(g, x, y);
+                case STANDALONE -> paintPlug(g, x, y);
+                case EMPTY -> { }
+            }
+        } finally {
+            g.dispose();
+        }
+    }
+
+    private Color fill() {
+        return switch (shape) {
+            case PERSON -> colour(colourKey);
+            case ANONYMOUS -> UiPalette.Tone.MUTED.foreground();
+            case GENERAL -> UiTheme.pick(new Color(0x526777), new Color(0x71899B));
+            case STANDALONE -> UiTheme.pick(new Color(0xA65320), new Color(0xBD7042));
+            case EMPTY -> UiPalette.panel();
+        };
+    }
+
+    private void paintInitials(Graphics2D g, int x, int y) {
+        String text = initials(name);
+        Font base = g.getFont();
+        Font font = base.deriveFont(Font.BOLD, Math.max(7f, diameter * 0.42f));
+        g.setFont(font);
+        FontMetrics metrics = g.getFontMetrics();
+        g.drawString(text, x + (diameter - metrics.stringWidth(text)) / 2,
+                y + (diameter - metrics.getHeight()) / 2 + metrics.getAscent());
+    }
+
+    private void paintAnonymous(Graphics2D g, int x, int y, float stroke) {
+        double left = x + diameter * 0.25;
+        double right = x + diameter * 0.75;
+        double top = y + diameter * 0.28;
+        double bottom = y + diameter * 0.72;
+        Path2D body = new Path2D.Double();
+        body.moveTo(left, bottom);
+        body.lineTo(left, top + diameter * 0.12);
+        body.curveTo(left, top - diameter * 0.08, right, top - diameter * 0.08, right, top + diameter * 0.12);
+        body.lineTo(right, bottom);
+        body.quadTo(x + diameter * 0.67, y + diameter * 0.61, x + diameter * 0.58, bottom);
+        body.quadTo(x + diameter * 0.50, y + diameter * 0.61, x + diameter * 0.42, bottom);
+        body.quadTo(x + diameter * 0.33, y + diameter * 0.61, left, bottom);
+        g.draw(body);
+        int eye = Math.max(1, Math.round(stroke));
+        g.fillOval(Math.round(x + diameter * 0.37f), Math.round(y + diameter * 0.42f), eye, eye);
+        g.fillOval(Math.round(x + diameter * 0.59f), Math.round(y + diameter * 0.42f), eye, eye);
+    }
+
+    private void paintGlobe(Graphics2D g, int x, int y) {
+        int inset = Math.max(3, diameter / 5);
+        int size = diameter - inset * 2;
+        g.drawOval(x + inset, y + inset, size, size);
+        g.drawOval(x + diameter / 3, y + inset, diameter / 3, size);
+        g.drawLine(x + inset, y + diameter / 2, x + diameter - inset, y + diameter / 2);
+    }
+
+    private void paintPlug(Graphics2D g, int x, int y) {
+        int left = x + diameter / 3;
+        int right = x + diameter * 2 / 3;
+        int top = y + diameter / 4;
+        int middle = y + diameter / 2;
+        g.drawLine(left, top, left, middle);
+        g.drawLine(right, top, right, middle);
+        g.drawLine(left - diameter / 10, middle, right + diameter / 10, middle);
+        g.drawArc(left - diameter / 10, middle - diameter / 8, right - left + diameter / 5,
+                diameter / 3, 180, 180);
+        g.drawLine(x + diameter / 2, middle + diameter / 6, x + diameter / 2, y + diameter * 3 / 4);
+    }
+}

@@ -236,9 +236,14 @@ public final class RowActions {
      * @param what plural noun for the confirmation, e.g. "rules"
      */
     public RowActions clearAll(String what, Runnable action) {
+        return clearAll(what, rowCount, action);
+    }
+
+    /** Like {@link #clearAll(String, Runnable)}, with a logical count for grouped list models. */
+    public RowActions clearAll(String what, IntSupplier count, Runnable action) {
         items.add(new Item("Clear all…", () -> {
-            int count = rowCount.getAsInt();
-            if (count > 0 && confirmClear.test(count + " " + what)) action.run();
+            int size = count.getAsInt();
+            if (size > 0 && confirmClear.test(size + " " + what)) action.run();
         }, false, true, null, null, MenuGroup.DELETE));
         return this;
     }
@@ -263,6 +268,7 @@ public final class RowActions {
                 int row = rowAt.apply(event.getPoint());
                 if (row < 0 || inlineEditable(event.getPoint())) return;
                 select.accept(row);
+                if (!isSelected.test(row)) return; // grouped JLists can refuse selection of a header row
                 edit.run();
             }
         });
@@ -325,11 +331,21 @@ public final class RowActions {
     }
 
     private boolean inlineEditable(Point point) {
-        if (!(target instanceof JTable table)) return false;
-        int row = table.rowAtPoint(point);
-        int column = table.columnAtPoint(point);
-        return row >= 0 && column >= 0 && (table.isCellEditable(row, column)
-                || Integer.valueOf(table.convertColumnIndexToModel(column)).equals(table.getClientProperty(EnabledToggle.COLUMN_KEY)));
+        if (target instanceof JTable table) {
+            int row = table.rowAtPoint(point);
+            int column = table.columnAtPoint(point);
+            return row >= 0 && column >= 0 && (table.isCellEditable(row, column)
+                    || Integer.valueOf(table.convertColumnIndexToModel(column)).equals(
+                    table.getClientProperty(EnabledToggle.COLUMN_KEY)));
+        }
+        if (target instanceof JList<?> list && list.getClientProperty(EnabledToggle.LIST_HIT_KEY) instanceof java.util.function.BiPredicate<?, ?> raw) {
+            int row = list.locationToIndex(point);
+            java.awt.Rectangle cell = row < 0 ? null : list.getCellBounds(row, row);
+            if (cell == null || !cell.contains(point)) return false;
+            @SuppressWarnings("unchecked") java.util.function.BiPredicate<Integer, Point> hit = (java.util.function.BiPredicate<Integer, Point>) raw;
+            return hit.test(row, new Point(point.x - cell.x, point.y - cell.y));
+        }
+        return false;
     }
 
     private void copySelection(IntFunction<Copied> rowCopy, boolean value) {

@@ -19,6 +19,7 @@ import dev.nquangit.corestra.diagnostics.CorestraLog;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.session.SessionAction;
 import dev.nquangit.corestra.session.SessionAuthenticationResult;
+import dev.nquangit.corestra.ui.component.ActorAvatar;
 import dev.nquangit.corestra.ui.component.AwsSigV4Form;
 import dev.nquangit.corestra.ui.component.BulkDelete;
 import dev.nquangit.corestra.ui.component.ChooserPopup;
@@ -41,11 +42,13 @@ import dev.nquangit.corestra.ui.component.WrappedText;
 import javax.swing.BorderFactory;
 import javax.swing.DefaultCellEditor;
 import javax.swing.DefaultComboBoxModel;
+import javax.swing.DefaultListModel;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
+import javax.swing.JList;
 import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
@@ -54,7 +57,6 @@ import javax.swing.JSpinner;
 import javax.swing.JTable;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
-import javax.swing.ListSelectionModel;
 import javax.swing.SpinnerNumberModel;
 import javax.swing.SwingWorker;
 import javax.swing.table.DefaultTableModel;
@@ -62,45 +64,45 @@ import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.FlowLayout;
+import java.awt.Rectangle;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.awt.event.MouseMotionAdapter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Consumer;
 
 final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
-    private static final int ID_COLUMN = 10;
     private final AccessUiController controller;
-    private final DefaultTableModel tableModel;
-    private final JTable table;
+    private final DefaultListModel<AuthProvider> listModel = new DefaultListModel<>();
+    private final Map<String, ProviderCardRenderer.CardData> cardData = new HashMap<>();
+    private final JList<AuthProvider> list;
     private boolean editingEnabled = true;
 
     AuthProvidersPanel(AccessUiController controller) {
         super(new BorderLayout(0, 4));
         this.controller = controller;
-        tableModel = new DefaultTableModel(new Object[]{
-                "Name", "Enabled", "Health", "Login Flow", "Refresh Flow", "Validate Flow", "Keep-alive Flow",
-                "Fallback", "Retry", "TTL (s)", "Id"}, 0) {
-            @Override
-            public boolean isCellEditable(int row, int column) {
-                return false;
-            }
-
-            @Override
-            public Class<?> getColumnClass(int column) {
-                return column == 1 ? Boolean.class : Object.class;
+        list = new JList<>(listModel) {
+            @Override public String getToolTipText(MouseEvent event) {
+                int index = locationToIndex(event.getPoint());
+                Rectangle cell = index < 0 ? null : getCellBounds(index, index);
+                return cell != null && cell.contains(event.getPoint()) ? providerTooltip(listModel.get(index)) : null;
             }
         };
-        table = AccessTables.table(tableModel, "Right-click to add an auth provider");
-        table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        table.setAutoCreateRowSorter(true);
-        table.setToolTipText("Provider = shared login behavior; per-user credentials live in Auth Profiles.");
-        table.getColumnModel().getColumn(2).setCellRenderer(StatusPill.renderer(
-                value -> value instanceof Health health ? health.tone() : UiPalette.Tone.MUTED, String::valueOf));
-        table.getColumnModel().removeColumn(table.getColumnModel().getColumn(ID_COLUMN));
-        RowActions actions = RowActions.on(table)
+        list.setSelectionMode(javax.swing.ListSelectionModel.SINGLE_SELECTION);
+        list.setLayoutOrientation(JList.HORIZONTAL_WRAP);
+        list.setVisibleRowCount(-1);
+        updateCellSize();
+        list.addPropertyChangeListener("font", event -> updateCellSize());
+        list.setCellRenderer(new ProviderCardRenderer(provider -> cardData.get(provider.id())));
+        list.setToolTipText("");
+        installHover();
+        RowActions actions = RowActions.on(list)
                 .add("Add provider", whenEditable(() -> openEditor(null)))
                 .add("Create from flow…", whenEditable(this::createFromFlow))
                 .edit(whenEditable(() -> selectedProvider().ifPresent(this::openEditor)))
@@ -108,14 +110,26 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                 .remove("Delete", whenEditable(() -> selectedProvider().ifPresent(this::deleteProvider)))
                 .clearAll("auth providers", whenEditable(this::deleteAllProviders))
                 .install();
-        EnabledToggle.install(table, 1, "Auth Provider", () -> editingEnabled, AuthenticationPanel.LOCKED,
-                modelRow -> controller.authProvider((String) tableModel.getValueAt(modelRow, ID_COLUMN)).map(this::toggleRow),
+        EnabledToggle.install(list, "Auth Provider", () -> editingEnabled, AuthenticationPanel.LOCKED,
+                index -> index >= 0 && index < listModel.size() ? java.util.Optional.of(toggleRow(listModel.get(index)))
+                        : java.util.Optional.empty(),
+                (index, point) -> {
+                    Rectangle cell = list.getCellBounds(index, index);
+                    int fh = ActorAvatar.geometryFontHeight(list);
+                    return ActorAvatar.switchHit(ProviderCardRenderer.toggleBounds(cell.width, cell.height, fh), fh, point);
+                },
                 this::refresh);
         add(actions.headerBar("Auth Providers"), BorderLayout.NORTH);
-        add(EmptyHint.wrap(table, "No auth providers yet. A provider holds the shared login, refresh and injection.",
+        add(EmptyHint.wrap(list, "No auth providers yet. A provider holds the shared login, refresh and injection.",
                 EmptyHint.action("+ Add provider", whenEditable(() -> openEditor(null))),
                 EmptyHint.action("Create from flow…", whenEditable(this::createFromFlow))), BorderLayout.CENTER);
         refresh();
+    }
+
+    private void updateCellSize() {
+        int fh = list.getFontMetrics(list.getFont()).getHeight();
+        list.setFixedCellWidth(fh * 22);
+        list.setFixedCellHeight(Math.round(fh * 8.5f));
     }
 
     private Runnable whenEditable(Runnable action) {
@@ -123,7 +137,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
             if (editingEnabled) {
                 action.run();
             } else {
-                Toast.show(table, AuthenticationPanel.LOCKED);
+                Toast.show(list, AuthenticationPanel.LOCKED);
             }
         };
     }
@@ -146,27 +160,27 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
     }
 
     private void openEditor(AuthProvider existing) {
-        openEditor(table, controller, existing, existing == null ? null : AuthProviderFormModel.from(existing), this::refresh);
+        openEditor(list, controller, existing, existing == null ? null : AuthProviderFormModel.from(existing), this::refresh);
     }
 
     private void createFromFlow() {
         List<FlowDefinition> flows = controller.flows();
         Map<String, String> labels = flowLabels(flows);
         List<ChooserPopup.Option> options = flows.stream().map(flow -> new ChooserPopup.Option(labels.get(flow.id()),
-                "", false, false, (Runnable) () -> openEditor(table, controller, null,
+                "", false, false, (Runnable) () -> openEditor(list, controller, null,
                 AuthProviderEditor.loginFlowModel(flow), this::refresh))).toList();
         if (options.isEmpty()) {
-            Toast.info(table, "No Flowise flows yet: record the login as a flow first.");
+            Toast.info(list, "No Flowise flows yet: record the login as a flow first.");
             return;
         }
-        ChooserPopup.show(table, "Create Auth Provider from flow", "The flow becomes the login flow", options);
+        ChooserPopup.show(list, "Create Auth Provider from flow", "The flow becomes the login flow", options);
     }
 
     private void duplicate(AuthProvider provider) {
         try {
             AuthProvider copy = controller.duplicateAuthProvider(provider.id());
             refresh();
-            AccessTables.selectId(table, ID_COLUMN, copy.id());
+            select(copy.id());
             openEditor(copy);
         } catch (IllegalArgumentException | IllegalStateException exception) {
             MessageDialogs.showMessageDialog(this, exception.getMessage(), "Cannot duplicate Auth Provider",
@@ -264,13 +278,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
     }
 
     private java.util.Optional<AuthProvider> selectedProvider() {
-        int row = table.getSelectedRow();
-        if (row < 0) {
-            return java.util.Optional.empty();
-        }
-        int modelRow = table.convertRowIndexToModel(row);
-        String id = (String) tableModel.getValueAt(modelRow, ID_COLUMN);
-        return controller.authProvider(id);
+        return java.util.Optional.ofNullable(list.getSelectedValue());
     }
 
     @Override
@@ -280,30 +288,85 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
 
     void setEditingEnabled(boolean enabled) {
         editingEnabled = enabled;
-        table.setEnabled(enabled); // greyed while locked; actions explain why they are ignored
+        list.setEnabled(enabled); // greyed while locked; actions explain why they are ignored
     }
 
     private void refresh() {
         String selected = selectedProvider().map(AuthProvider::id).orElse("");
-        tableModel.setRowCount(0);
+        list.putClientProperty(ProviderCardRenderer.HOVER_KEY, null);
+        listModel.clear();
+        cardData.clear();
         List<FlowDefinition> flows = controller.flows();
         Map<String, String> flowLabels = flowLabels(flows);
         AuthProviderFlowAnalyzer analyzer = new AuthProviderFlowAnalyzer();
-        for (AuthProvider provider : controller.authProviders()) {
-            tableModel.addRow(new Object[]{
-                    provider.name(),
-                    provider.enabled(),
+        List<AuthProfile> profiles = controller.authProfiles();
+        List<AuthProvider> providers = controller.authProviders();
+        List<String> providerLabels = UniqueLabels.of(providers.stream().map(AuthProvider::name).toList());
+        for (int index = 0; index < providers.size(); index++) {
+            AuthProvider provider = providers.get(index);
+            cardData.put(provider.id(), new ProviderCardRenderer.CardData(providerLabels.get(index),
                     health(analyzer, provider, flows),
                     flowLabel(flowLabels, provider.loginFlowId()),
                     flowLabel(flowLabels, provider.refreshFlowId()),
                     flowLabel(flowLabels, provider.validateFlowId()),
                     flowLabel(flowLabels, provider.keepAlive().flowId()),
-                    EnumLabels.label(provider.fallbackPolicy()),
-                    EnumLabels.label(provider.targetRetryPolicy()),
-                    provider.stateTtlSeconds(),
-                    provider.id()});
+                    provider.injectionRules().size(), provider.successRules().size(), provider.failureRules().size(),
+                    profiles.stream().filter(profile -> !profile.anonymous())
+                            .filter(profile -> provider.id().equals(profile.providerId())).toList()));
+            listModel.addElement(provider);
         }
-        if (!selected.isEmpty()) AccessTables.selectId(table, ID_COLUMN, selected);
+        if (!selected.isEmpty()) select(selected);
+    }
+
+    private void select(String id) {
+        for (int index = 0; index < listModel.size(); index++) {
+            if (listModel.get(index).id().equals(id)) {
+                list.setSelectedIndex(index);
+                list.ensureIndexIsVisible(index);
+                return;
+            }
+        }
+    }
+
+    private void installHover() {
+        MouseMotionAdapter motion = new MouseMotionAdapter() {
+            @Override public void mouseMoved(MouseEvent event) {
+                int index = list.locationToIndex(event.getPoint());
+                Rectangle cell = index < 0 ? null : list.getCellBounds(index, index);
+                setHover(cell != null && cell.contains(event.getPoint()) ? index : -1);
+            }
+        };
+        list.addMouseMotionListener(motion);
+        list.addMouseListener(new MouseAdapter() {
+            @Override public void mouseExited(MouseEvent event) { setHover(-1); }
+        });
+    }
+
+    private void setHover(int index) {
+        Object old = list.getClientProperty(ProviderCardRenderer.HOVER_KEY);
+        if (Objects.equals(old, index < 0 ? null : index)) return;
+        list.putClientProperty(ProviderCardRenderer.HOVER_KEY, index < 0 ? null : index);
+        if (old instanceof Integer previous && previous >= 0 && previous < listModel.size()) {
+            list.repaint(list.getCellBounds(previous, previous));
+        }
+        if (index >= 0) list.repaint(list.getCellBounds(index, index));
+    }
+
+    private String providerTooltip(AuthProvider provider) {
+        ProviderCardRenderer.CardData data = cardData.get(provider.id());
+        if (data == null) return null;
+        String users = data.users().isEmpty() ? "No users" : data.users().stream().map(AuthProfile::name)
+                .collect(java.util.stream.Collectors.joining(", "));
+        return Tooltips.text(data.displayName() + "\n" + (provider.description().isBlank() ? "No description" : provider.description())
+                + "\nLogin: " + value(data.loginFlow()) + "\nRefresh: " + value(data.refreshFlow())
+                + "\nValidate: " + value(data.validateFlow()) + "\nKeep-alive: " + value(data.keepAliveFlow())
+                + "\nFallback: " + EnumLabels.label(provider.fallbackPolicy())
+                + "\nRetry: " + EnumLabels.label(provider.targetRetryPolicy())
+                + "\n" + ProviderCardRenderer.ttl(provider.stateTtlSeconds()) + "\nUsers: " + users);
+    }
+
+    private static String value(String text) {
+        return text == null || text.isBlank() ? "—" : text;
     }
 
     /** Contract status of a stored provider (the analysis is pure: it reads flows, never sends). */
