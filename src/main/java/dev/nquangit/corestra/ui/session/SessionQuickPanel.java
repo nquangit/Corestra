@@ -16,6 +16,7 @@ import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.StatusPill;
 import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.component.Toast;
+import dev.nquangit.corestra.ui.component.ActorAvatar;
 import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.ui.component.UiPalette;
 
@@ -64,7 +65,7 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
     private final SessionManager sessions;
     private final ProjectSettingsRepository settings;
     private final Consumer<String> openProfile;
-    private final JCheckBox liveSwitch = new JCheckBox("Live session handling");
+    private final JCheckBox liveSwitch = new dev.nquangit.corestra.ui.component.SwitchBox("Live session handling");
     private final JLabel liveNote = new JLabel();
     private final JPanel rows = new JPanel();
     private final Map<String, Row> rowsById = new LinkedHashMap<>();
@@ -222,7 +223,7 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
     /** One profile. */
     private final class Row extends JPanel {
         final SessionProfile profile;
-        final JCheckBox enabled = new JCheckBox();
+        final JCheckBox enabled = new dev.nquangit.corestra.ui.component.SwitchBox();
         final JLabel name = new JLabel();
         final StatusPill pill;
         final JComboBox<SessionBinds.Choice> bind = new JComboBox<>();
@@ -237,9 +238,13 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
 
             enabled.setSelected(profile.enabled());
             enabled.setToolTipText(profile.enabled() ? "On — click to turn off" : "Off — click to turn on");
-            enabled.setVerticalAlignment(JCheckBox.TOP);
             enabled.addActionListener(event -> toggleEnabled());
-            add(enabled, BorderLayout.WEST);
+            int fh = getFontMetrics(getFont()).getHeight();
+            ActorAvatar avatar = SessionHandlerPanel.avatarOf(sessions, profile, Math.round(fh * 1.9f));
+            if (!sessions.effectivelyEnabled(profile) && !profile.idleLinked()) avatar = avatar.dimmed();
+            JLabel avatarLabel = new JLabel(avatar);
+            avatarLabel.setVerticalAlignment(JLabel.TOP);
+            add(avatarLabel, BorderLayout.WEST);
 
             Status status = sessions.anonymousManaged(profile) && sessions.effectivelyEnabled(profile)
                     ? new Status("anonymous · removes auth", UiPalette.Tone.INFO)
@@ -276,6 +281,7 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
             open.setToolTipText("Open in Session Handler");
             open.addActionListener(event -> openProfile.accept(profile.id()));
             actions.add(open);
+            actions.add(enabled); // the switch sits at the right edge, as on the Authentication cards
             add(actions, BorderLayout.EAST);
         }
 

@@ -1,0 +1,84 @@
+package dev.nquangit.corestra.ui.component;
+
+import javax.swing.JCheckBox;
+import java.awt.BasicStroke;
+import java.awt.Dimension;
+import java.awt.FontMetrics;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.Insets;
+import java.awt.Rectangle;
+import java.awt.RenderingHints;
+
+/**
+ * An on/off check box drawn as the same switch as the painted cards ({@link ActorAvatar#paintSwitch}): still a
+ * {@link JCheckBox} for its model, listeners, Space key, focus and accessibility; only the look changes. For a lone
+ * on/off control (a drawer header, a quick-switch row), not for forms full of options.
+ */
+public class SwitchBox extends JCheckBox {
+    public SwitchBox() {
+        this("", false);
+    }
+
+    public SwitchBox(String text) {
+        this(text, false);
+    }
+
+    public SwitchBox(String text, boolean selected) {
+        super(text, selected);
+        setOpaque(false);
+        setFocusPainted(false);
+    }
+
+    private Rectangle track(int fontHeight) {
+        Rectangle track = ActorAvatar.switchBounds(0, getHeight(), fontHeight);
+        track.x = getInsets().left;
+        return track;
+    }
+
+    @Override
+    public Dimension getPreferredSize() {
+        if (isPreferredSizeSet()) return super.getPreferredSize();
+        FontMetrics metrics = getFontMetrics(getFont());
+        int fh = metrics.getHeight();
+        Rectangle track = ActorAvatar.switchBounds(0, 0, fh);
+        Insets insets = getInsets();
+        String text = getText();
+        int textWidth = text == null || text.isEmpty() ? 0 : Math.max(4, fh / 3) + metrics.stringWidth(text);
+        return new Dimension(insets.left + track.width + textWidth + insets.right + 2,
+                insets.top + Math.max(fh, track.height + 4) + insets.bottom);
+    }
+
+    @Override
+    public Dimension getMinimumSize() {
+        return getPreferredSize();
+    }
+
+    @Override
+    protected void paintComponent(Graphics graphics) {
+        Graphics2D g = (Graphics2D) graphics.create();
+        try {
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            int fh = ActorAvatar.geometryFontHeight(this);
+            Rectangle track = track(fh);
+            ActorAvatar.paintSwitch(g, isSelected(), isEnabled(), track);
+            if (isFocusOwner()) { // keyboard users need to see where Space goes
+                g.setColor(UiPalette.accent());
+                g.setStroke(new BasicStroke(1f));
+                g.drawRoundRect(track.x - 2, track.y - 2, track.width + 3, track.height + 3, track.height + 4,
+                        track.height + 4);
+            }
+            String text = getText();
+            if (text != null && !text.isEmpty()) {
+                g.setFont(getFont());
+                FontMetrics metrics = g.getFontMetrics();
+                g.setColor(isEnabled() ? getForeground() : UiPalette.muted());
+                int x = track.x + track.width + Math.max(4, fh / 3);
+                g.drawString(text, x, (getHeight() - metrics.getHeight()) / 2 + metrics.getAscent());
+            }
+        } finally {
+            g.dispose();
+        }
+    }
+}

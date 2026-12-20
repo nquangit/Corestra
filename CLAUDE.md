@@ -67,9 +67,9 @@ Corestra is shown, opens top-centre). Access Testing is a left stepper (`ui.acce
   "Live session handling" = `ProjectSettings.liveSessions` (absent = on): off pauses `CorestraSessionHttpHandler` (request and response:
   injection, live extraction, re-login/resend) and `CorestraSessionHandlingAction` via `setLivePaused(BooleanSupplier)` (wired in bootstrap);
   Flowise/Manual/Access sends unaffected; INFO on toggle, DEBUG per skipped request; rail `setAlert` while paused. One row per profile
-  (`SessionManager.profiles()` order): enabled box (`EnabledToggle.toggle`), name, state pill (`SessionQuickPanel.status`), provider/Standalone +
+  (`SessionManager.profiles()` order): avatar (`SessionHandlerPanel.avatarOf`, shared with the list), name, state pill (`SessionQuickPanel.status`), provider/Standalone +
   `lastAuthChange`, ⇄ bind combo (`ui.session.SessionBinds`, shared with Session Handler's strip), ▶ Auth ▾ (`SessionActionMenu`, SwingWorker),
-  Open (`SessionHandlerPanel.selectProfile`). Rebuilds on profile events (coalesced) and every 30 s while showing.
+  Open (`SessionHandlerPanel.selectProfile`), enabled switch at the right edge (`SwitchBox`, `EnabledToggle.toggle`). Rebuilds on profile events (coalesced) and every 30 s while showing.
 - **Log** view (`ui.log.LogPanel`, rail) shows `diagnostics.CorestraLog`, the only runtime log — **never use `api.logging()`**
   (only exception: the "Corestra <version> loaded" line bootstrap writes to Burp's Extensions output). Levels ERROR/WARN/INFO/DEBUG; record level = Burp preference
   `corestra.log.level` (default INFO). Static helpers `CorestraLog.error/warn/info(area, source, message, details)`,
@@ -401,8 +401,10 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   (`AccessTabPanel.tabActions`, FlatLaf trailing component), no title row. Auth Profile "Open session profile" ↔ Session
   profile "Open Auth Profile" (wired in bootstrap); Session Handler list = two-line avatar rows
   (`SessionHandlerPanel.ProfileCellRenderer`, `text()` unchanged). Avatars via `ui.component.ActorAvatar` (initials, colour by
-  role else name, glyphs for anonymous/General/standalone/empty slot). Switches only inside painted cards/rows (forms and drawers keep
-  JCheckBox): `ActorAvatar.switchBounds`/`switchHit`/`geometryFontHeight` are shared by paint and hit test, list toggles via
+  role else name, glyphs for anonymous/General/standalone/empty slot). Switches only inside painted cards/rows and for a lone on/off
+  control (`ui.component.SwitchBox` = a JCheckBox painted as the switch: drawer header Enabled, Sessions view rows and
+  live switch; forms full of options keep JCheckBox). Drawer titles take `Drawer.Spec.icon` (provider kind glyph
+  `ProviderCardRenderer.kindIcon`, profile avatar): `ActorAvatar.switchBounds`/`switchHit`/`geometryFontHeight` are shared by paint and hit test, list toggles via
   `EnabledToggle.install(JList, …, inToggle, …)` (RowActions skips double-click edit on the switch).
 - Names (flow tabs, steps) rename inline via `ui.component.InlineEditor` (Enter/focus-out commit, Esc cancel).
 - Flow groups (Repeater-style): `flow.FlowGroup` in `ProjectSettings.flowGroups` (FlowDefinition unchanged); pure ops + tab

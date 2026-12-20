@@ -75,6 +75,26 @@ public final class ProviderCardRenderer extends JComponent implements ListCellRe
         return hints.at(this, point, this::paintComponent);
     }
 
+    /** The card's kind glyph on its tinted tile, as an icon (drawer titles). */
+    static javax.swing.Icon kindIcon(AuthProvider provider, int size) {
+        Kind kind = kind(provider);
+        return new javax.swing.Icon() {
+            @Override public void paintIcon(Component c, java.awt.Graphics graphics, int x, int y) {
+                Graphics2D g = (Graphics2D) graphics.create();
+                try {
+                    g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                    g.setColor(withAlpha(kindColor(kind), UiTheme.isDark() ? 64 : 30));
+                    g.fillRoundRect(x, y, size, size, size / 3, size / 3);
+                    paintKind(g, kind, kindColor(kind), x, y, size);
+                } finally {
+                    g.dispose();
+                }
+            }
+            @Override public int getIconWidth() { return size; }
+            @Override public int getIconHeight() { return size; }
+        };
+    }
+
     static String kindHint(Kind kind) {
         return switch (kind) {
             case SIGV4 -> "Signs requests with AWS SigV4";

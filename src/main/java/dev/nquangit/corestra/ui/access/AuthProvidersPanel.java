@@ -222,7 +222,9 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
         form.testLogin(controller, savedId, () -> drawer[0].saveIfChanged(form.header()));
         EnabledToggle.confirmUntick(form.enabled, () -> savedId[0].isEmpty() || !stored[0].enabled() ? null
                 : EnabledToggle.disableMessage("Auth Provider", stored[0].name(), disableConsequences(controller, savedId[0])));
+        int iconSize = Math.round(anchor.getFontMetrics(anchor.getFont()).getHeight() * 1.5f);
         Drawer.Spec spec = new Drawer.Spec(existing == null ? "New Auth Provider" : existing.name()).key("access.authProvider")
+                .icon(existing == null ? null : ProviderCardRenderer.kindIcon(existing, iconSize))
                 .header(form.header(), drawer[0].statePill())
                 .sections(form.sections())
                 .footerText(RecordDrawer.footer())
@@ -405,7 +407,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
     static final class AuthProviderFormPanel extends JPanel {
         private final JTextField name = new JTextField(28);
         private final JTextField description = new JTextField(28);
-        final JCheckBox enabled = new JCheckBox("Enabled", true);
+        final JCheckBox enabled = new dev.nquangit.corestra.ui.component.SwitchBox("Enabled", true);
         private final JComboBox<FlowOption> loginFlow = new JComboBox<>();
         private final JComboBox<FlowOption> refreshFlow = new JComboBox<>();
         private final JComboBox<FlowOption> validateFlow = new JComboBox<>();
