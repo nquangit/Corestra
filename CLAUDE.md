@@ -390,6 +390,14 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   Profiles also "Duplicate as blank template" (keys kept, values cleared, saved disabled).
   Enabled columns toggle in place via `ui.component.EnabledToggle.install` (click/Space; off asks with consequences from
   `ui.access.DisableConsequences`; drawers keep one header Enabled checkbox, `confirmUntick`).
+- Authentication lists are painted JLists, not tables: Auth Providers = card grid (`HORIZONTAL_WRAP`, `ui.access.ProviderCardRenderer`:
+  kind glyph inferred from injection rules, Login/Refresh/Validate/Keep-alive chips, Health pill, rule counts, "Used by" avatars);
+  Auth Profiles = two-line rows grouped by provider (`ProfileRows.rows` header items, `ProfileRows.SelectionModel` skips headers;
+  `ProfileRowRenderer`, pill = relative expiry, 30 s repaint while shown); Session Handler list = two-line avatar rows
+  (`SessionHandlerPanel.ProfileCellRenderer`, `text()` unchanged). Avatars via `ui.component.ActorAvatar` (initials, colour by
+  role else name, glyphs for anonymous/General/standalone/empty slot). Switches only inside painted cards/rows (forms and drawers keep
+  JCheckBox): `ActorAvatar.switchBounds`/`switchHit`/`geometryFontHeight` are shared by paint and hit test, list toggles via
+  `EnabledToggle.install(JList, …, inToggle, …)` (RowActions skips double-click edit on the switch).
 - Names (flow tabs, steps) rename inline via `ui.component.InlineEditor` (Enter/focus-out commit, Esc cancel).
 - Flow groups (Repeater-style): `flow.FlowGroup` in `ProjectSettings.flowGroups` (FlowDefinition unchanged); pure ops + tab
   layout in `flow.FlowGroups` (`layout` → Label/Tab entries, collapsed group keeps the active flow). `FlowTabsPanel` maps tab
