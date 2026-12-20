@@ -325,9 +325,10 @@ public final class CorestraBootstrap {
         sessionHandlerPanel.setAuthProviderOpener(providerId -> dev.nquangit.corestra.ui.access.AuthProviderEditor
                 .open(sessionHandlerPanel, accessUiController, providerId));
         sessionHandlerPanel.setSchedulerSnapshot(sessionSchedulerService::snapshot);
-        // Every new actor gets a disabled Session Handler profile selected by its X-Corestra-User header.
+        // Every new actor gets a Session Handler profile selected by its X-Corestra-User header: disabled, except an
+        // Auth Provider's Anonymous profile (it only removes auth, so it starts on).
         accessUiController.setAuthProfileCreatedListener(profile -> sessionManager
-                .createLinkedProfile(profile.id(), profile.name())
+                .createLinkedProfile(profile.id(), profile.name(), profile.anonymous())
                 .ifPresent(created -> javax.swing.SwingUtilities.invokeLater(sessionHandlerPanel::refreshProfiles)));
         // Renaming the actor renames its linked Session profile and X-Corestra-User rule while they are still generated.
         accessUiController.setAuthProfileRenamedListener((before, after) -> {
@@ -356,6 +357,15 @@ public final class CorestraBootstrap {
                 javax.swing.SwingUtilities.invokeLater(sessionHandlerPanel::refreshProfiles);
             }
         });
+        // Projects made before Anonymous profiles: every Auth Provider gets its own now (idempotent).
+        try {
+            int anonymous = accessUiController.ensureAnonymousProfiles();
+            if (anonymous > 0) dev.nquangit.corestra.diagnostics.CorestraLog.info(dev.nquangit.corestra.diagnostics.CorestraLog.Area.AUTH, "Anonymous profiles",
+                    "Created or renamed " + anonymous + " Anonymous profile(s) of Auth Providers", null);
+        } catch (RuntimeException failure) {
+            dev.nquangit.corestra.diagnostics.CorestraLog.warn(dev.nquangit.corestra.diagnostics.CorestraLog.Area.AUTH, "Anonymous profiles", "Could not create Anonymous profiles",
+                    dev.nquangit.corestra.diagnostics.CorestraLog.describe(failure));
+        }
         FlowRepository manualRepository = new FlowRepository(api.persistence(), serializer, migration,
                 dev.nquangit.corestra.config.CorestraSettingsKeys.MANUAL_FLOWS_DOCUMENT);
         var manualTransport = new dev.nquangit.corestra.manual.ManualSessionHttpClient(routingHttpClient, sessionManager,

@@ -289,6 +289,6 @@ public final class ScenarioManager {
     }
 
     private boolean isManual(AuthProfile authProfile) {
-        return authProfile.providerId().isBlank() || AuthProfile.MANUAL_PROVIDER_ID.equals(authProfile.providerId());
+        return authProfile.manualAuth(); // manual and Anonymous profiles never log in
     }
 }

@@ -468,7 +468,58 @@ public final class AccessUiController {
         String id = normalizeExistingOrNew(existingId, "provider");
         AuthProvider provider = form.toAuthProvider(id);
         repository.saveAuthProvider(provider);
+        ensureAnonymousProfile(provider);
         return provider;
+    }
+
+    /** Name of an Auth Provider's Anonymous profile. */
+    public static String anonymousName(String providerName) {
+        return "Anonymous - " + providerName.strip();
+    }
+
+    /**
+     * Gives every Auth Provider its Anonymous profile (created enabled, named after the provider); run at load so
+     * projects made before Anonymous profiles get theirs. Returns how many were created or renamed.
+     */
+    public int ensureAnonymousProfiles() {
+        int changed = 0;
+        for (AuthProvider provider : repository.authProviders()) if (ensureAnonymousProfile(provider)) changed++;
+        return changed;
+    }
+
+    /** Creates {@code provider}'s Anonymous profile, or renames it after the provider; true when something changed. */
+    private boolean ensureAnonymousProfile(AuthProvider provider) {
+        AuthProfile existing = repository.authProfiles().stream()
+                .filter(profile -> profile.anonymous() && profile.anonymousOf().equals(provider.id())).findFirst().orElse(null);
+        List<String> taken = repository.authProfiles().stream().filter(profile -> profile != existing)
+                .map(AuthProfile::name).toList();
+        String base = anonymousName(provider.name());
+        String name = base;
+        for (int n = 2; taken.contains(name); n++) name = base + " (" + n + ")";
+        if (existing == null) {
+            AuthProfile created = AuthProfile.anonymous(idGenerator.newId("auth"), name, provider.id(), true);
+            repository.saveAuthProfile(created);
+            notifyAuthProfileCreated(created);
+            return true;
+        }
+        if (existing.name().equals(name)) return false;
+        AuthProfile renamed = new AuthProfile(existing.id(), name, existing.role(), existing.providerId(),
+                existing.credentials(), existing.state(), existing.enabled(), existing.totpReuse());
+        repository.saveAuthProfile(renamed);
+        try {
+            authProfileRenamedListener.accept(existing, renamed);
+        } catch (RuntimeException ignored) {
+            // The rename is saved; a failing follow-up must not report the save as failed.
+        }
+        return true;
+    }
+
+    /** Refuses an edit of a managed Anonymous profile. */
+    private static void requireNotAnonymous(AuthProfile profile, String action) {
+        if (profile.anonymous()) {
+            throw new IllegalArgumentException("'" + profile.name() + "' is managed by its Auth Provider: it cannot be "
+                    + action + ". Only Enabled can change; delete the provider to remove it.");
+        }
     }
 
     /**
@@ -479,7 +530,15 @@ public final class AccessUiController {
      */
     public boolean deleteAuthProvider(String id) {
         ensureEditable();
-        return repository.deleteAuthProvider(id);
+        boolean deleted = repository.deleteAuthProvider(id);
+        if (deleted) {
+            String providerId = id.strip();
+            repository.authProfiles().stream()
+                    .filter(profile -> profile.anonymous() && profile.anonymousOf().equals(providerId))
+                    .map(AuthProfile::id).toList()
+                    .forEach(this::removeAuthProfile); // its Anonymous profile goes with it
+        }
+        return deleted;
     }
 
     /**
@@ -493,8 +552,15 @@ public final class AccessUiController {
         ensureEditable();
         Objects.requireNonNull(form, "form");
         String id = normalizeExistingOrNew(existingId, "auth");
-        AuthProfile profile = form.toAuthProfile(id);
         Optional<AuthProfile> previous = repository.authProfile(id);
+        if (previous.isPresent() && previous.get().anonymous()) { // managed by its provider: only Enabled changes
+            AuthProfile p = previous.get();
+            AuthProfile kept = new AuthProfile(p.id(), p.name(), p.role(), p.providerId(), p.credentials(), p.state(),
+                    form.enabled(), p.totpReuse());
+            repository.saveAuthProfile(kept);
+            return kept;
+        }
+        AuthProfile profile = form.toAuthProfile(id);
         repository.saveAuthProfile(profile);
         if (previous.isEmpty()) notifyAuthProfileCreated(profile);
         else if (!previous.get().name().equals(profile.name())) {
@@ -545,6 +611,7 @@ public final class AccessUiController {
                 ? null
                 : repository.authProfile(existingId.strip()).orElseThrow(
                         () -> new IllegalArgumentException("Auth profile not found: " + existingId));
+        if (current != null) requireNotAnonymous(current, "given credentials");
         LinkedHashMap<String, String> credentials = new LinkedHashMap<>(
                 current == null ? Map.of() : current.credentials());
         credentials.put(key, Objects.requireNonNullElse(value, ""));
@@ -574,6 +641,7 @@ public final class AccessUiController {
         }
         AuthProfile current = repository.authProfile(normalizedId)
                 .orElseThrow(() -> new IllegalArgumentException("Auth profile not found: " + id));
+        if (current.anonymous()) return current; // keeps no state
         AuthProfile cleared = new AuthProfile(
                 current.id(), current.name(), current.role(), current.providerId(), current.credentials(),
                 dev.nquangit.corestra.auth.AuthState.empty(), current.enabled(), current.totpReuse());
@@ -589,6 +657,14 @@ public final class AccessUiController {
      */
     public boolean deleteAuthProfile(String id) {
         ensureEditable();
+        AuthProfile existing = repository.authProfile(id == null ? "" : id.strip()).orElse(null);
+        if (existing != null && existing.anonymous() && repository.authProvider(existing.anonymousOf()).isPresent()) {
+            requireNotAnonymous(existing, "deleted on its own");
+        }
+        return removeAuthProfile(id);
+    }
+
+    private boolean removeAuthProfile(String id) {
         boolean deleted = repository.deleteAuthProfile(id);
         if (deleted) {
             try {
@@ -1372,6 +1448,7 @@ public final class AccessUiController {
                 p.injectionRules(), p.successRules(), p.failureRules(), p.fallbackPolicy(), p.targetRetryPolicy(),
                 p.stateTtlSeconds(), p.keepAlive(), p.liveExtractRules(), p.liveResend());
         repository.insertAuthProviderAfter(p.id(), copy);
+        ensureAnonymousProfile(copy);
         return copy;
     }
 
@@ -1384,6 +1461,7 @@ public final class AccessUiController {
         ensureEditable();
         AuthProfile p = repository.authProfile(id)
                 .orElseThrow(() -> new IllegalArgumentException("Auth profile not found: " + id));
+        requireNotAnonymous(p, "duplicated");
         String name = Duplicates.copyName(p.name(), repository.authProfiles().stream().map(AuthProfile::name).toList());
         AuthProfile copy = blankValues
                 ? new AuthProfile(idGenerator.newId("auth"), name, p.role(), p.providerId(), blank(p.credentials()),
@@ -2189,7 +2267,7 @@ public final class AccessUiController {
     }
 
     private static boolean isManual(AuthProfile profile) {
-        return profile.providerId().isBlank() || AuthProfile.MANUAL_PROVIDER_ID.equals(profile.providerId());
+        return profile.manualAuth(); // manual and Anonymous profiles never log in
     }
 
     private void ensureEditable() {

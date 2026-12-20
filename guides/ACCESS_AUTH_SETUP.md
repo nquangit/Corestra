@@ -13,6 +13,23 @@ Corestra tách xác thực thành hai đối tượng:
 
 Một provider có thể dùng chung cho nhiều profile. Ví dụ `Retail Web Login` dùng chung cho Alice và Bob, nhưng mỗi profile có `credentials.username`, `credentials.password`, token, cookie và thời điểm hết hạn riêng.
 
+### Profile Anonymous của mỗi provider
+
+Mỗi Auth Provider tự có một Auth Profile **Anonymous - <tên provider>** (role `anonymous`) và Session profile
+cùng tên (**bật sẵn**, scope theo header `X-Corestra-User: Anonymous - <tên provider>`). Tạo, nhân bản hay đổi
+tên provider thì profile này được tạo/đổi tên theo; project cũ được tạo bù khi mở; xoá provider thì xoá luôn.
+
+Profile này làm **ngược** profile thường: không login, không giữ session, và khi gửi request thì **xoá** auth thay
+vì chèn: mọi header/cookie/query param mà injection rule của provider ghi (AWS SigV4 → `Authorization`,
+`X-Amz-Date`, `X-Amz-Security-Token`, `X-Amz-Content-Sha256`), cộng các tên identity mặc định như khi Access
+chạy (`Authorization`, `X-API-Key`, `X-Auth-Token`…, query `access_token`/`api_key`…, cookie có tên kiểu
+session/sid/token/auth/jwt/remember; cookie CSRF/XSRF được giữ). Vẫn chạy khi provider bị tắt.
+
+- Dùng được ở mọi nơi nhận actor: Matrix (chiến lược Anonymous tự nhận ra), lane Manual Testing, Watch accounts,
+  Ctrl+Alt+S. Muốn bỏ auth khỏi traffic của profile khác thì **⇄ bind** profile đó sang Anonymous.
+- **Read-only**: chỉ đổi được **Enabled** (và bind). Không sửa, xoá riêng, nhân bản hay thêm credential; Clear all
+  bỏ qua nó.
+
 Khi chạy một Matrix row, Corestra lấy `Target Auth Profile` của row, khóa theo profile ID, bảo đảm auth state của profile đó, inject state vào target request rồi mới gửi request. Access Testing dùng transport cách ly actor nên Project Session Handler không ghi đè credential của actor đang chọn.
 
 ## 2. Chuẩn bị login flow trong Flowise

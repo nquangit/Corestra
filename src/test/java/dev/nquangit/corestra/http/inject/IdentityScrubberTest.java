@@ -1,4 +1,4 @@
-package dev.nquangit.corestra.access.runner;
+package dev.nquangit.corestra.http.inject;
 
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
 import org.junit.jupiter.api.Test;
@@ -7,9 +7,11 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
-class CapturedIdentityScrubberTest {
-    private final CapturedIdentityScrubber scrubber = new CapturedIdentityScrubber();
+class IdentityScrubberTest {
+    private final IdentityScrubber scrubber = new IdentityScrubber();
 
     @Test
     void removesCapturedCookiesAndAuthorizationButKeepsOtherHeaders() {
@@ -42,7 +44,7 @@ class CapturedIdentityScrubberTest {
                         java.util.Map.of("X-Tenant-Auth", "{{auth.t}}"), java.util.Map.of("prefs_id", "p"), 0, 0),
                 true);
 
-        StoredRequestTemplate scrubbed = CapturedIdentityScrubber.forActor(actor, null).scrub(request("/a",
+        StoredRequestTemplate scrubbed = dev.nquangit.corestra.auth.runtime.AuthInjectionRuleRenderer.identityScrubber(actor, null).scrub(request("/a",
                 List.of("X-Tenant-Auth: captured", "Cookie: prefs_id=captured; theme=dark"), ""));
 
         assertEquals(List.of("Cookie: theme=dark"), scrubbed.headerLines());
@@ -78,7 +80,7 @@ class CapturedIdentityScrubberTest {
 
     @Test
     void extraHeaderAndQueryNamesFromProvidersAreScrubbed() {
-        CapturedIdentityScrubber custom = new CapturedIdentityScrubber(
+        IdentityScrubber custom = new IdentityScrubber(
                 java.util.Set.of("X-Tenant-Session"), java.util.Set.of("sid"), java.util.Set.of());
         StoredRequestTemplate scrubbed = custom.scrub(request("/a?sid=1&q=2",
                 List.of("X-Tenant-Session: s", "Accept: */*"), "body"));
@@ -93,6 +95,32 @@ class CapturedIdentityScrubberTest {
         StoredRequestTemplate original = request("/a?q=1", List.of("Accept: */*"), "");
 
         assertSame(original, scrubber.scrub(original));
+    }
+
+    @Test
+    void liveScrubEditsOnlyTheIdentityPartsAndLeavesOtherCookieHeadersByteForByte() {
+        IdentityScrubber live = IdentityScrubber.fromConfig(new IdentityScrubber(
+                java.util.Set.of("X-Tenant"), java.util.Set.of("k"), java.util.Set.of("app_state")).config());
+        var scrubbed = live.scrub("GET /a?k=1&q=2 HTTP/1.1", List.of(
+                "Host: h", "X-Tenant: t", "Cookie: theme=dark;lang=en", "Cookie: app_state=s; x=1"));
+        assertEquals("GET /a?q=2 HTTP/1.1", scrubbed.requestLine());
+        assertEquals(List.of("Host: h", "Cookie: theme=dark;lang=en", "Cookie: x=1"), scrubbed.headers());
+        assertTrue(scrubbed.changed());
+        assertFalse(live.scrub("GET / HTTP/1.1", List.of("Accept: */*")).changed());
+        assertEquals("header=x-tenant\nquery=k\ncookie=app_state", live.config());
+        assertEquals(new IdentityScrubber().config(), IdentityScrubber.fromConfig("").config(), "blank = defaults only");
+    }
+
+    @Test
+    void providerSigV4AddsTheSigningHeaders() {
+        dev.nquangit.corestra.auth.AuthProvider provider = new dev.nquangit.corestra.auth.AuthProvider("p", "AWS", "", true,
+                "", "", "", List.of(new dev.nquangit.corestra.auth.AuthInjectionRule("s", "Sign", true,
+                dev.nquangit.corestra.auth.AuthInjectionLocation.AWS_SIGV4, "", "region=x",
+                dev.nquangit.corestra.auth.AuthInjectionMode.OVERRIDE)), List.of(), List.of(),
+                dev.nquangit.corestra.auth.AuthFallbackPolicy.MANUAL_ONLY, dev.nquangit.corestra.auth.AuthRetryPolicy.NO_RETRY, 0L);
+        IdentityScrubber scrubber = dev.nquangit.corestra.auth.runtime.AuthInjectionRuleRenderer.identityScrubber(null, provider);
+        assertEquals(List.of("Host: h"), scrubber.scrub("GET / HTTP/1.1", List.of("Host: h", "X-Amz-Date: d",
+                "X-Amz-Security-Token: t", "X-Amz-Content-Sha256: c", "Authorization: AWS4-HMAC-SHA256 x")).headers());
     }
 
     private static StoredRequestTemplate request(String pathAndQuery, List<String> headers, String body) {

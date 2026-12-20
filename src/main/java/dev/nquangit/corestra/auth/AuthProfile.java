@@ -17,6 +17,11 @@ public final class AuthProfile {
      * Provider identifier used for manual AuthProfile state.
      */
     public static final String MANUAL_PROVIDER_ID = "manual";
+    /**
+     * Provider id prefix of an Auth Provider's Anonymous profile: {@code anonymous:<providerId>}. Kept in the provider id
+     * so every copy of the profile stays anonymous; lookups by provider id find no provider, so it never logs in.
+     */
+    public static final String ANONYMOUS_PROVIDER_PREFIX = "anonymous:";
 
     private final String id;
     private final String name;
@@ -91,6 +96,30 @@ public final class AuthProfile {
      */
     public static AuthProfile manual(String id, String name, String role) {
         return new AuthProfile(id, name, role, MANUAL_PROVIDER_ID, Map.of(), AuthState.empty(), true);
+    }
+
+    /**
+     * Creates the Anonymous profile of an Auth Provider: no credentials or state, role {@code anonymous}; sending as it
+     * removes the provider's auth material instead of adding it.
+     */
+    public static AuthProfile anonymous(String id, String name, String authProviderId, boolean enabled) {
+        return new AuthProfile(id, name, "anonymous", ANONYMOUS_PROVIDER_PREFIX + normalizeRequiredText(authProviderId, "authProviderId"),
+                Map.of(), AuthState.empty(), enabled);
+    }
+
+    /** Whether this is an Auth Provider's Anonymous profile (managed by the provider, read-only but for Enabled). */
+    public boolean anonymous() {
+        return providerId.startsWith(ANONYMOUS_PROVIDER_PREFIX) && providerId.length() > ANONYMOUS_PROVIDER_PREFIX.length();
+    }
+
+    /** The Auth Provider an Anonymous profile belongs to, or "" for other profiles. */
+    public String anonymousOf() {
+        return anonymous() ? providerId.substring(ANONYMOUS_PROVIDER_PREFIX.length()) : "";
+    }
+
+    /** Whether no provider ever authenticates this profile: manual profiles and Anonymous ones. */
+    public boolean manualAuth() {
+        return MANUAL_PROVIDER_ID.equals(providerId) || anonymous();
     }
 
     /**

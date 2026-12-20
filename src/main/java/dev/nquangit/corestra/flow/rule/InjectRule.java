@@ -383,11 +383,24 @@ public final class InjectRule {
         REQUEST_AWS_SIGV4,
 
         /** Removes every request header named by the selector (case-insensitive); the value is ignored. */
-        REQUEST_REMOVE_HEADER;
+        REQUEST_REMOVE_HEADER,
+
+        /**
+         * Removes identity material (credential headers, token query parameters, session cookies) as
+         * {@code http.inject.IdentityScrubber} does; the value is its config of extra names. Generated for an Auth
+         * Provider's Anonymous profile, not offered in rule editors.
+         */
+        REQUEST_STRIP_IDENTITY;
 
         /** Returns whether this target reads the selector (name, JSON path or regex); raw body and signing targets do not. */
         public boolean usesTargetSelector() {
-            return this != REQUEST_RAW_BODY_APPEND && this != REQUEST_RAW_BODY_REPLACE && this != REQUEST_AWS_SIGV4;
+            return this != REQUEST_RAW_BODY_APPEND && this != REQUEST_RAW_BODY_REPLACE && this != REQUEST_AWS_SIGV4
+                    && this != REQUEST_STRIP_IDENTITY;
+        }
+
+        /** The targets a user can pick in a rule editor (everything but generated ones). */
+        public static Target[] editable() {
+            return java.util.Arrays.stream(values()).filter(target -> target != REQUEST_STRIP_IDENTITY).toArray(Target[]::new);
         }
 
         /** Returns whether the write strategy applies; regex and raw body targets ignore it. */

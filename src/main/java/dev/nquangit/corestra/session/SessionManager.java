@@ -323,10 +323,13 @@ public final class SessionManager {
     /**
      * Saves one profile.
      *
-     * @param profile profile to save
+     * @param requested profile to save
      * @return saved profile
      */
-    public SessionProfile saveProfile(SessionProfile profile) {
+    public SessionProfile saveProfile(SessionProfile requested) {
+        SessionProfile stored = repository.loadProfiles().stream().filter(p -> p.id().equals(requested.id())).findFirst().orElse(null);
+        SessionProfile profile = stored != null && anonymousManaged(stored)
+                ? stored.withEnabled(requested.enabled()) : requested; // Anonymous: only Enabled changes
         String link = profile.linkedAuthProfileId();
         if (!link.isBlank()) {
             repository.loadProfiles().stream()
@@ -351,6 +354,10 @@ public final class SessionManager {
      * @return saved copy
      */
     public SessionProfile duplicateProfile(String id) {
+        repository.loadProfiles().stream().filter(p -> p.id().equals(id)).findFirst().filter(this::anonymousManaged)
+                .ifPresent(p -> {
+                    throw new IllegalArgumentException("\"" + p.name() + "\" is managed by its Auth Provider and cannot be duplicated");
+                });
         SessionProfile copy;
         synchronized (repository) { // load+save as one step so a concurrent token refresh is not overwritten
         List<SessionProfile> profiles = repository.loadProfiles();
@@ -406,7 +413,21 @@ public final class SessionManager {
         return out.toString();
     }
 
+    /**
+     * Whether {@code profile} is the Session profile of an Auth Provider's Anonymous profile: read-only but for Enabled
+     * (and ⇄ bind), deleted only with its Auth Profile.
+     */
+    public boolean anonymousManaged(SessionProfile profile) {
+        if (profile == null || accessRepository == null || profile.linkedAuthProfileId().isBlank()) return false;
+        return accessRepository.authProfile(profile.linkedAuthProfileId()).map(AuthProfile::anonymous).orElse(false);
+    }
+
     public Optional<SessionProfile> createLinkedProfile(String authProfileId, String authProfileName) {
+        return createLinkedProfile(authProfileId, authProfileName, false);
+    }
+
+    /** Creates the linked Session profile of an Auth Profile, {@code enabled} or not (an Anonymous profile's starts on). */
+    public Optional<SessionProfile> createLinkedProfile(String authProfileId, String authProfileName, boolean enabled) {
         SessionProfile created;
         synchronized (repository) {
             List<SessionProfile> profiles = repository.loadProfiles();
@@ -416,7 +437,7 @@ public final class SessionManager {
             List<String> names = profiles.stream().map(SessionProfile::name).toList();
             String name = authProfileName.strip();
             for (int n = 2; names.contains(name); n++) name = authProfileName.strip() + " (" + n + ")";
-            created = repository.saveProfile(new SessionProfile(UUID.randomUUID().toString(), name, false, false,
+            created = repository.saveProfile(new SessionProfile(UUID.randomUUID().toString(), name, enabled, false,
                     SessionScope.custom(List.of(new SessionScopeCriterion(SessionCriterionType.HEADER, ACTOR_HEADER,
                             actorHeaderPattern(actorHeaderValue(name))))),
                     authProfileId, SessionAuthConfig.defaults(), SessionSchedulerConfig.disabled(),
@@ -485,6 +506,11 @@ public final class SessionManager {
      * @return true when deleted
      */
     public boolean deleteProfile(String id) {
+        repository.loadProfiles().stream().filter(p -> p.id().equals(id)).findFirst().filter(this::anonymousManaged)
+                .ifPresent(p -> {
+                    throw new IllegalArgumentException("\"" + p.name() + "\" belongs to an Auth Provider's Anonymous profile; "
+                            + "delete the Auth Provider to remove it");
+                });
         boolean deleted = repository.deleteProfile(id);
         if (deleted) {
             notifyProfileChanged(new SessionProfileChangeEvent(id, SessionProfileChangeType.PROFILE_DELETED));
@@ -1119,7 +1145,7 @@ public final class SessionManager {
             if (!holdsActorLock && authManager.isAuthenticationInProgress(actor.id())) {
                 return ExistingSessionAssessment.unavailable(state, "login in progress");
             }
-            if (!AuthProfile.MANUAL_PROVIDER_ID.equals(actor.providerId())) {
+            if (!actor.manualAuth()) {
                 provider = accessRepository.authProvider(actor.providerId()).orElse(null);
                 if (provider == null) return ExistingSessionAssessment.unavailable(state, "Auth Provider unavailable");
                 if (!provider.enabled()) return ExistingSessionAssessment.unavailable(state, "Auth Provider disabled");
@@ -1127,7 +1153,8 @@ public final class SessionManager {
         }
         long now = clock.millis();
         boolean expired = state.expiresAtEpochMillis() > 0L && state.expiresAtEpochMillis() <= now;
-        if (state.missingOrExpired(now) && (binding || hasAuthentication(profile) || !state.values().isEmpty())
+        boolean anonymous = actor != null && actor.anonymous(); // keeps no session: always ready
+        if (!anonymous && state.missingOrExpired(now) && (binding || hasAuthentication(profile) || !state.values().isEmpty())
                 && !(allowExpiredValues && expired && !state.values().isEmpty())) {
             return ExistingSessionAssessment.unavailable(state,
                     expired && !state.values().isEmpty() ? "expired" : "not logged in");
@@ -1505,6 +1532,9 @@ public final class SessionManager {
                                                    AuthProfile actor, AuthProvider provider) {
         ArrayList<InjectRule> rules = new ArrayList<>();
         SessionState selectedTemplateState = profile.state();
+        if (actor != null && actor.anonymous() && accessRepository != null) {
+            provider = accessRepository.authProvider(actor.anonymousOf()).orElse(null); // whose auth it removes
+        }
         if (actor != null) {
             rules.addAll(authInjectionRuleRenderer.render(actor, provider));
             selectedTemplateState = linkedState(actor);

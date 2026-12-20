@@ -138,6 +138,10 @@ public final class SessionHandlerPanel extends JPanel {
     private final JList<SessionProfile> profileList = new JList<>(profileListModel);
     private final JTextField nameField = new JTextField();
     private final JCheckBox enabledCheck = new JCheckBox("Enabled");
+    /** Editor tabs, or the read-only card of an Auth Provider's Anonymous Session profile. */
+    private final JPanel editorCards = new JPanel(new java.awt.CardLayout());
+    final JCheckBox anonymousEnabled = new JCheckBox("Enabled");
+    private final WrappedText anonymousText = new WrappedText("", 620);
     private final JComboBox<AuthSourceMode> authSourceCombo = EnumLabels.combo(AuthSourceMode.values());
     private final JComboBox<AuthProfileOption> linkedAuthProfileCombo = new JComboBox<>();
     private final JComboBox<FlowOption> authFlowCombo = new JComboBox<>();
@@ -186,6 +190,7 @@ public final class SessionHandlerPanel extends JPanel {
     private JPanel injectionTab;
     private JPanel extractionTab;
     private final StatusPill statePill = new StatusPill("no session", UiPalette.Tone.MUTED);
+    private boolean anonymousSelected;
     private String statusText = " ";
     private final JPanel injectionCards = new JPanel(new CardLayout());
     private final JPanel extractionCards = new JPanel(new CardLayout());
@@ -253,7 +258,7 @@ public final class SessionHandlerPanel extends JPanel {
         criteriaTable.getColumnModel().getColumn(0)
                 .setCellEditor(new DefaultCellEditor(EnumLabels.combo(SessionCriterionType.values())));
         injectionTable.getColumnModel().getColumn(1)
-                .setCellEditor(new DefaultCellEditor(EnumLabels.combo(InjectRule.Target.values())));
+                .setCellEditor(new DefaultCellEditor(EnumLabels.combo(InjectRule.Target.editable())));
         injectionTable.getColumnModel().getColumn(4)
                 .setCellEditor(new DefaultCellEditor(EnumLabels.combo(InjectRule.WriteStrategy.values())));
         injectionTable.getColumnModel().getColumn(INJECTION_VALUE_COLUMN)
@@ -371,8 +376,27 @@ public final class SessionHandlerPanel extends JPanel {
         north.add(buildBindStrip(), BorderLayout.SOUTH);
         JPanel editor = new JPanel(new BorderLayout(0, 4));
         editor.add(north, BorderLayout.NORTH);
-        editor.add(tabs, BorderLayout.CENTER);
+        editorCards.add(tabs, "tabs");
+        editorCards.add(buildAnonymousCard(), "anonymous");
+        editor.add(editorCards, BorderLayout.CENTER);
         return editor;
+    }
+
+    /** Read-only page of an Anonymous Session profile: only Enabled changes (saved at once); ⇄ bind stays above. */
+    private JComponent buildAnonymousCard() {
+        anonymousEnabled.addActionListener(event -> {
+            SessionProfile profile = profileList.getSelectedValue();
+            if (refreshing || profile == null) return;
+            sessionManager.saveProfile(profile.withEnabled(anonymousEnabled.isSelected()));
+            refreshProfiles(profile.id());
+        });
+        JPanel content = new JPanel(new BorderLayout(0, 6));
+        content.setBorder(BorderFactory.createEmptyBorder(8, 10, 8, 10));
+        content.add(anonymousEnabled, BorderLayout.NORTH);
+        content.add(anonymousText, BorderLayout.CENTER);
+        JPanel top = new JPanel(new BorderLayout());
+        top.add(content, BorderLayout.NORTH);
+        return top;
     }
 
     private JComponent buildGeneralTab() {
@@ -1438,6 +1462,11 @@ public final class SessionHandlerPanel extends JPanel {
             statePill.setTone(UiPalette.Tone.INFO);
             return;
         }
+        if (anonymousSelected) {
+            statePill.setText("anonymous · removes auth");
+            statePill.setTone(UiPalette.Tone.INFO);
+            return;
+        }
         long now = System.currentTimeMillis();
         long expiresAt = stateSnapshot.expiresAt();
         boolean empty = stateSnapshot.updatedAt() <= 0L && stateSnapshot.entries().isEmpty();
@@ -1541,6 +1570,18 @@ public final class SessionHandlerPanel extends JPanel {
             nameField.setText(profile.name());
             nameField.setEnabled(!profile.isGeneral());
             enabledCheck.setSelected(profile.enabled());
+            boolean anonymous = sessionManager.anonymousManaged(profile);
+            anonymousEnabled.setSelected(profile.enabled());
+            anonymousText.setText(anonymous ? "Session profile of the Anonymous Auth Profile. Requests it handles (header "
+                    + SessionManager.ACTOR_HEADER + ": " + SessionManager.actorHeaderValue(profile.name()) + ", or a profile "
+                    + "bound ⇄ to it) are sent without auth: it removes the Auth Provider's headers, cookies and query "
+                    + "parameters plus well-known identity ones, never logs in and keeps no session.\n\nManaged by the Auth "
+                    + "Provider: read-only but for Enabled; deleting the provider removes it." : "");
+            ((java.awt.CardLayout) editorCards.getLayout()).show(editorCards, anonymous ? "anonymous" : "tabs");
+            anonymousSelected = anonymous;
+            runAuthButton.setVisible(!anonymous); // it never logs in
+            actionsButton.setVisible(!anonymous);
+            if (anonymous) updateStatePill(null);
             AuthSourceMode sourceMode = profile.linkedMode()
                     ? AuthSourceMode.LINKED_AUTH_PROFILE : AuthSourceMode.STANDALONE_FLOW;
             authSourceCombo.setSelectedItem(sourceMode);
@@ -1677,15 +1718,20 @@ public final class SessionHandlerPanel extends JPanel {
         int choice = MessageDialogs.showConfirmDialog(this, "Delete profile \"" + profile.name() + "\"?",
                 "Delete Session Profile", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE);
         if (choice == JOptionPane.OK_OPTION) {
-            sessionManager.deleteProfile(profile.id());
+            try {
+                sessionManager.deleteProfile(profile.id());
+            } catch (IllegalArgumentException refused) {
+                MessageDialogs.showMessageDialog(this, refused.getMessage(), "Session Handler", JOptionPane.INFORMATION_MESSAGE);
+                return;
+            }
             refreshProfiles(SessionProfile.GENERAL_ID);
         }
     }
 
-    /** Clear all: deletes every profile like Delete profile does; General is kept. */
+    /** Clear all: deletes every profile like Delete profile does; General and Anonymous profiles are kept. */
     void deleteAllProfiles() {
         BulkDelete.each(this, "Session Handler",
-                sessionManager.profiles().stream().filter(profile -> !profile.isGeneral()).toList(),
+                sessionManager.profiles().stream().filter(profile -> !profile.isGeneral() && !sessionManager.anonymousManaged(profile)).toList(),
                 SessionProfile::name, profile -> sessionManager.deleteProfile(profile.id()));
         refreshProfiles(SessionProfile.GENERAL_ID);
     }

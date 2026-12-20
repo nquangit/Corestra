@@ -241,7 +241,9 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
             enabled.addActionListener(event -> toggleEnabled());
             add(enabled, BorderLayout.WEST);
 
-            Status status = status(profile, sessions.effectivelyEnabled(profile), sessions.stateSnapshot(profile.id()), now);
+            Status status = sessions.anonymousManaged(profile) && sessions.effectivelyEnabled(profile)
+                    ? new Status("anonymous · removes auth", UiPalette.Tone.INFO)
+                    : status(profile, sessions.effectivelyEnabled(profile), sessions.stateSnapshot(profile.id()), now);
             pill = new StatusPill(status.text(), status.tone());
             name.setText(profile.name()); // pill and ⇄ combo already show "no user" and the bind
             name.setFont(name.getFont().deriveFont(Font.BOLD));
@@ -269,7 +271,7 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
             auth.setToolTipText("Run one auth action now (Run Auth Now ▾ in Session Handler)");
             auth.addActionListener(event -> SessionActionMenu.popup(sessions.actionProblems(profile.id()), this::run)
                     .show(auth, 0, auth.getHeight()));
-            actions.add(auth);
+            if (!sessions.anonymousManaged(profile)) actions.add(auth); // never logs in
             JButton open = StyledButton.ghost("Open");
             open.setToolTipText("Open in Session Handler");
             open.addActionListener(event -> openProfile.accept(profile.id()));

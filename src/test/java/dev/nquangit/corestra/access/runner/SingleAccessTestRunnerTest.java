@@ -383,6 +383,41 @@ class SingleAccessTestRunnerTest {
     }
 
     @Test
+    void anAnonymousActorSendsWithoutTheProvidersAuthOrAnyCapturedIdentity() {
+        CountingHttpClient httpClient = new CountingHttpClient(401, "{}");
+        AccessRequestTemplate captured = new AccessRequestTemplate("template-1", "Captured as admin",
+                new StoredRequestTemplate("GET", "https", "example.test", 443, "/accounts/{{data.accountId}}",
+                        List.of("Authorization: Bearer admin-token", "X-Tenant-Token: admin-tenant",
+                                "Cookie: session=admin; theme=dark", "X-Trace: keep"), ""),
+                Set.of(new ScopedVariableRef(VariableScope.DATA, "accountId")), OperationMetadata.unknown(),
+                "flow-1", "step-1", "hash-1", true);
+        dev.nquangit.corestra.auth.AuthProvider provider = new dev.nquangit.corestra.auth.AuthProvider("prov", "Shop", "", true,
+                "login-flow", "", "", List.of(new dev.nquangit.corestra.auth.AuthInjectionRule("t", "Tenant", true,
+                dev.nquangit.corestra.auth.AuthInjectionLocation.HEADER, "X-Tenant-Token", "{{auth.t}}",
+                dev.nquangit.corestra.auth.AuthInjectionMode.OVERRIDE)), List.of(), List.of(),
+                dev.nquangit.corestra.auth.AuthFallbackPolicy.LOGIN_ONLY, dev.nquangit.corestra.auth.AuthRetryPolicy.NO_RETRY, 0L);
+        AccessWorkspace base = ownerTargetWorkspace();
+        AccessWorkspace workspace = AccessWorkspace.builder()
+                .authProfile(base.authProfiles().get("auth-owner"))
+                .authProfile(AuthProfile.anonymous("auth-anon", "Anonymous - Shop", "prov", true))
+                .authProvider(provider)
+                .dataProfile(base.dataProfiles().get("data-1"))
+                .template(captured)
+                .build();
+
+        runner(httpClient).run(testCase("template-1", "auth-anon", "data-1", SetupConfig.none()), workspace,
+                Map.of(), Map.of(), Map.of(), RenderMode.STRICT);
+
+        assertEquals(1, httpClient.count(), "no login");
+        String sent = httpClient.request(0);
+        assertFalse(sent.contains("Authorization"));
+        assertFalse(sent.contains("X-Tenant-Token"));
+        assertFalse(sent.contains("session=admin"));
+        assertTrue(sent.contains("theme=dark"));
+        assertTrue(sent.contains("X-Trace: keep"));
+    }
+
+    @Test
     void postCheckCanUseTargetActorAuthBinding() {
         CountingHttpClient httpClient = new CountingHttpClient(403, "{\"balance\":100}", 200);
         PostCheckRequest postCheck = postCheck("post-target", PostCheckAuthBinding.TARGET_ACTOR, "",

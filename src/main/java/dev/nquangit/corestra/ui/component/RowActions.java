@@ -48,6 +48,7 @@ public final class RowActions {
         KeyStroke accelerator() { return hotkey == null ? key : dev.nquangit.corestra.actions.Hotkeys.stroke(hotkey); }
     }
     private final java.util.Map<Integer, java.util.function.Supplier<String>> shownLabels = new java.util.HashMap<>();
+    private final java.util.Map<Integer, java.util.function.BooleanSupplier> hidden = new java.util.HashMap<>();
 
     /** Text to put on the clipboard for one row, and the feedback shown after copying it. */
     public record Copied(String text, String feedback) {
@@ -123,6 +124,12 @@ public final class RowActions {
     /** Makes the menu show the item added last with a label computed when the menu opens (e.g. the selected row's id). */
     public RowActions shownAs(java.util.function.Supplier<String> label) {
         shownLabels.put(items.size() - 1, java.util.Objects.requireNonNull(label, "label"));
+        return this;
+    }
+
+    /** Leaves the item added last out of the menu while {@code when} is true (checked when the menu opens). */
+    public RowActions hiddenWhen(java.util.function.BooleanSupplier when) {
+        hidden.put(items.size() - 1, java.util.Objects.requireNonNull(when, "when"));
         return this;
     }
 
@@ -297,6 +304,7 @@ public final class RowActions {
         for (int index = 0; index < items.size(); index++) {
             Item item = items.get(index);
             if (item.needsSelection() && !selected || item.needsRows() && rowCount.getAsInt() == 0) continue; // hidden, not greyed: users read greyed items as available
+            if (hidden.containsKey(index) && hidden.get(index).getAsBoolean()) continue;
             var shown = shownLabels.get(index);
             JMenuItem menuItem = new JMenuItem(shown == null ? item.label() : ChooserPopup.clip(shown.get(), 80));
             if (item.accelerator() != null) menuItem.setAccelerator(item.accelerator()); // display only; the binding lives on the target

@@ -526,10 +526,9 @@ public final class StepListPanel extends JPanel {
 
         // ── Interaction: click to select + drag to reorder + right-click menu ─
         // enableBox and removeBtn are excluded: each handles its own events via its own listener.
-        JPopupMenu contextMenu = buildRowContextMenu(step);
         Set<Component> excluded = new java.util.HashSet<>(Set.of(enableBox, removeBtn));
         if (breakpoint != null) excluded.add(breakpoint);
-        attachRowListeners(row, step, index, contextMenu, excluded);
+        attachRowListeners(row, step, index, excluded);
         return row;
     }
 
@@ -647,7 +646,7 @@ public final class StepListPanel extends JPanel {
         Set<Component> excluded = new java.util.HashSet<>(Set.of(enableBox, removeBtn));
         if (breakpoint != null) excluded.add(breakpoint);
         if (ifBadge != null) excluded.add(ifBadge);
-        attachRowListeners(row, step, index, buildRowContextMenu(step), excluded);
+        attachRowListeners(row, step, index, excluded);
         return row;
     }
 
@@ -1027,8 +1026,7 @@ public final class StepListPanel extends JPanel {
     // Drag-and-drop mouse handling
     // ─────────────────────────────────────────────────────────────────────────
 
-    private void attachRowListeners(JPanel row, FlowStep step, int rowIndex,
-                                    JPopupMenu contextMenu, Set<Component> excluded) {
+    private void attachRowListeners(JPanel row, FlowStep step, int rowIndex, Set<Component> excluded) {
         MouseAdapter ma = new MouseAdapter() {
             private boolean dragging = false;
 
@@ -1041,7 +1039,8 @@ public final class StepListPanel extends JPanel {
                 controller.setSelectedStep(step);
                 if (locked) return;
                 // Selection can replace the clicked row; anchor the menu to the stable container.
-                contextMenu.show(listContainer, location.x, location.y);
+                // Built on open: flow settings (and the step) may have changed since the row was made.
+                buildRowContextMenu(step).show(listContainer, location.x, location.y);
             }
 
             @Override public void mousePressed(MouseEvent e) {

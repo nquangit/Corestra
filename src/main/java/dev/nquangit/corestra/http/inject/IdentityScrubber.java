@@ -1,10 +1,5 @@
-package dev.nquangit.corestra.access.runner;
+package dev.nquangit.corestra.http.inject;
 
-import dev.nquangit.corestra.auth.AuthInjectionLocation;
-import dev.nquangit.corestra.auth.AuthInjectionRule;
-import dev.nquangit.corestra.auth.AuthProfile;
-import dev.nquangit.corestra.auth.AuthProvider;
-import dev.nquangit.corestra.access.template.AccessRequestTemplate;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
 
 import java.net.URLDecoder;
@@ -30,8 +25,12 @@ import java.util.Set;
  * own auth will set. Other cookies (CSRF double-submit, locale, load-balancer, bot-protection) are
  * kept. Values containing a template placeholder ({@code {{...}}}) were written by the template
  * author on purpose and are always preserved.</p>
+ *
+ * <p>Access runs use it on captured requests ({@code AuthInjectionRuleRenderer.identityScrubber} adds the actor's names);
+ * an Auth Provider's Anonymous profile applies it to live traffic through
+ * {@code InjectRule.Target.REQUEST_STRIP_IDENTITY}, whose value is {@link #config()}.</p>
  */
-public final class CapturedIdentityScrubber {
+public final class IdentityScrubber {
     private static final Set<String> DEFAULT_HEADERS = Set.of(
             "authorization",
             "x-api-key",
@@ -52,11 +51,14 @@ public final class CapturedIdentityScrubber {
     private final Set<String> headerNames;
     private final Set<String> queryParameterNames;
     private final Set<String> cookieNames;
+    private final Set<String> extraHeaders;
+    private final Set<String> extraQuery;
+    private final Set<String> extraCookies;
 
     /**
      * Creates a scrubber with the default names only.
      */
-    public CapturedIdentityScrubber() {
+    public IdentityScrubber() {
         this(Set.of(), Set.of(), Set.of());
     }
 
@@ -67,85 +69,62 @@ public final class CapturedIdentityScrubber {
      * @param extraQueryParameterNames additional query parameter names to remove (case-insensitive)
      * @param extraCookieNames additional cookie names to remove (case-insensitive)
      */
-    public CapturedIdentityScrubber(
+    public IdentityScrubber(
             Set<String> extraHeaderNames,
             Set<String> extraQueryParameterNames,
             Set<String> extraCookieNames) {
+        this.extraHeaders = lowerCaseUnion(Set.of(), extraHeaderNames);
+        this.extraQuery = lowerCaseUnion(Set.of(), extraQueryParameterNames);
+        this.extraCookies = lowerCaseUnion(Set.of(), extraCookieNames);
         this.headerNames = lowerCaseUnion(DEFAULT_HEADERS, extraHeaderNames);
         this.queryParameterNames = lowerCaseUnion(DEFAULT_QUERY_PARAMETERS, extraQueryParameterNames);
-        this.cookieNames = lowerCaseUnion(Set.of(), extraCookieNames);
+        this.cookieNames = extraCookies;
     }
 
-    /**
-     * Creates a scrubber for one actor: it also removes every header, query parameter and cookie
-     * name the actor's provider rules or manual auth state will set, so a rule using
-     * {@code SKIP_IF_PRESENT} or {@code APPEND} never keeps the captured identity.
-     *
-     * @param profile tested actor, or null
-     * @param provider actor's auth provider when it is applied, or null
-     * @return scrubber for that actor
-     */
-    public static CapturedIdentityScrubber forActor(AuthProfile profile, AuthProvider provider) {
-        LinkedHashSet<String> headers = new LinkedHashSet<>();
-        LinkedHashSet<String> query = new LinkedHashSet<>();
-        LinkedHashSet<String> cookies = new LinkedHashSet<>();
-        if (provider != null) {
-            for (AuthInjectionRule rule : provider.injectionRules()) {
-                String target = Objects.requireNonNullElse(rule.target(), "").strip();
-                if (target.isEmpty() || hasPlaceholder(target)) {
-                    continue;
-                }
-                AuthInjectionLocation location = Objects.requireNonNullElse(rule.location(), AuthInjectionLocation.HEADER);
-                switch (location) {
-                    case HEADER -> {
-                        if (!"cookie".equalsIgnoreCase(target)) {
-                            headers.add(target);
-                        }
-                    }
-                    case QUERY -> query.add(target);
-                    case COOKIE -> cookies.add(target);
-                    default -> {
-                    }
-                }
-            }
-        }
-        if (profile != null && profile.state() != null) {
-            profile.state().cookies().keySet().forEach(name -> {
-                if (!hasPlaceholder(name)) {
-                    cookies.add(name);
-                }
-            });
-            profile.state().headers().keySet().forEach(name -> {
-                if (!hasPlaceholder(name) && !"cookie".equalsIgnoreCase(name)) {
-                    headers.add(name);
-                }
-            });
-        }
-        return new CapturedIdentityScrubber(headers, query, cookies);
+    /** The extra names as {@code header=a,b} / {@code query=…} / {@code cookie=…} lines (sorted; the rule value). */
+    public String config() {
+        return "header=" + String.join(",", new java.util.TreeSet<>(extraHeaders))
+                + "\nquery=" + String.join(",", new java.util.TreeSet<>(extraQuery))
+                + "\ncookie=" + String.join(",", new java.util.TreeSet<>(extraCookies));
     }
 
-    /**
-     * Returns a copy of an access template whose base request no longer carries captured identity.
-     *
-     * @param template access request template
-     * @return scrubbed template, or the same instance when nothing was removed
-     */
-    public AccessRequestTemplate scrub(AccessRequestTemplate template) {
-        Objects.requireNonNull(template, "template");
-        StoredRequestTemplate scrubbed = scrub(template.baseRequest());
-        if (scrubbed == template.baseRequest()) {
-            return template;
+    /** Reads {@link #config()}; unknown lines are ignored, so a blank value means the default names only. */
+    public static IdentityScrubber fromConfig(String config) {
+        java.util.Map<String, Set<String>> names = new java.util.HashMap<>();
+        for (String line : Objects.requireNonNullElse(config, "").split("\\R")) {
+            int equals = line.indexOf('=');
+            if (equals <= 0) continue;
+            Set<String> values = new LinkedHashSet<>();
+            for (String name : line.substring(equals + 1).split(",")) if (!name.isBlank()) values.add(name.strip());
+            names.put(line.substring(0, equals).strip().toLowerCase(Locale.ROOT), values);
         }
-        return new AccessRequestTemplate(
-                template.id(),
-                template.name(),
-                scrubbed,
-                template.placeholders(),
-                template.operationMetadata(),
-                template.sourceFlowId(),
-                template.sourceStepId(),
-                template.sourceRequestHash(),
-                template.enabled());
+        return new IdentityScrubber(names.getOrDefault("header", Set.of()), names.getOrDefault("query", Set.of()),
+                names.getOrDefault("cookie", Set.of()));
+    }
+
+    /** One line per kind of what is removed, for people (Anonymous profile drawers). */
+    public List<String> describe() {
+        return List.of(
+                "Headers: " + String.join(", ", new java.util.TreeSet<>(headerNames)),
+                "Query parameters: " + String.join(", ", new java.util.TreeSet<>(queryParameterNames)),
+                "Cookies: " + (extraCookies.isEmpty() ? "" : String.join(", ", new java.util.TreeSet<>(extraCookies)) + ", plus ")
+                        + "any named like session, sid, token, auth, jwt, remember, login (CSRF/XSRF cookies are kept)");
+    }
+
+    /** A live request without identity material: its request line (query) and header lines. */
+    public record Scrubbed(String requestLine, List<String> headers, boolean changed) {
+    }
+
+    /** Scrubs a raw request line ({@code METHOD target VERSION}) and its header lines. */
+    public Scrubbed scrub(String requestLine, List<String> headers) {
+        String[] parts = Objects.requireNonNullElse(requestLine, "").split(" ", 3);
+        String line = requestLine;
+        if (parts.length >= 2) {
+            String target = scrubQuery(parts[1]);
+            if (!target.equals(parts[1])) line = parts[0] + " " + target + (parts.length == 3 ? " " + parts[2] : "");
+        }
+        List<String> kept = scrubHeaders(headers);
+        return new Scrubbed(line, kept, !Objects.equals(line, requestLine) || !kept.equals(headers));
     }
 
     /**
@@ -156,34 +135,8 @@ public final class CapturedIdentityScrubber {
      */
     public StoredRequestTemplate scrub(StoredRequestTemplate request) {
         Objects.requireNonNull(request, "request");
-        boolean changed = false;
-        List<String> headers = new ArrayList<>();
-        for (String header : request.headerLines()) {
-            int colon = header == null ? -1 : header.indexOf(':');
-            if (colon <= 0) {
-                headers.add(header);
-                continue;
-            }
-            String name = header.substring(0, colon).strip();
-            String value = header.substring(colon + 1).strip();
-            String lowerName = name.toLowerCase(Locale.ROOT);
-            if ("cookie".equals(lowerName)) {
-                String kept = keptCookies(value);
-                if (!kept.equals(value)) {
-                    changed = true;
-                }
-                if (!kept.isEmpty()) {
-                    headers.add(name + ": " + kept);
-                }
-                continue;
-            }
-            if (headerNames.contains(lowerName) && !hasPlaceholder(value)) {
-                changed = true;
-                continue;
-            }
-            headers.add(header);
-        }
-
+        List<String> headers = scrubHeaders(request.headerLines());
+        boolean changed = !headers.equals(request.headerLines());
         String pathAndQuery = scrubQuery(request.pathAndQuery());
         if (!pathAndQuery.equals(request.pathAndQuery())) {
             changed = true;
@@ -201,8 +154,38 @@ public final class CapturedIdentityScrubber {
                 request.body());
     }
 
+    private List<String> scrubHeaders(List<String> lines) {
+        List<String> headers = new ArrayList<>();
+        for (String header : lines) {
+            int colon = header == null ? -1 : header.indexOf(':');
+            if (colon <= 0) {
+                headers.add(header);
+                continue;
+            }
+            String name = header.substring(0, colon).strip();
+            String value = header.substring(colon + 1).strip();
+            String lowerName = name.toLowerCase(Locale.ROOT);
+            if ("cookie".equals(lowerName)) {
+                String kept = keptCookies(value);
+                if (kept == null) {
+                    headers.add(header); // nothing removed: the line stays byte for byte
+                } else if (!kept.isEmpty()) {
+                    headers.add(name + ": " + kept);
+                }
+                continue;
+            }
+            if (headerNames.contains(lowerName) && !hasPlaceholder(value)) {
+                continue;
+            }
+            headers.add(header);
+        }
+        return headers;
+    }
+
+    /** The cookie pairs to keep, joined; null when no pair is removed. */
     private String keptCookies(String value) {
         List<String> kept = new ArrayList<>();
+        boolean removed = false;
         for (String pair : value.split(";")) {
             String trimmed = pair.strip();
             if (trimmed.isEmpty()) {
@@ -212,9 +195,11 @@ public final class CapturedIdentityScrubber {
             String name = equals < 0 ? trimmed : trimmed.substring(0, equals).strip();
             if (hasPlaceholder(trimmed) || !isIdentityCookie(name)) {
                 kept.add(trimmed);
+            } else {
+                removed = true;
             }
         }
-        return String.join("; ", kept);
+        return removed ? String.join("; ", kept) : null;
     }
 
     /** Whether a header carries credentials ({@code Authorization}, {@code X-Api-Key}, … plus the actor's own). */

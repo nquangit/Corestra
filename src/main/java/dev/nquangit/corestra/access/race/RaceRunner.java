@@ -182,7 +182,7 @@ public final class RaceRunner implements AutoCloseable {
             return invalid(runConfig, startedAt, warnings);
         }
         AuthProvider authProvider = providerFor(authProfile, snapshot);
-        if (authProvider != null && authProvider.targetRetryPolicy() != AuthRetryPolicy.NO_RETRY) {
+        if (authProvider != null && !isManual(authProfile) && authProvider.targetRetryPolicy() != AuthRetryPolicy.NO_RETRY) {
             warnings.add("Target auth retry is disabled during race runs to preserve gate timing.");
         }
 
@@ -869,6 +869,7 @@ public final class RaceRunner implements AutoCloseable {
     }
 
     private AuthProvider providerFor(AuthProfile authProfile, AccessWorkspace workspace) {
+        if (authProfile != null && authProfile.anonymous()) return workspace.authProviders().get(authProfile.anonymousOf());
         if (authProfile == null || isManual(authProfile)) {
             return null;
         }
@@ -938,7 +939,7 @@ public final class RaceRunner implements AutoCloseable {
     }
 
     private static boolean isManual(AuthProfile authProfile) {
-        return authProfile.providerId().isBlank() || AuthProfile.MANUAL_PROVIDER_ID.equals(authProfile.providerId());
+        return authProfile.manualAuth(); // manual and Anonymous profiles never log in
     }
 
     private static String rawResponse(HttpResponse response) {
