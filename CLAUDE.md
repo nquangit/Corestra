@@ -156,7 +156,11 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
 - `ExecutionContext` is immutable — always use the returned instance.
 - Flow settings: `FlowDefinition.rules()` = `FlowRuleSet` (shared inject rules run before the step's own, a step rule
   with the same target+selector wins; shared extract rules run after, a step extractor of the same variable wins;
-  `excludedSteps` per rule id; `defaultVariables` < run/lane values < extracted). Apply only via `flow.FlowStepEffective`
+  `sharedConditionActionRules` = If/Then run after the step's own (FlowEngine runs them on the effective step);
+  `excludedSteps` per rule id, shared by all four kinds; `defaultVariables` < run/lane values < extracted). Per-step toggle =
+  check box on "⚙ From flow settings" rows (`RuleSummaryPanel.withApplies`; skipped rows stay listed, struck, "skipped here"),
+  Step Target "Use the flow target on this step", step menu "Skip all / Use all flow settings here" (`withAllApplied`, current
+  rules only); Flow settings pages have Enable all / Disable all; If/Then page = `ConditionActionPanel.forFlowSettings`. Apply only via `flow.FlowStepEffective`
   (`of`/`materialize`/`withDefaults`); copies of a flow keep `flow.rules()`. UI: pinned "⚙ Flow settings" row in
   `StepListPanel` (outside `listContainer`, so component index == step index), `FlowWorkspaceController.selectFlowSettings()`
   (then `selectedStep()` is null), `ui.flowise.FlowSettingsPanel.withStepDetail` swaps the detail area.

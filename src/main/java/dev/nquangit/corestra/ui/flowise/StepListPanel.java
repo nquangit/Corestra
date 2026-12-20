@@ -1176,6 +1176,7 @@ public final class StepListPanel extends JPanel {
         entries.add(entry(MenuGroup.EDIT, step.enabled() ? "Disable" : "Enable", null, () -> toggleStepEnabled(step, !step.enabled())));
         entries.add(new MenuGroup.Entry(MenuGroup.EDIT, RequestSendModeControl.menu(controller, step)));
         entries.add(new MenuGroup.Entry(MenuGroup.EDIT, OrganizerLogControl.menu(controller, latest(step))));
+        entries.addAll(flowSettingsEntries(step));
         if (!Objects.requireNonNullElse(step.notes(), "").isBlank()) {
             JMenuItem clearNote = entry(MenuGroup.DELETE, "Clear note", null, () -> clearNote(step)).item();
             clearNote.setToolTipText(Tooltips.text(ChooserPopup.clip(step.notes().replaceAll("\\s*\\R\\s*", " ⏎ "), 120)));
@@ -1200,6 +1201,24 @@ public final class StepListPanel extends JPanel {
         }
         entries.add(entry(MenuGroup.DELETE, "Delete…", null, () -> removeStep(step)));
         return MenuGroup.popup(entries);
+    }
+
+    /** "Skip all flow settings here" / "Use all flow settings here", each enabled only when it changes something. */
+    private List<MenuGroup.Entry> flowSettingsEntries(FlowStep step) {
+        FlowDefinition flow = controller.activeFlow();
+        if (flow == null) return List.of();
+        var rules = flow.rules();
+        List<String> ids = RuleSummaryPanel.sharedRuleIds(rules);
+        if (ids.isEmpty()) return List.of();
+        long skipped = ids.stream().filter(id -> rules.excludedSteps(id).contains(step.id())).count();
+        JMenuItem skip = entry(MenuGroup.EDIT, "Skip all flow settings here", null, () -> controller.updateActiveFlowRules(
+                RuleSummaryPanel.withAllApplied(controller.activeFlow().rules(), step.id(), false))).item();
+        skip.setEnabled(skipped < ids.size());
+        skip.setToolTipText("This step skips every current ⚙ Flow settings rule (shared rules, target, If/Then); rules added later still apply");
+        JMenuItem use = entry(MenuGroup.EDIT, "Use all flow settings here", null, () -> controller.updateActiveFlowRules(
+                RuleSummaryPanel.withAllApplied(controller.activeFlow().rules(), step.id(), true))).item();
+        use.setEnabled(skipped > 0);
+        return List.of(new MenuGroup.Entry(MenuGroup.EDIT, skip), new MenuGroup.Entry(MenuGroup.EDIT, use));
     }
 
     private static MenuGroup.Entry entry(MenuGroup group, String label, dev.nquangit.corestra.actions.HotkeyAction key, Runnable action) {

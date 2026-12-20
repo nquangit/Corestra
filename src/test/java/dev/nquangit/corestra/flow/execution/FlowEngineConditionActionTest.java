@@ -38,6 +38,24 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class FlowEngineConditionActionTest {
 
     @Test
+    void flowSettingsIfThenRunsOnEveryStepExceptExcludedOnes() {
+        QueueStepExecutor executor = new QueueStepExecutor();
+        executor.add("step-1", record("step-1", 401, Map.of()));
+        executor.add("step-2", record("step-2", 401, Map.of()));
+        StepConditionActionRule stop = rule(action(StepActionType.BREAK_FLOW, Map.of()), statusCondition("401"));
+        FlowDefinition base = flow("flow-1", step("step-1"), step("step-2"), step("step-3"));
+        FlowDefinition flow = new FlowDefinition(base.id(), base.name(), "", true, base.steps(),
+                FlowRuleSet.empty().withSharedConditionActionRules(List.of(stop))
+                        .withExcludedSteps(stop.id(), List.of("step-1")), null, null);
+
+        ExecutionResult result = engine(executor).execute(flow, context("flow-1"));
+
+        assertTrue(result.success());
+        assertEquals(List.of("step-1", "step-2"), executor.executedSteps(), "step-1 skips the shared rule, step-2 stops the flow");
+        assertEquals(StepActionType.BREAK_FLOW, result.actionRecords().getFirst().actionType());
+    }
+
+    @Test
     void breakActionStopsFollowingSteps() {
         QueueStepExecutor executor = new QueueStepExecutor();
         executor.add("step-1", record("step-1", 200, Map.of()));

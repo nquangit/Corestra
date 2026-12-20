@@ -137,7 +137,7 @@ public final class FlowWorkspacePanel extends JPanel {
         FlowDefinition flow = controller.activeFlow();
         FlowStep step = currentStep(flow, controller.selectedStep());
         rail.setCount(TARGET_VIEW, StepTargetPanel.count(flow, step));
-        rail.setCount(IF_THEN_VIEW, ConditionActionPanel.count(step));
+        rail.setCount(IF_THEN_VIEW, ConditionActionPanel.count(flow, step));
         rail.setCount(TRIGGER_VIEW, TriggerTab.count(step));
     }
 

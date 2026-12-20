@@ -100,4 +100,22 @@ class StepTargetPanelTest {
             assertEquals(first.connectTo(), step(0).targetRule().connectTo(), "the form reloaded step 1 before saving");
         });
     }
+
+    @Test void useFlowTargetCheckBoxSkipsEveryFlowTargetRuleForThisStepOnly() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            StepTargetPanel panel = new StepTargetPanel(controller);
+            assertFalse(panel.useFlowBox.isVisible(), "no flow target rules");
+            TargetRule prod = new TargetRule("prod", "Prod", true, "*", "https://prod.test", false, null, "", null, "");
+            controller.updateActiveFlowRules(controller.activeFlow().rules().withTargetRules(List.of(prod)));
+            assertTrue(panel.useFlowBox.isVisible());
+            assertTrue(panel.useFlowBox.isSelected());
+            panel.useFlowBox.doClick();
+            assertEquals(java.util.Set.of(step(0).id()), controller.activeFlow().rules().excludedSteps("prod"));
+            assertEquals("Captured", panel.source.getText());
+            assertFalse(panel.useFlowBox.isSelected());
+            panel.useFlowBox.doClick();
+            assertTrue(controller.activeFlow().rules().excludedSteps("prod").isEmpty());
+            assertEquals("Flow rule", panel.source.getText());
+        });
+    }
 }

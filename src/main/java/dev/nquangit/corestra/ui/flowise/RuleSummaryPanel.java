@@ -319,11 +319,18 @@ public final class RuleSummaryPanel extends JPanel {
         toggle(extract, (extract ? extractTable : injectTable).getSelectedRows());
     }
 
-    /** Flips the enabled flag of {@code rows} (all to the opposite of the first) through the same immutable save as the editor. */
+    /**
+     * Flips the enabled flag of {@code rows} (all to the opposite of the first) through the same immutable save as the editor.
+     * When the first row is a Flow settings rule, flips whether those rules apply to this step instead.
+     */
     void toggle(boolean extract, int[] rows) {
         FlowStep step = controller.selectedStep();
         List<?> rules = step == null ? List.of() : extract ? step.extractRules() : step.injectRules();
-        if (rows.length == 0 || rows[0] >= rules.size()) return;
+        if (rows.length == 0) return;
+        if (rows[0] >= rules.size()) {
+            toggleShared(extract, rows);
+            return;
+        }
         boolean enable = !(extract ? step.extractRules().get(rows[0]).enabled() : step.injectRules().get(rows[0]).enabled());
         if (extract) {
             List<ExtractRule> next = new ArrayList<>(step.extractRules());
@@ -336,14 +343,66 @@ public final class RuleSummaryPanel extends JPanel {
         }
     }
 
+    /** Flips whether the selected Flow settings rules apply to this step (all to the opposite of the first). */
+    private void toggleShared(boolean extract, int[] rows) {
+        FlowDefinition flow = controller.activeFlow();
+        FlowStep step = controller.selectedStep();
+        if (flow == null || step == null) return;
+        DefaultTableModel model = extract ? extractModel : injectModel;
+        List<RuleRowRenderer.Row> shared = new ArrayList<>();
+        for (int row : rows) {
+            if (row < model.getRowCount() && model.getValueAt(row, 0) instanceof RuleRowRenderer.Row shown
+                    && shown.shared() && !shown.header()) shared.add(shown);
+        }
+        if (shared.isEmpty()) return;
+        boolean apply = !shared.getFirst().enabled();
+        var next = flow.rules();
+        for (RuleRowRenderer.Row shown : shared) next = withApplies(next, ruleId(shown.rule()), step.id(), apply);
+        controller.updateActiveFlowRules(next);
+    }
+
+    private static String ruleId(Object rule) {
+        return rule instanceof ExtractRule extract ? extract.id() : rule instanceof InjectRule inject ? inject.id()
+                : ((dev.nquangit.corestra.flow.control.StepConditionActionRule) rule).id();
+    }
+
+    /** Ids of every Flow settings rule a step can apply or skip: shared inject/extract, target and If/Then rules. */
+    static List<String> sharedRuleIds(dev.nquangit.corestra.flow.FlowRuleSet rules) {
+        List<String> ids = new ArrayList<>();
+        rules.sharedInjectRules().forEach(rule -> ids.add(rule.id()));
+        rules.sharedExtractRules().forEach(rule -> ids.add(rule.id()));
+        rules.targetRules().forEach(rule -> ids.add(rule.id()));
+        rules.sharedConditionActionRules().forEach(rule -> ids.add(rule.id()));
+        return ids;
+    }
+
+    /**
+     * {@code rules} where every current Flow settings rule applies to (or skips) step {@code stepId}; rules added later
+     * apply to it again.
+     */
+    static dev.nquangit.corestra.flow.FlowRuleSet withAllApplied(dev.nquangit.corestra.flow.FlowRuleSet rules, String stepId,
+                                                                boolean applies) {
+        for (String id : sharedRuleIds(rules)) rules = withApplies(rules, id, stepId, applies);
+        return rules;
+    }
+
+    /** {@code rules} where Flow settings rule {@code ruleId} applies to (or skips) step {@code stepId}. */
+    static dev.nquangit.corestra.flow.FlowRuleSet withApplies(dev.nquangit.corestra.flow.FlowRuleSet rules, String ruleId,
+                                                             String stepId, boolean applies) {
+        java.util.LinkedHashSet<String> excluded = new java.util.LinkedHashSet<>(rules.excludedSteps().getOrDefault(ruleId, List.of()));
+        if (applies) excluded.remove(stepId); else excluded.add(stepId);
+        return rules.withExcludedSteps(ruleId, List.copyOf(excluded));
+    }
+
     /** Every field of the rule (multi-line), plus what its pill means. */
     private static String rowTooltip(Object value) {
         if (!(value instanceof RuleRowRenderer.Row row)) return null;
         if (row.header()) return "Rules from ⚙ Flow settings that also run for this step; edit them there";
         String text = row.rule() instanceof ExtractRule extract ? RuleRowText.tooltip(extract)
                 : row.rule() instanceof InjectRule inject ? RuleRowText.tooltip(inject) : "";
-        if (row.overridden()) text += "\nOverridden: a rule of this step writes the same target";
-        else if (row.shared()) text += "\nFrom ⚙ Flow settings (double-click to open them)";
+        if (row.shared() && !row.enabled()) text += "\nSkipped for this step: tick the check box to apply it here";
+        else if (row.overridden()) text += "\nOverridden: a rule of this step writes the same target";
+        else if (row.shared()) text += "\nFrom ⚙ Flow settings (double-click to open them; untick to skip it on this step)";
         if (!row.shared() && row.pill() != null) text += "\nLast run: " + row.pill();
         return text;
     }
@@ -551,13 +610,13 @@ public final class RuleSummaryPanel extends JPanel {
                 SharedRules shared = sharedRules(flow, step);
                 if (!shared.inject().isEmpty()) {
                     injectModel.addRow(new Object[]{RuleRowRenderer.Row.SHARED_HEADER});
-                    shared.inject().forEach((rule, overridden) -> injectModel.addRow(new Object[]{
-                            RuleRowRenderer.Row.of(rule, true, overridden, overridden ? "overridden" : "flow", UiPalette.Tone.MUTED)}));
+                    shared.inject().forEach(row -> injectModel.addRow(new Object[]{
+                            RuleRowRenderer.Row.shared(row.rule(), RuleRowText.line(row.rule()), row.applies(), row.overridden())}));
                 }
                 if (!shared.extract().isEmpty()) {
                     extractModel.addRow(new Object[]{RuleRowRenderer.Row.SHARED_HEADER});
-                    shared.extract().forEach((rule, overridden) -> extractModel.addRow(new Object[]{
-                            RuleRowRenderer.Row.of(rule, true, overridden, overridden ? "overridden" : "flow", UiPalette.Tone.MUTED)}));
+                    shared.extract().forEach(row -> extractModel.addRow(new Object[]{
+                            RuleRowRenderer.Row.shared(row.rule(), RuleRowText.line(row.rule()), row.applies(), row.overridden())}));
                 }
             }
         }
@@ -591,22 +650,26 @@ public final class RuleSummaryPanel extends JPanel {
         for (int row : rows) if (row < table.getRowCount()) table.addRowSelectionInterval(row, row);
     }
 
-    /** Enabled Flow settings rules not excluded for {@code step}, each mapped to whether a step rule overrides it. */
-    record SharedRules(java.util.Map<InjectRule, Boolean> inject, java.util.Map<ExtractRule, Boolean> extract) {
+    /** One enabled Flow settings rule as a step sees it: whether it applies there and whether a step rule overrides it. */
+    record Shared<R>(R rule, boolean applies, boolean overridden) {
+    }
+
+    /** Enabled Flow settings rules in order, including those {@code step} skips. */
+    record SharedRules(List<Shared<InjectRule>> inject, List<Shared<ExtractRule>> extract) {
     }
 
     static SharedRules sharedRules(FlowDefinition flow, FlowStep step) {
         FlowStep effective = dev.nquangit.corestra.flow.FlowStepEffective.of(flow, step);
         var rules = flow.rules();
-        java.util.Map<InjectRule, Boolean> inject = new java.util.LinkedHashMap<>();
+        List<Shared<InjectRule>> inject = new ArrayList<>();
         for (InjectRule rule : rules.sharedInjectRules()) {
-            if (rule.enabled() && !rules.excludedSteps(rule.id()).contains(step.id()))
-                inject.put(rule, !effective.injectRules().contains(rule));
+            boolean applies = !rules.excludedSteps(rule.id()).contains(step.id());
+            if (rule.enabled()) inject.add(new Shared<>(rule, applies, applies && !effective.injectRules().contains(rule)));
         }
-        java.util.Map<ExtractRule, Boolean> extract = new java.util.LinkedHashMap<>();
+        List<Shared<ExtractRule>> extract = new ArrayList<>();
         for (ExtractRule rule : rules.sharedExtractRules()) {
-            if (rule.enabled() && !rules.excludedSteps(rule.id()).contains(step.id()))
-                extract.put(rule, !effective.extractRules().contains(rule));
+            boolean applies = !rules.excludedSteps(rule.id()).contains(step.id());
+            if (rule.enabled()) extract.add(new Shared<>(rule, applies, applies && !effective.extractRules().contains(rule)));
         }
         return new SharedRules(inject, extract);
     }
