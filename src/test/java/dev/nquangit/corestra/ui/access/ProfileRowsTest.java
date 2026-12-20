@@ -38,29 +38,23 @@ class ProfileRowsTest {
     }
 
     @Test
-    void collapsedGroupsKeepOnlyTheirHeadingAndCardLayoutPadsEveryGroupToWholeRows() {
+    void collapsedGroupsKeepOnlyTheirHeading() {
         AuthProvider first = provider("first", "First");
         List<AuthProfile> profiles = List.of(profile("a", "a", "first"), profile("b", "b", "first"),
                 profile("c", "c", "first"), profile("m", "m", AuthProfile.MANUAL_PROVIDER_ID));
 
-        List<Object> folded = ProfileRows.rows(List.of(first), profiles, java.util.Set.of("first"), 1);
+        List<Object> folded = ProfileRows.rows(List.of(first), profiles, java.util.Set.of("first"));
         assertEquals(List.of("First · 3", "Manual · 1", "m"), folded.stream().map(ProfileRowsTest::label).toList());
         assertEquals(true, ((ProfileRows.Header) folded.get(0)).collapsed());
         assertEquals(3, ((ProfileRows.Header) folded.get(0)).profiles().size());
-
-        List<Object> cards = ProfileRows.rows(List.of(first), profiles, java.util.Set.of(), 2);
-        assertEquals(List.of("First · 3", "-", "a", "b", "c", ".", "Manual · 1", "-", "m", "."),
-                cards.stream().map(ProfileRowsTest::label).toList());
-        assertEquals(0, cards.size() % 2);
-        assertEquals(cards.get(0), ProfileRows.headerOf(cards.get(1)));
     }
 
     @Test
     void selectionModelSkipsHeadersInTheNavigationDirection() {
         DefaultListModel<Object> model = new DefaultListModel<>();
-        model.addElement(new ProfileRows.Header("One · 1", null, 1));
+        model.addElement(new ProfileRows.Header("One", null, 1));
         model.addElement(profile("one", "One", AuthProfile.MANUAL_PROVIDER_ID));
-        model.addElement(new ProfileRows.Header("Two · 1", null, 1));
+        model.addElement(new ProfileRows.Header("Two", null, 1));
         model.addElement(profile("two", "Two", AuthProfile.MANUAL_PROVIDER_ID));
         ProfileRows.SelectionModel selection = new ProfileRows.SelectionModel(model);
 
@@ -92,8 +86,8 @@ class ProfileRowsTest {
     }
 
     private static String label(Object row) {
-        if (row instanceof ProfileRows.Spacer spacer) return spacer.owner() == null ? "." : "-";
-        return row instanceof ProfileRows.Header header ? header.title() : ((AuthProfile) row).name();
+        return row instanceof ProfileRows.Header header ? header.title() + " · " + header.count()
+                : ((AuthProfile) row).name();
     }
 
     private static AuthProvider provider(String id, String name) {

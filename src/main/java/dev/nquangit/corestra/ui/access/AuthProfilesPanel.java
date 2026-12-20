@@ -56,34 +56,26 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
     // shortcut: fold state and layout live for the Burp session only; persist them (preferences) if kept.
     private static final java.util.Set<String> COLLAPSED = new java.util.HashSet<>();
     private static boolean cardLayout;
-    private int columns = 1;
+    private final java.awt.CardLayout views = new java.awt.CardLayout();
+    private final JPanel viewHost = new JPanel(views);
+    private final ProfileCardGroups cards;
 
     AuthProfilesPanel(AccessUiController controller) {
         super(new BorderLayout(0, 4));
         this.controller = controller;
         list = new JList<>(listModel) {
-            // Rows: headings and actor rows have different heights. Cards: one fixed size. Either way, ignore the
-            // row height Burp's theme code sets.
             @Override public void setFixedCellHeight(int height) {
-                super.setFixedCellHeight(cardLayout && getFont() != null ? card().height : -1);
+                super.setFixedCellHeight(-1); // group headings and actor rows intentionally have different heights
             }
 
-            @Override public void setFixedCellWidth(int width) {
-                super.setFixedCellWidth(cardLayout && getFont() != null ? card().width : -1);
-            }
-
-            private java.awt.Dimension card() { // the outer list field is not set yet during construction
-                return ProfileRowRenderer.cardSize(getFontMetrics(getFont()).getHeight());
-            }
-
-            // Headings and spacers are not selectable; a press on a heading (or the rest of its row) folds it.
+            // Headings are not selectable; a press on one folds or unfolds its group.
             @Override protected void processMouseEvent(MouseEvent event) {
                 int index = locationToIndex(event.getPoint());
                 Rectangle cell = index < 0 ? null : getCellBounds(index, index);
-                if (cell != null && cell.contains(event.getPoint()) && !(listModel.get(index) instanceof AuthProfile)) {
-                    ProfileRows.Header header = ProfileRows.headerOf(listModel.get(index));
-                    if (header != null && event.getID() == MouseEvent.MOUSE_PRESSED
-                            && javax.swing.SwingUtilities.isLeftMouseButton(event)) toggleGroup(header.key());
+                if (cell != null && cell.contains(event.getPoint()) && listModel.get(index) instanceof ProfileRows.Header header) {
+                    if (event.getID() == MouseEvent.MOUSE_PRESSED && javax.swing.SwingUtilities.isLeftMouseButton(event)) {
+                        toggleGroup(header.key());
+                    }
                     return;
                 }
                 super.processMouseEvent(event);
@@ -93,7 +85,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
                 int index = locationToIndex(event.getPoint());
                 Rectangle cell = index < 0 ? null : getCellBounds(index, index);
                 boolean heading = cell != null && cell.contains(event.getPoint())
-                        && ProfileRows.headerOf(listModel.get(index)) != null;
+                        && listModel.get(index) instanceof ProfileRows.Header;
                 setCursor(heading ? java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR) : null);
                 super.processMouseMotionEvent(event);
             }
@@ -109,7 +101,27 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         list.setSelectionModel(new ProfileRows.SelectionModel(listModel));
         list.setCellRenderer(new ProfileRowRenderer());
         list.setToolTipText("");
-        RowActions actions = RowActions.on(list)
+        RowActions actions = installActions(list);
+        tabActions = TabActions.of(actions.headerBar("Auth Profiles"));
+        cards = new ProfileCardGroups(this::toggleGroup, this::installActions, this::profileTooltip);
+        viewHost.add(EmptyHint.wrap(list, "No auth profiles yet. Add one per real user (actor).",
+                EmptyHint.action("+ Add profile", whenEditable(() -> openEditor(null)))), "rows");
+        javax.swing.JScrollPane cardScroll = new javax.swing.JScrollPane(cards);
+        cardScroll.setBorder(javax.swing.BorderFactory.createEmptyBorder());
+        viewHost.add(cardScroll, "cards");
+        add(viewHost, BorderLayout.CENTER);
+        // A palette jump selects in the row list (it holds every shown profile): follow it in the card view.
+        list.addListSelectionListener(event -> {
+            if (!event.getValueIsAdjusting() && cardLayout && list.getSelectedValue() instanceof AuthProfile profile) {
+                cards.select(profile.id());
+            }
+        });
+        refresh();
+    }
+
+    /** Menus, keys and the enabled switch of a profile list (the row list or one group's card list). */
+    private RowActions installActions(JList<Object> target) {
+        RowActions actions = RowActions.on(target)
                 .add("Add profile", whenEditable(() -> openEditor(null)))
                 .edit(whenEditable(() -> selectedProfile().ifPresent(this::openEditor)))
                 .item("Duplicate", whenEditable(() -> duplicate(false))).hiddenWhen(this::anonymousSelected)
@@ -125,52 +137,29 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
                 .add("Show as cards", this::toggleLayout).group(MenuGroup.EDIT)
                 .shownAs(() -> cardLayout ? "Show as rows" : "Show as cards")
                 .install();
-        EnabledToggle.install(list, "Auth Profile", () -> editingEnabled, AuthenticationPanel.LOCKED,
-                index -> index >= 0 && index < listModel.size() && listModel.get(index) instanceof AuthProfile profile
+        boolean cardList = target != list;
+        EnabledToggle.install(target, "Auth Profile", () -> editingEnabled, AuthenticationPanel.LOCKED,
+                index -> index >= 0 && index < target.getModel().getSize()
+                        && target.getModel().getElementAt(index) instanceof AuthProfile profile
                         ? java.util.Optional.of(toggleRow(profile)) : java.util.Optional.empty(),
                 (index, point) -> {
-                    if (!(listModel.get(index) instanceof AuthProfile)) return false;
-                    java.awt.Rectangle cell = list.getCellBounds(index, index);
-                    int fh = ActorAvatar.geometryFontHeight(list);
-                    Rectangle toggle = cardLayout ? ProfileRowRenderer.cardToggleBounds(cell.width, cell.height, fh)
+                    if (!(target.getModel().getElementAt(index) instanceof AuthProfile)) return false;
+                    Rectangle cell = target.getCellBounds(index, index);
+                    int fh = ActorAvatar.geometryFontHeight(target);
+                    Rectangle toggle = cardList ? ProfileRowRenderer.cardToggleBounds(cell.width, cell.height, fh)
                             : ActorAvatar.switchBounds(cell.width, cell.height, fh);
                     return ActorAvatar.switchHit(toggle, fh, point);
                 },
                 this::refresh);
-        tabActions = TabActions.of(actions.headerBar("Auth Profiles"));
-        add(EmptyHint.wrap(list, "No auth profiles yet. Add one per real user (actor).",
-                EmptyHint.action("+ Add profile", whenEditable(() -> openEditor(null)))), BorderLayout.CENTER);
-        applyLayout();
-        list.addPropertyChangeListener("font", event -> applyLayout());
-        list.addComponentListener(new java.awt.event.ComponentAdapter() {
-            @Override public void componentResized(java.awt.event.ComponentEvent event) {
-                if (cardLayout && columnsFor(list.getWidth()) != columns) refresh();
-            }
-        });
-    }
-
-    private java.awt.Dimension cardSize() {
-        return ProfileRowRenderer.cardSize(list.getFontMetrics(list.getFont()).getHeight());
-    }
-
-    // Same column count BasicListUI computes for HORIZONTAL_WRAP, so the spacers line headings up with a row start.
-    private int columnsFor(int listWidth) {
-        java.awt.Insets insets = list.getInsets();
-        return Math.max(1, (listWidth - insets.left - insets.right) / Math.max(1, cardSize().width));
-    }
-
-    private void applyLayout() {
-        list.putClientProperty(ProfileRowRenderer.CARDS, cardLayout);
-        list.setLayoutOrientation(cardLayout ? JList.HORIZONTAL_WRAP : JList.VERTICAL);
-        list.setVisibleRowCount(cardLayout ? -1 : 8);
-        list.setFixedCellWidth(0); // the overrides above pick the size of the layout
-        list.setFixedCellHeight(0);
-        refresh();
+        target.setEnabled(editingEnabled);
+        return actions;
     }
 
     private void toggleLayout() {
+        String selected = selectedProfile().map(AuthProfile::id).orElse(""); // keep it selected in the other view
         cardLayout = !cardLayout;
-        applyLayout();
+        refresh();
+        if (!selected.isEmpty()) select(selected);
     }
 
     private void toggleGroup(String key) {
@@ -228,9 +217,11 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
     }
 
     private void showSessionActions(AuthProfile profile) {
-        Rectangle cell = list.getCellBounds(list.getSelectedIndex(), list.getSelectedIndex());
+        JList<Object> shown = cardLayout && cards.activeList() != null ? cards.activeList() : list;
+        Rectangle cell = shown.getCellBounds(shown.getSelectedIndex(), shown.getSelectedIndex());
+        if (cell == null) return;
         actionMenu(profile, () -> clearState(profile), () -> {
-        }).ifPresent(menu -> menu.show(list, cell.x + 16, cell.y + cell.height));
+        }).ifPresent(menu -> menu.show(shown, cell.x + 16, cell.y + cell.height));
     }
 
     /**
@@ -448,6 +439,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
     }
 
     private java.util.Optional<AuthProfile> selectedProfile() {
+        if (cardLayout) return cards.selected();
         return list.getSelectedValue() instanceof AuthProfile profile
                 ? controller.authProfile(profile.id()) : java.util.Optional.empty();
     }
@@ -465,6 +457,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
     void setEditingEnabled(boolean enabled) {
         editingEnabled = enabled;
         list.setEnabled(enabled); // greyed while locked; actions explain why they are ignored
+        cards.setListsEnabled(enabled);
     }
 
     private void showEditError(RuntimeException exception) {
@@ -478,6 +471,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
 
     private void repaintRows() {
         list.repaint();
+        cards.repaint();
     }
 
     @Override
@@ -495,13 +489,16 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
     private void refresh() {
         String selected = selectedProfile().map(AuthProfile::id).orElse("");
         listModel.clear();
-        columns = cardLayout ? columnsFor(list.getWidth()) : 1;
-        ProfileRows.rows(controller.authProviders(), controller.authProfiles(), COLLAPSED, columns)
-                .forEach(listModel::addElement);
+        List<Object> rows = ProfileRows.rows(controller.authProviders(), controller.authProfiles(), COLLAPSED);
+        rows.forEach(listModel::addElement);
+        cards.rebuild(rows);
+        // Cards only when there is a profile to show: the row view carries the empty-state hint.
+        views.show(viewHost, cardLayout && rows.stream().anyMatch(AuthProfile.class::isInstance) ? "cards" : "rows");
         if (!selected.isEmpty()) select(selected);
     }
 
     private void select(String id) {
+        if (cardLayout && cards.select(id)) return;
         for (int index = 0; index < listModel.size(); index++) {
             if (listModel.get(index) instanceof AuthProfile profile && profile.id().equals(id)) {
                 list.setSelectedIndex(index);

@@ -28,25 +28,14 @@ final class ProfileRows {
         }
     }
 
-    /**
-     * Empty card cell in the card layout: fills the rest of a heading's row ({@code owner} = that heading, so a
-     * click there folds the group too) or the end of a group's last row ({@code owner} null).
-     */
-    record Spacer(Header owner) { }
-
     private ProfileRows() { }
 
     static List<Object> rows(List<AuthProvider> providers, List<AuthProfile> profiles) {
-        return rows(providers, profiles, Set.of(), 1);
+        return rows(providers, profiles, Set.of());
     }
 
-    /**
-     * Rows of the list. {@code collapsed} = group keys shown as a heading only. {@code columns} > 1 = card layout
-     * (JList HORIZONTAL_WRAP): every heading starts a row and fills it with spacers, every group ends its last row
-     * with spacers, so groups never share a row.
-     */
-    static List<Object> rows(List<AuthProvider> providers, List<AuthProfile> profiles, Set<String> collapsed,
-                             int columns) {
+    /** Rows of the list: each group's heading, then its profiles unless its key is in {@code collapsed}. */
+    static List<Object> rows(List<AuthProvider> providers, List<AuthProfile> profiles, Set<String> collapsed) {
         List<AuthProvider> safeProviders = providers == null ? List.of() : providers;
         List<AuthProfile> safeProfiles = profiles == null ? List.of() : profiles;
         List<Object> rows = new ArrayList<>();
@@ -62,38 +51,27 @@ final class ProfileRows {
                             || profile.anonymous() && provider.id().equals(profile.anonymousOf()))
                     .sorted(Comparator.comparing((AuthProfile profile) -> profile.anonymous()).thenComparing(names))
                     .toList();
-            add(rows, providerLabels.get(providerIndex), provider, provider.id(), group, collapsed, columns);
+            add(rows, providerLabels.get(providerIndex), provider, provider.id(), group, collapsed);
         }
         add(rows, "Manual", null, MANUAL_KEY, safeProfiles.stream()
                 .filter(profile -> AuthProfile.MANUAL_PROVIDER_ID.equals(profile.providerId())).sorted(names).toList(),
-                collapsed, columns);
+                collapsed);
         add(rows, "Unknown provider", null, UNKNOWN_KEY, safeProfiles.stream()
                 .filter(profile -> !AuthProfile.MANUAL_PROVIDER_ID.equals(profile.providerId()))
                 .filter(profile -> !known.contains(profile.anonymous() ? profile.anonymousOf() : profile.providerId()))
-                .sorted(names).toList(), collapsed, columns);
+                .sorted(names).toList(), collapsed);
         return List.copyOf(rows);
     }
 
     private static void add(List<Object> rows, String title, AuthProvider provider, String key,
-                            List<AuthProfile> profiles, Set<String> collapsed, int columns) {
+                            List<AuthProfile> profiles, Set<String> collapsed) {
         if (profiles.isEmpty()) return;
         boolean folded = collapsed.contains(key);
-        Header header = new Header(title + " · " + profiles.size(), provider, profiles.size(), key, folded, profiles);
-        rows.add(header);
-        int cols = Math.max(1, columns);
-        for (int i = 1; i < cols; i++) rows.add(new Spacer(header));
-        if (folded) return;
-        rows.addAll(profiles);
-        for (int i = profiles.size() % cols; i > 0 && i < cols; i++) rows.add(new Spacer(null));
+        rows.add(new Header(title, provider, profiles.size(), key, folded, profiles));
+        if (!folded) rows.addAll(profiles);
     }
 
-    /** The heading a click at this row folds, or null (a profile or an end-of-group spacer). */
-    static Header headerOf(Object row) {
-        if (row instanceof Header header) return header;
-        return row instanceof Spacer spacer ? spacer.owner() : null;
-    }
-
-    /** Selection model that walks past group headers and spacers instead of selecting them. */
+    /** Selection model that walks past group headers instead of selecting them. */
     static final class SelectionModel extends DefaultListSelectionModel {
         private final ListModel<?> model;
 

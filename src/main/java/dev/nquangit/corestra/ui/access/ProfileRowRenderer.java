@@ -41,6 +41,7 @@ public final class ProfileRowRenderer extends JComponent implements ListCellRend
     private boolean selected;
     private boolean cards;
     private boolean zebra;
+    private boolean first;
     private Color background;
 
     /** Creates an Auth Profile row renderer. */
@@ -55,9 +56,23 @@ public final class ProfileRowRenderer extends JComponent implements ListCellRend
         selected = isSelected && value instanceof AuthProfile;
         cards = Boolean.TRUE.equals(list.getClientProperty(CARDS));
         zebra = !cards && value instanceof AuthProfile && positionInGroup(list, index) % 2 == 1;
+        first = index == 0 || list.getModel().getElementAt(index - 1) instanceof ProfileRows.Header; // no gap under a folded group
         background = list.getBackground();
         setFont(list.getFont());
         setEnabled(list.isEnabled());
+        return this;
+    }
+
+    /** Configures this renderer to paint {@code header} outside a list (the card layout's group strips). */
+    Component header(ProfileRows.Header header, boolean firstGroup, JComponent host) {
+        value = header;
+        selected = false;
+        cards = false;
+        zebra = false;
+        first = firstGroup;
+        background = host.getBackground();
+        setFont(host.getFont());
+        setEnabled(host.isEnabled());
         return this;
     }
 
@@ -76,7 +91,7 @@ public final class ProfileRowRenderer extends JComponent implements ListCellRend
     public Dimension getPreferredSize() {
         int fh = getFontMetrics(getFont()).getHeight();
         if (cards) return cardSize(fh);
-        if (value instanceof ProfileRows.Header || value instanceof ProfileRows.Spacer) return new Dimension(1, Math.round(fh * 1.7f));
+        if (value instanceof ProfileRows.Header) return new Dimension(1, Math.round(fh * (first ? 1.9f : 3.0f)));
         if (value instanceof AuthProfile profile && profile.anonymous()) return new Dimension(1, Math.round(fh * 1.6f));
         return new Dimension(1, Math.round(fh * 2.6f));
     }
@@ -94,7 +109,6 @@ public final class ProfileRowRenderer extends JComponent implements ListCellRend
                 g.fillRect(0, 0, getWidth(), getHeight());
             }
             if (value instanceof ProfileRows.Header header) paintHeader(g, header);
-            else if (value instanceof ProfileRows.Spacer spacer && spacer.owner() != null) paintHeaderLine(g, 0);
             else if (value instanceof AuthProfile profile && cards) paintCard(g, profile);
             else if (value instanceof AuthProfile profile && profile.anonymous()) paintAnonymous(g, profile);
             else if (value instanceof AuthProfile profile) paintProfile(g, profile);
@@ -103,25 +117,24 @@ public final class ProfileRowRenderer extends JComponent implements ListCellRend
         }
     }
 
-    /** Heading text sits low in a tall card-layout cell, so the empty top reads as the gap between groups. */
-    private int headerMiddle() {
-        return cards ? Math.round(getHeight() * 0.68f) : getHeight() / 2;
-    }
-
-    private void paintHeaderLine(Graphics2D g, int fromX) {
-        int pad = Math.max(5, getFontMetrics(getFont()).getHeight() / 2);
-        if (fromX >= getWidth()) return;
-        g.setColor(UiPalette.hairline());
-        g.drawLine(fromX, headerMiddle(), getWidth() - (cards ? 0 : pad), headerMiddle());
-    }
-
+    /**
+     * Group heading = a tinted band with lines above and below, after an empty gap (none above the first group):
+     * the groups read as separate blocks, not as one long list.
+     */
     private void paintHeader(Graphics2D g, ProfileRows.Header header) {
-        Font font = getFont().deriveFont(Font.BOLD, Math.max(9f, getFont().getSize2D() - 1f));
+        Font font = getFont().deriveFont(Font.BOLD);
         g.setFont(font);
         FontMetrics metrics = g.getFontMetrics();
         int fh = metrics.getHeight();
         int pad = Math.max(5, fh / 2);
-        int middle = headerMiddle();
+        int band = Math.round(fh * 1.75f);
+        int top = getHeight() - band;
+        g.setColor(UiPalette.panel());
+        g.fillRect(0, top, getWidth(), band);
+        g.setColor(UiPalette.line());
+        g.drawLine(0, top, getWidth(), top);
+        g.drawLine(0, getHeight() - 1, getWidth(), getHeight() - 1);
+        int middle = top + band / 2;
         g.setColor(UiPalette.text());
         int chevron = Math.max(6, fh / 2);
         paintChevron(g, header.collapsed(), pad, middle, chevron);
@@ -133,13 +146,19 @@ public final class ProfileRowRenderer extends JComponent implements ListCellRend
             x += icon + Math.max(5, fh / 3);
         }
         int baseline = middle - metrics.getHeight() / 2 + metrics.getAscent();
-        g.setColor(UiPalette.muted());
+        g.setColor(UiPalette.text());
         g.setFont(font);
         String title = ProviderCardRenderer.fit(header.title(), metrics, getWidth() - x - pad);
         g.drawString(title, x, baseline);
-        x += metrics.stringWidth(title) + Math.max(7, fh / 2);
-        if (header.collapsed()) x = paintSummary(g, header, x, middle, fh);
-        paintHeaderLine(g, x);
+        x += metrics.stringWidth(title) + Math.max(6, fh / 3);
+        g.setFont(getFont());
+        g.setColor(UiPalette.muted());
+        String count = header.count() == 1 ? "1 profile" : header.count() + " profiles";
+        if (x + g.getFontMetrics().stringWidth(count) < getWidth() - pad) {
+            g.drawString(count, x, baseline);
+            x += g.getFontMetrics().stringWidth(count) + Math.max(9, fh / 2);
+        }
+        if (header.collapsed()) paintSummary(g, header, x, middle, fh);
     }
 
     private static void paintChevron(Graphics2D g, boolean collapsed, int x, int middle, int size) {
