@@ -27,7 +27,8 @@ import java.util.Objects;
 import java.util.function.Function;
 
 /** Paints one Auth Provider as a compact, fixed-size card in a wrapping list. */
-public final class ProviderCardRenderer extends JComponent implements ListCellRenderer<AuthProvider> {
+public final class ProviderCardRenderer extends JComponent implements ListCellRenderer<AuthProvider>,
+        dev.nquangit.corestra.ui.component.PaintedHints.Source {
     static final String HOVER_KEY = "corestra.providerCard.hover";
 
     enum Kind { SIGV4, TOKEN, COOKIE, FLOW }
@@ -47,6 +48,7 @@ public final class ProviderCardRenderer extends JComponent implements ListCellRe
     private boolean selected;
     private boolean hovered;
     private Color listBackground;
+    private final dev.nquangit.corestra.ui.component.PaintedHints hints = new dev.nquangit.corestra.ui.component.PaintedHints();
 
     /** Creates a renderer backed by precomputed data for each provider. */
     public ProviderCardRenderer(Function<AuthProvider, CardData> data) {
@@ -65,6 +67,21 @@ public final class ProviderCardRenderer extends JComponent implements ListCellRe
         setFont(list.getFont());
         setEnabled(list.isEnabled());
         return this;
+    }
+
+    /** Hints only over the parts that hide something: kind icon, flow chips, Health, clipped text, user avatars. */
+    @Override
+    public String hintAt(java.awt.Point point) {
+        return hints.at(this, point, this::paintComponent);
+    }
+
+    static String kindHint(Kind kind) {
+        return switch (kind) {
+            case SIGV4 -> "Signs requests with AWS SigV4";
+            case TOKEN -> "Sends a token in the Authorization header";
+            case COOKIE -> "Sends a session cookie";
+            case FLOW -> "Logs in with its flows (no Authorization or cookie rule)";
+        } + " — read from its injection rules";
     }
 
     static Kind kind(AuthProvider provider) {
@@ -135,6 +152,7 @@ public final class ProviderCardRenderer extends JComponent implements ListCellRe
             g.setColor(withAlpha(kindColor, UiTheme.isDark() ? 64 : 30));
             g.fillRoundRect(innerX, top, iconSize, iconSize, fh / 2, fh / 2);
             paintKind(g, kind, kindColor, innerX, top, iconSize);
+            hints.add(innerX, top, iconSize, iconSize, kindHint(kind));
 
             Rectangle toggle = toggleBounds(getWidth(), getHeight(), fh);
             ActorAvatar.paintSwitch(g, provider.enabled(), isEnabled(), toggle);
@@ -144,13 +162,17 @@ public final class ProviderCardRenderer extends JComponent implements ListCellRe
             g.setFont(bold);
             g.setColor(text);
             FontMetrics boldMetrics = g.getFontMetrics();
-            g.drawString(fit(card.displayName(), boldMetrics, textRight - textX), textX, top + boldMetrics.getAscent());
+            String title = fit(card.displayName(), boldMetrics, textRight - textX);
+            g.drawString(title, textX, top + boldMetrics.getAscent());
+            hints.clipped(card.displayName(), title, textX, top + boldMetrics.getAscent(), boldMetrics);
             g.setFont(small);
             g.setColor(UiPalette.muted());
             FontMetrics smallMetrics = g.getFontMetrics();
             String description = provider.description().isBlank() ? "No description" : provider.description();
-            g.drawString(fit(description, smallMetrics, textRight - textX), textX,
-                    top + boldMetrics.getHeight() + smallMetrics.getAscent());
+            String shownDescription = fit(description, smallMetrics, textRight - textX);
+            int descriptionBaseline = top + boldMetrics.getHeight() + smallMetrics.getAscent();
+            g.drawString(shownDescription, textX, descriptionBaseline);
+            hints.clipped(description, shownDescription, textX, descriptionBaseline, smallMetrics);
 
             int row = top + iconSize + Math.max(4, fh / 3);
             int chipGap = Math.max(3, fh / 4);
@@ -158,8 +180,10 @@ public final class ProviderCardRenderer extends JComponent implements ListCellRe
             String[] flowLabels = {"Login", "Refresh", "Validate", "Keep-alive"};
             String[] flowNames = {card.loginFlow(), card.refreshFlow(), card.validateFlow(), card.keepAliveFlow()};
             for (int i = 0; i < flowLabels.length; i++) {
-                paintFlowChip(g, flowLabels[i], flowNames[i] != null && !flowNames[i].isBlank(),
-                        innerX + i * (chipWidth + chipGap), row, chipWidth, fh + 2, smallBold);
+                boolean present = flowNames[i] != null && !flowNames[i].isBlank();
+                int chipX = innerX + i * (chipWidth + chipGap);
+                paintFlowChip(g, flowLabels[i], present, chipX, row, chipWidth, fh + 2, smallBold);
+                if (present) hints.add(chipX, row, chipWidth, fh + 2, flowLabels[i] + " flow: " + flowNames[i]);
             }
 
             row += fh + Math.max(5, fh / 2);
@@ -167,13 +191,16 @@ public final class ProviderCardRenderer extends JComponent implements ListCellRe
             FontMetrics pillMetrics = g.getFontMetrics();
             int healthWidth = Math.min(Math.round(fh * 7f), pillMetrics.stringWidth(card.health().text()) + fh + 8);
             StatusPill.paint(g, card.health().text(), card.health().tone(), innerX, row, healthWidth, fh + 4, 0f);
+            hints.add(innerX, row, healthWidth, fh + 4, card.health().detail());
             int infoX = innerX + healthWidth + Math.max(5, fh / 3);
             g.setFont(small);
             g.setColor(UiPalette.muted());
             String info = ttl(provider.stateTtlSeconds()) + "  ·  Inject " + card.injectionRules()
                     + " · OK " + card.successRules() + " · Fail " + card.failureRules();
-            g.drawString(fit(info, g.getFontMetrics(), innerRight - infoX), infoX,
-                    row + (fh + 4 - g.getFontMetrics().getHeight()) / 2 + g.getFontMetrics().getAscent());
+            String shownInfo = fit(info, g.getFontMetrics(), innerRight - infoX);
+            int infoBaseline = row + (fh + 4 - g.getFontMetrics().getHeight()) / 2 + g.getFontMetrics().getAscent();
+            g.drawString(shownInfo, infoX, infoBaseline);
+            hints.clipped(info, shownInfo, infoX, infoBaseline, g.getFontMetrics());
 
             row += fh + Math.max(6, fh / 2);
             g.setFont(small);
@@ -196,11 +223,15 @@ public final class ProviderCardRenderer extends JComponent implements ListCellRe
                             .paintIcon(this, g, ax, row);
                 }
                 int rest = card.users().size() - count;
+                int usersRight = avatarX + count * advance;
                 if (rest > 0) {
                     int moreX = avatarX + count * advance + 1;
                     g.setColor(UiPalette.muted());
                     g.drawString("+" + rest, moreX, row + g.getFontMetrics().getAscent());
+                    usersRight = moreX + g.getFontMetrics().stringWidth("+" + rest);
                 }
+                hints.add(avatarX, row, usersRight - avatarX, avatar, card.users().stream().map(AuthProfile::name)
+                        .collect(java.util.stream.Collectors.joining("\n"))); // initials alone do not say who
             }
         } finally {
             g.dispose();

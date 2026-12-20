@@ -36,21 +36,17 @@ import java.util.function.Function;
 final class ProfileCardGroups extends JPanel implements Scrollable {
     private final Consumer<String> toggleGroup;
     private final Consumer<JList<Object>> install;
-    private final Function<AuthProfile, String> tooltip;
     private final List<CardList> lists = new ArrayList<>();
     private CardList active;
 
     /**
      * @param toggleGroup folds/unfolds the group of a heading key
      * @param install     installs menus, the switch and key bindings on each new card list
-     * @param tooltip     tooltip of a card
      */
-    ProfileCardGroups(Consumer<String> toggleGroup, Consumer<JList<Object>> install,
-                      Function<AuthProfile, String> tooltip) {
+    ProfileCardGroups(Consumer<String> toggleGroup, Consumer<JList<Object>> install) {
         super(null);
         this.toggleGroup = toggleGroup;
         this.install = install;
-        this.tooltip = tooltip;
         setOpaque(true);
     }
 
@@ -246,10 +242,7 @@ final class ProfileCardGroups extends JPanel implements Scrollable {
         }
 
         @Override public String getToolTipText(MouseEvent event) {
-            int index = locationToIndex(event.getPoint());
-            Rectangle cell = index < 0 ? null : getCellBounds(index, index);
-            if (cell == null || !cell.contains(event.getPoint())) return null;
-            return model.get(index) instanceof AuthProfile profile ? tooltip.apply(profile) : null;
+            return dev.nquangit.corestra.ui.component.PaintedHints.inList(this, event.getPoint());
         }
 
         /** ↓ on the last card row moves to the next group's list (same column), ↑ on the first row to the previous. */

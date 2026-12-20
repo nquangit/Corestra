@@ -97,11 +97,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
             }
 
             @Override public String getToolTipText(MouseEvent event) {
-                int index = locationToIndex(event.getPoint());
-                Rectangle cell = index < 0 ? null : getCellBounds(index, index);
-                if (cell == null || !cell.contains(event.getPoint())) return null;
-                Object row = listModel.get(index);
-                return row instanceof AuthProfile profile ? profileTooltip(profile) : null;
+                return dev.nquangit.corestra.ui.component.PaintedHints.inList(this, event.getPoint());
             }
         };
         list.setSelectionModel(new ProfileRows.SelectionModel(listModel));
@@ -111,7 +107,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         tabActions = TabActions.of(actions.headerBar("Auth Profiles"));
         tabActions.add(layoutButton, 0);
         layoutButton.addActionListener(event -> toggleLayout());
-        cards = new ProfileCardGroups(this::toggleGroup, this::installActions, this::profileTooltip);
+        cards = new ProfileCardGroups(this::toggleGroup, this::installActions);
         viewHost.add(EmptyHint.wrap(list, "No auth profiles yet. Add one per real user (actor).",
                 EmptyHint.action("+ Add profile", whenEditable(() -> openEditor(null)))), "rows");
         javax.swing.JScrollPane cardScroll = new javax.swing.JScrollPane(cards);
@@ -523,8 +519,15 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         super.removeNotify();
     }
 
+    /** Distinct avatar colours for the project's roles (else names), in profile order; shared by every list. */
+    static void assignAvatarColours(List<AuthProfile> profiles) {
+        dev.nquangit.corestra.ui.component.ActorAvatar.assignColours(profiles.stream().filter(profile -> !profile.anonymous())
+                .map(profile -> profile.role().isBlank() ? profile.name() : profile.role()).toList());
+    }
+
     private void refresh() {
         String selected = selectedProfile().map(AuthProfile::id).orElse("");
+        assignAvatarColours(controller.authProfiles());
         listModel.clear();
         List<Object> rows = ProfileRows.rows(controller.authProviders(), controller.authProfiles(), collapsed);
         rows.forEach(listModel::addElement);
@@ -560,31 +563,6 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
                 return;
             }
         }
-    }
-
-    private String profileTooltip(AuthProfile profile) {
-        StringBuilder text = new StringBuilder(profile.name());
-        if (!profile.role().isBlank()) text.append("\nRole: ").append(profile.role());
-        text.append("\nProvider: ").append(providerName(profile.providerId()));
-        profile.credentials().forEach((key, value) -> text.append("\n").append(key).append("=").append(value));
-        AuthStateLabel state = authState(profile, System.currentTimeMillis());
-        text.append("\nState: ").append(state.text());
-        if (!profile.state().variables().isEmpty()) text.append("\nVariables: ").append(profile.state().variables());
-        if (!profile.state().headers().isEmpty()) text.append("\nHeaders: ").append(profile.state().headers());
-        if (!profile.state().cookies().isEmpty()) text.append("\nCookies: ").append(profile.state().cookies());
-        return Tooltips.text(text.toString());
-    }
-
-    private String providerName(String providerId) {
-        if (AuthProfile.MANUAL_PROVIDER_ID.equals(providerId)) return "Manual";
-        if (providerId.startsWith(AuthProfile.ANONYMOUS_PROVIDER_PREFIX))
-            return "Anonymous · " + providerName(providerId.substring(AuthProfile.ANONYMOUS_PROVIDER_PREFIX.length()));
-        List<AuthProvider> providers = controller.authProviders();
-        List<String> labels = UniqueLabels.of(providers.stream().map(AuthProvider::name).toList());
-        for (int index = 0; index < providers.size(); index++) {
-            if (providers.get(index).id().equals(providerId)) return labels.get(index);
-        }
-        return "Missing provider";
     }
 
     /** Auth State cell: the text keeps the timestamp, the tone says valid / expired / not acquired. */

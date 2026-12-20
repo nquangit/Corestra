@@ -31,7 +31,8 @@ import java.util.Map;
  * (zebra within a group; the provider's Anonymous profile as a thin line) and, in the card layout
  * ({@link #CARDS} client property on the list), small actor cards.
  */
-public final class ProfileRowRenderer extends JComponent implements ListCellRenderer<Object> {
+public final class ProfileRowRenderer extends JComponent implements ListCellRenderer<Object>,
+        dev.nquangit.corestra.ui.component.PaintedHints.Source {
     /** List client property: Boolean.TRUE = card layout (HORIZONTAL_WRAP, fixed cell size). */
     static final String CARDS = "corestra.authProfiles.cards";
     private static final DateTimeFormatter UPDATED = DateTimeFormatter.ofPattern("HH:mm")
@@ -61,6 +62,14 @@ public final class ProfileRowRenderer extends JComponent implements ListCellRend
         setFont(list.getFont());
         setEnabled(list.isEnabled());
         return this;
+    }
+
+    private final dev.nquangit.corestra.ui.component.PaintedHints hints = new dev.nquangit.corestra.ui.component.PaintedHints();
+
+    /** Hints only where something is hidden: the exact expiry behind a relative pill, clipped names and text. */
+    @Override
+    public String hintAt(java.awt.Point point) {
+        return hints.at(this, point, this::paintComponent);
     }
 
     /** Configures this renderer to paint {@code header} outside a list (the card layout's group strips). */
@@ -150,6 +159,7 @@ public final class ProfileRowRenderer extends JComponent implements ListCellRend
         g.setFont(font);
         String title = ProviderCardRenderer.fit(header.title(), metrics, getWidth() - x - pad);
         g.drawString(title, x, baseline);
+        hints.clipped(header.title(), title, x, baseline, metrics);
         x += metrics.stringWidth(title) + Math.max(6, fh / 3);
         g.setFont(getFont());
         g.setColor(UiPalette.muted());
@@ -220,9 +230,11 @@ public final class ProfileRowRenderer extends JComponent implements ListCellRend
         FontMetrics metrics = g.getFontMetrics();
         int textX = pad + Math.max(2, fh / 4) + Math.round(fh * 2f) + Math.max(7, fh / 2);
         g.setColor(UiPalette.muted());
-        g.drawString(ProviderCardRenderer.fit(profile.name() + " · sends no credentials", metrics,
-                        Math.max(0, toggle.x - Math.max(6, fh / 2) - textX)),
-                textX, (getHeight() - metrics.getHeight()) / 2 + metrics.getAscent());
+        String line = profile.name() + " · sends no credentials";
+        String shown = ProviderCardRenderer.fit(line, metrics, Math.max(0, toggle.x - Math.max(6, fh / 2) - textX));
+        int baseline = (getHeight() - metrics.getHeight()) / 2 + metrics.getAscent();
+        g.drawString(shown, textX, baseline);
+        hints.clipped(line, shown, textX, baseline, metrics);
     }
 
     /** Switch of a card cell (top-right of the card); paint and hit test share it. */
@@ -270,14 +282,17 @@ public final class ProfileRowRenderer extends JComponent implements ListCellRend
         g.setColor(profile.enabled() && isEnabled() ? UiPalette.text() : UiPalette.muted());
         String name = ProviderCardRenderer.fit(profile.name(), boldMetrics, Math.max(0, textRight - textX));
         g.drawString(name, textX, nameBaseline);
+        hints.clipped(profile.name(), name, textX, nameBaseline, boldMetrics);
         int chipX = textX + boldMetrics.stringWidth(name) + Math.max(4, fh / 4);
         if (!profile.role().isBlank() && chipX < textRight) paintChip(g, profile.role(), chipX, nameBaseline, textRight - chipX, small);
 
         g.setFont(small);
         FontMetrics smallMetrics = g.getFontMetrics();
         g.setColor(UiPalette.muted());
-        g.drawString(ProviderCardRenderer.fit(credentialSummary(profile), smallMetrics,
-                Math.max(0, margin + w - pad - textX)), textX, nameBaseline + smallMetrics.getHeight());
+        String credential = credentialSummary(profile);
+        String shownCredential = ProviderCardRenderer.fit(credential, smallMetrics, Math.max(0, margin + w - pad - textX));
+        g.drawString(shownCredential, textX, nameBaseline + smallMetrics.getHeight());
+        hints.clipped(credential, shownCredential, textX, nameBaseline + smallMetrics.getHeight(), smallMetrics);
 
         long now = System.currentTimeMillis();
         AuthProfilesPanel.AuthStateLabel state = AuthProfilesPanel.authState(profile, now);
@@ -288,6 +303,7 @@ public final class ProfileRowRenderer extends JComponent implements ListCellRend
         int pillY = margin + h - pad - pillHeight + Math.max(1, fh / 6);
         int pillWidth = Math.min(w - pad * 2, pillMetrics.stringWidth(pill) + pillMetrics.getHeight() + 18);
         StatusPill.paint(g, pill, state.tone(), x, pillY, pillWidth, pillHeight, 0f);
+        if (!pill.equals(state.text())) hints.add(x, pillY, pillWidth, pillHeight, state.text());
         boolean totp = !AuthProfilesPanel.splitTotp(profile.credentials()).get(true).isEmpty();
         int totpX = x + pillWidth + Math.max(5, fh / 3);
         if (totp) paintChip(g, "TOTP", totpX, pillY + (pillHeight - smallMetrics.getHeight()) / 2 + smallMetrics.getAscent() + 1,
@@ -322,6 +338,7 @@ public final class ProfileRowRenderer extends JComponent implements ListCellRend
         int right = toggle.x - Math.max(5, fh / 3);
         int pillX = Math.max(0, right - pillWidth);
         StatusPill.paint(g, pill, state.tone(), pillX, Math.max(1, fh / 5), pillWidth, fh + 4, 1f);
+        if (!pill.equals(state.text())) hints.add(pillX, Math.max(1, fh / 5), pillWidth, fh + 4, state.text());
 
         int textX = avatarX + avatarSize + Math.max(7, fh / 2);
         int textRight = pillX - Math.max(6, fh / 2);
@@ -331,6 +348,7 @@ public final class ProfileRowRenderer extends JComponent implements ListCellRend
         FontMetrics boldMetrics = g.getFontMetrics();
         String name = ProviderCardRenderer.fit(profile.name(), boldMetrics, Math.max(0, textRight - textX));
         g.drawString(name, textX, firstBaseline);
+        hints.clipped(profile.name(), name, textX, firstBaseline, boldMetrics);
         int chipX = textX + boldMetrics.stringWidth(name) + Math.max(5, fh / 3);
         if (!profile.role().isBlank()) {
             chipX += paintChip(g, profile.role(), chipX, firstBaseline, textRight - chipX, small);
@@ -349,14 +367,16 @@ public final class ProfileRowRenderer extends JComponent implements ListCellRend
         String updatedText = updated > 0L ? "updated " + UPDATED.format(Instant.ofEpochMilli(updated)) : "";
         int updatedX = updatedText.isEmpty() ? right : Math.max(textX, right - smallMetrics.stringWidth(updatedText));
         int summaryRight = updatedText.isEmpty() ? right : updatedX - Math.max(4, fh / 3);
-        g.drawString(ProviderCardRenderer.fit(summary, smallMetrics, Math.max(0, summaryRight - textX)), textX, secondBaseline);
+        String shownSummary = ProviderCardRenderer.fit(summary, smallMetrics, Math.max(0, summaryRight - textX));
+        g.drawString(shownSummary, textX, secondBaseline);
+        hints.clipped(summary, shownSummary, textX, secondBaseline, smallMetrics);
         if (updated > 0L) {
             g.drawString(ProviderCardRenderer.fit(updatedText, smallMetrics, Math.max(0, right - updatedX)),
                     updatedX, secondBaseline);
         }
     }
 
-    private static int paintChip(Graphics2D g, String text, int x, int baseline, int room, Font font) {
+    private int paintChip(Graphics2D g, String text, int x, int baseline, int room, Font font) {
         if (room <= 0) return 0;
         g.setFont(font);
         FontMetrics metrics = g.getFontMetrics();
@@ -371,6 +391,7 @@ public final class ProfileRowRenderer extends JComponent implements ListCellRend
         g.drawRoundRect(x, y, width - 1, height - 1, height, height);
         g.setColor(UiPalette.muted());
         g.drawString(shown, x + pad, baseline);
+        if (!shown.equals(text)) hints.add(x, y, width, height, text);
         return width;
     }
 

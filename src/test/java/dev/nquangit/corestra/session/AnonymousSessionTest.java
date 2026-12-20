@@ -73,6 +73,12 @@ class AnonymousSessionTest {
     }
 
     @Test
+    void anonymousSessionNamesItsProvider() {
+        SessionManager manager = setup(true);
+        assertEquals(LinkedSessionAuthTest.provider().name(), manager.linkedAuthProviderName("anon"));
+    }
+
+    @Test
     void liveRequestsLoseTheProvidersAuthWithoutAnyLogin() {
         SessionManager manager = setup(true);
         SessionInjectionPlan plan = manager.prepareInjectionRules(anonymousSession(manager), LinkedSessionAuthTest.context());

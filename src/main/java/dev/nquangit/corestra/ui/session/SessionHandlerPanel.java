@@ -136,7 +136,11 @@ public final class SessionHandlerPanel extends JPanel {
     private final SessionManager sessionManager;
     private final Supplier<List<FlowDefinition>> flowsSupplier;
     private final DefaultListModel<SessionProfile> profileListModel = new DefaultListModel<>();
-    private final JList<SessionProfile> profileList = new JList<>(profileListModel);
+    private final JList<SessionProfile> profileList = new JList<>(profileListModel) {
+        @Override public String getToolTipText(java.awt.event.MouseEvent event) {
+            return dev.nquangit.corestra.ui.component.PaintedHints.inList(this, event.getPoint());
+        }
+    };
     private volatile java.util.function.Consumer<String> authProfileOpener;
     private final JTextField nameField = new JTextField();
     private final JCheckBox enabledCheck = new JCheckBox("Enabled");
@@ -1108,8 +1112,11 @@ public final class SessionHandlerPanel extends JPanel {
      * pill (a status dot on the avatar when the row is too narrow for it). Laid out from the visible width: in Burp
      * the cell can be wider than the viewport, so anything right-aligned to the cell never showed.
      */
-    final class ProfileCellRenderer extends JComponent implements ListCellRenderer<SessionProfile> {
+    final class ProfileCellRenderer extends JComponent implements ListCellRenderer<SessionProfile>,
+            dev.nquangit.corestra.ui.component.PaintedHints.Source {
         enum State { ON, ON_VIA_BIND, OFF }
+
+        private final dev.nquangit.corestra.ui.component.PaintedHints hints = new dev.nquangit.corestra.ui.component.PaintedHints();
 
         private String nameText = "";
         private String chipText = "";
@@ -1153,8 +1160,13 @@ public final class SessionHandlerPanel extends JPanel {
             if (profile != null) configureProfile(profile);
             int visible = list.getVisibleRect().width;
             visibleWidth = visible > 0 ? visible : Integer.MAX_VALUE;
-            setToolTipText(Tooltips.text(profile == null ? null : tooltip()));
             return this;
+        }
+
+        /** Hints only where something is not spelled out: the avatar's on/off/status, the chip, clipped text. */
+        @Override
+        public String hintAt(java.awt.Point point) {
+            return hints.at(this, point, this::paintComponent);
         }
 
         private void configureProfile(SessionProfile profile) {
@@ -1195,17 +1207,6 @@ public final class SessionHandlerPanel extends JPanel {
             return state;
         }
 
-        private String tooltip() {
-            String status = switch (state) {
-                case ON -> "On";
-                case ON_VIA_BIND -> "Off, but on while another profile uses its session";
-                case OFF -> "Off";
-            };
-            String bind = chipText.startsWith("→ ") ? ". Requests in its scope use " + chipText.substring(2) + "'s session"
-                    : chipText.isEmpty() ? "" : ". No Auth Profile: does nothing until bound";
-            return nameText + " — " + status + bind + ".\n" + detailText + "\nState: " + statusText;
-        }
-
         @Override
         public Dimension getPreferredSize() {
             java.awt.FontMetrics name = getFontMetrics(getFont());
@@ -1237,6 +1238,9 @@ public final class SessionHandlerPanel extends JPanel {
                     g.setStroke(new java.awt.BasicStroke(Math.max(1f, fh / 10f)));
                     g.drawOval(avatarX - 2, avatarY - 2, avatar.getIconWidth() + 3, avatar.getIconHeight() + 3);
                 }
+                java.util.List<String> avatarHint = new java.util.ArrayList<>();
+                if (state == State.OFF) avatarHint.add("Off");
+                if (state == State.ON_VIA_BIND) avatarHint.add("Off, but on while another profile uses its session");
                 int x = avatarX + avatar.getIconWidth() + gap;
                 java.awt.FontMetrics nameMetrics = g.getFontMetrics(getFont());
                 java.awt.FontMetrics chipMetrics = g.getFontMetrics(chipFont);
@@ -1255,6 +1259,7 @@ public final class SessionHandlerPanel extends JPanel {
                 g.setColor(nameColor);
                 int firstBaseline = Math.max(nameMetrics.getAscent() + 2, getHeight() / 2 - 1);
                 g.drawString(name, x, firstBaseline);
+                hints.clipped(nameText, name, x, firstBaseline, nameMetrics);
                 x += nameMetrics.stringWidth(name);
 
                 if (chipWidth > gap + chipPad * 2) {
@@ -1268,6 +1273,9 @@ public final class SessionHandlerPanel extends JPanel {
                     g.setFont(chipFont);
                     g.setColor(chipForeground);
                     g.drawString(chip, chipX + chipPad, firstBaseline);
+                    hints.add(chipX, chipY, chipW, chipH, chipText.startsWith("→ ")
+                            ? "Requests in its scope use " + chipText.substring(2) + "'s session"
+                            : "No Auth Profile: does nothing until bound");
                 }
 
                 g.setFont(detailFont);
@@ -1292,10 +1300,14 @@ public final class SessionHandlerPanel extends JPanel {
                     g.fillOval(dotX - 2, dotY - 2, dot + 4, dot + 4);
                     g.setColor(statusTone.foreground());
                     g.fillOval(dotX, dotY, dot, dot);
+                    avatarHint.add("Session: " + statusText); // the pill did not fit
                 }
+                hints.add(avatarX, avatarY, avatar.getIconWidth(), avatar.getIconHeight(), String.join("\n", avatarHint));
                 g.setFont(detailFont);
                 g.setColor(UiPalette.muted());
-                g.drawString(clip(detailText, detailMetrics, Math.max(0, detailRight - textX)), textX, secondBaseline);
+                String detail = clip(detailText, detailMetrics, Math.max(0, detailRight - textX));
+                g.drawString(detail, textX, secondBaseline);
+                hints.clipped(detailText, detail, textX, secondBaseline, detailMetrics);
             } finally {
                 g.dispose();
             }

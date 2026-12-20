@@ -100,9 +100,35 @@ public final class ActorAvatar implements Icon {
         return UiTheme.pick(new Color(entry[1]), new Color(entry[3]));
     }
 
+    private static volatile java.util.Map<String, Integer> assigned = java.util.Map.of();
+
+    /**
+     * Gives the project's colour keys (roles, else names; in list order) different colours while there are at most
+     * six: each keeps its usual colour unless an earlier key already has it, then takes the next free one. Adding a
+     * key never changes the colour of an earlier one.
+     */
+    public static void assignColours(java.util.List<String> keys) {
+        java.util.Map<String, Integer> slots = new java.util.HashMap<>();
+        boolean[] used = new boolean[COLOURS.length];
+        for (String key : keys) {
+            String normalized = normalize(key);
+            if (normalized.isEmpty() || slots.containsKey(normalized)) continue;
+            int slot = Math.floorMod(normalized.hashCode(), COLOURS.length);
+            for (int tries = 0; tries < COLOURS.length && used[slot]; tries++) slot = (slot + 1) % COLOURS.length;
+            used[slot] = true; // past six keys every slot is taken and colours repeat
+            slots.put(normalized, slot);
+        }
+        assigned = java.util.Map.copyOf(slots);
+    }
+
+    private static String normalize(String key) {
+        return key == null ? "" : key.strip().toLowerCase(Locale.ROOT);
+    }
+
     private static int[] entry(String key) {
-        String normalized = key == null ? "" : key.strip().toLowerCase(Locale.ROOT);
-        return COLOURS[Math.floorMod(normalized.hashCode(), COLOURS.length)];
+        String normalized = normalize(key);
+        Integer slot = assigned.get(normalized);
+        return COLOURS[slot != null ? slot : Math.floorMod(normalized.hashCode(), COLOURS.length)];
     }
 
     /** Returns the standard enabled-switch bounds at the right edge of a list cell. */

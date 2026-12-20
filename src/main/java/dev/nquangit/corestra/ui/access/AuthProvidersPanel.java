@@ -90,9 +90,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
         this.controller = controller;
         list = new JList<>(listModel) {
             @Override public String getToolTipText(MouseEvent event) {
-                int index = locationToIndex(event.getPoint());
-                Rectangle cell = index < 0 ? null : getCellBounds(index, index);
-                return cell != null && cell.contains(event.getPoint()) ? providerTooltip(listModel.get(index)) : null;
+                return dev.nquangit.corestra.ui.component.PaintedHints.inList(this, event.getPoint());
             }
         };
         list.setSelectionMode(javax.swing.ListSelectionModel.SINGLE_SELECTION);
@@ -302,6 +300,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
         list.putClientProperty(ProviderCardRenderer.HOVER_KEY, null);
         listModel.clear();
         cardData.clear();
+        AuthProfilesPanel.assignAvatarColours(controller.authProfiles());
         List<FlowDefinition> flows = controller.flows();
         Map<String, String> flowLabels = flowLabels(flows);
         AuthProviderFlowAnalyzer analyzer = new AuthProviderFlowAnalyzer();
@@ -358,25 +357,8 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
         if (index >= 0) list.repaint(list.getCellBounds(index, index));
     }
 
-    private String providerTooltip(AuthProvider provider) {
-        ProviderCardRenderer.CardData data = cardData.get(provider.id());
-        if (data == null) return null;
-        String users = data.users().isEmpty() ? "No users" : data.users().stream().map(AuthProfile::name)
-                .collect(java.util.stream.Collectors.joining(", "));
-        return Tooltips.text(data.displayName() + "\n" + (provider.description().isBlank() ? "No description" : provider.description())
-                + "\nLogin: " + value(data.loginFlow()) + "\nRefresh: " + value(data.refreshFlow())
-                + "\nValidate: " + value(data.validateFlow()) + "\nKeep-alive: " + value(data.keepAliveFlow())
-                + "\nFallback: " + EnumLabels.label(provider.fallbackPolicy())
-                + "\nRetry: " + EnumLabels.label(provider.targetRetryPolicy())
-                + "\n" + ProviderCardRenderer.ttl(provider.stateTtlSeconds()) + "\nUsers: " + users);
-    }
-
-    private static String value(String text) {
-        return text == null || text.isBlank() ? "—" : text;
-    }
-
     /** Contract status of a stored provider (the analysis is pure: it reads flows, never sends). */
-    record Health(String text, UiPalette.Tone tone) {
+    record Health(String text, UiPalette.Tone tone, String detail) { // detail = what the pill's hint lists
         @Override
         public String toString() {
             return text;
@@ -387,16 +369,20 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
         try {
             return health(analyzer.analyze(provider, flows));
         } catch (IllegalArgumentException invalid) {
-            return new Health("invalid", UiPalette.Tone.BAD);
+            return new Health("invalid", UiPalette.Tone.BAD, invalid.getMessage());
         }
     }
 
     static Health health(AuthProviderFlowAnalysis analysis) {
         long errors = analysis.issues().stream().filter(issue -> issue.severity() == Severity.ERROR).count();
         long warnings = analysis.issues().size() - errors;
-        if (errors > 0) return new Health(errors + (errors == 1 ? " error" : " errors"), UiPalette.Tone.BAD);
-        if (warnings > 0) return new Health(warnings + (warnings == 1 ? " warning" : " warnings"), UiPalette.Tone.WARN);
-        return new Health("contract OK", UiPalette.Tone.OK);
+        String detail = analysis.issues().stream()
+                .sorted(java.util.Comparator.comparing(issue -> issue.severity() != Severity.ERROR)) // errors first
+                .map(issue -> (issue.severity() == Severity.ERROR ? "Error: " : "Warning: ") + issue.title())
+                .distinct().collect(java.util.stream.Collectors.joining("\n"));
+        if (errors > 0) return new Health(errors + (errors == 1 ? " error" : " errors"), UiPalette.Tone.BAD, detail);
+        if (warnings > 0) return new Health(warnings + (warnings == 1 ? " warning" : " warnings"), UiPalette.Tone.WARN, detail);
+        return new Health("contract OK", UiPalette.Tone.OK, "");
     }
 
     private static String flowLabel(Map<String, String> flowLabels, String flowId) {

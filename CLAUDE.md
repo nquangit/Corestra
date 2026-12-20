@@ -492,6 +492,10 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
 - Burp's `applyThemeToComponent` (now and on every theme change) replaces JList/JComboBox renderers, makes JLists
   unfocusable, resets JTextArea fonts and JTable row heights. `ThemeCoordinator.keepCorestraUi` (run by `applyTheme`, also
   for components added later) undoes those changes when Burp's code made them over a Corestra value; nothing extra to do.
+- Painted cards/rows (Authentication lists) have no whole-cell tooltip: the paint code names hot spots via
+  `ui.component.PaintedHints` (`add`, `clipped`; `at` re-runs the paint on a scratch image so spots match the screen;
+  lists call `PaintedHints.inList`). Hints only where something is not written out (pill detail, chip meaning, clipped
+  text, avatar names). Avatar colours: `ActorAvatar.assignColours` (roles, else names, in profile order; first six distinct).
 - Tooltips holding user/runtime data (values, bodies, URLs, names, errors) go through `ui.component.Tooltips.text` (≤400 chars,
   ≤12 lines of ≤120). Tooltips only where they add something: icon-only buttons, disabled reasons, hotkeys, clipped text, pills. Never echo
   visible text; help for a whole table goes on its header (`getTableHeader().setToolTipText`), not the table or a list.
