@@ -676,6 +676,38 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
     }
 
     /**
+     * A test send of "Use for live traffic…": what Session profile {@code profile} injected (rules that ran, rules that
+     * changed nothing), why it was not sent ({@code notReady}, blank when sent), the request sent and its response.
+     */
+    public record Probe(String profile, List<String> rules, List<String> skipped, String notReady, HttpRequest sent,
+                        HttpResponse response) { }
+
+    /**
+     * Sends {@code request} (e.g. picked from Proxy history) once as live traffic would go with Session profile
+     * {@code profileId}: login on demand, templates, its injection rules; through the Corestra-origin resend transport,
+     * so no handler reprocesses it. A session that is not ready is reported, not sent. Call off the EDT.
+     */
+    public Probe probe(String profileId, HttpRequest request) {
+        HttpClient sender = retrySender;
+        if (sender == null) throw new IllegalStateException("No transport is available for a test send");
+        SessionProfile profile = sessionManager.profiles().stream().filter(p -> p.id().equals(profileId)).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("The session profile no longer exists"));
+        HttpRequest captured = stripActorHeader(request);
+        SessionInjectionPlan plan = sessionManager.prepareInjectionRules(profile, requestContext(captured, "PROXY"));
+        String name = profileName(plan.profileId());
+        if (!plan.ready()) return new Probe(name, List.of(), List.of(), plan.notReady(), null, null);
+        MutableHttpRequest mutable = renderTemplates(new MutableHttpRequest(captured.method() + " " + requestPath(captured)
+                + " " + requestVersion(captured), headerLines(captured), captured.bodyToString()), plan.profileId());
+        RequestMutationResult mutated = injectionService.apply(plan.rules(), java.util.Map.of(), mutable);
+        HttpRequest sent = HttpRequestMutationAdapter.apply(captured, mutated);
+        HttpResponse response = sender.send(sent);
+        CorestraLog.info(CorestraLog.Area.SESSION, name, "Test send as '" + name + "': " + captured.method() + " "
+                + requestPath(captured) + " → " + (response == null ? "no response" : "HTTP " + response.statusCode()), "");
+        return new Probe(name, plan.rules().stream().map(rule -> rule.name().isBlank() ? String.valueOf(rule.target())
+                : rule.name()).toList(), mutated.problems(), "", sent, response);
+    }
+
+    /**
      * Replaces the diagnostics sink (e.g. Burp's extension error log).
      *
      * @param sink message consumer

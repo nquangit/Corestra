@@ -658,6 +658,15 @@ public final class CorestraBootstrap {
         sessionHttpHandler.setRetrySender(new MontoyaHttpClient(api, trafficOrigin));
         sessionHttpHandler.setLivePaused(liveSessionsPaused);
         sessionHttpHandler.setDecisions(sessionDecisions);
+        // "Use for live traffic…" (Auth Profile menu/drawer, Sessions view rows): enable, scope, default 401/403, test send.
+        var liveTrafficDialog = new dev.nquangit.corestra.ui.session.LiveTrafficDialog(sessionManager,
+                accessUiController::authProvider, accessUiController::addDefaultFailureRules,
+                flowId -> controller.flows().stream().filter(flow -> flow.id().equals(flowId))
+                        .flatMap(flow -> flow.steps().stream()).map(step -> step.requestTemplate().host())
+                        .filter(host -> host != null && !host.isBlank()).distinct().toList(),
+                sessionHttpHandler, api);
+        authenticationPanel.setLiveTrafficAction(liveTrafficDialog::open);
+        sessionsPanel.setLiveTrafficAction(liveTrafficDialog::open);
         // Without an Auto Trigger that inherits the session, requests skip the per-request capture test.
         sessionHttpHandler.setInheritingTriggers(() -> controller.flows().stream().filter(FlowDefinition::enabled)
                 .flatMap(flow -> flow.steps().stream()).filter(FlowStep::enabled).map(FlowStep::triggerRule)

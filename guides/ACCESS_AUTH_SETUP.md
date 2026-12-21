@@ -194,6 +194,10 @@ Khi đổi provider, nghi ngờ token/cookie bị sai, hoặc muốn buộc logi
 
 Không cần tạo `Login - Alice`, `Login - Bob` và thêm một bản login khác cho Session Handler. Sau khi provider và các profile Alice/Bob đã hoạt động:
 
+Cách nhanh nhất: chuột phải Auth Profile → **Use for live traffic…** (cũng có nút trong drawer của profile, và nút **Live traffic…** trên dòng của nó trong view **Sessions**). Một hộp thoại làm hết: bật Session profile linked của user (tạo nếu chưa có), chọn request nào nhận session — **mọi request trong target scope của Burp**, **request tới các host mà login flow của provider gửi tới**, hoặc **chỉ request có `X-Corestra-User: <tên>`** (mặc định khi mới tạo profile, nên trước đây profile mới vừa tắt vừa chỉ khớp header) — giữ nguyên "Requests from". Nếu Auth Provider chưa có failure rule nào, hộp thoại đề nghị thêm hai rule "session lost": status 401 và status 403 (để traffic live tự login lại và gửi lại một lần). **Apply and send test** lưu cài đặt rồi gửi một request chọn từ Proxy history (lọc theo lựa chọn scope) dưới tên user đó, giống traffic live (login khi cần, chạy injection rule), qua đường gửi riêng của Corestra; kết quả ghi rule đã inject, rule không áp dụng, status, kèm request đã gửi và response trong editor của Burp. Session chưa sẵn sàng (login lỗi, đang backoff) thì không gửi và nói lý do.
+
+Hoặc làm tay:
+
 1. Mở **Authentication > Session Handler** và tạo một Session Profile dùng để xác định scope traffic.
 2. Chọn **Authentication = Linked Auth Profile**.
 3. Chọn Alice, Bob hoặc actor cần dùng trong Burp Proxy/Repeater/Scanner.

@@ -436,6 +436,44 @@ public final class SessionManager {
         return createLinkedProfile(authProfileId, authProfileName, false);
     }
 
+    /** The Session profile linked to an Auth Profile, if any. */
+    public Optional<SessionProfile> linkedProfileOf(String authProfileId) {
+        String id = authProfileId == null ? "" : authProfileId.strip();
+        return repository.loadProfiles().stream().filter(p -> !id.isEmpty() && p.linkedAuthProfileId().equals(id)).findFirst();
+    }
+
+    /**
+     * "Use for live traffic…": the Auth Profile's linked Session profile (created when missing), enabled, with the chosen
+     * scope; its "Requests from" sources are kept. {@code hosts} feed {@link LiveTrafficScope#LOGIN_FLOW_HOSTS}.
+     */
+    public SessionProfile useForLiveTraffic(String authProfileId, LiveTrafficScope choice, List<String> hosts) {
+        AuthProfile actor = accessRepository == null ? null : accessRepository.authProfile(authProfileId).orElse(null);
+        if (actor == null) throw new IllegalArgumentException("Auth Profile not found");
+        if (actor.anonymous()) throw new IllegalArgumentException("'" + actor.name() + "' is managed by its Auth Provider");
+        SessionProfile profile = linkedProfileOf(actor.id())
+                .or(() -> createLinkedProfile(actor.id(), actor.name())).orElseThrow();
+        SessionToolSources tools = profile.scope().tools();
+        SessionScope scope = switch (choice) {
+            case BURP_TARGET_SCOPE -> new SessionScope(SessionScopeMode.BURP_TARGET_SCOPE, List.of(), List.of(), tools);
+            case LOGIN_FLOW_HOSTS -> {
+                List<String> named = hosts == null ? List.of() : hosts.stream().filter(h -> h != null && !h.isBlank())
+                        .map(String::strip).distinct().toList();
+                if (named.isEmpty()) throw new IllegalArgumentException("The login flow names no host");
+                String alternatives = named.stream().map(h -> actorHeaderPattern(h).substring(1, actorHeaderPattern(h).length() - 1))
+                        .collect(java.util.stream.Collectors.joining("|"));
+                yield new SessionScope(SessionScopeMode.CUSTOM, List.of(new SessionScopeCriterion(SessionCriterionType.HOST, "",
+                        "(?i)^(?:" + alternatives + ")$")), List.of(), tools);
+            }
+            case ACTOR_HEADER -> new SessionScope(SessionScopeMode.CUSTOM, List.of(new SessionScopeCriterion(
+                    SessionCriterionType.HEADER, ACTOR_HEADER, actorHeaderPattern(actorHeaderValue(profile.name())))), List.of(), tools);
+        };
+        SessionProfile saved = saveProfile(profile.withConfig(profile.name(), scope, profile.authConfig(), profile.scheduler(),
+                profile.injectionRules(), profile.extractionRules()).withEnabled(true));
+        log(CorestraLog.Level.INFO, saved.name(), "Session '" + saved.name() + "' now handles live traffic: "
+                + saved.scope().matchReason(new SessionTrafficContext("", true, "", "", "", List.of(), "")), () -> "");
+        return saved;
+    }
+
     /** Creates the linked Session profile of an Auth Profile, {@code enabled} or not (an Anonymous profile's starts on). */
     public Optional<SessionProfile> createLinkedProfile(String authProfileId, String authProfileName, boolean enabled) {
         SessionProfile created;

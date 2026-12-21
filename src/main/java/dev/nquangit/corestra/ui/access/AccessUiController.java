@@ -576,6 +576,20 @@ public final class AccessUiController {
         return provider;
     }
 
+    /**
+     * Gives an Auth Provider without failure rules the usual "session lost" rules (status 401, status 403), as offered by
+     * "Use for live traffic…"; a provider that has rules is returned unchanged.
+     */
+    public AuthProvider addDefaultFailureRules(String providerId) {
+        ensureEditable();
+        AuthProvider provider = repository.authProvider(providerId == null ? "" : providerId.strip())
+                .orElseThrow(() -> new IllegalArgumentException("Auth Provider not found"));
+        if (!provider.failureRules().isEmpty()) return provider;
+        AuthProvider updated = provider.withFailureRules(dev.nquangit.corestra.auth.AuthFailureRule.defaultSessionLost());
+        repository.saveAuthProvider(updated);
+        return updated;
+    }
+
     /** Name of an Auth Provider's Anonymous profile. */
     public static String anonymousName(String providerName) {
         return "Anonymous - " + providerName.strip();
