@@ -126,6 +126,10 @@ Nếu nhiều Session Profile cùng khớp, hệ thống vẫn chọn profile đ
 
 Xem thêm [hướng dẫn chung](../USAGE.md), [Keep-alive](KEEP_ALIVE.md) và [session renewal](SESSION_RENEWAL.md).
 
+## PwnFox: mỗi màu container là một user
+
+Nút **PwnFox colours…** (Authentication > Session Handler, cạnh **Send with session…**) gán mỗi màu container của PwnFox (blue, cyan, green, yellow, orange, red, pink, magenta) cho một Auth Profile. Request từ container có màu đã gán (header `X-PwnFox-Color`) được xử lý như khi mang `X-Corestra-User: <tên Auth Profile>`: chọn đúng Session profile linked của user đó, và không bao giờ rơi về General (user tắt hoặc không có profile khớp → Corestra trả 503 như với `X-Corestra-User`). Nếu request đã có `X-Corestra-User` thì header đó thắng. Màu chưa gán: Log ghi WARN một lần cho mỗi màu, request đi theo scope bình thường. Header `X-PwnFox-Color` luôn bị gỡ trước khi request đi ra. Cài đặt lưu theo project.
+
 ## Dùng session đã chọn cho cả auto-trigger flow
 
 Bật **Use the session of the triggering request for the whole run** trong view **Trigger** (thanh icon, mục **As whom**) của request để các bước snapshot cùng dùng session đã chọn. Không cần thêm header chọn actor vào từng snapshot. Origin mặc định giới hạn theo request kích hoạt; session đổi giữa chừng thì flow dừng. Xem [hướng dẫn ràng buộc session cho flow](TRIGGER_SESSION.md).

@@ -651,6 +651,48 @@ public final class SessionManager {
                 .map(line -> line.substring(prefix.length()).strip()).findFirst();
     }
 
+    /** Header PwnFox adds to every request of a coloured container; never sent to the target. */
+    public static final String PWNFOX_HEADER = "X-PwnFox-Color";
+    private volatile Supplier<Map<String, String>> pwnFoxColours = Map::of;
+    private final java.util.Set<String> warnedPwnFoxColours = ConcurrentHashMap.newKeySet();
+
+    /** Where the PwnFox colour → Auth Profile id mappings come from (project settings, read per request). */
+    public void setPwnFoxColours(Supplier<Map<String, String>> colours) {
+        pwnFoxColours = Objects.requireNonNull(colours, "colours");
+    }
+
+    /**
+     * {@code context} as Session Handler sees it: the {@value #PWNFOX_HEADER} line removed and, for a colour mapped to an
+     * Auth Profile, {@value #ACTOR_HEADER} naming that user (unless the request already names one). An unmapped colour
+     * is warned once and changes nothing else. The same instance when the request has no PwnFox colour.
+     */
+    public SessionTrafficContext withPwnFoxActor(SessionTrafficContext context) {
+        String prefix = PWNFOX_HEADER.toLowerCase(java.util.Locale.ROOT) + ":";
+        String colour = null;
+        List<String> headers = new ArrayList<>();
+        for (String line : context.headers()) {
+            if (line.toLowerCase(java.util.Locale.ROOT).startsWith(prefix)) {
+                if (colour == null) colour = line.substring(prefix.length()).strip().toLowerCase(java.util.Locale.ROOT);
+            } else {
+                headers.add(line);
+            }
+        }
+        if (colour == null) return context;
+        Map<String, String> colours = pwnFoxColours.get();
+        String actor = accessRepository == null ? null : Optional.ofNullable(colours.get(colour))
+                .flatMap(accessRepository::authProfile).map(AuthProfile::name).orElse(null);
+        if (actor == null) {
+            if (!colours.isEmpty() && warnedPwnFoxColours.add(colour)) {
+                log(CorestraLog.Level.WARN, "PwnFox", "PwnFox colour '" + colour + "' is not mapped to an Auth Profile;"
+                        + " its requests use the normal session scope", () -> "Map it in Session Handler > PwnFox colours.");
+            }
+        } else if (actorHeader(context).isEmpty()) {
+            headers.add(ACTOR_HEADER + ": " + actorHeaderValue(actor));
+        }
+        return new SessionTrafficContext(context.toolTypeName(), context.burpInScope(), context.method(), context.host(),
+                context.path(), headers, context.body(), context.scheme(), context.port());
+    }
+
     /**
      * Why a live request naming a user in {@value #ACTOR_HEADER} found no session: the profile is off (remembered for the
      * Sessions view's "Enable?" offer), does not take this tool's requests, or none matches. Empty without the header.
