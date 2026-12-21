@@ -323,6 +323,11 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   column + detail switch; rules key `corestra.access.diff.ignore`, edited with `ui.manual.ManualIgnoreRulesDialog`; Learn
   noisy fields = `AccessUiController.sampleResponses`, runs not kept). Montoya `ResponseVariationsAnalyzer` is not used: its
   attributes (status, length, word counts…) do not name JSON fields.
+- Retest (`access.retest`): `RetestEntry` (row, result, verdict, status, Vs owner summary) captured by
+  `AccessUiController.retestEntry/retestEntries`; `RetestBaseline` saved append-only by `RetestBaselineStore` (key
+  `corestra.access.retest.baselines`, `StoredJson` + `Quarantine`); `RetestComparison.compare` lists FIXED/REGRESSED (verdict
+  rank OK < Review < Suspicious) / CHANGED (status class, owner summary, unranked verdicts). UI `ui.access.RetestActions`
+  (Results "Retest ▾", drawer of moved rows; finding draft "Retest this finding" appends `outcomeMarkdown` and saves the draft).
 - JWT expiry planning: `http.transform.JwtExpiry` (static toggle, pref `corestra.jwt.expiryPlanning`, default on) — `refreshAt(extractedValues, now)`
   reads `exp`/`iat` of JWTs in values an enabled injection rule references (`referencedValues`); `combine` only shortens `SessionState`/`AuthState` expiresAt (standalone auth in SessionManager,
   `AuthManager.updateAuthState`, skipped when provider expiry is 0 = auth every target); tokens due < 10 s are ignored (login-loop guard).
@@ -334,6 +339,10 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
 `ui.component.PathPatterns` joins rows into the single stored regex and splits it back, so the schema is unchanged); absent = GET/HEAD/OPTIONS + logout/signout/revoke
   path regex): `ignores(path)` → no re-login, no resend (+ WARN when a session is injected into one); resend (also
   ALREADY_REAUTHENTICATED) only when `allowsResend(method)`. Live traffic only — Access runs ignore it.
+- Auth Provider templates: `auth.template.OAuthTemplates` (client credentials, password, rotating refresh token, auth code
+  + PKCE cookie/paste) generate a provider + Flowise flows (token request = inject rules, provider values = flow default
+  variables overridden by same-named credentials); UI `AuthProviderTemplateDialog` (+ menu), discovery `OidcDiscovery` via
+  `AccessUiController.setUrlFetcher`. Interactive prompts render `{{…}}` (`InjectionService.renderedPrompt`).
 - Anonymous profiles: every Auth Provider owns one `AuthProfile.anonymous(...)` = providerId `anonymous:<providerId>`
   (`anonymous()`/`anonymousOf()`; `manualAuth()` = manual or anonymous → never logs in, provider lookups by providerId find
   nothing), role `anonymous`, name "Anonymous - <Provider>". `AccessUiController.ensureAnonymousProfile` on provider

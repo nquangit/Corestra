@@ -40,6 +40,10 @@ import dev.nquangit.corestra.access.report.FindingDraftBuilder;
 import dev.nquangit.corestra.access.report.SavedFindingDraft;
 import dev.nquangit.corestra.access.result.AccessEvidence;
 import dev.nquangit.corestra.access.result.AccessTestResult;
+import dev.nquangit.corestra.access.retest.RetestEntry;
+import dev.nquangit.corestra.access.evaluate.OwnerDiff;
+import dev.nquangit.corestra.http.diff.DiffIgnoreRules;
+import dev.nquangit.corestra.http.diff.RawHttpMessage;
 import dev.nquangit.corestra.access.scenario.ScenarioInstance;
 import dev.nquangit.corestra.access.runner.AccessPlanListener;
 import dev.nquangit.corestra.access.runner.AccessPlanPreview;
@@ -81,6 +85,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.nio.charset.StandardCharsets;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -103,6 +108,8 @@ public final class AccessUiController {
     private final AccessTemplateImportService importService;
     private final Supplier<List<FlowDefinition>> flowSupplier;
     private final Consumer<FlowDefinition> flowUpdater;
+    private volatile Consumer<FlowDefinition> flowAdder;
+    private volatile java.util.function.Function<String, String> urlFetcher;
     private final FlowTargetHasher flowTargetHasher = new FlowTargetHasher();
     private volatile Consumer<AuthProfile> authProfileCreatedListener = ignored -> { };
     private volatile java.util.function.BiConsumer<AuthProfile, AuthProfile> authProfileRenamedListener = (before, after) -> { };
@@ -395,6 +402,33 @@ public final class AccessUiController {
     /** Returns whether this controller can persist an explicit Flowise migration. */
     public boolean canUpdateFlows() {
         return flowUpdater != null;
+    }
+
+    /** Installs how a new Flowise flow is added (bootstrap: the Flowise controller); null = templates unavailable. */
+    public void setFlowAdder(Consumer<FlowDefinition> adder) {
+        this.flowAdder = adder;
+    }
+
+    /** Whether new Flowise flows can be added from here (Auth Provider templates). */
+    public boolean canAddFlows() {
+        return flowAdder != null;
+    }
+
+    /** Adds a new flow to Flowise. */
+    public void addFlow(FlowDefinition flow) {
+        ensureEditable();
+        if (flowAdder == null) throw new IllegalStateException("Flowise is not available in this UI context");
+        flowAdder.accept(Objects.requireNonNull(flow, "flow"));
+    }
+
+    /** Installs the one-shot GET used by OIDC discovery (url → response body); null = discovery unavailable. */
+    public void setUrlFetcher(java.util.function.Function<String, String> fetcher) {
+        this.urlFetcher = fetcher;
+    }
+
+    /** The OIDC discovery fetcher, or null. Call it off the EDT. */
+    public java.util.function.Function<String, String> urlFetcher() {
+        return urlFetcher;
     }
 
     /** Persists a replacement flow through the authoritative Flowise controller. */
@@ -1751,6 +1785,64 @@ public final class AccessUiController {
         repository.testCase(testCaseId).ifPresent(current -> repository.saveTestCase(copyWithStatus(
                 current, runResult.result().runStatus(), runResult.result().finishedAtEpochMillis())));
         return runResult.result();
+    }
+
+    /**
+     * Returns the evidence of a row's newest kept run that has a response.
+     *
+     * @param testCaseId row id
+     * @return evidence with a response, or empty
+     */
+    public Optional<AccessEvidence> latestResponseEvidence(String testCaseId) {
+        for (AccessTestResult result : resultHistory(testCaseId)) {
+            Optional<AccessEvidence> evidence = evidenceByResultId(result.id()).filter(e -> !e.responseRaw().isBlank());
+            if (evidence.isPresent()) {
+                return evidence;
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * Captures one result for a retest baseline: verdict, response status and the Vs owner summary against the
+     * owner's newest response.
+     *
+     * @param result kept result
+     * @param rules owner diff ignore rules
+     * @return the entry
+     */
+    public RetestEntry retestEntry(
+            AccessTestResult result, DiffIgnoreRules rules) {
+        List<AccessTestCase> rows = testCases();
+        AccessTestCase row = rows.stream().filter(r -> r.id().equals(result.testCaseId())).findFirst().orElse(null);
+        String response = evidenceByResultId(result.id()).map(AccessEvidence::responseRaw).orElse("");
+        int status = response.isBlank() ? -1 : RawHttpMessage.parse(
+                response.getBytes(StandardCharsets.UTF_8)).status();
+        String owner = row == null || response.isBlank() ? "" : OwnerDiff.ownerRow(row, rows)
+                .flatMap(o -> latestResponseEvidence(o.id()))
+                .map(o -> OwnerDiff.summary(
+                        OwnerDiff.diff(o.responseRaw(), response, rules)))
+                .orElse("");
+        return new RetestEntry(result.testCaseId(), row == null ? "" : row.name(),
+                result.id(), result.verdict(), status, owner);
+    }
+
+    /**
+     * Captures the newest result of each row that has one, in matrix order.
+     *
+     * @param rules owner diff ignore rules
+     * @return entries of rows that ran
+     */
+    public List<RetestEntry> retestEntries(
+            DiffIgnoreRules rules) {
+        java.util.ArrayList<RetestEntry> entries = new java.util.ArrayList<>();
+        for (AccessTestCase row : testCases()) {
+            List<AccessTestResult> history = resultHistory(row.id());
+            if (!history.isEmpty()) {
+                entries.add(retestEntry(history.getFirst(), rules));
+            }
+        }
+        return List.copyOf(entries);
     }
 
     /**

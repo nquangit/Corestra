@@ -335,6 +335,13 @@ public final class CorestraBootstrap {
                 raceRunner,
                 controller::updateFlow);
         accessUiController.setThrottle(hostThrottle::status, () -> settingsRepo.load().throttle());
+        accessUiController.setFlowAdder(controller::addFlow); // Auth Provider templates add their flows to Flowise
+        MontoyaHttpClient discoveryClient = new MontoyaHttpClient(api, trafficOrigin);
+        accessUiController.setUrlFetcher(url -> {
+            var response = discoveryClient.send(burp.api.montoya.http.message.requests.HttpRequest.httpRequestFromUrl(url));
+            if (response == null) throw new IllegalStateException("no response from " + url);
+            return response.bodyToString();
+        });
         AccessTestingPanel accessTestingPanel = new AccessTestingPanel(accessUiController, api);
         AuthenticationPanel authenticationPanel = new AuthenticationPanel(accessUiController);
         FlowisePanel flowisePanel = new FlowisePanel(controller, api, accessUiController, executionLog);

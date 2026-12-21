@@ -406,6 +406,23 @@ An Auth Provider defines how Corestra obtains and applies authentication materia
 
 Shortcut: right-click a flow tab in **Flowise** > **Create Auth Provider from Flow…**. The same editor opens with that flow selected as the **Login Flow** and the flow name as the provider name; finish the remaining fields and save. The item is disabled while an Access plan is running.
 
+### New provider from template (OAuth 2.0 / OIDC)
+
+**+** (or right-click the list) > **New provider from template…** generates a ready provider and its Flowise flows; nothing is sent until a login runs. Fill **Token endpoint**, **Client id**, **Client secret** (empty for a public client), **Scope**, **Audience** (optional) and **Client authentication** (`HTTP Basic header` or `in the body`). **Issuer** + **Discover** sends one GET to `<issuer>/.well-known/openid-configuration` and fills the token and authorization endpoints.
+
+Every template creates: a login flow (one token request whose parameters are Flowise inject rules), extractors `access_token → accessToken`, `refresh_token → refreshToken`, `id_token → idToken`, `expires_in → expiresIn` (the expiry of the Auth State), the injection `Authorization: Bearer {{auth.accessToken}}`, the success rule "`accessToken` extracted" and failure rules 401 / 403. The client id/secret, scope, audience and redirect URI are the flows' **default variables** (Flow settings > Variables); an Auth Profile credential with the same name (`client_id`, `client_secret`, …) overrides them for that actor. Everything stays editable afterwards.
+
+| Template | Flows | Auth Profile credentials |
+| --- | --- | --- |
+| Client credentials | Login (`grant_type=client_credentials`) | none, or `client_id` / `client_secret` to log in as another client |
+| Resource owner password | Login (`grant_type=password`) + Refresh | `username`, `password` |
+| Refresh token (rotating) | Login (`grant_type=refresh_token`) | `refreshToken` = the first token; each login stores the newest one in Auth State and uses it next time |
+| Authorization code + PKCE | Login + Refresh | Cookie mode: `idpCookie` (the IdP session cookie); Paste mode: none |
+
+Authorization code + PKCE also asks for the **Authorization endpoint** and **Redirect URI**, and how to get the code:
+- **IdP session cookie**: step 1 sends the authorize request (`response_type=code`, `state`, `code_challenge={{pkce.challenge}}`, `S256`) with `Cookie: {{idpCookie}}` and reads `code` from the `Location` header; step 2 exchanges it with `code_verifier={{pkce.verifier}}`. The IdP must redirect straight back (session and consent already exist); redirects are not followed. To log in to the IdP first, capture those steps before step 1 and extract the cookie into `idpCookie`.
+- **Paste the redirect URL**: each login shows a prompt with this run's authorize URL; open it in a browser, sign in, then paste the address you land on (or only the code). The refresh flow keeps you from being asked again until refreshing fails.
+
 Request bodies may contain literal `}}` (nested JSON such as `{"user":{"meta":{}}}`); only real `{{...}}` placeholders are checked, so such login flows save and run exactly as they do in Flowise.
 
 When adding or editing a provider:
@@ -751,6 +768,8 @@ Access Testing data is written to the Burp project about one second after the la
 The table lists the latest run of each matrix row. Re-running a row keeps earlier runs: **Run** (next to the filter) lists the kept runs of the selected row, newest first (`#3 · time · verdict (latest)`), and shows that run's evidence; the finding draft follows the run shown. The last 5 runs per row are kept, plus the run a saved finding draft was written for, so a re-run never deletes a draft you edited. Deleting the matrix row deletes its runs, evidence and draft.
 
 **Vs owner.** A row's *owner* is the ALLOW row with the same template (or flow target) and Data Profile. The **Vs owner** column compares a result's response with the owner's latest response: `same as owner` or `differs in N fields` (JSON leaves added, removed or changed, headers, status; a non-JSON body counts as one field). DENY rows that got a 2xx are compared automatically; for any other row pick **Vs owner** under the editors and click **Compare with owner**. The view lists every difference (status, body hash, JSON path, header) with the owner's and this result's values; ignored ones stay listed, struck through, and do not count. **Ignore rules…** edits the project's rules (same format and built-ins as Manual Testing Compare, stored separately). **Learn noisy fields** sends the owner's request 3 more times (its setup, post-checks and teardown run too; the runs are not kept as results) and adds every field or header that changed between those identical requests to the ignore rules. The comparison is a fact for you to read: it never changes a verdict.
+
+**Retest.** **Retest ▾** (next to Finding draft) → **Save results as baseline…** keeps, under a name, the newest result of every row that ran: verdict, response status and Vs owner summary. Baselines are saved in the Burp project and never edited or deleted (append-only). After a fix, **Retest ▾ → Retest “name”** reruns that baseline's rows one by one (deleted rows are skipped; refused while a plan runs) and opens a drawer listing only the rows that moved: **Fixed** (verdict better: Suspicious → Review → OK), **Regressed** (worse), **Changed** (same verdict but another status class such as 2xx → 4xx, another Vs owner summary, or Error/Not run). In a finding draft, **Retest this finding** reruns the draft's row and appends a `## Retest <time>` section (outcome, verdict, status, Vs owner before → after) to the draft, then saves it.
 
 ## 22. Finding Drafts
 
