@@ -1,6 +1,9 @@
 package dev.nquangit.corestra.manual;
 
+import dev.nquangit.corestra.flow.FlowStep;
+import dev.nquangit.corestra.flow.StoredRequestTemplate;
 import dev.nquangit.corestra.http.diff.RawHttpMessage;
+import dev.nquangit.corestra.http.graphql.GraphQl;
 import dev.nquangit.corestra.http.inject.IdentityScrubber;
 
 import java.net.URLDecoder;
@@ -45,10 +48,36 @@ public final class ManualRequestIdentity {
         return List.copyOf(facts);
     }
 
+    /** {@code POST /graphql · mutation UpdateUser} for a GraphQL request, else method and target ({@code GET /a?x=1}). */
+    public static String describe(String raw) {
+        if (raw == null || raw.isEmpty()) return "";
+        var message = RawHttpMessage.parse(raw.getBytes(StandardCharsets.ISO_8859_1));
+        String operation = operation(message);
+        String base = (message.startLine().split(" ", 2)[0] + " " + message.target()).strip();
+        return operation.isEmpty() ? base : base + " · " + operation;
+    }
+
+    /** The step's name, plus {@code · mutation UpdateUser} when its request is GraphQL and the name does not say it yet. */
+    public static String stepLabel(FlowStep step) {
+        StoredRequestTemplate template = step.requestTemplate();
+        if (template == null) return step.name();
+        String contentType = template.headerLines().stream().filter(line -> line.regionMatches(true, 0, "Content-Type:", 0, 13))
+                .map(line -> line.substring(13).strip()).findFirst().orElse("");
+        String operation = GraphQl.label(GraphQl.parseRequest(template.method(), template.pathAndQuery(), contentType, template.body()));
+        return operation.isEmpty() || step.name().contains(operation) ? step.name() : step.name() + " · " + operation;
+    }
+
+    private static String operation(RawHttpMessage message) {
+        return GraphQl.label(GraphQl.parseRequest(message.startLine().split(" ", 2)[0], message.target(),
+                message.header("Content-Type"), message.bodyText()));
+    }
+
     static Map<String, String> identity(String raw) {
         Map<String, String> out = new LinkedHashMap<>();
         if (raw == null || raw.isEmpty()) return out;
         var message = RawHttpMessage.parse(raw.getBytes(StandardCharsets.ISO_8859_1));
+        String operation = operation(message);
+        if (!operation.isEmpty()) out.put("GraphQL operation", operation);
         for (var header : message.headers()) {
             String lower = header.getKey().toLowerCase(Locale.ROOT);
             if (IDENTITY.isIdentityHeader(lower)) out.merge(header.getKey(), header.getValue(), (x, y) -> x + ", " + y);

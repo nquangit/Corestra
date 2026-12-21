@@ -308,7 +308,9 @@ public final class StepTriggerRule {
              * Matches values a JSONPath selector (see {@code JsonPathSelector}) picks from a JSON request
              * body: true when any selected value matches the pattern; empty pattern = the path exists.
              */
-            JSON_PATH;
+            JSON_PATH,
+            /** Matches the GraphQL operations of the request ({@code mutation UpdateUser}); empty pattern = any GraphQL request. */
+            GRAPHQL_OPERATION;
 
             /** Whether this type reads a named header/cookie/parameter or a JSON path from the selector. */
             public boolean needsSelector() {
@@ -392,6 +394,11 @@ public final class StepTriggerRule {
                 return JsonPathSelector.bodyValues(body, selector).stream()
                         .anyMatch(value -> compiled == null || compiled.matcher(dev.nquangit.corestra.http.Regexes.bounded(value)).find());
             }
+            if (type == MatchType.GRAPHQL_OPERATION) {
+                String target = (path == null ? "" : path) + (query == null || query.isEmpty() ? "" : "?" + query);
+                return dev.nquangit.corestra.http.graphql.GraphQl.parseRequest(method, target, findHeaderValue(safeHeaders, "Content-Type"), body)
+                        .stream().anyMatch(op -> compiled == null || compiled.matcher(dev.nquangit.corestra.http.Regexes.bounded(op.label())).find());
+            }
             String target = switch (type) {
                 case METHOD       -> method;
                 case HOST         -> host;
@@ -403,7 +410,7 @@ public final class StepTriggerRule {
                 case COOKIE       -> findCookieValue(safeHeaders, selector);
                 case PARAMETER    -> findParameterValue(query, safeHeaders, body, selector);
                 case CONTENT_TYPE -> findHeaderValue(safeHeaders, "Content-Type");
-                case JSON_PATH    -> null;
+                case JSON_PATH, GRAPHQL_OPERATION -> null;
             };
             return target != null && (compiled == null || compiled.matcher(dev.nquangit.corestra.http.Regexes.bounded(target)).find());
         }
@@ -444,6 +451,7 @@ public final class StepTriggerRule {
                 case PARAMETER    -> "Parameter " + selector;
                 case CONTENT_TYPE -> "Content-Type";
                 case JSON_PATH    -> "JSON " + selector;
+                case GRAPHQL_OPERATION -> "GraphQL";
             };
         }
 

@@ -84,6 +84,30 @@ class AccessInsightServiceTest {
         assertEquals(OperationType.READ_ONLY, op("POST", "/graphql", "{\"query\":\"query Me { me { id } }\"}"));
         assertEquals(OperationType.STATE_CHANGING, op("POST", "/graphql",
                 "{\"query\":\"mutation Del { deleteUser(id: 1) }\"}"));
+        // The parser, not the text prefix: comments, operationName, batches, GET.
+        assertEquals(OperationType.STATE_CHANGING, op("POST", "/api",
+                "{\"query\":\"# note\\nquery A { a } mutation B { b }\",\"operationName\":\"B\"}"));
+        assertEquals(OperationType.READ_ONLY, op("POST", "/api", "{\"operationName\":\"A\",\"query\":\"query A { a } mutation B { b }\"}"));
+        assertEquals(OperationType.STATE_CHANGING, op("POST", "/gql", "[{\"query\":\"{ a }\"},{\"query\":\"mutation M { m }\"}]"));
+        assertEquals(OperationType.READ_ONLY, op("GET", "/graphql?query=%7B%20me%20%7B%20id%20%7D%20%7D", ""));
+        assertTrue(classifier.classify(request("POST", "/api", List.of("Content-Type: application/json"),
+                "{\"query\":\"mutation UpdateUser { u }\"}")).reasons().contains("GraphQL mutation UpdateUser"));
+    }
+
+    @Test
+    void detectsIdentifiersInGraphQlVariables() {
+        List<String> found = detector.detect(request("POST", "/graphql", List.of("Content-Type: application/json"),
+                "{\"query\":\"query U($userId: ID!) { user(id: $userId) { id } }\",\"variables\":{\"userId\":4821}}"))
+                .stream().map(IdentifierOccurrence::describe).toList();
+        assertEquals(List.of("JSON variables.userId = 4821 (NUMERIC)"), found);
+        // Variables sent as a JSON string, and in a GET query string.
+        found = detector.detect(request("POST", "/graphql", List.of("Content-Type: application/json"),
+                "{\"query\":\"query U { u }\",\"variables\":\"{\\\"orderId\\\":555}\"}"))
+                .stream().map(IdentifierOccurrence::describe).toList();
+        assertTrue(found.contains("JSON variables.orderId = 555 (NUMERIC)"), found.toString());
+        found = detector.detect(request("GET", "/graphql?query=query%20U%20%7B%20u%20%7D&variables=%7B%22orderId%22%3A555%7D",
+                List.of(), "")).stream().map(IdentifierOccurrence::describe).toList();
+        assertTrue(found.contains("JSON variables.orderId = 555 (NUMERIC)"), found.toString());
     }
 
     @Test

@@ -3,6 +3,8 @@ package dev.nquangit.corestra.intel.access;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
+import dev.nquangit.corestra.http.graphql.GraphQl;
+import dev.nquangit.corestra.http.graphql.GraphQlOperation;
 import dev.nquangit.corestra.intel.RawHttpMessages;
 import dev.nquangit.corestra.intel.access.IdentifierOccurrence.Kind;
 import dev.nquangit.corestra.intel.access.IdentifierOccurrence.Location;
@@ -87,7 +89,22 @@ public final class ObjectIdentifierDetector {
                 scanTextualJson(body, found);
             }
         }
+        // GraphQL variables the JSON walk above did not see: sent as a JSON string, or in a GET query string.
+        for (GraphQlOperation operation : GraphQl.parseRequest(request.method(), pathAndQuery, contentType, body)) {
+            JsonNode sent = body.isBlank() ? null : readEnvelopeVariables(operation.envelope());
+            if (sent == null || sent.isTextual()) {
+                walk(operation.variables(), (operation.batched() ? "[" + operation.index() + "]." : "") + "variables", "", found, 1);
+            }
+        }
         return found.size() > MAX_RESULTS ? List.copyOf(found.subList(0, MAX_RESULTS)) : List.copyOf(found);
+    }
+
+    private JsonNode readEnvelopeVariables(String envelope) {
+        try {
+            return json.readTree(envelope).get("variables");
+        } catch (Exception unreadable) {
+            return null;
+        }
     }
 
     /**

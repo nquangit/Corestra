@@ -117,7 +117,7 @@ public final class ManualLaneMatrix {
             // Columns keep the caller's lane order.
             Map<String, Cell> inLaneOrder = new LinkedHashMap<>();
             lanes.forEach(l -> inLaneOrder.put(l.id(), cells.get(l.id())));
-            rows.add(new Row(step.id(), step.name(), position, inLaneOrder));
+            rows.add(new Row(step.id(), ManualRequestIdentity.stepLabel(step), position, inLaneOrder));
         }
         return new Result(reference == null ? null : reference.id(), List.copyOf(rows), hits);
     }
