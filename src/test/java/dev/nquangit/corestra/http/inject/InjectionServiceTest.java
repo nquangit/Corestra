@@ -118,6 +118,58 @@ class InjectionServiceTest {
                 result.problems().toString());
     }
 
+    @Test
+    void stripIdentityRuleRemovesJsonBodyToken() {
+        InjectRule rule = staticRule("Anonymous", Target.REQUEST_STRIP_IDENTITY, "", "", WriteStrategy.OVERWRITE);
+
+        RequestMutationResult result = service.apply(List.of(rule), Map.of(), request("POST /graphql HTTP/1.1",
+                List.of("Content-Type: application/json"),
+                "{\"access_token\":\"captured\",\"query\":\"query Viewer { viewer { id } }\"}"));
+
+        assertEquals("{\"query\":\"query Viewer { viewer { id } }\"}", result.body());
+    }
+
+    @Test
+    void requiredHeaderAndCookieRulesRejectLineBreaksWithoutEchoingTheValue() {
+        for (Target target : List.of(Target.REQUEST_HEADER, Target.REQUEST_COOKIE)) {
+            InjectRule rule = staticRule("unsafe", target, "credential", "secret\r\nX-Injected: yes",
+                    WriteStrategy.OVERWRITE);
+
+            IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
+                    () -> service.applyRequired(List.of(rule), Map.of(),
+                            request("GET / HTTP/1.1", List.of("Host: example.test"), "")));
+
+            assertEquals("Rule 'unsafe': value contains a line break; header not injected", failure.getMessage());
+            assertFalse(failure.getMessage().contains("secret"));
+        }
+    }
+
+    @Test
+    void interactiveHeaderRuleAbortsWhenTheFinalValueContainsALineBreak() {
+        InjectionService interactive = new InjectionService((name, config) ->
+                java.util.Optional.of("secret\nX-Injected: yes"));
+        InjectRule rule = rule("unsafe", Target.REQUEST_HEADER, "Authorization", ValueSourceType.INTERACTIVE,
+                "", "", WriteStrategy.OVERWRITE);
+
+        assertThrows(dev.nquangit.corestra.interaction.InteractionAbortedException.class,
+                () -> interactive.apply(List.of(rule), Map.of(), request("GET / HTTP/1.1", List.of(), "")));
+    }
+
+    @Test
+    void componentInjectorsRejectLineBreaksInNamesAndValues() {
+        HeaderInjector headers = new HeaderInjector();
+        CookieInjector cookies = new CookieInjector();
+
+        assertThrows(IllegalArgumentException.class,
+                () -> headers.inject(List.of(), "X-Test\nInjected", "safe", WriteStrategy.OVERWRITE));
+        assertThrows(IllegalArgumentException.class,
+                () -> headers.inject(List.of(), "X-Test", "secret\rInjected", WriteStrategy.OVERWRITE));
+        assertThrows(IllegalArgumentException.class,
+                () -> cookies.inject(List.of(), "sid\rInjected", "safe", WriteStrategy.OVERWRITE));
+        assertThrows(IllegalArgumentException.class,
+                () -> cookies.inject(List.of(), "sid", "secret\nInjected", WriteStrategy.OVERWRITE));
+    }
+
     private static InjectRule rule(
             String name,
             Target target,
@@ -151,6 +203,22 @@ class InjectionServiceTest {
 
     @Nested
     class HeaderInjection {
+
+        @Test
+        void lineBreakInValueSkipsHeaderAndReportsAProblem() {
+            InjectRule rule = new InjectRule("id-unsafe-header", "unsafe-header", true,
+                    Target.REQUEST_HEADER, "Authorization", ValueSourceType.STATIC, "", "secret",
+                    WriteStrategy.OVERWRITE, List.of("suffix:\r\nX-Injected: yes"));
+            InjectionService.MutableHttpRequest request = request("GET / HTTP/1.1",
+                    List.of("Host: example.test", "Authorization: old"), "");
+
+            RequestMutationResult result = service.apply(List.of(rule), Map.of(), request);
+
+            assertEquals(request.requestLine(), result.requestLine());
+            assertEquals(request.headers(), result.headers());
+            assertEquals(request.body(), result.body());
+            assertEquals(List.of("Rule 'unsafe-header': skipped — value contains a line break"), result.problems());
+        }
 
         @Test
         void injectsNewHeader() {
@@ -288,6 +356,21 @@ class InjectionServiceTest {
 
     @Nested
     class CookieInjection {
+
+        @Test
+        void lineBreakInValueSkipsCookieAndReportsAProblem() {
+            InjectRule rule = staticRule("unsafe-cookie", Target.REQUEST_COOKIE, "sid",
+                    "secret\nadmin=true", WriteStrategy.OVERWRITE);
+            InjectionService.MutableHttpRequest request = request("GET / HTTP/1.1",
+                    List.of("Host: example.test", "Cookie: sid=old; theme=dark"), "");
+
+            RequestMutationResult result = service.apply(List.of(rule), Map.of(), request);
+
+            assertEquals(request.requestLine(), result.requestLine());
+            assertEquals(request.headers(), result.headers());
+            assertEquals(request.body(), result.body());
+            assertEquals(List.of("Rule 'unsafe-cookie': skipped — value contains a line break"), result.problems());
+        }
 
         @Test
         void injectsNewCookieWhenNoCookieHeaderExists() {
