@@ -1,5 +1,7 @@
 package dev.nquangit.corestra.manual;
 
+import dev.nquangit.corestra.http.diff.RawHttpMessage;
+import dev.nquangit.corestra.http.diff.ResponseDiff;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -24,7 +26,7 @@ import java.util.Objects;
 public final class ManualLaneMatrix {
     private ManualLaneMatrix() { }
 
-    static final int MAX_DEPTH = 32;
+    static final int MAX_DEPTH = ResponseDiff.MAX_DEPTH;
 
     /** Latest exchange of one step for one actor: raw request and response text as retained by the Flow Log. */
     public record Exchange(String request, String response, long durationMillis, long completedAt) {
@@ -107,7 +109,7 @@ public final class ManualLaneMatrix {
                 String group = letters.computeIfAbsent(n.status() + "|" + n.bodyKey(), ignored -> letter(letters.size()));
                 int seen = 0, echo = 0;
                 if (lane != reference && candidates != null) {
-                    var found = ManualSeenValues.find(candidates, ManualHttpMessage.parse(exchange.responseBytes()), exchange.request(), lane.variables());
+                    var found = ManualSeenValues.find(candidates, RawHttpMessage.parse(exchange.responseBytes()), exchange.request(), lane.variables());
                     seen = found.seen().size(); echo = (int) found.seen().stream().filter(ManualSeenValues.Seen::echo).count();
                 }
                 cells.put(lane.id(), new Cell(n.status(), n.size(), group, n.redirect(), n.binary(), exchange.durationMillis(), seen, echo));
@@ -126,7 +128,7 @@ public final class ManualLaneMatrix {
 
     /** Status, size and a body key after {@code rules} (equal keys = equal bodies); shared with Shadow replay. */
     public static Normalized normalize(byte[] raw, ManualIgnoreRules rules) {
-        ManualHttpMessage message = ManualHttpMessage.parse(raw);
+        RawHttpMessage message = RawHttpMessage.parse(raw);
         int[] hits = new int[rules.rules().size()];
         for (var header : message.headers()) { int rule = rules.headerRule(header.getKey()); if (rule >= 0) hits[rule]++; }
         int status = message.status();
@@ -137,10 +139,10 @@ public final class ManualLaneMatrix {
         if (json != null) {
             JsonNode stripped = strip(json, "$", "", rules, rules.select(json), hits, 0);
             try {
-                Object plain = ManualHttpMessage.JSON.treeToValue(stripped, Object.class);
-                bodyKey = sha256(ManualHttpMessage.JSON.writer(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS).writeValueAsBytes(plain));
+                Object plain = RawHttpMessage.JSON.treeToValue(stripped, Object.class);
+                bodyKey = sha256(RawHttpMessage.JSON.writer(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS).writeValueAsBytes(plain));
             } catch (Exception e) { bodyKey = message.bodyHash(); }
-        } else if (binary || message.body().length > ManualHttpMessage.MAX_BODY) {
+        } else if (binary || message.body().length > RawHttpMessage.MAX_BODY) {
             bodyKey = message.bodyHash();
         } else {
             bodyKey = sha256(rules.stripBody(message.bodyLatin1(), hits).getBytes(StandardCharsets.ISO_8859_1));
@@ -153,7 +155,7 @@ public final class ManualLaneMatrix {
                           int[] hits, int depth) {
         if (depth > MAX_DEPTH) return node;
         if (node.isObject()) {
-            ObjectNode copy = ManualHttpMessage.JSON.createObjectNode();
+            ObjectNode copy = RawHttpMessage.JSON.createObjectNode();
             for (var field : node.properties()) {
                 String child = childPath(path, field.getKey());
                 int rule = rules.jsonRule(child, field.getKey());
@@ -164,7 +166,7 @@ public final class ManualLaneMatrix {
             return copy;
         }
         if (node.isArray()) {
-            ArrayNode copy = ManualHttpMessage.JSON.createArrayNode();
+            ArrayNode copy = RawHttpMessage.JSON.createArrayNode();
             for (int i = 0; i < node.size(); i++) {
                 int rule = selected.rule(node, "[" + i + "]");
                 if (rule >= 0) { hits[rule]++; continue; }
@@ -177,7 +179,7 @@ public final class ManualLaneMatrix {
 
     /** {@code $.a.b}, or {@code $['odd key']} when the key is not a plain identifier. */
     static String childPath(String path, String key) {
-        return key.matches("[A-Za-z_$][A-Za-z0-9_$-]*") ? path + "." + key : path + "['" + key.replace("'", "\\'") + "']";
+        return ResponseDiff.childPath(path, key);
     }
 
     static String sha256(byte[] bytes) {
