@@ -27,6 +27,7 @@ import java.util.Objects;
  * {@link OverlayHost} so no drawer ever covers it.
  *
  * <ul>
+ *   <li>Very top: a search button that opens the command palette ({@link #setPaletteAction}).</li>
  *   <li>Top group: views of the selected root tab ({@link #addView(String, Icon, String, JComponent, Component,
  *       Component)} with a tab), shown only while that tab is selected.</li>
  *   <li>Bottom group: global views ({@link #addView(String, Icon, String, JComponent)}), always present; their
@@ -49,12 +50,15 @@ public final class ViewRail extends JPanel {
     public static final int WIDTH = 36;
     /** Component name of the temporary item for a stashed drawer not opened from the rail. */
     static final String STASHED_ITEM = "rail.stashedDrawer";
+    /** Component name of the command palette button. */
+    static final String PALETTE_ITEM = "rail.palette";
 
     private final OverlayHost host;
     private final JTabbedPane tabs;
     private final Map<String, Item> items = new LinkedHashMap<>();
     /** Temporary items, one per stashed drawer not opened from the rail (reused between layouts). */
     private final List<Item> stashedItems = new ArrayList<>();
+    private Item paletteItem;
 
     /** A rail for drawers in {@code host} over the root {@code tabs}. */
     public ViewRail(OverlayHost host, JTabbedPane tabs) {
@@ -68,7 +72,24 @@ public final class ViewRail extends JPanel {
     }
 
     /** Painted icons (no font glyphs: Burp's fonts lack most symbols). {@link #DRAWER} = a hidden drawer. */
-    public enum Icon { COMPARE, BRANCH, EYE, PULSE, LOG, RETRY, DRAWER, TARGET, TRIGGER, SESSION }
+    public enum Icon { COMPARE, BRANCH, EYE, PULSE, LOG, RETRY, DRAWER, TARGET, TRIGGER, SESSION, SEARCH, CHECKLIST }
+
+    /** A search button at the very top that runs {@code open} (the command palette); its tooltip names {@code key}. */
+    public void setPaletteAction(Runnable open, HotkeyAction key) {
+        if (paletteItem != null) remove(paletteItem);
+        paletteItem = new Item(null, Icon.SEARCH, "Command palette: go to a tab, flow, profile or settings page, or run an action",
+                null, null, null);
+        paletteItem.action = Objects.requireNonNull(open, "open");
+        paletteItem.hotkey = key;
+        paletteItem.setName(PALETTE_ITEM);
+        add(paletteItem);
+        relayout();
+    }
+
+    /** A click on a rail item (for tests). */
+    void click(Component item) {
+        if (item instanceof Item i) i.click();
+    }
 
     /** Adds a global view (shown over any root tab, bottom group). */
     public void addView(String name, Icon icon, String title, JComponent view) {
@@ -198,6 +219,10 @@ public final class ViewRail extends JPanel {
     @Override
     public void doLayout() {
         int size = WIDTH - 4, top = 4, bottom = getHeight() - 4;
+        if (paletteItem != null) {
+            paletteItem.setBounds(2, top, size, size);
+            top += size + 8; // a gap sets it apart from the tab's views
+        }
         List<Item> global = new ArrayList<>();
         for (Item item : items.values()) {
             if (item.tab == null) { global.add(item); continue; }
@@ -242,7 +267,7 @@ public final class ViewRail extends JPanel {
 
     @Override
     public Dimension getPreferredSize() {
-        return new Dimension(WIDTH, 16 + (items.size() + 2) * (WIDTH - 2));
+        return new Dimension(WIDTH, 24 + (items.size() + 3) * (WIDTH - 2));
     }
 
     @Override
@@ -272,6 +297,8 @@ public final class ViewRail extends JPanel {
         boolean news, hover;
         /** For a temporary item: the stashed drawer it brings back. */
         Drawer.Live stash;
+        /** For the palette button: what a click runs. */
+        Runnable action;
 
         Item(String name, Icon icon, String title, JComponent view, Component tab, Component region) {
             this.tab = tab;
@@ -295,7 +322,9 @@ public final class ViewRail extends JPanel {
         }
 
         void click() {
-            if (name == null) {
+            if (action != null) {
+                action.run();
+            } else if (name == null) {
                 if (stash != null) host.reveal(stash);
             } else {
                 toggle(this);
@@ -322,6 +351,7 @@ public final class ViewRail extends JPanel {
 
         @Override
         public String getToolTipText() {
+            if (action != null) return Tooltips.text(title + (hotkey == null ? "" : Hotkeys.hint(hotkey)));
             if (name == null) return Tooltips.text("Bring back " + title + Hotkeys.hint(HotkeyAction.DRAWER_STASH));
             String state = !open() ? "" : isStashed() ? " — unsaved edits, click to bring back" : " — click to hide";
             String note = (alert == null ? "" : " — " + alert) + (news && !newsNote.isEmpty() ? " — " + newsNote : "");
@@ -378,6 +408,14 @@ public final class ViewRail extends JPanel {
                 case SESSION -> { // a key
                     g2.drawOval(1, 1, 7, 7);
                     g2.drawLine(7, 7, 14, 14); g2.drawLine(11, 11, 13, 9); g2.drawLine(13, 13, 15, 11);
+                }
+                case SEARCH -> { // magnifier
+                    g2.drawOval(1, 1, 10, 10); g2.drawLine(10, 10, 15, 15);
+                }
+                case CHECKLIST -> { // ticked lines
+                    g2.drawPolyline(new int[] {1, 3, 6}, new int[] {3, 5, 1}, 3); g2.drawLine(9, 3, 15, 3);
+                    g2.drawPolyline(new int[] {1, 3, 6}, new int[] {9, 11, 7}, 3); g2.drawLine(9, 9, 15, 9);
+                    g2.drawLine(9, 15, 15, 15); g2.drawOval(2, 13, 3, 3);
                 }
                 case DRAWER -> { // a side panel with a "bring back" chevron
                     g2.drawRoundRect(1, 2, 14, 12, 3, 3); g2.drawLine(10, 2, 10, 14);
