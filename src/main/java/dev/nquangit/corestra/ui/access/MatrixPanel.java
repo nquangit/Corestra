@@ -534,7 +534,11 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
             Toast.info(this, "Race runs currently support request-template targets only.");
             return;
         }
-        RaceOptionsPanel options = new RaceOptionsPanel(testCase);
+        RaceOptionsPanel options = new RaceOptionsPanel(testCase, templateFor(testCase)
+                .map(template -> template.operationMetadata().consumable()
+                        || template.operationMetadata().operationType()
+                        == dev.nquangit.corestra.access.template.OperationType.CONSUMABLE)
+                .orElse(false));
         CardLayout cards = new CardLayout();
         JPanel body = new JPanel(cards);
         JPanel optionsPage = new JPanel(new BorderLayout());
@@ -850,9 +854,26 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
         private final JComboBox<RaceScenarioMode> scenarioMode = EnumLabels.combo(RaceScenarioMode.values());
         private final JComboBox<RaceAuthMode> authMode = EnumLabels.combo(RaceAuthMode.values());
         private final JLabel total = new JLabel();
+        private final JCheckBox limitSuccesses = new JCheckBox("At most");
+        private final JSpinner maxSuccesses = new JSpinner(new SpinnerNumberModel(1, 0,
+                RaceRunConfig.MAX_CONCURRENCY * RaceRunConfig.MAX_ITERATIONS, 1));
 
         RaceOptionsPanel(AccessTestCase testCase) {
+            this(testCase, false);
+        }
+
+        /** @param oneTimeUse target is consumable: start with "at most 1 success" ticked */
+        RaceOptionsPanel(AccessTestCase testCase, boolean oneTimeUse) {
             super(new BorderLayout(8, 8));
+            limitSuccesses.setSelected(oneTimeUse);
+            maxSuccesses.setEnabled(oneTimeUse);
+            limitSuccesses.addActionListener(event -> maxSuccesses.setEnabled(limitSuccesses.isSelected()));
+            limitSuccesses.setToolTipText("The race is Suspicious when more requests get a 2xx response than this "
+                    + "(e.g. 1 for a one-time coupon), whatever each response's own verdict says");
+            JPanel limit = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+            limit.add(limitSuccesses);
+            limit.add(maxSuccesses);
+            limit.add(new JLabel("successful (2xx) request(s)"));
             scenarioMode.setSelectedItem(RaceScenarioMode.REUSE_SINGLE_SCENARIO);
             authMode.setSelectedItem(RaceAuthMode.ENSURE_AUTH_BEFORE_GATE);
             concurrency.addChangeListener(event -> refreshTotal());
@@ -869,6 +890,7 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                     "Concurrency", concurrency, "Iterations", iterations,
                     "Scenario mode", scenarioMode, "Auth mode", authMode), BorderLayout.NORTH);
             add(checks, BorderLayout.CENTER);
+            add(limit, BorderLayout.SOUTH);
             setToolTipText("Race runs are never automatic. Live runs need a second confirmation and use conservative caps.");
             refreshTotal();
         }
@@ -887,7 +909,8 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                     dryRun.isSelected(),
                     postChecks.isSelected(),
                     teardown.isSelected(),
-                    false);
+                    false).withMaxSuccesses(limitSuccesses.isSelected()
+                    ? (Integer) maxSuccesses.getValue() : RaceRunConfig.NO_SUCCESS_LIMIT);
         }
 
         private void refreshTotal() {
@@ -914,7 +937,7 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
             };
             for (RaceWorkerResult worker : result.workerResults()) {
                 model.addRow(new Object[]{
-                        worker.workerIndex(),
+                        worker.workerIndex() + 1,
                         worker.iteration(),
                         worker.statusCode(),
                         worker.verdict(),
@@ -929,7 +952,11 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
 
         private static String summary(RaceRunResult result) {
             StringBuilder text = new StringBuilder();
-            text.append("Status: ").append(result.status()).append('\n');
+            text.append("Status: ").append(EnumLabels.label(result.status())).append('\n');
+            if (!result.resultId().isBlank()) {
+                text.append("Verdict: ").append(EnumLabels.label(result.verdict()))
+                        .append(" (saved as one result with every worker's request and response)").append('\n');
+            }
             text.append("Concurrency: ").append(result.concurrency()).append('\n');
             text.append("Iterations: ").append(result.iterations()).append('\n');
             text.append("2xx: ").append(result.twoXxCount())

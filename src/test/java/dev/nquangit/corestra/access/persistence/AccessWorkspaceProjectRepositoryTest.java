@@ -107,7 +107,7 @@ class AccessWorkspaceProjectRepositoryTest {
         assertNull(persistence.state().getString(CorestraSettingsKeys.ACCESS_WORKSPACE_DOCUMENT));
         assertEquals("{not-json",
                 persistence.state().getString(CorestraSettingsKeys.ACCESS_WORKSPACE_DOCUMENT_QUARANTINE));
-        assertEquals(1, persistence.state().setStringCallCount());
+        assertEquals(2, persistence.state().setStringCallCount()); // the copy and when it was made
         assertEquals(1, persistence.state().deleteStringCallCount());
     }
 
