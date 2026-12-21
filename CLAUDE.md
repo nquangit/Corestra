@@ -79,6 +79,12 @@ Corestra is shown, opens top-centre; also the search button at the top of the ra
   `HEALTH_CHANGED`): failed on-demand/live/scheduled logins, a resent request that still matches a failure rule
   (`checkResentResponse`) or ≥5 re-logins/min back off 30 s doubling to 5 min, paused after 5 in a row; pill
   `healthStatus` + "Retry now"; rail note via `setAlertListener` (bootstrap; replaces `setPausedListener`).
+  Fail-closed: `SessionInjectionPlan.notReady` (login failed / backing off with an expired session / rule without value,
+  profiles with authentication only) → `LiveResendPolicy.notReady` BLOCK (default, `RequestToBeSentAction.spoof` 503
+  "Corestra: session … not ready") | DROP | SEND. An `X-Corestra-User` no enabled profile matches never falls back to
+  General (`select` → none, `unmatchedActorProblem` → 503 + WARN; disabled profile → `requestedWhileOff` "Enable" offer).
+  `LiveResendPolicy.stripCapturedIdentity` (provider) prepends `AuthInjectionRuleRenderer.stripCapturedIdentityRule`.
+  `CorestraSessionHttpHandler.stripActorHeader` removes every copy (also `RoutingHttpClient`).
 - **Log** view (`ui.log.LogPanel`, rail) shows `diagnostics.CorestraLog`, the only runtime log — **never use `api.logging()`**
   (only exception: the "Corestra <version> loaded" line bootstrap writes to Burp's Extensions output). Levels ERROR/WARN/INFO/DEBUG; record level = Burp preference
   `corestra.log.level` (default INFO). Static helpers `CorestraLog.error/warn/info(area, source, message, details)`,

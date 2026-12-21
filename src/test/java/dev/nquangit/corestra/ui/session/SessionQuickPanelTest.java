@@ -124,6 +124,26 @@ class SessionQuickPanelTest {
     }
 
     @Test
+    void requestNamingADisabledProfileOffersToEnableIt() throws Exception {
+        SessionProfileRepository repository = repository();
+        SessionManager manager = manager(repository);
+        repository.saveProfile(repository.profile("alice").orElseThrow().withConfig("Alice",
+                dev.nquangit.corestra.session.SessionScope.custom(List.of(new dev.nquangit.corestra.session.SessionScopeCriterion(
+                        dev.nquangit.corestra.session.SessionCriterionType.HEADER, SessionManager.ACTOR_HEADER, "^Alice$"))),
+                SessionAuthConfig.defaults(), SessionSchedulerConfig.disabled(), List.of(), List.of()));
+        var context = new dev.nquangit.corestra.session.SessionTrafficContext("REPEATER", true, "GET", "example.com", "/",
+                List.of(SessionManager.ACTOR_HEADER + ": Alice"), "");
+        assertTrue(manager.unmatchedActorProblem(context).orElseThrow().contains("'Alice' is off"));
+        SessionQuickPanel panel = panel(manager, new ProjectSettingsRepository(), new ArrayList<>());
+
+        assertNotNull(panel.enableOfferButton("alice"));
+        onEdt(() -> panel.enableOfferButton("alice").doClick());
+
+        assertTrue(repository.profile("alice").orElseThrow().enabled());
+        assertNull(panel.enableOfferButton("alice"));
+    }
+
+    @Test
     void detailNamesTheSourceAndTheLastChange() {
         assertEquals("Standalone", SessionQuickPanel.detail("", false, Optional.empty()));
         assertEquals("Okta", SessionQuickPanel.detail("Okta", true, Optional.empty()));
