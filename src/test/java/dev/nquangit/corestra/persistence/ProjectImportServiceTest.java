@@ -40,27 +40,27 @@ class ProjectImportServiceTest {
             () -> "copy-" + copies.incrementAndGet());
 
     @Test
-    void mergeKeepsLocalAccessDataAndLocalSecretsTheSanitizedFileRedacted() {
+    void mergeKeepsLocalAccessDataAndWarnsAboutRedactedValues() {
         ProjectDocument local = local();
         ProjectDocument other = new ProjectDocument(1, ProjectMetadata.createNew(), ProjectSettings.defaults(), List.of(),
                 AccessWorkspace.empty().withAuthProvider(provider("p2", "flow-a")).withAuthProfile(profile("u1", "p1", "changed-name")),
                 List.of(), null, Map.of(), List.of());
         var parsed = serializer.readProject(serializer.serializeProject(other, ExportMode.SANITIZED_EXPORT));
-        assertTrue(parsed.sanitized());
 
         var plan = service.plan(parsed, local, Map.of());
 
         AccessWorkspace merged = plan.merged().accessWorkspace();
         assertEquals(Set.of("p1", "p2"), merged.authProviders().keySet(), "local provider kept, new one added");
         assertEquals("changed-name", merged.authProfiles().get("u1").name(), "same id: the file's fields win");
-        assertEquals("hunter2", merged.authProfiles().get("u1").credentials().get("password"), "never <redacted>");
-        assertTrue(plan.results().get(ProjectSection.ACCESS).keptLocalValues() > 0);
+        assertEquals("<redacted>", merged.authProfiles().get("u1").credentials().get("password"), "written as the file has it");
+        assertTrue(plan.results().get(ProjectSection.ACCESS).redacted() > 0);
+        assertTrue(plan.results().get(ProjectSection.ACCESS).warnings().getFirst().contains("<redacted>"));
         assertEquals(local.flows(), plan.merged().flows(), "merging no flows keeps the local ones");
         assertEquals(Mode.MERGE, plan.modes().get(ProjectSection.FLOWS), "a project file always holds flows");
     }
 
     @Test
-    void replaceDropsLocalOnlyItemsButStillKeepsRedactedSecrets() {
+    void replaceDropsLocalOnlyItems() {
         ProjectDocument local = local();
         ProjectDocument other = new ProjectDocument(1, ProjectMetadata.createNew(), ProjectSettings.defaults(), List.of(),
                 AccessWorkspace.empty().withAuthProfile(profile("u1", "p1", "Alice")), List.of(), null, Map.of(), List.of());
@@ -69,7 +69,6 @@ class ProjectImportServiceTest {
         var plan = service.plan(parsed, local, Map.of(ProjectSection.ACCESS, Mode.REPLACE));
 
         assertTrue(plan.merged().accessWorkspace().authProviders().isEmpty());
-        assertEquals("hunter2", plan.merged().accessWorkspace().authProfiles().get("u1").credentials().get("password"));
         assertTrue(plan.results().get(ProjectSection.ACCESS).removed() >= 1);
     }
 

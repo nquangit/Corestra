@@ -82,13 +82,12 @@ public final class ProjectSerializer {
         return writeJson(toTree(doc, exportMode));
     }
 
-    /** The project file of {@code doc} as a JSON tree; {@code exportMode} is recorded so import knows a sanitized file. */
+    /** The project file of {@code doc} as a JSON tree. */
     public ObjectNode toTree(ProjectDocument doc, ExportMode exportMode) {
         Objects.requireNonNull(doc, "doc");
         Objects.requireNonNull(exportMode, "exportMode");
         ObjectNode root = objectMapper.createObjectNode();
         root.put("schemaVersion", CURRENT_SCHEMA_VERSION);
-        root.put("exportMode", exportMode.name());
         root.set("metadata", objectMapper.valueToTree(doc.metadata()));
         root.set("settings", objectMapper.valueToTree(doc.settings()));
         root.set("flows", flowSerializer.objectMapper().valueToTree(flowsForMode(doc.flows(), exportMode)));
@@ -98,20 +97,15 @@ public final class ProjectSerializer {
         root.set("sessions", objectMapper.valueToTree(
                 new SessionProfilesDocument(sessionProfilesForMode(doc.sessionProfiles(), exportMode))));
         root.set("watches", objectMapper.valueToTree(watchesForMode(doc.watches(), exportMode)));
-        if (exportMode != ExportMode.FULL_EXPORT) {
-            FlowExportSanitizer.redactTransformKeys(root, exportMode == ExportMode.EXCLUDE_SECRETS);
-        }
         return root;
     }
 
     /**
      * A project (or flow-only) file read section by section. A section the file holds but that cannot be read is empty
      * in {@code document} and named in {@code errors}, so import can skip it instead of falling back to defaults.
-     *
-     * @param sanitized whether the file was exported with secrets redacted or removed
      */
     public record ParsedProject(ProjectDocument document, java.util.Set<ProjectSection> present,
-                                Map<ProjectSection, String> errors, boolean sanitized) {
+                                Map<ProjectSection, String> errors) {
         /** Sections that can be imported: in the file and readable. */
         public java.util.Set<ProjectSection> importable() {
             java.util.EnumSet<ProjectSection> usable = java.util.EnumSet.noneOf(ProjectSection.class);
@@ -165,14 +159,10 @@ public final class ProjectSerializer {
                 errors.put(section, firstLine(exception.getMessage()));
             }
         }
-        JsonNode mode = root.get("exportMode");
-        boolean sanitized = mode != null && mode.isTextual()
-                ? !ExportMode.FULL_EXPORT.name().equals(mode.textValue())
-                : root.toString().contains("<redacted>");
         ProjectDocument document = new ProjectDocument(CURRENT_SCHEMA_VERSION, metadata, settings, flows,
                 access.workspace(), access.evidence(), access.latestSummary().orElse(null), access.reportDrafts(), sessions)
                 .withManualFlows(manualFlows).withWatches(watches);
-        return new ParsedProject(document, java.util.Set.copyOf(present), Map.copyOf(errors), sanitized);
+        return new ParsedProject(document, java.util.Set.copyOf(present), Map.copyOf(errors));
     }
 
     /**
@@ -188,16 +178,15 @@ public final class ProjectSerializer {
             if (section == ProjectSection.WATCHES) node = node.path("watches");
         } catch (RuntimeException unreadable) {
             return new ParsedProject(new ProjectDocument(CURRENT_SCHEMA_VERSION, ProjectMetadata.createNew(), List.of()),
-                    java.util.Set.of(section), Map.of(section, firstLine(unreadable.getMessage())), false);
+                    java.util.Set.of(section), Map.of(section, firstLine(unreadable.getMessage())));
         }
         ObjectNode root = objectMapper.createObjectNode();
         root.put("schemaVersion", CURRENT_SCHEMA_VERSION);
-        root.put("exportMode", ExportMode.FULL_EXPORT.name());
         root.set(section.field(), node.isMissingNode() ? objectMapper.nullNode() : node);
         ParsedProject parsed = readProject(root);
         if (!parsed.present().contains(section)) {
             return new ParsedProject(parsed.document(), java.util.Set.of(section),
-                    Map.of(section, "The saved copy holds no " + section.label()), false);
+                    Map.of(section, "The saved copy holds no " + section.label()));
         }
         return parsed;
     }
@@ -272,23 +261,14 @@ public final class ProjectSerializer {
     }
 
     /**
-     * Serializes selected flows as a flow-only document with every value (no sanitizing).
+     * Serializes selected flows as a flow-only document.
      *
      * @param flows flow definitions
      * @return serialized flow JSON
      */
     public String serializeFlows(List<FlowDefinition> flows) {
-        return serializeFlows(flows, ExportMode.FULL_EXPORT);
-    }
-
-    /** Serializes flows as a flow-only document, sanitized like a project export of the same mode. */
-    public String serializeFlows(List<FlowDefinition> flows, ExportMode exportMode) {
         Objects.requireNonNull(flows, "flows");
-        if (exportMode == ExportMode.FULL_EXPORT) return flowSerializer.serialize(flows);
-        ObjectNode root = flowSerializer.wrapWithCurrentVersion(
-                flowSerializer.objectMapper().valueToTree(flowsForMode(flows, exportMode)));
-        FlowExportSanitizer.redactTransformKeys(root, exportMode == ExportMode.EXCLUDE_SECRETS);
-        return flowSerializer.writeJson(root);
+        return flowSerializer.serialize(flows);
     }
 
     /**

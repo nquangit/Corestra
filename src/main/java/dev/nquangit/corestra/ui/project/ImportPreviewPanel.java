@@ -42,8 +42,7 @@ final class ImportPreviewPanel extends JPanel {
         String origin = parsed.document().metadata().name().isBlank() ? fileName
                 : "\"" + parsed.document().metadata().name() + "\"" + (parsed.document().metadata().owner().isBlank() ? ""
                 : " by " + parsed.document().metadata().owner());
-        add(new WrappedText("Importing " + origin + "." + (parsed.sanitized()
-                ? " Its secrets were redacted: where it has <redacted>, your local value is kept." : "")
+        add(new WrappedText("Importing " + origin + "."
                 + "\nMerge adds new items and updates items with the same id. Replace makes the file's items the only ones."
                 + " A flow whose id exists here with other content is added as a copy.", 620), BorderLayout.NORTH);
 
