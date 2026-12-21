@@ -76,6 +76,9 @@ public final class AccessPlanRunner {
         CorestraLog.info(CorestraLog.Area.ACCESS, "Plan", (runConfig.dryRun() ? "Dry run started: " : "Plan started: ")
                 + selectedRows.size() + " row(s)", "");
         safeListener.onPlanStarted(selectedRows.size());
+        Map<String, String> unusableActors = runConfig.dryRun()
+                ? Map.of()
+                : checkActors(selectedRows, snapshot, runConfig, safeListener);
         int index = 0;
         List<AccessTestCase> ranRows = new ArrayList<>();
         Map<String, AccessRunResult> runResults = new LinkedHashMap<>();
@@ -87,6 +90,20 @@ public final class AccessPlanRunner {
                 return stopped;
             }
             index++;
+            String actorProblem = unusableActors.get(row.target().targetAuthProfileId());
+            if (actorProblem != null) {
+                // Recorded like a run, but never trips stop-on-first-error: the actor check already reported it.
+                safeListener.onRowStarted(row.id(), index, selectedRows.size());
+                AccessRunResult result = singleRunner.notRun(row, "Not run: actor \""
+                        + actorName(snapshot, row.target().targetAuthProfileId()) + "\" failed the pre-run check ("
+                        + actorProblem + ")");
+                saveResult(row, result);
+                summary.record(result);
+                ranRows.add(row);
+                runResults.put(row.id(), result);
+                safeListener.onRowFinished(row.id(), result, index, selectedRows.size());
+                continue;
+            }
             markStatus(row, RunStatus.RUNNING, row.lastRunAtEpochMillis());
             safeListener.onRowStarted(row.id(), index, selectedRows.size());
             AccessRunResult result = runConfig.dryRun()
@@ -141,6 +158,30 @@ public final class AccessPlanRunner {
      */
     public boolean isRunning() {
         return running.get();
+    }
+
+    /** Checks every actor once; reports the unusable ones (by name) to the listener and the log before any row runs. */
+    private Map<String, String> checkActors(
+            List<AccessTestCase> rows,
+            AccessWorkspace snapshot,
+            AccessPlanRunConfig config,
+            AccessPlanListener listener) {
+        Map<String, String> unusable = singleRunner.unusableActors(rows, snapshot, config.env(), config.renderMode());
+        Map<String, String> byName = new LinkedHashMap<>();
+        unusable.forEach((actorId, problem) -> {
+            String name = actorName(snapshot, actorId);
+            long count = rows.stream().filter(row -> actorId.equals(row.target().targetAuthProfileId())).count();
+            byName.put(name, problem);
+            CorestraLog.warn(CorestraLog.Area.ACCESS, "Plan", "Actor \"" + name + "\" failed the pre-run check; its "
+                    + count + " row(s) will not run", CorestraLog.details("reason", problem));
+        });
+        listener.onActorsChecked(java.util.Collections.unmodifiableMap(byName));
+        return unusable;
+    }
+
+    private static String actorName(AccessWorkspace snapshot, String actorId) {
+        var actor = snapshot.authProfiles().get(actorId);
+        return actor == null ? "(deleted actor)" : actor.name();
     }
 
     private List<AccessTestCase> selectedRows(AccessPlanRunConfig config, AccessWorkspace snapshot) {
