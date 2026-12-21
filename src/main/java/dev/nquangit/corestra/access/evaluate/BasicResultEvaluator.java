@@ -226,7 +226,7 @@ public final class BasicResultEvaluator {
     private static boolean finds(String text, ResponseIndicator indicator, List<String> warnings) {
         Optional<Boolean> found = ResponseView.finds(text, indicator.expectedValue());
         if (found.isEmpty()) {
-            warnings.add("Invalid regex in indicator " + indicator.name() + ": " + indicator.expectedValue());
+            warnings.add("Invalid or too slow regex in indicator " + indicator.name() + ": " + indicator.expectedValue());
         }
         return found.orElse(false);
     }

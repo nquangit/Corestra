@@ -230,7 +230,7 @@ class BasicResultEvaluatorTest {
         assertAllowIndicatorMatches(indicator(IndicatorType.JSON_PATH_MATCHES_REGEX, "items[*].id", "^B-\\d+$"), response);
         EvaluationResult invalid = evaluator.evaluate(ExpectedResult.ALLOW, 200, response,
                 profile(List.of(indicator(IndicatorType.BODY_MATCHES_REGEX, "", "(")), List.of(), List.of(), List.of()));
-        assertTrue(invalid.warnings().stream().anyMatch(warning -> warning.contains("Invalid regex")));
+        assertTrue(invalid.warnings().stream().anyMatch(warning -> warning.contains("regex in indicator")));
     }
 
     @Test

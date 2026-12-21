@@ -128,13 +128,13 @@ public final class ResponseView {
      *
      * @param text text to search
      * @param regex user regex
-     * @return true when it is found; empty when the regex is invalid
+     * @return true when it is found; empty when the regex is invalid or runs too long
      */
     public static Optional<Boolean> finds(String text, String regex) {
         try {
-            return Optional.of(Pattern.compile(Objects.requireNonNullElse(regex, ""))
-                    .matcher(Objects.requireNonNullElse(text, "")).find());
-        } catch (PatternSyntaxException invalid) {
+            return Optional.of(dev.nquangit.corestra.http.Regexes.compile(Objects.requireNonNullElse(regex, ""), 0)
+                    .matcher(dev.nquangit.corestra.http.Regexes.bounded(Objects.requireNonNullElse(text, ""))).find());
+        } catch (PatternSyntaxException | dev.nquangit.corestra.http.Regexes.Timeout invalid) {
             return Optional.empty();
         }
     }

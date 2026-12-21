@@ -123,7 +123,7 @@ final class PostCheckAssertions {
                     return missing(assertion);
                 }
                 if (ResponseView.finds("", expected).isEmpty()) {
-                    return new AssertionEvaluation(false, "invalid regex: " + expected);
+                    return new AssertionEvaluation(false, "invalid or too slow regex: " + expected);
                 }
                 return new AssertionEvaluation(values.stream()
                         .anyMatch(node -> ResponseView.finds(text(node), expected).orElse(false)),
@@ -151,7 +151,7 @@ final class PostCheckAssertions {
     private static AssertionEvaluation regex(String text, String regex, String label) {
         Optional<Boolean> found = ResponseView.finds(text, regex);
         return found.map(value -> new AssertionEvaluation(value, label + " " + regex))
-                .orElseGet(() -> new AssertionEvaluation(false, "invalid regex: " + regex));
+                .orElseGet(() -> new AssertionEvaluation(false, "invalid or too slow regex: " + regex));
     }
 
     private static AssertionEvaluation statusMatches(int statusCode, PostCheckAssertion assertion) {
