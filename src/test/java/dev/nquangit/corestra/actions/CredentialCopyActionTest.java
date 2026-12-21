@@ -101,4 +101,28 @@ class CredentialCopyActionTest {
     private static AuthProfile profile(String id, String name, String role, Map<String, String> credentials, boolean enabled) {
         return new AuthProfile(id, name, role, AuthProfile.MANUAL_PROVIDER_ID, credentials, AuthState.empty(), enabled);
     }
+
+    @org.junit.jupiter.api.Test
+    void theClipboardIsClearedOnlyWhileItStillHoldsTheCopiedValue() throws Exception {
+        var clipboard = new java.awt.datatransfer.Clipboard("test");
+        clipboard.setContents(new java.awt.datatransfer.StringSelection("s3cret"), null);
+        org.junit.jupiter.api.Assertions.assertTrue(CredentialCopyAction.clearIfStill(clipboard, "s3cret"));
+        org.junit.jupiter.api.Assertions.assertEquals("", clipboard.getData(java.awt.datatransfer.DataFlavor.stringFlavor));
+
+        clipboard.setContents(new java.awt.datatransfer.StringSelection("something the user copied later"), null);
+        org.junit.jupiter.api.Assertions.assertFalse(CredentialCopyAction.clearIfStill(clipboard, "s3cret"));
+        org.junit.jupiter.api.Assertions.assertEquals("something the user copied later",
+                clipboard.getData(java.awt.datatransfer.DataFlavor.stringFlavor));
+    }
+
+    @org.junit.jupiter.api.Test
+    void feedbackSaysWhenTheClipboardClears() {
+        CredentialCopyAction.setClearAfterSeconds(30);
+        try {
+            var entry = new CredentialCopyAction.Entry("Alice", "", "password", "S3cr3t!", true);
+            org.junit.jupiter.api.Assertions.assertTrue(CredentialCopyAction.copy(entry, 0, v -> { }).endsWith(" · clipboard clears in 30 s"));
+        } finally {
+            CredentialCopyAction.setClearAfterSeconds(0);
+        }
+    }
 }
