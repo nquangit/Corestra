@@ -341,7 +341,7 @@ Linked mode shares credentials, token/cookie state, provider login/refresh/valid
 
 ### Retry rate-limited or WAF-blocked live requests
 
-The **Global Retry** view (icon rail, Ctrl+Alt+G) retries or flags responses on live Burp traffic from Proxy, Repeater, Intruder and Scanner. It is disabled by default; tick **Enable global retry** and **Save**.
+The **Global Retry** view (icon rail, Ctrl+Alt+G) retries or flags responses on live Burp traffic from Proxy, Repeater, Intruder and Scanner. It is disabled by default; tick **Enable global retry** and **Save** (or Ctrl+S). While the form holds edits not saved yet, the view shows a **Not saved** pill and Esc or a click outside only hides it, keeping the edits.
 
 - **Profiles** (left list) are tried top to bottom; the first enabled profile that covers a request handles it. Coverage: tools, Burp target scope, host regex (full match), path regex (searched, includes the query) and methods. Each profile also has its own waiting limits: max retries, backoff (`base × multiplier^attempt`, capped per wait), Retry-After, a per-request wait budget and host cooldown. Put host- or path-specific profiles above a catch-all one.
 - **Rules** in a profile are tried top to bottom on every response, including each resent one. The first match decides: **RETRY** waits and resends; **STOP** delivers the response as-is (for example a permanent application 403 or a WAF signature block). No match delivers the response unchanged. A rule can override the delay (fixed ms) and max retries, and can set a Burp highlight colour.
@@ -434,7 +434,7 @@ Typical provider setup:
 
 Provider injection currently supports headers, individual cookies, and query parameters. Put auth values required in a JSON/form body or path directly in an Access Template as `{{auth.variableName}}`, or use a Flow Target with Flowise injection rules.
 
-Use `403` as an auth failure signal only when the application truly uses it for expired authentication. If `403` means a correct authorization denial, adding it as an auth failure rule can cause an unnecessary refresh/login and retry.
+Use `403` as an auth failure signal only when the application truly uses it for expired authentication. If `403` means a correct authorization denial, adding it as an auth failure rule can cause an unnecessary refresh/login and retry. When the final target response (after the retry, or with `NO_RETRY`) still matches a failure rule, the row verdict is `REVIEW` "Actor session invalid": a dead session never counts as a correct deny. A manual actor that gets `401` on a DENY row is `REVIEW` too.
 
 Do not store real production credentials in shared exports. Use sanitized export when sharing projects.
 
@@ -655,7 +655,7 @@ Post-checks run after the target request only when the target was sent successfu
 
 Use teardown when setup or target execution creates temporary objects.
 
-Teardown can run after success, failure, or both depending on row configuration. Teardown warnings are added to the result, but teardown should not hide the main target verdict.
+Teardown can run after success, failure, or both depending on row configuration. Teardown warnings are added to the result, but teardown should not hide the main target verdict. Once setup has run, teardown also runs (as a failure) when the row stops before or after its target request: auth failure, unresolved variables, or an unexpected error. The teardown actor (`DATA_OWNER` or a fixed profile) is read again and logged in if needed, and its requests carry the provider's injection rules and AWS SigV4 signing like the target request. Post-check actors other than the target actor are read again the same way.
 
 Dry-run mode renders teardown requests but does not send them.
 
