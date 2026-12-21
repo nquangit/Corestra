@@ -15,7 +15,7 @@ public final class ManualRequestCodec {
             boolean usual = t.port() == (t.scheme().equalsIgnoreCase("https") ? 443 : 80);
             headers.addFirst("Host: " + t.host() + (usual ? "" : ":" + t.port()));
         }
-        return t.method() + " " + t.pathAndQuery() + " HTTP/1.1\r\n" + String.join("\r\n", headers) + "\r\n\r\n" + t.body();
+        return t.method() + " " + t.pathAndQuery() + " " + t.httpVersion() + "\r\n" + String.join("\r\n", headers) + "\r\n\r\n" + t.body();
     }
     /** Returns the exact service origin, including port. */
     public static String origin(StoredRequestTemplate t) {
@@ -24,6 +24,11 @@ public final class ManualRequestCodec {
     }
     /** Parses HTTP/1.x text. Changing Host does not silently change the actual service destination. */
     public static StoredRequestTemplate parse(String origin, String raw) {
+        return parse(origin, raw, null);
+    }
+
+    /** As {@link #parse(String, String)}; keeps {@code previous}'s raw body bytes while the body text is unchanged. */
+    public static StoredRequestTemplate parse(String origin, String raw, StoredRequestTemplate previous) {
         URI uri = URI.create(SessionExecutionBinding.normalizeOrigin(origin));
         int boundary = raw.indexOf("\r\n\r\n"), skip = 4;
         if (boundary < 0) { boundary = raw.indexOf("\n\n"); skip = 2; }
@@ -34,6 +39,8 @@ public final class ManualRequestCodec {
             throw new IllegalArgumentException("Use METHOD /path?query HTTP/1.1; request-line placeholders cannot contain spaces");
         List<String> headers = Arrays.stream(lines).skip(1).toList();
         if (headers.stream().anyMatch(h -> h.indexOf(':') < 1)) throw new IllegalArgumentException("Each header needs Name: value");
-        return new StoredRequestTemplate(first[0], uri.getScheme(), uri.getHost(), uri.getPort(), first[1], headers, raw.substring(boundary + skip));
+        String body = raw.substring(boundary + skip);
+        byte[] rawBody = previous != null && body.equals(previous.body()) ? previous.rawBody() : null;
+        return new StoredRequestTemplate(first[0], uri.getScheme(), uri.getHost(), uri.getPort(), first[1], headers, body, first[2], rawBody);
     }
 }

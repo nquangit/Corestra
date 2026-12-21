@@ -113,6 +113,56 @@ class OverlayHostTest {
     }
 
     @Test
+    void aDrawerHiddenWithUnsavedEditsSavesThemFirstAndClosesWhenThatWorked() {
+        AtomicBoolean dirty = new AtomicBoolean(true);
+        AtomicInteger saves = new AtomicInteger();
+        Drawer.Handle h = Drawer.open(anchor, new Drawer.Spec("alice").body(new JLabel()).key("t.profile")
+                .dirty(dirty::get).beforeHide(() -> {
+                    saves.incrementAndGet();
+                    dirty.set(false);
+                }));
+        pressOutside();
+        assertEquals(1, saves.get());
+        assertFalse(h.isOpen(), "saved, so closed instead of stashed");
+    }
+
+    @Test
+    void aDrawerWhoseSaveFailsOnHideIsStashedWithItsEdits() {
+        AtomicInteger saves = new AtomicInteger();
+        Drawer.Handle h = Drawer.open(anchor, new Drawer.Spec("alice").body(new JLabel()).key("t.profile")
+                .dirty(() -> true).beforeHide(saves::incrementAndGet));
+        pressOutside();
+        assertEquals(1, saves.get());
+        assertTrue(h.isOpen() && h.isStashed());
+    }
+
+    @Test
+    void switchingRootTabsSavesADrawerWithUnsavedEdits() {
+        AtomicBoolean dirty = new AtomicBoolean(true);
+        AtomicInteger saves = new AtomicInteger();
+        Drawer.open(anchor, new Drawer.Spec("alice").body(new JLabel()).key("t.profile")
+                .dirty(dirty::get).beforeHide(() -> {
+                    saves.incrementAndGet();
+                    dirty.set(false);
+                }));
+        tabs.setSelectedComponent(second);
+        assertEquals(1, saves.get());
+        tabs.setSelectedComponent(first);
+        tabs.setSelectedComponent(second);
+        assertEquals(1, saves.get(), "nothing unsaved the second time");
+    }
+
+    @Test
+    void aSectionBadgeThatFailsShowsInvalidInsteadOfBreakingTheNav() {
+        Drawer.Handle h = Drawer.open(anchor, new Drawer.Spec("alice").sections(List.of(
+                new Drawer.Section("General", null, new JLabel()),
+                new Drawer.Section("TOTP", () -> { throw new IllegalArgumentException("bad"); }, new JLabel()))));
+        live(h).panel.selectIndex(1, false);
+        h.refresh();
+        assertTrue(h.isOpen());
+    }
+
+    @Test
     void contentWithUnsavedChangesCountsAsDirty() {
         class Editing extends JLabel implements UnsavedChanges {
             @Override public boolean hasUnsavedChanges() { return true; }

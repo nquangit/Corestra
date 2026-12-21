@@ -160,10 +160,35 @@ class TotpCredentialsTest {
     }
 
     @Test
+    void aQrPastedOnARowThatAlreadyHasASecretIsAddedAsANewRowNeverReplacingIt() {
+        String uri = "otpauth://totp/GitLab:bob?secret=JBSWY3DPEHPK3PXP&issuer=GitLab";
+        TotpCredentialsPanel panel = testPanel(Map.of("otp", URI), new ArrayList<>());
+        findTable(panel).setRowSelectionInterval(0, 0);
+
+        panel.applyDecoded(uri);
+
+        assertEquals(Map.of("otp", URI, "gitlab", uri), panel.values());
+        assertEquals(1, findTable(panel).getSelectedRow());
+    }
+
+    @Test
+    void aQrPastedOnAnEmptyRowFillsItAndNamesABlankKey() {
+        String uri = "otpauth://totp/GitLab:bob?secret=JBSWY3DPEHPK3PXP&issuer=GitLab";
+        TotpCredentialsPanel panel = testPanel(Map.of(), new ArrayList<>());
+        JTable table = findTable(panel);
+        ((javax.swing.table.DefaultTableModel) table.getModel()).addRow(new Object[]{"", "", ""});
+        table.setRowSelectionInterval(0, 0);
+
+        panel.applyDecoded(uri);
+
+        assertEquals(1, table.getRowCount());
+        assertEquals(Map.of("gitlab", uri), panel.values());
+    }
+
+    @Test
     void bareBase32QrTextIsAValidSecretAndSavesCanonically() {
         List<String> shown = new ArrayList<>();
-        TotpCredentialsPanel panel = testPanel(Map.of("otp", URI), shown);
-        findTable(panel).setRowSelectionInterval(0, 0);
+        TotpCredentialsPanel panel = testPanel(Map.of(), shown);
 
         panel.applyDecoded("JBSWY3DPEHPK3PXP");
 
@@ -204,9 +229,9 @@ class TotpCredentialsTest {
             return qrImage(uri);
         };
         TotpCredentialsPanel panel = new TotpCredentialsPanel(
-                new java.util.TreeMap<>(Map.of("a", URI, "b", other)), ignored -> { }, clipboard, ignored -> { });
+                new java.util.TreeMap<>(Map.of("a", "", "b", other)), ignored -> { }, clipboard, ignored -> { });
         JTable table = findTable(panel);
-        int rowA = panel.secretAt(0).equals(URI) ? 0 : 1;
+        int rowA = panel.secretAt(0).isEmpty() ? 0 : 1;
         table.setRowSelectionInterval(rowA, rowA);
 
         panel.pasteQrImage();

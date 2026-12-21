@@ -153,7 +153,7 @@ public final class ManualFlowImporter {
         }
         String line = replaceMarkers(mutable.requestLine(), markers);
         String path = line.substring(line.indexOf(' ') + 1, line.lastIndexOf(' '));
-        var request = new StoredRequestTemplate(t.method(), t.scheme(), t.host(), t.port(), path,
+        var request = t.with(t.method(), t.scheme(), t.host(), t.port(), path,
                 mutable.headers().stream().filter(h -> !h.regionMatches(true, 0, "Content-Length:", 0, 15)).map(h -> replaceMarkers(h, markers)).toList(),
                 replaceMarkers(mutable.body(), markers));
         return step.withRequestTemplate(request).withInjectRules(remaining);

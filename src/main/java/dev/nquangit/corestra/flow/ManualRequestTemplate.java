@@ -21,7 +21,7 @@ public final class ManualRequestTemplate {
     /** Renders path, headers and body; the explicit service destination is never variable-controlled. */
     public static StoredRequestTemplate render(StoredRequestTemplate t, Map<String, String> variables) {
         Map<String, String> values = DYNAMIC_VALUES.overlay(variables);
-        return new StoredRequestTemplate(t.method(), t.scheme(), t.host(), t.port(), renderText(t.pathAndQuery(), values),
+        return t.with(t.method(), t.scheme(), t.host(), t.port(), renderText(t.pathAndQuery(), values),
                 t.headerLines().stream().map(line -> renderText(line, values)).toList(), renderText(t.body(), values));
     }
 

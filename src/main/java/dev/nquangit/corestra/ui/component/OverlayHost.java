@@ -178,6 +178,7 @@ public final class OverlayHost extends JLayeredPane {
     /** Click outside, Esc on a rail view, or its rail icon: unsaved edits → stash; otherwise close. */
     void dismiss(Drawer.Live live) {
         if (state.current() != live) return;
+        live.beforeHide();
         if (live.dirty()) stash(live);
         else requestClose(live);
     }
@@ -219,6 +220,8 @@ public final class OverlayHost extends JLayeredPane {
     public void setTabs(JTabbedPane tabs) {
         this.tabs = tabs;
         if (tabs != null) tabs.addChangeListener(e -> {
+            Drawer.Live live = state.current();
+            if (live != null && !live.stashed && !ownerSelected(live)) live.beforeHide();
             updateVisibility();
             relayout();
         });
@@ -247,8 +250,11 @@ public final class OverlayHost extends JLayeredPane {
     private void escape() {
         Drawer.Live live = state.current();
         if (live != null && live.spec.escapeStashes()) dismiss(live);
-        else if (live != null && live.dirty() && live.spec.key() != null && !live.stashed) stash(live);
-        else closeDrawer();
+        else if (live != null && live.dirty() && live.spec.key() != null && !live.stashed) {
+            live.beforeHide();
+            if (live.dirty()) stash(live);
+            else closeDrawer();
+        } else closeDrawer();
     }
 
     /** Runs {@code listener} (on the EDT) whenever the drawer opens, closes, hides, comes back or changes tab. */
@@ -330,6 +336,7 @@ public final class OverlayHost extends JLayeredPane {
      */
     private boolean setAside(Drawer.Live current) {
         String key = current.spec.key();
+        if (!current.stashed) current.beforeHide();
         if (key != null && (current.stashed || current.dirty())) {
             current.stashed = true;
             remove(current.panel);
