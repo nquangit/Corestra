@@ -1,58 +1,40 @@
 # Corestra
 
-Corestra is a Burp Suite extension for reusable multi-step HTTP flows, project session handling, and actor-isolated access-control testing.
+Corestra is a Burp Suite extension (Montoya API) for multi-step HTTP work: reusable request flows, project-wide
+session handling and actor-isolated access-control testing.
 
-Features:
-- Capture requests (with responses) from anywhere in Burp into reusable **flows**.
-- Ordered, drag-reorderable steps with enable/disable and metadata badges.
-- Extract values (header, cookie, JSON path, regex, body, status) into variables and inject them
-  into later requests (header, cookie, JSON path, regex).
-- Run a whole flow or a single step on demand, with a per-step result table.
-- Automatic prerequisite execution via Burp **session-handling** integration.
-- Optional response **aggregation** into a synthetic final response.
-- Burp-native request/response editors and theme-aware UI.
-- Flow-backed Auth Providers, per-actor Auth Profiles, matrix generation, dry-run, evaluation, evidence, and findings.
+- **Flowise**: capture requests from anywhere in Burp into flows, extract values (header, cookie, JSON path, regex,
+  body, status) into variables and inject them into later steps; If/Then rules (retry, sleep, break, run another flow),
+  target rules, per-step auto triggers on live traffic.
+- **Manual Testing**: editable request templates with `{{var}}` placeholders, run as one or more actors (lanes) side
+  by side, with breakpoints and response compare.
+- **Authentication**: Auth Providers (login/refresh/validate flows) and per-actor Auth Profiles; the **Session
+  Handler** keeps sessions fresh on live Burp traffic (scoped injection, live extraction, re-login and resend).
+- **Access Testing**: authorization matrices across actors, setup/teardown, race runs, evaluation, evidence, findings.
+- **Rail views** (right edge): **Watch** (before/after state probes), **Global Retry** (resend rate-limited or failing
+  responses), **Log** (what Corestra did and why), **Sessions** (quick switches). Ctrl+Alt+K opens the command palette.
 
-Documentation:
-- [Usage guide](USAGE.md)
-- [FAQ: how sessions, Flowise and actors behave by design](guides/FAQ.md) (Vietnamese; English on the [wiki](https://github.com/nquangit/Corestra/wiki/FAQ))
-- [Access Testing setup](guides/ACCESS_TESTING.md)
-- [Authentication recipes](guides/AUTH_RECIPES.md)
-- [Architecture](docs/architecture.md)
-- [User guide](docs/user-guide.md)
-- Full task plan: `docs/plans/corestra-flowise-implementation-plan.md`
+## Install
 
-Architecture intent:
-- Keep the Burp extension entrypoint thin and use it only as a composition root.
-- Keep flow execution, extraction, injection, and persistence logic domain-first and unit-testable.
-- Keep Swing and Montoya integration at the edges, with Burp-native editors and theme integration used by the UI.
+Download `corestra-<version>-all.jar` from [Releases](https://github.com/nquangit/Corestra/releases) and add it in
+Burp under **Extensions → Installed → Add** (type Java). Built against Montoya API 2026.7: use a current Burp Suite release.
 
-Build baseline:
-- Java release target: 21
-- Intended Java package root: `dev.nquangit.corestra`
-- Montoya API: `2026.4`
-- Test framework: JUnit 5
-- JSON handling: Jackson
-- Packaging: Maven Shade produces the Burp-loadable extension JAR
+## Documentation
 
-Verification status:
-- Local verification uses Maven.
+- [Usage guide](USAGE.md): every screen and option.
+- [Wiki](https://github.com/nquangit/Corestra/wiki) ([Getting started](https://github.com/nquangit/Corestra/wiki/Getting-Started), [FAQ](https://github.com/nquangit/Corestra/wiki/FAQ)), in English and Vietnamese.
+- [guides/](guides/): feature guides in Vietnamese (Access Testing, Session Handler, Manual Testing, Global Retry, …).
 
-Verification commands:
+## Build
+
+Java 21 and Maven; the Montoya API version is `montoya.version` in `pom.xml`.
+
 ```bash
-mvn -q test
-mvn -q package
+mvn clean verify   # tests, JaCoCo report (target/site/jacoco/index.html), target/corestra-<version>-all.jar
 ```
 
-Expected package output:
-- Thin JAR: `target/corestra-0.1.0-SNAPSHOT.jar`
-- Shade-packaged scaffold artifact: `target/corestra-0.1.0-SNAPSHOT-all.jar`
-
-Key workspace documents:
-- `AGENTS.md`
-- `docs/plans/corestra-flowise-implementation-plan.md`
-- `docs/research/montoya-reference.md`
-
+Load `target/corestra-<version>-all.jar` into Burp. Contributor notes: [CLAUDE.md](CLAUDE.md) (quick reference) and
+[AGENTS.md](AGENTS.md).
 
 ## License
 
