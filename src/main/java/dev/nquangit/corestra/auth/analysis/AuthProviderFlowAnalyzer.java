@@ -192,7 +192,8 @@ public final class AuthProviderFlowAnalyzer {
             List<AuthFlowOutput> outputs,
             Set<String> requiredInputs,
             List<AuthProviderFlowIssue> issues) {
-        LinkedHashSet<String> availableInsideFlow = new LinkedHashSet<>();
+        // The flow's default variables are inputs it brings itself (an actor's value of the same name still wins).
+        LinkedHashSet<String> availableInsideFlow = new LinkedHashSet<>(flow.rules().defaultVariables().keySet());
         LinkedHashMap<String, AuthFlowOutput> producedInFlow = new LinkedHashMap<>();
         for (FlowStep step : flow.steps()) {
             if (!step.enabled()) {

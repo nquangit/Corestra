@@ -406,6 +406,23 @@ An Auth Provider defines how Corestra obtains and applies authentication materia
 
 Shortcut: right-click a flow tab in **Flowise** > **Create Auth Provider from Flow…**. The same editor opens with that flow selected as the **Login Flow** and the flow name as the provider name; finish the remaining fields and save. The item is disabled while an Access plan is running.
 
+### New provider from template (OAuth 2.0 / OIDC)
+
+**+** (or right-click the list) > **New provider from template…** generates a ready provider and its Flowise flows; nothing is sent until a login runs. Fill **Token endpoint**, **Client id**, **Client secret** (empty for a public client), **Scope**, **Audience** (optional) and **Client authentication** (`HTTP Basic header` or `in the body`). **Issuer** + **Discover** sends one GET to `<issuer>/.well-known/openid-configuration` and fills the token and authorization endpoints.
+
+Every template creates: a login flow (one token request whose parameters are Flowise inject rules), extractors `access_token → accessToken`, `refresh_token → refreshToken`, `id_token → idToken`, `expires_in → expiresIn` (the expiry of the Auth State), the injection `Authorization: Bearer {{auth.accessToken}}`, the success rule "`accessToken` extracted" and failure rules 401 / 403. The client id/secret, scope, audience and redirect URI are the flows' **default variables** (Flow settings > Variables); an Auth Profile credential with the same name (`client_id`, `client_secret`, …) overrides them for that actor. Everything stays editable afterwards.
+
+| Template | Flows | Auth Profile credentials |
+| --- | --- | --- |
+| Client credentials | Login (`grant_type=client_credentials`) | none, or `client_id` / `client_secret` to log in as another client |
+| Resource owner password | Login (`grant_type=password`) + Refresh | `username`, `password` |
+| Refresh token (rotating) | Login (`grant_type=refresh_token`) | `refreshToken` = the first token; each login stores the newest one in Auth State and uses it next time |
+| Authorization code + PKCE | Login + Refresh | Cookie mode: `idpCookie` (the IdP session cookie); Paste mode: none |
+
+Authorization code + PKCE also asks for the **Authorization endpoint** and **Redirect URI**, and how to get the code:
+- **IdP session cookie**: step 1 sends the authorize request (`response_type=code`, `state`, `code_challenge={{pkce.challenge}}`, `S256`) with `Cookie: {{idpCookie}}` and reads `code` from the `Location` header; step 2 exchanges it with `code_verifier={{pkce.verifier}}`. The IdP must redirect straight back (session and consent already exist); redirects are not followed. To log in to the IdP first, capture those steps before step 1 and extract the cookie into `idpCookie`.
+- **Paste the redirect URL**: each login shows a prompt with this run's authorize URL; open it in a browser, sign in, then paste the address you land on (or only the code). The refresh flow keeps you from being asked again until refreshing fails.
+
 Request bodies may contain literal `}}` (nested JSON such as `{"user":{"meta":{}}}`); only real `{{...}}` placeholders are checked, so such login flows save and run exactly as they do in Flowise.
 
 When adding or editing a provider:
