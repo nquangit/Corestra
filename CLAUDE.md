@@ -321,6 +321,12 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
 - Access runs strip captured identity first (`http.inject.IdentityScrubber` via `AuthInjectionRuleRenderer.identityScrubber`); JSON paths
   in evaluation use `http.json.JsonPathSelector`; `BaselineVerdictReconciler` downgrades
   DENY→OK rows whose ALLOW baseline failed in the same plan run.
+- Owner diff (display only, never a verdict): `access.evaluate.OwnerDiff` (owner = ALLOW row with the same
+  `BaselineVerdictReconciler.baselineKey`; `automatic` = DENY row with 2xx; `summary` "same as owner"/"differs in N fields";
+  `noisyRules` from repeated identical responses) on `http.diff.ResponseDiff`. UI `ui.access.OwnerDiffView` (Results "Vs owner"
+  column + detail switch; rules key `corestra.access.diff.ignore`, edited with `ui.manual.ManualIgnoreRulesDialog`; Learn
+  noisy fields = `AccessUiController.sampleResponses`, runs not kept). Montoya `ResponseVariationsAnalyzer` is not used: its
+  attributes (status, length, word counts…) do not name JSON fields.
 - JWT expiry planning: `http.transform.JwtExpiry` (static toggle, pref `corestra.jwt.expiryPlanning`, default on) — `refreshAt(extractedValues, now)`
   reads `exp`/`iat` of JWTs in values an enabled injection rule references (`referencedValues`); `combine` only shortens `SessionState`/`AuthState` expiresAt (standalone auth in SessionManager,
   `AuthManager.updateAuthState`, skipped when provider expiry is 0 = auth every target); tokens due < 10 s are ignored (login-loop guard).

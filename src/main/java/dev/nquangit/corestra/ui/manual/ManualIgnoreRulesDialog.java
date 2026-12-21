@@ -20,13 +20,13 @@ public final class ManualIgnoreRulesDialog {
 
     /** Returns the edited user rules, or empty when cancelled. */
     static Optional<List<ManualIgnoreRules.Rule>> show(Component parent, List<ManualIgnoreRules.Rule> rules, int[] hits) {
-        return show(parent, rules, hits, "Compare · Ignore rules (project)", "Ignored fields stay visible (struck through) in "
-                + "the diff; they only stop counting for grouping. Hits count this flow's retained responses.");
+        return show(parent, rules, hits, "Compare · Ignore rules (project)", "Ignored fields stay visible (struck through) in the diff; "
+                + "they only stop counting for grouping. Hits count this flow's retained responses.");
     }
 
-    /** The same editor with another title and closing note (Shadow replay: no hit counts). */
+    /** Same editor for another feature's rules (Access owner diff), with its own title and note. */
     public static Optional<List<ManualIgnoreRules.Rule>> show(Component parent, List<ManualIgnoreRules.Rule> rules, int[] hits,
-                                                              String title, String note) {
+                                                             String title, String note) {
         Model model = new Model(rules, hits);
         JTable table = EmptyHint.table(model, "No rules.");
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
@@ -50,8 +50,7 @@ public final class ManualIgnoreRulesDialog {
         JScrollPane scroll = new JScrollPane(table);
         scroll.setPreferredSize(new Dimension(760, 220));
         content.add(scroll, BorderLayout.CENTER);
-        content.add(new WrappedText("Right-click to add, duplicate or remove; double-click to edit. Built-in rules cannot be changed. "
-                + note), BorderLayout.SOUTH);
+        content.add(new WrappedText("Right-click to add, duplicate or remove; double-click to edit. Built-in rules cannot be changed. " + note), BorderLayout.SOUTH);
         if (!FormDialogs.showForm(parent, content, title)) return Optional.empty();
         return Optional.of(model.rows.stream().filter(r -> !r.builtIn()).toList());
     }
