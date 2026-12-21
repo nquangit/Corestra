@@ -311,8 +311,13 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         rules.add(ruleControls, BorderLayout.NORTH);
         RuleSummaryPanel ruleTables = new RuleSummaryPanel(controller, Optional::empty, access, () -> ResponseExtractionDialog.available(response.getResponse()));
         ruleTables.setBeforeBulkEdit(() -> commitDisplayed(true)); // paste/copy-to-steps rewrite the flow; save editor text first
+        ruleTables.useInlineEditor(); // rules are edited in place, as on Flowise steps
         rules.add(ruleTables, BorderLayout.CENTER);
         details.addTab("Rules", rules);
+        // Leaving Rules while a rule page has unsaved changes asks first; "Keep editing" stays on Rules.
+        details.addChangeListener(event -> {
+            if (details.getSelectedComponent() != rules && !ruleTables.confirmLeaveEditor()) details.setSelectedComponent(rules);
+        });
         ifThenView = new ConditionActionPanel(controller); // a rail view (setViewRail)
         // Left column = steps over the detail tabs (shared with Flowise); request | response keep the full height.
         leftColumn = new StepDetailColumn("manual", controller, left, details, "Manual",

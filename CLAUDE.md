@@ -622,7 +622,7 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   (one column; hidden OK button `SAVE_BUTTON`, same validation, errors inline; Suggest reads the editor selection on click).
   Saves re-resolve flow/step/rule by id (`RuleEditSession`; deleted → inline problem + "Save as new rule"). Unsaved changes
   (`RuleEditorPage.state` snapshot) ask Save / Discard / Keep editing on Cancel/Esc, another step/flow (Keep re-selects it)
-  or another detail tab; `HotkeyAction.RULE_EDITOR_SAVE` (Ctrl+S). Manual Testing and Flow settings keep `RuleEditorDialog`.
+  or another detail tab; `HotkeyAction.RULE_EDITOR_SAVE` (Ctrl+S). Manual Testing uses the same page (`useInlineEditor`, detail-tab veto). Flow settings shared rules: `FlowSettingsPanel.RulesHost` (same page and questions, flow-change veto) implements `UnsavedChanges`, so the drawer stashes, shows "Not saved" and saves on Ctrl+S. `RuleSummaryPanel`'s dialog path (without `useInlineEditor`) has no production caller left.
 - No HTML in Swing text (`<html>` labels render badly in Burp); use `WrappedText` for multi-line guidance.
 - Use Burp-native editors, `StyledButton.primary/success/danger/neutral`, `UiTheme.pick(light, dark)`.
 - Network work off the EDT (`SwingWorker`); no business logic in Swing listeners.

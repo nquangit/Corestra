@@ -103,6 +103,17 @@ class ManualTestingPanelTest {
     private <T>T field(String key,Class<T> type){try{Field f=ManualTestingPanel.class.getDeclaredField(key);f.setAccessible(true);return type.cast(f.get(panel));}catch(Exception e){throw new AssertionError(e);}}
     private void edit(String body){edited.set("PATCH /modified?path=/login.php HTTP/1.1\r\nHost: virtual.test\r\n\r\n"+body);modified.set(true);}
 
+    @Test void rulesAreEditedInlineAsOnFlowiseSteps() throws Exception {
+        SwingUtilities.invokeAndWait(()->{
+            var tabs=field("details",JTabbedPane.class);
+            var rules=(dev.nquangit.corestra.ui.flowise.RuleSummaryPanel)named(tabs,null,dev.nquangit.corestra.ui.flowise.RuleSummaryPanel.class);
+            assertTrue(rules.usesInlineEditor());
+        });
+    }
+    private static java.awt.Component named(java.awt.Component root,String name,Class<?> type){
+        if(type.isInstance(root))return root;
+        if(root instanceof java.awt.Container c)for(var child:c.getComponents()){var f=named(child,name,type);if(f!=null)return f;}
+        return null;}
     @Test void leftColumnHoldsStepsOverDetailTabsAndPopsThemOutAndBack() throws Exception {
         List<dev.nquangit.corestra.ui.component.PopOutWindow> windows=new ArrayList<>();
         dev.nquangit.corestra.ui.component.CollapsibleTabs[] split0=new dev.nquangit.corestra.ui.component.CollapsibleTabs[1];

@@ -471,6 +471,11 @@ public final class RuleSummaryPanel extends JPanel {
         page.focusFirstField();
     }
 
+    /** Whether rules open in the inline {@link RuleEditorPage} (Flowise, Manual Testing) rather than a dialog. */
+    public boolean usesInlineEditor() {
+        return inlineEditor;
+    }
+
     /** The open inline editor page, or null; for tests and the detail tabs. */
     RuleEditorPage editorPage() {
         return page;

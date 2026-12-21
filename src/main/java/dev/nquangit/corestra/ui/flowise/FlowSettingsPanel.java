@@ -72,6 +72,8 @@ public final class FlowSettingsPanel extends JPanel {
     final JCheckBox flowEnabledBox = new JCheckBox("Enable this flow");
     final JCheckBox sessionHandlingBox = new JCheckBox("Register as session-handling prerequisite");
     private final JComponent rulesPage;
+    /** Shared rules page: the tables, or the inline rule editor (as on Flowise steps). */
+    final RulesHost rulesHost;
     private final JComponent ifThenPage;
     final ConditionActionPanel ifThen;
     private final JComponent variablesPage;
@@ -156,7 +158,8 @@ public final class FlowSettingsPanel extends JPanel {
         JPanel rules = new JPanel(new BorderLayout());
         rules.add(rulesSplit, BorderLayout.CENTER);
         rules.add(sharedExclude, BorderLayout.SOUTH);
-        rulesPage = rules;
+        rulesHost = new RulesHost(rules);
+        rulesPage = rulesHost;
         ifThen = ConditionActionPanel.forFlowSettings(controller, rule -> {
             FlowDefinition flow = controller.activeFlow();
             if (flow != null) ifThenExclude.open(flow, rule.id(), rule.name());
@@ -395,38 +398,162 @@ public final class FlowSettingsPanel extends JPanel {
                 .withLastResponseRaw(sample == null ? null : sample.lastResponseRaw());
     }
 
-    private void addInject() {
+    void addInject() {
         if (controller.activeFlow() == null) return;
-        RuleEditorDialog.openForInject(this, controller, contextStep(), null, accessController, saved -> {
-            List<InjectRule> inject = new ArrayList<>(rules().sharedInjectRules());
-            inject.add(saved);
-            saveRules(rules().sharedExtractRules(), inject);
-        });
+        rulesHost.open(null, false);
     }
 
-    private void editInject() {
+    void editInject() {
         int row = injectTable.getSelectedRowCount() == 1 ? injectTable.getSelectedRow() : -1;
         if (row < 0 || row >= rules().sharedInjectRules().size()) return;
-        InjectRule rule = rules().sharedInjectRules().get(row);
-        RuleEditorDialog.openForInject(this, controller, contextStep(), rule, accessController, saved ->
-                saveRules(rules().sharedExtractRules(), replace(rules().sharedInjectRules(), rule.id(), saved, InjectRule::id)));
+        rulesHost.open(rules().sharedInjectRules().get(row), false);
     }
 
-    private void addExtract() {
+    void addExtract() {
         if (controller.activeFlow() == null) return;
-        RuleEditorDialog.openForExtract(this, controller, contextStep(), null, saved -> {
-            List<ExtractRule> extract = new ArrayList<>(rules().sharedExtractRules());
-            extract.add(saved);
-            saveRules(extract, rules().sharedInjectRules());
-        });
+        rulesHost.open(null, true);
     }
 
-    private void editExtract() {
+    void editExtract() {
         int row = extractTable.getSelectedRowCount() == 1 ? extractTable.getSelectedRow() : -1;
         if (row < 0 || row >= rules().sharedExtractRules().size()) return;
-        ExtractRule rule = rules().sharedExtractRules().get(row);
-        RuleEditorDialog.openForExtract(this, controller, contextStep(), rule, saved ->
-                saveRules(replace(rules().sharedExtractRules(), rule.id(), saved, ExtractRule::id), rules().sharedInjectRules()));
+        rulesHost.open(rules().sharedExtractRules().get(row), true);
+    }
+
+    /**
+     * The Shared rules page: the rule tables, or {@link RuleEditorPage} in their place while a rule is edited. Same
+     * Save / Discard / Keep editing questions as Flowise steps (Cancel, Esc, another flow). As {@link
+     * dev.nquangit.corestra.ui.component.UnsavedChanges} it makes the Flow settings drawer stash instead of close, show
+     * "Not saved" and save on Ctrl+S.
+     */
+    final class RulesHost extends JPanel implements dev.nquangit.corestra.ui.component.UnsavedChanges {
+        private final java.awt.CardLayout cards = new java.awt.CardLayout();
+        private RuleEditorPage page;
+        private boolean saveAsNewPending;
+        private java.util.function.Supplier<RuleEditSession.Leave> leaveAsker = this::askLeave;
+
+        RulesHost(JComponent list) {
+            setLayout(cards);
+            add(list, "list");
+            getInputMap(WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(javax.swing.KeyStroke.getKeyStroke("ESCAPE"), "corestra.sharedRuleCancel");
+            getActionMap().put("corestra.sharedRuleCancel", pageAction(this::confirmLeave));
+            dev.nquangit.corestra.ui.component.HotkeyBinder.bind(this, WHEN_ANCESTOR_OF_FOCUSED_COMPONENT,
+                    dev.nquangit.corestra.actions.HotkeyAction.RULE_EDITOR_SAVE, "corestra.sharedRuleSave");
+            getActionMap().put("corestra.sharedRuleSave", pageAction(this::save));
+            // Another flow while editing: ask first; Keep editing keeps this flow selected.
+            controller.addSelectionVeto((flow, step) -> page == null || flow != null && flow.id().equals(page.session.flowId())
+                    || confirmLeave());
+        }
+
+        private javax.swing.Action pageAction(Runnable action) {
+            return new javax.swing.AbstractAction() {
+                @Override public void actionPerformed(java.awt.event.ActionEvent event) { if (page != null) action.run(); }
+                @Override public boolean isEnabled() { return page != null; }
+            };
+        }
+
+        /** Opens the editor for {@code rule} (null = a new one) in place of the tables. */
+        void open(Object rule, boolean extract) {
+            FlowDefinition flow = controller.activeFlow();
+            if (flow == null || !confirmLeave()) return;
+            String ruleId = rule instanceof ExtractRule e ? e.id() : rule instanceof InjectRule i ? i.id() : null;
+            FlowStep context = contextStep();
+            JPanel form = extract
+                    ? RuleEditorDialog.buildExtractForm(context, (ExtractRule) rule, java.util.Optional::empty,
+                            java.util.Optional::empty, saved -> commit(saved), true)
+                    : RuleEditorDialog.buildInjectForm(flow, context, (InjectRule) rule, accessController, saved -> commit(saved), true);
+            page = new RuleEditorPage(new RuleEditSession(flow.id(), context.id(), ruleId, extract), form,
+                    this::confirmLeave, this::save, this::saveAsNew);
+            add(page, "editor");
+            cards.show(this, "editor");
+            revalidate();
+            page.focusFirstField();
+        }
+
+        RuleEditorPage page() { return page; }
+
+        void save() { if (page != null) page.submit(); }
+
+        private void saveAsNew() {
+            saveAsNewPending = true;
+            try { save(); } finally { saveAsNewPending = false; }
+        }
+
+        /** The form's onSave: replaces the rule by id in the flow as it is now, or appends a new one. */
+        private void commit(Object saved) {
+            RuleEditorPage current = page;
+            FlowDefinition flow = controller.activeFlow();
+            if (current == null || flow == null) return;
+            RuleEditSession session = current.session;
+            FlowRuleSet now = flow.rules();
+            List<ExtractRule> extract = new ArrayList<>(now.sharedExtractRules());
+            List<InjectRule> inject = new ArrayList<>(now.sharedInjectRules());
+            boolean append = session.ruleId() == null || saveAsNewPending;
+            if (saved instanceof ExtractRule rule) {
+                if (append) extract.add(session.ruleId() != null ? rule.copyAs(java.util.UUID.randomUUID().toString(), rule.name(), rule.enabled()) : rule);
+                else if (extract.stream().noneMatch(r -> r.id().equals(session.ruleId()))) { gone(current); return; }
+                else extract = replace(extract, session.ruleId(), rule, ExtractRule::id);
+            } else if (saved instanceof InjectRule rule) {
+                if (append) inject.add(session.ruleId() != null ? rule.copyAs(java.util.UUID.randomUUID().toString(), rule.name(), rule.enabled()) : rule);
+                else if (inject.stream().noneMatch(r -> r.id().equals(session.ruleId()))) { gone(current); return; }
+                else inject = replace(inject, session.ruleId(), rule, InjectRule::id);
+            }
+            close();
+            saveRules(extract, inject);
+        }
+
+        private void gone(RuleEditorPage current) {
+            current.showProblem("This rule was deleted while you were editing it.", "Save as new rule");
+        }
+
+        /** Asks before leaving a page with unsaved changes; true when the page is closed (saved, discarded or clean). */
+        boolean confirmLeave() {
+            RuleEditorPage current = page;
+            if (current == null) return true;
+            if (!current.dirty()) {
+                close();
+                return true;
+            }
+            switch (leaveAsker.get()) {
+                case SAVE -> save();
+                case DISCARD -> close();
+                case KEEP -> { }
+            }
+            return page == null;
+        }
+
+        private RuleEditSession.Leave askLeave() {
+            Object[] options = {"Save", "Discard", "Keep editing"};
+            int choice = dev.nquangit.corestra.ui.component.MessageDialogs.showOptionDialog(this, "This rule has unsaved changes.",
+                    "Unsaved rule", javax.swing.JOptionPane.YES_NO_CANCEL_OPTION, javax.swing.JOptionPane.QUESTION_MESSAGE,
+                    null, options, options[0]);
+            return choice == 0 ? RuleEditSession.Leave.SAVE : choice == 1 ? RuleEditSession.Leave.DISCARD : RuleEditSession.Leave.KEEP;
+        }
+
+        /** Replaces the Save / Discard / Keep editing question; for tests. */
+        void setLeaveAsker(java.util.function.Supplier<RuleEditSession.Leave> asker) {
+            leaveAsker = Objects.requireNonNull(asker, "asker");
+        }
+
+        private void close() {
+            RuleEditorPage current = page;
+            if (current == null) return;
+            page = null;
+            current.close();
+            remove(current);
+            cards.show(this, "list");
+            revalidate();
+            repaint();
+        }
+
+        @Override public boolean hasUnsavedChanges() {
+            return page != null && page.dirty();
+        }
+
+        @Override public boolean saveChanges() {
+            save();
+            return page == null;
+        }
     }
 
     private static <T> List<T> replace(List<T> rules, String id, T saved, java.util.function.Function<T, String> ids) {
