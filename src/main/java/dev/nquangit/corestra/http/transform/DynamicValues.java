@@ -57,6 +57,10 @@ public final class DynamicValues {
         }
     }
 
+    /** Marks a map returned by {@link #overlay}, so overlaying it again keeps its generated values. */
+    private abstract static class Overlay extends AbstractMap<String, String> {
+    }
+
     /** Returns whether a full variable key names a non-blank runtime value. */
     public static boolean isRuntimeKey(String fullKey) {
         return fullKey != null && fullKey.startsWith("runtime.")
@@ -65,11 +69,12 @@ public final class DynamicValues {
 
     /**
      * Returns a read-only view that generates and caches missing runtime keys once.
-     * Iteration and size expose only variables physically present in the underlying map.
+     * Iteration and size expose only variables physically present in the underlying map. An overlay is returned as is.
      */
     public Map<String, String> overlay(Map<String, String> variables) {
         Map<String, String> underlying = Objects.requireNonNull(variables, "variables");
-        return new AbstractMap<>() {
+        if (underlying instanceof Overlay) return underlying; // one send = one set of runtime values, however many renderers
+        return new Overlay() {
             private final Map<String, String> generated = new HashMap<>();
             private final Set<String> attempted = new HashSet<>();
 

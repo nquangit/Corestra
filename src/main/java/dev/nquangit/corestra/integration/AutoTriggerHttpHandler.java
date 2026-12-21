@@ -212,6 +212,12 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
             return RequestToBeSentAction.continueWith(req);
         }
 
+        List<FlowDefinition> flows = flowsSupplier.get();
+        // Most traffic meets no trigger: skip the header/body copies and the session hand-off entirely.
+        if (flows.stream().noneMatch(flow -> flow.enabled() && flow.steps().stream()
+                .anyMatch(step -> step.enabled() && step.triggerRule().enabled()))) {
+            return RequestToBeSentAction.continueWith(req);
+        }
         String toolTypeName = req.toolSource().toolType().name();
         String host = req.httpService() != null ? req.httpService().host() : "";
         String pathAndQuery = req.path() != null ? req.path() : "";
@@ -226,7 +232,7 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
 
         var initiatingSession = sessionBindings == null ? java.util.Optional.<SessionRequestSession>empty()
                 : sessionBindings.liveSession(req.messageId());
-        for (FlowDefinition flow : flowsSupplier.get()) {
+        for (FlowDefinition flow : flows) {
             if (!flow.enabled()) continue;
             List<FlowStep> steps = flow.steps();
             for (int i = 0; i < steps.size(); i++) {
