@@ -291,6 +291,8 @@ Results đã redact token/password/cookie; đừng dùng sự giống nhau của
 
 Với provider flow-backed, live run sẽ acquire/refresh auth theo policy khi cần. Manual profile dùng state đã nhập. Access Testing không chuyển actor chỉ vì object có owner khác.
 
+**Giới hạn tốc độ (throttle).** Target dễ bị rate limit hoặc WAF chặn: vào **Project > Sending & evidence > Request throttle**, đặt **Max concurrent requests per host** (số request cùng lúc tối đa tới một host) và **Minimum delay between requests (ms)** (khoảng cách tối thiểu giữa hai lần bắt đầu gửi tới cùng host). 0 = không giới hạn (mặc định). Áp dụng cho row Access Testing (target, post-check, teardown; setup flow không tính), race và Manual Testing; Flowise, login flow và traffic Burp live không bị giới hạn. Race chỉ giữ giới hạn concurrent, bỏ qua delay; race có nhiều worker hơn giới hạn sẽ không gửi một batch single-packet và ghi rõ lý do trong warning. Khi **Start Plan**, tick **Throttle this run differently** để đặt giới hạn khác chỉ cho plan đó. Khi có request đang chờ, thanh chạy của Matrix và dòng trạng thái Manual Testing hiện **throttled: N waiting**.
+
 ## 7. Evaluation Profiles: định nghĩa đúng kết quả
 
 ### 7.1. Expected Result khác Verdict

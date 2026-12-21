@@ -167,6 +167,11 @@ everything and registers tabs, context menus, the session-handling action and HT
 - `GlobalRetryHttpHandler` (**Global Retry** rail view, `ui.retry.GlobalRetryPanel`; ordered profiles (tab strip `ui.component.RecordTabs`, leftmost first; empty → `EmptyStateCard`; explicit Save) → rules → AND/OR condition groups in `ProjectSettings.retry`, `http.retry`) is registered first among live
   handlers: host cooldown before session injection; retryable responses are resent
   (Corestra-origin) and replaced before Session Handler / Auto Trigger see them.
+- Request throttle: `http.HostThrottle` (per host: max in flight + min gap between starts, `ThrottleLimits` in
+  `ProjectSettings.throttle`, absent = off) via `integration.ThrottledHttpClient` right above `RoutingHttpClient` for Access
+  rows/teardown, races (`delay=false`; `RaceRunner.useThrottle` drops the single-packet batch when the limit < workers) and
+  Manual sends. Not Flowise, auth flows or live traffic. Plan override = `AccessPlanRunConfig.throttle` →
+  `HostThrottle.withOverride` (thread-local, the plan thread). UI: "throttled: N waiting" (`HostThrottle.status`).
 
 ## Domain model (`flow`)
 

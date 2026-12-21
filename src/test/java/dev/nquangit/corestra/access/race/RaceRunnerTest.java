@@ -528,6 +528,21 @@ class RaceRunnerTest {
     }
 
     @Test
+    void aThrottleBelowTheWorkerCountSendsThroughWorkerThreads() {
+        InMemoryAccessRepository repository = repository(template("/coupon", Set.of()), testCase(List.of()));
+        CountingHttpClient httpClient = new CountingHttpClient(200);
+        FakeBatchSender batch = new FakeBatchSender(null);
+        try (Harness harness = harness(repository, httpClient, batch)) {
+            harness.runner.useThrottle(() -> 1);
+            RaceRunResult result = harness.runner.run(config(2, 1), Map.of(), Map.of(), RenderMode.STRICT);
+
+            assertEquals(List.of(), batch.batches);
+            assertEquals(2, httpClient.count());
+            assertTrue(result.warnings().stream().anyMatch(warning -> warning.contains("request throttle allows 1")));
+        }
+    }
+
+    @Test
     void requestsToDifferentHostsCannotShareOnePacket() {
         StoredRequestTemplate a = new StoredRequestTemplate("GET", "https", "a.test", 443, "/", List.of(), "");
         StoredRequestTemplate b = new StoredRequestTemplate("GET", "https", "b.test", 443, "/", List.of(), "");
