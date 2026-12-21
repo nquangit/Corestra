@@ -4,18 +4,21 @@ import dev.nquangit.corestra.shadow.ShadowConfig;
 import dev.nquangit.corestra.shadow.ShadowEngine;
 import dev.nquangit.corestra.shadow.ShadowRequest;
 import dev.nquangit.corestra.shadow.ShadowStore;
+import dev.nquangit.corestra.ui.component.ChipField;
+import dev.nquangit.corestra.ui.component.SegmentedControl;
 import org.junit.jupiter.api.Test;
 
+import javax.swing.JButton;
 import javax.swing.JCheckBox;
+import javax.swing.JComboBox;
 import javax.swing.SwingUtilities;
+import javax.swing.JToggleButton;
 import java.awt.Component;
 import java.awt.Container;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -29,12 +32,12 @@ class ShadowPanelTest {
     private final List<String> sentToRepeater = new ArrayList<>();
 
     private ShadowPanel panel() throws Exception {
-        Map<String, String> names = new LinkedHashMap<>();
-        names.put("a", "Alice");
-        names.put("b", "Anonymous - App");
-        names.put("c", "Carol");
+        List<ShadowSettingsForm.Actor> actors = List.of(
+                new ShadowSettingsForm.Actor("a", "Alice", "Admin", true, false),
+                new ShadowSettingsForm.Actor("b", "Anonymous - App", "Guest", true, true),
+                new ShadowSettingsForm.Actor("c", "Carol", "Editor", false, false));
         AtomicReference<ShadowPanel> panel = new AtomicReference<>();
-        SwingUtilities.invokeAndWait(() -> panel.set(new ShadowPanel(store, engine, config::get, config::set, () -> names,
+        SwingUtilities.invokeAndWait(() -> panel.set(new ShadowPanel(store, engine, config::get, config::set, () -> actors,
                 null, new ShadowPanel.Destinations() {
                     @Override public void repeater(ShadowStore.Row row, byte[] request, String tabName) { sentToRepeater.add(tabName); }
                     @Override public void manualTesting(ShadowStore.Row row, Component anchor) { }
@@ -63,25 +66,130 @@ class ShadowPanelTest {
         assertEquals(2, panel.rowCount());
         assertEquals("https://two.test/x", panel.cell(0, 2), "newest first");
         assertEquals("200 · 2", panel.cell(1, 3));
-        SwingUtilities.invokeAndWait(() -> find(panel, "Only same as original", JCheckBox.class).doClick());
+        SwingUtilities.invokeAndWait(() -> resultFilter(panel).setSelected(ShadowPanel.FILTER_SAME));
         assertEquals(1, panel.rowCount());
         assertEquals("https://one.test/x", panel.cell(0, 2));
     }
 
     @Test
-    void settingsEditsAreUnsavedUntilSaved() throws Exception {
+    void actorSwitchSavesImmediatelyWithoutMakingFormDirty() throws Exception {
         ShadowPanel panel = panel();
         assertFalse(panel.hasUnsavedChanges());
         SwingUtilities.invokeAndWait(() -> find(panel, "Carol", JCheckBox.class).doClick());
-        assertTrue(panel.hasUnsavedChanges());
-        assertEquals(List.of("a", "b"), config.get().actors(), "nothing saved yet");
-        AtomicReference<Boolean> saved = new AtomicReference<>();
-        SwingUtilities.invokeAndWait(() -> saved.set(panel.saveChanges()));
-        assertTrue(saved.get());
         assertEquals(List.of("a", "b", "c"), config.get().actors());
         assertTrue(config.get().enabled(), "the switch state is kept");
         assertFalse(panel.hasUnsavedChanges());
         panel.close();
+    }
+
+    @Test
+    void toolAndSafeMethodChipsSaveImmediatelyWithoutMakingFormDirty() throws Exception {
+        ShadowPanel panel = panel();
+        SwingUtilities.invokeAndWait(() -> {
+            find(panel, "Repeater", JToggleButton.class).doClick();
+            find(panel, "GET", JToggleButton.class).doClick();
+        });
+        assertEquals(List.of("PROXY", "REPEATER"), config.get().tools());
+        assertEquals(List.of("HEAD", "OPTIONS"), config.get().methods());
+        assertFalse(panel.hasUnsavedChanges());
+        panel.close();
+    }
+
+    @Test
+    void movingActorSavesTheDisplayedOrderImmediately() throws Exception {
+        ShadowPanel panel = panel();
+        JCheckBox alice = find(panel, "Alice", JCheckBox.class);
+        SwingUtilities.invokeAndWait(() -> find(alice.getParent(), "↓", JButton.class).doClick());
+        assertEquals(List.of("b", "a"), config.get().actors());
+        assertFalse(panel.hasUnsavedChanges());
+        panel.close();
+    }
+
+    @Test
+    void thirteenthActorIsRejectedAndSwitchedBackOff() throws Exception {
+        List<ShadowSettingsForm.Actor> actors = java.util.stream.IntStream.rangeClosed(1, 13)
+                .mapToObj(i -> new ShadowSettingsForm.Actor("a" + i, "Actor " + i, "Role", true, false)).toList();
+        List<String> selected = actors.stream().limit(ShadowConfig.MAX_ACTORS).map(ShadowSettingsForm.Actor::id).toList();
+        AtomicReference<ShadowConfig> settings = new AtomicReference<>(new ShadowConfig(false, selected,
+                null, null, null, null, null, null, List.of(), 60, 200, 2, 0));
+        AtomicReference<ShadowSettingsForm> form = new AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> form.set(new ShadowSettingsForm(settings::get, settings::set, () -> actors)));
+
+        JCheckBox thirteenth = find(form.get(), "Actor 13", JCheckBox.class);
+        SwingUtilities.invokeAndWait(thirteenth::doClick);
+
+        assertFalse(thirteenth.isSelected());
+        assertEquals(selected, settings.get().actors());
+        assertFalse(form.get().dirty());
+    }
+
+    @Test
+    void hostsAreEditedAsChips() throws Exception {
+        ShadowPanel panel = panel();
+        ChipField hosts = findChip(panel, "host");
+        SegmentedControl<ShadowConfig.Scope> scope = scope(panel);
+        SwingUtilities.invokeAndWait(() -> {
+            scope.setSelected(ShadowConfig.Scope.HOSTS);
+            hosts.setValues(List.of("api.example.com", "*.internal.test"));
+        });
+        assertTrue(panel.hasUnsavedChanges());
+        assertTrue(panel.saveChanges());
+        assertEquals(List.of("api.example.com", "*.internal.test"), config.get().hosts());
+        panel.close();
+    }
+
+    @Test
+    void differentFilterExcludesSameAndPendingRows() throws Exception {
+        ShadowPanel panel = panel();
+        row("same.test", ShadowStore.Marker.SAME);
+        row("different.test", ShadowStore.Marker.DIFFERENT);
+        row("pending.test", ShadowStore.Marker.PENDING);
+        SwingUtilities.invokeAndWait(() -> {
+            panel.refresh();
+            actorFilter(panel).setSelectedItem("Alice");
+            resultFilter(panel).setSelected(ShadowPanel.FILTER_DIFFERENT);
+        });
+        assertEquals(1, panel.rowCount(), "DIFFERENT excludes SAME and PENDING for the chosen actor");
+        assertEquals("https://different.test/x", panel.cell(0, 2));
+        panel.close();
+    }
+
+    private static JComboBox<?> actorFilter(Container root) {
+        return findAll(root, JComboBox.class).stream().filter(combo -> {
+            for (int i = 0; i < combo.getItemCount(); i++) if ("Alice".equals(combo.getItemAt(i))) return true;
+            return false;
+        }).findFirst().orElseThrow();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static SegmentedControl<String> resultFilter(Container root) {
+        for (SegmentedControl<?> control : findAll(root, SegmentedControl.class)) {
+            if (control.values().contains(ShadowPanel.FILTER_DIFFERENT)) return (SegmentedControl<String>) control;
+        }
+        return null;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static SegmentedControl<ShadowConfig.Scope> scope(Container root) {
+        for (SegmentedControl<?> control : findAll(root, SegmentedControl.class)) {
+            if (control.values().contains(ShadowConfig.Scope.HOSTS)) return (SegmentedControl<ShadowConfig.Scope>) control;
+        }
+        return null;
+    }
+
+    private static ChipField findChip(Container root, String tooltipPart) {
+        return findAll(root, ChipField.class).stream()
+                .filter(field -> field.input() != null && field.input().getToolTipText().toLowerCase().contains(tooltipPart))
+                .findFirst().orElseThrow();
+    }
+
+    private static <T extends Component> List<T> findAll(Container root, Class<T> type) {
+        List<T> found = new ArrayList<>();
+        for (Component child : root.getComponents()) {
+            if (type.isInstance(child)) found.add(type.cast(child));
+            if (child instanceof Container container) found.addAll(findAll(container, type));
+        }
+        return found;
     }
 
     @SuppressWarnings("unchecked")

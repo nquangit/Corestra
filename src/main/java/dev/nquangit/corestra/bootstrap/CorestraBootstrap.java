@@ -736,9 +736,9 @@ public final class CorestraBootstrap {
                 new dev.nquangit.corestra.shadow.ShadowDecider.Deduper(), Clock.systemUTC()));
         var shadowPanel = new dev.nquangit.corestra.ui.shadow.ShadowPanel(shadowStore, shadowEngine, shadowConfig,
                 config -> settingsRepo.save(settingsRepo.load().withShadow(config)), () -> {
-                    java.util.Map<String, String> names = new java.util.LinkedHashMap<>();
-                    accessRepository.authProfiles().forEach(profile -> names.put(profile.id(), profile.name()));
-                    return names;
+                    return accessRepository.authProfiles().stream().map(profile ->
+                            new dev.nquangit.corestra.ui.shadow.ShadowSettingsForm.Actor(profile.id(), profile.name(),
+                                    profile.role(), profile.enabled(), profile.anonymous())).toList();
                 }, api, new dev.nquangit.corestra.ui.shadow.ShadowPanel.Destinations() {
                     @Override
                     public void repeater(dev.nquangit.corestra.shadow.ShadowStore.Row row, byte[] request, String tabName) {

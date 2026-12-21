@@ -9,6 +9,7 @@ import dev.nquangit.corestra.ui.component.ChipValues;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.Section;
 import dev.nquangit.corestra.ui.component.SegmentedControl;
+import dev.nquangit.corestra.ui.component.StatusPill;
 import dev.nquangit.corestra.ui.component.SwitchBox;
 import dev.nquangit.corestra.ui.component.UiPalette;
 import dev.nquangit.corestra.ui.component.StyledButton;
@@ -19,7 +20,7 @@ import dev.nquangit.corestra.ui.manual.ManualIgnoreRulesDialog;
 import javax.swing.*;
 import java.awt.*;
 import java.util.ArrayList;
-import java.util.Arrays;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -30,14 +31,18 @@ import java.util.function.Supplier;
  * Shadow settings with an explicit Save: actors, tools, scope, methods (unsafe ones confirmed), skip rules, ignore
  * rules and throttle values. "On" is not here: the view's switch saves it at once.
  */
-final class ShadowSettingsForm extends JPanel {
+public final class ShadowSettingsForm extends JPanel {
+    /** Auth Profile details needed by Shadow settings without exposing repository objects to the view. */
+    public record Actor(String id, String name, String role, boolean enabled, boolean anonymous) { }
+
     static final List<String> TOOLS = List.of("PROXY", "REPEATER", "INTRUDER", "SCANNER", "TARGET", "EXTENSIONS");
 
     private final Supplier<ShadowConfig> load;
     private final Consumer<ShadowConfig> save;
-    private final Supplier<Map<String, String>> actors;
+    private final Supplier<List<Actor>> actors;
     private final JPanel actorBoxes = new JPanel();
     private final Map<String, JCheckBox> actorChecks = new LinkedHashMap<>();
+    private final Map<String, Actor> actorDetails = new LinkedHashMap<>();
     private final ChipField toolChips = ChipField.toggle(TOOLS.stream().map(ShadowSettingsForm::toolLabel).toList());
     private final ChipField methodChips = ChipField.toggle(ShadowConfig.ALL_METHODS).casing(ChipValues.Case.UPPER);
     private final SegmentedControl<ShadowConfig.Scope> scope = new SegmentedControl<ShadowConfig.Scope>()
@@ -45,9 +50,9 @@ final class ShadowSettingsForm extends JPanel {
             .addSegment(ShadowConfig.Scope.HOSTS, "These hosts", "Only the hosts listed here");
     private final JLabel actorCount = new JLabel();
     private List<String> methodsBefore = List.of();
-    private final JTextField hosts = new JTextField(30);
-    private final JTextField skipExtensions = new JTextField(40);
-    private final JTextField skipTypes = new JTextField(40);
+    private final ChipField hosts = ChipField.free("Type a host, then Enter; *.example.com includes subdomains");
+    private final ChipField skipExtensions = ChipField.free("Type a file extension to skip, then Enter");
+    private final ChipField skipTypes = ChipField.free("Type a response content type prefix to skip, then Enter");
     private final JLabel ignoreSummary = new JLabel();
     private final JSpinner dedupe = new JSpinner(new SpinnerNumberModel(60, 0, ShadowConfig.MAX_DEDUPE_SECONDS, 10));
     private final JSpinner queue = new JSpinner(new SpinnerNumberModel(200, 1, ShadowConfig.MAX_QUEUE, 50));
@@ -57,20 +62,20 @@ final class ShadowSettingsForm extends JPanel {
     private List<String> actorOrder = List.of();
     private ShadowConfig shown;
 
-    ShadowSettingsForm(Supplier<ShadowConfig> load, Consumer<ShadowConfig> save, Supplier<Map<String, String>> actors) {
+    ShadowSettingsForm(Supplier<ShadowConfig> load, Consumer<ShadowConfig> save, Supplier<List<Actor>> actors) {
         super(new BorderLayout());
         this.load = load;
         this.save = save;
         this.actors = actors;
-        hosts.setToolTipText("Comma-separated; *.example.com also matches example.com and every subdomain");
         scope.addChangeListener(value -> hosts.setEnabled(value == ShadowConfig.Scope.HOSTS));
-        methodChips.addChangeListener(this::confirmUnsafe);
+        toolChips.addChangeListener(values -> saveImmediate(null, selectedTools(), null));
+        methodChips.addChangeListener(this::methodsChanged);
         actorBoxes.setLayout(new BoxLayout(actorBoxes, BoxLayout.Y_AXIS));
 
         JPanel form = new JPanel(new GridBagLayout());
         int row = 0;
         row = header(form, row, "Actors", "Each request is replayed once per actor switched on, in this order (at most "
-                + ShadowConfig.MAX_ACTORS + "). Anonymous profiles send it with the auth removed.");
+                + ShadowConfig.MAX_ACTORS + "). Anonymous profiles send it with the auth removed. Saved as soon as you switch.");
         row = add(form, row, "Replay as", actorBoxes, null);
         row = header(form, row, "Which requests", null);
         row = add(form, row, "Traffic from", toolChips, null);
@@ -79,7 +84,7 @@ final class ShadowSettingsForm extends JPanel {
         row = add(form, row, "Methods", methodChips, "Methods other than GET, HEAD and OPTIONS replay "
                 + "requests that may change data, once per actor.");
         row = add(form, row, "Skip extensions", skipExtensions, null);
-        row = add(form, row, "Skip content types", skipTypes, "Response Content-Type prefixes, comma-separated.");
+        row = add(form, row, "Skip content types", skipTypes, "Response Content-Type prefixes.");
         JButton editIgnore = StyledButton.neutral("Edit ignore rules…");
         editIgnore.addActionListener(e -> ManualIgnoreRulesDialog.show(this, new ShadowConfig(false, List.of(), null, null,
                         null, null, null, null, ignoreRules, 0, 0, 0, 0).comparison().rules(), new int[0],
@@ -89,8 +94,8 @@ final class ShadowSettingsForm extends JPanel {
         row = header(form, row, "Compare and throttle", null);
         row = add(form, row, "Compare", ignoreRow, "Same as original = same status and equal body after these rules "
                 + "(Manual Testing Compare format).");
-        row = add(form, row, "Throttle", flow(List.of(new JLabel("Same request once per"), dedupe, new JLabel("s ·"),
-                new JLabel("queue"), queue, new JLabel("·"), concurrency, new JLabel("at once ·"), hostDelay,
+        row = add(form, row, "Dedupe", flow(List.of(new JLabel("Same request once per"), dedupe, new JLabel("s"))), null);
+        row = add(form, row, "Queue", flow(List.of(queue, new JLabel("·"), concurrency, new JLabel("at once ·"), hostDelay,
                 new JLabel("ms between sends to a host"))), "A full queue drops new requests and counts them.");
         GridBagConstraints filler = new GridBagConstraints();
         filler.gridy = row;
@@ -116,32 +121,32 @@ final class ShadowSettingsForm extends JPanel {
     void reload() {
         shown = load.get();
         actorChecks.clear();
+        actorDetails.clear();
         actorBoxes.removeAll();
         List<String> order = new ArrayList<>(shown.actors());
-        Map<String, String> names = actors.get();
-        for (String id : names.keySet()) if (!order.contains(id)) order.add(id);
+        for (Actor actor : actors.get()) {
+            actorDetails.put(actor.id(), actor);
+            if (!order.contains(actor.id())) order.add(actor.id());
+        }
         List<String> present = new ArrayList<>();
         for (String id : order) {
-            String name = names.getOrDefault(id, "(deleted profile)");
             SwitchBox box = new SwitchBox("", shown.actors().contains(id));
-            if (!names.containsKey(id) && !box.isSelected()) continue;
-            box.addActionListener(e -> updateActorCount());
+            if (!actorDetails.containsKey(id) && !box.isSelected()) continue;
+            box.addActionListener(e -> actorChanged(box));
             actorChecks.put(id, box);
-            actorBoxes.add(actorRow(name, box));
             present.add(id);
         }
-        if (present.isEmpty()) actorBoxes.add(new JLabel("No Auth Profiles yet: create them under Authentication."));
-        else actorBoxes.add(actorCount);
-        actorOrder = present;
+        actorOrder = new ArrayList<>(present);
+        renderActors();
         updateActorCount();
         toolChips.setValues(TOOLS.stream().filter(shown.tools()::contains).map(ShadowSettingsForm::toolLabel).toList());
         methodChips.setValues(shown.methods());
         methodsBefore = methodChips.getValues();
         scope.setSelected(shown.scope());
         hosts.setEnabled(shown.scope() == ShadowConfig.Scope.HOSTS);
-        hosts.setText(String.join(", ", shown.hosts()));
-        skipExtensions.setText(String.join(", ", shown.skipExtensions()));
-        skipTypes.setText(String.join(", ", shown.skipContentTypes()));
+        hosts.setValues(shown.hosts());
+        skipExtensions.setValues(shown.skipExtensions());
+        skipTypes.setValues(shown.skipContentTypes());
         ignoreRules = shown.ignoreRules();
         ignoreSummary.setText(ignoreText());
         dedupe.setValue(shown.dedupeSeconds());
@@ -155,11 +160,11 @@ final class ShadowSettingsForm extends JPanel {
     /** The settings as edited ("on" as stored). */
     ShadowConfig edited() {
         List<String> chosen = actorOrder.stream().filter(id -> actorChecks.get(id).isSelected()).toList();
-        List<String> tools = TOOLS.stream().filter(tool -> toolChips.getValues().contains(toolLabel(tool))).toList();
-        List<String> methods = ShadowConfig.ALL_METHODS.stream().filter(methodChips.getValues()::contains).toList();
+        List<String> tools = selectedTools();
+        List<String> methods = selectedMethods();
         return new ShadowConfig(load.get().enabled(), chosen, tools, scope.getSelected() == ShadowConfig.Scope.HOSTS
-                ? ShadowConfig.Scope.HOSTS : ShadowConfig.Scope.BURP, split(hosts.getText()), methods,
-                split(skipExtensions.getText()), split(skipTypes.getText()), ignoreRules, (Integer) dedupe.getValue(),
+                ? ShadowConfig.Scope.HOSTS : ShadowConfig.Scope.BURP, hosts.getValues(), methods,
+                skipExtensions.getValues(), skipTypes.getValues(), ignoreRules, (Integer) dedupe.getValue(),
                 (Integer) queue.getValue(), (Integer) concurrency.getValue(), (Integer) hostDelay.getValue());
     }
 
@@ -190,7 +195,7 @@ final class ShadowSettingsForm extends JPanel {
         return true;
     }
 
-    private void confirmUnsafe(List<String> now) {
+    private void methodsChanged(List<String> now) {
         for (String method : now) {
             if (methodsBefore.contains(method) || ShadowConfig.SAFE_METHODS.contains(method)) continue;
             int answer = MessageDialogs.showConfirmDialog(this, "Replaying " + method + " sends every captured " + method
@@ -202,23 +207,94 @@ final class ShadowSettingsForm extends JPanel {
             }
         }
         methodsBefore = methodChips.getValues();
+        saveImmediate(null, null, selectedMethods());
     }
 
-    /** One actor: avatar, name, switch at the right (as the Sessions view rows). */
-    private static JPanel actorRow(String name, SwitchBox box) {
+    /** One actor: avatar, name, role, status, order controls and switch. */
+    private JPanel actorRow(String id, int index, SwitchBox box) {
+        Actor actor = actorDetails.getOrDefault(id, new Actor(id, "(deleted profile)", "", true, false));
         JPanel row = new JPanel(new BorderLayout(8, 0));
         row.setBorder(BorderFactory.createEmptyBorder(2, 0, 2, 0));
-        boolean anonymous = name.startsWith("Anonymous");
-        JLabel label = new JLabel(name, anonymous ? ActorAvatar.anonymous(20) : ActorAvatar.person(name, name, 20),
+        String role = actor.role() == null ? "" : actor.role();
+        JLabel label = new JLabel(actor.name(), actor.anonymous() ? ActorAvatar.anonymous(20)
+                : ActorAvatar.person(actor.name(), role.isBlank() ? actor.name() : role, 20),
                 SwingConstants.LEADING);
         label.setIconTextGap(8);
-        box.setName(name);
-        box.getAccessibleContext().setAccessibleName("Replay as " + name);
-        row.add(label, BorderLayout.CENTER);
-        row.add(box, BorderLayout.EAST);
+        JPanel identity = flow(List.of(label));
+        if (!role.isBlank()) {
+            JLabel roleLabel = new JLabel(role);
+            roleLabel.setForeground(UiPalette.muted());
+            identity.add(roleLabel);
+        }
+        if (!actor.enabled()) identity.add(new StatusPill("off", UiPalette.Tone.MUTED));
+        box.setName(actor.name());
+        box.getAccessibleContext().setAccessibleName("Replay as " + actor.name());
+        JButton up = StyledButton.icon("↑", "Move " + actor.name() + " up");
+        JButton down = StyledButton.icon("↓", "Move " + actor.name() + " down");
+        up.setEnabled(index > 0);
+        down.setEnabled(index + 1 < actorOrder.size());
+        up.addActionListener(e -> moveActor(id, -1));
+        down.addActionListener(e -> moveActor(id, 1));
+        JPanel actions = flow(List.of(up, down, box));
+        row.add(identity, BorderLayout.CENTER);
+        row.add(actions, BorderLayout.EAST);
         row.setMaximumSize(new Dimension(420, row.getPreferredSize().height));
         row.setAlignmentX(LEFT_ALIGNMENT);
         return row;
+    }
+
+    private void actorChanged(JCheckBox box) {
+        if (box.isSelected() && actorChecks.values().stream().filter(JCheckBox::isSelected).count() > ShadowConfig.MAX_ACTORS) {
+            box.setSelected(false);
+            Toast.info(this, "At most " + ShadowConfig.MAX_ACTORS + " actors");
+            updateActorCount();
+            return;
+        }
+        updateActorCount();
+        saveImmediate(selectedActors(), null, null);
+    }
+
+    private void moveActor(String id, int delta) {
+        int from = actorOrder.indexOf(id);
+        int to = from + delta;
+        if (from < 0 || to < 0 || to >= actorOrder.size()) return;
+        Collections.swap(actorOrder, from, to);
+        renderActors();
+        saveImmediate(selectedActors(), null, null);
+    }
+
+    private void renderActors() {
+        actorBoxes.removeAll();
+        for (int i = 0; i < actorOrder.size(); i++) {
+            String id = actorOrder.get(i);
+            actorBoxes.add(actorRow(id, i, (SwitchBox) actorChecks.get(id)));
+        }
+        if (actorOrder.isEmpty()) actorBoxes.add(new JLabel("No Auth Profiles yet: create them under Authentication."));
+        else actorBoxes.add(actorCount);
+        actorBoxes.revalidate();
+        actorBoxes.repaint();
+    }
+
+    private List<String> selectedActors() {
+        return actorOrder.stream().filter(id -> actorChecks.get(id).isSelected()).toList();
+    }
+
+    private List<String> selectedTools() {
+        return TOOLS.stream().filter(tool -> toolChips.getValues().contains(toolLabel(tool))).toList();
+    }
+
+    private List<String> selectedMethods() {
+        return ShadowConfig.ALL_METHODS.stream().filter(methodChips.getValues()::contains).toList();
+    }
+
+    private void saveImmediate(List<String> actorValues, List<String> toolValues, List<String> methodValues) {
+        ShadowConfig current = load.get();
+        ShadowConfig next = new ShadowConfig(current.enabled(), actorValues == null ? current.actors() : actorValues,
+                toolValues == null ? current.tools() : toolValues, current.scope(), current.hosts(),
+                methodValues == null ? current.methods() : methodValues, current.skipExtensions(), current.skipContentTypes(),
+                current.ignoreRules(), current.dedupeSeconds(), current.queueSize(), current.concurrency(), current.hostDelayMillis());
+        save.accept(next);
+        shown = next;
     }
 
     private void updateActorCount() {
@@ -240,10 +316,6 @@ final class ShadowSettingsForm extends JPanel {
 
     private String ignoreText() {
         return ignoreRules.size() + " project rule" + (ignoreRules.size() == 1 ? "" : "s") + " + built-ins (timestamps, ids, CSRF)";
-    }
-
-    private static List<String> split(String text) {
-        return Arrays.stream(text.split(",")).map(String::strip).filter(s -> !s.isEmpty()).toList();
     }
 
     private static String toolLabel(String tool) {
