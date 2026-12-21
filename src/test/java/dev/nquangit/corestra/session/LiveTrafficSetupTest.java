@@ -74,4 +74,22 @@ class LiveTrafficSetupTest {
         assertTrue(rules.stream().allMatch(rule -> rule.enabled() && rule.type() == AuthRuleType.STATUS_CODE));
         assertEquals(rules, LinkedSessionAuthTest.provider().withFailureRules(rules).failureRules());
     }
+
+    @Test
+    void aRequestNamingAnActorIsServedOnlyByThatActorsProfile() {
+        access.saveAuthProfile(new AuthProfile("bob", "Bob", "USER", "provider", Map.of(), AuthState.empty(), true));
+        SessionProfile alice = manager.useForLiveTraffic("alice", LiveTrafficScope.BURP_TARGET_SCOPE, List.of());
+        // "Bob" is taken by another profile, so Bob's linked profile is "Bob (2)": the header names the Auth Profile.
+        sessions.saveProfile(new SessionProfile("taken", "Bob", false, false, SessionScope.custom(List.of()), "",
+                SessionAuthConfig.defaults(), SessionSchedulerConfig.disabled(), new SessionState(Map.of(), 0, 0, 0),
+                List.of(), List.of()));
+        SessionProfile bob = manager.useForLiveTraffic("bob", LiveTrafficScope.BURP_TARGET_SCOPE, List.of());
+
+        assertEquals(alice.id(), manager.selectLiveProfile(request("app", true)).profile().orElseThrow().id());
+        assertEquals(bob.id(), manager.selectLiveProfile(request("app", true, "X-Corestra-User: Bob")).profile().orElseThrow().id());
+        assertEquals(alice.id(), manager.selectLiveProfile(request("app", true, "X-Corestra-User: Alice")).profile().orElseThrow().id());
+        assertTrue(manager.selectLiveProfile(request("app", true, "X-Corestra-User: Carol")).profile().isEmpty(),
+                "never Alice's or General's session for another user");
+        assertTrue(manager.unmatchedActorProblem(request("app", true, "X-Corestra-User: Carol")).isPresent());
+    }
 }

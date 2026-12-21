@@ -14,7 +14,7 @@ class SessionDecisionsPanelTest {
         return new SessionDecisions.Decision(0, 0L, id, "Proxy", "GET /a" + id, "example.com", profile, selected,
                 "scope: Burp target scope", profile == null ? "sent without session" : "sent with session",
                 List.of("Bearer"), List.of("Rule 'CSRF' did not match"), id == 2 ? "session lost, re-login, resent" : null,
-                null, null);
+                null, null, 0);
     }
 
     @Test
