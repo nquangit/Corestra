@@ -360,6 +360,16 @@ public final class OverlayHost extends JLayeredPane {
         return live == null || requestClose(live);
     }
 
+    /**
+     * Closes every drawer, shown or stashed, without asking (extension unload: no dialogs, nothing left running).
+     * Their {@link Drawer.Spec#onClosed} callbacks run, so timers they own stop.
+     */
+    public void disposeAll() {
+        for (Drawer.Live live : java.util.List.copyOf(parked.values())) dropParked(live);
+        Drawer.Live current = state.current();
+        if (current != null) forceClose(current);
+    }
+
     // ── Drawer lifecycle (called by Drawer) ─────────────────────────────────
 
     boolean show(Drawer.Live live, Component anchor) {

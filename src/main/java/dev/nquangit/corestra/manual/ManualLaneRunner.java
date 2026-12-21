@@ -97,7 +97,9 @@ public final class ManualLaneRunner {
         apply(draft, active);
         Lane lane = active.get(laneId);
         if (lane == null) throw new IllegalArgumentException("Unknown actor");
-        String runId = pause.lanes().stream().filter(l -> l.lane().laneId().equals(laneId)).findFirst().map(LaneSnapshot::runId).orElseThrow();
+        String laneRun = pause.lanes().stream().filter(l -> l.lane().laneId().equals(laneId)).findFirst().map(LaneSnapshot::runId).orElseThrow();
+        // Own run id: Continue (the next segment) or another render may start while this one is still preparing.
+        String runId = laneRun + ":render:" + UUID.randomUUID();
         String stepId = pause.nextStep().id();
         var outcome = runner.run(runId, pause.flow(), pause.nextIndex(), pause.nextIndex(), true, lane.variables(), lane.previous(), lane.options(),
                 cancelled, event -> { }, stepId);
@@ -149,8 +151,11 @@ public final class ManualLaneRunner {
         Map<String, String> runIds = new HashMap<>();
         Map<String, Lane> active = new LinkedHashMap<>();
         Map<String, List<LaneOutcome>> parts = new LinkedHashMap<>();
+        Map<String, Lane> original = new HashMap<>();
+        Map<String, String> holder = new HashMap<>(); // lane → lane whose session it uses now
         for (Lane lane : lanes) {
             runIds.put(lane.laneId(), lane.runId()); active.put(lane.laneId(), lane); parts.put(lane.laneId(), new ArrayList<>());
+            original.put(lane.laneId(), lane); holder.put(lane.laneId(), lane.laneId());
         }
         for (var segment : segments) {
             if (cancelled.get() || Thread.currentThread().isInterrupted()) break;
@@ -164,6 +169,8 @@ public final class ManualLaneRunner {
                 catch (InterruptedException interrupted) { cancelled.set(true); Thread.currentThread().interrupt(); break; }
                 if (decision == null || decision.action() == Action.STOP || cancelled.get()) break;
                 apply(decision, active);
+                Map<String, String> held = new HashMap<>(holder);
+                decision.sessionFrom().forEach((lane, source) -> holder.put(lane, held.get(source)));
                 if (decision.action() == Action.SKIP_STEP) from++;
                 else decision.requests().forEach((laneId, raw) -> overrides.put(laneId, new ManualTestRunner.RequestOverride(flow.steps().get(segment.first()).id(), raw)));
             }
@@ -181,7 +188,28 @@ public final class ManualLaneRunner {
             }
             if (active.isEmpty()) break;
         }
-        return parts.values().stream().filter(p -> !p.isEmpty()).map(ManualLaneRunner::merge).toList();
+        return ownSessions(parts.values().stream().filter(p -> !p.isEmpty()).map(ManualLaneRunner::merge).toList(), holder, original);
+    }
+
+    /**
+     * A breakpoint session swap lasts for that run only: each lane leaves with its own session options and the binding
+     * its own session ended with (kept by whichever lane used it last), so the next run continues as usual.
+     */
+    private static List<LaneOutcome> ownSessions(List<LaneOutcome> outcomes, Map<String, String> holder, Map<String, Lane> original) {
+        Map<String, LaneOutcome> byLane = new HashMap<>();
+        outcomes.forEach(o -> byLane.put(o.laneId(), o));
+        return outcomes.stream().map(o -> {
+            if (o.outcome() == null || holder.get(o.laneId()).equals(o.laneId())) return o;
+            Lane own = original.get(o.laneId());
+            Map<String, String> binding = own.options().equals(own.previous().options()) ? own.previous().binding() : Map.of();
+            for (var e : holder.entrySet()) {
+                var user = e.getValue().equals(o.laneId()) ? byLane.get(e.getKey()) : null;
+                if (user != null && user.outcome() != null) binding = user.outcome().state().binding();
+            }
+            var s = o.outcome().state();
+            return new LaneOutcome(o.laneId(), o.runId(), new ManualTestRunner.Outcome(o.outcome().result(),
+                    new ManualTestRunner.State(s.variables(), s.history(), binding, own.options())), o.failure());
+        }).toList();
     }
 
     /** Lanes with a Log label: their name, else "actor N" by position. */
@@ -255,16 +283,31 @@ public final class ManualLaneRunner {
             for (Future<LaneOutcome> future : futures) outcomes.add(future.get());
             return outcomes;
         } catch (InterruptedException interrupted) {
+            // Stop: lanes send nothing more, but a send in flight still returns; keep what each lane did and return after.
             cancelled.set(true);
-            futures.forEach(f -> f.cancel(true));
+            pool.shutdownNow().forEach(never -> ((Future<?>) never).cancel(false));
+            List<LaneOutcome> outcomes = new ArrayList<>();
+            for (Future<LaneOutcome> future : futures) {
+                LaneOutcome outcome = awaitUninterruptibly(future);
+                if (outcome != null) outcomes.add(outcome);
+            }
             Thread.currentThread().interrupt();
-            throw new dev.nquangit.corestra.session.SessionBindingException("Manual run cancelled");
+            return outcomes;
         } catch (ExecutionException unexpected) {
             // runLane catches RuntimeException; only an Error can get here.
             futures.forEach(f -> f.cancel(true));
             throw new IllegalStateException("Manual lane failed", unexpected.getCause());
         } finally {
             pool.shutdownNow();
+        }
+    }
+
+    /** The lane's outcome once its thread ended; null when it never started or died with an Error. */
+    private static LaneOutcome awaitUninterruptibly(Future<LaneOutcome> future) {
+        while (true) {
+            try { return future.get(); }
+            catch (InterruptedException again) { /* already stopping: keep waiting for the send in flight */ }
+            catch (CancellationException | ExecutionException ended) { return null; }
         }
     }
 

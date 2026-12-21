@@ -4,13 +4,9 @@ import dev.nquangit.corestra.auth.AuthProfile;
 import dev.nquangit.corestra.auth.AuthProvider;
 import dev.nquangit.corestra.actions.HotkeyAction;
 import dev.nquangit.corestra.actions.Hotkeys;
-import dev.nquangit.corestra.actions.RunFlowAction;
 import dev.nquangit.corestra.diagnostics.CorestraLog;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowGroups;
-import dev.nquangit.corestra.flow.execution.ExecutionResult;
-import dev.nquangit.corestra.flow.execution.FlowEngine;
-import dev.nquangit.corestra.flow.execution.OrganizerLog;
 import dev.nquangit.corestra.session.SessionAction;
 import dev.nquangit.corestra.session.SessionManager;
 import dev.nquangit.corestra.session.SessionProfile;
@@ -24,6 +20,7 @@ import dev.nquangit.corestra.ui.manual.ManualTestingPanel;
 import dev.nquangit.corestra.ui.project.ProjectPanel;
 import dev.nquangit.corestra.ui.session.SessionActionMenu;
 
+import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import java.awt.Component;
 import java.util.ArrayList;
@@ -145,31 +142,16 @@ public final class PaletteCommands {
         if (!CommandPalette.selectRow(area == null ? shown : area, matches)) Toast.show(root, "Opened " + tab + "; select the row there");
     }
 
-    /** Runs a Flowise flow like Execution > Run Flow (no run context), off the EDT; the result shows in Flowise. */
+    /** Selects the flow in Flowise and clicks its ▶ Run flow, so the run shares the toolbar's state (Stop, Run Context). */
     static void runFlow(CorestraRootPanel root, FlowWorkspaceController controller, String flowId) {
         FlowDefinition flow = controller.flows().stream().filter(f -> f.id().equals(flowId)).findFirst().orElse(null);
-        FlowEngine engine = controller.flowEngine();
-        if (flow == null || engine == null) { Toast.show(root, "That flow no longer exists"); return; }
-        root.showTab("Flowise");
-        controller.setActiveFlow(flow);
-        Toast.show(root, "Running " + flow.name() + "…");
-        RunFlowAction action = new RunFlowAction(engine, Map.of(OrganizerLog.AREA, OrganizerLog.FLOWISE));
-        new SwingWorker<ExecutionResult, Void>() {
-            @Override protected ExecutionResult doInBackground() { return action.run(flow); }
-            @Override protected void done() {
-                try {
-                    ExecutionResult result = get();
-                    controller.setLastExecutionResult(result);
-                    if (result.success()) Toast.success(root, flow.name() + " finished");
-                    else Toast.error(root, flow.name() + " failed: " + result.failureMessage());
-                } catch (Exception exception) {
-                    Throwable cause = exception.getCause() == null ? exception : exception.getCause();
-                    CorestraLog.warn(CorestraLog.Area.FLOWISE, "Command palette", "Run flow " + flow.name() + " failed",
-                            CorestraLog.describe(cause));
-                    Toast.error(root, "Run failed: " + cause.getMessage());
-                }
-            }
-        }.execute();
+        if (flow == null || controller.flowEngine() == null) { Toast.show(root, "That flow no longer exists"); return; }
+        Component tab = root.showTab("Flowise");
+        if (!controller.setActiveFlow(flow)) return; // refused (unsaved rule editor asked the user)
+        SwingUtilities.invokeLater(() -> {
+            if (tab == null || !CommandPalette.clickNamed(tab, FlowWorkspaceController.RUN_FLOW_BUTTON))
+                Toast.show(root, "Run flow is not available now: another run is in progress or the flow has no enabled step");
+        });
     }
 
     /** Runs one Session Handler action (same path as Run Auth Now ▾), off the EDT. */

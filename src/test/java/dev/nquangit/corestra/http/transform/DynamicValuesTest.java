@@ -15,6 +15,15 @@ class DynamicValuesTest {
     private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-06-02T10:15:30.123456Z"), ZoneOffset.UTC);
 
     @Test
+    void overlayingAnOverlayKeepsItsValuesSoOneSendSeesOneUuid() {
+        Map<String, String> once = new DynamicValues().overlay(Map.of("a", "1"));
+        String uuid = once.get("runtime.uuid");
+        Map<String, String> twice = new DynamicValues().overlay(once);
+        assertSame(once, twice);
+        assertEquals(uuid, twice.get("runtime.uuid"));
+    }
+
+    @Test
     void generatesClockAndExistingRandomValues() {
         DynamicValues values = values();
 
