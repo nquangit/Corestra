@@ -1,4 +1,4 @@
-package dev.nquangit.corestra.ui.component;
+package dev.nquangit.corestra.util;
 
 import org.junit.jupiter.api.Test;
 

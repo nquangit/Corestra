@@ -14,7 +14,7 @@ import dev.nquangit.corestra.ui.CorestraRootPanel;
 import dev.nquangit.corestra.ui.access.AccessUiController;
 import dev.nquangit.corestra.ui.component.CollapsibleTabs;
 import dev.nquangit.corestra.ui.component.Toast;
-import dev.nquangit.corestra.ui.component.UniqueLabels;
+import dev.nquangit.corestra.util.UniqueLabels;
 import dev.nquangit.corestra.ui.flowise.FlowWorkspaceController;
 import dev.nquangit.corestra.ui.manual.ManualTestingPanel;
 import dev.nquangit.corestra.ui.project.ProjectPanel;

@@ -19,7 +19,7 @@ import dev.nquangit.corestra.ui.component.Section;
 import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.component.Toast;
 import dev.nquangit.corestra.ui.component.UiPalette;
-import dev.nquangit.corestra.ui.component.UniqueLabels;
+import dev.nquangit.corestra.util.UniqueLabels;
 import dev.nquangit.corestra.ui.component.WrappedText;
 import dev.nquangit.corestra.ui.session.SessionActionMenu;
 
@@ -304,21 +304,38 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         }));
     }
 
-    private boolean clearState(AuthProfile profile) {
+    private void clearState(AuthProfile profile) {
+        clearState(profile, () -> { });
+    }
+
+    /** Confirms, then clears off the EDT (the clear waits for a running login); {@code afterClear} runs on the EDT. */
+    private void clearState(AuthProfile profile, Runnable afterClear) {
         int result = MessageDialogs.showConfirmDialog(this,
                 "Clear cached auth variables, headers, cookies, and expiry for \"" + profile.name()
                         + "\"? Credentials will be preserved.",
                 "Clear Auth State", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE);
-        if (result == JOptionPane.OK_OPTION) {
-            try {
+        if (result != JOptionPane.OK_OPTION) return;
+        new SwingWorker<Void, Void>() {
+            @Override
+            protected Void doInBackground() {
                 controller.clearAuthProfileState(profile.id());
-                refresh();
-                return true;
-            } catch (IllegalArgumentException | IllegalStateException exception) {
-                showEditError(exception);
+                return null;
             }
-        }
-        return false;
+
+            @Override
+            protected void done() {
+                try {
+                    get();
+                    refresh();
+                    afterClear.run();
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                } catch (java.util.concurrent.ExecutionException exception) {
+                    Throwable cause = exception.getCause() == null ? exception : exception.getCause();
+                    showEditError(cause instanceof RuntimeException runtime ? runtime : new IllegalStateException(cause));
+                }
+            }
+        }.execute();
     }
 
     private void openEditor(AuthProfile existing) {
@@ -359,9 +376,9 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         authActions.setEnabled(existing != null);
         authActions.addActionListener(event -> {
             if (!drawer.saveIfChanged(authActions)) return;
-            controller.authProfile(savedId[0]).ifPresent(profile -> actionMenu(profile, () -> {
-                if (clearState(profile)) reopen(handle[0], savedId[0], "Auth variables");
-            }, () -> reopen(handle[0], savedId[0], "Auth variables"))
+            controller.authProfile(savedId[0]).ifPresent(profile -> actionMenu(profile,
+                    () -> clearState(profile, () -> reopen(handle[0], savedId[0], "Auth variables")),
+                    () -> reopen(handle[0], savedId[0], "Auth variables"))
                     .ifPresentOrElse(menu -> menu.show(authActions, 0, authActions.getHeight()),
                             () -> Toast.warn(authActions, "Auth actions are not available yet")));
         });
