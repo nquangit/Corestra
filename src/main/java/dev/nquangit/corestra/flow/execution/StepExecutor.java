@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.flow.execution;
 
+import burp.api.montoya.core.ByteArray;
 import burp.api.montoya.http.HttpService;
 import burp.api.montoya.http.message.HttpHeader;
 import burp.api.montoya.http.message.requests.HttpRequest;
@@ -122,7 +123,12 @@ public class StepExecutor {
         // 1. Build MutableHttpRequest from template
         StoredRequestTemplate template = step.requestTemplate();
         if (!exact && "true".equals(context.metadata().get(dev.nquangit.corestra.manual.ManualRequestTemplate.ENABLED))) {
-            try { template = dev.nquangit.corestra.manual.ManualRequestTemplate.render(template, variables); }
+            try {
+                StoredRequestTemplate rendered = dev.nquangit.corestra.manual.ManualRequestTemplate.render(template, variables);
+                // Keep the captured HTTP version, and the raw body bytes while rendering left the body alone.
+                template = template.with(rendered.method(), rendered.scheme(), rendered.host(), rendered.port(),
+                        rendered.pathAndQuery(), rendered.headerLines(), rendered.body());
+            }
             catch (IllegalArgumentException exception) { return injectionFailure(step, startedAt, exception.getMessage()); }
         }
         // Target rules never apply in Manual Testing: its explicit target origin is the destination there.
@@ -146,7 +152,7 @@ public class StepExecutor {
             mutableRequest = parseRaw(context.metadata().getOrDefault(REQUEST_OVERRIDE, ""), template.authority());
             if (mutableRequest == null) return injectionFailure(step, startedAt, "the edited request has no request line");
         } else {
-            String requestLine = template.method() + " " + template.pathAndQuery() + " HTTP/1.1";
+            String requestLine = template.method() + " " + template.pathAndQuery() + " " + template.httpVersion();
             mutableRequest = new MutableHttpRequest(requestLine, template.headerLines(), template.body(), template.authority());
         }
 
@@ -337,6 +343,9 @@ public class StepExecutor {
         boolean secure = "https".equalsIgnoreCase(template.scheme());
         HttpService service = HttpService.httpService(template.host(), template.port(), secure);
         HttpRequest request = HttpRequest.httpRequest(service, rawBuilder.toString());
+        // Captured binary bytes go out unchanged while no rule edited the body.
+        byte[] raw = template.rawBody();
+        if (raw != null && Objects.equals(body, template.body())) return request.withBody(ByteArray.byteArray(raw));
         // Let Burp apply its configured string encoding and calculate the byte length.
         // Preserve the absence of Content-Length on originally unframed empty requests.
         return hadContentLength || (body != null && !body.isEmpty())
