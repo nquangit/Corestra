@@ -340,6 +340,10 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   + PKCE cookie/paste) generate a provider + Flowise flows (token request = inject rules, provider values = flow default
   variables overridden by same-named credentials); UI `AuthProviderTemplateDialog` (+ menu), discovery `OidcDiscovery` via
   `AccessUiController.setUrlFetcher`. Interactive prompts render `{{…}}` (`InjectionService.renderedPrompt`).
+- Whoami (`auth.AuthWhoami` on `AuthProvider.whoami`, absent = none; request + success rules, no rule = 2xx): the Access
+  pre-run actor check (`SingleAccessTestRunner.unusableActors`) sends it instead of the validate flow (relogin once);
+  `SingleAccessTestRunner.whoami/checkWhoami` + drawer section Check > Whoami ("▶ Check now as", `AccessUiController.checkWhoami`,
+  raw text ↔ template via `ui.access.WhoamiRequestText`). `AuthProviderFormModel` carries it (keep it in every copy).
 - Anonymous profiles: every Auth Provider owns one `AuthProfile.anonymous(...)` = providerId `anonymous:<providerId>`
   (`anonymous()`/`anonymousOf()`; `manualAuth()` = manual or anonymous → never logs in, provider lookups by providerId find
   nothing), role `anonymous`, name "Anonymous - <Provider>". `AccessUiController.ensureAnonymousProfile` on provider
