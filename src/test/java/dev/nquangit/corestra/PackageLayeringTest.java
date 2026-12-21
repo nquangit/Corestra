@@ -5,7 +5,6 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
@@ -25,14 +24,10 @@ class PackageLayeringTest {
     private static final Pattern FEATURE_REFERENCE = Pattern.compile(
             "\\bdev\\.nquangit\\.corestra\\.(access|manual|watch|intel|actions|ui)\\.");
     private static final Pattern COMMENTS = Pattern.compile("/\\*.*?\\*/|//[^\\n]*", Pattern.DOTALL);
-    /** shortcut: known violations, removed in wave 2 (file → feature package). */
-    private static final Set<String> KNOWN = Set.of(
-            "flow/execution/StepExecutor.java -> manual");
 
     @Test
     void sharedPackagesDoNotUseFeatures() throws IOException {
-        List<String> violations = new ArrayList<>();
-        for (String reference : references()) if (!KNOWN.contains(reference)) violations.add(reference);
+        Set<String> violations = references();
         assertTrue(violations.isEmpty(), String.join("\n", violations));
     }
 

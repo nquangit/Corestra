@@ -52,7 +52,7 @@ class PkceFlowExecutionTest {
         FlowDefinition flow = new FlowDefinition("flow", "PKCE", "", true, List.of(step), null, null, null);
 
         ExecutionResult result = engine.execute(flow, ExecutionContext.start("manual-run", "flow",
-                Map.of(dev.nquangit.corestra.manual.ManualRequestTemplate.ENABLED, "true"), 1_000L));
+                Map.of(dev.nquangit.corestra.flow.ManualRequestTemplate.ENABLED, "true"), 1_000L));
 
         assertTrue(result.success(), result.failureMessage());
         assertTrue(sent.getFirst().headerValue("X-PKCE-Challenge").matches("[A-Za-z0-9_-]{43}"));

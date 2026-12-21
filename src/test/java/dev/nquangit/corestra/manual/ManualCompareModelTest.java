@@ -202,6 +202,23 @@ class ManualCompareModelTest {
         assertTrue(ManualRequestIdentity.compare("GET / HTTP/1.1\r\n\r\n", "GET / HTTP/1.1\r\n\r\n").isEmpty());
     }
 
+    @Test void graphQlOperationNamesTheRequestAndIsCompared() {
+        String update = "POST /graphql HTTP/1.1\r\nContent-Type: application/json\r\n\r\n{\"query\":\"mutation UpdateUser { updateUser { id } }\"}";
+        String me = "POST /graphql HTTP/1.1\r\nContent-Type: application/json\r\n\r\n{\"query\":\"query Me { me { id } }\"}";
+        assertEquals("POST /graphql · mutation UpdateUser", ManualRequestIdentity.describe(update));
+        assertEquals("GET /a?x=1", ManualRequestIdentity.describe("GET /a?x=1 HTTP/1.1\r\n\r\n"));
+        assertEquals(List.of("GraphQL operation differs"), ManualRequestIdentity.compare(update, me).stream().map(Object::toString).toList());
+        assertEquals(List.of("GraphQL operation identical"), ManualRequestIdentity.compare(update, update).stream().map(Object::toString).toList());
+
+        var graphQlStep = new FlowStep("g", "POST /graphql", true, "", new StoredRequestTemplate("POST", "https", "x.test", 443, "/graphql",
+                List.of("Content-Type: application/json"), "{\"query\":\"mutation UpdateUser { updateUser { id } }\"}"),
+                List.of(), List.of(), List.of(), FlowStep.StepErrorStrategy.FAIL_FLOW);
+        var rows = ManualLaneMatrix.build(List.of(graphQlStep, step("s", "Plain")), List.of(), null, ManualIgnoreRules.builtIn(),
+                new ManualLaneMatrix.Cache()).rows();
+        assertEquals("POST /graphql · mutation UpdateUser", rows.get(0).stepName());
+        assertEquals("Plain", rows.get(1).stepName());
+    }
+
     // ── persistence ─────────────────────────────────────────────────────────
 
     private final Map<String, String> data = new HashMap<>();

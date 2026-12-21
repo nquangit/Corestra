@@ -28,6 +28,23 @@ class SessionScopeTest {
     }
 
     @Test
+    void graphQlOperationCriterionMatchesOperationLabels() throws Exception {
+        var update = new SessionScopeCriterion(SessionCriterionType.GRAPHQL_OPERATION, "", "^mutation UpdateUser$");
+        String body = "{\"query\":\"mutation UpdateUser($id: ID!) { updateUser(id: $id) { id } }\"}";
+        List<String> json = List.of("Content-Type: application/json");
+        assertTrue(update.matches("POST", "h", "/graphql", json, body));
+        assertFalse(update.matches("POST", "h", "/graphql", json, "{\"query\":\"query Me { me { id } }\"}"));
+        assertFalse(new SessionScopeCriterion(SessionCriterionType.GRAPHQL_OPERATION, "", "").matches("POST", "h", "/", json, "{\"a\":1}"));
+        assertTrue(new SessionScopeCriterion(SessionCriterionType.GRAPHQL_OPERATION, "", "").matches("POST", "h", "/", json, body));
+        assertTrue(update.validationError().isEmpty());
+        assertEquals("GraphQL ~ ^mutation UpdateUser$", update.describe());
+        var mapper = new ObjectMapper();
+        var scope = new SessionScope(SessionScopeMode.CUSTOM, List.of(update), List.of());
+        assertEquals(scope, mapper.readValue(mapper.writeValueAsString(scope), SessionScope.class));
+        assertEquals(SessionCriterionType.GRAPHQL_OPERATION, SessionCriterionType.values()[SessionCriterionType.values().length - 1]);
+    }
+
+    @Test
     void jsonPathCriterionMatchesJsonBodyValuesAndRoundTrips() throws Exception {
         var role = new SessionScopeCriterion(SessionCriterionType.JSON_PATH, "$.users[?(@.active)].role", "^admin$");
         String body = "{\"users\":[{\"active\":false,\"role\":\"user\"},{\"active\":true,\"role\":\"admin\"}]}";

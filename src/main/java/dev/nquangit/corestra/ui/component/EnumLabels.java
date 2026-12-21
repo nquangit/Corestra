@@ -24,7 +24,7 @@ import java.util.Set;
 public final class EnumLabels {
     private static final Set<String> ACRONYMS = Set.of("JSON", "URL", "HTTP", "HTTPS", "SNI", "TOTP", "ID", "AWS",
             "JWT", "API", "YAML", "OK", "GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS", "UUID");
-    private static final Map<String, String> WORDS = Map.of("OPENAPI", "OpenAPI", "SIGV4", "SigV4");
+    private static final Map<String, String> WORDS = Map.of("OPENAPI", "OpenAPI", "SIGV4", "SigV4", "GRAPHQL", "GraphQL");
     private static final Map<Enum<?>, String> OVERRIDES = new HashMap<>();
 
     static {
