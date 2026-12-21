@@ -345,8 +345,13 @@ Cú pháp mỗi dòng: `TYPE|SELECTOR|EXPECTED_VALUE|NAME`. Dùng đúng tên en
 | HEADER_VALUE_CONTAINS | Tên header | Chuỗi cần có trong header |
 | JSON_PATH_EQUALS | Dot path hoặc JSONPath | Giá trị text/number/boolean dạng văn bản |
 | JSON_PATH_EXISTS / JSON_PATH_NOT_EXISTS | Dot path hoặc JSONPath | Để trống |
+| BODY_MATCHES_REGEX | Để trống | Regex tìm trong body |
+| HEADER_VALUE_MATCHES_REGEX | Tên header | Regex |
+| JSON_PATH_MATCHES_REGEX | Dot path hoặc JSONPath | Regex, chỉ cần một match khớp |
 
 Trong mỗi nhóm, chỉ cần **một indicator match**; các dòng không phải điều kiện AND. Khi cả Deny và Allow match, Deny được xét trước. Vì vậy không dùng `STATUS_CODE_IN||200|...` làm Allow duy nhất nếu response deny cũng trả 200; dùng dấu hiệu nghiệp vụ.
+
+Body gzip/deflate được giải nén, JSON nằm sau tiền tố XSSI (`)]}'`, `while(1);`, `for(;;);`) hoặc trong JSONP vẫn được đọc. Nếu profile có indicator JSON mà body vẫn không phải JSON (trang HTML lỗi, file nhị phân), giá trị JSON không bao giờ bị coi là "không tồn tại": khi không có indicator dạng text nào quyết định, verdict là `REVIEW` ("Response body is not JSON").
 
 Nếu không indicator nào match, evaluator quay về đánh giá status. Profile không mặc nhiên biến mọi response không khớp thành DENY. Với response 302 login, chỉ thêm indicator Location nếu đã xác nhận ý nghĩa của redirect đó.
 

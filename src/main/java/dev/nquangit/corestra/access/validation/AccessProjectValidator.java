@@ -749,24 +749,25 @@ public final class AccessProjectValidator {
         IndicatorType type = indicator.type();
         return switch (type) {
             case STATUS_CODE_IN -> indicator.selector().isBlank() && indicator.expectedValue().isBlank();
-            case BODY_CONTAINS, BODY_NOT_CONTAINS -> indicator.expectedValue().isBlank();
+            case BODY_CONTAINS, BODY_NOT_CONTAINS, BODY_MATCHES_REGEX -> indicator.expectedValue().isBlank();
             case HEADER_EXISTS, JSON_PATH_EXISTS, JSON_PATH_NOT_EXISTS -> indicator.selector().isBlank();
-            case HEADER_VALUE_CONTAINS, JSON_PATH_EQUALS ->
+            case HEADER_VALUE_CONTAINS, JSON_PATH_EQUALS, HEADER_VALUE_MATCHES_REGEX, JSON_PATH_MATCHES_REGEX ->
                     indicator.selector().isBlank() || indicator.expectedValue().isBlank();
         };
     }
 
     private boolean assertionRequiresExpression(PostCheckAssertionType type) {
         return switch (type) {
-            case STATUS_CODE, BODY_CONTAINS, BODY_NOT_CONTAINS -> false;
-            case HEADER_EXISTS, HEADER_VALUE_CONTAINS, JSON_PATH_EXISTS, JSON_PATH_EQUALS, JSON_PATH_NOT_EQUALS -> true;
+            case STATUS_CODE, BODY_CONTAINS, BODY_NOT_CONTAINS, BODY_MATCHES_REGEX -> false;
+            case HEADER_EXISTS, HEADER_VALUE_CONTAINS, JSON_PATH_EXISTS, JSON_PATH_EQUALS, JSON_PATH_NOT_EQUALS,
+                    HEADER_VALUE_MATCHES_REGEX, JSON_PATH_MATCHES_REGEX -> true;
         };
     }
 
     private boolean assertionRequiresExpectedValue(PostCheckAssertionType type) {
         return switch (type) {
             case STATUS_CODE, BODY_CONTAINS, BODY_NOT_CONTAINS, HEADER_VALUE_CONTAINS, JSON_PATH_EQUALS,
-                    JSON_PATH_NOT_EQUALS -> true;
+                    JSON_PATH_NOT_EQUALS, BODY_MATCHES_REGEX, HEADER_VALUE_MATCHES_REGEX, JSON_PATH_MATCHES_REGEX -> true;
             case HEADER_EXISTS, JSON_PATH_EXISTS -> false;
         };
     }

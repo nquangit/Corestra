@@ -62,7 +62,12 @@ temporary rail item, one per stash of the selected tab (`OverlayHost.addDrawerLi
 Narrow forms use `ui.component.ShrinkingGridBagLayout` (keeps preferred sizes and shrinks the weighted columns; plain GridBag drops every cell to its
 minimum size once a row is too wide, which squeezed the rule editor's transforms box to a line); rule editor rows cap combo widths at 170 px. The root is wrapped in `ui.component.OverlayHost`
 (drawers) and installs the command palette (`ui.palette`, `HotkeyAction.COMMAND_PALETTE` Ctrl+Alt+K, window-wide while
-Corestra is shown, opens top-centre). Access Testing is a left stepper (`ui.access.AccessSteps`), not sub-tabs.
+Corestra is shown, opens top-centre; also the search button at the top of the rail, `ViewRail.setPaletteAction`). Access Testing is a left stepper (`ui.access.AccessSteps`), not sub-tabs.
+- **Getting started** (`ui.onboarding`, global rail view, checklist icon; palette command "Getting started"): `GettingStarted.recipes(Progress)`
+  = three recipes (capture a flow; live re-login; access matrix), each step ticked from project state (`Onboarding.progress`,
+  never stored; anonymous profiles are not actors) and a Go button (`Onboarding.navigate`: `root.showTab`, Access stepper row via
+  `CommandPalette.selectRow`). Opens by itself the first time Corestra is shown on an empty project. "Help: …" palette commands
+  open the wiki (`HelpPages.TOPICS`, desktop browser off the EDT, else the link is copied); in-product text links the wiki, never `guides/*.md`.
 - **Sessions** view (`ui.session.SessionQuickPanel`, rail, key icon): quick switches only (Session Handler stays the editor). Top switch
   "Live session handling" = `ProjectSettings.liveSessions` (absent = on): off pauses `CorestraSessionHttpHandler` (request and response:
   injection, live extraction, re-login/resend) and `CorestraSessionHandlingAction` via `setLivePaused(BooleanSupplier)` (wired in bootstrap);
@@ -203,6 +208,11 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
   no match); every non-required caller logs them at WARN (never drop `diagnostics()` silently).
 - Transports report the request actually sent via `integration.TransportOptions.recordSent` (Montoya: the request Corestra handed to Burp, never `reqRes.request()`, which carries rewrites by extensions loaded below Corestra, e.g. body encryption);
   `StepExecutor` records/extracts from it (`capturingSent`), so the Flow Log includes unbound session injection.
+- Capture (`CaptureRequestIntoFlowAction.toTemplate`): refuses a request without a target host (no `example.com` fallback);
+  stores `StoredRequestTemplate.httpVersion` (written only when not HTTP/1.1) and `bodyBase64` (only when the body is not
+  plain UTF-8 text); `StepExecutor` puts the version on the request line and sends the raw bytes while the rendered body
+  equals `body()`. Rebuild templates with `template.with(...)` to keep both. Multi-request capture
+  (`FlowSender.collect`) sorts by `timingData().timeRequestSent()` when every entry has it.
 - Host: capture keeps a Host line only when it differs from the service authority (virtual host); every request builder
   adds `Host: authority` only when the template has none; proxy pipeline sends the request's own Host.
 - User regexes on live paths (Auto Trigger criteria, `RegexExtractor`, regex inject rules) go through `http.Regexes`:
@@ -446,7 +456,8 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   (Enter/Delete/Esc/arrows, table Ctrl+C) stay fixed. Editor: `ui.project.HotkeySettingsPanel` (Project > Hotkeys, records key presses).
 - Hotkeys (`actions.CorestraHotkeys`/`CorestraHotkeyRegistrar`, user prefs, Project > Hotkeys): Ctrl+Alt+F/J send
   selection via `actions.FlowSender` (shared with the context menu); Ctrl+Alt+H inserts a session header from
-  `session.SessionHeaderChoices`; Ctrl+Alt+O (`actions.CredentialCopyAction`, AWT-wide via `actions.GlobalHotkey`, not Burp's hotkey API) copies any
+  `session.SessionHeaderChoices`; Ctrl+Alt+O (`actions.CredentialCopyAction`, AWT-wide via `actions.GlobalHotkey`, not Burp's hotkey API; clipboard cleared after
+  pref `corestra.credentials.clipboardClearSeconds` s, default 30, 0 = never, only while it still holds the copied value) copies any
   Auth Profile credential raw, or a live TOTP code for otpauth values, from any Burp window (users as `ChooserPopup.Option.folder` rows, last user reopened for 5 min; `ChooserPopup` supports `inGroup` headers, folder drill-down with search across levels, ≤10 single-line rows + scroll; `filter` matches every word); Ctrl+Alt+V (`actions.InsertVariableAction`) inserts `{{auth.*}}`/`{{credentials.*}}`/
   `{{session.*}}`/`{{totp:...}}` at the caret. `CorestraSessionHttpHandler` renders those placeholders
   (`session.RequestTemplateRenderer`, values from `SessionManager.requestTemplateValues`) in any request a session
