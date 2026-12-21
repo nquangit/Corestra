@@ -53,7 +53,7 @@ every icon on a grey tile, view on screen = Burp-orange tile + white glyph, stas
 `HotkeyAction.VIEW_WATCH/VIEW_GLOBAL_RETRY/VIEW_LOG/VIEW_SESSIONS` Ctrl+Alt+W/G/N/U; `setAlert(name, note)` = lasting dot + tooltip note (kept while shown); `showTab(name)` falls back to `rail.show`). Rail views
 open as `Drawer`s (`Spec.global` = belongs to no tab, survives tab switches, docks into the selected tab when pinned;
 `Spec.escapeStashes` = Esc hides; pinned/width remembered per `Spec.key`. A click outside, Esc on a rail view or its rail icon closes a drawer with nothing
-unsaved and stashes it only when dirty (`Spec.dirty(BooleanSupplier)` or content implementing `ui.component.UnsavedChanges`); the host keeps one stash per
+unsaved and stashes it only when dirty (`Spec.dirty(BooleanSupplier)` or content implementing `ui.component.UnsavedChanges`); `Spec.beforeHide` runs first on every hide (click outside, Esc, another drawer, another root tab) and `RecordDrawer` saves a valid Auth Provider/Profile there, so a stash never holds edits a run elsewhere would miss; the host keeps one stash per
 `Spec.key` aside while another drawer is open (Auth Provider/Profile and Access drawers have per-kind keys). `Drawer.open` with a held key and the same title brings
 that drawer back; another title (another record) closes it first, asking "Back to … / Close it and open …" when it is dirty; drawers appear at full width at once, no slide animation; the left edge is a
 separate `Drawer.Grip` that owns the W-resize cursor; `OverlayHost.refreshIfStale` runs `updateComponentTreeUI` once on a drawer
@@ -189,6 +189,13 @@ everything and registers tabs, context menus, the session-handling action and HT
   `X-Corestra-User`; sent by `ActorIsolatedHttpClient(MontoyaHttpClient(api, trafficOrigin))` (never proxy pipeline).
   `ShadowStore` (memory only: 1,000 rows / 64 MB, 256 KB per body) marks `=`/`≈`/`≠`/`!` via `ManualLaneMatrix.normalize`
   + Manual ignore rules. No verdict, no Burp issues; rail count = unseen rows. Guide `guides/SHADOW_REPLAY.md`.
+- **WebSocket as actors** (`websocket.ActorSockets`, `websocket.MontoyaSocketConnector`, drawer `ui.websocket.WebSocketActorsView`,
+  global): Burp menu "Open this WebSocket as actors…" on one HTTP upgrade request (`ActorSockets.isUpgrade`) and in WebSocket
+  history/editors (`CorestraContextMenuProvider.provideMenuItems(WebSocketContextMenuEvent)` → `upgradeRequest()`), wired in
+  bootstrap via `setWebSocketActors`. Per actor the bootstrap's shared `ShadowPreparer` renders the upgrade request, then
+  `api.websockets().createWebSocket(HttpRequest)` (whole request: custom headers OK); Send to all = text message to every open
+  socket; per-actor log (2,000 msgs, 64 K chars, binary as hex), memory only; drawer close = sockets closed. Montoya registers the
+  message handler after the socket exists (a message pushed in that instant can be missed). Log area `WEBSOCKET`.
 - `GlobalRetryHttpHandler` (**Global Retry** rail view, `ui.retry.GlobalRetryPanel`; ordered profiles (tab strip `ui.component.RecordTabs`, leftmost first; empty → `EmptyStateCard`; explicit Save) → rules → AND/OR condition groups in `ProjectSettings.retry`, `http.retry`) is registered first among live
   handlers: host cooldown before session injection; retryable responses are resent
   (Corestra-origin) and replaced before Session Handler / Auto Trigger see them.
@@ -293,7 +300,7 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
 - `qrDecode[:all]` (`http.transform.QrCodes`, ZXing core shaded to `dev.nquangit.corestra.shaded.zxing`, QR readers only): image bytes,
   `data:image/...;base64,` or Base64 → the QR text verbatim (generic, never assumed otpauth). Text `base64Decode`/`base64UrlDecode`
   directly before `qrDecode` keeps raw bytes. Auth Profile TOTP tab: Import QR image… / Ctrl+V screenshot (non-TOTP text is shown,
-  never stored; target row captured before the async decode); caps `QrCodes.MAX_BYTES`/`MAX_PIXELS` checked before allocation and a per-row otpauth inspector (never shows the secret).
+  never stored; target row captured before the async decode; it is filled only when it has no secret, otherwise a new row); caps `QrCodes.MAX_BYTES`/`MAX_PIXELS` checked before allocation and a per-row otpauth inspector (never shows the secret).
 - Transform groups: `group:NAME` in any chain runs a project group (`http.transform.TransformGroup`, stored in
   `ProjectSettings.transformGroups`; process-wide `TransformGroups` registry installed by bootstrap; depth ≤ 5,
   cycles rejected; send-time/raw-bytes checks see through groups). UI: `ui.flowise.TransformGroupsDialog`,
@@ -323,6 +330,15 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
 ## Intelligence (`intel`)
 
 Deterministic, explainable heuristics only — no LLM, never sends traffic, reads captured data.
+- GraphQL (`http.graphql.GraphQl`, shared): `parse(contentType, body)` / `parseRequest(method, target, contentType, body)` →
+  `GraphQlOperation` (type, name, root fields + alias + span, variable names, variables, envelope, batch index); JSON object, batch
+  array, `application/graphql`, GET `?query=`, persisted queries; hand tokenizer, never throws (malformed = empty), 1 MiB cap. Label
+  `mutation UpdateUser` / `query a,b` / `operation Name` is what `SessionCriterionType.GRAPHQL_OPERATION` and
+  `MatchType.GRAPHQL_OPERATION` regexes see (empty = any GraphQL; the session criterion parses the body of every live request it
+  checks). `ManualRequestIdentity.stepLabel/describe` (Compare Step column, "GraphQL operation" identity fact); `OperationClassifier`
+  (any mutation ⇒ state-changing); `ObjectIdentifierDetector` walks string/GET variables. Access Templates right-click "Split GraphQL
+  batch…" / "GraphQL alias variants…" = `access.template.GraphQlTemplates` (placeholders protected, also unquoted) via
+  `AccessUiController.splitGraphQlBatch` / `addGraphQlAliasVariants` (inserted after the source). Guide `guides/GRAPHQL_WEBSOCKET.md`.
 - `http.inject.InjectionSuggestionService.suggest(flow, step, storedValues)` also matches stored
   `credentials.*`/`auth.*`/`data.*` keys (last segment = field name, or equal value); RuleSummaryPanel
   reads them on the EDT via `InjectionVariableCatalog.storedValues()`.

@@ -52,6 +52,31 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
     public void setActorTests(dev.nquangit.corestra.ui.access.ActorTestShortcut shortcut) {
         actorTests = shortcut;
     }
+    private volatile java.util.function.BiConsumer<burp.api.montoya.http.message.requests.HttpRequest, Component> webSocketActors;
+
+    /** Wires "Open this WebSocket as actors…" (bootstrap): upgrade request + anchor. */
+    public void setWebSocketActors(java.util.function.BiConsumer<burp.api.montoya.http.message.requests.HttpRequest, Component> opener) {
+        webSocketActors = opener;
+    }
+
+    /** WebSocket history / WebSocket editors: "Open this WebSocket as actors…" on the socket's upgrade request. */
+    @Override
+    public List<Component> provideMenuItems(burp.api.montoya.ui.contextmenu.WebSocketContextMenuEvent event) {
+        var opener = webSocketActors;
+        if (opener == null) return List.of();
+        burp.api.montoya.http.message.requests.HttpRequest upgrade = event.messageEditorWebSocket()
+                .map(editor -> editor.webSocketMessage().upgradeRequest())
+                .orElseGet(() -> event.selectedWebSocketMessages().isEmpty() ? null
+                        : event.selectedWebSocketMessages().getFirst().upgradeRequest());
+        if (upgrade == null || upgrade.httpService() == null) return List.of();
+        Component anchor = event.inputEvent() == null ? null : event.inputEvent().getComponent();
+        JMenu root = new JMenu("Corestra");
+        JMenuItem item = new JMenuItem(dev.nquangit.corestra.ui.websocket.WebSocketActorsView.TITLE);
+        item.addActionListener(e -> opener.accept(upgrade, anchor));
+        root.add(item);
+        return List.of(root);
+    }
+
     private final FlowWorkspaceController manualController;
     private final FlowSender sender;
     private final Supplier<CorestraHotkeys> hotkeys;
@@ -148,6 +173,14 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
                 testAs.addActionListener(e -> actorTests.testCaptured(pairs.stream()
                         .map(pair -> CaptureRequestIntoFlowAction.toTemplate(pair.request())).toList(), anchor));
                 root.add(testAs);
+            }
+            var webSockets = webSocketActors;
+            if (webSockets != null && pairs.size() == 1 && dev.nquangit.corestra.websocket.ActorSockets.isUpgrade(
+                    pairs.getFirst().request().headers().stream().map(h -> h.name() + ": " + h.value()).toList())) {
+                JMenuItem sockets = new JMenuItem(dev.nquangit.corestra.ui.websocket.WebSocketActorsView.TITLE);
+                sockets.setToolTipText(Tooltips.text("One socket per actor you pick, the same messages to each, replies side by side"));
+                sockets.addActionListener(e -> webSockets.accept(pairs.getFirst().request(), anchor));
+                root.add(sockets);
             }
             root.addSeparator();
         }
