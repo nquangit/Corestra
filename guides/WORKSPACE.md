@@ -4,11 +4,18 @@ Hướng dẫn ngắn về các thành phần giao diện dùng chung ở mọi 
 
 ## Command palette
 
-**Ctrl+Alt+K** (đổi được trong Project > Hotkeys) mở ô tìm kiếm ở giữa phía trên tab Corestra.
-Gõ vài chữ để:
+**Ctrl+Alt+K** (đổi được trong Project > Hotkeys) hoặc nút kính lúp trên cùng thanh icon bên phải mở ô tìm kiếm ở giữa
+phía trên tab Corestra. Gõ vài chữ để:
 
 - chuyển tới một tab, flow, Auth/Session profile hay trang cài đặt;
-- chạy nhanh: Run flow, Run Auth Now, Validate Access project, Toggle details, Open Watch / Open Global Retry / Open Log.
+- chạy nhanh: Run flow, Run Auth Now, Validate Access project, Toggle details, Open Watch / Open Global Retry / Open Log;
+- **Getting started** và các lệnh **Help: …** (mở trang wiki tương ứng trong trình duyệt).
+
+## Getting started
+
+Icon checklist trên thanh rail (hoặc lệnh palette "Getting started") mở ba công thức ngắn: capture một flow nhiều bước;
+re-login tự động cho một actor; ma trận access control. Mỗi bước tự đánh dấu **Done** khi project đã có thứ đó, nút **Go**
+nhảy tới đúng chỗ làm bước đó. Lần đầu mở tab Corestra trên project trống, view này tự mở.
 
 Enter / → để mở, Esc để đóng. Phím tắt chỉ có hiệu lực khi tab Corestra đang hiện.
 
