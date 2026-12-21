@@ -139,7 +139,7 @@ everything and registers tabs, context menus, the session-handling action and HT
   `manual.ManualWatchHook` late-bound via `ManualSessionHttpClient.setWatchHook` (lane key from `setLaneResolver`); no Manual Watch
   tab: results go to the global Watch view (source "Manual · <lane>"), whose `WatchConsole` holds Run on manual sends / Probe as.
   Compare (off-EDT, cached): `ManualLaneMatrix` (steps × actors, equality groups after `ManualIgnoreRules`,
-  key `corestra.manual.compare.ignore`), `ManualPairDiff`, `ManualSeenValues`, `ManualRequestIdentity`,
+  key `corestra.manual.compare.ignore`), `http.diff.ResponseDiff` (shared core with `RawHttpMessage`, `DiffIgnoreRules`; `ManualIgnoreRules` extends it), `ManualSeenValues`, `ManualRequestIdentity`,
   `ManualCompareSummary`; marks persisted by `ManualMarkStore` (`corestra.manual.marks`). Toolbar: one Run ⇄ Stop button derived only from
   `running`/`stopping` (`applyRunState`; 400 ms double-click guard, clicks ignored 700 ms after a run ends) + ▾ (Run selected,
   Render, Reset runtime…); `Range` split button (pref `corestra.manual.rangeAction`, actor-mode radios with 2+ lanes; `runMode`
@@ -318,6 +318,12 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
 - Access runs strip captured identity first (`http.inject.IdentityScrubber` via `AuthInjectionRuleRenderer.identityScrubber`); JSON paths
   in evaluation use `http.json.JsonPathSelector`; `BaselineVerdictReconciler` downgrades
   DENY→OK rows whose ALLOW baseline failed in the same plan run.
+- Owner diff (display only, never a verdict): `access.evaluate.OwnerDiff` (owner = ALLOW row with the same
+  `BaselineVerdictReconciler.baselineKey`; `automatic` = DENY row with 2xx; `summary` "same as owner"/"differs in N fields";
+  `noisyRules` from repeated identical responses) on `http.diff.ResponseDiff`. UI `ui.access.OwnerDiffView` (Results "Vs owner"
+  column + detail switch; rules key `corestra.access.diff.ignore`, edited with `ui.manual.ManualIgnoreRulesDialog`; Learn
+  noisy fields = `AccessUiController.sampleResponses`, runs not kept). Montoya `ResponseVariationsAnalyzer` is not used: its
+  attributes (status, length, word counts…) do not name JSON fields.
 - JWT expiry planning: `http.transform.JwtExpiry` (static toggle, pref `corestra.jwt.expiryPlanning`, default on) — `refreshAt(extractedValues, now)`
   reads `exp`/`iat` of JWTs in values an enabled injection rule references (`referencedValues`); `combine` only shortens `SessionState`/`AuthState` expiresAt (standalone auth in SessionManager,
   `AuthManager.updateAuthState`, skipped when provider expiry is 0 = auth every target); tokens due < 10 s are ignored (login-loop guard).

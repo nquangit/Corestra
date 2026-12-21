@@ -752,6 +752,8 @@ Access Testing data is written to the Burp project about one second after the la
 
 The table lists the latest run of each matrix row. Re-running a row keeps earlier runs: **Run** (next to the filter) lists the kept runs of the selected row, newest first (`#3 · time · verdict (latest)`), and shows that run's evidence; the finding draft follows the run shown. The last 5 runs per row are kept, plus the run a saved finding draft was written for, so a re-run never deletes a draft you edited. Deleting the matrix row deletes its runs, evidence and draft.
 
+**Vs owner.** A row's *owner* is the ALLOW row with the same template (or flow target) and Data Profile. The **Vs owner** column compares a result's response with the owner's latest response: `same as owner` or `differs in N fields` (JSON leaves added, removed or changed, headers, status; a non-JSON body counts as one field). DENY rows that got a 2xx are compared automatically; for any other row pick **Vs owner** under the editors and click **Compare with owner**. The view lists every difference (status, body hash, JSON path, header) with the owner's and this result's values; ignored ones stay listed, struck through, and do not count. **Ignore rules…** edits the project's rules (same format and built-ins as Manual Testing Compare, stored separately). **Learn noisy fields** sends the owner's request 3 more times (its setup, post-checks and teardown run too; the runs are not kept as results) and adds every field or header that changed between those identical requests to the ignore rules. The comparison is a fact for you to read: it never changes a verdict.
+
 ## 22. Finding Drafts
 
 Use **Create Finding Draft** from a selected result to generate Markdown evidence.

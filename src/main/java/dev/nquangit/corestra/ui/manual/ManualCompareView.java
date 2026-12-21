@@ -5,11 +5,11 @@ import dev.nquangit.corestra.ui.component.MessageDialogs;
 import burp.api.montoya.persistence.PersistedObject;
 import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.manual.ManualCompareSummary;
-import dev.nquangit.corestra.manual.ManualHttpMessage;
+import dev.nquangit.corestra.http.diff.RawHttpMessage;
 import dev.nquangit.corestra.manual.ManualIgnoreRules;
 import dev.nquangit.corestra.manual.ManualLaneMatrix;
 import dev.nquangit.corestra.manual.ManualMark;
-import dev.nquangit.corestra.manual.ManualPairDiff;
+import dev.nquangit.corestra.http.diff.ResponseDiff;
 import dev.nquangit.corestra.manual.ManualRequestIdentity;
 import dev.nquangit.corestra.manual.ManualSeenValues;
 import dev.nquangit.corestra.ui.component.EmptyHint;
@@ -97,7 +97,7 @@ public final class ManualCompareView extends JPanel implements AutoCloseable {
     int matrixBuilds, pairComputations;
 
     /** Pair detail facts for one step and two actors. */
-    record PairDetail(String step, String left, String right, ManualPairDiff.Result diff, List<ManualRequestIdentity.Fact> identity,
+    record PairDetail(String step, String left, String right, ResponseDiff.Result diff, List<ManualRequestIdentity.Fact> identity,
                       ManualSeenValues.Result seen) { }
 
     private record LaneItem(String id, String label) {
@@ -333,8 +333,8 @@ public final class ManualCompareView extends JPanel implements AutoCloseable {
         var stepsNow = steps; var rulesNow = rules;
         worker.execute(() -> {
             pairComputations++;
-            var ra = ManualHttpMessage.parse(ea.responseBytes()); var rb = ManualHttpMessage.parse(eb.responseBytes());
-            var computed = new PairDetail(step, left, right, ManualPairDiff.diff(ra, rb, rulesNow), ManualRequestIdentity.compare(ea.request(), eb.request()),
+            var ra = RawHttpMessage.parse(ea.responseBytes()); var rb = RawHttpMessage.parse(eb.responseBytes());
+            var computed = new PairDetail(step, left, right, ResponseDiff.diff(ra, rb, rulesNow), ManualRequestIdentity.compare(ea.request(), eb.request()),
                     ManualSeenValues.find(ManualSeenValues.candidates(a.variables(), stepsNow, a.exchanges()), rb, eb.request(), b.variables()));
             edt.execute(() -> { if (generation == pairGeneration) showDetail(computed, title, ea, eb); });
         });
@@ -350,10 +350,10 @@ public final class ManualCompareView extends JPanel implements AutoCloseable {
                 "Size " + diff.refSize() + " / " + diff.otherSize() + " (" + signed(diff.otherSize() - diff.refSize()) + ")",
                 "Body groups " + (cellA == null ? "—" : cellA.group()) + " / " + (cellB == null ? "—" : cellB.group()),
                 "Time " + ea.durationMillis() + " / " + eb.durationMillis() + " ms"));
-        if (diff.json()) f.addAll(List.of("JSON " + diff.count(ManualPairDiff.Change.CHANGED) + " changed",
-                diff.count(ManualPairDiff.Change.ADDED) + " added", diff.count(ManualPairDiff.Change.REMOVED) + " removed",
-                diff.count(ManualPairDiff.Change.SAME) + " same", diff.ignoredCount() + " ignored"
-                        + (diff.truncated() ? " (first " + ManualPairDiff.MAX_FIELDS + " fields)" : "")));
+        if (diff.json()) f.addAll(List.of("JSON " + diff.count(ResponseDiff.Change.CHANGED) + " changed",
+                diff.count(ResponseDiff.Change.ADDED) + " added", diff.count(ResponseDiff.Change.REMOVED) + " removed",
+                diff.count(ResponseDiff.Change.SAME) + " same", diff.ignoredCount() + " ignored"
+                        + (diff.truncated() ? " (first " + ResponseDiff.MAX_FIELDS + " fields)" : "")));
         else f.add("Body not JSON or over 1 MiB: SHA-256 " + diff.refHash() + " / " + diff.otherHash()
                 + (diff.bodiesIdentical() ? " (identical bytes)" : " (different bytes); use Send pair to Comparer"));
         setPills(facts, null, f.stream().map(text -> Map.entry(text, UiPalette.Tone.MUTED)).toList());
@@ -468,7 +468,7 @@ public final class ManualCompareView extends JPanel implements AutoCloseable {
         paths.setEditable(true);
         if (path != null) paths.addItem(path);
         else if (detail != null && Objects.equals(detail.step(), selectedStepId()))
-            detail.diff().fields().stream().map(ManualPairDiff.Field::path).distinct().limit(500).forEach(paths::addItem);
+            detail.diff().fields().stream().map(ResponseDiff.Field::path).distinct().limit(500).forEach(paths::addItem);
         if (paths.getItemCount() == 0) paths.addItem("$.");
         int answer = MessageDialogs.showConfirmDialog(this, paths, "Ignore a JSON path (project rule)", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
         if (answer != JOptionPane.OK_OPTION) return;
@@ -509,7 +509,7 @@ public final class ManualCompareView extends JPanel implements AutoCloseable {
                 for (var row : matrixNow.rows()) for (var lane : lanesNow) {
                     var ex = lane.exchanges().get(row.stepId());
                     if (lane == reference || ex == null) continue;
-                    var found = ManualSeenValues.find(candidates, ManualHttpMessage.parse(ex.responseBytes()), ex.request(), lane.variables()).seen();
+                    var found = ManualSeenValues.find(candidates, RawHttpMessage.parse(ex.responseBytes()), ex.request(), lane.variables()).seen();
                     if (!found.isEmpty()) seen.computeIfAbsent(row.stepId(), k -> new HashMap<>()).put(lane.id(), found);
                 }
             }
@@ -639,13 +639,13 @@ public final class ManualCompareView extends JPanel implements AutoCloseable {
 
     private final class FieldModel extends AbstractTableModel {
         String[] columns = {"JSON path", "Reference", "Other", "Change"};
-        List<ManualPairDiff.Field> all = List.of(), rows = List.of();
-        void set(List<ManualPairDiff.Field> fields) { all = fields; refilter(); }
+        List<ResponseDiff.Field> all = List.of(), rows = List.of();
+        void set(List<ResponseDiff.Field> fields) { all = fields; refilter(); }
         void refilter() {
             String filter = Objects.toString(fieldFilter.getSelectedItem(), "All");
             rows = all.stream().filter(f -> switch (filter) {
-                case "Changed" -> !f.ignored() && f.change() != ManualPairDiff.Change.SAME;
-                case "Same" -> !f.ignored() && f.change() == ManualPairDiff.Change.SAME;
+                case "Changed" -> !f.ignored() && f.change() != ResponseDiff.Change.SAME;
+                case "Same" -> !f.ignored() && f.change() == ResponseDiff.Change.SAME;
                 case "Ignored" -> f.ignored();
                 default -> true;
             }).toList();
@@ -665,7 +665,7 @@ public final class ManualCompareView extends JPanel implements AutoCloseable {
 
     private static final class HeaderModel extends AbstractTableModel {
         String[] columns = {"Header", "Reference", "Other", "Change"};
-        List<ManualPairDiff.HeaderRow> rows = List.of();
+        List<ResponseDiff.HeaderRow> rows = List.of();
         @Override public int getRowCount() { return rows.size(); }
         @Override public int getColumnCount() { return 4; }
         @Override public String getColumnName(int column) { return columns[column]; }
