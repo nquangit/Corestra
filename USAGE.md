@@ -341,7 +341,7 @@ Linked mode shares credentials, token/cookie state, provider login/refresh/valid
 
 ### Retry rate-limited or WAF-blocked live requests
 
-The **Global Retry** view (icon rail, Ctrl+Alt+G) retries or flags responses on live Burp traffic from Proxy, Repeater, Intruder and Scanner. It is disabled by default; tick **Enable global retry** and **Save**.
+The **Global Retry** view (icon rail, Ctrl+Alt+G) retries or flags responses on live Burp traffic from Proxy, Repeater, Intruder and Scanner. It is disabled by default; tick **Enable global retry** and **Save** (or Ctrl+S). While the form holds edits not saved yet, the view shows a **Not saved** pill and Esc or a click outside only hides it, keeping the edits.
 
 - **Profiles** (left list) are tried top to bottom; the first enabled profile that covers a request handles it. Coverage: tools, Burp target scope, host regex (full match), path regex (searched, includes the query) and methods. Each profile also has its own waiting limits: max retries, backoff (`base × multiplier^attempt`, capped per wait), Retry-After, a per-request wait budget and host cooldown. Put host- or path-specific profiles above a catch-all one.
 - **Rules** in a profile are tried top to bottom on every response, including each resent one. The first match decides: **RETRY** waits and resends; **STOP** delivers the response as-is (for example a permanent application 403 or a WAF signature block). No match delivers the response unchanged. A rule can override the delay (fixed ms) and max retries, and can set a Burp highlight colour.
