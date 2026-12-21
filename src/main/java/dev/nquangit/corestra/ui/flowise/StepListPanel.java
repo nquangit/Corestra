@@ -616,6 +616,13 @@ public final class StepListPanel extends JPanel {
             addBadge(badges, ifBadge);
         }
         if (step.triggerRule().enabled()) addBadge(badges, smallBadge("⚡", "Auto trigger enabled", UiPalette.Tone.MUTED, base));
+        if (record != null && !record.skippedRules().isEmpty()) {
+            int skipped = record.skippedRules().size();
+            JLabel notApplied = smallBadge(skipped + " not applied", skipped + (skipped == 1 ? " rule" : " rules")
+                    + " did not apply in the last run:\n" + String.join("\n", record.skippedRules()), UiPalette.Tone.WARN, base);
+            notApplied.setName("stepSkippedRulesBadge");
+            addBadge(badges, notApplied);
+        }
         JPanel endpointLine = new JPanel(new BorderLayout(5, 0));
         endpointLine.setOpaque(false);
         endpointLine.setMinimumSize(new java.awt.Dimension(0, 0));

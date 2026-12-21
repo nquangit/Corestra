@@ -85,6 +85,17 @@ class StepExecutorRequestOverrideTest {
         assertFalse(sent.getFirst().hasHeader("Content-Length"));
     }
 
+    @Test void rulesThatDidNotApplyAreListedOnTheRecord() {
+        var missing = new InjectRule("m", "Tenant", true, InjectRule.Target.REQUEST_HEADER, "X-Tenant",
+                InjectRule.ValueSourceType.VARIABLE, "tenant", "", InjectRule.WriteStrategy.OVERWRITE);
+        var executor = new StepExecutor(new ExtractionService(), new InjectionService());
+        var record = executor.execute(step("s", HEADER, missing), context("other", "", Map.of()), client);
+        assertTrue(record.success(), record.errorMessage());
+        assertEquals(1, record.skippedRules().size(), record.skippedRules().toString());
+        assertTrue(record.skippedRules().getFirst().contains("Tenant"), record.skippedRules().toString());
+        assertEquals(List.of(), record.withSkippedRules(null).skippedRules());
+    }
+
     @Test void awsSigV4RulesReSignTheEditedRequest() {
         var sigV4 = new InjectRule("s", "SigV4", true, InjectRule.Target.REQUEST_AWS_SIGV4, "",
                 InjectRule.ValueSourceType.STATIC, "", "accessKey=AKIDEXAMPLE\nsecretKey={{credentials.sk}}\nregion=us-east-1\nservice=execute-api",

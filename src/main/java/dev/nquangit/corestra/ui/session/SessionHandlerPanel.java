@@ -432,6 +432,7 @@ public final class SessionHandlerPanel extends JPanel {
         linkedReloginSection.add(Section.stack(Section.of("Live re-login", null, linkedReloginHint), openRow),
                 BorderLayout.NORTH);
         standaloneReloginSection.setOpaque(false);
+        liveTraffic.setStripIdentityShown(false); // a standalone profile has no user to strip another for
         standaloneReloginSection.add(Section.stack(
                 Section.of("Live re-login", "Standalone profiles re-run their auth flow when a failure rule matches.",
                         liveTraffic),

@@ -17,7 +17,9 @@ public final class ManualFlowImporter {
     private static final ObjectMapper JSON = new ObjectMapper();
     private final InjectionService injections = new InjectionService();
     /** A completely prepared import; callers persist its drafts together after successful conversion. */
-    public record Result(List<FlowDefinition> flows, List<String> notices) {
+    public record Result(List<FlowDefinition> flows, List<String> notices, List<String> inlined) {
+        /** Without the list of inlined STATIC rules. */
+        public Result(List<FlowDefinition> flows, List<String> notices) { this(flows, notices, List.of()); }
         /** Freezes a prepared batch. */
         public Result { flows = List.copyOf(flows); notices = List.copyOf(notices); }
     }
@@ -37,14 +39,14 @@ public final class ManualFlowImporter {
         Map<String, String> ids = new LinkedHashMap<>(); roots.forEach(root -> collect(root, source, ids));
         List<String> order = new ArrayList<>(roots.stream().map(FlowDefinition::id).distinct().toList());
         ids.keySet().stream().filter(id -> !order.contains(id)).forEach(order::add);
-        List<String> notices = new ArrayList<>(); List<FlowDefinition> drafts = new ArrayList<>();
+        List<String> notices = new ArrayList<>(), inlined = new ArrayList<>(); List<FlowDefinition> drafts = new ArrayList<>();
         for (String oldId : order) {
             FlowDefinition flow = source.get(oldId);
             Map<String, String> defaults = new LinkedHashMap<>(flow.rules() == null ? Map.of() : flow.rules().defaultVariables());
             Map<String, String> stepIds = new HashMap<>(); flow.steps().forEach(s -> stepIds.put(s.id(), UUID.randomUUID().toString()));
             List<FlowStep> steps = new ArrayList<>();
             for (FlowStep step : flow.steps()) {
-                var converted = convert(step, notices, defaults);
+                var converted = convert(step, notices, inlined, defaults);
                 var actions = step.conditionActionRules().stream().map(rule -> new StepConditionActionRule(rule.id(), rule.name(), rule.enabled(),
                         rule.matchPolicy(), rule.conditions(), rule.actions().stream().map(a -> {
                             Map<String, String> params = new LinkedHashMap<>(a.parameters());
@@ -61,7 +63,7 @@ public final class ManualFlowImporter {
                     (flow.rules() == null ? FlowRuleSet.empty() : flow.rules()).withTargetRules(List.of()).withDefaultVariables(defaults),
                     AggregationPlan.disabled(), FlowTriggerConfig.none()));
         }
-        return new Result(drafts, notices);
+        return new Result(drafts, notices, inlined);
     }
 
     private void collect(FlowDefinition flow, Map<String, FlowDefinition> source, Map<String, String> ids) {
@@ -84,13 +86,13 @@ public final class ManualFlowImporter {
         FlowRuleSet baseRules = after.rules() == null ? FlowRuleSet.empty() : after.rules();
         Map<String, String> defaults = new LinkedHashMap<>(baseRules.defaultVariables());
         List<FlowStep> steps = after.steps().stream().map(s -> old.containsKey(s.id()) && old.get(s.id()).injectRules().equals(s.injectRules())
-                ? s : convert(s, ignored, defaults)).toList();
+                ? s : convert(s, ignored, new ArrayList<>(), defaults)).toList();
         FlowRuleSet rules = after.rules();
         if (!defaults.equals(baseRules.defaultVariables())) rules = baseRules.withDefaultVariables(defaults);
         return new FlowDefinition(after.id(), after.name(), after.description(), after.enabled(), steps, rules, after.aggregation(), after.triggerConfig());
     }
 
-    private FlowStep convert(FlowStep step, List<String> notices, Map<String, String> defaultVariables) {
+    private FlowStep convert(FlowStep step, List<String> notices, List<String> inlined, Map<String, String> defaultVariables) {
         StoredRequestTemplate t = step.requestTemplate();
         var mutable = new InjectionService.MutableHttpRequest(t.method() + " " + t.pathAndQuery() + " HTTP/1.1", t.headerLines(), t.body());
         Map<String, String> markers = new LinkedHashMap<>(); List<InjectRule> remaining = new ArrayList<>(); boolean keepRest = false;
@@ -111,7 +113,7 @@ public final class ManualFlowImporter {
                 boolean sendTimeStatic = rule.valueSourceType() == InjectRule.ValueSourceType.STATIC
                         && ValueTransformService.sendTimeOnlyError(rule.transformChain()).isPresent();
                 if (rule.valueSourceType() == InjectRule.ValueSourceType.STATIC && !sendTimeStatic
-                        && rule.transformChain().stream().anyMatch(s -> s != null && (s.contains("{{") || s.contains("}}"))))
+                        && hasPlaceholders(rule.transformChain(), new HashSet<>()))
                     throw new IllegalArgumentException(); // transform arguments resolve per send: keep the rule in Rules
                 if (rule.valueSourceType() == InjectRule.ValueSourceType.VARIABLE || sendTimeStatic) {
                     String key = rule.valueSourceKey();
@@ -123,14 +125,20 @@ public final class ManualFlowImporter {
                     if (key.chars().anyMatch(c -> Character.isWhitespace(c) || c == '|' || c == '{' || c == '}')) throw new IllegalArgumentException();
                     var chain = new ArrayList<>(rule.transformChain()); chain.addAll(encoding);
                     if (chain.stream().anyMatch(s -> s.contains("|") || s.contains("{{") || s.contains("}}"))) throw new IllegalArgumentException();
-                    if (sendTimeStatic) defaultVariables.put(key, Objects.requireNonNullElse(rule.staticValue(), ""));
+                    if (sendTimeStatic) {
+                        defaultVariables.put(key, Objects.requireNonNullElse(rule.staticValue(), ""));
+                        inlined.add(step.name() + ": static injection '" + rule.name() + "' now reads Flow settings default variable '"
+                                + key + "' (its transforms run at each send)");
+                    }
                     expression = "{{" + key + (chain.isEmpty() ? "" : "|" + String.join("|", chain)) + "}}";
                 } else if (rule.valueSourceType() == InjectRule.ValueSourceType.TEMPLATE && rule.transformChain().isEmpty() && encoding.isEmpty()) {
                     if (dev.nquangit.corestra.flow.rule.InjectValueTemplate.variableKeys(rule.staticValue()).stream().anyMatch(k -> k.contains("|"))) throw new IllegalArgumentException();
                     expression = rule.staticValue();
                 } else if (rule.valueSourceType() == InjectRule.ValueSourceType.STATIC) {
                     var result = injections.applyRequired(List.of(rule), Map.of(), mutable);
-                    mutable = new InjectionService.MutableHttpRequest(result.requestLine(), result.headers(), result.body()); continue;
+                    mutable = new InjectionService.MutableHttpRequest(result.requestLine(), result.headers(), result.body());
+                    inlined.add(step.name() + ": static injection '" + rule.name() + "' was written into the request");
+                    continue;
                 } else throw new IllegalArgumentException();
                 String marker = "CORESTRAMANUAL" + UUID.randomUUID().toString().replace("-", "");
                 InjectRule placeholder = new InjectRule(rule.id(), rule.name(), true, rule.target(), rule.targetSelector(),
@@ -150,6 +158,21 @@ public final class ManualFlowImporter {
         return step.withRequestTemplate(request).withInjectRules(remaining);
     }
 
+
+    /** True when a chain, or a transform group it runs, has {{…}} arguments (resolved per send, so never inlined). */
+    private static boolean hasPlaceholders(List<String> chain, Set<String> seenGroups) {
+        for (String spec : chain) {
+            if (spec == null) continue;
+            if (spec.contains("{{") || spec.contains("}}")) return true;
+            String stripped = spec.strip();
+            if (!dev.nquangit.corestra.http.transform.TransformGroups.isReference(stripped)) continue;
+            String name = dev.nquangit.corestra.http.transform.TransformGroups.referenceName(stripped);
+            if (!seenGroups.add(name.toLowerCase(Locale.ROOT))) continue;
+            var group = dev.nquangit.corestra.http.transform.TransformGroups.find(name);
+            if (group.isPresent() && hasPlaceholders(group.get().transforms(), seenGroups)) return true;
+        }
+        return false;
+    }
 
     /** A readable flow default-variable key for a static rule whose chain runs at send time; suffixed on collision. */
     private static String staticVariableKey(InjectRule rule, Map<String, String> defaults) {

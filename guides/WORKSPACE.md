@@ -4,11 +4,18 @@ Hướng dẫn ngắn về các thành phần giao diện dùng chung ở mọi 
 
 ## Command palette
 
-**Ctrl+Alt+K** (đổi được trong Project > Hotkeys) mở ô tìm kiếm ở giữa phía trên tab Corestra.
-Gõ vài chữ để:
+**Ctrl+Alt+K** (đổi được trong Project > Hotkeys) hoặc nút kính lúp trên cùng thanh icon bên phải mở ô tìm kiếm ở giữa
+phía trên tab Corestra. Gõ vài chữ để:
 
 - chuyển tới một tab, flow, Auth/Session profile hay trang cài đặt;
-- chạy nhanh: Run flow, Run Auth Now, Validate Access project, Toggle details, Open Watch / Open Global Retry / Open Log.
+- chạy nhanh: Run flow, Run Auth Now, Validate Access project, Toggle details, Open Watch / Open Global Retry / Open Log;
+- **Getting started** và các lệnh **Help: …** (mở trang wiki tương ứng trong trình duyệt).
+
+## Getting started
+
+Icon checklist trên thanh rail (hoặc lệnh palette "Getting started") mở ba công thức ngắn: capture một flow nhiều bước;
+re-login tự động cho một actor; ma trận access control. Mỗi bước tự đánh dấu **Done** khi project đã có thứ đó, nút **Go**
+nhảy tới đúng chỗ làm bước đó. Lần đầu mở tab Corestra trên project trống, view này tự mở.
 
 Enter / → để mở, Esc để đóng. Phím tắt chỉ có hiệu lực khi tab Corestra đang hiện.
 
@@ -65,11 +72,18 @@ mở thành panel đè lên bên phải tab thay vì dialog (hiện đủ độ 
 
 ## Flowise: step, rule và trạng thái chạy
 
-- Toolbar: **▶ Run flow**, **▶ Run step**, **Run from here**, **■ Stop**, **Context ▾** (Auth Profile,
-  Data Profile, Custom variables… cho lần chạy bấm tay), rồi trạng thái chạy. Step lỗi: bấm vào trạng
-  thái để chọn step đó. Không còn tab Execution và Notes.
+- Toolbar: **▶ Run flow**, **▶ Run step**, **Run from here**, **Render**, **■ Stop**, **Strict**, **Context ▾**
+  (Auth Profile, Data Profile, Custom variables… cho lần chạy bấm tay), rồi trạng thái chạy. Step lỗi: bấm
+  vào trạng thái để chọn step đó. Không còn tab Execution và Notes.
+- **Run step** và **Run from here** dùng lại giá trị mà lần chạy trước của flow để lại. **Render** hiện đúng
+  request mà Run step sẽ gửi (target rule, session, SigV4) nhưng không gửi. **Strict**: không chạy khi còn
+  biến được tham chiếu mà chưa có giá trị, và dừng ở inject rule đầu tiên không áp được thay vì gửi thiếu.
+  **■ Stop** không gửi thêm step nào; nút Run chỉ bật lại khi request đang bay đã xong. Flow chưa có step bật
+  thì Run flow bị tắt; flow rỗng hướng dẫn capture (chuột phải › Extensions › Corestra › Add to Corestra Flow,
+  Ctrl+Alt+F; step giữ đúng thứ tự request đã gửi).
 - Mỗi step một dòng: số thứ tự · method · tên · status/ms của lần chạy gần nhất (cập nhật khi đang
-  chạy) · badge `E`/`I` (extract/inject), `⑂ If` (bấm để mở view If/Then), `⚡` (auto trigger). Hover xem
+  chạy) · badge `E`/`I` (extract/inject), `⑂ If` (bấm để mở view If/Then), `⚡` (auto trigger), `N not applied` (rule
+  inject/extractor không áp được ở lần chạy gần nhất; hover để xem). Hover xem
   endpoint, số rule và ghi chú; chuột phải **Clear note** xoá ghi chú.
 - Tab **Rules**: **Inject** ở trên **Extract**, mỗi rule một câu kèm pill kết quả lần chạy gần nhất
   (giá trị, `no match`, `missing x`); rule chung nằm dưới **⚙ From flow settings**. Hover xem đủ mọi

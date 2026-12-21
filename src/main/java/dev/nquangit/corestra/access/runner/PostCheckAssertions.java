@@ -1,32 +1,37 @@
 package dev.nquangit.corestra.access.runner;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.json.JsonMapper;
-import dev.nquangit.corestra.http.json.JsonPathSelector;
+import dev.nquangit.corestra.access.evaluate.EvaluationResult;
+import dev.nquangit.corestra.access.evaluate.ResponseView;
+import dev.nquangit.corestra.access.matrix.AccessTestCase;
+import dev.nquangit.corestra.access.matrix.ExpectedResult;
+import dev.nquangit.corestra.access.matrix.ResponseAssertion;
 import dev.nquangit.corestra.access.postcheck.PostCheckAssertion;
 import dev.nquangit.corestra.access.postcheck.PostCheckAssertionResult;
+import dev.nquangit.corestra.access.postcheck.PostCheckAssertionType;
 import dev.nquangit.corestra.access.postcheck.PostCheckRequest;
+import dev.nquangit.corestra.access.result.Verdict;
+import dev.nquangit.corestra.http.json.JsonPathSelector;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
-/** Evaluates post-check assertions against a captured response. */
+/** Evaluates post-check assertions, and a row's own response assertions, against a captured response. */
 final class PostCheckAssertions {
-    private static final ObjectMapper OBJECT_MAPPER = JsonMapper.builder().build();
-
     private PostCheckAssertions() {
     }
 
     static List<PostCheckAssertionResult> evaluate(PostCheckRequest postCheck, int statusCode, String rawResponse) {
-        ResponseSnapshot snapshot = ResponseSnapshot.from(statusCode, rawResponse);
+        return evaluate(postCheck.assertions(), statusCode, rawResponse);
+    }
+
+    static List<PostCheckAssertionResult> evaluate(List<PostCheckAssertion> assertions, int statusCode,
+                                                   String rawResponse) {
+        ResponseView snapshot = ResponseView.of(statusCode, rawResponse);
         ArrayList<PostCheckAssertionResult> results = new ArrayList<>();
-        for (PostCheckAssertion assertion : postCheck.assertions()) {
+        for (PostCheckAssertion assertion : assertions) {
             if (!assertion.enabled()) {
                 continue;
             }
@@ -38,31 +43,115 @@ final class PostCheckAssertions {
         return List.copyOf(results);
     }
 
-    private static AssertionEvaluation evaluateAssertion(PostCheckAssertion assertion, ResponseSnapshot snapshot) {
+    /**
+     * {@code evaluation} after the row's own enabled response assertions: a failed one counts like a failed
+     * post-check assertion (SUSPICIOUS on DENY/READ_ONLY/MASKED rows, otherwise REVIEW; ERROR stays).
+     */
+    static EvaluationResult rowChecked(EvaluationResult evaluation, AccessTestCase testCase, int statusCode,
+                                       String rawResponse) {
+        List<PostCheckAssertion> assertions = new ArrayList<>();
+        List<String> warnings = new ArrayList<>(evaluation.warnings());
+        for (ResponseAssertion assertion : testCase.assertions()) {
+            if (!assertion.enabled()) {
+                continue;
+            }
+            PostCheckAssertionType type = switch (assertion.type()) {
+                case STATUS_CODE -> PostCheckAssertionType.STATUS_CODE;
+                case BODY_CONTAINS -> PostCheckAssertionType.BODY_CONTAINS;
+                case BODY_NOT_CONTAINS -> PostCheckAssertionType.BODY_NOT_CONTAINS;
+                case HEADER_EXISTS -> PostCheckAssertionType.HEADER_EXISTS;
+                case HEADER_VALUE -> PostCheckAssertionType.HEADER_VALUE_CONTAINS;
+                case JSON_PATH -> assertion.expectedValue().isBlank()
+                        ? PostCheckAssertionType.JSON_PATH_EXISTS : PostCheckAssertionType.JSON_PATH_EQUALS;
+                case BODY_MATCHES_REGEX -> PostCheckAssertionType.BODY_MATCHES_REGEX;
+                case HEADER_MATCHES_REGEX -> PostCheckAssertionType.HEADER_VALUE_MATCHES_REGEX;
+                case JSON_PATH_MATCHES_REGEX -> PostCheckAssertionType.JSON_PATH_MATCHES_REGEX;
+                case CUSTOM -> null;
+            };
+            if (type == null) {
+                warnings.add("Assertion '" + assertion.name() + "' is CUSTOM and is not checked automatically");
+                continue;
+            }
+            assertions.add(new PostCheckAssertion(assertion.id(), assertion.name(), true, type,
+                    assertion.expression(), assertion.expectedValue(), false));
+        }
+        List<String> failures = evaluate(assertions, statusCode, rawResponse).stream()
+                .filter(result -> !result.passed())
+                .map(result -> "assertion '" + result.name() + "' failed (" + result.reason() + ")")
+                .toList();
+        if (failures.isEmpty()) {
+            return warnings.size() == evaluation.warnings().size()
+                    ? evaluation
+                    : new EvaluationResult(evaluation.verdict(), evaluation.reason(), warnings);
+        }
+        ExpectedResult expected = testCase.expected();
+        Verdict verdict = evaluation.verdict() == Verdict.ERROR ? Verdict.ERROR
+                : expected == ExpectedResult.DENY || expected == ExpectedResult.READ_ONLY
+                || expected == ExpectedResult.MASKED || evaluation.verdict() == Verdict.SUSPICIOUS
+                ? Verdict.SUSPICIOUS : Verdict.REVIEW;
+        return new EvaluationResult(verdict, evaluation.reason() + " Row " + String.join("; ", failures) + ".",
+                warnings);
+    }
+
+    private static AssertionEvaluation evaluateAssertion(PostCheckAssertion assertion, ResponseView snapshot) {
+        String expected = assertion.expectedValue();
         return switch (assertion.type()) {
             case STATUS_CODE -> statusMatches(snapshot.statusCode(), assertion);
-            case BODY_CONTAINS -> contains(snapshot.body(), assertion.expectedValue(), "body contains");
-            case BODY_NOT_CONTAINS -> notContains(snapshot.body(), assertion.expectedValue(), "body does not contain");
+            case BODY_CONTAINS -> contains(snapshot.body(), expected, "body contains");
+            case BODY_NOT_CONTAINS -> notContains(snapshot.body(), expected, "body does not contain");
             case HEADER_EXISTS -> new AssertionEvaluation(
                     snapshot.header(assertion.expression()).isPresent(),
                     "header exists: " + assertion.expression());
             case HEADER_VALUE_CONTAINS -> snapshot.header(assertion.expression())
-                    .map(value -> contains(value, assertion.expectedValue(), "header contains"))
+                    .map(value -> contains(value, expected, "header contains"))
                     .orElseGet(() -> new AssertionEvaluation(false, "header missing: " + assertion.expression()));
-            case JSON_PATH_EXISTS -> new AssertionEvaluation(
-                    jsonValue(snapshot, assertion.expression()).isPresent(),
-                    "JSON path exists: " + assertion.expression());
-            case JSON_PATH_EQUALS -> jsonValue(snapshot, assertion.expression())
-                    .map(node -> new AssertionEvaluation(
-                            jsonComparableValue(node).equals(assertion.expectedValue()),
-                            "JSON path equals " + assertion.expectedValue()))
-                    .orElseGet(() -> new AssertionEvaluation(false, "JSON path missing: " + assertion.expression()));
-            case JSON_PATH_NOT_EQUALS -> jsonValue(snapshot, assertion.expression())
-                    .map(node -> new AssertionEvaluation(
-                            !jsonComparableValue(node).equals(assertion.expectedValue()),
-                            "JSON path does not equal " + assertion.expectedValue()))
-                    .orElseGet(() -> new AssertionEvaluation(false, "JSON path missing: " + assertion.expression()));
+            case JSON_PATH_EXISTS -> json(snapshot, assertion, values -> new AssertionEvaluation(
+                    !values.isEmpty(), "JSON path exists: " + assertion.expression()));
+            // Every match counts: EQUALS passes when any match equals, NOT_EQUALS when none does.
+            case JSON_PATH_EQUALS -> json(snapshot, assertion, values -> values.isEmpty() ? missing(assertion)
+                    : new AssertionEvaluation(values.stream().anyMatch(node -> text(node).equals(expected)),
+                    "JSON path equals " + expected + matches(values)));
+            case JSON_PATH_NOT_EQUALS -> json(snapshot, assertion, values -> values.isEmpty() ? missing(assertion)
+                    : new AssertionEvaluation(values.stream().noneMatch(node -> text(node).equals(expected)),
+                    "JSON path does not equal " + expected + matches(values)));
+            case BODY_MATCHES_REGEX -> regex(snapshot.body(), expected, "body matches");
+            case HEADER_VALUE_MATCHES_REGEX -> snapshot.header(assertion.expression())
+                    .map(value -> regex(value, expected, "header matches"))
+                    .orElseGet(() -> new AssertionEvaluation(false, "header missing: " + assertion.expression()));
+            case JSON_PATH_MATCHES_REGEX -> json(snapshot, assertion, values -> {
+                if (values.isEmpty()) {
+                    return missing(assertion);
+                }
+                if (ResponseView.finds("", expected).isEmpty()) {
+                    return new AssertionEvaluation(false, "invalid or too slow regex: " + expected);
+                }
+                return new AssertionEvaluation(values.stream()
+                        .anyMatch(node -> ResponseView.finds(text(node), expected).orElse(false)),
+                        "JSON path matches " + expected + matches(values));
+            });
         };
+    }
+
+    private static AssertionEvaluation json(ResponseView snapshot, PostCheckAssertion assertion,
+                                            java.util.function.Function<List<JsonNode>, AssertionEvaluation> check) {
+        if (snapshot.notJson()) {
+            return new AssertionEvaluation(false, "response body is not JSON: " + assertion.expression());
+        }
+        return check.apply(snapshot.jsonValues(assertion.expression()));
+    }
+
+    private static AssertionEvaluation missing(PostCheckAssertion assertion) {
+        return new AssertionEvaluation(false, "JSON path missing: " + assertion.expression());
+    }
+
+    private static String matches(List<JsonNode> values) {
+        return values.size() > 1 ? " (" + values.size() + " matches)" : "";
+    }
+
+    private static AssertionEvaluation regex(String text, String regex, String label) {
+        Optional<Boolean> found = ResponseView.finds(text, regex);
+        return found.map(value -> new AssertionEvaluation(value, label + " " + regex))
+                .orElseGet(() -> new AssertionEvaluation(false, "invalid or too slow regex: " + regex));
     }
 
     private static AssertionEvaluation statusMatches(int statusCode, PostCheckAssertion assertion) {
@@ -104,82 +193,13 @@ final class PostCheckAssertions {
         return new AssertionEvaluation(!source.contains(expected), label + ": " + expected);
     }
 
-    private static Optional<JsonNode> jsonValue(ResponseSnapshot snapshot, String dotPath) {
-        if (dotPath == null || dotPath.isBlank()) {
-            return Optional.empty();
-        }
-        // Post-check assertions compare one value: use the first match of the shared path syntax
-        // (indexes, [*], $. prefix and implicit array fan-out), same as evaluation profiles.
-        return JsonPathSelector.select(snapshot.jsonBody(OBJECT_MAPPER).orElse(null), dotPath)
-                .stream()
-                .findFirst();
-    }
-
-    private static String jsonComparableValue(JsonNode node) {
+    private static String text(JsonNode node) {
         return JsonPathSelector.comparableText(node);
     }
+
     private record AssertionEvaluation(boolean passed, String reason) {
         private AssertionEvaluation {
             reason = Objects.requireNonNullElse(reason, "");
-        }
-    }
-
-    private static final class ResponseSnapshot {
-        private final int statusCode;
-        private final Map<String, String> headers;
-        private final String body;
-        private JsonNode parsedJson;
-        private boolean jsonParsed;
-
-        private ResponseSnapshot(int statusCode, Map<String, String> headers, String body) {
-            this.statusCode = statusCode;
-            this.headers = headers;
-            this.body = body;
-        }
-
-        private static ResponseSnapshot from(int statusCode, String rawResponse) {
-            String raw = Objects.requireNonNullElse(rawResponse, "");
-            String[] sections = raw.split("\\r?\\n\\r?\\n", 2);
-            String head = sections.length > 0 ? sections[0] : "";
-            String body = sections.length > 1 ? sections[1] : "";
-            LinkedHashMap<String, String> headers = new LinkedHashMap<>();
-            String[] lines = head.split("\\r?\\n");
-            for (int index = 1; index < lines.length; index++) {
-                String line = lines[index];
-                int colon = line.indexOf(':');
-                if (colon > 0) {
-                    headers.put(line.substring(0, colon).strip().toLowerCase(Locale.ROOT),
-                            line.substring(colon + 1).strip());
-                }
-            }
-            return new ResponseSnapshot(statusCode, Map.copyOf(headers), body);
-        }
-
-        private int statusCode() {
-            return statusCode;
-        }
-
-        private String body() {
-            return body;
-        }
-
-        private Optional<String> header(String name) {
-            if (name == null || name.isBlank()) {
-                return Optional.empty();
-            }
-            return Optional.ofNullable(headers.get(name.strip().toLowerCase(Locale.ROOT)));
-        }
-
-        private Optional<JsonNode> jsonBody(ObjectMapper objectMapper) {
-            if (!jsonParsed) {
-                jsonParsed = true;
-                try {
-                    parsedJson = objectMapper.readTree(body);
-                } catch (RuntimeException | java.io.IOException ignored) {
-                    parsedJson = null;
-                }
-            }
-            return Optional.ofNullable(parsedJson);
         }
     }
 }

@@ -129,6 +129,16 @@ public final class AuthInjectionRuleRenderer {
     }
 
     /**
+     * Removes the identity a request was captured with (the names {@code provider}'s rules and {@code profile}'s manual
+     * state set, plus well-known identity names) before that user's session is injected; the provider option
+     * "Strip captured identity".
+     */
+    public static InjectRule stripCapturedIdentityRule(AuthProfile profile, AuthProvider provider) {
+        return staticRule("strip-captured-identity", "Strip captured identity", InjectRule.Target.REQUEST_STRIP_IDENTITY, "",
+                identityScrubber(profile, provider).config(), InjectRule.WriteStrategy.OVERWRITE);
+    }
+
+    /**
      * The one rule of an Anonymous profile: removes {@code provider}'s auth material (every header, query parameter and
      * cookie name its injection rules set, AWS SigV4 headers) plus the well-known identity names ({@link IdentityScrubber}).
      * A deleted provider leaves the well-known names only.

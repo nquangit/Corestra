@@ -132,4 +132,63 @@ class RedactionServiceTest {
         assertEquals("<redacted>", service.redactValue("totp", "GEZDGNBVGY3TQOJQ"));
         assertEquals("alice", service.redactValue("username", "alice"));
     }
+
+    @Test
+    void sessionTokenSecretAndJwtNamesAreSensitiveIncludingSuffixes() {
+        RedactionService exports = new RedactionService();
+        RedactionService evidence = new RedactionService(DefaultSensitiveKeyMatcher.forEvidence(java.util.Set::of), null);
+
+        for (String name : List.of("X-Session-Token", "X-Amz-Security-Token", "token", "secret", "jwt", "client_secret")) {
+            assertTrue(exports.isSensitiveKey(name), name);
+            assertTrue(evidence.isSensitiveKey(name), name);
+        }
+        for (String name : List.of("X-Tenant-Token", "webhook-secret", "PHP-Session", "my_session", "confirmToken")) {
+            assertTrue(evidence.isSensitiveKey(name), name);
+            assertFalse(exports.isSensitiveKey(name), "exports keep scenario values: " + name);
+        }
+        RedactionService service = evidence;
+        for (String name : List.of("Accept", "Content-Type", "tokens", "session-count", "x-request-id")) {
+            assertFalse(service.isSensitiveKey(name), name);
+        }
+    }
+
+    @Test
+    void bodyFieldsEndingInTokenOrSecretAndJwtFieldsAreRedacted() {
+        String redacted = new RedactionService().redactHttpMessage(
+                "HTTP/1.1 200 OK\n\n{\"token\":\"t-1\",\"page_token\":\"p-2\",\"webhook_secret\":\"s-3\",\"jwt\":\"j-4\","
+                        + "\"tokenType\":\"Bearer\"}");
+
+        assertFalse(redacted.contains("t-1"));
+        assertFalse(redacted.contains("p-2"));
+        assertFalse(redacted.contains("s-3"));
+        assertFalse(redacted.contains("j-4"));
+        assertTrue(redacted.contains("\"tokenType\":\"Bearer\""));
+    }
+
+    @Test
+    void namesTheProjectsAuthProvidersInjectAreRedacted() {
+        dev.nquangit.corestra.auth.AuthProvider provider = new dev.nquangit.corestra.auth.AuthProvider("p", "Shop", "",
+                true, "login", "", "", List.of(
+                rule("h", dev.nquangit.corestra.auth.AuthInjectionLocation.HEADER, "X-Tenant-Key"),
+                rule("c", dev.nquangit.corestra.auth.AuthInjectionLocation.COOKIE, "shopper"),
+                rule("q", dev.nquangit.corestra.auth.AuthInjectionLocation.QUERY, "k")),
+                List.of(), List.of(), dev.nquangit.corestra.auth.AuthFallbackPolicy.LOGIN_ONLY,
+                dev.nquangit.corestra.auth.AuthRetryPolicy.NO_RETRY, 0L);
+        ProviderInjectedNames names = new ProviderInjectedNames(() -> List.of(provider));
+        RedactionService service = new RedactionService(DefaultSensitiveKeyMatcher.forEvidence(names), null);
+
+        assertEquals(java.util.Set.of("x-tenant-key", "shopper", "k"), names.get());
+        String redacted = service.redactHttpMessage("GET /a?k=v-1&page=2 HTTP/1.1\nX-Tenant-Key: v-2\nAccept: */*\n\n");
+        assertFalse(redacted.contains("v-1"));
+        assertFalse(redacted.contains("v-2"));
+        assertTrue(redacted.contains("page=2"));
+        assertTrue(redacted.contains("Accept: */*"));
+        assertFalse(new RedactionService().isSensitiveKey("X-Tenant-Key"));
+    }
+
+    private static dev.nquangit.corestra.auth.AuthInjectionRule rule(String id,
+            dev.nquangit.corestra.auth.AuthInjectionLocation location, String target) {
+        return new dev.nquangit.corestra.auth.AuthInjectionRule(id, id, true, location, target, "{{auth.v}}",
+                dev.nquangit.corestra.auth.AuthInjectionMode.OVERRIDE);
+    }
 }
