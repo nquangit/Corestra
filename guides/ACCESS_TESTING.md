@@ -409,6 +409,8 @@ Generator đề xuất bài test, không biết toàn bộ business policy. ADMI
 4. Plan chạy các row enabled **tuần tự**. Progress và **Copy Summary** tổng hợp kết quả.
 5. **Stop** yêu cầu dừng trước row kế tiếp; không coi nó là hủy tức thì HTTP request hiện tại.
 
+Trước row đầu tiên của plan live (không áp dụng cho Dry Run), Corestra kiểm tra mỗi actor của các row đã chọn một lần: login khi cần, rồi chạy validate flow của provider nếu có, login lại một lần nếu validate thất bại. Actor Anonymous và manual không được kiểm tra. Actor vẫn lỗi sẽ có toast cảnh báo và log trước khi row nào chạy; các row của actor đó được ghi `SKIPPED` / `NOT_RUN` kèm lý do (ví dụ "actor \"Bob\" failed the pre-run check (login failed: …)") thay vì gửi request với session đã chết, và không kích hoạt stop-on-first-error.
+
 Trong lúc plan chạy, các tab chỉnh cấu hình bị khóa. Matrix row duplicate không tự thay expected theo actor mới; luôn kiểm tra lại fields.
 
 ## 10. Chuyển sang workflow nâng cao
