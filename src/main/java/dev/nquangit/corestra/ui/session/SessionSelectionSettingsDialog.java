@@ -7,12 +7,12 @@ import dev.nquangit.corestra.session.SessionCriterionType;
 import dev.nquangit.corestra.session.SessionScopeMode;
 import dev.nquangit.corestra.session.SessionSelectionConfig;
 import dev.nquangit.corestra.ui.component.StyledButton;
+import dev.nquangit.corestra.ui.component.ChipField;
+import dev.nquangit.corestra.ui.component.ChipValues;
+import dev.nquangit.corestra.ui.component.SwitchBox;
 
 import javax.swing.*;
 import java.awt.*;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
 
 /** Edits project-wide live-request session selection independently of individual profiles. */
 final class SessionSelectionSettingsDialog extends JDialog {
@@ -27,17 +27,13 @@ final class SessionSelectionSettingsDialog extends JDialog {
     private SessionSelectionSettingsDialog(Component parent, ProjectSettingsRepository repository) {
         super(SwingUtilities.getWindowAncestor(parent), "Send with session — project settings", ModalityType.APPLICATION_MODAL);
         SessionSelectionConfig current = repository.load().sessionSelection();
-        JCheckBox enabled = new JCheckBox("Enable session selection for matching live requests", current.enabled());
+        JCheckBox enabled = new SwitchBox("Enable session selection for matching live requests", current.enabled());
         JComboBox<SessionScopeMode> mode = EnumLabels.combo(SessionScopeMode.values());
         mode.setSelectedItem(current.scope().mode());
         JTextField stripHeader = new JTextField(current.stripHeader(), 22);
         JSpinner timeout = new JSpinner(new SpinnerNumberModel(current.timeoutSeconds(), 1, 3600, 1));
-        Map<String, JCheckBox> tools = new LinkedHashMap<>();
-        JPanel toolOptions = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
-        for (String name : SessionSelectionConfig.SUPPORTED_TOOLS) {
-            JCheckBox box = new JCheckBox(name, current.toolTypes().contains(name));
-            tools.put(name, box); toolOptions.add(box);
-        }
+        ChipField tools = ChipField.toggle(SessionSelectionConfig.SUPPORTED_TOOLS).casing(ChipValues.Case.UPPER);
+        tools.setValues(current.toolTypes());
         model.load(current.scope());
         table.getColumnModel().getColumn(0).setCellEditor(new DefaultCellEditor(EnumLabels.combo(SessionCriterionType.values())));
         JPanel content = new JPanel(new BorderLayout(8, 10));
@@ -47,7 +43,7 @@ final class SessionSelectionSettingsDialog extends JDialog {
                 + " its tool filters still apply."));
         JPanel header = new JPanel(new GridLayout(0, 1, 0, 4));
         JPanel top = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-        top.add(enabled); top.add(new JLabel("Tools")); top.add(toolOptions);
+        top.add(enabled); top.add(new JLabel("Tools")); top.add(tools);
         header.add(top);
         JPanel options = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         options.add(new JLabel("Scope")); options.add(mode);
@@ -78,10 +74,8 @@ final class SessionSelectionSettingsDialog extends JDialog {
         save.addActionListener(event -> {
             try {
                 stopEditing(); timeout.commitEdit();
-                List<String> selectedTools = tools.entrySet().stream().filter(entry -> entry.getValue().isSelected())
-                        .map(Map.Entry::getKey).toList();
                 SessionSelectionConfig config = new SessionSelectionConfig(enabled.isSelected(),
-                        model.scope((SessionScopeMode) mode.getSelectedItem()), selectedTools,
+                        model.scope((SessionScopeMode) mode.getSelectedItem()), tools.getValues(),
                         (Integer) timeout.getValue(), stripHeader.getText(), repository.load().sessionSelection().pwnFoxColours());
                 repository.save(repository.load().withSessionSelection(config));
                 dispose();
