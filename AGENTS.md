@@ -267,7 +267,7 @@ Templates, Flow Targets, Evaluation Profiles, Matrix and Results tabs.
   (one column; hidden OK button `SAVE_BUTTON`, same validation, errors inline; Suggest reads the editor selection on click).
   Saves re-resolve flow/step/rule by id (`RuleEditSession`; deleted → inline problem + "Save as new rule"). Unsaved changes
   (`RuleEditorPage.state` snapshot) ask Save / Discard / Keep editing on Cancel/Esc, another step/flow (Keep re-selects it)
-  or another detail tab; `HotkeyAction.RULE_EDITOR_SAVE` (Ctrl+S). Manual Testing and Flow settings keep `RuleEditorDialog`.
+  or another detail tab; `HotkeyAction.RULE_EDITOR_SAVE` (Ctrl+S). Manual Testing uses the same page (`useInlineEditor`, detail-tab veto). Flow settings shared rules: `FlowSettingsPanel.RulesHost` (same page and questions, flow-change veto) implements `UnsavedChanges`, so the drawer stashes, shows "Not saved" and saves on Ctrl+S. `RuleSummaryPanel`'s dialog path (without `useInlineEditor`) has no production caller left.
 - Form dialogs go through `ui.component.FormDialogs.showForm`; inline-editable tables must commit
   on focus loss and on OK. Layouts must work in a ~1280x720 Burp window (`WrapLayout` toolbars,
   `StableSidebarSplitPane`, no large fixed preferred sizes).
