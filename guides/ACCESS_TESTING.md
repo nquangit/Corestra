@@ -306,7 +306,7 @@ Với provider flow-backed, live run sẽ acquire/refresh auth theo policy khi c
 | Bất kỳ | 3xx | REVIEW |
 | Bất kỳ | 5xx | ERROR |
 
-Các status khác cần review theo evaluator. `OK` cho row Expected DENY nghĩa là **đã bị chặn đúng mong đợi**, không phải request được phép truy cập. 401 do token hết hạn chưa chứng minh object authorization đúng; trước hết phải bảo đảm actor đã đăng nhập hợp lệ.
+Các status khác cần review theo evaluator. `OK` cho row Expected DENY nghĩa là **đã bị chặn đúng mong đợi**, không phải request được phép truy cập. 401 do token hết hạn chưa chứng minh object authorization đúng; trước hết phải bảo đảm actor đã đăng nhập hợp lệ. Vì vậy khi response cuối cùng (sau lần retry, hoặc khi policy là `NO_RETRY`) vẫn khớp Failure Rule của Auth Provider, verdict là `REVIEW` "Actor session invalid", không phải OK. Actor manual nhận `401` trên row DENY cũng ra `REVIEW`; actor Anonymous nhận `401` vẫn là OK.
 
 ### 7.2. Ứng dụng trả 200 dù không có quyền
 

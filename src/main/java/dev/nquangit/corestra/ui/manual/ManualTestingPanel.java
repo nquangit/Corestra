@@ -1088,6 +1088,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
             runLanes.values().removeIf(k -> !ids.contains(k.flowId()));
             laneCache.keySet().retainAll(ids); selectedLanes.keySet().retainAll(ids); laneStore.retainFlows(ids);
             markStore.retainFlows(ids);
+            breakpointsByFlow.keySet().retainAll(ids); swapEventsByFlow.keySet().retainAll(ids); viewStates.keySet().retainAll(ids);
             refreshLanes(); showProgress();
             showResponse(); updateSuggestions();
         } catch (RuntimeException e) {
