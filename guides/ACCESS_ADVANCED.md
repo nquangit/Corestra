@@ -262,13 +262,17 @@ Concurrency × Iterations là số target request; login/setup/post-check/teardo
 ## 7. Import Templates từ OpenAPI/Postman
 
 1. **Templates > Import Templates > Choose File**.
-2. Chọn Import Format hoặc auto-detect. Hỗ trợ OpenAPI 3.x JSON, Swagger/OpenAPI 2.0 JSON, Postman Collection v2.1 JSON; YAML cần chuyển sang JSON trước.
+2. Chọn Import Format hoặc auto-detect. Hỗ trợ OpenAPI 3.x và Swagger/OpenAPI 2.0 (JSON hoặc YAML), Postman Collection v2.1 JSON.
 3. Kiểm tra Default Scheme/Host/Port và Base Path Override. Defaults chỉ bù/điều chỉnh theo cấu hình import; review URL của từng request ở preview.
 4. Chọn Generate path param placeholders; bật Generate query param placeholders nếu muốn parameterize query.
 5. Review Generate body example placeholders và Include deprecated operations theo collection/spec.
 6. Parse rồi review danh sách template, warnings và mapping; chỉ lưu các mục muốn dùng.
 7. Tạo Data Profiles/Auth Profiles tương ứng; import không tạo đầy đủ actor và dữ liệu cho bạn.
 8. Chọn Template trong Matrix và Dry Run trước live baseline.
+
+OpenAPI: `$ref` nội bộ (`#/components/...`, `#/definitions/...`) được đọc; `$ref` ra file khác chỉ hiện warning và bị bỏ. Header parameter thành header, cookie parameter gộp vào một header `Cookie` (đều là placeholder; bỏ qua `Accept`, `Content-Type`, `Authorization` vì auth do provider gắn). Body ưu tiên JSON, rồi form urlencoded, rồi content type đầu tiên; không có example thì dựng từ schema. Field JSON kiểu số/boolean nhận placeholder có kiểu như `"{{legacy.amount|number}}"`, khi render bỏ dấu nháy (`100` chứ không phải `"100"`).
+
+Postman: biến ở host (`{{baseUrl}}`) lấy giá trị từ biến của collection (`variable`); base URL mang theo scheme, port và base path. Không có giá trị thì dùng import defaults kèm warning nêu host. Giữ `url.port`; path variable `/:accountId` thành placeholder (`{{data.accountId}}`).
 
 Ví dụ `/accounts/{accountId}` được parameterize thành path chứa `{{data.accountId}}`; Values của Data Profile phải có `accountId`. Postman `{{token}}` có thể được map thành `{{auth.accessToken}}`; biến không nhận diện được có thể sang `legacy.*` kèm warning. Đọc mapping thay vì cho rằng mọi biến đã có nguồn runtime.
 

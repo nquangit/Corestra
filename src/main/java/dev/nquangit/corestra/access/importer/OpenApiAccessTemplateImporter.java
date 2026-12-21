@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.MissingNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import dev.nquangit.corestra.access.id.AccessIdGenerator;
 import dev.nquangit.corestra.access.id.UuidAccessIdGenerator;
 import dev.nquangit.corestra.access.template.AccessRequestTemplate;
@@ -14,6 +15,7 @@ import dev.nquangit.corestra.access.template.AccessRequestTemplateAnalyzer;
 import dev.nquangit.corestra.access.template.OperationMetadata;
 import dev.nquangit.corestra.access.template.OperationType;
 import dev.nquangit.corestra.access.template.RequestTemplateHasher;
+import dev.nquangit.corestra.http.transform.JsonCast;
 import dev.nquangit.corestra.variable.DefaultRuntimeValueProvider;
 import dev.nquangit.corestra.variable.TemplateRenderer;
 import dev.nquangit.corestra.variable.VariableResolver;
@@ -21,20 +23,30 @@ import dev.nquangit.corestra.flow.StoredRequestTemplate;
 
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
- * Imports OpenAPI 3.x JSON and Swagger/OpenAPI 2.0 JSON documents into access templates.
+ * Imports OpenAPI 3.x and Swagger/OpenAPI 2.0 documents (JSON or YAML) into access templates. Local {@code $ref}s
+ * are followed; external ones are reported and left out.
  */
 public final class OpenApiAccessTemplateImporter implements AccessTemplateImporter {
     private static final List<String> METHODS = List.of("get", "post", "put", "patch", "delete", "head", "options");
+    private static final String FORM = "application/x-www-form-urlencoded";
+    // OpenAPI: header parameters with these names are ignored (the content type and auth come from elsewhere).
+    private static final Set<String> IGNORED_HEADER_PARAMETERS = Set.of("accept", "content-type", "authorization");
+    private static final int MAX_SCHEMA_DEPTH = 12;
+    private static final int MAX_REF_HOPS = 20;
 
     private final ObjectMapper objectMapper;
+    private final ObjectMapper yamlMapper = new ObjectMapper(new YAMLFactory());
     private final ImportedTemplateFactory templateFactory;
     private final ImportVariableMapper variableMapper;
 
@@ -83,22 +95,20 @@ public final class OpenApiAccessTemplateImporter implements AccessTemplateImport
         ImportOptions resolvedOptions = options == null ? ImportOptions.defaults() : options;
         List<ImportWarning> warnings = new ArrayList<>();
         List<ImportError> errors = new ArrayList<>();
-        if (source.format() == ImportFormat.OPENAPI_YAML) {
-            errors.add(new ImportError(source.name(), "OpenAPI YAML import is deferred in PR 22; use JSON input."));
-            return new ImportResult(List.of(), warnings, errors, 1);
-        }
-
+        boolean yaml = source.format() == ImportFormat.OPENAPI_YAML;
         JsonNode root;
         try {
-            root = objectMapper.readTree(source.content());
+            root = (yaml ? yamlMapper : objectMapper).readTree(source.content());
         } catch (JsonProcessingException exception) {
-            errors.add(new ImportError(source.name(), "Invalid OpenAPI JSON: " + exception.getOriginalMessage()));
+            errors.add(new ImportError(source.name(),
+                    "Invalid OpenAPI " + (yaml ? "YAML: " : "JSON: ") + exception.getOriginalMessage()));
             return new ImportResult(List.of(), warnings, errors, 1);
         }
-        if (!root.has("openapi") && !root.has("swagger")) {
-            errors.add(new ImportError(source.name(), "Document is not an OpenAPI or Swagger JSON document."));
+        if (root == null || (!root.has("openapi") && !root.has("swagger"))) {
+            errors.add(new ImportError(source.name(), "Document is not an OpenAPI or Swagger document."));
             return new ImportResult(List.of(), warnings, errors, 1);
         }
+        Refs refs = new Refs(root, warnings);
 
         Endpoint endpoint = endpoint(root, resolvedOptions, warnings);
         JsonNode paths = root.path("paths");
@@ -110,7 +120,7 @@ public final class OpenApiAccessTemplateImporter implements AccessTemplateImport
         List<AccessRequestTemplate> templates = new ArrayList<>();
         int[] skipped = new int[]{0};
         paths.fields().forEachRemaining(pathEntry -> importPath(
-                source,
+                refs,
                 resolvedOptions,
                 endpoint,
                 pathEntry.getKey(),
@@ -123,7 +133,7 @@ public final class OpenApiAccessTemplateImporter implements AccessTemplateImport
     }
 
     private void importPath(
-            ImportSource source,
+            Refs refs,
             ImportOptions options,
             Endpoint endpoint,
             String apiPath,
@@ -132,7 +142,8 @@ public final class OpenApiAccessTemplateImporter implements AccessTemplateImport
             List<ImportWarning> warnings,
             List<ImportError> errors,
             int[] skipped) {
-        List<JsonNode> inheritedParameters = parameters(pathItem.path("parameters"));
+        pathItem = refs.resolve(pathItem, apiPath);
+        List<JsonNode> inheritedParameters = parameters(refs, pathItem.path("parameters"), apiPath);
         for (Map.Entry<String, JsonNode> entry : iterable(pathItem.fields())) {
             String method = entry.getKey().toLowerCase(Locale.ROOT);
             if (!METHODS.contains(method)) {
@@ -148,10 +159,10 @@ public final class OpenApiAccessTemplateImporter implements AccessTemplateImport
             try {
                 Endpoint operationEndpoint = operationEndpoint(endpoint, operation, options, warnings, location);
                 List<JsonNode> operationParameters = new ArrayList<>(inheritedParameters);
-                operationParameters.addAll(parameters(operation.path("parameters")));
+                operationParameters.addAll(parameters(refs, operation.path("parameters"), location));
                 String pathAndQuery = buildPathAndQuery(apiPath, operationParameters, options, warnings, location);
-                RequestBody body = requestBody(operation, options, warnings, location);
-                List<String> headers = new ArrayList<>();
+                RequestBody body = requestBody(refs, operation, operationParameters, options, warnings, location);
+                List<String> headers = parameterHeaders(operationParameters, warnings, location);
                 body.contentTypeHeader().ifPresent(contentType -> headers.add("Content-Type: " + contentType));
                 StoredRequestTemplate request = new StoredRequestTemplate(
                         method.toUpperCase(Locale.ROOT),
@@ -292,13 +303,25 @@ public final class OpenApiAccessTemplateImporter implements AccessTemplateImport
     }
 
     private RequestBody requestBody(
+            Refs refs,
             JsonNode operation,
+            List<JsonNode> parameters,
             ImportOptions options,
             List<ImportWarning> warnings,
             String location) {
-        JsonNode requestBody = operation.path("requestBody");
+        JsonNode requestBody = refs.resolve(operation.path("requestBody"), location);
         if (requestBody.isMissingNode()) {
-            JsonNode bodyParameter = parameters(operation.path("parameters")).stream()
+            List<String> formFields = parameters.stream()
+                    .filter(parameter -> "formData".equals(parameter.path("in").asText("")))
+                    .map(parameter -> parameter.path("name").asText(""))
+                    .filter(name -> !name.isBlank())
+                    .toList();
+            if (!formFields.isEmpty()) {
+                ObjectNode fields = JsonNodeFactory.instance.objectNode();
+                formFields.forEach(name -> fields.put(name, ""));
+                return new RequestBody(formBody(fields, true, warnings, location), FORM);
+            }
+            JsonNode bodyParameter = parameters.stream()
                     .filter(parameter -> "body".equals(parameter.path("in").asText("")))
                     .findFirst()
                     .orElse(null);
@@ -306,7 +329,10 @@ public final class OpenApiAccessTemplateImporter implements AccessTemplateImport
                 return RequestBody.empty();
             }
             JsonNode example = bodyParameter.path("schema").path("example");
-            if (!example.isMissingNode()) {
+            if (example.isMissingNode()) {
+                example = sample(refs, bodyParameter.path("schema"), new ArrayList<>(), location);
+            }
+            if (example != null && !example.isMissingNode()) {
                 return new RequestBody(writeJson(placeholderizeExample(example, options, warnings, location)), "");
             }
             warnings.add(new ImportWarning(location, "Body parameter has no example; imported empty body."));
@@ -317,18 +343,157 @@ public final class OpenApiAccessTemplateImporter implements AccessTemplateImport
             warnings.add(new ImportWarning(location, "Request body content is missing or unsupported."));
             return RequestBody.empty();
         }
-        Map.Entry<String, JsonNode> contentEntry = content.fields().next();
-        String contentType = contentEntry.getKey();
-        JsonNode media = contentEntry.getValue();
+        String contentType = preferredContentType(content);
+        JsonNode media = content.path(contentType);
         JsonNode example = media.path("example");
         if (example.isMissingNode()) {
-            example = firstExampleValue(media.path("examples"));
+            example = firstExampleValue(refs, media.path("examples"), location);
         }
-        if (!example.isMissingNode()) {
-            return new RequestBody(writeJson(placeholderizeExample(example, options, warnings, location)), contentType);
+        boolean fromSchema = example.isMissingNode();
+        if (fromSchema) {
+            JsonNode sample = sample(refs, media.path("schema"), new ArrayList<>(), location);
+            example = sample == null ? MissingNode.getInstance() : sample;
         }
-        warnings.add(new ImportWarning(location, "Request body has no example; imported empty body."));
-        return new RequestBody("", contentType);
+        if (example.isMissingNode()) {
+            warnings.add(new ImportWarning(location, "Request body has no example or schema; imported empty body."));
+            return new RequestBody("", contentType);
+        }
+        if (isForm(contentType)) {
+            if (example.isObject()) {
+                return new RequestBody(formBody(example,
+                        fromSchema || options.generatePlaceholdersForRequestBodyExamples(), warnings, location),
+                        contentType);
+            }
+            warnings.add(new ImportWarning(location, "Form body example is not an object; imported empty body."));
+            return new RequestBody("", contentType);
+        }
+        JsonNode value = fromSchema
+                ? placeholderizeExample(example, true, warnings, location)
+                : placeholderizeExample(example, options.generatePlaceholdersForRequestBodyExamples(), warnings, location);
+        return new RequestBody(writeJson(value), contentType);
+    }
+
+    /** JSON first (it keeps value types), then a urlencoded form, then the first content type listed. */
+    private static String preferredContentType(JsonNode content) {
+        List<String> types = new ArrayList<>();
+        content.fieldNames().forEachRemaining(types::add);
+        return types.stream().filter(OpenApiAccessTemplateImporter::isJson).findFirst()
+                .or(() -> types.stream().filter(OpenApiAccessTemplateImporter::isForm).findFirst())
+                .orElse(types.getFirst());
+    }
+
+    private static boolean isJson(String contentType) {
+        String type = contentType.toLowerCase(Locale.ROOT);
+        return type.startsWith("application/json") || type.contains("+json");
+    }
+
+    private static boolean isForm(String contentType) {
+        return contentType.toLowerCase(Locale.ROOT).startsWith(FORM);
+    }
+
+    private String formBody(JsonNode fields, boolean placeholders, List<ImportWarning> warnings, String location) {
+        List<String> pairs = new ArrayList<>();
+        fields.fields().forEachRemaining(entry -> pairs.add(entry.getKey() + "=" + (placeholders
+                ? variableMapper.placeholderFor(entry.getKey(), warnings, location + " body")
+                : URLEncoder.encode(entry.getValue().isValueNode() ? entry.getValue().asText() : entry.getValue().toString(),
+                        StandardCharsets.UTF_8))));
+        return String.join("&", pairs);
+    }
+
+    /** Header parameters as header lines and cookie parameters as one Cookie header, all as placeholders. */
+    private List<String> parameterHeaders(List<JsonNode> parameters, List<ImportWarning> warnings, String location) {
+        List<String> headers = new ArrayList<>();
+        List<String> cookies = new ArrayList<>();
+        for (JsonNode parameter : parameters) {
+            String in = parameter.path("in").asText("");
+            String name = parameter.path("name").asText("");
+            if (name.isBlank()) {
+                continue;
+            }
+            if ("header".equals(in) && !IGNORED_HEADER_PARAMETERS.contains(name.toLowerCase(Locale.ROOT))) {
+                headers.add(name + ": " + variableMapper.placeholderFor(name, warnings, location + " header"));
+            } else if ("cookie".equals(in)) {
+                cookies.add(name + "=" + variableMapper.placeholderFor(name, warnings, location + " cookie"));
+            }
+        }
+        if (!cookies.isEmpty()) {
+            headers.add("Cookie: " + String.join("; ", cookies));
+        }
+        return headers;
+    }
+
+    /**
+     * A sample value built from a schema: its example, default or first enum value, else an empty string, 0 or false by
+     * type (the leaves become typed placeholders). A {@code $ref} already being expanded is left out, so recursive
+     * schemas end.
+     */
+    private JsonNode sample(Refs refs, JsonNode schema, List<String> expanding, String location) {
+        if (schema == null || schema.isMissingNode() || expanding.size() > MAX_SCHEMA_DEPTH) {
+            return null;
+        }
+        String ref = schema.path("$ref").asText("");
+        if (!ref.isEmpty()) {
+            if (expanding.contains(ref)) {
+                return null;
+            }
+            expanding.add(ref);
+            JsonNode resolved = sample(refs, refs.resolve(schema, location), expanding, location);
+            expanding.removeLast();
+            return resolved;
+        }
+        for (String key : List.of("example", "default")) {
+            if (schema.has(key)) {
+                return schema.get(key);
+            }
+        }
+        if (schema.path("enum").isArray() && !schema.path("enum").isEmpty()) {
+            return schema.path("enum").get(0);
+        }
+        for (String key : List.of("oneOf", "anyOf")) {
+            if (schema.path(key).isArray() && !schema.path(key).isEmpty()) {
+                return sample(refs, schema.path(key).get(0), expanding, location);
+            }
+        }
+        if (schema.path("allOf").isArray()) {
+            ObjectNode merged = JsonNodeFactory.instance.objectNode();
+            for (JsonNode part : schema.path("allOf")) {
+                JsonNode value = sample(refs, part, expanding, location);
+                if (value instanceof ObjectNode object) {
+                    merged.setAll(object);
+                }
+            }
+            return merged;
+        }
+        String type = schema.path("type").asText(schema.has("properties") ? "object" : "");
+        switch (type) {
+            case "object" -> {
+                ObjectNode object = JsonNodeFactory.instance.objectNode();
+                schema.path("properties").fields().forEachRemaining(entry -> {
+                    JsonNode value = sample(refs, entry.getValue(), expanding, location);
+                    if (value != null) {
+                        object.set(entry.getKey(), value);
+                    }
+                });
+                return object;
+            }
+            case "array" -> {
+                ArrayNode array = JsonNodeFactory.instance.arrayNode();
+                JsonNode item = sample(refs, schema.path("items"), expanding, location);
+                if (item != null) {
+                    array.add(item);
+                }
+                return array;
+            }
+            case "integer", "number" -> {
+                return JsonNodeFactory.instance.numberNode(0);
+            }
+            case "boolean" -> {
+                return JsonNodeFactory.instance.booleanNode(false);
+            }
+            default -> {
+                return JsonNodeFactory.instance.textNode("");
+            }
+        }
     }
 
     private JsonNode placeholderizeExample(
@@ -336,29 +501,44 @@ public final class OpenApiAccessTemplateImporter implements AccessTemplateImport
             ImportOptions options,
             List<ImportWarning> warnings,
             String location) {
-        if (!options.generatePlaceholdersForRequestBodyExamples()) {
+        return placeholderizeExample(example, options.generatePlaceholdersForRequestBodyExamples(), warnings, location);
+    }
+
+    private JsonNode placeholderizeExample(
+            JsonNode example,
+            boolean placeholders,
+            List<ImportWarning> warnings,
+            String location) {
+        if (!placeholders) {
             return example;
         }
         if (example.isObject()) {
             ObjectNode object = JsonNodeFactory.instance.objectNode();
             example.fields().forEachRemaining(entry -> {
                 if (entry.getValue().isValueNode()) {
-                    object.put(entry.getKey(), variableMapper.placeholderFor(entry.getKey(), warnings, location + " body"));
+                    object.put(entry.getKey(), typed(
+                            variableMapper.placeholderFor(entry.getKey(), warnings, location + " body"),
+                            JsonCast.forNode(entry.getValue())));
                 } else {
-                    object.set(entry.getKey(), placeholderizeExample(entry.getValue(), options, warnings, location));
+                    object.set(entry.getKey(), placeholderizeExample(entry.getValue(), true, warnings, location));
                 }
             });
             return object;
         }
         if (example.isArray()) {
             ArrayNode array = JsonNodeFactory.instance.arrayNode();
-            example.forEach(item -> array.add(placeholderizeExample(item, options, warnings, location)));
+            example.forEach(item -> array.add(placeholderizeExample(item, true, warnings, location)));
             return array;
         }
         return example;
     }
 
-    private JsonNode firstExampleValue(JsonNode examples) {
+    /** {@code {{key}}} → {@code {{key|number}}}: the renderers drop the quotes around it, keeping the JSON type. */
+    private static String typed(String placeholder, String cast) {
+        return cast == null ? placeholder : placeholder.substring(0, placeholder.length() - 2) + "|" + cast + "}}";
+    }
+
+    private JsonNode firstExampleValue(Refs refs, JsonNode examples, String location) {
         if (!examples.isObject()) {
             return MissingNode.getInstance();
         }
@@ -366,7 +546,7 @@ public final class OpenApiAccessTemplateImporter implements AccessTemplateImport
         if (!values.hasNext()) {
             return MissingNode.getInstance();
         }
-        return values.next().path("value");
+        return refs.resolve(values.next(), location).path("value");
     }
 
     private String writeJson(JsonNode value) {
@@ -377,12 +557,17 @@ public final class OpenApiAccessTemplateImporter implements AccessTemplateImport
         }
     }
 
-    private List<JsonNode> parameters(JsonNode parameters) {
+    private List<JsonNode> parameters(Refs refs, JsonNode parameters, String location) {
         if (!parameters.isArray()) {
             return List.of();
         }
         List<JsonNode> result = new ArrayList<>();
-        parameters.forEach(result::add);
+        for (JsonNode parameter : parameters) {
+            JsonNode resolved = refs.resolve(parameter, location);
+            if (!resolved.isMissingNode()) {
+                result.add(resolved);
+            }
+        }
         return result;
     }
 
@@ -445,6 +630,30 @@ public final class OpenApiAccessTemplateImporter implements AccessTemplateImport
     }
 
     private record Endpoint(String scheme, String host, int port, String basePath) {
+    }
+
+    /** Follows local {@code $ref}s ({@code #/...}) in one document; external or broken ones become missing nodes. */
+    private record Refs(JsonNode root, List<ImportWarning> warnings) {
+        JsonNode resolve(JsonNode node, String location) {
+            JsonNode current = node;
+            for (int hop = 0; current != null && current.isObject() && current.has("$ref"); hop++) {
+                String ref = current.path("$ref").asText("");
+                if (hop >= MAX_REF_HOPS) {
+                    warnings.add(new ImportWarning(location, "$ref chain too long or circular: " + ref));
+                    return MissingNode.getInstance();
+                }
+                if (!ref.startsWith("#/")) {
+                    warnings.add(new ImportWarning(location, "External $ref not followed: " + ref));
+                    return MissingNode.getInstance();
+                }
+                current = root.at(ref.substring(1));
+                if (current.isMissingNode()) {
+                    warnings.add(new ImportWarning(location, "Unresolved $ref: " + ref));
+                    return current;
+                }
+            }
+            return current == null ? MissingNode.getInstance() : current;
+        }
     }
 
     private record RequestBody(String body, String contentType) {

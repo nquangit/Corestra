@@ -493,8 +493,7 @@ Create templates in several ways:
 
 - Convert a FlowStep to an Access Template.
 - Add a FlowStep directly as a Matrix Target.
-- Import OpenAPI JSON.
-- Import Swagger/OpenAPI 2.0 JSON.
+- Import OpenAPI 3.x or Swagger/OpenAPI 2.0 (JSON or YAML).
 - Import Postman Collection v2.1 JSON.
 - Add a manual template.
 
@@ -517,12 +516,12 @@ Open **Access Testing > Templates** and click **Import Templates**.
 
 Supported formats:
 
-- OpenAPI 3.x JSON
-- Swagger/OpenAPI 2.0 JSON
+- OpenAPI 3.x JSON or YAML
+- Swagger/OpenAPI 2.0 JSON or YAML
 - Postman Collection v2.1 JSON
-- Auto-detect for supported JSON formats
+- Auto-detect for all of them
 
-YAML OpenAPI files are not imported in the current implementation. Convert YAML to JSON first.
+OpenAPI: local `$ref`s (`#/components/...`, `#/definitions/...`) are followed; external ones (`other.yaml#/...`) are listed as warnings and left out. Header parameters become headers and cookie parameters one `Cookie` header, all as placeholders (`Accept`, `Content-Type` and `Authorization` parameters are ignored: the auth provider sets auth). The body uses JSON when the operation offers it, else a urlencoded form, else the first content type; with no example it is built from the schema (recursive schemas stop at the repeated `$ref`). JSON number and boolean fields get typed placeholders such as `"{{legacy.amount|number}}"`, which render without quotes (`100`, not `"100"`).
 
 Import steps:
 
@@ -538,10 +537,11 @@ Import steps:
 
 Variable mapping examples:
 
-- `{{baseUrl}}` becomes `{{env.baseUrl}}`.
+- A `{{baseUrl}}` (or any variable) in the URL host is resolved from the collection's own variables (`variable` array); a base URL value brings its scheme, port and base path. With no value, the import defaults are used and a warning names the host. `url.port` is kept.
 - `{{token}}` becomes `{{auth.accessToken}}`.
 - `{{accountId}}` becomes `{{data.accountId}}`.
 - `{{requestId}}` becomes `{{runtime.uuid}}`.
+- Postman path variables (`/accounts/:accountId`) become placeholders (`{{data.accountId}}`).
 - Unknown variables become `{{legacy.name}}` with a warning.
 
 Postman pre-request scripts, tests, and auth helpers are not executed. Corestra records warnings instead.
@@ -806,7 +806,7 @@ Unexpected ALLOW or DENY verdict:
 Imported template looks wrong:
 
 - Review default scheme/host/base path.
-- Convert OpenAPI YAML to JSON before import.
+- Check warnings for external or unresolved `$ref`s and hosts with no collection value.
 - Check import warnings for unsupported scripts, auth helpers, missing servers, or unknown variables.
 
 ## 25. Safety Notes
