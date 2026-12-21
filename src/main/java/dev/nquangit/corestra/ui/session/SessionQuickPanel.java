@@ -37,6 +37,7 @@ import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import javax.swing.Timer;
 import java.awt.BorderLayout;
+import java.awt.CardLayout;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
@@ -74,6 +75,9 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
     private final Timer refreshSoon = new Timer(250, event -> refreshIfIdle());
     private final Timer clock = new Timer(30_000, event -> refreshIfIdle());
     private Consumer<String> alertListener;
+    private JPanel liveBar;
+    private dev.nquangit.corestra.ui.component.SegmentedControl<String> pages;
+    private AutoCloseable decisionsView;
 
     /**
      * @param openProfile selects the root Session Handler tab and the profile with this id
@@ -123,11 +127,34 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
         return new Status(health.label(now), health.paused() ? UiPalette.Tone.BAD : UiPalette.Tone.WARN);
     }
 
+    /**
+     * Adds the "Why this session" page: a Sessions | Why this session switch in the top bar swaps the profile rows for
+     * {@code view}. Closed with this panel when it is {@link AutoCloseable}.
+     */
+    public void addDecisionsView(JComponent view) {
+        Component profiles = ((BorderLayout) getLayout()).getLayoutComponent(BorderLayout.CENTER);
+        JPanel cards = new JPanel(new CardLayout());
+        cards.add(profiles, "profiles");
+        cards.add(view, "why");
+        add(cards, BorderLayout.CENTER);
+        pages = new dev.nquangit.corestra.ui.component.SegmentedControl<String>()
+                .addSegment("profiles", "Sessions", "Session profiles: switch, bind, authenticate")
+                .addSegment("why", "Why this session", "The last live requests: which session each got, why, and what happened");
+        pages.setSelected("profiles");
+        pages.addChangeListener(page -> ((CardLayout) cards.getLayout()).show(cards, page));
+        liveBar.add(pages);
+        if (view instanceof AutoCloseable closeable) decisionsView = closeable;
+        revalidate();
+    }
+
     @Override
     public void close() {
         sessions.removeProfileChangeListener(listener);
         refreshSoon.stop();
         clock.stop();
+        if (decisionsView != null) {
+            try { decisionsView.close(); } catch (Exception ignored) { /* nothing to release beyond listeners */ }
+        }
     }
 
     private JComponent buildLiveBar() {
@@ -137,7 +164,7 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
                 + "Testing sends are not affected. Saved with the project."));
         liveSwitch.addActionListener(event -> setLive(liveSwitch.isSelected()));
         liveNote.setForeground(UiPalette.muted());
-        JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        JPanel bar = liveBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
         bar.add(liveSwitch);
         bar.add(liveNote);
         bar.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, UiPalette.hairline()));

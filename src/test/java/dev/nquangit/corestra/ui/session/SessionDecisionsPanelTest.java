@@ -1,0 +1,48 @@
+package dev.nquangit.corestra.ui.session;
+
+import dev.nquangit.corestra.integration.SessionDecisions;
+import org.junit.jupiter.api.Test;
+
+import javax.swing.SwingUtilities;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class SessionDecisionsPanelTest {
+    private static SessionDecisions.Decision decision(int id, String profile, String selected) {
+        return new SessionDecisions.Decision(0, 0L, id, "Proxy", "GET /a" + id, "example.com", profile, selected,
+                "scope: Burp target scope", profile == null ? "sent without session" : "sent with session",
+                List.of("Bearer"), List.of("Rule 'CSRF' did not match"), id == 2 ? "session lost, re-login, resent" : null,
+                null, null);
+    }
+
+    @Test
+    void listsNewestFirstAndFiltersBySession() throws Exception {
+        SessionDecisions log = new SessionDecisions();
+        log.record(decision(1, "Alice", null));
+        log.record(decision(2, "Bob", "Alice"));
+        log.record(decision(3, null, null));
+        SessionDecisionsPanel[] panel = new SessionDecisionsPanel[1];
+        SwingUtilities.invokeAndWait(() -> panel[0] = new SessionDecisionsPanel(log, null));
+
+        assertEquals(3, panel[0].rowCount());
+        assertEquals("GET /a3", panel[0].cell(0, 2));
+        assertEquals("Alice ⇄ Bob", panel[0].cell(1, 3));
+        assertEquals("sent with session · session lost, re-login, resent", panel[0].cell(1, 5));
+        SwingUtilities.invokeAndWait(() -> panel[0].setFilter("Bob"));
+        assertEquals(1, panel[0].rowCount());
+        SwingUtilities.invokeAndWait(() -> panel[0].setFilter(SessionDecisionsPanel.NONE));
+        assertEquals("none", panel[0].cell(0, 3));
+        panel[0].close();
+    }
+
+    @Test
+    void whyTextNamesEveryPart() {
+        String text = SessionDecisionsPanel.describe(decision(2, "Bob", "Alice"));
+        assertTrue(text.contains("Session: Alice ⇄ Bob"), text);
+        assertTrue(text.contains("Why: scope: Burp target scope"), text);
+        assertTrue(text.contains("Not applied: Rule 'CSRF' did not match"), text);
+        assertTrue(text.contains("Response: session lost, re-login, resent"), text);
+    }
+}

@@ -122,6 +122,21 @@ public final class SessionScopeCriterion {
         return value != null && (pattern.isBlank() || found(value));
     }
 
+    /** One line for the Sessions view, e.g. "Header X-Corestra-User ~ ^Bob$" or "Host (any)". */
+    public String describe() {
+        String label = switch (type) {
+            case METHOD -> "Method";
+            case HOST -> "Host";
+            case PORT -> "Port";
+            case PROTOCOL -> "Protocol";
+            case PATH -> "Path";
+            case HEADER -> "Header " + selector;
+            case BODY -> "Body";
+            case JSON_PATH -> "JSON " + selector;
+        };
+        return pattern.isBlank() ? label + (type == SessionCriterionType.HEADER ? " present" : " (any)") : label + " ~ " + pattern;
+    }
+
     private boolean found(String value) {
         return dev.nquangit.corestra.http.Regexes.find(compiledPattern, value, false,
                 dev.nquangit.corestra.diagnostics.CorestraLog.Area.SESSION, "Session scope");

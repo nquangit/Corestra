@@ -9,6 +9,7 @@ import burp.api.montoya.http.handler.RequestToBeSentAction;
 import burp.api.montoya.http.handler.ResponseReceivedAction;
 import burp.api.montoya.http.message.requests.HttpRequest;
 import burp.api.montoya.http.message.responses.HttpResponse;
+import burp.api.montoya.http.handler.RequestAction;
 import dev.nquangit.corestra.auth.LiveResendPolicy;
 import dev.nquangit.corestra.session.LiveAuthRecovery;
 import dev.nquangit.corestra.diagnostics.CorestraLog;
@@ -57,6 +58,7 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
     private final Predicate<SessionTrafficContext> captureSession;
     private CorestraTrafficOrigin origin;
     private volatile java.util.function.BooleanSupplier livePaused = () -> false;
+    private volatile SessionDecisions decisions;
 
     /**
      * Creates a Session Handler HTTP integration.
@@ -127,11 +129,64 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
     public RequestToBeSentAction handleHttpRequestToBeSent(HttpRequestToBeSent requestToBeSent) {
         // Everything logged here, including a login this request triggers, carries the message's L-<id> trace.
         try (LogTrace.Scope ignored = openTrace(requestToBeSent::messageId)) {
-            return handleRequest(requestToBeSent);
+            Pending decision = new Pending();
+            RequestToBeSentAction action = handleRequest(requestToBeSent, decision);
+            recordDecision(requestToBeSent, decision, action);
+            return action;
         }
     }
 
-    private RequestToBeSentAction handleRequest(HttpRequestToBeSent requestToBeSent) {
+    /** What {@link #handleRequest} decided, for the Sessions view's "Why this session" page; null why = not recorded. */
+    private static final class Pending {
+        String why;
+        String profileId;
+        String selectedId;
+        String outcome;
+        List<String> rules = List.of();
+        List<String> skipped = List.of();
+        HttpResponse response;
+    }
+
+    /** Where "Why this session" entries go; null = not recorded. */
+    public void setDecisions(SessionDecisions decisions) {
+        this.decisions = decisions;
+    }
+
+    private void recordDecision(HttpRequestToBeSent request, Pending pending, RequestToBeSentAction action) {
+        SessionDecisions log = decisions;
+        if (log == null || pending.why == null) return;
+        try {
+            RequestAction kind = action == null ? RequestAction.CONTINUE : action.action();
+            String outcome = pending.outcome != null ? pending.outcome : switch (kind) {
+                case DROP -> "dropped";
+                case SPOOF_RESPONSE -> "stopped: Corestra response";
+                case CONTINUE -> pending.profileId == null ? "sent without session" : "sent with session";
+            };
+            String profile = pending.profileId == null ? null : profileName(pending.profileId);
+            String selected = pending.selectedId == null || pending.selectedId.equals(pending.profileId) ? null
+                    : profileName(pending.selectedId);
+            log.record(new SessionDecisions.Decision(0, clock.millis(), request.messageId(),
+                    request.toolSource().toolType().toolName(), request.method() + " " + requestPath(request),
+                    request.httpService() == null ? "" : request.httpService().host(), profile, selected, pending.why,
+                    outcome, pending.rules, pending.skipped, null,
+                    kind == RequestAction.CONTINUE ? action.request() : null, pending.response));
+        } catch (RuntimeException ignored) { /* The view must not affect live traffic. */ }
+    }
+
+    /** How the request's session was picked, in words. */
+    private static String why(HttpRequestToBeSent request, SessionTrafficContext context, SessionProfile profile) {
+        Optional<String> actor = SessionManager.actorHeader(context);
+        if (actor.isPresent()) {
+            String colour = request.hasHeader(SessionManager.ACTOR_HEADER) ? null
+                    : request.headerValue(SessionManager.PWNFOX_HEADER);
+            return (colour == null ? "" : "PwnFox " + colour.strip() + " → ") + SessionManager.ACTOR_HEADER + ": " + actor.get();
+        }
+        if (profile == null) return "no session profile matches";
+        if (profile.isGeneral()) return "General (no other profile matched)";
+        return "scope: " + profile.scope().matchReason(context);
+    }
+
+    private RequestToBeSentAction handleRequest(HttpRequestToBeSent requestToBeSent, Pending decision) {
         boolean choosingSession = false;
         try {
             takeGeneration(requestToBeSent.messageId());
@@ -148,15 +203,18 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                                 : SessionGuard.isActive() ? "inside a Corestra session/auth run (guard)" : "Auto Trigger proxy pipeline"));
                 return RequestToBeSentAction.continueWith(withoutActorHeader(requestToBeSent));
             }
+            decision.why = "live session handling is paused (Sessions view)";
             if (livePaused.getAsBoolean()) {
                 debug("Skipped: live session handling is paused", () -> CorestraLog.details("Request", describe(requestToBeSent)));
                 return RequestToBeSentAction.continueWith(withoutActorHeader(requestToBeSent));
             }
+            decision.why = "error before a session was chosen";
             // A mapped PwnFox colour names its user like X-Corestra-User (SessionManager.withPwnFoxActor).
             SessionTrafficContext context = sessionManager.withPwnFoxActor(requestContext(requestToBeSent));
             boolean extension = requestToBeSent.toolSource().toolType() == ToolType.EXTENSIONS;
             if (extension && origin == null) { // without the origin tracker Corestra's own sends look like foreign ones
                 debug("Skipped: EXTENSIONS tool traffic", () -> CorestraLog.details("Request", describe(requestToBeSent)));
+                decision.why = "requests from other extensions are not handled here";
                 return RequestToBeSentAction.continueWith(withoutActorHeader(requestToBeSent));
             }
             // An Auto Trigger rule that inherits the session keeps its legacy path: any matching profile, whatever its sources.
@@ -166,12 +224,14 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
             SessionInjectionPlan plan;
             String selectedId;
             if (choosingSession) {
+                decision.why = "Send with session: chosen in the dialog";
                 plan = sessionSelector.choose(context, choiceConfig);
                 if (closed) throw new InteractionAbortedException("Extension unloaded while selecting a session");
                 selectedId = plan.profileId();
             } else {
                 SessionProfileSelection selection = inheritedByTrigger
                         ? sessionManager.selectProfile(context) : sessionManager.selectLiveProfile(context);
+                decision.why = why(requestToBeSent, context, selection.profile().orElse(null));
                 if (selection.profile().isEmpty()) {
                     Optional<String> actorProblem = sessionManager.unmatchedActorProblem(context);
                     if (actorProblem.isPresent()) { // asked for a user Corestra cannot send as: never send another one
@@ -179,21 +239,30 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                         log(CorestraLog.Level.WARN, "Request stopped: " + SessionManager.ACTOR_HEADER + ": " + actor
                                 + " — " + actorProblem.get(), () -> CorestraLog.details("Request", describe(requestToBeSent),
                                 "Message", requestToBeSent.messageId()));
-                        return RequestToBeSentAction.spoof(notReadyResponse("no session for " + SessionManager.ACTOR_HEADER
-                                + ": " + actor, actorProblem.get()));
+                        decision.outcome = "stopped: Corestra 503 (" + actorProblem.get() + ")";
+                        decision.response = notReadyResponse("no session for " + SessionManager.ACTOR_HEADER
+                                + ": " + actor, actorProblem.get());
+                        return RequestToBeSentAction.spoof(decision.response);
                     }
                     debug("Skipped: no session profile matches", () -> CorestraLog.details("Request", describe(requestToBeSent),
                             "Tool", context.toolTypeName() + " (a profile applies only to the sources ticked under Scope > Requests from)"));
                     noteDebug(requestToBeSent.messageId(), ResponseDebugHeaders.Note.none(context.toolTypeName()));
+                    decision.why = "no session profile matches this " + requestToBeSent.toolSource().toolType().toolName()
+                            + " request";
                     return RequestToBeSentAction.continueWith(withoutActorHeader(requestToBeSent));
                 }
                 selectedId = selection.profile().orElseThrow().id();
                 plan = sessionManager.prepareInjectionRules(selection.profile().orElseThrow(), context);
+                decision.profileId = plan.profileId();
+                decision.selectedId = selectedId;
                 if (!plan.ready()) {
-                    RequestToBeSentAction stopped = notReady(plan, requestToBeSent);
+                    RequestToBeSentAction stopped = notReady(plan, requestToBeSent, decision);
                     if (stopped != null) return stopped;
+                    decision.outcome = "sent anyway: session not ready (" + plan.notReady() + ")";
                 }
             }
+            decision.profileId = plan.profileId();
+            decision.selectedId = selectedId;
             List<InjectRule> rules = plan.rules();
             MutableHttpRequest mutable = new MutableHttpRequest(
                     requestToBeSent.method() + " " + requestPath(requestToBeSent) + " "
@@ -208,6 +277,7 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                 HttpRequest stripped = withoutActorHeader(requestToBeSent);
                 rememberGeneration(requestToBeSent.messageId(), plan, context, stripped);
                 debugApplied("Session selected; nothing to inject", plan, requestToBeSent);
+                if (decision.outcome == null) decision.outcome = "sent with session (nothing to inject)";
                 return RequestToBeSentAction.continueWith(stripped);
             }
             RequestMutationResult mutated = rules.isEmpty()
@@ -216,6 +286,8 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                     ? injectionService.applyRequired(rules, java.util.Map.of(), templated)
                     : injectionService.apply(rules, java.util.Map.of(), templated);
             warnProblems(mutated, plan.profileId(), requestToBeSent.messageId());
+            decision.rules = rules.stream().map(rule -> rule.name().isBlank() ? String.valueOf(rule.target()) : rule.name()).toList();
+            decision.skipped = mutated.problems();
             noteDebug(requestToBeSent.messageId(), debugNote(plan, selectedId, choosingSession, context,
                     rules.size() - mutated.problems().size(), mutated.problems(), templated != mutable));
             HttpRequest modified = HttpRequestMutationAdapter.apply(requestToBeSent, mutated);
@@ -226,12 +298,16 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
             return RequestToBeSentAction.continueWith(modified);
         } catch (InteractionAbortedException exception) {
             reportStopped(exception.getMessage());
+            decision.outcome = "dropped (" + exception.getMessage() + ")";
             return RequestToBeSentAction.drop();
         } catch (RuntimeException failure) {
             if (choosingSession) {
                 reportStopped("Selected session could not be applied; request stopped");
+                decision.outcome = "dropped (the selected session could not be applied)";
                 return RequestToBeSentAction.drop();
             }
+            decision.profileId = null;
+            decision.outcome = "sent without session (error: " + failure.getMessage() + ")";
             try {
                 log(CorestraLog.Level.ERROR, "Request sent without session: " + describe(requestToBeSent),
                         () -> CorestraLog.details("Message", requestToBeSent.messageId(), "Error", CorestraLog.describe(failure)));
@@ -245,7 +321,7 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
      * A request whose session is not ready: by the profile's live policy, a Corestra error response (default), a drop,
      * or null to send it anyway (WARN). Never sends the captured or stale identity unless the user chose to.
      */
-    private RequestToBeSentAction notReady(SessionInjectionPlan plan, HttpRequestToBeSent request) {
+    private RequestToBeSentAction notReady(SessionInjectionPlan plan, HttpRequestToBeSent request, Pending decision) {
         String name = profileName(plan.profileId());
         LiveResendPolicy.NotReady action = sessionManager.liveResendPolicy(plan.profileId())
                 .map(live -> live.policy().notReady()).orElse(LiveResendPolicy.NotReady.BLOCK);
@@ -257,8 +333,14 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
         log(CorestraLog.Level.WARN, verb + ": session '" + name + "' not ready (" + plan.notReady() + ")",
                 () -> CorestraLog.details("Request", describe(request), "Message", request.messageId(),
                         "When not ready", action, "Change it", "Live traffic > When the session is not ready"));
+        decision.outcome = switch (action) {
+            case BLOCK -> "stopped: Corestra 503 (session not ready: " + plan.notReady() + ")";
+            case DROP -> "dropped (session not ready: " + plan.notReady() + ")";
+            case SEND -> null;
+        };
         return switch (action) {
-            case BLOCK -> RequestToBeSentAction.spoof(notReadyResponse("session '" + name + "' not ready", plan.notReady()));
+            case BLOCK -> RequestToBeSentAction.spoof(decision.response =
+                    notReadyResponse("session '" + name + "' not ready", plan.notReady()));
             case DROP -> RequestToBeSentAction.drop();
             case SEND -> null;
         };
@@ -401,7 +483,12 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
         // Re-login and resend run inside the message's trace, so the auth flow's entries carry L-<id> too.
         try (LogTrace.Scope ignored = openTrace(responseReceived::messageId)) {
             ResponseReceivedAction action = handleResponse(responseReceived);
-            return withDebugHeaders(action, responseReceived.messageId());
+            ResponseReceivedAction decorated = withDebugHeaders(action, responseReceived.messageId());
+            SessionDecisions log = decisions;
+            if (log != null && decorated != null && decorated.response() != null) {
+                log.update(responseReceived.messageId(), entry -> entry.withResponse(decorated.response()));
+            }
+            return decorated;
         }
     }
 
@@ -425,6 +512,8 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
     }
 
     private void noteRelogin(int messageId, String note) {
+        SessionDecisions log = decisions;
+        if (log != null) log.update(messageId, entry -> entry.withRelogin(note));
         if (!ResponseDebugHeaders.isEnabled()) return;
         synchronized (debugNotes) {
             reloginNotes.put(messageId, note);

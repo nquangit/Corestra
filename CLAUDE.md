@@ -78,7 +78,11 @@ Corestra is shown, opens top-centre; also the search button at the top of the ra
   (5 s while a login fails). Login health (`session.SessionHealth`, runtime only, `SessionManager.health/retryNow`, event
   `HEALTH_CHANGED`): failed on-demand/live/scheduled logins, a resent request that still matches a failure rule
   (`checkResentResponse`) or ≥5 re-logins/min back off 30 s doubling to 5 min, paused after 5 in a row; pill
-  `healthStatus` + "Retry now"; rail note via `setAlertListener` (bootstrap; replaces `setPausedListener`).
+  `healthStatus` + "Retry now"; rail note via `setAlertListener` (installed by `CorestraRootPanel.installSessions`).
+  "Why this session" page (`SessionQuickPanel.addDecisionsView` → `ui.session.SessionDecisionsPanel`, switch Sessions | Why this session):
+  `integration.SessionDecisions` ring buffer (200, runtime only) filled by `CorestraSessionHttpHandler` (`setDecisions`; one
+  `Pending` per request: why via `SessionScope.matchReason`, outcome, rules, problems, spoofed 503; response side adds
+  relogin note + final response); Corestra-origin/closed requests are not recorded.
   Fail-closed: `SessionInjectionPlan.notReady` (login failed / backing off with an expired session / rule without value,
   profiles with authentication only) → `LiveResendPolicy.notReady` BLOCK (default, `RequestToBeSentAction.spoof` 503
   "Corestra: session … not ready") | DROP | SEND. An `X-Corestra-User` no enabled profile matches never falls back to

@@ -109,6 +109,16 @@ public final class SessionScope {
         return new SessionScope(mode, criteria, rules, tools);
     }
 
+    /** Why {@code context} is in this scope, for the Sessions view: "Burp target scope", "Host ~ ^api$ · rule 'Admin'". */
+    public String matchReason(SessionTrafficContext context) {
+        if (mode == SessionScopeMode.BURP_TARGET_SCOPE) return "Burp target scope";
+        List<String> parts = new ArrayList<>();
+        criteria.forEach(criterion -> parts.add(criterion.describe()));
+        rules.stream().filter(rule -> rule.matches(context)).findFirst()
+                .ifPresent(rule -> parts.add("rule '" + rule.name() + "'"));
+        return parts.isEmpty() ? "every request" : String.join(" · ", parts);
+    }
+
     /** Matches shared criteria AND any alternative, or just shared criteria when no alternatives exist. */
     public boolean matches(SessionTrafficContext context) {
         Objects.requireNonNull(context, "context");
