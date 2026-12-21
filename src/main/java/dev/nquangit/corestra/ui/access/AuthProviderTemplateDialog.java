@@ -45,6 +45,7 @@ final class AuthProviderTemplateDialog {
     final JTextField scope = new JTextField(28);
     final JTextField audience = new JTextField(28);
     final JComboBox<ClientAuth> clientAuth = EnumLabels.combo(ClientAuth.values());
+    final javax.swing.JCheckBox sessionLostOn403 = new javax.swing.JCheckBox("401, and also 403 (only if 403 means an expired token)");
     final WrappedText hint = new WrappedText("", 520);
     final JLabel error = new JLabel(" ");
     final JPanel form = new JPanel(new BorderLayout(0, 8));
@@ -68,6 +69,10 @@ final class AuthProviderTemplateDialog {
         row(fields, "Scope", scope, false);
         row(fields, "Audience", audience, false);
         row(fields, "Client authentication", clientAuth, false);
+        row(fields, "Session lost on", sessionLostOn403, false);
+        sessionLostOn403.setToolTipText(dev.nquangit.corestra.ui.component.Tooltips.text("401 always counts as a lost "
+                + "session. Tick only when this API answers 403 for an expired token: a 403 that is a correct denial would "
+                + "then log in again, resend, and mark Access DENY rows \"Actor session invalid\"."));
         clientSecret.setToolTipText("Empty for a public client (the client id is sent in the body)");
         audience.setToolTipText("Optional audience parameter (Auth0, some gateways)");
         form.add(fields, BorderLayout.NORTH);
@@ -102,7 +107,8 @@ final class AuthProviderTemplateDialog {
     OAuthTemplates.Result generate() {
         return OAuthTemplates.generate(new OAuthTemplates.Inputs(name.getText(), selected(grant), tokenUrl.getText(),
                 clientId.getText(), clientSecret.getText(), scope.getText(), audience.getText(), selected(clientAuth),
-                authorizeUrl.getText(), redirectUri.getText(), selected(codeMode)), () -> UUID.randomUUID().toString());
+                authorizeUrl.getText(), redirectUri.getText(), selected(codeMode), sessionLostOn403.isSelected()),
+                () -> UUID.randomUUID().toString());
     }
 
     private void updateFields() {
@@ -127,6 +133,21 @@ final class AuthProviderTemplateDialog {
         } + " Everything stays editable: flows in Flowise, rules in the provider.");
     }
 
+    /** Fills the endpoints read from {@code url}; warns (and logs) when one is on another host than the issuer's. */
+    void applyDiscovered(String url, OidcDiscovery.Endpoints endpoints) {
+        tokenUrl.setText(endpoints.tokenEndpoint());
+        if (!endpoints.authorizationEndpoint().isBlank()) authorizeUrl.setText(endpoints.authorizationEndpoint());
+        Optional<String> warning = OidcDiscovery.crossHostWarning(url, endpoints);
+        error.setText(warning.orElse(" "));
+        String details = CorestraLog.details("Token endpoint", endpoints.tokenEndpoint(),
+                "Authorization endpoint", endpoints.authorizationEndpoint());
+        if (warning.isPresent()) {
+            CorestraLog.warn(CorestraLog.Area.AUTH, "Auth Providers", warning.get(), details);
+        } else {
+            CorestraLog.info(CorestraLog.Area.AUTH, "Auth Providers", "Read the OpenID configuration of " + url, details);
+        }
+    }
+
     private void discover(Function<String, String> fetcher) {
         String url;
         try {
@@ -145,13 +166,7 @@ final class AuthProviderTemplateDialog {
             @Override protected void done() {
                 discover.setEnabled(true);
                 try {
-                    OidcDiscovery.Endpoints endpoints = get();
-                    tokenUrl.setText(endpoints.tokenEndpoint());
-                    if (!endpoints.authorizationEndpoint().isBlank()) authorizeUrl.setText(endpoints.authorizationEndpoint());
-                    error.setText(" ");
-                    CorestraLog.info(CorestraLog.Area.AUTH, "Auth Providers", "Read the OpenID configuration of "
-                            + url, CorestraLog.details("Token endpoint", endpoints.tokenEndpoint(),
-                            "Authorization endpoint", endpoints.authorizationEndpoint()));
+                    applyDiscovered(url, get());
                 } catch (InterruptedException interrupted) {
                     Thread.currentThread().interrupt();
                 } catch (java.util.concurrent.ExecutionException failure) {
