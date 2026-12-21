@@ -413,6 +413,7 @@ public final class CorestraBootstrap {
         CorestraRootPanel rootPanel = new CorestraRootPanel(
                 flowisePanel, projectPanel, authenticationPanel, sessionHandlerPanel, accessTestingPanel, api);
 
+        registry.registerCloseable(rootPanel::closeDrawers); // no drawer (or its timers, forms) outlives unload
         rootPanel.installManualTesting(manualPanel, api);
 
         // Watch: before/after state probes around Repeater requests, configured in its own tab.
