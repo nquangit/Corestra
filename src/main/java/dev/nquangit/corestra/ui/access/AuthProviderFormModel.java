@@ -30,6 +30,7 @@ final class AuthProviderFormModel {
     private final AuthKeepAliveConfig keepAlive;
     private final List<ExtractRule> liveExtractRules;
     private final LiveResendPolicy liveResend;
+    private final dev.nquangit.corestra.auth.AuthWhoami whoami;
 
     AuthProviderFormModel(
             String name,
@@ -92,6 +93,18 @@ final class AuthProviderFormModel {
                          List<AuthInjectionRule> injectionRules, List<AuthSuccessRule> successRules,
                          List<AuthFailureRule> failureRules, AuthKeepAliveConfig keepAlive,
                          List<ExtractRule> liveExtractRules, LiveResendPolicy liveResend) {
+        this(name, description, enabled, loginFlowId, refreshFlowId, validateFlowId, fallbackPolicy, targetRetryPolicy,
+                stateTtlSeconds, injectionRules, successRules, failureRules, keepAlive, liveExtractRules, liveResend, null);
+    }
+
+    AuthProviderFormModel(String name, String description, boolean enabled, String loginFlowId,
+                         String refreshFlowId, String validateFlowId, AuthFallbackPolicy fallbackPolicy,
+                         AuthRetryPolicy targetRetryPolicy, long stateTtlSeconds,
+                         List<AuthInjectionRule> injectionRules, List<AuthSuccessRule> successRules,
+                         List<AuthFailureRule> failureRules, AuthKeepAliveConfig keepAlive,
+                         List<ExtractRule> liveExtractRules, LiveResendPolicy liveResend,
+                         dev.nquangit.corestra.auth.AuthWhoami whoami) {
+        this.whoami = whoami;
         this.name = normalizeRequiredText(name, "name");
         this.description = normalizeOptionalText(description);
         this.enabled = enabled;
@@ -127,13 +140,13 @@ final class AuthProviderFormModel {
                 provider.stateTtlSeconds(),
                 provider.injectionRules(),
                 provider.successRules(),
-                provider.failureRules(), provider.keepAlive(), provider.liveExtractRules(), provider.liveResend());
+                provider.failureRules(), provider.keepAlive(), provider.liveExtractRules(), provider.liveResend(), provider.whoami());
     }
 
     AuthProviderFormModel withEnabled(boolean value) {
         return new AuthProviderFormModel(name, description, value, loginFlowId, refreshFlowId, validateFlowId,
                 fallbackPolicy, targetRetryPolicy, stateTtlSeconds, injectionRules, successRules, failureRules,
-                keepAlive, liveExtractRules, liveResend);
+                keepAlive, liveExtractRules, liveResend, whoami);
     }
 
     AuthProvider toAuthProvider(String id) {
@@ -150,7 +163,7 @@ final class AuthProviderFormModel {
                 failureRules,
                 fallbackPolicy,
                 targetRetryPolicy,
-                stateTtlSeconds, keepAlive, liveExtractRules, liveResend);
+                stateTtlSeconds, keepAlive, liveExtractRules, liveResend, whoami);
     }
 
     String name() {
@@ -191,6 +204,10 @@ final class AuthProviderFormModel {
 
     List<ExtractRule> liveExtractRules() {
         return liveExtractRules;
+    }
+
+    dev.nquangit.corestra.auth.AuthWhoami whoami() {
+        return whoami;
     }
 
     LiveResendPolicy liveResend() {
