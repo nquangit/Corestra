@@ -383,7 +383,10 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
 - Auth Provider templates: `auth.template.OAuthTemplates` (client credentials, password, rotating refresh token, auth code
   + PKCE cookie/paste) generate a provider + Flowise flows (token request = inject rules, provider values = flow default
   variables overridden by same-named credentials); UI `AuthProviderTemplateDialog` (+ menu), discovery `OidcDiscovery` via
-  `AccessUiController.setUrlFetcher`. Interactive prompts render `{{…}}` (`InjectionService.renderedPrompt`).
+  `AccessUiController.setUrlFetcher` (cross-host endpoints → `OidcDiscovery.crossHostWarning`). Interactive prompts render
+  `{{…}}` (`InjectionService.renderedPrompt`). "Session lost" defaults are 401 only (templates opt into 403,
+  `AuthFailureRule.defaultSessionLost`, rule editor presets); `TargetSender.deadSession` ignores a 403 matched only by
+  STATUS_CODE rules on DENY/READ_ONLY rows.
 - Whoami (`auth.AuthWhoami` on `AuthProvider.whoami`, absent = none; request + success rules, no rule = 2xx): the Access
   pre-run actor check (`SingleAccessTestRunner.unusableActors`) sends it instead of the validate flow (relogin once);
   `SingleAccessTestRunner.whoami/checkWhoami` + drawer section Check > Whoami ("▶ Check now as", `AccessUiController.checkWhoami`,

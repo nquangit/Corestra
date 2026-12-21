@@ -976,6 +976,38 @@ class SingleAccessTestRunnerTest {
     }
 
     @Test
+    void a403MatchedOnlyByAStatusRuleIsTheExpectedDenyNotADeadSession() {
+        AccessRunResult result = denyRowGets403(new CountingHttpClient(403, "{\"error\":\"forbidden\"}"),
+                List.of(statusFailureRule(403)));
+
+        assertEquals(Verdict.OK, result.result().verdict(), result.result().reason());
+        assertFalse(result.result().reason().contains("Actor session invalid"), result.result().reason());
+    }
+
+    @Test
+    void a403WhoseBodySaysTheTokenExpiredIsStillADeadSessionOnADenyRow() {
+        AccessRunResult result = denyRowGets403(new CountingHttpClient(403, "{\"error\":\"token expired\"}"),
+                List.of(statusFailureRule(403), new AuthFailureRule("expired", "Token expired", true,
+                        AuthRuleType.BODY_CONTAINS, "token expired", "")));
+
+        assertEquals(Verdict.REVIEW, result.result().verdict());
+        assertTrue(result.result().reason().contains("Actor session invalid"), result.result().reason());
+    }
+
+    private AccessRunResult denyRowGets403(CountingHttpClient httpClient, List<AuthFailureRule> failureRules) {
+        AuthProvider provider = providerWithRules(
+                List.of(headerRule("Authorization", "Bearer {{auth.accessToken}}")),
+                failureRules, AuthFallbackPolicy.MANUAL_ONLY, AuthRetryPolicy.NO_RETRY);
+        AuthProfile profile = configuredProfile(new AuthState(Map.of("accessToken", "live"), Map.of(), Map.of(), 5000, 0));
+        InMemoryAccessRepository repository = new InMemoryAccessRepository();
+        repository.saveAuthProvider(provider);
+        repository.saveAuthProfile(profile);
+        return runner(httpClient, authManager(repository, new RecordingAuthFlowRunner(null))).run(
+                testCase("template-1", "auth-1", "data-1", SetupConfig.none()),
+                configuredWorkspace(provider, profile, true), Map.of(), Map.of(), Map.of(), RenderMode.STRICT);
+    }
+
+    @Test
     void responseStillMatchingFailureRuleWithoutRetryIsReviewNotDenied() {
         CountingHttpClient httpClient = new CountingHttpClient(401);
         AuthProvider provider = providerWithRules(

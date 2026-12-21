@@ -23,6 +23,31 @@ public final class OidcDiscovery {
     }
 
     /**
+     * A warning when a discovered endpoint is on another host than the configuration URL the user typed (the document
+     * could point tokens and credentials elsewhere), naming both hosts; empty when every endpoint is on that host.
+     */
+    public static java.util.Optional<String> crossHostWarning(String configurationUrl, Endpoints endpoints) {
+        String expected = host(configurationUrl);
+        java.util.List<String> others = new java.util.ArrayList<>();
+        for (String endpoint : java.util.List.of(endpoints.tokenEndpoint(), endpoints.authorizationEndpoint())) {
+            if (endpoint.isBlank()) continue;
+            String host = host(endpoint);
+            if (!host.equalsIgnoreCase(expected) && !others.contains(host)) others.add(host);
+        }
+        return others.isEmpty() ? java.util.Optional.empty() : java.util.Optional.of("Warning: the issuer " + expected
+                + " points to endpoint(s) on " + String.join(", ", others) + "; check them before logging in.");
+    }
+
+    private static String host(String url) {
+        try {
+            String host = new java.net.URI(url.strip()).getHost();
+            return host == null ? url.strip() : host;
+        } catch (java.net.URISyntaxException invalid) {
+            return url.strip();
+        }
+    }
+
+    /**
      * Parses a configuration document.
      *
      * @throws IllegalArgumentException when it is not JSON or names no token endpoint

@@ -177,8 +177,11 @@ public final class AuthOutcomeRulesTable extends JPanel {
                             AuthRuleType.STATUS_CODE, "", StepConditionOperator.MATCHES_REGEX, "^2\\d\\d$"))));
         }
         return List.of(
-                new ConditionGroups.Preset<>("Status 401 or 403", () -> List.of(AuthOutcomeRows.preset(false,
-                        AuthRuleType.STATUS_CODE, "", StepConditionOperator.IN, "401,403"))),
+                new ConditionGroups.Preset<>("Status 401", () -> List.of(AuthOutcomeRows.preset(false,
+                        AuthRuleType.STATUS_CODE, "", StepConditionOperator.EQUALS, "401"))),
+                // 403 is opt-in: on most apps it is a correct denial, which would then re-login, resend and be a "dead session".
+                new ConditionGroups.Preset<>("Status 401 or 403 (only if 403 means an expired session)", () -> List.of(
+                        AuthOutcomeRows.preset(false, AuthRuleType.STATUS_CODE, "", StepConditionOperator.IN, "401,403"))),
                 new ConditionGroups.Preset<>("WWW-Authenticate header present", () -> List.of(AuthOutcomeRows.preset(false,
                         AuthRuleType.HEADER, "WWW-Authenticate", StepConditionOperator.EXISTS, ""))),
                 new ConditionGroups.Preset<>("Redirect to a login page", () -> List.of(

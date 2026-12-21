@@ -77,7 +77,15 @@ public final class OAuthTemplates {
     /** What the user filled in; null text is empty, everything is stripped. */
     public record Inputs(String name, Grant grant, String tokenUrl, String clientId, String clientSecret,
                          String scope, String audience, ClientAuth clientAuth,
-                         String authorizeUrl, String redirectUri, CodeMode codeMode) {
+                         String authorizeUrl, String redirectUri, CodeMode codeMode,
+                         boolean sessionLostOn403) {
+        /** Inputs with 401 as the only "session lost" status (403 is usually a correct denial). */
+        public Inputs(String name, Grant grant, String tokenUrl, String clientId, String clientSecret, String scope,
+                      String audience, ClientAuth clientAuth, String authorizeUrl, String redirectUri, CodeMode codeMode) {
+            this(name, grant, tokenUrl, clientId, clientSecret, scope, audience, clientAuth, authorizeUrl, redirectUri,
+                    codeMode, false);
+        }
+
         public Inputs {
             name = text(name);
             grant = Objects.requireNonNullElse(grant, Grant.CLIENT_CREDENTIALS);
@@ -142,12 +150,21 @@ public final class OAuthTemplates {
                         "Authorization", "Bearer {{auth." + ACCESS_TOKEN + "}}", AuthInjectionMode.OVERRIDE)),
                 List.of(new AuthSuccessRule(ids.get(), "Access token extracted", true, AuthRuleType.VARIABLE,
                         ACCESS_TOKEN, "")),
-                List.of(new AuthFailureRule(ids.get(), "Status 401", true, AuthRuleType.STATUS_CODE, "401", ""),
-                        new AuthFailureRule(ids.get(), "Status 403", true, AuthRuleType.STATUS_CODE, "403", "")),
+                failureRules(in, ids),
                 refreshes ? AuthFallbackPolicy.REFRESH_THEN_LOGIN : AuthFallbackPolicy.LOGIN_ONLY,
                 refreshes ? AuthRetryPolicy.REFRESH_THEN_LOGIN_AND_RETRY_ONCE : AuthRetryPolicy.LOGIN_AND_RETRY_ONCE,
                 AuthProvider.DEFAULT_STATE_TTL_SECONDS);
         return new Result(provider, List.copyOf(flows));
+    }
+
+    /** 401 = session lost; 403 only when asked (on most apps it is a correct denial, which would re-login and resend). */
+    private static List<AuthFailureRule> failureRules(Inputs in, Supplier<String> ids) {
+        List<AuthFailureRule> rules = new ArrayList<>();
+        rules.add(new AuthFailureRule(ids.get(), "Status 401", true, AuthRuleType.STATUS_CODE, "401", ""));
+        if (in.sessionLostOn403()) {
+            rules.add(new AuthFailureRule(ids.get(), "Status 403", true, AuthRuleType.STATUS_CODE, "403", ""));
+        }
+        return List.copyOf(rules);
     }
 
     private static final class Generator {
