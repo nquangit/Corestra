@@ -624,7 +624,7 @@ final class FlowTargetRunner {
         String[] parts = mutation.requestLine().split(" ", 3);
         String method = parts.length > 0 && !parts[0].isBlank() ? parts[0] : original.method();
         String pathAndQuery = parts.length > 1 && !parts[1].isBlank() ? parts[1] : original.pathAndQuery();
-        return new StoredRequestTemplate(
+        return original.with(
                 method,
                 original.scheme(),
                 original.host(),

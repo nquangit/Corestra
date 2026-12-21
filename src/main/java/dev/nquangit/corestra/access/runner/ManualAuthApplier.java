@@ -91,7 +91,7 @@ public final class ManualAuthApplier {
             headers.add("Cookie: " + cookieHeader(cookies));
         }
 
-        return new StoredRequestTemplate(
+        return request.with(
                 request.method(),
                 request.scheme(),
                 request.host(),
