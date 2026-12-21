@@ -476,6 +476,11 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   save on close, Ctrl+S `DRAWER_SAVE`, invalid → "Discard and close / Keep editing"); Access setup uses `AccessDrawers`.
   Flowise ⚙ Flow settings opens as a drawer (`showFlowSettings`); the Flowise request template stays read-only (steps come
   from capture, `AddStepActions` paste raw / Proxy history). Flowise toolbar = `ui.flowise.FlowToolbar`.
+- **One save model for drawer content**: a view with an explicit save implements `ui.component.UnsavedChanges`
+  (`hasUnsavedChanges()` side-effect free, polled every 500 ms while shown; `saveChanges()` = its Save). `Drawer` then
+  stashes instead of closing on click-outside/Esc, shows a "Not saved" header pill and binds `DRAWER_SAVE` (Ctrl+S) to
+  `saveChanges()` (action enabled only while something is unsaved). Global Retry adopts it; a new drawer view never adds
+  its own Ctrl+S or pill. `OverlayHost.disposeAll` (unload, via `CorestraRootPanel.closeDrawers`) closes every drawer unasked.
 - Watch view (rail, `ui.watch.WatchPanel`): `SegmentedControl` Board | Configure (no watch = `EmptyStateCard` "+ New watch" →
   Configure). Configure = `RecordTabs` (one tab per watch, order = match order) over the definition editor. Board =
   `WatchBoard` rows built by the pure `WatchBoardModel` from the History (no polling of its own; ▶ / ⟳ drive the console of the
