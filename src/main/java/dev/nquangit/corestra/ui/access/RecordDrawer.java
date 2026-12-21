@@ -84,7 +84,7 @@ final class RecordDrawer {
                 }
             });
         }
-        spec.dirty(dirty).onCloseRequest(this::mayClose).onClosed(() -> {
+        spec.dirty(dirty).beforeHide(this::saveWhenHidden).onCloseRequest(this::mayClose).onClosed(() -> {
             lockTimer.stop();
             if (onClosed != null) onClosed.run();
         });
@@ -123,6 +123,16 @@ final class RecordDrawer {
         if (error == null) Toast.success(feedbackAnchor, "Saved");
         else Toast.error(feedbackAnchor, "Not saved: " + error);
         return error == null;
+    }
+
+    /**
+     * Hidden with changes (click outside, another tab or drawer): saves them when valid, so a run started elsewhere
+     * uses what the drawer shows; an invalid record stays stashed with the "Not saved" reason in its header.
+     */
+    private void saveWhenHidden() {
+        commitAll();
+        if (locked || !dirty.getAsBoolean()) return;
+        showError(saver.save());
     }
 
     /** Close veto: saves changes; when that fails, asks whether to discard them. */
