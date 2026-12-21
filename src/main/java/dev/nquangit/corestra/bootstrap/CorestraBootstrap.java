@@ -608,6 +608,7 @@ public final class CorestraBootstrap {
         RunFlowAction runFlowAction = new RunFlowAction(flowEngine);
         // The Sessions view's "Live session handling" switch (project setting) pauses both live session paths.
         java.util.function.BooleanSupplier liveSessionsPaused = () -> !settingsRepo.load().liveSessions();
+        sessionManager.setPwnFoxColours(() -> settingsRepo.load().sessionSelection().pwnFoxColours());
         CorestraSessionHandlingAction sessionRuleAction = new CorestraSessionHandlingAction(
                 controller::flows, flow -> {
                     var result = runFlowAction.run(flow);

@@ -383,6 +383,11 @@ public final class SessionHandlerPanel extends JPanel {
             choose.setToolTipText("Project-wide: ask which existing session to use for matching live requests.");
             choose.addActionListener(event -> SessionSelectionSettingsDialog.open(this, settingsRepository));
             actions.add(choose);
+            JButton pwnFox = StyledButton.neutral("PwnFox colours…");
+            pwnFox.setToolTipText("Project-wide: send requests from a PwnFox container as the Auth Profile mapped to its colour.");
+            pwnFox.addActionListener(event -> PwnFoxColoursDialog.open(this, settingsRepository, sessionManager));
+            actions.add(Box.createHorizontalStrut(4));
+            actions.add(pwnFox);
         }
 
         JPanel north = new JPanel(new BorderLayout(0, 4));

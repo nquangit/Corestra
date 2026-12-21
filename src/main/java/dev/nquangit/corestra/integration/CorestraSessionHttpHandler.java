@@ -152,7 +152,8 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                 debug("Skipped: live session handling is paused", () -> CorestraLog.details("Request", describe(requestToBeSent)));
                 return RequestToBeSentAction.continueWith(withoutActorHeader(requestToBeSent));
             }
-            SessionTrafficContext context = requestContext(requestToBeSent);
+            // A mapped PwnFox colour names its user like X-Corestra-User (SessionManager.withPwnFoxActor).
+            SessionTrafficContext context = sessionManager.withPwnFoxActor(requestContext(requestToBeSent));
             boolean extension = requestToBeSent.toolSource().toolType() == ToolType.EXTENSIONS;
             if (extension && origin == null) { // without the origin tracker Corestra's own sends look like foreign ones
                 debug("Skipped: EXTENSIONS tool traffic", () -> CorestraLog.details("Request", describe(requestToBeSent)));
@@ -354,7 +355,8 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
     private static List<String> selectionHeaders(HttpRequest request, String stripHeader) {
         return request.headers().stream()
                 .filter(header -> stripHeader.isBlank() || !header.name().equalsIgnoreCase(stripHeader))
-                .filter(header -> !header.name().equalsIgnoreCase(SessionManager.ACTOR_HEADER))
+                .filter(header -> !header.name().equalsIgnoreCase(SessionManager.ACTOR_HEADER)
+                        && !header.name().equalsIgnoreCase(SessionManager.PWNFOX_HEADER))
                 .map(header -> header.name() + ": " + header.value()).toList();
     }
 
@@ -362,10 +364,15 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
         return stripActorHeader(request);
     }
 
-    /** {@code request} without any copy of {@value SessionManager#ACTOR_HEADER} (Burp removes one copy per call). */
+    /**
+     * {@code request} without any copy of {@value SessionManager#ACTOR_HEADER} or {@value SessionManager#PWNFOX_HEADER}
+     * (Burp removes one copy per call).
+     */
     public static HttpRequest stripActorHeader(HttpRequest request) {
-        for (int i = 0; i < 64 && request != null && request.hasHeader(SessionManager.ACTOR_HEADER); i++) {
-            request = request.withRemovedHeader(SessionManager.ACTOR_HEADER);
+        for (String name : List.of(SessionManager.ACTOR_HEADER, SessionManager.PWNFOX_HEADER)) {
+            for (int i = 0; i < 64 && request != null && request.hasHeader(name); i++) {
+                request = request.withRemovedHeader(name);
+            }
         }
         return request;
     }

@@ -491,6 +491,26 @@ class LiveAuthFailureRecoveryTest {
     }
 
     @Test
+    void mappedPwnFoxColourSendsAsThatUserAndNeverReachesTheTarget() {
+        CorestraSessionHttpHandler handler = linkedHandler(AuthRetryPolicy.LOGIN_AND_RETRY_ONCE);
+        accessRepository.saveAuthProfile(new AuthProfile("bob", "Bob", "USER", "provider", Map.of(),
+                new AuthState(Map.of("token", "bob"), Map.of(), Map.of(), 10_000_000, 1_000), true));
+        manager.saveProfile(manager.createLinkedProfile("bob", "Bob").orElseThrow().withEnabled(true));
+        manager.setPwnFoxColours(() -> Map.of("green", "bob"));
+
+        HttpRequest green = handler.handleHttpRequestToBeSent(request(1, List.of(header(SessionManager.PWNFOX_HEADER, "green"))))
+                .request();
+        assertEquals("token=bob", green.headerValue("Cookie"));
+        assertFalse(green.hasHeader(SessionManager.PWNFOX_HEADER));
+
+        HttpRequest red = handler.handleHttpRequestToBeSent(request(2, List.of(header(SessionManager.PWNFOX_HEADER, "red"))))
+                .request();
+        assertFalse(red.hasHeader(SessionManager.PWNFOX_HEADER));
+        handler.handleHttpRequestToBeSent(request(3, List.of(header(SessionManager.PWNFOX_HEADER, "red"))));
+        assertEquals(1, entries(CorestraLog.Level.WARN, "PwnFox colour 'red' is not mapped").size(), log.snapshot().toString());
+    }
+
+    @Test
     void stripCapturedIdentityRemovesTheCapturedUsersCookies() {
         CorestraSessionHttpHandler handler = linkedHandler(AuthRetryPolicy.LOGIN_AND_RETRY_ONCE);
         List<HttpHeader> captured = List.of(header("Cookie", "PHPSESSID=alice; theme=dark; token=alice"));

@@ -82,7 +82,7 @@ final class SessionSelectionSettingsDialog extends JDialog {
                         .map(Map.Entry::getKey).toList();
                 SessionSelectionConfig config = new SessionSelectionConfig(enabled.isSelected(),
                         model.scope((SessionScopeMode) mode.getSelectedItem()), selectedTools,
-                        (Integer) timeout.getValue(), stripHeader.getText());
+                        (Integer) timeout.getValue(), stripHeader.getText(), repository.load().sessionSelection().pwnFoxColours());
                 repository.save(repository.load().withSessionSelection(config));
                 dispose();
             } catch (IllegalArgumentException | java.text.ParseException exception) {
