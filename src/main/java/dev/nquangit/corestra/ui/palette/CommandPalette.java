@@ -79,8 +79,19 @@ public final class CommandPalette {
     /** Clicks the first enabled button under {@code root} whose text contains {@code text}; false when there is none. */
     public static boolean click(Component root, String text) {
         for (Component component : breadthFirst(root)) {
-            if (component instanceof AbstractButton button && button.isEnabled() && button.getText() != null
+            if (component instanceof AbstractButton button && button.isShowing() && button.isEnabled() && button.getText() != null
                     && button.getText().contains(text)) {
+                button.doClick();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Clicks the showing, enabled button named {@code name} under {@code root}; false when there is none. */
+    public static boolean clickNamed(Component root, String name) {
+        for (Component component : breadthFirst(root)) {
+            if (component instanceof AbstractButton button && name.equals(button.getName()) && button.isShowing() && button.isEnabled()) {
                 button.doClick();
                 return true;
             }

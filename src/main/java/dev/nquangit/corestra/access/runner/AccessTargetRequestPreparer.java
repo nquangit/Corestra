@@ -106,8 +106,32 @@ public final class AccessTargetRequestPreparer {
                     renderWarnings);
         }
 
-        StoredRequestTemplate request = rendered.renderedRequest();
         List<String> preparedWarnings = new ArrayList<>(renderWarnings);
+        StoredRequestTemplate request = authorize(rendered.renderedRequest(), authProfile, authProvider, store,
+                renderMode, preparedWarnings);
+        return PreparedAccessRequest.success(request, requestAdapter.rawRequest(request), preparedWarnings);
+    }
+
+    /**
+     * Applies an actor's identity to an already rendered request: the provider's injection rules (configured actors),
+     * the actor's own auth state, then AWS SigV4 signing. Shared by target, post-check and teardown requests.
+     *
+     * @param request rendered request
+     * @param authProfile actor
+     * @param authProvider actor's provider, or null
+     * @param store variables for rule values
+     * @param mode render mode
+     * @param warnings receives rule warnings
+     * @return the request as the actor sends it
+     */
+    public StoredRequestTemplate authorize(
+            StoredRequestTemplate request,
+            AuthProfile authProfile,
+            AuthProvider authProvider,
+            ScopedVariableStore store,
+            RenderMode mode,
+            List<String> warnings) {
+        RenderMode renderMode = Objects.requireNonNullElse(mode, RenderMode.STRICT);
         if (authProvider != null && !isManual(authProfile)) {
             AuthProviderApplicationResult providerResult = providerAuthApplier.apply(
                     request,
@@ -115,15 +139,14 @@ public final class AccessTargetRequestPreparer {
                     store,
                     renderMode);
             request = providerResult.request();
-            preparedWarnings.addAll(providerResult.warnings());
+            warnings.addAll(providerResult.warnings());
         }
         AuthState authState = authProfile.state();
         request = manualAuthApplier.apply(request, authState, store, renderMode);
         AuthProviderApplicationResult signed = providerAuthApplier.sign(
                 request, isManual(authProfile) ? null : authProvider, authProfile);
-        request = signed.request();
-        preparedWarnings.addAll(signed.warnings());
-        return PreparedAccessRequest.success(request, requestAdapter.rawRequest(request), preparedWarnings);
+        warnings.addAll(signed.warnings());
+        return signed.request();
     }
 
     private static String unresolvedSummary(RenderedAccessRequest rendered) {

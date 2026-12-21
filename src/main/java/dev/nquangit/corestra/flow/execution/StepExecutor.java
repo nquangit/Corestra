@@ -68,6 +68,7 @@ public class StepExecutor {
     public static final String RENDERED_MESSAGE = "Rendered, not sent";
 
     private final ExtractionService extractionService;
+    private static final dev.nquangit.corestra.http.transform.DynamicValues RUNTIME_VALUES = new dev.nquangit.corestra.http.transform.DynamicValues();
     private final InjectionService injectionService;
 
     /**
@@ -110,7 +111,8 @@ public class StepExecutor {
             return injectionFailure(step, startedAt, new dev.nquangit.corestra.interaction.InteractionAbortedException("Manual run cancelled").getMessage());
         boolean exact = step.id().equals(context.metadata().get(REQUEST_OVERRIDE_STEP));
         boolean requireInputs = !exact && "true".equals(context.metadata().get(FlowInputValidator.REQUIRE_INPUTS));
-        Map<String, String> variables = PkceValues.overlay(context.variables(), context.runId());
+        // One runtime overlay per send: the Manual template and the inject rules see the same {{runtime.*}} values.
+        Map<String, String> variables = RUNTIME_VALUES.overlay(PkceValues.overlay(context.variables(), context.runId()));
         if (exact) step = step.withInjectRules(step.injectRules().stream().filter(r -> r.target() == InjectRule.Target.REQUEST_AWS_SIGV4).toList());
         if (requireInputs) {
             List<String> missing = FlowInputValidator.missingStepVariables(step, context.variables());
@@ -186,7 +188,10 @@ public class StepExecutor {
         boolean sending = false;
 
         try {
-            montoyaRequest = buildMontoyaRequest(template, renderedRequestLine, renderedHeaders, renderedBody);
+            montoyaRequest = exact // a breakpoint edit is sent verbatim: no Host added, Content-Length kept as typed
+                    ? HttpRequest.httpRequest(HttpService.httpService(template.host(), template.port(),
+                            "https".equalsIgnoreCase(template.scheme())), renderedRequest)
+                    : buildMontoyaRequest(template, renderedRequestLine, renderedHeaders, renderedBody);
             if (!exact) montoyaRequest = httpClient.prepareForExecution(montoyaRequest, context);
             if (step.id().equals(context.metadata().get(RENDER_ONLY_STEP))) {
                 long completedAt = System.currentTimeMillis();

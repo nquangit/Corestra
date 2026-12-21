@@ -355,11 +355,21 @@ public final class Drawer {
         }
 
         private static boolean hasUnsaved(Component component) {
-            if (component instanceof UnsavedChanges changes && changes.hasUnsavedChanges()) return true;
+            return !unsaved(component).isEmpty();
+        }
+
+        /** Content under {@code component} holding an unsaved edit, in tree order. */
+        static List<UnsavedChanges> unsaved(Component component) {
+            List<UnsavedChanges> out = new ArrayList<>();
+            collectUnsaved(component, out);
+            return out;
+        }
+
+        private static void collectUnsaved(Component component, List<UnsavedChanges> out) {
+            if (component instanceof UnsavedChanges changes && changes.hasUnsavedChanges()) out.add(changes);
             if (component instanceof java.awt.Container container) {
-                for (Component child : container.getComponents()) if (hasUnsaved(child)) return true;
+                for (Component child : container.getComponents()) collectUnsaved(child, out);
             }
-            return false;
         }
 
         Live(Spec spec) {
@@ -493,6 +503,11 @@ public final class Drawer {
         private final IconButton pin;
         private final IconButton stash;
         private final Grip grip;
+        /** Shown while content implementing {@link UnsavedChanges} holds an edit (polled only while on screen). */
+        private final StatusPill notSaved = new StatusPill("Not saved", UiPalette.Tone.WARN);
+        private final javax.swing.Timer saveState = new javax.swing.Timer(500, e -> {
+            if (isShowing()) refreshSaveState();
+        });
 
         Panel(Spec spec, Live live) {
             super(null);
@@ -535,7 +550,19 @@ public final class Drawer {
                 header.add(Box.createHorizontalStrut(8));
                 header.add(c);
             }
+            notSaved.setVisible(false);
+            notSaved.setToolTipText("Changes not saved yet: " + saveHint() + " · a click outside or Esc only hides the drawer");
+            header.add(Box.createHorizontalStrut(8));
+            header.add(notSaved);
             header.add(Box.createHorizontalGlue());
+            HotkeyBinder.bind(this, WHEN_ANCESTOR_OF_FOCUSED_COMPONENT, dev.nquangit.corestra.actions.HotkeyAction.DRAWER_SAVE,
+                    "corestra.drawer.saveContent");
+            getActionMap().put("corestra.drawer.saveContent", new AbstractAction() {
+                @Override public void actionPerformed(ActionEvent e) { saveContent(); }
+
+                /** Only while something is unsaved, so the key still reaches other bindings otherwise. */
+                @Override public boolean isEnabled() { return !Live.unsaved(Panel.this).isEmpty(); }
+            });
             pin = new IconButton(IconButton.Glyph.PIN, "Pin: dock as a side panel (stays open while you click elsewhere)", null, live::togglePin);
             stash = new IconButton(IconButton.Glyph.CHEVRONS_RIGHT, "Hide, keeping its state (bring it back from the rail at the right edge)",
                     dev.nquangit.corestra.actions.HotkeyAction.DRAWER_STASH, live::stash);
@@ -593,6 +620,47 @@ public final class Drawer {
             buttons.add(closeButton);
             footer.add(buttons, BorderLayout.EAST);
             add(footer, BorderLayout.SOUTH);
+        }
+
+        private static String saveHint() {
+            String key = dev.nquangit.corestra.actions.Hotkeys.combo(dev.nquangit.corestra.actions.HotkeyAction.DRAWER_SAVE);
+            return key.isEmpty() ? "use the drawer's Save" : key + " saves";
+        }
+
+        /** Shows the "Not saved" pill while content implementing {@link UnsavedChanges} holds an edit. */
+        void refreshSaveState() {
+            boolean show = !Live.unsaved(this).isEmpty();
+            if (show == notSaved.isVisible()) return;
+            notSaved.setVisible(show);
+            revalidate();
+            repaint();
+        }
+
+        boolean notSavedShown() {
+            return notSaved.isVisible();
+        }
+
+        /** The drawer save hotkey: saves every content holding an edit; each shows its own errors. */
+        void saveContent() {
+            List<UnsavedChanges> pending = Live.unsaved(this);
+            if (pending.isEmpty()) return;
+            boolean saved = true;
+            for (UnsavedChanges changes : pending) saved &= changes.saveChanges();
+            if (saved) Toast.success(this, "Saved");
+            else Toast.error(this, "Not saved: check the form");
+            refreshSaveState();
+        }
+
+        @Override
+        public void addNotify() {
+            super.addNotify();
+            saveState.start();
+        }
+
+        @Override
+        public void removeNotify() {
+            saveState.stop(); // never outlives the drawer (unload, record set aside)
+            super.removeNotify();
         }
 
         /** Pin/hide only make sense inside an {@link OverlayHost} (not in the dialog fallback). */

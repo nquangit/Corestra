@@ -973,6 +973,153 @@ class SingleAccessTestRunnerTest {
         assertTrue(result.result().reason().contains("Missing manual variable: amount"), result.result().reason());
     }
 
+    @Test
+    void responseStillMatchingFailureRuleWithoutRetryIsReviewNotDenied() {
+        CountingHttpClient httpClient = new CountingHttpClient(401);
+        AuthProvider provider = providerWithRules(
+                List.of(headerRule("Authorization", "Bearer {{auth.accessToken}}")),
+                List.of(statusFailureRule(401)),
+                AuthFallbackPolicy.MANUAL_ONLY,
+                AuthRetryPolicy.NO_RETRY);
+        AuthProfile profile = configuredProfile(new AuthState(Map.of("accessToken", "dead"), Map.of(), Map.of(), 5000, 0));
+        InMemoryAccessRepository repository = new InMemoryAccessRepository();
+        repository.saveAuthProvider(provider);
+        repository.saveAuthProfile(profile);
+
+        AccessRunResult result = runner(httpClient, authManager(repository, new RecordingAuthFlowRunner(null))).run(
+                testCase("template-1", "auth-1", "data-1", SetupConfig.none()),
+                configuredWorkspace(provider, profile, true), Map.of(), Map.of(), Map.of(), RenderMode.STRICT);
+
+        assertEquals(1, httpClient.count());
+        assertEquals(Verdict.REVIEW, result.result().verdict());
+        assertTrue(result.result().reason().contains("Actor session invalid"), result.result().reason());
+    }
+
+    @Test
+    void retriedResponseStillMatchingFailureRuleIsReviewNotDenied() {
+        CountingHttpClient httpClient = new CountingHttpClient(401, 401);
+        AuthProvider provider = providerWithRules(
+                List.of(headerRule("Authorization", "Bearer {{auth.accessToken}}")),
+                List.of(statusFailureRule(401)),
+                AuthFallbackPolicy.MANUAL_ONLY,
+                AuthRetryPolicy.REFRESH_AND_RETRY_ONCE);
+        AuthProfile profile = configuredProfile(new AuthState(Map.of("accessToken", "token-old"), Map.of(), Map.of(), 0, 0));
+        InMemoryAccessRepository repository = new InMemoryAccessRepository();
+        repository.saveAuthProvider(provider);
+        repository.saveAuthProfile(profile);
+        RecordingAuthFlowRunner authFlowRunner = new RecordingAuthFlowRunner(
+                AuthFlowRunResult.executed(true, "refresh ok", 200,
+                        Map.of("accessToken", "token-new", "expiresAt", "5000"), "HTTP/1.1 200 OK\n\n{}", List.of()));
+
+        AccessRunResult result = runner(httpClient, authManager(repository, authFlowRunner)).run(
+                testCase("template-1", "auth-1", "data-1", SetupConfig.none()),
+                configuredWorkspace(provider, profile, true), Map.of(), Map.of(), Map.of(), RenderMode.STRICT);
+
+        assertEquals(2, httpClient.count());
+        assertEquals(RunStatus.COMPLETED, result.result().runStatus());
+        assertEquals(Verdict.REVIEW, result.result().verdict());
+        assertTrue(result.result().reason().contains("Actor session invalid"), result.result().reason());
+    }
+
+    @Test
+    void manualActorGetting401OnDenyRowIsReviewNotDenied() {
+        AccessRunResult result = runner(new CountingHttpClient(401)).run(
+                testCase("template-1", "auth-1", "data-1", SetupConfig.none()),
+                workspace(true, true, true), Map.of(), Map.of(), Map.of(), RenderMode.STRICT);
+
+        assertEquals(Verdict.REVIEW, result.result().verdict());
+        assertTrue(result.result().reason().contains("may be invalid"), result.result().reason());
+    }
+
+    @Test
+    void anonymousActorGetting401OnDenyRowIsDenied() {
+        AccessWorkspace base = ownerTargetWorkspace();
+        AccessWorkspace workspace = base.toBuilder()
+                .authProfile(AuthProfile.anonymous("auth-anon", "Anonymous - Shop", "prov", true))
+                .build();
+
+        AccessRunResult result = runner(new CountingHttpClient(401)).run(
+                testCase("template-1", "auth-anon", "data-1", SetupConfig.none()),
+                workspace, Map.of(), Map.of(), Map.of(), RenderMode.STRICT);
+
+        assertEquals(Verdict.OK, result.result().verdict());
+    }
+
+    @Test
+    void flowTargetWhoseManualActorGets401OnDenyRowIsReview() {
+        AccessFlowTarget flowTarget = flowTarget(flowWithOverrideableTarget());
+
+        AccessRunResult result = runner(new CountingHttpClient(200, "{}", 401)).run(
+                flowTargetTestCase(flowTarget.id(), ExpectedResult.DENY),
+                workspace(true, true, true).withFlowTarget(flowTarget),
+                Map.of(), Map.of(), Map.of(), RenderMode.STRICT);
+
+        assertEquals(Verdict.REVIEW, result.result().verdict());
+        assertTrue(result.result().reason().contains("may be invalid"), result.result().reason());
+    }
+
+    @Test
+    void postCheckActorIsReadAgainInsteadOfThePlanStartSnapshot() {
+        CountingHttpClient httpClient = new CountingHttpClient(403, "{}", 200);
+        InMemoryAccessRepository repository = new InMemoryAccessRepository();
+        repository.saveAuthProfile(manualActor("auth-owner", "owner-token-new"));
+        PostCheckRequest postCheck = postCheck("post-owner", PostCheckAuthBinding.FIXED_PROFILE, "auth-owner",
+                List.of(statusAssertion("assert-status", "200")));
+
+        runner(httpClient, authManager(repository, new RecordingAuthFlowRunner(null))).run(
+                testCase("template-1", "auth-target", "data-1", SetupConfig.none(), "", List.of(postCheck)),
+                ownerTargetWorkspace(), Map.of(), Map.of(), Map.of(), RenderMode.STRICT);
+
+        assertEquals(2, httpClient.count());
+        assertTrue(httpClient.request(1).contains("Authorization: Bearer owner-token-new"), httpClient.request(1));
+    }
+
+    @Test
+    void teardownActorIsReadAgainInsteadOfThePlanStartSnapshot() {
+        CountingHttpClient httpClient = new CountingHttpClient(403, 200);
+        InMemoryAccessRepository repository = new InMemoryAccessRepository();
+        repository.saveAuthProfile(manualActor("auth-owner", "owner-token-new"));
+
+        runnerWithTeardown(httpClient, List.of(teardownFlow()),
+                authManager(repository, new RecordingAuthFlowRunner(null))).run(
+                testCaseWithTeardown("auth-target", "data-1",
+                        teardownConfig(true, true, false, TeardownAuthBinding.DATA_OWNER)),
+                ownerTargetWorkspace(), Map.of(), Map.of(), Map.of(), RenderMode.STRICT);
+
+        assertEquals(2, httpClient.count());
+        assertTrue(httpClient.request(1).contains("owner-token-new"), httpClient.request(1));
+    }
+
+    @Test
+    void teardownSendsWithTheProvidersInjection() {
+        CountingHttpClient httpClient = new CountingHttpClient(403, 200);
+        AuthProvider provider = providerWithRules(
+                List.of(headerRule("X-Api-Key", "{{auth.apiKey}}")),
+                List.of(),
+                AuthFallbackPolicy.MANUAL_ONLY,
+                AuthRetryPolicy.NO_RETRY);
+        AuthProfile profile = configuredProfile(new AuthState(Map.of("apiKey", "key-1"), Map.of(), Map.of(), 5000, 0));
+        InMemoryAccessRepository repository = new InMemoryAccessRepository();
+        repository.saveAuthProvider(provider);
+        repository.saveAuthProfile(profile);
+
+        runnerWithTeardown(httpClient, List.of(teardownFlow(List.of())),
+                authManager(repository, new RecordingAuthFlowRunner(null))).run(
+                testCaseWithTeardown(teardownConfig(true, true, false, TeardownAuthBinding.TARGET_ACTOR)),
+                configuredWorkspace(provider, profile, true), Map.of(), Map.of(), Map.of(), RenderMode.STRICT);
+
+        assertEquals(2, httpClient.count());
+        assertTrue(httpClient.request(1).contains("/cleanup"));
+        assertTrue(httpClient.request(1).contains("X-Api-Key: key-1"), httpClient.request(1));
+    }
+
+    private static AuthProfile manualActor(String id, String token) {
+        return new AuthProfile(id, "Owner", "user", "manual", Map.of(),
+                new AuthState(Map.of("accessToken", token), Map.of("Authorization", "Bearer {{auth.accessToken}}"),
+                        Map.of(), 0, 0),
+                true);
+    }
+
     private static AccessFlowTarget inlineFlowTarget(boolean inline, List<FlowInjectionOverride> overrides) {
         FlowDefinition base = flowWithOverrideableTarget();
         FlowStep target = base.steps().get(1).withRequestTemplate(new StoredRequestTemplate(
@@ -1092,6 +1239,13 @@ class SingleAccessTestRunnerTest {
     private static SingleAccessTestRunner runnerWithTeardown(
             CountingHttpClient httpClient,
             List<FlowDefinition> teardownFlows) {
+        return runnerWithTeardown(httpClient, teardownFlows, null);
+    }
+
+    private static SingleAccessTestRunner runnerWithTeardown(
+            CountingHttpClient httpClient,
+            List<FlowDefinition> teardownFlows,
+            AuthManager authManager) {
         TemplateRenderer templateRenderer = new TemplateRenderer(new VariableResolver(key -> Optional.empty()));
         AtomicInteger counter = new AtomicInteger();
         AccessIdGenerator ids = prefix -> prefix + "-" + counter.incrementAndGet();
@@ -1103,7 +1257,8 @@ class SingleAccessTestRunnerTest {
                 httpClient,
                 new FakeRequestAdapter(),
                 new RedactionService(),
-                Clock.fixed(Instant.ofEpochMilli(1000L), ZoneOffset.UTC));
+                Clock.fixed(Instant.ofEpochMilli(1000L), ZoneOffset.UTC),
+                authManager);
         return new SingleAccessTestRunner(
                 new AccessRequestTemplateRenderer(templateRenderer),
                 new AccessScopedVariableStoreFactory(),
@@ -1113,7 +1268,7 @@ class SingleAccessTestRunnerTest {
                 new ManualAuthApplier(templateRenderer),
                 new FakeRequestAdapter(),
                 ids,
-                null,
+                authManager,
                 null,
                 teardownFlowRunner);
     }
