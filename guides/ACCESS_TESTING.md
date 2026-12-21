@@ -369,6 +369,7 @@ Nếu không indicator nào match, evaluator quay về đánh giá status. Profi
 4. Đối chiếu **Request** (request đã render, giá trị nguyên bản): endpoint, method, object ID, actor dự kiến, biến còn nguyên placeholder hay không.
 5. Đọc **Response** (nguyên bản): status và nội dung thật, không chỉ một số 200/403.
 6. Vùng **Post-checks** còn hiển thị kết quả post-check và teardown nếu đã cấu hình.
+   Dữ liệu Access được ghi vào project Burp khoảng một giây sau thay đổi cuối (plan/race lưu nhiều lần chỉ ghi một lần mỗi đợt) và khi unload extension. Trong file project, mỗi text của result/evidence (request, response, summary) giữ tối đa 256 KB rồi bị cắt kèm dấu `[Corestra: truncated when saved to the project; …]`; trên màn hình vẫn đầy đủ cho tới khi mở lại project. Template và cấu hình không bao giờ bị cắt.
 7. Bảng chỉ liệt kê lần chạy mới nhất của mỗi row. Chạy lại một row không xoá các lần trước: ô **Run** (cạnh bộ lọc) liệt kê các lần chạy được giữ của row đang chọn, mới nhất trước, và hiển thị evidence của lần được chọn; finding draft đi theo lần đó. Giữ 5 lần gần nhất mỗi row, cộng lần mà finding draft đã lưu được viết cho, nên chạy lại không làm mất draft đã sửa. Xoá row thì xoá hết các lần chạy, evidence và draft của nó.
 
 Với Flow Target, request/response chính là step được chọn làm target. Evidence từng step nằm trong dữ liệu evidence và finding draft; UI Results hiện không có một viewer riêng để duyệt từng step như Flow Log của Flowise.

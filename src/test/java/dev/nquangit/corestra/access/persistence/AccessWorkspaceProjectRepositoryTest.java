@@ -83,6 +83,40 @@ class AccessWorkspaceProjectRepositoryTest {
     }
 
     @Test
+    void storedEvidenceBodiesAreCappedAndMarkedButConfigurationIsNot() {
+        FakePersistence persistence = new FakePersistence();
+        String huge = "x".repeat(AccessWorkspaceProjectRepository.STORED_TEXT_CAP + 50_000);
+        dev.nquangit.corestra.access.result.AccessTestResult result = new dev.nquangit.corestra.access.result.AccessTestResult(
+                "result-1", "case-1", dev.nquangit.corestra.access.matrix.RunStatus.COMPLETED, Verdict.OK, "ok",
+                1000L, 1100L, "GET / HTTP/1.1", "HTTP/1.1 200 OK\n\n" + huge, List.of());
+        AccessWorkspace workspace = AccessWorkspace.builder()
+                .result(result)
+                .template(new dev.nquangit.corestra.access.template.AccessRequestTemplate("template-1", "Big upload",
+                        new dev.nquangit.corestra.flow.StoredRequestTemplate("POST", "https", "example.test", 443, "/",
+                                List.of(), huge), java.util.Set.of(),
+                        dev.nquangit.corestra.access.template.OperationMetadata.unknown(), "flow-1", "step-1", "hash",
+                        true))
+                .build();
+        AccessWorkspaceDocument document = new AccessWorkspaceDocument(workspace, List.of(
+                new dev.nquangit.corestra.access.result.AccessEvidence("case-1", "result-1", "GET / HTTP/1.1", "",
+                        "HTTP/1.1 200 OK\n\n" + huge, "", 1100L)));
+
+        new AccessWorkspaceProjectRepository(persistence.persistence()).save(document);
+        AccessWorkspaceDocument restored = new AccessWorkspaceProjectRepository(persistence.persistence()).load();
+
+        String response = restored.evidence().getFirst().responseRaw();
+        assertTrue(response.length() < huge.length());
+        assertTrue(response.contains("truncated"), response.substring(response.length() - 120));
+        assertTrue(restored.workspace().results().get("result-1").responseSummary().contains("truncated"));
+        assertEquals(huge, restored.workspace().templates().get("template-1").baseRequest().body());
+
+        // Saving the restored document again keeps the same text (no second marker).
+        AccessWorkspaceProjectRepository again = new AccessWorkspaceProjectRepository(persistence.persistence());
+        again.save(new AccessWorkspaceDocument(restored.workspace(), restored.evidence()));
+        assertEquals(response, again.load().evidence().getFirst().responseRaw());
+    }
+
+    @Test
     void resultHistorySurvivesReopening() {
         FakePersistence persistence = new FakePersistence();
         dev.nquangit.corestra.access.repository.InMemoryAccessRepository live =

@@ -560,7 +560,9 @@ Versioned JSON in `extensionData()` (`FlowSerializer` + `PersistenceMigrationSer
 at `<key>.quarantine` moves to `<key>.quarantine.<epoch millis>` first, newest `KEPT_OLDER` kept, `.at` = when the newest was
 moved); stored/imported documents are read with `persistence.StoredJson.mapper(what)` (fields from a newer jar are skipped
 with a WARN, unknown enum values still fail; the project send mode alone reads an unknown value as Standard);
-preferences in `preferences()`; `lastResponseRaw` is Base64. Project import/export
+preferences in `preferences()`; `lastResponseRaw` is Base64. Access document writes go through
+`access.persistence.DebouncedAccessPersistence` (1 s per burst, off the repository lock, flushed on unload); result/evidence texts longer
+than `AccessWorkspaceProjectRepository.STORED_TEXT_CAP` (256 K chars) are cut with a marker in the stored JSON only. Project import/export
 (`ProjectSerializer`) must keep secret sanitization (`FlowExportSanitizer`). New enum values are
 appended so existing documents keep loading; add round-trip tests for schema changes. Malformed
 stored documents are quarantined — don't overwrite valid user data with defaults.

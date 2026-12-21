@@ -742,6 +742,8 @@ The Results panel shows:
 
 Evidence is redacted by default. Redacted evidence hides common secret names (`Authorization`, cookies, `X-Session-Token`, `X-Amz-Security-Token`, any name ending in `token`, `secret` or `session`, `jwt`), every header, cookie and query name your Auth Providers inject, JWTs anywhere, and body fields such as `"token"` or `"client_secret"`. Raw evidence export should be treated as sensitive and only used when explicitly required.
 
+Access Testing data is written to the Burp project about one second after the last change (a plan or race that saves many times writes once per burst, off the UI) and when the extension unloads. In the project file each result/evidence text (raw request, response, summary) is kept up to 256 KB (262,144 characters) and then cut with a `[Corestra: truncated when saved to the project; …]` marker; the full text stays on screen until the project is reopened. Templates and other configuration are never cut.
+
 The table lists the latest run of each matrix row. Re-running a row keeps earlier runs: **Run** (next to the filter) lists the kept runs of the selected row, newest first (`#3 · time · verdict (latest)`), and shows that run's evidence; the finding draft follows the run shown. The last 5 runs per row are kept, plus the run a saved finding draft was written for, so a re-run never deletes a draft you edited. Deleting the matrix row deletes its runs, evidence and draft.
 
 ## 22. Finding Drafts
