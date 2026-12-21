@@ -84,7 +84,9 @@ Corestra is shown, opens top-centre; also the search button at the top of the ra
   "Corestra: session … not ready") | DROP | SEND. An `X-Corestra-User` no enabled profile matches never falls back to
   General (`select` → none, `unmatchedActorProblem` → 503 + WARN; disabled profile → `requestedWhileOff` "Enable" offer).
   `LiveResendPolicy.stripCapturedIdentity` (provider) prepends `AuthInjectionRuleRenderer.stripCapturedIdentityRule`.
-  `CorestraSessionHttpHandler.stripActorHeader` removes every copy (also `RoutingHttpClient`).
+  `CorestraSessionHttpHandler.stripActorHeader` removes every copy of it and of `X-PwnFox-Color` (also `RoutingHttpClient`).
+  PwnFox: `SessionSelectionConfig.pwnFoxColours` (colour → Auth Profile id, `ui.session.PwnFoxColoursDialog`); the live handler
+  runs `SessionManager.withPwnFoxActor(context)` = mapped colour adds `X-Corestra-User: <name>` (explicit header wins), unmapped = WARN once.
   Hot path: `SessionProfileRepository.updateState` skips equal states; live extraction drops unchanged values; the
   Anonymous marker keeps its first time; `rememberGeneration` tests captures outside the lock and only while
   `setInheritingTriggers` says an inheriting Auto Trigger exists; the response snapshot is built lazily. Linked actor
