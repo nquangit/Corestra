@@ -16,7 +16,7 @@ public final class RedactionService {
     private static final Pattern INLINE_SECRET_PATTERN = Pattern.compile(
             "(?i)(access[-_]?token|refresh[-_]?token|id[-_]?token|auth[-_]?token|session[-_]?token|csrf[-_]?token"
                     + "|session[-_]?id|api[-_]?key|client[-_]?secret|private[-_]?key|password|device[-_]?id"
-                    + "|account[-_]?number|card[-_]?number|national[-_]?id)"
+                    + "|account[-_]?number|card[-_]?number|national[-_]?id|[\\w-]*token|[\\w-]*secret|jwt)"
                     + "([\"'\\s:=]+)([^\\s\"',&}]+)");
     /** Matches a compact JWS/JWT ({@code header.payload.signature}) whose header and payload are JSON objects. */
     private static final Pattern JWT_PATTERN = Pattern.compile(

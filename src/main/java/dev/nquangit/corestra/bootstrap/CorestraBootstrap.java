@@ -221,9 +221,14 @@ public final class CorestraBootstrap {
         ProjectMetadataRepository metadataRepo = new ProjectMetadataRepository(api.persistence());
         ProjectSerializer projectSerializer = new ProjectSerializer(serializer);
         AccessWorkspaceProjectRepository accessProjectRepository = new AccessWorkspaceProjectRepository(api.persistence());
+        // Plans and races save many times: write the Access document once per burst, off the repository lock.
+        // Registered here so unload closes (= writes what is pending) after everything that might still save.
+        var accessSaves = new dev.nquangit.corestra.access.persistence.DebouncedAccessPersistence(
+                accessProjectRepository::save, 1_000L);
+        registry.registerCloseable(accessSaves);
         InMemoryAccessRepository accessRepository = new InMemoryAccessRepository(
                 accessProjectRepository.load(),
-                accessProjectRepository::save);
+                accessSaves);
         dev.nquangit.corestra.http.transform.TotpReplayGuard.setPolicy(secret -> {
             TotpReuse selected = TotpReuse.PROJECT_DEFAULT;
             for (var profile : accessRepository.authProfiles()) {
@@ -267,7 +272,9 @@ public final class CorestraBootstrap {
                 authManager,
                 new dev.nquangit.corestra.access.id.UuidAccessIdGenerator(),
                 authClock);
-        RedactionService redactionService = new RedactionService();
+        // Evidence redaction also hides the header/cookie/query names the project's Auth Providers inject.
+        RedactionService redactionService = new RedactionService(dev.nquangit.corestra.access.security.DefaultSensitiveKeyMatcher.forEvidence(
+                new dev.nquangit.corestra.access.security.ProviderInjectedNames(accessRepository::authProviders)), null);
         StoredRequestHttpRequestAdapter requestAdapter = new StoredRequestHttpRequestAdapter();
         TeardownFlowRunner teardownFlowRunner = new TeardownFlowRunner(
                 flowRepository::loadAll,

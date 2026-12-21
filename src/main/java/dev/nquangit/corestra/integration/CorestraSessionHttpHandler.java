@@ -9,6 +9,7 @@ import burp.api.montoya.http.handler.RequestToBeSentAction;
 import burp.api.montoya.http.handler.ResponseReceivedAction;
 import burp.api.montoya.http.message.requests.HttpRequest;
 import burp.api.montoya.http.message.responses.HttpResponse;
+import dev.nquangit.corestra.auth.LiveResendPolicy;
 import dev.nquangit.corestra.session.LiveAuthRecovery;
 import dev.nquangit.corestra.diagnostics.CorestraLog;
 import dev.nquangit.corestra.diagnostics.LogTrace;
@@ -171,6 +172,15 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                 SessionProfileSelection selection = inheritedByTrigger
                         ? sessionManager.selectProfile(context) : sessionManager.selectLiveProfile(context);
                 if (selection.profile().isEmpty()) {
+                    Optional<String> actorProblem = sessionManager.unmatchedActorProblem(context);
+                    if (actorProblem.isPresent()) { // asked for a user Corestra cannot send as: never send another one
+                        String actor = SessionManager.actorHeader(context).orElse("");
+                        log(CorestraLog.Level.WARN, "Request stopped: " + SessionManager.ACTOR_HEADER + ": " + actor
+                                + " — " + actorProblem.get(), () -> CorestraLog.details("Request", describe(requestToBeSent),
+                                "Message", requestToBeSent.messageId()));
+                        return RequestToBeSentAction.spoof(notReadyResponse("no session for " + SessionManager.ACTOR_HEADER
+                                + ": " + actor, actorProblem.get()));
+                    }
                     debug("Skipped: no session profile matches", () -> CorestraLog.details("Request", describe(requestToBeSent),
                             "Tool", context.toolTypeName() + " (a profile applies only to the sources ticked under Scope > Requests from)"));
                     noteDebug(requestToBeSent.messageId(), ResponseDebugHeaders.Note.none(context.toolTypeName()));
@@ -178,6 +188,10 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                 }
                 selectedId = selection.profile().orElseThrow().id();
                 plan = sessionManager.prepareInjectionRules(selection.profile().orElseThrow(), context);
+                if (!plan.ready()) {
+                    RequestToBeSentAction stopped = notReady(plan, requestToBeSent);
+                    if (stopped != null) return stopped;
+                }
             }
             List<InjectRule> rules = plan.rules();
             MutableHttpRequest mutable = new MutableHttpRequest(
@@ -224,6 +238,42 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
             try { return RequestToBeSentAction.continueWith(withoutActorHeader(requestToBeSent)); }
             catch (RuntimeException stillFailing) { return RequestToBeSentAction.continueWith(requestToBeSent); }
         }
+    }
+
+    /**
+     * A request whose session is not ready: by the profile's live policy, a Corestra error response (default), a drop,
+     * or null to send it anyway (WARN). Never sends the captured or stale identity unless the user chose to.
+     */
+    private RequestToBeSentAction notReady(SessionInjectionPlan plan, HttpRequestToBeSent request) {
+        String name = profileName(plan.profileId());
+        LiveResendPolicy.NotReady action = sessionManager.liveResendPolicy(plan.profileId())
+                .map(live -> live.policy().notReady()).orElse(LiveResendPolicy.NotReady.BLOCK);
+        String verb = switch (action) {
+            case BLOCK -> "Request stopped (Corestra response)";
+            case DROP -> "Request dropped";
+            case SEND -> "Request sent anyway";
+        };
+        log(CorestraLog.Level.WARN, verb + ": session '" + name + "' not ready (" + plan.notReady() + ")",
+                () -> CorestraLog.details("Request", describe(request), "Message", request.messageId(),
+                        "When not ready", action, "Change it", "Live traffic > When the session is not ready"));
+        return switch (action) {
+            case BLOCK -> RequestToBeSentAction.spoof(notReadyResponse("session '" + name + "' not ready", plan.notReady()));
+            case DROP -> RequestToBeSentAction.drop();
+            case SEND -> null;
+        };
+    }
+
+    /** The response Burp shows for a stopped request: "Corestra: session 'Alice' not ready (login failed: …)". */
+    static String notReadyText(String what, String reason) {
+        String body = "Corestra: " + what + " (" + reason + ")\n"
+                + "The request was not sent. Sessions view (rail) shows the session; Log has the details.\n";
+        return "HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/plain; charset=utf-8\r\n"
+                + "X-Corestra-Blocked: " + (what + " (" + reason + ")").replaceAll("[\\r\\n]+", " ") + "\r\n"
+                + "Content-Length: " + body.getBytes(java.nio.charset.StandardCharsets.UTF_8).length + "\r\n\r\n" + body;
+    }
+
+    private static HttpResponse notReadyResponse(String what, String reason) {
+        return HttpResponse.httpResponse(notReadyText(what, reason));
     }
 
     /** WARN (never blocks) when a session goes into a request its live resend policy treats as logout-like. */
@@ -309,7 +359,15 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
     }
 
     private static HttpRequest withoutActorHeader(HttpRequest request) {
-        return request.hasHeader(SessionManager.ACTOR_HEADER) ? request.withRemovedHeader(SessionManager.ACTOR_HEADER) : request;
+        return stripActorHeader(request);
+    }
+
+    /** {@code request} without any copy of {@value SessionManager#ACTOR_HEADER} (Burp removes one copy per call). */
+    public static HttpRequest stripActorHeader(HttpRequest request) {
+        for (int i = 0; i < 64 && request != null && request.hasHeader(SessionManager.ACTOR_HEADER); i++) {
+            request = request.withRemovedHeader(SessionManager.ACTOR_HEADER);
+        }
+        return request;
     }
 
     /** Rules that did not apply would otherwise leave the request going out with no session and no reason. */

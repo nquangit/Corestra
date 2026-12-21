@@ -19,6 +19,8 @@ import java.util.UUID;
  * Persists Access Testing project state in Burp project-scoped extension data.
  */
 public final class AccessWorkspaceProjectRepository {
+    /** Longest result/evidence text kept in the project file, in characters (like Watch's 256 KB probe bodies). */
+    public static final int STORED_TEXT_CAP = 256 * 1024;
     private final PersistedObject extensionData;
     private final AccessWorkspaceSerializer serializer;
     private final ObjectMapper objectMapper;
@@ -123,11 +125,54 @@ public final class AccessWorkspaceProjectRepository {
         // including when cleanup fails or Burp exits between the two writes.
         String nextRevision = UUID.randomUUID().toString();
         ObjectNode base = serializer.serialize(projectState, ExportMode.FULL_EXPORT);
+        capStoredText(base.get("results"));
+        capStoredText(base.get("evidence"));
         base.put("persistenceRevision", nextRevision);
         extensionData.setString(CorestraSettingsKeys.ACCESS_WORKSPACE_DOCUMENT, serializer.writeJson(base));
         revision = nextRevision;
         lastSaved = projectState;
         deleteCheckpointIfPresent();
+    }
+
+    /**
+     * Shortens every stored result/evidence text longer than {@link #STORED_TEXT_CAP} (raw requests, responses,
+     * summaries) to its first {@code STORED_TEXT_CAP} characters plus a "truncated" marker. Configuration
+     * (templates, profiles, rows) is never touched. Memory keeps the full text until the project is reopened.
+     */
+    private static void capStoredText(JsonNode node) {
+        if (node instanceof ObjectNode object) {
+            for (String name : iterable(object.fieldNames())) {
+                JsonNode value = object.get(name);
+                if (value.isTextual()) {
+                    capped(value.asText()).ifPresent(text -> object.put(name, text));
+                } else {
+                    capStoredText(value);
+                }
+            }
+        } else if (node instanceof com.fasterxml.jackson.databind.node.ArrayNode array) {
+            for (int index = 0; index < array.size(); index++) {
+                JsonNode value = array.get(index);
+                if (value.isTextual()) {
+                    int at = index;
+                    capped(value.asText()).ifPresent(text -> array.set(at, array.textNode(text)));
+                } else {
+                    capStoredText(value);
+                }
+            }
+        }
+    }
+
+    private static java.util.Optional<String> capped(String text) {
+        // A capped text plus its marker stays under the threshold, so saving it again changes nothing.
+        if (text.length() <= STORED_TEXT_CAP + 256) return java.util.Optional.empty();
+        return java.util.Optional.of(text.substring(0, STORED_TEXT_CAP) + "\n\n[Corestra: truncated when saved to "
+                + "the project; " + text.length() + " characters, first " + STORED_TEXT_CAP + " kept]");
+    }
+
+    private static List<String> iterable(java.util.Iterator<String> names) {
+        java.util.ArrayList<String> copy = new java.util.ArrayList<>();
+        names.forEachRemaining(copy::add);
+        return copy;
     }
 
     private static boolean sameProfileConfiguration(AccessWorkspace first, AccessWorkspace second) {
