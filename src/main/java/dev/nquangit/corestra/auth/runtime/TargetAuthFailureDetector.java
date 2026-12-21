@@ -1,4 +1,4 @@
-package dev.nquangit.corestra.access.runner;
+package dev.nquangit.corestra.auth.runtime;
 
 
 import dev.nquangit.corestra.auth.AuthFailureRule;

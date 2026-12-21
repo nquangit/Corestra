@@ -2,7 +2,7 @@ package dev.nquangit.corestra.ui.session;
 
 import dev.nquangit.corestra.session.SessionManager;
 import dev.nquangit.corestra.session.SessionProfile;
-import dev.nquangit.corestra.ui.component.UniqueLabels;
+import dev.nquangit.corestra.util.UniqueLabels;
 
 import java.util.ArrayList;
 import java.util.List;

@@ -107,7 +107,7 @@ public final class SessionScopeCriterion {
         if (!validationError.isEmpty()) return false;
         if (type == SessionCriterionType.JSON_PATH) {
             return dev.nquangit.corestra.http.json.JsonPathSelector.bodyValues(context.body(), selector).stream()
-                    .anyMatch(value -> pattern.isBlank() || compiledPattern.matcher(value).find());
+                    .anyMatch(value -> pattern.isBlank() || found(value));
         }
         String value = switch (type) {
             case METHOD -> context.method();
@@ -119,7 +119,12 @@ public final class SessionScopeCriterion {
             case BODY -> context.body();
             case JSON_PATH -> null;
         };
-        return value != null && (pattern.isBlank() || compiledPattern.matcher(value).find());
+        return value != null && (pattern.isBlank() || found(value));
+    }
+
+    private boolean found(String value) {
+        return dev.nquangit.corestra.http.Regexes.find(compiledPattern, value, false,
+                dev.nquangit.corestra.diagnostics.CorestraLog.Area.SESSION, "Session scope");
     }
 
     /**
