@@ -384,7 +384,7 @@ Với Flow Target, request/response chính là step được chọn làm target.
 
 | Strategy | Cách sử dụng |
 | --- | --- |
-| OWNER_VS_OTHERS | Owner baseline và actor khác đọc/thao tác object của owner |
+| OWNER_VS_OTHERS | Owner baseline và actor khác đọc/thao tác object của owner; actor khác role (không phải admin/anonymous) vẫn có row DENY với độ tin cậy REVIEW_REQUIRED để bạn xác nhận |
 | ANONYMOUS_ACCESS | Kiểm tra profile anonymous với target/data đã chọn |
 | ROLE_ESCALATION / CROSS_ROLE | So sánh actor có role khác nhau; Expected phải theo policy ứng dụng |
 | CROSS_TENANT / CROSS_BRANCH | So sánh tenantId/branchId; cần metadata đúng keys |

@@ -720,7 +720,7 @@ The Results panel shows:
 - post-check evidence
 - teardown evidence
 
-Evidence is redacted by default. Raw evidence export should be treated as sensitive and only used when explicitly required.
+Evidence is redacted by default. Redacted evidence hides common secret names (`Authorization`, cookies, `X-Session-Token`, `X-Amz-Security-Token`, any name ending in `token`, `secret` or `session`, `jwt`), every header, cookie and query name your Auth Providers inject, JWTs anywhere, and body fields such as `"token"` or `"client_secret"`. Raw evidence export should be treated as sensitive and only used when explicitly required.
 
 ## 22. Finding Drafts
 

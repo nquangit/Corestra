@@ -160,6 +160,14 @@ public final class MatrixGenerator {
                                 MatrixGenerationStrategy.OWNER_VS_OTHERS,
                                 "Same-role peer attempting access to another owner's data",
                                 GenerationConfidence.HIGH);
+                    } else {
+                        // Another role is still another user: test it, but let the user confirm the expectation.
+                        state.add(row(template, authProfile, dataProfile, ExpectedResult.DENY,
+                                        request.generatedRowsEnabled(), "Other role denied"),
+                                MatrixGenerationStrategy.OWNER_VS_OTHERS,
+                                "Actor with role '" + authProfile.role() + "' (owner role '" + ownerRole
+                                        + "') attempting access to the owner's data; confirm this role should be denied",
+                                GenerationConfidence.REVIEW_REQUIRED);
                     }
                 }
             }
