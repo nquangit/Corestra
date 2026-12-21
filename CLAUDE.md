@@ -187,7 +187,7 @@ everything and registers tabs, context menus, the session-handling action and HT
   bounded queue (full = drop + count), concurrency, per-host delay, pause; per actor `ShadowPreparer` = `AuthManager.ensureAuth`
   → `stripCapturedIdentityRule` (not Anonymous) + `AuthInjectionRuleRenderer.render` via `InjectionService.apply`, strips
   `X-Corestra-User`; sent by `ActorIsolatedHttpClient(MontoyaHttpClient(api, trafficOrigin))` (never proxy pipeline).
-  `ShadowStore` (memory only: 1,000 rows / 64 MB, 256 KB per body) marks `=`/`≈`/`≠`/`!` via `ManualLaneMatrix.normalize`
+  `ShadowPreparer` also strips `X-PwnFox-Color` and rewrites `Content-Length` when scrubbing changed the body; `ShadowConfig.fromJson` gives absent numbers their defaults; a project import (Replace) always lands Shadow disabled and the preview names unsafe methods/tools (`ProjectImportService.shadowOff`, `SectionResult.notes`). `ShadowStore` (memory only: 1,000 rows / 64 MB, 256 KB per body) marks `=`/`≈`/`≠`/`!` via `ManualLaneMatrix.normalize`
   + Manual ignore rules. No verdict, no Burp issues; rail count = unseen rows. Guide `guides/SHADOW_REPLAY.md`.
 - **WebSocket as actors** (`websocket.ActorSockets`, `websocket.MontoyaSocketConnector`, drawer `ui.websocket.WebSocketActorsView`,
   global): Burp menu "Open this WebSocket as actors…" on one HTTP upgrade request (`ActorSockets.isUpgrade`) and in WebSocket
