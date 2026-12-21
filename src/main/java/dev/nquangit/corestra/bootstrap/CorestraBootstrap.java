@@ -474,6 +474,9 @@ public final class CorestraBootstrap {
             rootPanel.showTab("Session Handler");
             sessionHandlerPanel.selectProfile(id);
         });
+        // "Why this session": the last live requests' session decisions (runtime only), filled by the live handler below.
+        var sessionDecisions = new dev.nquangit.corestra.integration.SessionDecisions();
+        sessionsPanel.addDecisionsView(new dev.nquangit.corestra.ui.session.SessionDecisionsPanel(sessionDecisions, api));
         registry.registerCloseable(sessionsPanel);
         rootPanel.installSessions(sessionsPanel, api);
         // Command palette (Ctrl+Alt+K inside the Corestra tab): providers read the current flows/profiles on open.
@@ -624,6 +627,7 @@ public final class CorestraBootstrap {
         // Corestra-origin sends are skipped by this handler and Auto Trigger, so there is no loop.
         sessionHttpHandler.setRetrySender(new MontoyaHttpClient(api, trafficOrigin));
         sessionHttpHandler.setLivePaused(liveSessionsPaused);
+        sessionHttpHandler.setDecisions(sessionDecisions);
         // Without an Auto Trigger that inherits the session, requests skip the per-request capture test.
         sessionHttpHandler.setInheritingTriggers(() -> controller.flows().stream().filter(FlowDefinition::enabled)
                 .flatMap(flow -> flow.steps().stream()).filter(FlowStep::enabled).map(FlowStep::triggerRule)

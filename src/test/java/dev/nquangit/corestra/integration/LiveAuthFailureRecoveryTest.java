@@ -511,6 +511,32 @@ class LiveAuthFailureRecoveryTest {
     }
 
     @Test
+    void decisionsSayWhichSessionWasUsedWhyAndWhatHappened() {
+        CorestraSessionHttpHandler handler = linkedHandler(AuthRetryPolicy.LOGIN_AND_RETRY_ONCE);
+        SessionDecisions decisions = new SessionDecisions();
+        handler.setDecisions(decisions);
+        resendStatus = 200;
+
+        HttpRequest sent = handler.handleHttpRequestToBeSent(request(1, List.of())).request();
+        handler.handleHttpResponseReceived(response(1, sent, 401, "denied"));
+        handler.handleHttpRequestToBeSent(request(2, List.of(header(SessionManager.ACTOR_HEADER, "Nobody"))));
+
+        SessionDecisions.Decision stopped = decisions.snapshot().get(0);
+        assertEquals("X-Corestra-User: Nobody", stopped.why());
+        assertTrue(stopped.outcome().startsWith("stopped: Corestra 503 (no Session profile matches"), stopped.outcome());
+        assertNull(stopped.profile());
+        SessionDecisions.Decision first = decisions.snapshot().get(1);
+        assertEquals("General", first.profile());
+        assertEquals("General (no other profile matched)", first.why());
+        assertEquals("sent with session", first.outcome());
+        assertEquals(List.of("token"), first.rules());
+        assertEquals("Proxy", first.tool());
+        assertEquals("GET /api", first.request());
+        assertEquals("session lost, re-login, resent", first.relogin());
+        assertEquals(200, first.response().statusCode());
+    }
+
+    @Test
     void stripCapturedIdentityRemovesTheCapturedUsersCookies() {
         CorestraSessionHttpHandler handler = linkedHandler(AuthRetryPolicy.LOGIN_AND_RETRY_ONCE);
         List<HttpHeader> captured = List.of(header("Cookie", "PHPSESSID=alice; theme=dark; token=alice"));

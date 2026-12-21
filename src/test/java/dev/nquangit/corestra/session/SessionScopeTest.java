@@ -197,4 +197,17 @@ class SessionScopeTest {
                 .matches("POST", "h", "/", List.of(), "a".repeat(40)));
         assertTrue(System.nanoTime() - start < 10_000_000_000L, "bounded by Regexes.LIMIT_MILLIS");
     }
+
+    @Test
+    void matchReasonNamesTheConditionsAndTheMatchingRule() {
+        var context = new SessionTrafficContext("PROXY", true, "GET", "api.example", "/admin/x", List.of("X-Corestra-User: Bob"), "");
+        var scope = new SessionScope(SessionScopeMode.CUSTOM,
+                List.of(criterion(SessionCriterionType.HEADER, "X-Corestra-User", "^Bob$")),
+                List.of(new SessionScopeRule("Users", List.of(criterion(SessionCriterionType.PATH, "", "^/users"))),
+                        new SessionScopeRule("Admin", List.of(criterion(SessionCriterionType.PATH, "", "^/admin")))),
+                SessionToolSources.DEFAULT);
+        assertEquals("Header X-Corestra-User ~ ^Bob$ · rule 'Admin'", scope.matchReason(context));
+        assertEquals("Burp target scope", new SessionScope(SessionScopeMode.BURP_TARGET_SCOPE, List.of(), List.of(),
+                SessionToolSources.DEFAULT).matchReason(context));
+    }
 }
