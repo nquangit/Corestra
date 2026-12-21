@@ -107,7 +107,7 @@ public final class TemplateParameterizer {
                 usedValues.put(key, value);
             }
         });
-        StoredRequestTemplate updated = new StoredRequestTemplate(
+        StoredRequestTemplate updated = request.with(
                 request.method(), request.scheme(), request.host(), request.port(), pathAndQuery,
                 request.headerLines(), body);
         return new Result(updated, usedValues, added, skipped);
