@@ -334,6 +334,7 @@ public final class CorestraBootstrap {
                 flowRepository::loadAll,
                 raceRunner,
                 controller::updateFlow);
+        accessUiController.setRequestPreparer(raceRequestPreparer); // Send to Repeater as …: render only, no TOTP wait
         accessUiController.setThrottle(hostThrottle::status, () -> settingsRepo.load().throttle());
         accessUiController.setFlowAdder(controller::addFlow); // Auth Provider templates add their flows to Flowise
         MontoyaHttpClient discoveryClient = new MontoyaHttpClient(api, trafficOrigin);

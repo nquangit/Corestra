@@ -97,6 +97,19 @@ public final class OrganizerLog {
         }
     }
 
+    /**
+     * Copies one exchange the user chose (Access evidence "Add to Organizer"): always sent, whatever the project switch,
+     * because the user asked for it.
+     *
+     * @return false when no sink is installed (extension unloading)
+     */
+    public static boolean copy(HttpRequest request, HttpResponse response, String notes) {
+        Sink target = sink;
+        if (target == null) return false;
+        target.send(Objects.requireNonNull(request, "request"), response, notes, false);
+        return true;
+    }
+
     /** Organizer Notes: the flow tag line, then the omitted-body note when there is one. */
     static String notes(String area, FlowDefinition flow, FlowStep step, String runId, String omitted) {
         String line = "[Corestra " + area + " #" + flowKey(area, flow.id()) + "] " + flow.name()

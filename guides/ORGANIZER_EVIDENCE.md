@@ -6,6 +6,7 @@ Flow Log của Corestra chỉ nằm trong bộ nhớ và mất khi tắt Burp. �
 
 - Chỉ các lần chạy do bạn bấm: nút Run flow / Run step / Run from here trên toolbar Flowise, và mọi lần chạy của Manual Testing (một request, một đoạn, cả flow, mọi actor). Flow con được trigger trong lần chạy đó cũng được ghi.
 - Không ghi: flow login của Auth Provider, setup/teardown của Access Testing, flow chạy từ session rule của Burp, Auto Trigger trên traffic live. Render (chưa gửi) không ghi.
+- Access Testing: không tự ghi. Muốn lưu evidence của một result thì chuột phải result ở **Results > Add to Organizer** (Notes `[Corestra Access #<key>] <row> · <actor> · run <id>`, key theo id của row; luôn gửi, bất kể công tắc của project).
 - Request ghi vào là bản Corestra trao cho Burp: đã render biến, inject rule và session, nhưng **chưa** qua các extension nạp bên dưới Corestra (ví dụ extension mã hoá body). Response là response Corestra nhận được.
 - Chỉ ghi khi có response. Request lỗi mạng/timeout không vào Organizer (vẫn có trong Flow Log và Logger).
 
