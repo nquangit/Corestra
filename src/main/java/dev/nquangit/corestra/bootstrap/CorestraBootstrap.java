@@ -703,10 +703,22 @@ public final class CorestraBootstrap {
         // traffic: no Session Handler, Auto Trigger, Watch or Shadow pass over them.
         var shadowStore = new dev.nquangit.corestra.shadow.ShadowStore();
         java.util.function.Supplier<dev.nquangit.corestra.shadow.ShadowConfig> shadowConfig = () -> settingsRepo.load().shadow();
-        var shadowEngine = new dev.nquangit.corestra.shadow.ShadowEngine(shadowConfig,
-                new dev.nquangit.corestra.shadow.ShadowPreparer(accessRepository, id -> authManager.ensureAuth(id, "",
-                        java.util.Map.of(), dev.nquangit.corestra.variable.RenderMode.STRICT), injectionService,
-                        new AuthInjectionRuleRenderer()),
+        var actorPreparer = new dev.nquangit.corestra.shadow.ShadowPreparer(accessRepository, id -> authManager.ensureAuth(id, "",
+                java.util.Map.of(), dev.nquangit.corestra.variable.RenderMode.STRICT), injectionService,
+                new AuthInjectionRuleRenderer());
+        // "Open this WebSocket as actors…": the upgrade request rendered per actor like a Shadow replay, sockets via Burp.
+        var webSocketConnector = new dev.nquangit.corestra.websocket.MontoyaSocketConnector(api);
+        contextMenu.setWebSocketActors((upgrade, anchor) -> javax.swing.SwingUtilities.invokeLater(() -> {
+            var sockets = new dev.nquangit.corestra.websocket.ActorSockets(actorPreparer, webSocketConnector,
+                    id -> accessRepository.authProfile(id).map(dev.nquangit.corestra.auth.AuthProfile::name).orElse(null),
+                    Clock.systemUTC());
+            var service = upgrade.httpService();
+            var request = dev.nquangit.corestra.shadow.ShadowRequest.parse(service.secure(), service.host(), service.port(),
+                    upgrade.toByteArray().getBytes());
+            dev.nquangit.corestra.ui.access.ActorTestShortcut.bringToFront(rootPanel);
+            dev.nquangit.corestra.ui.websocket.WebSocketActorsView.open(rootPanel, sockets, request, accessRepository::authProfiles);
+        }));
+        var shadowEngine = new dev.nquangit.corestra.shadow.ShadowEngine(shadowConfig, actorPreparer,
                 dev.nquangit.corestra.shadow.ShadowHttpHandler.sender(
                         new ActorIsolatedHttpClient(new MontoyaHttpClient(api, trafficOrigin))),
                 shadowStore, id -> accessRepository.authProfile(id).map(dev.nquangit.corestra.auth.AuthProfile::name).orElse(null),
