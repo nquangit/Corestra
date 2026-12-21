@@ -558,6 +558,16 @@ public final class RuleEditorDialog extends JDialog {
     /** Builds the inject form; {@code page} as in {@link #buildExtractForm(FlowStep, ExtractRule, Supplier, Supplier, Consumer, boolean)}. */
     static JPanel buildInjectForm(FlowDefinition flow, FlowStep step, InjectRule existing,
                                   AccessUiController accessController, Consumer<InjectRule> onSave, boolean page) {
+        return buildInjectForm(flow, step, existing, accessController, onSave, page, null);
+    }
+
+    /**
+     * Builds the inject form; {@code selectionSource} (null = none) adds "Regex from editor selection", which turns the
+     * value selected in the request editor into a regex replacement rule that rewrites exactly that value.
+     */
+    static JPanel buildInjectForm(FlowDefinition flow, FlowStep step, InjectRule existing,
+                                  AccessUiController accessController, Consumer<InjectRule> onSave, boolean page,
+                                  Supplier<Optional<dev.nquangit.corestra.http.extract.RegexSelection>> selectionSource) {
         JTextField nameField = new JTextField(existing != null ? existing.name() : "New Inject Rule", 24);
         JCheckBox enabledBox = new JCheckBox("Enabled", existing == null || existing.enabled());
         JComboBox<InjectRule.Target> targetCombo = EnumLabels.combo(InjectRule.Target.editable());
@@ -698,9 +708,28 @@ public final class RuleEditorDialog extends JDialog {
         JPanel valueSourceRow = inline(sourceTypeCombo);
         JPanel writeRow = inline(strategyCombo);
         JLabel transformsLabel = new JLabel("Transforms:");
+        JButton suggestRegexButton = StyledButton.neutral("Regex from editor selection");
+        suggestRegexButton.setName("injectSuggestRegex");
+        suggestRegexButton.setToolTipText(Tooltips.text("Select the value to replace in the request editor, then click: the rule "
+                + "becomes a regex replacement whose match is exactly that value (body, or full request for a start line/header)."));
+        JLabel suggestStatus = new JLabel(" ");
+        suggestStatus.setName("injectSuggestStatus");
+        JPanel suggestRow = inline(suggestRegexButton, suggestStatus);
+        JLabel suggestSpacer = new JLabel("");
+        suggestRow.setVisible(selectionSource != null);
+        suggestRegexButton.addActionListener(event -> {
+            Optional<dev.nquangit.corestra.http.extract.RegexSelection> selection = selectionSource.get();
+            InjectRegexSuggestion suggestion = suggestInjectRegex(selection.orElse(null),
+                    (InjectRule.Target) targetCombo.getSelectedItem());
+            suggestStatus.setText(suggestion.message());
+            if (suggestion.target() == null) return;
+            targetCombo.setSelectedItem(suggestion.target());
+            selectorField.setText(suggestion.regex());
+        });
         JPanel form = buildGridForm(new Object[][]{
                 {"Name:", inline(nameField, enabledBox)},
                 {"Target:", inline(targetCombo, selectorLabel, selectorField)},
+                {suggestSpacer, suggestRow},
                 {valueSourceLabel, valueSourceRow},
                 {writeLabel, writeRow},
                 {sourceKeyLabel, sourceKeyCombo},
@@ -729,6 +758,7 @@ public final class RuleEditorDialog extends JDialog {
             transformsScroll.setVisible(!noValue);
             transformControls.setVisible(!noValue);
             sigV4Form.setVisible(isAwsSigV4);
+            suggestRow.setVisible(selectionSource != null && !noValue);
             updateSourceFields.run();
         };
         targetCombo.addActionListener(event -> updateTargetFields.run());
@@ -1328,6 +1358,34 @@ public final class RuleEditorDialog extends JDialog {
     }
 
     /** Lays related small fields out on one row; text fields and scroll panes take the spare width. */
+    /** What "Regex from editor selection" does in the inject form: a target and selector, or only a message. */
+    record InjectRegexSuggestion(InjectRule.Target target, String regex, String message) { }
+
+    /**
+     * Maps a request-editor selection to a regex replacement rule whose whole match is the selected value: a body
+     * selection uses the body target (unless the full-request target is already chosen), anything in the start line or
+     * headers uses the full-request target.
+     */
+    static InjectRegexSuggestion suggestInjectRegex(dev.nquangit.corestra.http.extract.RegexSelection selection,
+                                                    InjectRule.Target current) {
+        if (selection == null) return new InjectRegexSuggestion(null, null, "Select the value to replace in the request editor first.");
+        if (selection.side() != ExtractRule.SourceSide.REQUEST)
+            return new InjectRegexSuggestion(null, null, "Select the value in the request editor (the response editor has a selection).");
+        boolean body = selection.source() == ExtractRule.RegexSource.BODY;
+        boolean full = !body || current == InjectRule.Target.REQUEST_FULL_REGEX_REPLACEMENT;
+        int shift = body && full
+                ? selection.snapshot().regexInput(ExtractRule.RegexSource.HEADERS).length() + 4 // head + CRLFCRLF
+                : 0;
+        RegexSuggestionService.SuggestionResult result = new RegexSuggestionService().suggestReplacement(selection.snapshot(),
+                full ? ExtractRule.RegexSource.FULL_MESSAGE : ExtractRule.RegexSource.BODY,
+                selection.start() + shift, selection.end() + shift);
+        if (!result.success()) return new InjectRegexSuggestion(null, null, "Suggestion failed: " + result.failureReason());
+        RegexSuggestionService.Suggestion suggestion = result.suggestion();
+        return new InjectRegexSuggestion(full ? InjectRule.Target.REQUEST_FULL_REGEX_REPLACEMENT : InjectRule.Target.REQUEST_REGEX_REPLACEMENT,
+                suggestion.regex(), suggestion.unique() ? "Suggested and verified: matches only the selection."
+                        : "Suggested: matches " + suggestion.matchCount() + " places; every match is replaced.");
+    }
+
     private static JPanel inline(Object... parts) {
         JPanel row = new JPanel(new dev.nquangit.corestra.ui.component.ShrinkingGridBagLayout());
         GridBagConstraints c = new GridBagConstraints();

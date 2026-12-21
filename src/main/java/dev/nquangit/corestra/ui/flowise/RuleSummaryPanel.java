@@ -463,7 +463,8 @@ public final class RuleSummaryPanel extends JPanel {
         RuleEditSession session = new RuleEditSession(flow.id(), step.id(), ruleId, extract);
         JPanel form = extract
                 ? RuleEditorDialog.buildExtractForm(step, (ExtractRule) rule, regexSelectionSupplier, responseSupplier, this::commit, true)
-                : RuleEditorDialog.buildInjectForm(flow, step, (InjectRule) rule, accessController, this::commit, true);
+                : RuleEditorDialog.buildInjectForm(flow, step, (InjectRule) rule, accessController, this::commit, true,
+                        regexSelectionSupplier);
         page = new RuleEditorPage(session, form, this::confirmLeaveEditor, this::saveEditor, this::saveEditorAsNew);
         cards.add(page, "editor");
         ((java.awt.CardLayout) cards.getLayout()).show(cards, "editor");

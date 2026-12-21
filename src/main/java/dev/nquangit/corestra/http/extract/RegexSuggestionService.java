@@ -10,11 +10,12 @@ import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
 /**
- * Builds and verifies an extraction regex from text selected in an HTTP message.
+ * Builds and verifies a regex from text selected in an HTTP message.
  *
- * <p>The generated expression always captures the selected value in group {@code 1}. It uses
- * the nearest literal prefix as an anchor, derives a bounded character class for the value, and
- * verifies the result against the complete selected source before returning it.</p>
+ * <p>Extraction expressions capture the selected value in group {@code 1}; replacement
+ * expressions match only the selected value. Both use the nearest literal prefix as an anchor,
+ * derive a bounded character class for the value, and verify the result against the complete
+ * selected source before returning it.</p>
  */
 public final class RegexSuggestionService {
     private static final int MAX_PREFIX_LENGTH = 80;
@@ -33,6 +34,32 @@ public final class RegexSuggestionService {
             ExtractRule.RegexSource source,
             int selectionStart,
             int selectionEnd) {
+        return suggest(snapshot, source, selectionStart, selectionEnd, false);
+    }
+
+    /**
+     * Suggests a verified expression whose complete match is the selected value.
+     *
+     * @param snapshot HTTP message containing the selection
+     * @param source regex input area in the message
+     * @param selectionStart inclusive character offset in the selected source
+     * @param selectionEnd exclusive character offset in the selected source
+     * @return suggestion result with capture group {@code 0}
+     */
+    public SuggestionResult suggestReplacement(
+            HttpMessageSnapshot snapshot,
+            ExtractRule.RegexSource source,
+            int selectionStart,
+            int selectionEnd) {
+        return suggest(snapshot, source, selectionStart, selectionEnd, true);
+    }
+
+    private SuggestionResult suggest(
+            HttpMessageSnapshot snapshot,
+            ExtractRule.RegexSource source,
+            int selectionStart,
+            int selectionEnd,
+            boolean replacement) {
         Objects.requireNonNull(snapshot, "snapshot");
         Objects.requireNonNull(source, "source");
         String input = sourceText(snapshot, source);
@@ -43,21 +70,22 @@ public final class RegexSuggestionService {
         String selected = input.substring(selectionStart, selectionEnd);
         char next = selectionEnd < input.length() ? input.charAt(selectionEnd) : 0;
         Suggestion fallback = null;
+        int captureGroup = replacement ? 0 : 1;
         for (String valuePattern : valuePatterns(selected, next)) {
             String suffix = suffixAnchor(valuePattern, next);
             int maxPrefix = Math.min(selectionStart, MAX_PREFIX_LENGTH);
             for (int length = 0; length <= maxPrefix; length++) {
                 String prefix = escapeLiteral(input.substring(selectionStart - length, selectionStart));
-                String expression = prefix + "(" + valuePattern + ")" + suffix;
-                MatchCheck check = verify(expression, input, selected);
+                String expression = compose(prefix, valuePattern, suffix, replacement);
+                MatchCheck check = verify(expression, input, selected, captureGroup);
                 if (!check.valid()) {
                     continue;
                 }
                 Suggestion suggestion = new Suggestion(
-                        expression, 1, source, selected, check.matchCount(), check.matchCount() == 1);
+                        expression, captureGroup, source, selected, check.matchCount(), check.matchCount() == 1);
                 if (suggestion.unique()) {
                     return SuggestionResult.success(readableAnchor(
-                            input, selectionStart, valuePattern, suffix, selected, source));
+                            input, selectionStart, valuePattern, suffix, selected, source, replacement));
                 }
                 if (fallback == null) {
                     fallback = suggestion;
@@ -75,13 +103,16 @@ public final class RegexSuggestionService {
             String valuePattern,
             String suffix,
             String selected,
-            ExtractRule.RegexSource source) {
+            ExtractRule.RegexSource source,
+            boolean replacement) {
+        int captureGroup = replacement ? 0 : 1;
         int maxPrefix = Math.min(selectionStart, MAX_PREFIX_LENGTH);
         int chosen = 0;
         for (int length = 0; length <= maxPrefix; length++) {
-            String regex = escapeLiteral(input.substring(selectionStart - length, selectionStart))
-                    + "(" + valuePattern + ")" + suffix;
-            MatchCheck check = verify(regex, input, selected);
+            String regex = compose(
+                    escapeLiteral(input.substring(selectionStart - length, selectionStart)),
+                    valuePattern, suffix, replacement);
+            MatchCheck check = verify(regex, input, selected, captureGroup);
             if (check.valid() && check.matchCount() == 1) {
                 chosen = length;
                 break;
@@ -97,15 +128,26 @@ public final class RegexSuggestionService {
                 break;
             }
         }
-        String regex = escapeLiteral(input.substring(selectionStart - readable, selectionStart))
-                + "(" + valuePattern + ")" + suffix;
-        MatchCheck check = verify(regex, input, selected);
+        String regex = compose(
+                escapeLiteral(input.substring(selectionStart - readable, selectionStart)),
+                valuePattern, suffix, replacement);
+        MatchCheck check = verify(regex, input, selected, captureGroup);
         if (!check.valid()) {
-            regex = escapeLiteral(input.substring(selectionStart - chosen, selectionStart))
-                    + "(" + valuePattern + ")" + suffix;
-            check = verify(regex, input, selected);
+            regex = compose(
+                    escapeLiteral(input.substring(selectionStart - chosen, selectionStart)),
+                    valuePattern, suffix, replacement);
+            check = verify(regex, input, selected, captureGroup);
         }
-        return new Suggestion(regex, 1, source, selected, check.matchCount(), check.matchCount() == 1);
+        return new Suggestion(regex, captureGroup, source, selected, check.matchCount(), check.matchCount() == 1);
+    }
+
+    private static String compose(String prefix, String valuePattern, String suffix, boolean replacement) {
+        if (!replacement) {
+            return prefix + "(" + valuePattern + ")" + suffix;
+        }
+        return (prefix.isEmpty() ? "" : "(?<=" + prefix + ")")
+                + valuePattern
+                + (suffix.isEmpty() ? "" : "(?=" + suffix + ")");
     }
 
     // Must match ExtractionService exactly; HEADERS previously omitted the start line here,
@@ -144,10 +186,12 @@ public final class RegexSuggestionService {
         return "";
     }
 
-    private static MatchCheck verify(String regex, String input, String selected) {
+    private static MatchCheck verify(String regex, String input, String selected, int captureGroup) {
         try {
             Matcher matcher = Pattern.compile(regex).matcher(input);
-            if (!matcher.find() || matcher.groupCount() < 1 || !selected.equals(matcher.group(1))) {
+            if (!matcher.find()
+                    || matcher.groupCount() < captureGroup
+                    || !selected.equals(matcher.group(captureGroup))) {
                 return MatchCheck.invalid();
             }
             int count = 1;
