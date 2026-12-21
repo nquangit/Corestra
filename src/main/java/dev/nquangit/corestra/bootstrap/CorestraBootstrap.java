@@ -125,6 +125,11 @@ public final class CorestraBootstrap {
         int totpOffset = storedTotpOffset == null ? 0 : Math.max(-dev.nquangit.corestra.http.transform.Totp.MAX_CLOCK_OFFSET_SECONDS,
                 Math.min(dev.nquangit.corestra.http.transform.Totp.MAX_CLOCK_OFFSET_SECONDS, storedTotpOffset));
         dev.nquangit.corestra.http.transform.Totp.setClockOffsetSeconds(totpOffset);
+        String clipboardClearPref = dev.nquangit.corestra.actions.CredentialCopyAction.CLEAR_PREFERENCE;
+        Integer storedClipboardClear = api.persistence().preferences().getInteger(clipboardClearPref);
+        int clipboardClear = Math.clamp(storedClipboardClear == null ? dev.nquangit.corestra.actions.CredentialCopyAction.DEFAULT_CLEAR_SECONDS
+                : storedClipboardClear, 0, dev.nquangit.corestra.actions.CredentialCopyAction.MAX_CLEAR_SECONDS);
+        dev.nquangit.corestra.actions.CredentialCopyAction.setClearAfterSeconds(clipboardClear);
         String jwtExpiryPref = "corestra.jwt.expiryPlanning";
         Boolean storedJwtExpiry = api.persistence().preferences().getBoolean(jwtExpiryPref);
         boolean jwtExpiry = storedJwtExpiry == null || storedJwtExpiry;
@@ -309,6 +314,9 @@ public final class CorestraBootstrap {
                 java.util.concurrent.Executors.newFixedThreadPool(
                         dev.nquangit.corestra.access.race.RaceRunConfig.MAX_CONCURRENCY));
         registry.registerCloseable(raceRunner);
+        // Same-host races go out as one parallel batch (single packet on HTTP/2), marked as Corestra traffic.
+        raceRunner.useBatchSender(new dev.nquangit.corestra.access.race.MontoyaRaceBatchSender(
+                api::http, trafficOrigin, () -> settingsRepo.load().sendMode()));
         AccessUiController accessUiController = new AccessUiController(
                 accessRepository,
                 new dev.nquangit.corestra.access.id.UuidAccessIdGenerator(),
@@ -470,6 +478,8 @@ public final class CorestraBootstrap {
         dev.nquangit.corestra.ui.palette.PaletteCommands.install(commandPalette, rootPanel, controller, manualController,
                 manualPanel, sessionManager, accessUiController, projectPanel);
         rootPanel.installCommandPalette(commandPalette);
+        dev.nquangit.corestra.ui.onboarding.Onboarding.install(rootPanel, commandPalette, controller, accessUiController,
+                sessionManager, api);
         flowisePanel.setManualTestingAction(flow -> {
             try { manualPanel.copyFrom(flow); rootPanel.showManualTesting(); }
             catch (RuntimeException exception) {
@@ -514,6 +524,16 @@ public final class CorestraBootstrap {
         javax.swing.JPanel totpOffsetRow = new javax.swing.JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 4, 0));
         totpOffsetRow.add(new javax.swing.JLabel("TOTP clock offset (seconds added to system time; 0 = use system time):"));
         totpOffsetRow.add(totpOffsetSpinner);
+        javax.swing.JSpinner clipboardClearSpinner = new javax.swing.JSpinner(new javax.swing.SpinnerNumberModel(clipboardClear, 0,
+                dev.nquangit.corestra.actions.CredentialCopyAction.MAX_CLEAR_SECONDS, 5));
+        clipboardClearSpinner.addChangeListener(e -> {
+            int seconds = (Integer) clipboardClearSpinner.getValue();
+            api.persistence().preferences().setInteger(clipboardClearPref, seconds);
+            dev.nquangit.corestra.actions.CredentialCopyAction.setClearAfterSeconds(seconds);
+        });
+        javax.swing.JPanel clipboardClearRow = new javax.swing.JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 4, 0));
+        clipboardClearRow.add(new javax.swing.JLabel("Clear a copied credential / TOTP code from the clipboard after (seconds; 0 = never):"));
+        clipboardClearRow.add(clipboardClearSpinner);
         javax.swing.JCheckBox jwtExpiryToggle = new javax.swing.JCheckBox(
                 "Re-authenticate shortly before an extracted JWT expires (exp claim; never later than the configured TTL)",
                 jwtExpiry);
@@ -559,6 +579,9 @@ public final class CorestraBootstrap {
         totpOffsetRow.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
         totpOffsetRow.setMaximumSize(totpOffsetRow.getPreferredSize());
         extensionSettings.add(totpOffsetRow);
+        clipboardClearRow.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
+        clipboardClearRow.setMaximumSize(clipboardClearRow.getPreferredSize());
+        extensionSettings.add(clipboardClearRow);
         jwtExpiryToggle.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
         extensionSettings.add(jwtExpiryToggle);
         debugHeadersToggle.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
