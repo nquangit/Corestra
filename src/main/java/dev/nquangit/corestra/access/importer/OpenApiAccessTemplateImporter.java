@@ -215,7 +215,16 @@ public final class OpenApiAccessTemplateImporter implements AccessTemplateImport
             String location) {
         JsonNode servers = operation.path("servers");
         if (servers.isArray() && !servers.isEmpty()) {
-            return endpointFromServerUrl(servers.get(0).path("url").asText(""), options, warnings, location + " servers[0]");
+            String url = servers.get(0).path("url").asText("");
+            Endpoint own = endpointFromServerUrl(url, options, warnings, location + " servers[0]");
+            if (own.scheme().equalsIgnoreCase(fallback.scheme()) && own.host().equalsIgnoreCase(fallback.host())
+                    && own.port() == fallback.port()) {
+                return own; // same origin: only its base path (unless overridden) differs
+            }
+            // Access sends actor credentials to the template's host: a document must not move one operation elsewhere.
+            warnings.add(new ImportWarning(location, "Operation server '" + url + "' is on another host than the API ("
+                    + fallback.scheme() + "://" + fallback.host() + ":" + fallback.port()
+                    + "); ignored, this template targets the API host. Edit the template to send it elsewhere."));
         }
         if (!options.basePathOverride().isBlank()) {
             return new Endpoint(fallback.scheme(), fallback.host(), fallback.port(), options.basePathOverride());
