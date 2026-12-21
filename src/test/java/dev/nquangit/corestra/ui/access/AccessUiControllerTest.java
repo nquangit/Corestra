@@ -923,6 +923,34 @@ class AccessUiControllerTest {
     }
 
     @Test
+    void aRowRendersAsAnotherActorWithThatActorsAuthAndTheRowsData() {
+        InMemoryAccessRepository repository = new InMemoryAccessRepository();
+        AccessUiController controller = controller(repository);
+        TemplateRenderer renderer = new TemplateRenderer(new VariableResolver(key -> Optional.empty()));
+        controller.setRequestPreparer(new dev.nquangit.corestra.access.runner.AccessTargetRequestPreparer(
+                new AccessRequestTemplateRenderer(renderer), new AccessScopedVariableStoreFactory(),
+                new ManualAuthApplier(renderer), new dev.nquangit.corestra.access.runner.StoredRequestHttpRequestAdapter()));
+        repository.saveAuthProfile(AuthProfile.manual("auth-owner", "Owner", "user"));
+        repository.saveAuthProfile(new AuthProfile("auth-peer", "Peer", "user", "", Map.of(),
+                new dev.nquangit.corestra.auth.AuthState(Map.of(), Map.of("Authorization", "Bearer peer"), Map.of(), 0, 0),
+                true));
+        repository.saveTemplate(template("template-1", "/accounts/{{data.accountId}}", List.of(), "",
+                Set.of(new ScopedVariableRef(VariableScope.DATA, "accountId"))));
+        repository.saveDataProfile(DataProfile.enabled("data-1", "Owner data", "auth-owner", Map.of("accountId", "acct-1")));
+        AccessTestCase row = controller.saveTestCase("", new MatrixRowFormModel("Owner reads", "template-1",
+                "auth-owner", "data-1", "", ExpectedResult.ALLOW, true));
+
+        var prepared = controller.renderRowAs(row.id(), "auth-peer");
+
+        assertTrue(prepared.success(), prepared.reason());
+        StoredRequestTemplate request = prepared.request().orElseThrow();
+        assertEquals("/accounts/acct-1", request.pathAndQuery());
+        assertTrue(request.headerLines().contains("Authorization: Bearer peer"), request.headerLines().toString());
+        assertEquals("example.test", controller.targetRequest(row.id()).orElseThrow().host());
+        assertThrows(IllegalArgumentException.class, () -> controller.renderRowAs(row.id(), "missing"));
+    }
+
+    @Test
     void ownerVsOthersRowsCanBeCreatedFromTemplateWithoutSendingHttp() {
         InMemoryAccessRepository repository = new InMemoryAccessRepository();
         CountingHttpClient httpClient = new CountingHttpClient();

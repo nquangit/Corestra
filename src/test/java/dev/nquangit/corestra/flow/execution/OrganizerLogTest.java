@@ -56,6 +56,25 @@ class OrganizerLogTest {
     }
 
     @Test
+    void anExplicitCopyIsSentEvenWithTheProjectSwitchOff() {
+        assertFalse(OrganizerLog.copy(proxy(HttpRequest.class), null, "n"), "no sink installed");
+        install();
+        projectOn.set(false);
+        HttpRequest request = proxy(HttpRequest.class);
+
+        assertTrue(OrganizerLog.copy(request, null, "[Corestra Access #12345678] row · Bob · run 1"));
+
+        assertEquals(1, sent.size());
+        assertEquals("[Corestra Access #12345678] row · Bob · run 1", sent.getFirst().notes());
+        assertFalse(sent.getFirst().omitBody());
+    }
+
+    private static <T> T proxy(Class<T> type) {
+        return type.cast(java.lang.reflect.Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type},
+                (instance, method, arguments) -> null));
+    }
+
+    @Test
     void runsWithoutAnAreaAreNeverCopied() {
         install();
         run(flow(FlowRuleSet.empty(), step("login")), Map.of());

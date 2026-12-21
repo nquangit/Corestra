@@ -419,6 +419,55 @@ public final class AccessUiController {
         return repository.evidenceByResultId(resultId);
     }
 
+    private volatile dev.nquangit.corestra.access.runner.AccessTargetRequestPreparer requestPreparer;
+
+    /** Wires the render-only preparer (no fresh-TOTP wait) used by "Send to Repeater as …" (bootstrap). */
+    public void setRequestPreparer(dev.nquangit.corestra.access.runner.AccessTargetRequestPreparer preparer) {
+        requestPreparer = preparer;
+    }
+
+    /**
+     * Renders a request-template row's request as another actor, with that actor's current auth state, its provider's
+     * injection and signing and the row's Data Profile. Nothing is sent and no login runs.
+     *
+     * @throws IllegalArgumentException when the row is not a request-template row or a part is missing
+     */
+    public dev.nquangit.corestra.access.runner.PreparedAccessRequest renderRowAs(String testCaseId, String authProfileId) {
+        var preparer = requestPreparer;
+        if (preparer == null) throw new IllegalStateException("Request rendering is not configured");
+        AccessTestCase row = repository.testCase(testCaseId)
+                .orElseThrow(() -> new IllegalArgumentException("Matrix row not found"));
+        if (row.targetType() != AccessTargetType.REQUEST_TEMPLATE) {
+            throw new IllegalArgumentException("Only request-template rows can be rendered as another actor;"
+                    + " flow-target rows run several steps");
+        }
+        AccessRequestTemplate template = repository.template(row.templateId())
+                .orElseThrow(() -> new IllegalArgumentException("The row's template was deleted"));
+        AuthProfile actor = repository.authProfile(authProfileId)
+                .orElseThrow(() -> new IllegalArgumentException("Auth Profile not found"));
+        AuthProvider provider = actor.anonymous() ? repository.authProvider(actor.anonymousOf()).orElse(null)
+                : actor.manualAuth() ? null : repository.authProvider(actor.providerId()).orElse(null);
+        DataProfile data = repository.dataProfile(row.target().dataProfileId()).orElse(null);
+        return preparer.prepare(template, actor, provider, data, Map.of(), Map.of(), Map.of(), RenderMode.STRICT, List.of());
+    }
+
+    /** The stored request of a row's target (its template, or the flow target's target step), for host/port/scheme. */
+    public Optional<StoredRequestTemplate> targetRequest(String testCaseId) {
+        AccessTestCase row = repository.testCase(testCaseId).orElse(null);
+        if (row == null) return Optional.empty();
+        if (row.targetType() == AccessTargetType.REQUEST_TEMPLATE) {
+            return repository.template(row.templateId()).map(AccessRequestTemplate::baseRequest);
+        }
+        String stepId = row.targetStepId();
+        List<FlowStep> steps = repository.flowTarget(row.flowTargetId())
+                .map(target -> target.flowSnapshot().steps())
+                .orElseGet(() -> flowSupplier.get().stream().filter(flow -> flow.id().equals(row.flowId()))
+                        .findFirst().map(FlowDefinition::steps).orElse(List.of()));
+        String target = stepId == null || stepId.isBlank()
+                ? repository.flowTarget(row.flowTargetId()).map(AccessFlowTarget::targetStepId).orElse("") : stepId;
+        return steps.stream().filter(step -> step.id().equals(target)).findFirst().map(FlowStep::requestTemplate);
+    }
+
     /**
      * Builds a finding draft for one access test result using redacted evidence.
      *
