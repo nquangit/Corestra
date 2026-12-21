@@ -271,7 +271,8 @@ public final class CorestraBootstrap {
                 actorIsolatedHttpClient,
                 requestAdapter,
                 redactionService,
-                authClock);
+                authClock,
+                authManager);
         // Race requests and UI previews must not wait for or reserve fresh TOTP codes.
         TemplateRenderer raceTemplateRenderer = new TemplateRenderer(
                 new VariableResolver(new DefaultRuntimeValueProvider(), false));
@@ -416,6 +417,7 @@ public final class CorestraBootstrap {
         CorestraRootPanel rootPanel = new CorestraRootPanel(
                 flowisePanel, projectPanel, authenticationPanel, sessionHandlerPanel, accessTestingPanel, api);
 
+        registry.registerCloseable(rootPanel::closeDrawers); // no drawer (or its timers, forms) outlives unload
         rootPanel.installManualTesting(manualPanel, api);
 
         // Watch: before/after state probes around Repeater requests, configured in its own tab.

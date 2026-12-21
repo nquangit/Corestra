@@ -166,7 +166,7 @@ Xem **Results > Post-checks** để đọc request/response và từng assertion
 
 1. Tạo flow tuyến tính `Delete draft` trong Flowise.
 2. Ví dụ ứng dụng có POST `/api/transactions/delete`, body `{"transactionId":"replace-me"}`: thêm REQUEST_JSON_PATH, selector `transactionId`, variable `scenario.transactionId`. Nếu API dùng query, dùng REQUEST_QUERY_PARAMETER với tên field thật. Chỉ dùng endpoint mà ứng dụng thực sự hỗ trợ.
-3. Với flow-backed auth, thêm auth Inject Rules cho actor dọn dữ liệu, như flow setup; không dựa vào Provider target Injection tự thêm vào teardown. Đường teardown hiện có áp dụng Headers/Cookies của state cho Manual profile; điều đó không đồng nghĩa bộ Injection của Provider cũng được áp dụng.
+3. Teardown gửi bằng đúng danh tính của actor như target request: Injection Rules của Auth Provider, Headers/Cookies trong state, rồi ký AWS SigV4 nếu provider có. Actor `DATA_OWNER` hoặc `FIXED_PROFILE` được đọc lại và đăng nhập lại nếu cần trước khi gửi (post-check cũng vậy). Khi setup đã chạy mà row dừng giữa chừng (auth lỗi, thiếu biến, lỗi bất ngờ), teardown vẫn chạy như một lần thất bại.
 4. **Matrix > Edit Row > Teardown**, điền:
 
 | Trường | Giá trị mẫu |

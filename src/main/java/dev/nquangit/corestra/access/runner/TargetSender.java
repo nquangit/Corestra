@@ -68,6 +68,31 @@ final class TargetSender {
                         sent.rawResponse());
     }
 
+    /**
+     * Why the final target response says the actor's own session is not valid, or empty. A dead session makes
+     * every expectation meaningless (a 401 on a DENY row is not a deny), so the row needs review.
+     */
+    java.util.Optional<String> deadSession(AuthProfile actor, AuthProvider provider,
+                                           dev.nquangit.corestra.access.matrix.ExpectedResult expected,
+                                           SentTargetRequest sent) {
+        if (actor == null || actor.anonymous()) {
+            return java.util.Optional.empty();
+        }
+        int status = sent.response().statusCode();
+        if (provider != null && !isManual(actor)) {
+            java.util.Optional<String> rule = targetAuthFailureDetector.matchedRule(provider, status, sent.rawResponse());
+            if (rule.isPresent()) {
+                return java.util.Optional.of("Actor session invalid: the response matched failure rule \""
+                        + rule.get() + "\" of " + provider.name() + " (HTTP " + status + ")");
+            }
+        }
+        if (isManual(actor) && expected == dev.nquangit.corestra.access.matrix.ExpectedResult.DENY && status == 401) {
+            return java.util.Optional.of("Actor session may be invalid: HTTP 401 for manual actor " + actor.name()
+                    + " on a DENY row; check its credentials before trusting the deny");
+        }
+        return java.util.Optional.empty();
+    }
+
     static String rawResponse(HttpResponse response) {
         StringBuilder raw = new StringBuilder();
         raw.append(response.httpVersion()).append(' ')

@@ -104,6 +104,36 @@ final class RunnerSupport {
         return baseVerdict;
     }
 
+    /** {@code evaluation}, or REVIEW naming the dead actor session when there is one. */
+    static dev.nquangit.corestra.access.evaluate.EvaluationResult sessionChecked(
+            dev.nquangit.corestra.access.evaluate.EvaluationResult evaluation, Optional<String> deadSession) {
+        return deadSession
+                .map(reason -> new dev.nquangit.corestra.access.evaluate.EvaluationResult(
+                        Verdict.REVIEW, reason + ". " + evaluation.reason(), evaluation.warnings()))
+                .orElse(evaluation);
+    }
+
+    /** A row that ended before (or instead of) its target request, with the teardown that ran after its setup. */
+    static AccessRunResult endedAfterSetup(
+            AccessIdGenerator idGenerator,
+            AccessTestCase testCase,
+            RunStatus runStatus,
+            Verdict verdict,
+            String reason,
+            long startedAt,
+            List<String> warnings,
+            dev.nquangit.corestra.access.teardown.TeardownRunResult teardown) {
+        AccessRunResult result = notSent(idGenerator, testCase, runStatus, verdict, reason, startedAt,
+                warnings(warnings, teardown.warnings()));
+        if (!teardown.executed() || teardown.evidence().isEmpty()) {
+            return result;
+        }
+        AccessTestResult row = result.result();
+        return new AccessRunResult(row, Optional.of(new dev.nquangit.corestra.access.result.AccessEvidence(
+                testCase.id(), row.id(), "", "", "", "", List.of(), TeardownSteps.evidence(teardown),
+                row.finishedAtEpochMillis())), false);
+    }
+
     static boolean requiresData(AccessRequestTemplate template) {
         return template.placeholders().stream()
                 .anyMatch(ref -> ref.scope() == dev.nquangit.corestra.variable.VariableScope.DATA);
