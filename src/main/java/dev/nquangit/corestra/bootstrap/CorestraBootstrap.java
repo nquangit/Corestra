@@ -271,7 +271,8 @@ public final class CorestraBootstrap {
                 actorIsolatedHttpClient,
                 requestAdapter,
                 redactionService,
-                authClock);
+                authClock,
+                authManager);
         // Race requests and UI previews must not wait for or reserve fresh TOTP codes.
         TemplateRenderer raceTemplateRenderer = new TemplateRenderer(
                 new VariableResolver(new DefaultRuntimeValueProvider(), false));
@@ -413,6 +414,7 @@ public final class CorestraBootstrap {
         CorestraRootPanel rootPanel = new CorestraRootPanel(
                 flowisePanel, projectPanel, authenticationPanel, sessionHandlerPanel, accessTestingPanel, api);
 
+        registry.registerCloseable(rootPanel::closeDrawers); // no drawer (or its timers, forms) outlives unload
         rootPanel.installManualTesting(manualPanel, api);
 
         // Watch: before/after state probes around Repeater requests, configured in its own tab.
@@ -447,6 +449,7 @@ public final class CorestraBootstrap {
         watchPanel.setContextSources(watchProbeContexts, manualWatch, manualPanel::watchLaneLabel);
         projectPanel.configureWatches(watchRepository);
         rootPanel.installWatch(watchPanel, api);
+        watchPanel.setPollingListener(note -> rootPanel.viewRail().setAlert("Watch", note));
         rootPanel.installGlobalRetry(new dev.nquangit.corestra.ui.retry.GlobalRetryPanel(settingsRepo), api);
         var logPanel = new dev.nquangit.corestra.ui.log.LogPanel(errorLog,
                 level -> api.persistence().preferences().setString(logLevelPref, level.name()));
@@ -460,6 +463,8 @@ public final class CorestraBootstrap {
         });
         registry.registerCloseable(sessionsPanel);
         rootPanel.installSessions(sessionsPanel, api);
+        // The rail dot also names sessions whose automatic login is failing or paused, not only paused live handling.
+        sessionsPanel.setAlertListener(note -> rootPanel.viewRail().setAlert("Sessions", note));
         // Command palette (Ctrl+Alt+K inside the Corestra tab): providers read the current flows/profiles on open.
         var commandPalette = new dev.nquangit.corestra.ui.palette.CommandRegistry();
         dev.nquangit.corestra.ui.palette.PaletteCommands.install(commandPalette, rootPanel, controller, manualController,

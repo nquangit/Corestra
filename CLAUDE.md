@@ -69,7 +69,11 @@ Corestra is shown, opens top-centre). Access Testing is a left stepper (`ui.acce
   Flowise/Manual/Access sends unaffected; INFO on toggle, DEBUG per skipped request; rail `setAlert` while paused. One row per profile
   (`SessionManager.profiles()` order): avatar (`SessionHandlerPanel.avatarOf`, shared with the list), name, state pill (`SessionQuickPanel.status`), provider/Standalone +
   `lastAuthChange`, ⇄ bind combo (`ui.session.SessionBinds`, shared with Session Handler's strip), ▶ Auth ▾ (`SessionActionMenu`, SwingWorker),
-  Open (`SessionHandlerPanel.selectProfile`), enabled switch at the right edge (`SwitchBox`, `EnabledToggle.toggle`). Rebuilds on profile events (coalesced) and every 30 s while showing.
+  Open (`SessionHandlerPanel.selectProfile`), enabled switch at the right edge (`SwitchBox`, `EnabledToggle.toggle`). Rebuilds on profile events (coalesced) and every 30 s while showing
+  (5 s while a login fails). Login health (`session.SessionHealth`, runtime only, `SessionManager.health/retryNow`, event
+  `HEALTH_CHANGED`): failed on-demand/live/scheduled logins, a resent request that still matches a failure rule
+  (`checkResentResponse`) or ≥5 re-logins/min back off 30 s doubling to 5 min, paused after 5 in a row; pill
+  `healthStatus` + "Retry now"; rail note via `setAlertListener` (bootstrap; replaces `setPausedListener`).
 - **Log** view (`ui.log.LogPanel`, rail) shows `diagnostics.CorestraLog`, the only runtime log — **never use `api.logging()`**
   (only exception: the "Corestra <version> loaded" line bootstrap writes to Burp's Extensions output). Levels ERROR/WARN/INFO/DEBUG; record level = Burp preference
   `corestra.log.level` (default INFO). Static helpers `CorestraLog.error/warn/info(area, source, message, details)`,
@@ -470,6 +474,11 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   save on close, Ctrl+S `DRAWER_SAVE`, invalid → "Discard and close / Keep editing"); Access setup uses `AccessDrawers`.
   Flowise ⚙ Flow settings opens as a drawer (`showFlowSettings`); the Flowise request template stays read-only (steps come
   from capture, `AddStepActions` paste raw / Proxy history). Flowise toolbar = `ui.flowise.FlowToolbar`.
+- **One save model for drawer content**: a view with an explicit save implements `ui.component.UnsavedChanges`
+  (`hasUnsavedChanges()` side-effect free, polled every 500 ms while shown; `saveChanges()` = its Save). `Drawer` then
+  stashes instead of closing on click-outside/Esc, shows a "Not saved" header pill and binds `DRAWER_SAVE` (Ctrl+S) to
+  `saveChanges()` (action enabled only while something is unsaved). Global Retry adopts it; a new drawer view never adds
+  its own Ctrl+S or pill. `OverlayHost.disposeAll` (unload, via `CorestraRootPanel.closeDrawers`) closes every drawer unasked.
 - Watch view (rail, `ui.watch.WatchPanel`): `SegmentedControl` Board | Configure (no watch = `EmptyStateCard` "+ New watch" →
   Configure). Configure = `RecordTabs` (one tab per watch, order = match order) over the definition editor. Board =
   `WatchBoard` rows built by the pure `WatchBoardModel` from the History (no polling of its own; ▶ / ⟳ drive the console of the
@@ -524,7 +533,10 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
 ## Persistence (`persistence`, `access.persistence`)
 
 Versioned JSON in `extensionData()` (`FlowSerializer` + `PersistenceMigrationService`); unreadable documents go through
-`persistence.Quarantine.move` (copy first, log the cause, delete the primary only after the copy succeeded);
+`persistence.Quarantine.move` (copy first, log the cause, delete the primary only after the copy succeeded; a copy already
+at `<key>.quarantine` moves to `<key>.quarantine.<epoch millis>` first, newest `KEPT_OLDER` kept, `.at` = when the newest was
+moved); stored/imported documents are read with `persistence.StoredJson.mapper(what)` (fields from a newer jar are skipped
+with a WARN, unknown enum values still fail; the project send mode alone reads an unknown value as Standard);
 preferences in `preferences()`; `lastResponseRaw` is Base64. Project import/export
 (`ProjectSerializer`) must keep secret sanitization (`FlowExportSanitizer`). New enum values are
 appended so existing documents keep loading; add round-trip tests for schema changes. Malformed

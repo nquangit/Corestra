@@ -360,7 +360,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
         JPanel project = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         project.add(importProjectBtn);
         project.add(exportProjectBtn);
-        project.add(new JLabel("Access export:"));
+        project.add(new JLabel("Secrets:"));
         project.add(accessExportModeCombo);
         JPanel flows = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         flows.add(importFlowsBtn);
@@ -738,7 +738,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
                 + doc.manualFlows().size() + " manual draft(s), "
                 + doc.sessionProfiles().size() + " session profile(s), "
                 + doc.watches().size() + " watch(es), "
-                + "send mode " + doc.settings().sendMode() + ".\n\n"
+                + "send mode " + EnumLabels.label(doc.settings().sendMode()) + ".\n\n"
                 + "Runtime scenarios are not stored in project files.\n\n"
                 + "How should existing flows be handled?";
         int choice = MessageDialogs.showOptionDialog(this, info, "Import Project",
@@ -891,10 +891,27 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
 
     private void writeFile(File file, String content, String successMessage) {
         try {
-            Files.writeString(file.toPath(), content, StandardCharsets.UTF_8);
+            writeAtomically(file.toPath(), content);
             MessageDialogs.showMessageDialog(this, successMessage, "Done", JOptionPane.INFORMATION_MESSAGE);
         } catch (IOException e) {
             showError("Write failed: " + e.getMessage());
+        }
+    }
+
+    /** Writes a sibling temp file, then moves it over {@code target}: a failed write never leaves half a file. */
+    static void writeAtomically(java.nio.file.Path target, String content) throws IOException {
+        java.nio.file.Path absolute = target.toAbsolutePath();
+        java.nio.file.Path temp = Files.createTempFile(absolute.getParent(), "." + absolute.getFileName(), ".tmp");
+        try {
+            Files.writeString(temp, content, StandardCharsets.UTF_8);
+            try {
+                Files.move(temp, absolute, java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            } catch (java.nio.file.AtomicMoveNotSupportedException notAtomic) {
+                Files.move(temp, absolute, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            Files.deleteIfExists(temp);
         }
     }
 
@@ -917,8 +934,8 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
     }
 
     private boolean confirmFullAccessExport() {
-        String message = "This export may include access tokens, cookies, credentials, "
-                + "and sensitive object IDs in Authentication and Access Testing configuration.";
+        String message = "This export includes access tokens, cookies, credentials, transform keys "
+                + "and sensitive object IDs from every section.";
         int choice = MessageDialogs.showConfirmDialog(this, message, "Full Access Export",
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE);
         return choice == JOptionPane.OK_OPTION;
@@ -926,18 +943,20 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
 
     private static String exportSuccessMessage(ExportMode exportMode) {
         return switch (exportMode) {
-            case FULL_EXPORT -> "Project exported successfully. Access configuration secrets may be included.";
-            case SANITIZED_EXPORT -> "Project exported successfully. Access secrets were redacted.";
-            case EXCLUDE_SECRETS -> "Project exported successfully. Access auth state was omitted.";
+            case FULL_EXPORT -> "Project exported successfully. Secrets are included.";
+            case SANITIZED_EXPORT -> "Project exported successfully. Secrets were redacted.";
+            case EXCLUDE_SECRETS -> "Project exported successfully. Secrets and auth state were left out.";
             case ENCRYPTED_EXPORT -> "Project exported successfully.";
         };
     }
 
     private static String exportModeDescription(ExportMode exportMode) {
         return switch (exportMode) {
-            case FULL_EXPORT -> "Includes access tokens, cookies, and credentials in Authentication and Access Testing configuration.";
-            case SANITIZED_EXPORT -> "Redacts secrets in Authentication and Access Testing configuration.";
-            case EXCLUDE_SECRETS -> "Omits auth state while keeping safe Access Testing metadata.";
+            case FULL_EXPORT -> "Keeps every value: tokens, cookies, credentials and keys in flows, Authentication, "
+                    + "Access Testing, Session Handler, watches and settings.";
+            case SANITIZED_EXPORT -> "Replaces secrets with <redacted> in flows, Authentication, Access Testing, "
+                    + "Session Handler and watches.";
+            case EXCLUDE_SECRETS -> "Removes secrets and auth state from every section, keeping the rest.";
             case ENCRYPTED_EXPORT -> "Encrypted access export is reserved for a future release.";
         };
     }
