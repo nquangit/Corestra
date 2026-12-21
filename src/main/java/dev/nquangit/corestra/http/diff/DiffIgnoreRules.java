@@ -156,12 +156,10 @@ public class DiffIgnoreRules {
         String raw = data.getString(key);
         if (raw == null || raw.isBlank()) return List.of();
         try {
-            List<Rule> loaded = RawHttpMessage.JSON.readValue(raw, new TypeReference<List<Rule>>() { });
+            List<Rule> loaded = dev.nquangit.corestra.persistence.StoredJson.mapper(what).readValue(raw, new TypeReference<List<Rule>>() { });
             return loaded == null ? List.of() : loaded.stream().filter(Objects::nonNull).map(r -> new Rule(r.where(), r.pattern(), false)).toList();
         } catch (Exception malformed) {
-            dev.nquangit.corestra.diagnostics.CorestraLog.reportQuarantine(what, key + ".quarantine");
-            data.setString(key + ".quarantine", raw);
-            data.deleteString(key);
+            dev.nquangit.corestra.persistence.Quarantine.move(data, what, key, key + ".quarantine", raw, malformed);
             return List.of();
         }
     }
