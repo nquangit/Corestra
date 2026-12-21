@@ -170,7 +170,12 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     }
 
     /** Resolves manual runs to their lane for the shared Watch hook; results are shown in the global Watch view. */
-    public void installWatch(dev.nquangit.corestra.manual.ManualWatchHook hook) { hook.setLaneResolver(this::watchLaneKey); }
+    public void installWatch(dev.nquangit.corestra.manual.ManualWatchHook hook) {
+        hook.setLaneResolver(this::watchLaneKey);
+        hook.setAccountResolver(runAccounts::get); // multi-account watches: the lane's Auth Profile sent it
+    }
+    /** Run id → Auth Profile id of its lane (only lanes with one); read on the send thread. */
+    private final Map<String, String> runAccounts = new ConcurrentHashMap<>();
     private final Map<String, String> watchRunNames = new LinkedHashMap<>();
     /** Display name of a Watch lane key: its lane name, else "Run N" (stable per key). EDT. */
     public String watchLaneLabel(String key) {
@@ -710,7 +715,8 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         var copy = new ManualFlowImporter().copy(flow, source.flows());
         List<FlowDefinition> combined = new ArrayList<>(controller.flows()); combined.addAll(copy.flows());
         controller.replaceAll(combined); controller.setActiveFlow(copy.flows().getFirst());
-        status("Copied " + copy.flows().size() + " manual flow(s); " + copy.notices().size() + " injection rule(s) retained in Rules.");
+        status("Copied " + copy.flows().size() + " manual flow(s); " + copy.notices().size() + " injection rule(s) retained in Rules, "
+                + copy.inlined().size() + " static one(s) inlined.");
         showRetained(copy);
     }
 
@@ -731,13 +737,17 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
                 group.color(), false, copy.flows().stream().map(FlowDefinition::id).toList()))));
         List<FlowDefinition> combined = new ArrayList<>(controller.flows()); combined.addAll(copy.flows());
         controller.replaceAll(combined); controller.setActiveFlow(copy.flows().getFirst());
-        status("Copied group ‘" + name + "’: " + copy.flows().size() + " manual flow(s); " + copy.notices().size() + " injection rule(s) retained in Rules. Nothing was sent.");
+        status("Copied group ‘" + name + "’: " + copy.flows().size() + " manual flow(s); " + copy.notices().size() + " injection rule(s) retained in Rules, "
+                + copy.inlined().size() + " static one(s) inlined. Nothing was sent.");
         showRetained(copy);
     }
     private void showRetained(ManualFlowImporter.Result copy) {
-        if (copy.notices().isEmpty()) return;
-        JTextArea text = new JTextArea(String.join("\n", copy.notices()), 10, 70); text.setEditable(false); text.setCaretPosition(0);
-        MessageDialogs.showMessageDialog(this, new JScrollPane(text), "Manual copy: retained injection rules", JOptionPane.INFORMATION_MESSAGE);
+        if (copy.notices().isEmpty() && copy.inlined().isEmpty()) return;
+        List<String> lines = new ArrayList<>();
+        if (!copy.inlined().isEmpty()) { lines.add("Inlined into the request:"); lines.addAll(copy.inlined()); }
+        if (!copy.notices().isEmpty()) { if (!lines.isEmpty()) lines.add(""); lines.add("Retained in Rules:"); lines.addAll(copy.notices()); }
+        JTextArea text = new JTextArea(String.join("\n", lines), 10, 70); text.setEditable(false); text.setCaretPosition(0);
+        MessageDialogs.showMessageDialog(this, new JScrollPane(text), "Manual copy: injection rules", JOptionPane.INFORMATION_MESSAGE);
     }
 
     private void chooseSource() {
@@ -871,8 +881,10 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         for (var lane : chosen) { var p = new ManualRunProgress(flow, first, last, singleStep); progress.put(lane.id(), p); progressByLane.put(new LaneKey(flow.id(), lane.id()), p); }
         // Forget runs the (bounded) Flow Log no longer holds; only one manual run is active at a time.
         var logged = log.snapshot().stream().map(FlowExecutionLog.Entry::runId).collect(java.util.stream.Collectors.toSet());
-        runLanes.keySet().retainAll(logged);
+        runLanes.keySet().retainAll(logged); runAccounts.keySet().retainAll(logged);
         for (var input : inputs) runLanes.put(input.runId(), new LaneKey(flow.id(), input.laneId()));
+        for (int i = 0; i < chosen.size(); i++)
+            if (!chosen.get(i).authProfileId().isEmpty()) runAccounts.put(inputs.get(i).runId(), chosen.get(i).authProfileId());
         var order = runMode.getSelectedIndex() == 1 ?ManualLaneRunner.Order.PARALLEL : ManualLaneRunner.Order.ONE_AFTER_ANOTHER;
         cancelled.set(false); setRunning(true); showProgress();
         status(renderStep == null ? "Running ‘" + flow.name() + "’…" : "Running earlier requests, then rendering the selected one (not sent)…");
@@ -1433,11 +1445,12 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         if (key.equals(displayedKey())) return;
         Map<String, String> merged = new LinkedHashMap<>(laneVariables(key, lane));
         int copied = 0;
-        for (var e : source.entrySet()) if (!e.getKey().startsWith("credentials.") && !e.getKey().startsWith("auth.")) { merged.put(e.getKey(), e.getValue()); copied++; }
+        // static.* = Flow settings defaults from Copy to Manual Testing (e.g. a TOTP secret): never another actor's value.
+        for (var e : source.entrySet()) if (!e.getKey().startsWith("credentials.") && !e.getKey().startsWith("auth.") && !e.getKey().startsWith("static.")) { merged.put(e.getKey(), e.getValue()); copied++; }
         var state = states.get(key);
         states.put(key, state == null ? new ManualTestRunner.State(merged, Map.of(), Map.of(), lane.options(base()))
                 : new ManualTestRunner.State(merged, state.history(), state.binding(), state.options()));
-        status("Copied " + copied + " variable(s) to ‘" + lane.name() + "’ (credentials.* / auth.* skipped). No request was sent.");
+        status("Copied " + copied + " variable(s) to ‘" + lane.name() + "’ (credentials.* / auth.* / static.* skipped). No request was sent.");
     }
     private void showCopyMenu() {
         if (displayedFlow == null) return;

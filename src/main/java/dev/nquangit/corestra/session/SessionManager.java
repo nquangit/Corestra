@@ -66,9 +66,13 @@ public final class SessionManager {
     private final ConcurrentHashMap<String, AtomicLong> authenticationGenerations = new ConcurrentHashMap<>();
     private final CopyOnWriteArrayList<Consumer<SessionProfileChangeEvent>> profileChangeListeners =
             new CopyOnWriteArrayList<>();
-    /** Failed live re-authentications per profile; further attempts wait for this cooldown. */
-    static final long LIVE_REAUTH_COOLDOWN_MILLIS = 30_000L;
-    private final ConcurrentHashMap<String, Long> liveReauthFailedAt = new ConcurrentHashMap<>();
+    /** Failed or useless logins per profile: backoff and auto-pause shared by every automatic login. */
+    private final SessionHealth health = new SessionHealth();
+    /** Match lists already warned about (several profiles matching one request), so the WARN is logged once. */
+    private final java.util.Set<String> warnedMultipleMatches = ConcurrentHashMap.newKeySet();
+    /** Provider rules (provider id, rule id) already warned about as not applied to live traffic. */
+    private final java.util.Set<String> warnedAccessOnlyRules = ConcurrentHashMap.newKeySet();
+    private final ConcurrentHashMap<String, String> requestedWhileOff = new ConcurrentHashMap<>();
     private final dev.nquangit.corestra.access.runner.TargetAuthFailureDetector failureDetector =
             new dev.nquangit.corestra.access.runner.TargetAuthFailureDetector();
     /** Runtime-only binds, source profile id → target profile id; never persisted (lost on unload). */
@@ -340,6 +344,7 @@ public final class SessionManager {
                     });
         }
         SessionProfile saved = repository.saveProfile(profile);
+        if (health.reset(saved.id())) notifyHealth(saved.id()); // new settings deserve a fresh attempt
         notifyProfileChanged(new SessionProfileChangeEvent(saved.id(), SessionProfileChangeType.PROFILE_SAVED));
         pruneBindings();
         return saved;
@@ -604,14 +609,66 @@ public final class SessionManager {
         if (!matches.isEmpty()) {
             ArrayList<String> warnings = new ArrayList<>();
             if (matches.size() > 1) {
+                String names = matches.stream().map(p -> "'" + p.name() + "'").collect(java.util.stream.Collectors.joining(", "));
                 warnings.add("Multiple session profiles matched; using first profile '" + matches.getFirst().name() + "'.");
+                if (warnedMultipleMatches.add(names)) { // once per set: it fires on every request in that scope
+                    log(CorestraLog.Level.WARN, matches.getFirst().name(), "Several session profiles match "
+                            + context.toolTypeName() + " " + context.method() + " " + context.path() + ": " + names
+                            + "; '" + matches.getFirst().name() + "' is used (first in the Session Handler list)",
+                            () -> "Narrow the scopes or reorder the profiles; this warning is shown once per set of profiles.");
+                }
             }
             return SessionProfileSelection.of(matches.getFirst(), warnings);
+        }
+        Optional<String> actor = actorHeader(context);
+        if (actor.isPresent()) {
+            // The request asked for a user: never send it as General's user instead.
+            return SessionProfileSelection.none();
         }
         if (general != null && general.matches(context)) {
             return SessionProfileSelection.of(general, List.of());
         }
         return SessionProfileSelection.none();
+    }
+
+    /** The {@value #ACTOR_HEADER} value of a request, if it has one. */
+    public static Optional<String> actorHeader(SessionTrafficContext context) {
+        String prefix = ACTOR_HEADER.toLowerCase(java.util.Locale.ROOT) + ":";
+        return context.headers().stream()
+                .filter(line -> line.toLowerCase(java.util.Locale.ROOT).startsWith(prefix))
+                .map(line -> line.substring(prefix.length()).strip()).findFirst();
+    }
+
+    /**
+     * Why a live request naming a user in {@value #ACTOR_HEADER} found no session: the profile is off (remembered for the
+     * Sessions view's "Enable?" offer), does not take this tool's requests, or none matches. Empty without the header.
+     */
+    public Optional<String> unmatchedActorProblem(SessionTrafficContext context) {
+        String value = actorHeader(context).orElse(null);
+        if (value == null) return Optional.empty();
+        for (SessionProfile profile : repository.loadProfiles()) {
+            if (profile.isGeneral() || !profile.withEnabled(true).matches(context)) continue;
+            if (!effectivelyEnabled(profile)) {
+                if (requestedWhileOff.put(profile.id(), value) == null) notifyHealth(profile.id());
+                return Optional.of("session '" + profile.name() + "' is off (enable it in the Sessions view)");
+            }
+            if (!profile.scope().tools().allows(context.toolTypeName())) {
+                return Optional.of("session '" + profile.name() + "' does not take " + context.toolTypeName()
+                        + " requests (Session Handler > Scope > Requests from)");
+            }
+        }
+        return Optional.of("no Session profile matches " + ACTOR_HEADER + ": " + value);
+    }
+
+    /** Disabled profiles live requests asked for by {@value #ACTOR_HEADER}, id → header value; runtime only. */
+    public Map<String, String> requestedWhileOff() {
+        requestedWhileOff.keySet().removeIf(id -> repository.profile(id).map(this::effectivelyEnabled).orElse(true));
+        return Map.copyOf(requestedWhileOff);
+    }
+
+    /** Forgets a "requested while off" note (the user dismissed the offer). */
+    public void dismissRequestedWhileOff(String profileId) {
+        if (profileId != null && requestedWhileOff.remove(profileId) != null) notifyHealth(profileId);
     }
 
     /**
@@ -622,19 +679,127 @@ public final class SessionManager {
      * @return current profile state after auth attempt
      */
     public SessionProfile ensureAuthenticated(SessionProfile profile, SessionTrafficContext context) {
+        return ensure(profile, context).profile();
+    }
+
+    /** The profile after an on-demand login, and why its session is not ready (blank = ready). */
+    private record Ensured(SessionProfile profile, String notReady) { }
+
+    private Ensured ensure(SessionProfile profile, SessionTrafficContext context) {
         Objects.requireNonNull(profile, "profile");
         Objects.requireNonNull(context, "context");
         if (!hasAuthentication(profile)) {
-            return profile;
+            return new Ensured(profile, "");
         }
         if (!profile.authConfig().matchesTrigger(context)) {
-            return profile;
+            return new Ensured(profile, "");
         }
         if (!profile.usesLinkedAuthProfile() && !profile.state().missingOrExpired(clock.millis())) {
-            return profile;
+            return new Ensured(profile, "");
         }
-        return withCause("login on demand (session missing or expired) for " + context.toolTypeName() + " "
-                + context.method() + " " + context.path(), () -> runAuthFlowLocked(profile.id(), AuthRunMode.ON_DEMAND));
+        Optional<SessionHealth.Status> blocked = health.blocking(profile.id(), clock.millis());
+        if (blocked.isPresent()) {
+            String label = blocked.get().label(clock.millis());
+            log(CorestraLog.Level.DEBUG, profile.name(), "Login on demand skipped for '" + profile.name() + "': "
+                    + label, () -> CorestraLog.details("Request", context.toolTypeName()
+                    + " " + context.method() + " " + context.path(), "Last problem", blocked.get().lastProblem()));
+            // A session still valid by its expiry is used while logins back off (e.g. after a useless re-login).
+            return new Ensured(profile, usable(profile) ? "" : label + ": " + blocked.get().lastProblem());
+        }
+        long before = authenticationGeneration(profile.id());
+        SessionAuthenticationResult result = withCause("login on demand (session missing or expired) for "
+                + context.toolTypeName() + " " + context.method() + " " + context.path(),
+                () -> runAuthFlowLockedWithResult(profile.id(), AuthRunMode.ON_DEMAND));
+        String notReady = "";
+        if (result.outcome() == SessionAuthenticationResult.Outcome.FAILED) {
+            SessionHealth.Status status = recordLoginFailure(profile, result.reason());
+            if (!status.paused()) {
+                log(CorestraLog.Level.WARN, profile.name(), "Login on demand failed for '" + profile.name() + "' ("
+                        + status.failures() + " in a row); next try in " + status.secondsLeft(clock.millis()) + " s: "
+                        + result.reason(), () -> "");
+            }
+            notReady = "login failed: " + result.reason();
+        } else if (result.succeeded() && authenticationGeneration(profile.id()) != before && health.recovered(profile.id())) {
+            notifyHealth(profile.id()); // a login actually ran and worked
+        }
+        return new Ensured(result.profile().orElseGet(SessionProfile::general), notReady);
+    }
+
+    /** Whether the stored session is still valid by its expiry (linked: the actor's; an expiry of 0 never is). */
+    private boolean usable(SessionProfile profile) {
+        long now = clock.millis();
+        if (!profile.usesLinkedAuthProfile()) return !profile.state().missingOrExpired(now);
+        AuthProfile actor = accessRepository == null ? null : accessRepository.authProfile(profile.linkedAuthProfileId()).orElse(null);
+        return actor != null && (actor.manualAuth() || actor.state().expiresAtEpochMillis() > now);
+    }
+
+    /**
+     * Why the rendered rules of a profile that can log in do not carry its whole session: an enabled rule left out
+     * because a value is missing. Blank when complete or when the profile has no authentication.
+     */
+    private String missingRuleProblem(SessionProfile profile, String toolTypeName, List<InjectRule> rendered) {
+        if (!hasAuthentication(profile)) return "";
+        java.util.Set<String> ids = rendered.stream().map(InjectRule::id).collect(java.util.stream.Collectors.toSet());
+        if (profile.usesLinkedAuthProfile()) {
+            AuthProfile actor = accessRepository == null ? null : accessRepository.authProfile(profile.linkedAuthProfileId()).orElse(null);
+            if (actor == null || actor.manualAuth()) return "";
+            AuthProvider provider = accessRepository.authProvider(actor.providerId()).orElse(null);
+            if (provider == null || !provider.enabled()) return "";
+            for (var rule : provider.injectionRules()) {
+                if (rule.enabled() && liveLocation(rule.location()) && !ids.contains("linked-provider-" + rule.id())) {
+                    return "injection rule '" + rule.name() + "' has no value";
+                }
+            }
+            return "";
+        }
+        for (SessionInjectionRule rule : profile.injectionRules()) {
+            if (rule.enabled() && rule.allowsTool(toolTypeName) && !ids.contains(rule.id())) {
+                return "injection rule for " + rule.targetSelector() + " has no value (" + rule.valueTemplate() + ")";
+            }
+        }
+        return "";
+    }
+
+    /** Provider injection locations Session Handler applies to traffic (Body JSON / Form / Path are Access only). */
+    private static boolean liveLocation(dev.nquangit.corestra.auth.AuthInjectionLocation location) {
+        return switch (location) {
+            case HEADER, COOKIE, QUERY, AWS_SIGV4 -> true;
+            case BODY_JSON, BODY_FORM, PATH -> false;
+        };
+    }
+
+    /**
+     * This profile's login health while automatic logins fail or did not help: backoff, or paused after
+     * {@value SessionHealth#PAUSE_AFTER} in a row. Empty when healthy. Runtime only.
+     */
+    public Optional<SessionHealth.Status> health(String profileId) {
+        return health.status(profileId);
+    }
+
+    /** Clears the backoff/pause of a profile and runs its login policy now ({@link SessionAction#AUTO}). */
+    public SessionAuthenticationResult retryNow(String profileId) {
+        if (profileId != null && health.reset(profileId.strip())) notifyHealth(profileId.strip());
+        SessionAuthenticationResult result = run(profileId, SessionAction.AUTO);
+        if (result.outcome() == SessionAuthenticationResult.Outcome.FAILED && profileId != null) {
+            repository.profile(profileId.strip()).ifPresent(profile -> recordLoginFailure(profile, result.reason()));
+        }
+        return result;
+    }
+
+    /** Records a failed or useless automatic login; WARNs once when it pauses the profile. */
+    private SessionHealth.Status recordLoginFailure(SessionProfile profile, String problem) {
+        SessionHealth.Status status = health.failed(profile.id(), problem, clock.millis());
+        if (status.paused() && status.failures() == SessionHealth.PAUSE_AFTER) {
+            log(CorestraLog.Level.WARN, profile.name(), "Session '" + profile.name() + "' paused after "
+                    + status.failures() + " failed logins: no automatic login until Retry now (Sessions view)",
+                    () -> CorestraLog.details("Last problem", problem));
+        }
+        notifyHealth(profile.id());
+        return status;
+    }
+
+    private void notifyHealth(String profileId) {
+        notifyProfileChanged(new SessionProfileChangeEvent(profileId, SessionProfileChangeType.HEALTH_CHANGED));
     }
 
     /** Runs {@code work} with {@code cause} as the reason of any generation change it makes, unless an outer cause is set. */
@@ -719,7 +884,7 @@ public final class SessionManager {
             return SessionAuthenticationResult.skipped(profile, problem);
         }
         boolean linked = profile.usesLinkedAuthProfile();
-        return withCause("manual " + action.label().toLowerCase(java.util.Locale.ROOT) + " by user", () -> switch (action) {
+        SessionAuthenticationResult result = withCause("manual " + action.label().toLowerCase(java.util.Locale.ROOT) + " by user", () -> switch (action) {
             case AUTO -> runAuthFlowLockedWithResult(id, AuthRunMode.FORCED);
             case LOGIN -> runAuthFlowLockedWithResult(id, linked ? AuthRunMode.LOGIN_ONLY : AuthRunMode.FORCED);
             case REFRESH -> runAuthFlowLockedWithResult(id, AuthRunMode.REFRESH_ONLY);
@@ -731,6 +896,10 @@ public final class SessionManager {
                     .orElseGet(() -> SessionAuthenticationResult.failed(id, "Session Profile not found (deleted)",
                             Optional.empty(), List.of()));
         });
+        // A login the user ran that worked, or a state they reset, ends the backoff/pause.
+        boolean healthy = action.runsFlow() ? result.succeeded() : action == SessionAction.CLEAR || action == SessionAction.EXPIRE_NOW;
+        if (healthy && health.reset(id)) notifyHealth(id);
+        return result;
     }
 
     /** The actions {@link #run} cannot run on this profile now, each with the reason; empty when all can run. */
@@ -902,6 +1071,7 @@ public final class SessionManager {
                 return SessionAuthenticationResult.failed(id, "Session Profile not found (deleted)", Optional.empty(), List.of());
             }
             advanceAuthenticationGeneration(id, "state edited by user");
+            if (health.reset(id)) notifyHealth(id);
             notifyProfileChanged(new SessionProfileChangeEvent(id, SessionProfileChangeType.STATE_UPDATED));
             CorestraLog.info(CorestraLog.Area.SESSION, profile.name(), "State of '" + profile.name() + "' edited by user",
                     CorestraLog.details("Keys", entries.stream().map(e -> e.bucket() + " " + e.key()).toList(),
@@ -951,10 +1121,13 @@ public final class SessionManager {
             if (current == null) {
                 return new SessionInjectionPlan(id, authenticationGeneration(id), List.of());
             }
-            SessionProfile ready = ensureAuthenticated(current, context);
-            return new SessionInjectionPlan(
-                    ready.id(), authenticationGeneration(ready.id()),
-                    renderedInjectionRules(ready, context.toolTypeName()), authenticationRevision(ready));
+            Ensured ensured = ensure(current, context);
+            SessionProfile ready = ensured.profile();
+            List<InjectRule> rules = renderedInjectionRules(ready, context.toolTypeName());
+            String notReady = !ensured.notReady().isEmpty() ? ensured.notReady()
+                    : missingRuleProblem(ready, context.toolTypeName(), rules);
+            return new SessionInjectionPlan(ready.id(), authenticationGeneration(ready.id()), rules,
+                    authenticationRevision(ready), notReady);
         } finally {
             lock.unlock();
         }
@@ -1246,8 +1419,9 @@ public final class SessionManager {
      *
      * <p>Only one re-authentication runs per session generation: a response sent with a session
      * that another request already replaced is resent with the new session (when allowed) without logging in
-     * again. After a failed re-authentication, further attempts wait
-     * {@value #LIVE_REAUTH_COOLDOWN_MILLIS} ms so live traffic cannot hammer the login endpoint.</p>
+     * again. A failed re-login, one that did not help ({@link #checkResentResponse}) or too many within a minute back off
+     * through {@link SessionHealth} (30 s doubling to 5 min, paused after 5 in a row), so live traffic cannot hammer the
+     * login endpoint.</p>
      *
      * @param profileId profile captured when the request was prepared
      * @param expectedAuthenticationGeneration generation captured when the request was prepared
@@ -1314,12 +1488,12 @@ public final class SessionManager {
                 return new LiveAuthRecovery(LiveAuthRecovery.Outcome.ALREADY_REAUTHENTICATED, resend,
                         "Session '" + profile.name() + "': already re-authenticated by another request");
             }
-            Long failedAt = liveReauthFailedAt.get(profile.id());
-            if (failedAt != null && clock.millis() - failedAt < LIVE_REAUTH_COOLDOWN_MILLIS) {
-                log(CorestraLog.Level.INFO, source, "Re-login skipped: the last one failed less than "
-                        + LIVE_REAUTH_COOLDOWN_MILLIS / 1_000 + " s ago (backing off)", details);
+            Optional<SessionHealth.Status> blocked = health.blocking(profile.id(), clock.millis());
+            if (blocked.isPresent()) {
+                String label = blocked.get().label(clock.millis());
+                log(CorestraLog.Level.INFO, source, "Re-login skipped (" + label + "): " + blocked.get().lastProblem(), details);
                 return new LiveAuthRecovery(LiveAuthRecovery.Outcome.BACKING_OFF, false,
-                        "Session '" + profile.name() + "': re-authentication recently failed; waiting before retrying");
+                        "Session '" + profile.name() + "': " + label);
             }
             String failure = withCause("re-login triggered by " + request.describe(), () -> {
                 // Invalidate in-flight responses from the lost session before network I/O.
@@ -1330,14 +1504,21 @@ public final class SessionManager {
                         : reauthenticateStandalone(profile);
             });
             if (failure != null) {
-                liveReauthFailedAt.put(profile.id(), clock.millis());
-                log(CorestraLog.Level.WARN, source, "Re-login failed: " + failure, details);
+                SessionHealth.Status status = recordLoginFailure(profile, "re-login failed: " + failure);
+                log(CorestraLog.Level.WARN, source, "Re-login failed: " + failure + (status.paused() ? ""
+                        : " — next try in " + status.secondsLeft(clock.millis()) + " s"), details);
                 return new LiveAuthRecovery(LiveAuthRecovery.Outcome.FAILED, false,
                         "Session '" + profile.name() + "': re-authentication after HTTP " + statusCode
                                 + " failed: " + failure);
             }
-            liveReauthFailedAt.remove(profile.id());
             log(CorestraLog.Level.INFO, source, "Re-login succeeded", details);
+            if (health.reloginSucceeded(profile.id(), clock.millis())) {
+                String problem = SessionHealth.MAX_RELOGINS_PER_WINDOW + " re-logins within a minute: failure rule '"
+                        + rule + "' may match responses that do not mean a lost session";
+                SessionHealth.Status status = recordLoginFailure(profile, problem);
+                log(CorestraLog.Level.WARN, source, problem + (status.paused() ? ""
+                        : " — next re-login in " + status.secondsLeft(clock.millis()) + " s"), details);
+            }
             if (!resend) log(CorestraLog.Level.INFO, source, "Not " + notResent.substring(4), details);
             return new LiveAuthRecovery(LiveAuthRecovery.Outcome.REAUTHENTICATED, resend,
                     "Session '" + profile.name() + "': failure rule matched (HTTP " + statusCode
@@ -1345,6 +1526,35 @@ public final class SessionManager {
         } finally {
             lock.unlock();
         }
+    }
+
+    /**
+     * Checks the response of a request resent right after the re-login it triggered: still matching a failure rule means
+     * the re-login did not help (e.g. a rule matching an ordinary 403), so further re-logins back off; otherwise the
+     * profile's failures are cleared.
+     */
+    public void checkResentResponse(String profileId, int statusCode, String rawResponse, LiveAuthRecovery.Request request) {
+        SessionProfile profile = profileId == null ? null : repository.profile(profileId).orElse(null);
+        if (profile == null) return;
+        String raw = Objects.requireNonNullElse(rawResponse, "");
+        Optional<String> matched;
+        if (profile.usesLinkedAuthProfile()) {
+            AuthProvider provider = linkedProvider(profile).orElse(null);
+            matched = provider == null ? Optional.empty() : failureDetector.matchedRule(provider, statusCode, raw);
+        } else {
+            matched = failureDetector.matchedRule(profile.authConfig().failureRules(), statusCode, raw);
+        }
+        if (matched.isEmpty()) {
+            if (health.recovered(profile.id())) notifyHealth(profile.id());
+            return;
+        }
+        String problem = "re-login did not help: the resent " + request.describe() + " still matched failure rule '"
+                + matched.get() + "' (HTTP " + statusCode + ")";
+        SessionHealth.Status status = recordLoginFailure(profile, problem);
+        log(CorestraLog.Level.WARN, profile.name(), "Re-login did not help for '" + profile.name() + "': the resent "
+                + request.describe() + " still matched failure rule '" + matched.get() + "' (HTTP " + statusCode + ")"
+                + (status.paused() ? "" : " — next re-login in " + status.secondsLeft(clock.millis()) + " s"),
+                () -> CorestraLog.details("Message", request.messageId() > 0 ? request.messageId() : null));
     }
 
     /**
@@ -1536,6 +1746,13 @@ public final class SessionManager {
             provider = accessRepository.authProvider(actor.anonymousOf()).orElse(null); // whose auth it removes
         }
         if (actor != null) {
+            if (!actor.anonymous() && provider != null && provider.enabled()) {
+                // A request captured as Alice and sent as Bob must not keep Alice's cookies (false IDOR).
+                if (provider.liveResend().stripCapturedIdentity()) {
+                    rules.add(AuthInjectionRuleRenderer.stripCapturedIdentityRule(actor, provider));
+                }
+                warnAccessOnlyRules(provider);
+            }
             rules.addAll(authInjectionRuleRenderer.render(actor, provider));
             selectedTemplateState = linkedState(actor);
         }
@@ -1549,6 +1766,18 @@ public final class SessionManager {
                     rules.add(rule.toInjectRule(value)));
         }
         return List.copyOf(rules);
+    }
+
+    /** WARNs once per provider rule that Session Handler never applies (Body JSON / Form / Path: Access Testing only). */
+    private void warnAccessOnlyRules(AuthProvider provider) {
+        for (var rule : provider.injectionRules()) {
+            if (!rule.enabled() || liveLocation(rule.location())) continue;
+            if (!warnedAccessOnlyRules.add(provider.id() + "\u0000" + rule.id())) continue;
+            log(CorestraLog.Level.WARN, provider.name(), "Auth Provider '" + provider.name() + "' rule '" + rule.name()
+                    + "' (" + rule.location() + ") is not applied by Session Handler", () -> "Body JSON, Body form and"
+                    + " Path injection only work in Access Testing runs; requests Session Handler handles go out without"
+                    + " this value. Use a Header, Cookie or Query rule for live traffic.");
+        }
     }
 
     /**
@@ -1710,6 +1939,10 @@ public final class SessionManager {
                         || (last > 0L && now - last < intervalMillis && !profile.state().missingOrExpired(now))) {
                     return SessionAuthenticationResult.skipped(profile,
                             "Scheduled authentication is disabled or is not due yet.");
+                }
+                Optional<SessionHealth.Status> blocked = health.blocking(profile.id(), now);
+                if (blocked.isPresent()) { // the same backoff as live logins: a wrong password must not lock the account
+                    return SessionAuthenticationResult.skipped(profile, blocked.get().label(now) + ": " + blocked.get().lastProblem());
                 }
             }
             if (mode == AuthRunMode.ON_DEMAND && !profile.state().missingOrExpired(now)) {

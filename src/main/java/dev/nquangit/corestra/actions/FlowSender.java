@@ -209,7 +209,10 @@ public final class FlowSender {
         return stepIds;
     }
 
-    /** The editor's request when present, else the selected entries that carry a request. */
+    /**
+     * The editor's request when present, else the selected entries that carry a request, in the order they were sent
+     * (Logger and Proxy history may list newest first); the selection order is kept when an entry has no timing data.
+     */
     static List<HttpRequestResponse> collect(Optional<MessageEditorHttpRequestResponse> editor,
                                              List<HttpRequestResponse> selected) {
         List<HttpRequestResponse> result = new ArrayList<>();
@@ -225,8 +228,18 @@ public final class FlowSender {
                     result.add(rr);
                 }
             }
+            if (result.stream().allMatch(rr -> sentAt(rr) != null)) result.sort(java.util.Comparator.comparing(FlowSender::sentAt));
         }
         return result;
+    }
+
+    private static java.time.ZonedDateTime sentAt(HttpRequestResponse pair) {
+        try {
+            return pair.timingData() == null ? null
+                    : pair.timingData().map(burp.api.montoya.http.handler.TimingData::timeRequestSent).orElse(null);
+        } catch (RuntimeException unavailable) {
+            return null; // some Burp tools build pairs without timing
+        }
     }
 
     private static String flowName(FlowWorkspaceController target, String id) {

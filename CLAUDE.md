@@ -62,14 +62,29 @@ temporary rail item, one per stash of the selected tab (`OverlayHost.addDrawerLi
 Narrow forms use `ui.component.ShrinkingGridBagLayout` (keeps preferred sizes and shrinks the weighted columns; plain GridBag drops every cell to its
 minimum size once a row is too wide, which squeezed the rule editor's transforms box to a line); rule editor rows cap combo widths at 170 px. The root is wrapped in `ui.component.OverlayHost`
 (drawers) and installs the command palette (`ui.palette`, `HotkeyAction.COMMAND_PALETTE` Ctrl+Alt+K, window-wide while
-Corestra is shown, opens top-centre). Access Testing is a left stepper (`ui.access.AccessSteps`), not sub-tabs.
+Corestra is shown, opens top-centre; also the search button at the top of the rail, `ViewRail.setPaletteAction`). Access Testing is a left stepper (`ui.access.AccessSteps`), not sub-tabs.
+- **Getting started** (`ui.onboarding`, global rail view, checklist icon; palette command "Getting started"): `GettingStarted.recipes(Progress)`
+  = three recipes (capture a flow; live re-login; access matrix), each step ticked from project state (`Onboarding.progress`,
+  never stored; anonymous profiles are not actors) and a Go button (`Onboarding.navigate`: `root.showTab`, Access stepper row via
+  `CommandPalette.selectRow`). Opens by itself the first time Corestra is shown on an empty project. "Help: …" palette commands
+  open the wiki (`HelpPages.TOPICS`, desktop browser off the EDT, else the link is copied); in-product text links the wiki, never `guides/*.md`.
 - **Sessions** view (`ui.session.SessionQuickPanel`, rail, key icon): quick switches only (Session Handler stays the editor). Top switch
   "Live session handling" = `ProjectSettings.liveSessions` (absent = on): off pauses `CorestraSessionHttpHandler` (request and response:
   injection, live extraction, re-login/resend) and `CorestraSessionHandlingAction` via `setLivePaused(BooleanSupplier)` (wired in bootstrap);
   Flowise/Manual/Access sends unaffected; INFO on toggle, DEBUG per skipped request; rail `setAlert` while paused. One row per profile
   (`SessionManager.profiles()` order): avatar (`SessionHandlerPanel.avatarOf`, shared with the list), name, state pill (`SessionQuickPanel.status`), provider/Standalone +
   `lastAuthChange`, ⇄ bind combo (`ui.session.SessionBinds`, shared with Session Handler's strip), ▶ Auth ▾ (`SessionActionMenu`, SwingWorker),
-  Open (`SessionHandlerPanel.selectProfile`), enabled switch at the right edge (`SwitchBox`, `EnabledToggle.toggle`). Rebuilds on profile events (coalesced) and every 30 s while showing.
+  Open (`SessionHandlerPanel.selectProfile`), enabled switch at the right edge (`SwitchBox`, `EnabledToggle.toggle`). Rebuilds on profile events (coalesced) and every 30 s while showing
+  (5 s while a login fails). Login health (`session.SessionHealth`, runtime only, `SessionManager.health/retryNow`, event
+  `HEALTH_CHANGED`): failed on-demand/live/scheduled logins, a resent request that still matches a failure rule
+  (`checkResentResponse`) or ≥5 re-logins/min back off 30 s doubling to 5 min, paused after 5 in a row; pill
+  `healthStatus` + "Retry now"; rail note via `setAlertListener` (bootstrap; replaces `setPausedListener`).
+  Fail-closed: `SessionInjectionPlan.notReady` (login failed / backing off with an expired session / rule without value,
+  profiles with authentication only) → `LiveResendPolicy.notReady` BLOCK (default, `RequestToBeSentAction.spoof` 503
+  "Corestra: session … not ready") | DROP | SEND. An `X-Corestra-User` no enabled profile matches never falls back to
+  General (`select` → none, `unmatchedActorProblem` → 503 + WARN; disabled profile → `requestedWhileOff` "Enable" offer).
+  `LiveResendPolicy.stripCapturedIdentity` (provider) prepends `AuthInjectionRuleRenderer.stripCapturedIdentityRule`.
+  `CorestraSessionHttpHandler.stripActorHeader` removes every copy (also `RoutingHttpClient`).
 - **Log** view (`ui.log.LogPanel`, rail) shows `diagnostics.CorestraLog`, the only runtime log — **never use `api.logging()`**
   (only exception: the "Corestra <version> loaded" line bootstrap writes to Burp's Extensions output). Levels ERROR/WARN/INFO/DEBUG; record level = Burp preference
   `corestra.log.level` (default INFO). Static helpers `CorestraLog.error/warn/info(area, source, message, details)`,
@@ -199,6 +214,11 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
   no match); every non-required caller logs them at WARN (never drop `diagnostics()` silently).
 - Transports report the request actually sent via `integration.TransportOptions.recordSent` (Montoya: the request Corestra handed to Burp, never `reqRes.request()`, which carries rewrites by extensions loaded below Corestra, e.g. body encryption);
   `StepExecutor` records/extracts from it (`capturingSent`), so the Flow Log includes unbound session injection.
+- Capture (`CaptureRequestIntoFlowAction.toTemplate`): refuses a request without a target host (no `example.com` fallback);
+  stores `StoredRequestTemplate.httpVersion` (written only when not HTTP/1.1) and `bodyBase64` (only when the body is not
+  plain UTF-8 text); `StepExecutor` puts the version on the request line and sends the raw bytes while the rendered body
+  equals `body()`. Rebuild templates with `template.with(...)` to keep both. Multi-request capture
+  (`FlowSender.collect`) sorts by `timingData().timeRequestSent()` when every entry has it.
 - Host: capture keeps a Host line only when it differs from the service authority (virtual host); every request builder
   adds `Host: authority` only when the template has none; proxy pipeline sends the request's own Host.
 - User regexes on live paths (Auto Trigger criteria, `RegexExtractor`, regex inject rules) go through `http.Regexes`:
@@ -376,6 +396,12 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   bring it to front); title "Corestra · flow › Step n: name"; the column shows the steps + "Bring back · Focus" bar; X/Esc/
   Bring back dock with tab, divider and mode kept. Bounds in pref `corestra.detailWindow.bounds`, `PopOutWindow.place`
   clamps to connected screens (gone screen → centred on Burp's). Disposed on removal and unload (`disposeAll`).
+- Flowise toolbar extras: **Render** (selected step with `StepExecutor.RENDER_ONLY_STEP`, shown in a read-only dialog; the
+  bootstrap's failed-run log skips RENDERED results), **Strict** (runs with `FlowInputValidator.REQUIRE_INPUTS`; Run Context
+  pre-check = `FlowRunContext.missingVariables(..., true)`, every referenced key). Run step carries the last run's values
+  (`carryOver`) like Run from here; Run flow is disabled without an enabled step; an empty flow shows an `EmptyStateCard`
+  (capture guidance) in the request | response area. `StepExecutionRecord.skippedRules` (inject problems + extractors that set
+  nothing; JSON NON_EMPTY) → step-row pill "N not applied".
 - Flowise request/response editors (`RequestResponsePanel`): Template/Last sent and Saved/Last run combos; last-run
   views read the shared Flow Log via `LastRunPreview` (view only: no render, never rewrites `lastResponseRaw`).
 - Highlight view (`ui.flowise.highlight`, Flowise only): `Editor | ◉ Highlight` switch next to those combos
@@ -442,7 +468,8 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   (Enter/Delete/Esc/arrows, table Ctrl+C) stay fixed. Editor: `ui.project.HotkeySettingsPanel` (Project > Hotkeys, records key presses).
 - Hotkeys (`actions.CorestraHotkeys`/`CorestraHotkeyRegistrar`, user prefs, Project > Hotkeys): Ctrl+Alt+F/J send
   selection via `actions.FlowSender` (shared with the context menu); Ctrl+Alt+H inserts a session header from
-  `session.SessionHeaderChoices`; Ctrl+Alt+O (`actions.CredentialCopyAction`, AWT-wide via `actions.GlobalHotkey`, not Burp's hotkey API) copies any
+  `session.SessionHeaderChoices`; Ctrl+Alt+O (`actions.CredentialCopyAction`, AWT-wide via `actions.GlobalHotkey`, not Burp's hotkey API; clipboard cleared after
+  pref `corestra.credentials.clipboardClearSeconds` s, default 30, 0 = never, only while it still holds the copied value) copies any
   Auth Profile credential raw, or a live TOTP code for otpauth values, from any Burp window (users as `ChooserPopup.Option.folder` rows, last user reopened for 5 min; `ChooserPopup` supports `inGroup` headers, folder drill-down with search across levels, ≤10 single-line rows + scroll; `filter` matches every word); Ctrl+Alt+V (`actions.InsertVariableAction`) inserts `{{auth.*}}`/`{{credentials.*}}`/
   `{{session.*}}`/`{{totp:...}}` at the caret. `CorestraSessionHttpHandler` renders those placeholders
   (`session.RequestTemplateRenderer`, values from `SessionManager.requestTemplateValues`) in any request a session

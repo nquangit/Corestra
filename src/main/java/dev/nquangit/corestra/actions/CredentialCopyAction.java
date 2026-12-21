@@ -27,6 +27,13 @@ public final class CredentialCopyAction {
 
     /** Reopening within this time starts inside the user last copied from (login = several copies). */
     static final long RECALL_MILLIS = 5 * 60_000L;
+    /** Burp preference: seconds before a copied value is cleared from the clipboard (0 = never). */
+    public static final String CLEAR_PREFERENCE = "corestra.credentials.clipboardClearSeconds";
+    /** Default of {@link #CLEAR_PREFERENCE}: long enough to paste into a login form, short enough not to linger. */
+    public static final int DEFAULT_CLEAR_SECONDS = 30;
+    /** Upper bound of {@link #CLEAR_PREFERENCE}. */
+    public static final int MAX_CLEAR_SECONDS = 3600;
+    private static volatile int clearAfterSeconds; // 0 until bootstrap installs the preference
     private static volatile String lastUser;
     private static volatile long lastAt;
 
@@ -95,7 +102,7 @@ public final class CredentialCopyAction {
     public static String copy(Entry entry, long epochMillis, Consumer<String> clipboard) {
         if (!entry.totp()) {
             clipboard.accept(entry.secret());
-            return "Corestra: copied " + entry.key() + " (" + entry.profile() + ")";
+            return "Corestra: copied " + entry.key() + " (" + entry.profile() + ")" + clearNote();
         }
         try {
             String code = Totp.code(entry.secret(), epochMillis);
@@ -103,7 +110,7 @@ public final class CredentialCopyAction {
             clipboard.accept(code);
             TotpReplayGuard.markUsed(entry.secret(), epochMillis);
             return "Corestra: copied " + code + " (" + entry.profile() + " · " + entry.key() + ")"
-                    + (remaining <= 3 ? ", but it expires in " + remaining + "s" : ", " + remaining + "s left");
+                    + (remaining <= 3 ? ", but it expires in " + remaining + "s" : ", " + remaining + "s left") + clearNote();
         } catch (IllegalArgumentException exception) {
             return "Corestra: cannot copy " + entry.key() + ": " + exception.getMessage();
         }
@@ -150,10 +157,34 @@ public final class CredentialCopyAction {
                 openPath(entries, lastUser, lastAt, clock.getAsLong()));
     }
 
-    /** Puts {@code text} on the system clipboard. */
+    /** Seconds before a copied value is cleared from the clipboard; 0 = never. */
+    public static void setClearAfterSeconds(int seconds) { clearAfterSeconds = Math.clamp(seconds, 0, MAX_CLEAR_SECONDS); }
+
+    private static String clearNote() {
+        int seconds = clearAfterSeconds;
+        return seconds > 0 ? " · clipboard clears in " + seconds + " s" : "";
+    }
+
+    /** Puts {@code text} on the system clipboard and clears it after the configured delay if it still holds {@code text}. */
     public static void toClipboard(String text) {
-        java.awt.Toolkit.getDefaultToolkit().getSystemClipboard()
-                .setContents(new java.awt.datatransfer.StringSelection(text), null);
+        java.awt.datatransfer.Clipboard clipboard = java.awt.Toolkit.getDefaultToolkit().getSystemClipboard();
+        clipboard.setContents(new java.awt.datatransfer.StringSelection(text), null);
+        int seconds = clearAfterSeconds;
+        if (seconds <= 0) return;
+        javax.swing.Timer timer = new javax.swing.Timer(seconds * 1000, e -> clearIfStill(clipboard, text));
+        timer.setRepeats(false);
+        timer.start();
+    }
+
+    /** Empties {@code clipboard} when it still holds {@code text} (never what the user copied since); true when cleared. */
+    static boolean clearIfStill(java.awt.datatransfer.Clipboard clipboard, String text) {
+        try {
+            if (!text.equals(clipboard.getData(java.awt.datatransfer.DataFlavor.stringFlavor))) return false;
+            clipboard.setContents(new java.awt.datatransfer.StringSelection(""), null);
+            return true;
+        } catch (java.awt.datatransfer.UnsupportedFlavorException | java.io.IOException | IllegalStateException unavailable) {
+            return false; // clipboard busy or holding something else: leave it
+        }
     }
 
     private static String spaced(String code) {
