@@ -54,6 +54,7 @@ public final class ViewRail extends JPanel {
     public static final int WIDTH = 36;
     /** Height of a section's heading; the same gap holds a line while names are hidden, so rows keep their place. */
     private static final int HEADING = 18;
+    private static final int MAX_WAITING_NAME = 240;
     /** Hover: how long the pointer rests on the rail before it opens, and stays away before it closes. */
     private static final int TICK_MS = 50, OPEN_TICKS = 5, CLOSE_TICKS = 6;
     static final String LABELS_PREF = "corestra.rail.labels";
@@ -413,11 +414,7 @@ public final class ViewRail extends JPanel {
                 y += size + 2;
             }
         }
-        List<Drawer.Live> stashes = new ArrayList<>();
-        for (Drawer.Live live : host.stashes()) {
-            String key = live.spec.key();
-            if (key == null || !key.startsWith(KEY_PREFIX) || !items.containsKey(key.substring(KEY_PREFIX.length()))) stashes.add(live);
-        }
+        List<Drawer.Live> stashes = waiting();
         while (stashedItems.size() < stashes.size()) {
             Item item = new Item(null, Icon.DRAWER, "", null, null, null);
             stashedItems.add(item);
@@ -438,6 +435,16 @@ public final class ViewRail extends JPanel {
         labelsItem.setBounds(2, Math.max(y, getHeight() - 4 - size), width, size);
     }
 
+    /** Stashed drawers that were not opened from the rail: each gets a temporary item. */
+    private List<Drawer.Live> waiting() {
+        List<Drawer.Live> stashes = new ArrayList<>();
+        for (Drawer.Live live : host.stashes()) {
+            String key = live.spec.key();
+            if (key == null || !key.startsWith(KEY_PREFIX) || !items.containsKey(key.substring(KEY_PREFIX.length()))) stashes.add(live);
+        }
+        return stashes;
+    }
+
     /** Titles of the temporary items on screen (stashed drawers not opened from the rail). */
     List<String> stashedItemTitles() {
         doLayout();
@@ -451,11 +458,17 @@ public final class ViewRail extends JPanel {
         return new Dimension(labels == Labels.ALWAYS ? labelledWidth() : WIDTH, 24 + (items.size() + 6) * (WIDTH - 2));
     }
 
-    /** Fits the longest name in the current font, whichever tab is selected (so the width does not jump). */
+    /**
+     * Fits the longest name in the current font, whichever tab is selected (so the width does not jump), and a waiting
+     * drawer's title: it ends with the record's name, the part that tells two of them apart.
+     */
     private int labelledWidth() {
         java.awt.FontMetrics names = getFontMetrics(getFont()), titles = getFontMetrics(headingFont());
         int widest = names.stringWidth(labelsItem.label);
         for (Item item : items.values()) widest = Math.max(widest, names.stringWidth(item.label));
+        for (Drawer.Live live : waiting()) {
+            widest = Math.max(widest, Math.min(MAX_WAITING_NAME, names.stringWidth(live.spec.title())));
+        }
         for (Map.Entry<String, List<String>> section : sections) widest = Math.max(widest, titles.stringWidth(section.getKey()));
         for (Item item : items.values()) {
             int tab = item.tab == null ? -1 : tabs.indexOfComponent(item.tab);

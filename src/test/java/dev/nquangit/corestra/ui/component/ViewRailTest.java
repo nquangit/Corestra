@@ -170,6 +170,31 @@ class ViewRailTest {
     }
 
     @Test
+    void theOpenRailFitsTheNameOfAWaitingDrawer() {
+        rail.addView("Log", ViewRail.Icon.LOG, "Log", new JLabel());
+        rail.setLabels(ViewRail.Labels.ALWAYS);
+        root();
+        int before = rail.getWidth();
+        JLabel anchor = new JLabel();
+        first.add(anchor);
+        String title = "Flow settings · Checkout with login";
+        Drawer.Handle settings = Drawer.open(anchor, new Drawer.Spec(title).body(new JLabel()).key("t.flow").dirty(() -> true));
+        settings.stash();
+        int text = rail.getFontMetrics(rail.getFont()).stringWidth(title);
+        assertTrue(rail.getPreferredSize().width >= ViewRail.WIDTH + text + 12, "which flow is waiting must be readable");
+        tabs.setSelectedComponent(second);
+        assertEquals(before, rail.getPreferredSize().width, "not waiting on this tab");
+        tabs.setSelectedComponent(first);
+        settings.dispose();
+        assertEquals(before, rail.getPreferredSize().width);
+
+        Drawer.Handle endless = Drawer.open(anchor, new Drawer.Spec("x".repeat(400)).body(new JLabel()).key("t.flow").dirty(() -> true));
+        endless.stash();
+        assertTrue(rail.getPreferredSize().width < 340, "a very long name is clipped, not the content");
+        endless.dispose();
+    }
+
+    @Test
     void aClickOnABareIconKeepsNamesInUntilThePointerLeaves() {
         rail.addView("Log", ViewRail.Icon.LOG, "Log", new JLabel());
         rail.setLabels(ViewRail.Labels.HOVER);
