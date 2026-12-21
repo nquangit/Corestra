@@ -173,7 +173,7 @@ public record TargetRule(
             } else headers.add(line);
         }
         if (originalHost == null) originalHost = template.authority();
-        StoredRequestTemplate retargeted = new StoredRequestTemplate(template.method(), scheme, connectHost, port, path,
+        StoredRequestTemplate retargeted = template.with(template.method(), scheme, connectHost, port, path,
                 headers, template.body());
         String hostHeader = switch (hostMode) {
             case FOLLOW_CONNECT -> retargeted.authority();
@@ -185,7 +185,7 @@ public record TargetRule(
             List<String> withHost = new ArrayList<>();
             withHost.add("Host: " + hostHeader);
             withHost.addAll(headers);
-            retargeted = new StoredRequestTemplate(template.method(), scheme, connectHost, port, path, withHost, template.body());
+            retargeted = template.with(template.method(), scheme, connectHost, port, path, withHost, template.body());
         }
         String serverName = switch (sniMode) {
             case DEFAULT -> null;

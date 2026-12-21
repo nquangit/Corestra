@@ -76,6 +76,9 @@ public final class ManualWatchHook {
     private volatile String probeAs = "";
     private volatile WatchProbeContexts probeContexts;
     private volatile dev.nquangit.corestra.watch.WatchTriggering triggering;
+    private volatile Function<String, String> accountResolver = runId -> null;
+    /** One watched send at a time: a parallel lane's send between BEFORE and AFTER would land in this delta. */
+    private final java.util.concurrent.locks.ReentrantLock watchedSends = new java.util.concurrent.locks.ReentrantLock(true);
 
     /** Creates a disabled hook over the Watch repository contents and engine. */
     public ManualWatchHook(Supplier<List<WatchDefinition>> definitions, WatchEngine engine, ExtractionService extraction) {
@@ -107,6 +110,8 @@ public final class ManualWatchHook {
     public void setProbeContexts(WatchProbeContexts contexts) { probeContexts = contexts; }
     /** Detects the account that sent a manual request (multi-account watches); null = never detected. */
     public void setTriggering(dev.nquangit.corestra.watch.WatchTriggering detector) { triggering = detector; }
+    /** Maps a manual run id to the Auth Profile id of its lane (the triggering account); null = unknown. */
+    public void setAccountResolver(Function<String, String> resolver) { accountResolver = resolver == null ? runId -> null : resolver; }
     /** Adds a result listener (called on the sending thread). */
     public void addListener(Consumer<Result> listener) { listeners.add(Objects.requireNonNull(listener)); }
     /** Removes a result listener. */
@@ -137,22 +142,51 @@ public final class ManualWatchHook {
         String lane = lane(runId);
         String origin = origin(request);
         List<String> lines = headerLines(request);
-        Pending pending = enabled ? prepare(lane, origin, request, lines) : null;
-        if (!lines.isEmpty()) synchronized (lastHeaders) { lastHeaders.put(lane + "\n" + origin, lines); }
-        HttpResponse response = send.get();
-        if (pending != null) finish(runId, lane, pending, request);
-        return response;
+        WatchDefinition definition = enabled ? matched(request) : null;
+        if (definition == null) {
+            remember(lane, origin, lines);
+            return send.get();
+        }
+        try { watchedSends.lockInterruptibly(); }
+        catch (InterruptedException stopped) {
+            Thread.currentThread().interrupt();
+            throw new dev.nquangit.corestra.session.SessionBindingException("Manual run cancelled");
+        }
+        try {
+            Pending pending = prepare(runId, definition, lane, origin, request, lines);
+            remember(lane, origin, lines);
+            HttpResponse response = send.get();
+            finish(runId, lane, pending, request);
+            return response;
+        } finally {
+            watchedSends.unlock();
+        }
     }
 
-    private Pending prepare(String lane, String origin, HttpRequest request, List<String> ownLines) {
-        WatchDefinition definition;
-        try { definition = match(request); }
+    private void remember(String lane, String origin, List<String> lines) {
+        if (!lines.isEmpty()) synchronized (lastHeaders) { lastHeaders.put(lane + "\n" + origin, lines); }
+    }
+
+    private WatchDefinition matched(HttpRequest request) {
+        try { return match(request); }
         catch (RuntimeException failure) {
             CorestraLog.warn(CorestraLog.Area.WATCH, "", "Watch skipped on a manual send: watch lookup failed",
                     CorestraLog.describe(failure));
             return null;
         }
-        if (definition == null) return null;
+    }
+
+    /** The lane's Auth Profile when the watch probes it, else the account detected from the request. */
+    private String account(String runId, WatchDefinition definition, List<String> ownLines) {
+        if (definition.actors().isEmpty()) return null;
+        String own;
+        try { own = accountResolver.apply(runId); } catch (RuntimeException unavailable) { own = null; }
+        if (own != null && definition.actors().contains(own)) return own;
+        dev.nquangit.corestra.watch.WatchTriggering detector = triggering;
+        return detector == null ? null : detector.account(definition, ownLines, -1);
+    }
+
+    private Pending prepare(String runId, WatchDefinition definition, String lane, String origin, HttpRequest request, List<String> ownLines) {
         List<String> notes = new ArrayList<>();
         Map<String, String> variables = Map.of();
         List<String> inherited = List.of();
@@ -163,8 +197,7 @@ public final class ManualWatchHook {
             inherited = WatchProbeContexts.inherited(definition, lines);
             WatchProbeContexts contexts = probeContexts;
             if (contexts != null) contexts.remember(definition.id(), variables, lines, "Manual Testing");
-            dev.nquangit.corestra.watch.WatchTriggering detector = triggering;
-            String account = detector == null || definition.actors().isEmpty() ? null : detector.account(definition, ownLines, -1);
+            String account = account(runId, definition, ownLines);
             before = engine.capture(definition, variables, inherited, account);
             if (before == null) before = WatchSnapshot.failed(System.currentTimeMillis(), 0, "BEFORE capture returned nothing");
         } catch (RuntimeException failure) {
