@@ -84,7 +84,9 @@ Corestra is shown, opens top-centre; also the search button at the top of the ra
   "Corestra: session … not ready") | DROP | SEND. An `X-Corestra-User` no enabled profile matches never falls back to
   General (`select` → none, `unmatchedActorProblem` → 503 + WARN; disabled profile → `requestedWhileOff` "Enable" offer).
   `LiveResendPolicy.stripCapturedIdentity` (provider) prepends `AuthInjectionRuleRenderer.stripCapturedIdentityRule`.
-  `CorestraSessionHttpHandler.stripActorHeader` removes every copy (also `RoutingHttpClient`).
+  `CorestraSessionHttpHandler.stripActorHeader` removes every copy of it and of `X-PwnFox-Color` (also `RoutingHttpClient`).
+  PwnFox: `SessionSelectionConfig.pwnFoxColours` (colour → Auth Profile id, `ui.session.PwnFoxColoursDialog`); the live handler
+  runs `SessionManager.withPwnFoxActor(context)` = mapped colour adds `X-Corestra-User: <name>` (explicit header wins), unmapped = WARN once.
   Hot path: `SessionProfileRepository.updateState` skips equal states; live extraction drops unchanged values; the
   Anonymous marker keeps its first time; `rememberGeneration` tests captures outside the lock and only while
   `setInheritingTriggers` says an inheriting Auto Trigger exists; the response snapshot is built lazily. Linked actor
@@ -172,6 +174,11 @@ everything and registers tabs, context menus, the session-handling action and HT
 - `GlobalRetryHttpHandler` (**Global Retry** rail view, `ui.retry.GlobalRetryPanel`; ordered profiles (tab strip `ui.component.RecordTabs`, leftmost first; empty → `EmptyStateCard`; explicit Save) → rules → AND/OR condition groups in `ProjectSettings.retry`, `http.retry`) is registered first among live
   handlers: host cooldown before session injection; retryable responses are resent
   (Corestra-origin) and replaced before Session Handler / Auto Trigger see them.
+- Request throttle: `http.HostThrottle` (per host: max in flight + min gap between starts, `ThrottleLimits` in
+  `ProjectSettings.throttle`, absent = off) via `integration.ThrottledHttpClient` right above `RoutingHttpClient` for Access
+  rows/teardown, races (`delay=false`; `RaceRunner.useThrottle` drops the single-packet batch when the limit < workers) and
+  Manual sends. Not Flowise, auth flows or live traffic. Plan override = `AccessPlanRunConfig.throttle` →
+  `HostThrottle.withOverride` (thread-local, the plan thread). UI: "throttled: N waiting" (`HostThrottle.status`).
 
 ## Domain model (`flow`)
 
@@ -323,6 +330,11 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   column + detail switch; rules key `corestra.access.diff.ignore`, edited with `ui.manual.ManualIgnoreRulesDialog`; Learn
   noisy fields = `AccessUiController.sampleResponses`, runs not kept). Montoya `ResponseVariationsAnalyzer` is not used: its
   attributes (status, length, word counts…) do not name JSON fields.
+- Retest (`access.retest`): `RetestEntry` (row, result, verdict, status, Vs owner summary) captured by
+  `AccessUiController.retestEntry/retestEntries`; `RetestBaseline` saved append-only by `RetestBaselineStore` (key
+  `corestra.access.retest.baselines`, `StoredJson` + `Quarantine`); `RetestComparison.compare` lists FIXED/REGRESSED (verdict
+  rank OK < Review < Suspicious) / CHANGED (status class, owner summary, unranked verdicts). UI `ui.access.RetestActions`
+  (Results "Retest ▾", drawer of moved rows; finding draft "Retest this finding" appends `outcomeMarkdown` and saves the draft).
 - JWT expiry planning: `http.transform.JwtExpiry` (static toggle, pref `corestra.jwt.expiryPlanning`, default on) — `refreshAt(extractedValues, now)`
   reads `exp`/`iat` of JWTs in values an enabled injection rule references (`referencedValues`); `combine` only shortens `SessionState`/`AuthState` expiresAt (standalone auth in SessionManager,
   `AuthManager.updateAuthState`, skipped when provider expiry is 0 = auth every target); tokens due < 10 s are ignored (login-loop guard).
@@ -334,6 +346,14 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
 `ui.component.PathPatterns` joins rows into the single stored regex and splits it back, so the schema is unchanged); absent = GET/HEAD/OPTIONS + logout/signout/revoke
   path regex): `ignores(path)` → no re-login, no resend (+ WARN when a session is injected into one); resend (also
   ALREADY_REAUTHENTICATED) only when `allowsResend(method)`. Live traffic only — Access runs ignore it.
+- Auth Provider templates: `auth.template.OAuthTemplates` (client credentials, password, rotating refresh token, auth code
+  + PKCE cookie/paste) generate a provider + Flowise flows (token request = inject rules, provider values = flow default
+  variables overridden by same-named credentials); UI `AuthProviderTemplateDialog` (+ menu), discovery `OidcDiscovery` via
+  `AccessUiController.setUrlFetcher`. Interactive prompts render `{{…}}` (`InjectionService.renderedPrompt`).
+- Whoami (`auth.AuthWhoami` on `AuthProvider.whoami`, absent = none; request + success rules, no rule = 2xx): the Access
+  pre-run actor check (`SingleAccessTestRunner.unusableActors`) sends it instead of the validate flow (relogin once);
+  `SingleAccessTestRunner.whoami/checkWhoami` + drawer section Check > Whoami ("▶ Check now as", `AccessUiController.checkWhoami`,
+  raw text ↔ template via `ui.access.WhoamiRequestText`). `AuthProviderFormModel` carries it (keep it in every copy).
 - Anonymous profiles: every Auth Provider owns one `AuthProfile.anonymous(...)` = providerId `anonymous:<providerId>`
   (`anonymous()`/`anonymousOf()`; `manualAuth()` = manual or anonymous → never logs in, provider lookups by providerId find
   nothing), role `anonymous`, name "Anonymous - <Provider>". `AccessUiController.ensureAnonymousProfile` on provider
@@ -544,7 +564,7 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   user chose; pass a `sizeKey` to remember it in pref `corestra.dialog.size.<key>`,
   `autoFit` refits when fields show/hide: height follows content, width only grows),
   compact multi-field rows; target a ~1280x720 Burp window. Never show UUIDs: show names, and
-  disambiguate duplicates with a position/suffix (`ui.component.UniqueLabels`, `EmptyHint` for empty tables; `FlowLabels` for step positions).
+  disambiguate duplicates with a position/suffix (`util.UniqueLabels`, `EmptyHint` for empty tables; `FlowLabels` for step positions).
 - Message/confirm/input dialogs: `ui.component.MessageDialogs.show*` (same signatures as `JOptionPane.show*`), never
   `JOptionPane.show*` directly: long text (URLs, step names) wraps/scrolls and inputs have a bounded width, so buttons stay
   on screen. Menu items built from names are clipped with `ChooserPopup.clip` (full text in the tooltip).

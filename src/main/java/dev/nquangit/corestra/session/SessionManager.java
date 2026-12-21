@@ -73,8 +73,8 @@ public final class SessionManager {
     /** Provider rules (provider id, rule id) already warned about as not applied to live traffic. */
     private final java.util.Set<String> warnedAccessOnlyRules = ConcurrentHashMap.newKeySet();
     private final ConcurrentHashMap<String, String> requestedWhileOff = new ConcurrentHashMap<>();
-    private final dev.nquangit.corestra.access.runner.TargetAuthFailureDetector failureDetector =
-            new dev.nquangit.corestra.access.runner.TargetAuthFailureDetector();
+    private final dev.nquangit.corestra.auth.runtime.TargetAuthFailureDetector failureDetector =
+            new dev.nquangit.corestra.auth.runtime.TargetAuthFailureDetector();
     /** Runtime-only binds, source profile id → target profile id; never persisted (lost on unload). */
     private final ConcurrentHashMap<String, String> bindings = new ConcurrentHashMap<>();
     /** Why each profile's authentication last changed; runtime only. */
@@ -651,6 +651,48 @@ public final class SessionManager {
                 .map(line -> line.substring(prefix.length()).strip()).findFirst();
     }
 
+    /** Header PwnFox adds to every request of a coloured container; never sent to the target. */
+    public static final String PWNFOX_HEADER = "X-PwnFox-Color";
+    private volatile Supplier<Map<String, String>> pwnFoxColours = Map::of;
+    private final java.util.Set<String> warnedPwnFoxColours = ConcurrentHashMap.newKeySet();
+
+    /** Where the PwnFox colour → Auth Profile id mappings come from (project settings, read per request). */
+    public void setPwnFoxColours(Supplier<Map<String, String>> colours) {
+        pwnFoxColours = Objects.requireNonNull(colours, "colours");
+    }
+
+    /**
+     * {@code context} as Session Handler sees it: the {@value #PWNFOX_HEADER} line removed and, for a colour mapped to an
+     * Auth Profile, {@value #ACTOR_HEADER} naming that user (unless the request already names one). An unmapped colour
+     * is warned once and changes nothing else. The same instance when the request has no PwnFox colour.
+     */
+    public SessionTrafficContext withPwnFoxActor(SessionTrafficContext context) {
+        String prefix = PWNFOX_HEADER.toLowerCase(java.util.Locale.ROOT) + ":";
+        String colour = null;
+        List<String> headers = new ArrayList<>();
+        for (String line : context.headers()) {
+            if (line.toLowerCase(java.util.Locale.ROOT).startsWith(prefix)) {
+                if (colour == null) colour = line.substring(prefix.length()).strip().toLowerCase(java.util.Locale.ROOT);
+            } else {
+                headers.add(line);
+            }
+        }
+        if (colour == null) return context;
+        Map<String, String> colours = pwnFoxColours.get();
+        String actor = accessRepository == null ? null : Optional.ofNullable(colours.get(colour))
+                .flatMap(accessRepository::authProfile).map(AuthProfile::name).orElse(null);
+        if (actor == null) {
+            if (!colours.isEmpty() && warnedPwnFoxColours.add(colour)) {
+                log(CorestraLog.Level.WARN, "PwnFox", "PwnFox colour '" + colour + "' is not mapped to an Auth Profile;"
+                        + " its requests use the normal session scope", () -> "Map it in Session Handler > PwnFox colours.");
+            }
+        } else if (actorHeader(context).isEmpty()) {
+            headers.add(ACTOR_HEADER + ": " + actorHeaderValue(actor));
+        }
+        return new SessionTrafficContext(context.toolTypeName(), context.burpInScope(), context.method(), context.host(),
+                context.path(), headers, context.body(), context.scheme(), context.port());
+    }
+
     /**
      * Why a live request naming a user in {@value #ACTOR_HEADER} found no session: the profile is off (remembered for the
      * Sessions view's "Enable?" offer), does not take this tool's requests, or none matches. Empty without the header.
@@ -1146,7 +1188,7 @@ public final class SessionManager {
         ArrayList<SessionChoice> choices = new ArrayList<>();
         List<SessionProfile> profiles = repository.loadProfiles();
         // Ordinals come from the full profile list so "Name #2" matches the Session Handler table.
-        List<String> names = dev.nquangit.corestra.ui.component.UniqueLabels.of(
+        List<String> names = dev.nquangit.corestra.util.UniqueLabels.of(
                 profiles.stream().map(SessionProfile::name).toList());
         for (int i = 0; i < profiles.size(); i++) {
             SessionProfile profile = profiles.get(i);
@@ -1170,7 +1212,7 @@ public final class SessionManager {
         Objects.requireNonNull(context, "context");
         ArrayList<SessionChoice> choices = new ArrayList<>();
         List<SessionProfile> profiles = repository.loadProfiles();
-        List<String> names = dev.nquangit.corestra.ui.component.UniqueLabels.of(
+        List<String> names = dev.nquangit.corestra.util.UniqueLabels.of(
                 profiles.stream().map(SessionProfile::name).toList());
         for (int i = 0; i < profiles.size(); i++) {
             SessionProfile profile = profiles.get(i);
@@ -1935,20 +1977,28 @@ public final class SessionManager {
     private final ThreadLocal<Map<String, Long>> totpReserved = new ThreadLocal<>();
 
     /**
-     * Reserves the replay-guard window of every {@code {{totp:…}}} secret the profile's own injection rules use, before
-     * the caller takes the profile lock, so waiting for a fresh code never blocks other requests or the UI. The secret
-     * is read without the lock.
+     * Reserves the replay-guard window of every {@code {{totp:…}}} secret the profile's own injection rules and its
+     * linked Auth Provider's rules use, before the caller takes the profile lock, so waiting for a fresh code never
+     * blocks other requests or the UI. The secret is read without the lock.
      */
     private Map<String, Long> reserveTotpCodes(String profileId) {
         SessionProfile profile = repository.profile(profileId).orElse(null);
-        if (profile == null || profile.injectionRules().stream().noneMatch(r -> r.enabled() && r.valueTemplate().contains("totp:"))) {
-            return Map.of();
-        }
+        if (profile == null) return Map.of();
         AuthProfile actor = profile.usesLinkedAuthProfile() && accessRepository != null
                 ? accessRepository.authProfile(profile.linkedAuthProfileId()).orElse(null) : null;
+        LinkedHashMap<String, Long> reserved = new LinkedHashMap<>();
+        if (actor != null && !actor.anonymous()) {
+            AuthProvider provider = accessRepository.authProvider(actor.providerId()).orElse(null);
+            for (String secret : AuthInjectionRuleRenderer.totpSecrets(actor, provider)) {
+                reserved.computeIfAbsent(secret,
+                        key -> dev.nquangit.corestra.http.transform.TotpReplayGuard.sendTime(key, clock.millis()));
+            }
+        }
+        if (profile.injectionRules().stream().noneMatch(r -> r.enabled() && r.valueTemplate().contains("totp:"))) {
+            return reserved;
+        }
         SessionState state = actor != null ? linkedState(actor) : profile.state();
         Map<String, String> credentials = actor == null ? Map.of() : actor.credentials();
-        LinkedHashMap<String, Long> reserved = new LinkedHashMap<>();
         for (SessionInjectionRule rule : profile.injectionRules()) {
             if (!rule.enabled()) continue;
             Matcher matcher = SESSION_OR_AUTH_PLACEHOLDER.matcher(rule.valueTemplate());
@@ -1966,9 +2016,11 @@ public final class SessionManager {
 
     /** Runs {@code work} (which takes the profile lock) with this profile's TOTP windows reserved beforehand. */
     private <T> T withReservedTotp(String profileId, Supplier<T> work) {
-        totpReserved.set(reserveTotpCodes(profileId));
+        Map<String, Long> reserved = reserveTotpCodes(profileId);
+        totpReserved.set(reserved);
         try {
-            return work.get();
+            return reserved.isEmpty() ? work.get()
+                    : dev.nquangit.corestra.http.transform.TotpReplayGuard.withReserved(reserved, work);
         } finally {
             totpReserved.remove();
         }

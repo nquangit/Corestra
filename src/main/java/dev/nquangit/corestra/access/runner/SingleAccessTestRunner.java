@@ -1,5 +1,7 @@
 package dev.nquangit.corestra.access.runner;
 
+import dev.nquangit.corestra.auth.runtime.TargetAuthFailureDetector;
+
 import dev.nquangit.corestra.auth.AuthProfile;
 import dev.nquangit.corestra.auth.AuthProvider;
 import dev.nquangit.corestra.diagnostics.CorestraLog;
@@ -957,18 +959,82 @@ public final class SingleAccessTestRunner {
         environmentByActor.forEach((actorId, environmentId) -> {
             AuthProfile actor = workspace.authProfiles().get(actorId);
             if (actor != null && !actor.manualAuth()) {
-                actorProblem(actorId, environmentId, Objects.requireNonNullElse(env, Map.of()), mode)
+                actorProblem(actor, RunnerSupport.providerFor(actor, workspace), environmentId,
+                        Objects.requireNonNullElse(env, Map.of()), mode)
                         .ifPresent(problem -> unusable.put(actorId, problem));
             }
         });
         return unusable;
     }
 
-    private Optional<String> actorProblem(String actorId, String environmentId, Map<String, String> env, RenderMode mode) {
+    /** A whoami check's outcome: passed, HTTP status (0 = not sent), why, and the start of the response body. */
+    public record WhoamiResult(boolean ok, int status, String reason, String bodySnippet) { }
+
+    private static final int WHOAMI_SNIPPET = 600;
+
+    /**
+     * Sends {@code provider}'s whoami request as {@code actor} without logging in: passes when a success rule (or AND
+     * group) matches, or on any 2xx status when it has no enabled rule.
+     */
+    public WhoamiResult whoami(AuthProfile actor, AuthProvider provider, Map<String, String> env, RenderMode mode) {
+        if (provider == null || provider.whoami() == null) return new WhoamiResult(false, 0, "the provider has no whoami request", "");
+        dev.nquangit.corestra.auth.AuthWhoami check = provider.whoami();
+        try {
+            PreparedAccessRequest prepared = preparer.prepare(new AccessRequestTemplate("whoami", "Whoami", check.request(),
+                            null, null, "", "", "", true), actor, provider, null, Objects.requireNonNullElse(env, Map.of()),
+                    Map.of(), Map.of(), Objects.requireNonNullElse(mode, RenderMode.STRICT), List.of());
+            if (!prepared.success()) return new WhoamiResult(false, 0, "whoami request not ready: " + prepared.reason(), "");
+            TargetSender.SentTargetRequest sent = targetSender.send(prepared.request().orElseThrow(), prepared.rawRequest());
+            if (sent.response() == null) return new WhoamiResult(false, 0, "whoami got no response", "");
+            int status = sent.response().statusCode();
+            String body = Objects.requireNonNullElse(sent.response().bodyToString(), "");
+            String snippet = body.length() > WHOAMI_SNIPPET ? body.substring(0, WHOAMI_SNIPPET) + "…" : body;
+            boolean rules = check.successRules().stream().anyMatch(dev.nquangit.corestra.auth.AuthSuccessRule::enabled);
+            if (!rules) {
+                boolean ok = status >= 200 && status < 300;
+                return new WhoamiResult(ok, status, "HTTP " + status + (ok ? "" : " (expected 2xx)"), snippet);
+            }
+            Optional<String> matched = dev.nquangit.corestra.auth.runtime.AuthRuleMatcher.firstMatch(
+                    dev.nquangit.corestra.auth.runtime.AuthRuleMatcher.Rule.of(check.successRules()),
+                    dev.nquangit.corestra.auth.AuthRuleScope.ANY,
+                    new dev.nquangit.corestra.auth.runtime.AuthRuleMatcher.Subject(status, sent.rawResponse(),
+                            actor.state().variables()), new ArrayList<>());
+            return matched.map(name -> new WhoamiResult(true, status, "HTTP " + status + ", rule '" + name + "' matched", snippet))
+                    .orElseGet(() -> new WhoamiResult(false, status, "HTTP " + status + ", no whoami success rule matched", snippet));
+        } catch (RuntimeException failure) {
+            return new WhoamiResult(false, 0, "whoami failed: " + failure.getMessage(), "");
+        }
+    }
+
+    /** "Check now": logs {@code actorId} in when needed, then sends {@code provider}'s whoami request as that actor. */
+    public WhoamiResult checkWhoami(String actorId, AuthProvider provider, AccessWorkspace workspace, Map<String, String> env) {
+        AuthProfile actor = workspace.authProfiles().get(actorId);
+        if (actor == null) return new WhoamiResult(false, 0, "the Auth Profile no longer exists", "");
+        if (authManager != null && !actor.manualAuth()) {
+            AuthEnsureResult ensured = authManager.ensureAuth(actorId, "", Objects.requireNonNullElse(env, Map.of()), RenderMode.STRICT);
+            if (ensured.failed()) return new WhoamiResult(false, 0, "login failed: " + ensured.reason(), "");
+            actor = ensured.updatedProfile().orElse(actor);
+        }
+        return whoami(actor, provider, env, RenderMode.STRICT);
+    }
+
+    private Optional<String> actorProblem(AuthProfile actor, AuthProvider provider, String environmentId,
+                                          Map<String, String> env, RenderMode mode) {
+        String actorId = actor.id();
         try {
             AuthEnsureResult ensured = authManager.ensureAuth(actorId, environmentId, env, mode);
             if (ensured.failed()) {
                 return Optional.of("login failed: " + ensured.reason());
+            }
+            if (provider != null && provider.whoami() != null) {
+                WhoamiResult first = whoami(ensured.updatedProfile().orElse(actor), provider, env, mode);
+                if (first.ok()) return Optional.empty();
+                AuthEnsureResult relogin = authManager.forceAuth(actorId, environmentId, env, mode);
+                if (relogin.failed()) {
+                    return Optional.of("whoami failed (" + first.reason() + ") and logging in again failed: " + relogin.reason());
+                }
+                WhoamiResult again = whoami(relogin.updatedProfile().orElse(actor), provider, env, mode);
+                return again.ok() ? Optional.empty() : Optional.of("whoami failed even after a fresh login: " + again.reason());
             }
             if (authManager.runProblem(actorId, AuthFlowPurpose.VALIDATE).isPresent()
                     || !authManager.run(actorId, AuthFlowPurpose.VALIDATE).failed()) {

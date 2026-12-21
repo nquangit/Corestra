@@ -86,6 +86,7 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
     private final RawMessageView response;
     private final JTextArea postChecks = new JTextArea();
     private final OwnerDiffView ownerDiff;
+    private final RetestActions retest;
     /** Kept runs of the selected row, newest first; the table lists only the latest run of each row. */
     private final JComboBox<RunChoice> run = new JComboBox<>();
     private boolean fillingRuns;
@@ -102,6 +103,7 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
         request = RawMessageView.request(api, false);
         response = RawMessageView.response(api);
         ownerDiff = new OwnerDiffView(controller, api, this::fillOwnerSummaries);
+        retest = new RetestActions(controller, api, ownerDiff::rules, this::refreshUi);
         tableModel = new DefaultTableModel(
                 new Object[]{"Test case", "Actor", "Expected", "Verdict", "Reason", "Vs owner", "Finished", "Id"}, 0) {
             @Override
@@ -161,6 +163,7 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
         bar.add(new JLabel("Run"));
         bar.add(run);
         bar.add(draft);
+        bar.add(retest.button());
         run.setToolTipText("Earlier runs of the selected row, newest first; the finding draft follows the run shown");
         run.addActionListener(event -> {
             if (!fillingRuns) showEvidence();
@@ -280,7 +283,7 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
         Drawer.open(this, new Drawer.Spec("Finding draft · " + names.getOrDefault(selectedTestCaseId(), "result"))
                 .body(body)
                 .footerText("Markdown; edits are kept only after Save draft")
-                .footerButtons(error, saveDraft, saveFile, copy));
+                .footerButtons(error, retest.retestFinding(resultId, area), saveDraft, saveFile, copy));
     }
 
     @Override

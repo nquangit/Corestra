@@ -377,7 +377,7 @@ public final class InjectionService {
     private String resolveValue(InjectRule rule, Map<String, String> context, List<String> diagnostics) {
         if (rule.valueSourceType() == InjectRule.ValueSourceType.INTERACTIVE) {
             if (Thread.currentThread().isInterrupted()) throw new InteractionAbortedException("Input wait interrupted");
-            String value = inputPrompt.ask(rule.name(), rule.interactiveInput())
+            String value = inputPrompt.ask(rule.name(), renderedPrompt(rule.interactiveInput(), context))
                     .orElseThrow(() -> new InteractionAbortedException("Input cancelled for rule '" + rule.name() + "'"));
             if (value.isBlank()) throw new InteractionAbortedException("Input cannot be blank for rule '" + rule.name() + "'");
             return value;
@@ -399,6 +399,18 @@ public final class InjectionService {
             return null;
         }
         return context.get(key);
+    }
+
+    /** The prompt with its {{placeholders}} rendered from the step's variables (e.g. an authorize URL); as written when one is missing. */
+    private static dev.nquangit.corestra.interaction.InteractiveInputConfig renderedPrompt(
+            dev.nquangit.corestra.interaction.InteractiveInputConfig config, Map<String, String> context) {
+        if (config == null || !config.prompt().contains("{{")) return config;
+        try {
+            return new dev.nquangit.corestra.interaction.InteractiveInputConfig(
+                    InjectValueTemplate.render(config.prompt(), context), config.secret(), config.timeoutSeconds());
+        } catch (IllegalArgumentException exception) {
+            return config;
+        }
     }
 
     // -----------------------------------------------------------------------

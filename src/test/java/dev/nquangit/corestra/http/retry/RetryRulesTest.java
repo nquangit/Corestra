@@ -238,4 +238,12 @@ class RetryRulesTest {
     private static RetryRequestContext ctx(String tool, String method, String host, String path, boolean scope) {
         return new RetryRequestContext(tool, method, host, path, scope);
     }
+
+    @Test
+    void runawayRegexIsStoppedAndCountsAsNoMatch() {
+        RetryMessage slow = msg("HTTP/1.1 200 OK\r\n\r\n" + "a".repeat(40));
+        long start = System.nanoTime();
+        assertFalse(evaluator.matches(c(RESPONSE_BODY, "", MATCHES_REGEX, "(a+)+b"), slow));
+        assertTrue(System.nanoTime() - start < 10_000_000_000L, "bounded by Regexes.LIMIT_MILLIS");
+    }
 }

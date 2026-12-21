@@ -79,6 +79,8 @@ public final class RaceRunner implements AutoCloseable {
     private final java.util.Set<Future<RaceWorkerResult>> activeFutures = ConcurrentHashMap.newKeySet();
     private final AtomicBoolean closed = new AtomicBoolean();
     private volatile RaceBatchSender batchSender;
+    /** Per-host concurrency limit of the request throttle (0 = none); a smaller limit cannot go as one batch. */
+    private volatile java.util.function.IntSupplier throttleConcurrency = () -> 0;
 
     /**
      * Creates a race runner.
@@ -409,6 +411,16 @@ public final class RaceRunner implements AutoCloseable {
     }
 
     /**
+     * Sets the request throttle's per-host concurrency limit, read at each iteration; workers beyond it wait for a
+     * slot in the throttled sender, so such races use worker threads instead of one batch.
+     *
+     * @param maxConcurrent current limit, 0 = none
+     */
+    public void useThrottle(java.util.function.IntSupplier maxConcurrent) {
+        throttleConcurrency = maxConcurrent == null ? () -> 0 : maxConcurrent;
+    }
+
+    /**
      * Sends one iteration as a single parallel batch when the config, the transport and the requests allow it,
      * otherwise through the thread/latch path ({@link #runIteration}).
      */
@@ -428,6 +440,10 @@ public final class RaceRunner implements AutoCloseable {
         }
         String fallback = !config.synchronizeStart() ? "the start is not synchronized"
                 : sender.unavailableReason().orElse(null);
+        int throttled = throttleConcurrency.getAsInt();
+        if (fallback == null && throttled > 0 && throttled < config.concurrency()) {
+            fallback = "the request throttle allows " + throttled + " concurrent request(s) per host";
+        }
         long iterationStarted = clock.millis();
         ArrayList<PreparedAccessRequest> prepared = new ArrayList<>();
         if (fallback == null) {
