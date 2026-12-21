@@ -96,6 +96,24 @@ class WatchRepositoryTest {
     }
 
     @Test
+    void aSecondBrokenDocumentKeepsTheFirstQuarantinedCopyAndTheSameOneIsNotCopiedTwice() {
+        FakePersistence persistence = new FakePersistence();
+        persistence.state().seed(CorestraSettingsKeys.WATCH_DOCUMENT, "first{");
+        new WatchRepository(persistence.persistence()).load();
+        new WatchRepository(persistence.persistence()).load();
+        assertTrue(dev.nquangit.corestra.persistence.Quarantine.olderCopies(persistence.state().proxy,
+                CorestraSettingsKeys.WATCH_DOCUMENT_QUARANTINE).isEmpty(), "same document, no second copy");
+        persistence.state().seed(CorestraSettingsKeys.WATCH_DOCUMENT, "second{");
+        new WatchRepository(persistence.persistence()).load();
+
+        assertEquals("second{", persistence.state().getString(CorestraSettingsKeys.WATCH_DOCUMENT_QUARANTINE));
+        List<String> older = dev.nquangit.corestra.persistence.Quarantine.olderCopies(persistence.state().proxy,
+                CorestraSettingsKeys.WATCH_DOCUMENT_QUARANTINE);
+        assertEquals(1, older.size());
+        assertEquals("first{", persistence.state().getString(older.getFirst()));
+    }
+
+    @Test
     void oneInvalidWatchKeepsTheValidOnesAndQuarantinesTheDocument() {
         FakePersistence persistence = new FakePersistence();
         String json = "{\"version\":1,\"watches\":[{\"id\":\"good\",\"name\":\"Good\"},"
@@ -216,6 +234,7 @@ class WatchRepositoryTest {
                         data.remove((String) args[0]);
                         yield null;
                     }
+                    case "stringKeys" -> new java.util.LinkedHashSet<>(data.keySet());
                     case "toString" -> "FakePersistedObject";
                     case "hashCode" -> System.identityHashCode(instance);
                     case "equals" -> instance == args[0];
