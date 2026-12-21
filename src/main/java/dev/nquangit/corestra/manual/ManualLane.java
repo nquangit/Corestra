@@ -10,7 +10,8 @@ import java.util.*;
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record ManualLane(@JsonProperty("id") String id, @JsonProperty("name") String name,
                          @JsonProperty("authProfileId") String authProfileId, @JsonProperty("dataProfileId") String dataProfileId,
-                         @JsonProperty("sessionMode") ManualRunOptions.Mode sessionMode, @JsonProperty("sessionProfileId") String sessionProfileId) {
+                         @JsonProperty("sessionMode") ManualRunOptions.Mode sessionMode, @JsonProperty("sessionProfileId") String sessionProfileId,
+                         @JsonProperty("stripIdentity") boolean stripIdentity) {
     public static final int MAX_LANES = 8;
 
     public ManualLane {
@@ -22,6 +23,16 @@ public record ManualLane(@JsonProperty("id") String id, @JsonProperty("name") St
         if (sessionMode == null) sessionMode = ManualRunOptions.Mode.SCOPED;
         sessionProfileId = clean(sessionProfileId);
         if (sessionMode == ManualRunOptions.Mode.FIXED && sessionProfileId.isEmpty()) throw new IllegalArgumentException("Choose a Session Profile for " + name);
+    }
+
+    /** Keeps captured identity (cookies, Authorization) in the request; only session injection changes it. */
+    public ManualLane(String id, String name, String authProfileId, String dataProfileId, ManualRunOptions.Mode sessionMode, String sessionProfileId) {
+        this(id, name, authProfileId, dataProfileId, sessionMode, sessionProfileId, false);
+    }
+
+    /** Same lane, stripping (or keeping) the captured identity before its session is applied. */
+    public ManualLane withStripIdentity(boolean value) {
+        return new ManualLane(id, name, authProfileId, dataProfileId, sessionMode, sessionProfileId, value);
     }
 
     private static String clean(String value) { return value == null ? "" : value.strip(); }
@@ -83,6 +94,6 @@ public record ManualLane(@JsonProperty("id") String id, @JsonProperty("name") St
 
     /** The run options for this lane, keeping tool and extra origins from base. */
     public ManualRunOptions options(ManualRunOptions base) {
-        return new ManualRunOptions(sessionMode, sessionProfileId, base.tool(), base.additionalOrigins());
+        return new ManualRunOptions(sessionMode, sessionProfileId, base.tool(), base.additionalOrigins(), stripIdentity);
     }
 }
