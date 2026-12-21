@@ -464,6 +464,55 @@ public final class AccessUiController {
         return repository.evidenceByResultId(resultId);
     }
 
+    private volatile dev.nquangit.corestra.access.runner.AccessTargetRequestPreparer requestPreparer;
+
+    /** Wires the render-only preparer (no fresh-TOTP wait) used by "Send to Repeater as …" (bootstrap). */
+    public void setRequestPreparer(dev.nquangit.corestra.access.runner.AccessTargetRequestPreparer preparer) {
+        requestPreparer = preparer;
+    }
+
+    /**
+     * Renders a request-template row's request as another actor, with that actor's current auth state, its provider's
+     * injection and signing and the row's Data Profile. Nothing is sent and no login runs.
+     *
+     * @throws IllegalArgumentException when the row is not a request-template row or a part is missing
+     */
+    public dev.nquangit.corestra.access.runner.PreparedAccessRequest renderRowAs(String testCaseId, String authProfileId) {
+        var preparer = requestPreparer;
+        if (preparer == null) throw new IllegalStateException("Request rendering is not configured");
+        AccessTestCase row = repository.testCase(testCaseId)
+                .orElseThrow(() -> new IllegalArgumentException("Matrix row not found"));
+        if (row.targetType() != AccessTargetType.REQUEST_TEMPLATE) {
+            throw new IllegalArgumentException("Only request-template rows can be rendered as another actor;"
+                    + " flow-target rows run several steps");
+        }
+        AccessRequestTemplate template = repository.template(row.templateId())
+                .orElseThrow(() -> new IllegalArgumentException("The row's template was deleted"));
+        AuthProfile actor = repository.authProfile(authProfileId)
+                .orElseThrow(() -> new IllegalArgumentException("Auth Profile not found"));
+        AuthProvider provider = actor.anonymous() ? repository.authProvider(actor.anonymousOf()).orElse(null)
+                : actor.manualAuth() ? null : repository.authProvider(actor.providerId()).orElse(null);
+        DataProfile data = repository.dataProfile(row.target().dataProfileId()).orElse(null);
+        return preparer.prepare(template, actor, provider, data, Map.of(), Map.of(), Map.of(), RenderMode.STRICT, List.of());
+    }
+
+    /** The stored request of a row's target (its template, or the flow target's target step), for host/port/scheme. */
+    public Optional<StoredRequestTemplate> targetRequest(String testCaseId) {
+        AccessTestCase row = repository.testCase(testCaseId).orElse(null);
+        if (row == null) return Optional.empty();
+        if (row.targetType() == AccessTargetType.REQUEST_TEMPLATE) {
+            return repository.template(row.templateId()).map(AccessRequestTemplate::baseRequest);
+        }
+        String stepId = row.targetStepId();
+        List<FlowStep> steps = repository.flowTarget(row.flowTargetId())
+                .map(target -> target.flowSnapshot().steps())
+                .orElseGet(() -> flowSupplier.get().stream().filter(flow -> flow.id().equals(row.flowId()))
+                        .findFirst().map(FlowDefinition::steps).orElse(List.of()));
+        String target = stepId == null || stepId.isBlank()
+                ? repository.flowTarget(row.flowTargetId()).map(AccessFlowTarget::targetStepId).orElse("") : stepId;
+        return steps.stream().filter(step -> step.id().equals(target)).findFirst().map(FlowStep::requestTemplate);
+    }
+
     /**
      * Builds a finding draft for one access test result using redacted evidence.
      *
@@ -1649,6 +1698,131 @@ public final class AccessUiController {
             saved.add(row);
         }
         return new MatrixGenerationResult(saved, duplicates, List.of());
+    }
+
+    /**
+     * Rows of a "Test this request as other actors" run, owner (ALLOW baseline) first.
+     *
+     * @param template the reused or created template (enabled)
+     * @param data the owner's Data Profile the rows use
+     * @param rows matrix rows to run, owner first, then the other actors in profile order
+     * @param notes what was reused, created or skipped, for the drawer and the log
+     */
+    public record ActorTestPlan(AccessRequestTemplate template, DataProfile data, List<AccessTestCase> rows,
+                                List<String> notes) {
+    }
+
+    /** Header carrying the actor a request was sent as ({@code session.SessionManager.ACTOR_HEADER}). */
+    private static final String ACTOR_HEADER = "X-Corestra-User";
+
+    /** The Auth Profile a captured request was sent as: its {@code X-Corestra-User} header names it, else empty. */
+    public Optional<AuthProfile> capturingActor(StoredRequestTemplate request) {
+        for (String line : request.headerLines()) {
+            int colon = line.indexOf(':');
+            if (colon <= 0 || !line.substring(0, colon).strip().equalsIgnoreCase(ACTOR_HEADER)) continue;
+            String user = line.substring(colon + 1).strip();
+            return repository.snapshot().authProfiles().values().stream()
+                    .filter(profile -> !profile.anonymous() && profile.name().strip().equalsIgnoreCase(user)).findFirst();
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * Prepares "Test this request as other actors": reuses the template captured from the same request (same source
+     * hash) or creates one, enables it, replaces literal object ids with {@code {{data.*}}} values owned by
+     * {@code ownerId}, and generates OWNER_VS_OTHERS rows (enabled) for the owner and {@code actorIds}. Nothing is sent.
+     *
+     * @param captured captured request (ignored when {@code templateId} is set)
+     * @param templateId existing template to test, or blank to use {@code captured}
+     * @param ownerId Auth Profile the request belongs to (the ALLOW baseline)
+     * @param actorIds other actors (Auth Profiles, Anonymous included)
+     */
+    public ActorTestPlan prepareActorTest(StoredRequestTemplate captured, String templateId, String ownerId,
+                                          java.util.Collection<String> actorIds) {
+        ensureEditable();
+        AuthProfile owner = repository.authProfile(ownerId)
+                .filter(profile -> !profile.anonymous())
+                .orElseThrow(() -> new IllegalArgumentException("Choose the actor who owns the request"));
+        List<String> notes = new java.util.ArrayList<>();
+        AccessRequestTemplate template;
+        if (templateId != null && !templateId.isBlank()) {
+            template = repository.template(templateId)
+                    .orElseThrow(() -> new IllegalArgumentException("Template not found"));
+        } else {
+            StoredRequestTemplate request = Objects.requireNonNull(captured, "captured");
+            request = request.with(request.method(), request.scheme(), request.host(), request.port(),
+                    request.pathAndQuery(), request.headerLines().stream()
+                            .filter(line -> !line.regionMatches(true, 0, ACTOR_HEADER + ":", 0, ACTOR_HEADER.length() + 1))
+                            .toList(), request.body());
+            String hash = new RequestTemplateHasher().hash(request);
+            Optional<AccessRequestTemplate> same = repository.snapshot().templates().values().stream()
+                    .filter(existing -> hash.equals(existing.sourceRequestHash())).findFirst();
+            if (same.isPresent()) {
+                template = same.get();
+                notes.add("Reused template \"" + template.name() + "\" (captured from the same request)");
+            } else {
+                String name = request.method() + " " + request.pathAndQuery();
+                template = saveCapturedRequestTemplate(name.length() > 80 ? name.substring(0, 79) + "…" : name, request,
+                        new dev.nquangit.corestra.intel.access.OperationClassifier().classify(request).metadata());
+                notes.add("Created template \"" + template.name() + "\"");
+            }
+        }
+        if (!template.enabled()) setTemplatesEnabled(Set.of(template.id()), true);
+        DataProfile data = actorTestData(template, owner, notes);
+        template = repository.template(template.id()).orElseThrow();
+
+        java.util.LinkedHashSet<String> actors = new java.util.LinkedHashSet<>();
+        actors.add(owner.id());
+        if (actorIds != null) actorIds.forEach(actors::add);
+        MatrixGenerationResult generated = generateMatrix(new MatrixGenerationRequest(
+                MatrixGenerationStrategy.OWNER_VS_OTHERS, Set.of(template.id()), Set.of(data.id()), actors,
+                "tenantId", "branchId", "MAKER", "CHECKER", "ADMIN", ExpectedResult.REVIEW, ExpectedResult.REVIEW,
+                ExpectedResult.DENY, ExpectedResult.DENY, ExpectedResult.DENY, ExpectedResult.REVIEW,
+                ExpectedResult.REVIEW, true, false, false, false, false, true));
+        MatrixGenerationResult saved = saveGeneratedMatrixRows(generated.rows());
+        notes.addAll(generated.warnings());
+        if (!saved.rows().isEmpty()) notes.add("Added " + saved.rows().size() + " Matrix row(s)");
+        String templateKey = template.id();
+        List<String> order = List.copyOf(actors);
+        List<AccessTestCase> rows = repository.snapshot().testCases().values().stream()
+                .filter(row -> row.targetType() == AccessTargetType.REQUEST_TEMPLATE
+                        && templateKey.equals(row.templateId())
+                        && data.id().equals(row.target().dataProfileId())
+                        && order.contains(row.target().targetAuthProfileId()))
+                .sorted(java.util.Comparator.comparingInt(row -> order.indexOf(row.target().targetAuthProfileId())))
+                .toList();
+        return new ActorTestPlan(template, data, rows, List.copyOf(notes));
+    }
+
+    /** The owner's Data Profile for the template: existing values, ids parameterized now, or an empty profile. */
+    private DataProfile actorTestData(AccessRequestTemplate template, AuthProfile owner, List<String> notes) {
+        Set<String> keys = template.placeholders().stream()
+                .filter(ref -> ref.scope() == VariableScope.DATA).map(ScopedVariableRef::key)
+                .collect(java.util.stream.Collectors.toSet());
+        if (!keys.isEmpty()) {
+            return repository.snapshot().dataProfiles().values().stream()
+                    .filter(profile -> owner.id().equals(profile.ownerAuthProfileId()) && profile.enabled()
+                            && profile.values().keySet().containsAll(keys))
+                    .findFirst()
+                    .orElseThrow(() -> new IllegalArgumentException("Template \"" + template.name() + "\" needs "
+                            + keys.stream().sorted().map(key -> "data." + key).toList() + "; no enabled Data Profile of "
+                            + owner.name() + " has them"));
+        }
+        try {
+            TemplateParameterization parameterized = parameterizeTemplate(template.id(), owner.id(), "");
+            notes.add("Replaced " + parameterized.dataProfile().values().size() + " object id(s) with data.* values of "
+                    + owner.name() + (parameterized.skipped().isEmpty() ? "" : "; kept " + parameterized.skipped()));
+            return parameterized.dataProfile();
+        } catch (IllegalArgumentException noIdentifiers) {
+            String name = "Data: " + template.name();
+            return repository.snapshot().dataProfiles().values().stream()
+                    .filter(profile -> owner.id().equals(profile.ownerAuthProfileId()) && profile.name().equals(name))
+                    .findFirst()
+                    .orElseGet(() -> {
+                        notes.add("No object id in the request: every actor sends it as is");
+                        return saveDataProfile("", new DataProfileFormModel(name, owner.id(), true, Map.of()));
+                    });
+        }
     }
 
     /**

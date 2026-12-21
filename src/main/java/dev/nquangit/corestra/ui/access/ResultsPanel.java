@@ -122,7 +122,15 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
         sorter = new TableRowSorter<>(tableModel);
         table.setRowSorter(sorter);
         table.getColumnModel().removeColumn(table.getColumnModel().getColumn(ID));
-        RowActions.on(table).edit("Finding draft…", this::showFindingDraft).install();
+        ResultBurpActions burp = new ResultBurpActions(controller, api, this);
+        RowActions.on(table).edit("Finding draft…", this::showFindingDraft)
+                .item("Send to Repeater as…", () -> burp.sendToRepeater(shownResultId())).hiddenWhen(() -> api == null)
+                .item("Add to Organizer", () -> burp.addToOrganizer(shownResultId())).hiddenWhen(() -> api == null)
+                .item("Create Burp issue…", () -> burp.createIssue(shownResultId()))
+                .hiddenWhen(() -> api == null || table.getSelectedRow() < 0
+                        || !dev.nquangit.corestra.access.report.AccessBurpExport.issueAllowed((Verdict) tableModel
+                        .getValueAt(table.convertRowIndexToModel(table.getSelectedRow()), VERDICT)))
+                .install();
         table.getSelectionModel().addListSelectionListener(event -> {
             if (!event.getValueIsAdjusting()) {
                 refreshRuns();
@@ -499,7 +507,7 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
                 .map(AccessTestResult::testCaseId).findFirst().orElse("");
     }
 
-    private void select(String id) {
+    void select(String id) {
         if (id == null || id.isBlank()) {
             return;
         }
