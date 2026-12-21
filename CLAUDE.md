@@ -116,7 +116,10 @@ everything and registers tabs, context menus, the session-handling action and HT
   Testing engine (own repository document). Manual actor lanes: `manual.ManualLaneRunner` runs one range per
   lane through `ManualTestRunner.run(runId, …)` (whole range per lane, sequential or parallel); `ManualLane`/
   `ManualLaneStore` (key `corestra.manual.lanes`) persist lanes per flow; `ManualLane.validate` forbids two lanes
-  on one session (same FIXED profile, or >1 SCOPED/ASK). A lane may use another Auth Profile's Data Profile (cross-actor/IDOR;
+  on one session (same FIXED profile, or >1 SCOPED/ASK). `ManualLane.stripIdentity` → `ManualRunOptions.stripIdentity`: `ManualSessionHttpClient.prepare` applies a
+  `REQUEST_STRIP_IDENTITY` rule (default `IdentityScrubber` names) before the session. ＋ = `addChoices()` (people, then Anonymous profiles);
+  first ＋ on an untouched flow (`ManualLaneStore.untouched`) replaces A1; disabled linked Session profile → Enable & use / strip.
+  "Test as the other actors" (step menu, Compare cell menu) = copy variables + run step for all lanes + open Compare. A lane may use another Auth Profile's Data Profile (cross-actor/IDOR;
   listed last as "— data of <owner>", never dropped). Step rows follow the selected lane (`StepListPanel.setLaneExecutionStatuses(…, focusLane)`,
   per-lane pills); chips show `ManualRunProgress.shortSummary()` via `LaneBar.setSummaries`. UI: `ui.manual.LaneBar` chips; panel state keyed by
   `LaneKey(flowId, laneId)`, `runLanes` maps runId → lane (Flow Log filter, Watch resolver). Breakpoints:

@@ -53,6 +53,7 @@ class ManualTestingPanelTest {
     private java.util.function.Supplier<ManualTestingPanel> newPanel;
     private FlowRepository manualRepo;
     private Persistence persistence;
+    private SessionManager sessionManager;
     @BeforeEach void setup() throws Exception {
         old=ObjectFactoryLocator.FACTORY;ObjectFactoryLocator.FACTORY=factory();
         SwingUtilities.invokeAndWait(()->{
@@ -67,7 +68,7 @@ class ManualTestingPanelTest {
             source=new FlowWorkspaceController(new FlowRepository(persistence,new FlowSerializer(),new PersistenceMigrationService()));
             manualRepo=new FlowRepository(persistence,new FlowSerializer(),new PersistenceMigrationService(),"corestra.manual.flows.document");
             var extraction=new ExtractionService();var injection=new InjectionService();var sessions=new SessionProfileRepository();sessions.saveProfile(SessionProfile.general().withEnabled(false));
-            var manager=new SessionManager(sessions,source::flows,new FlowEngine(extraction,injection,r->null),extraction,Clock.systemUTC());
+            var manager=new SessionManager(sessions,source::flows,new FlowEngine(extraction,injection,r->null),extraction,Clock.systemUTC());sessionManager=manager;
             var selector=new SessionSelectionService(manager,SessionSelectionConfig::disabled,(c,o,t)->Optional.empty());
             var transport=new ManualSessionHttpClient(r->{sends.incrementAndGet();return responder.get().apply(r);},manager,selector,injection);
             var engine=new FlowEngine(extraction,injection,transport);var log=new FlowExecutionLog();engine.addExecutionListener(log::record);
@@ -294,6 +295,37 @@ class ManualTestingPanelTest {
             accessRepo.saveAuthProfile(new dev.nquangit.corestra.auth.AuthProfile("a1","alice","","manual",Map.of("username","alice"),null,true));
             panel.addLane();assertEquals("alice",lane(3).name());});
     }
+    @Test void firstPlusReplacesTheDefaultActorAndAnonymousProfilesComeLast() throws Exception {
+        SwingUtilities.invokeAndWait(()->{copy();
+            accessRepo.saveAuthProfile(new dev.nquangit.corestra.auth.AuthProfile("a1","alice","","manual",Map.of("username","alice"),null,true));
+            accessRepo.saveAuthProfile(dev.nquangit.corestra.auth.AuthProfile.anonymous("anon","Anonymous - Shop","p1",true));
+            accessRepo.saveAuthProfile(new dev.nquangit.corestra.auth.AuthProfile("a2","bob","","manual",Map.of("username","bob"),null,true));
+            assertEquals(List.of("alice","bob","Anonymous - Shop"),panel.addChoices().stream().map(dev.nquangit.corestra.auth.AuthProfile::name).toList());
+            panel.addActor(panel.addChoices().getFirst(),true);
+            assertEquals(List.of("alice"),panel.lanes(manual.activeFlow().id()).stream().map(ManualLane::name).toList(),"the untouched A1 is replaced");
+            assertEquals(List.of("bob","Anonymous - Shop"),panel.addChoices().stream().map(dev.nquangit.corestra.auth.AuthProfile::name).toList());
+            panel.addActor(panel.addChoices().getLast(),false);
+            assertEquals(List.of("alice","Anonymous - Shop"),panel.lanes(manual.activeFlow().id()).stream().map(ManualLane::name).toList());});
+    }
+    @Test void aDisabledLinkedSessionIsEnabledOnRequestOrTheActorStripsTheCapturedIdentity() throws Exception {
+        SwingUtilities.invokeAndWait(()->{copy();panel.addLane();
+            accessRepo.saveAuthProfile(new dev.nquangit.corestra.auth.AuthProfile("a2","bob","","manual",Map.of("username","bob"),null,true));
+            sessionManager.saveProfile(new SessionProfile("s-bob","bob",false,false,null,"a2",null,null,null,List.of(),List.of()));
+            var bob=accessRepo.authProfiles().stream().filter(a->a.id().equals("a2")).findFirst().orElseThrow();
+            List<String> asked=new ArrayList<>();
+            panel.disabledSessionChoice=message->{asked.add(message);return 2;};
+            panel.addActor(bob,false);
+            assertEquals(2,panel.lanes(manual.activeFlow().id()).size(),"cancelled");
+            panel.disabledSessionChoice=message->1;
+            panel.addActor(bob,false);
+            assertTrue(lane(2).stripIdentity(),"added without its session: the captured identity is stripped");
+            panel.removeLane(lane(2).id());
+            panel.disabledSessionChoice=message->0;
+            panel.addActor(bob,false);
+            assertTrue(sessionManager.profiles().stream().filter(p->p.id().equals("s-bob")).findFirst().orElseThrow().enabled());
+            assertEquals(ManualRunOptions.Mode.FIXED,lane(2).sessionMode());assertEquals("s-bob",lane(2).sessionProfileId());assertFalse(lane(2).stripIdentity());
+            assertTrue(asked.getFirst().contains("captured cookies"),asked.toString());});
+    }
     @Test void chipsShowShortSessionLabelsAndXRemovesAfterConfirmation() throws Exception {
         SwingUtilities.invokeAndWait(()->{twoLanes();
             assertEquals("default",panel.sessionLabel(lane(0)));assertEquals("no session",panel.sessionLabel(lane(1)));
@@ -409,6 +441,17 @@ class ManualTestingPanelTest {
         SwingUtilities.invokeAndWait(()->{twoLanes();var vars=field("variables",DefaultTableModel.class);
             vars.addRow(new String[]{"objectId","7"});vars.addRow(new String[]{"credentials.username","alice"});
             panel.copyVariablesTo(lane(1).id());selectLane(1);assertEquals(Map.of("objectId","7"),table());});
+    }
+    @Test void testAsTheOtherActorsCopiesTheReferenceVariablesAndRunsTheStepForEveryActor() throws Exception {
+        SwingUtilities.invokeAndWait(()->{twoLanes();var vars=field("variables",DefaultTableModel.class);
+            vars.addRow(new String[]{"objectId","7"});vars.addRow(new String[]{"credentials.username","alice"});
+            field("runMode",JComboBox.class).setSelectedIndex(2);
+            panel.testAsOtherActors(manual.activeFlow().steps().getFirst().id(),lane(0).id());});
+        waitIdle();
+        SwingUtilities.invokeAndWait(()->{
+            assertEquals(2,sends.get(),"the step ran once per actor");
+            assertEquals(0,field("runMode",JComboBox.class).getSelectedIndex(),"every actor");
+            selectLane(1);assertEquals("7",table().get("objectId"));assertNull(table().get("credentials.username"),"identity is not copied");});
     }
     @Test void invalidLaneSetIsRejectedAndNotStored() throws Exception {
         SwingUtilities.invokeAndWait(()->{twoLanes();String before=saved.get(ManualLaneStore.STORAGE_KEY);

@@ -54,6 +54,9 @@ final class LaneBar extends JPanel {
     private int count;
     private Map<String, ManualRunProgress> summaries = Map.of();
 
+    /** The ＋ button (anchor of the add menu). */
+    JButton addButton() { return add; }
+
     LaneBar(Actions actions) {
         this.actions = actions;
         setLayout(new OneLine());
