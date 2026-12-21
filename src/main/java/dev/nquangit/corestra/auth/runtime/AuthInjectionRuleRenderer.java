@@ -117,6 +117,28 @@ public final class AuthInjectionRuleRenderer {
                 : rule.valueTemplate();
     }
 
+    private static final java.util.regex.Pattern TOTP_PLACEHOLDER =
+            java.util.regex.Pattern.compile("\\{\\{\\s*totp:\\s*([^{}|]+?)\\s*(?:\\|[^{}]*)?\\}\\}");
+
+    /**
+     * Secrets the provider's enabled header/cookie/query rules render as {@code {{totp:…}}} codes for {@code profile}, so
+     * a send path can reserve their windows ({@code TotpReplayGuard.sendTime}) before it takes the profile lock.
+     */
+    public static List<String> totpSecrets(AuthProfile profile, AuthProvider provider) {
+        if (profile == null || profile.anonymous() || provider == null || !provider.enabled()) return List.of();
+        ScopedVariableStore store = authStore(profile);
+        java.util.LinkedHashSet<String> secrets = new java.util.LinkedHashSet<>();
+        for (AuthInjectionRule rule : provider.injectionRules()) {
+            if (rule == null || !rule.enabled() || rule.location() == AuthInjectionLocation.AWS_SIGV4) continue;
+            java.util.regex.Matcher matcher = TOTP_PLACEHOLDER.matcher(rule.target() + "\n" + rule.valueTemplate());
+            while (matcher.find()) {
+                dev.nquangit.corestra.variable.ScopedVariableRef.tryParse(matcher.group(1)).flatMap(store::resolve)
+                        .ifPresent(secrets::add);
+            }
+        }
+        return List.copyOf(secrets);
+    }
+
     private static ScopedVariableStore authStore(AuthProfile profile) {
         return ScopedVariableStore.builder().scope(VariableScope.AUTH, authStoreValues(profile)).build();
     }

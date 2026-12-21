@@ -7,7 +7,7 @@ import dev.nquangit.corestra.ui.component.ConditionalCells;
 import dev.nquangit.corestra.ui.component.AwsSigV4Form;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 
-import dev.nquangit.corestra.ui.component.UniqueLabels;
+import dev.nquangit.corestra.util.UniqueLabels;
 
 import dev.nquangit.corestra.ui.component.FormDialogs;
 import dev.nquangit.corestra.ui.component.BulkDelete;

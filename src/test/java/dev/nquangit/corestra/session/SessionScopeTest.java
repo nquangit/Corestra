@@ -189,4 +189,12 @@ class SessionScopeTest {
     private static SessionTrafficContext traffic(String host, int port, String scheme, String path, String user) {
         return new SessionTrafficContext("PROXY", false, "GET", host, path, List.of("X-User: " + user), "", scheme, port);
     }
+
+    @Test
+    void runawayRegexIsStoppedAndCountsAsNoMatch() {
+        long start = System.nanoTime();
+        assertFalse(new SessionScopeCriterion(SessionCriterionType.BODY, "", "(a+)+b")
+                .matches("POST", "h", "/", List.of(), "a".repeat(40)));
+        assertTrue(System.nanoTime() - start < 10_000_000_000L, "bounded by Regexes.LIMIT_MILLIS");
+    }
 }

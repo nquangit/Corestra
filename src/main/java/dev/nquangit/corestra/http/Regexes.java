@@ -40,6 +40,22 @@ public final class Regexes {
         return new Deadline(text, System.nanoTime() + millis * 1_000_000L);
     }
 
+    /**
+     * Bounded {@code find} (or whole-text match) for live paths: a scan that runs out of time is logged at WARN under
+     * {@code area}/{@code source} and counts as no match.
+     */
+    public static boolean find(Pattern pattern, CharSequence text, boolean whole,
+                               dev.nquangit.corestra.diagnostics.CorestraLog.Area area, String source) {
+        java.util.regex.Matcher matcher = pattern.matcher(bounded(text));
+        try {
+            return whole ? matcher.matches() : matcher.find();
+        } catch (Timeout timeout) {
+            dev.nquangit.corestra.diagnostics.CorestraLog.warn(area, source, "Pattern '" + pattern.pattern() + "' "
+                    + timeout.getMessage() + "; treated as not matching", null);
+            return false;
+        }
+    }
+
     /** A regex scan that ran out of time (or whose thread was interrupted); the operation must be treated as failed. */
     public static final class Timeout extends RuntimeException {
         Timeout(String message) {
