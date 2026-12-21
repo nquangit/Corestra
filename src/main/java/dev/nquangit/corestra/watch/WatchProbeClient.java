@@ -41,6 +41,25 @@ public interface WatchProbeClient {
     }
 
     /**
+     * The Session profile a probe as {@code actorId} really uses after session binds; null when unknown.
+     *
+     * @param actorId Auth Profile id
+     * @return the profile probes use, or null
+     */
+    default ProbeSession probeSession(String actorId) {
+        return null;
+    }
+
+    /**
+     * Session a probe as one account uses.
+     *
+     * @param profileId   Session profile id the probe is sent with
+     * @param profileName its name
+     * @param boundFrom   name of the account's own Session profile when a bind sends it through {@code profileName}; null when not bound
+     */
+    record ProbeSession(String profileId, String profileName, String boundFrom) { }
+
+    /**
      * Probe response.
      *
      * @param statusCode HTTP status, or 0 on error

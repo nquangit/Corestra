@@ -44,6 +44,9 @@ public final class MontoyaWatchProbeClient implements WatchProbeClient, AutoClos
     @FunctionalInterface
     public interface AccountSession {
         HttpRequest apply(String authProfileId, HttpRequest probe);
+
+        /** The Session profile a probe as this account uses after binds; null when unknown. */
+        default ProbeSession probeSession(String authProfileId) { return null; }
     }
 
     private volatile AccountSession accountSession;
@@ -80,6 +83,16 @@ public final class MontoyaWatchProbeClient implements WatchProbeClient, AutoClos
     public ProbeResponse fetch(WatchDefinition definition, Map<String, String> variables,
                                List<String> inheritedHeaders, long timeoutMillis) {
         return send(definition, variables, inheritedHeaders, null, timeoutMillis);
+    }
+
+    @Override
+    public ProbeSession probeSession(String actorId) {
+        AccountSession session = accountSession;
+        try {
+            return session == null ? null : session.probeSession(actorId);
+        } catch (RuntimeException unavailable) {
+            return null;
+        }
     }
 
     @Override

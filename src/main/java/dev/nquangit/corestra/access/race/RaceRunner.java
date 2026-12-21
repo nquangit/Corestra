@@ -78,6 +78,7 @@ public final class RaceRunner implements AutoCloseable {
     private final ExecutorService executorService;
     private final java.util.Set<Future<RaceWorkerResult>> activeFutures = ConcurrentHashMap.newKeySet();
     private final AtomicBoolean closed = new AtomicBoolean();
+    private volatile RaceBatchSender batchSender;
 
     /**
      * Creates a race runner.
@@ -242,10 +243,12 @@ public final class RaceRunner implements AutoCloseable {
                 if (workerResults.isEmpty() && !iterationPlan.workerScenarios().isEmpty()) {
                     firstScenario = iterationPlan.workerScenarios().getFirst();
                 }
-                IterationOutcome outcome = runIteration(runConfig, target, authProfile, authProvider,
+                IterationOutcome outcome = runSinglePacketIteration(runConfig, target, authProfile, authProvider,
                         iterationPlan.workerScenarios(), runEnv, runLegacy, mode, iteration);
                 workerResults.addAll(outcome.results());
-                warnings.addAll(outcome.warnings());
+                outcome.warnings().forEach(warning -> {
+                    if (!warnings.contains(warning)) warnings.add(warning);
+                });
                 if (outcome.invalid()) {
                     status = RaceRunStatus.INVALID;
                     break;
@@ -394,6 +397,115 @@ public final class RaceRunner implements AutoCloseable {
                 runWarnings,
                 startedAt,
                 Math.max(clock.millis(), startedAt));
+    }
+
+    /**
+     * Sets the sender used for single-packet iterations; without one every race uses worker threads.
+     *
+     * @param sender parallel batch sender, or null
+     */
+    public void useBatchSender(RaceBatchSender sender) {
+        batchSender = sender;
+    }
+
+    /**
+     * Sends one iteration as a single parallel batch when the config, the transport and the requests allow it,
+     * otherwise through the thread/latch path ({@link #runIteration}).
+     */
+    private IterationOutcome runSinglePacketIteration(
+            RaceRunConfig config,
+            ResolvedTarget target,
+            AuthProfile authProfile,
+            AuthProvider authProvider,
+            List<Map<String, String>> workerScenarios,
+            Map<String, String> env,
+            Map<String, String> legacy,
+            RenderMode mode,
+            int iteration) {
+        RaceBatchSender sender = batchSender;
+        if (config.sendMode() != RaceSendMode.SINGLE_PACKET || sender == null) {
+            return runIteration(config, target, authProfile, authProvider, workerScenarios, env, legacy, mode, iteration);
+        }
+        String fallback = !config.synchronizeStart() ? "the start is not synchronized"
+                : sender.unavailableReason().orElse(null);
+        long iterationStarted = clock.millis();
+        ArrayList<PreparedAccessRequest> prepared = new ArrayList<>();
+        if (fallback == null) {
+            for (int worker = 0; worker < config.concurrency(); worker++) {
+                prepared.add(requestPreparer.prepare(target.template(), authProfile, authProvider,
+                        target.dataProfile().orElse(null), env, workerScenarios.get(worker), legacy, mode, List.of()));
+            }
+            if (prepared.stream().allMatch(PreparedAccessRequest::success)
+                    && !sameTarget(prepared.stream().map(request -> request.request().orElseThrow()).toList())) {
+                fallback = "the workers' requests go to different hosts";
+            }
+        }
+        if (fallback != null) {
+            IterationOutcome threads = runIteration(config, target, authProfile, authProvider, workerScenarios, env,
+                    legacy, mode, iteration);
+            ArrayList<String> warnings = new ArrayList<>(threads.warnings());
+            warnings.add("Single-packet send not used (" + fallback + "); workers were released by a start gate.");
+            return new IterationOutcome(threads.results(), warnings, threads.invalid(), threads.failed());
+        }
+        ArrayList<RaceWorkerResult> results = new ArrayList<>();
+        if (!prepared.stream().allMatch(PreparedAccessRequest::success)) {
+            for (int worker = 0; worker < prepared.size(); worker++) {
+                PreparedAccessRequest request = prepared.get(worker);
+                long now = Math.max(clock.millis(), iterationStarted);
+                results.add(request.success()
+                        ? new RaceWorkerResult(worker, iteration, RunStatus.SKIPPED, Verdict.NOT_RUN, 0,
+                                "Race worker was not sent because another worker's request could not be rendered.",
+                                "", iterationStarted, 0L, now, request.warnings())
+                        : new RaceWorkerResult(worker, iteration, RunStatus.INVALID, Verdict.ERROR, 0,
+                                "Race target render failed: " + request.reason(), "", iterationStarted, 0L, now,
+                                request.warnings()));
+            }
+            return new IterationOutcome(results, List.of(), true, false);
+        }
+        ConcurrentLinkedQueue<String> warnings = new ConcurrentLinkedQueue<>();
+        warnings.add("Each iteration was sent as one parallel batch through Burp (single packet on HTTP/2).");
+        delay(config.preGateDelayMillis(), warnings);
+        List<burp.api.montoya.http.message.requests.HttpRequest> requests = prepared.stream()
+                .map(request -> requestAdapter.toHttpRequest(request.request().orElseThrow())).toList();
+        long releasedAt = clock.millis();
+        List<HttpResponse> responses;
+        RuntimeException failure = null;
+        Future<List<HttpResponse>> batch = null;
+        try {
+            batch = executorService.submit(() -> sender.sendAll(requests));
+            responses = batch.get(config.completionTimeoutMillis(), TimeUnit.MILLISECONDS);
+        } catch (TimeoutException exception) {
+            batch.cancel(true);
+            warnings.add("Race batch exceeded the completion timeout and was cancelled.");
+            failure = new IllegalStateException("timed out and was cancelled");
+            responses = List.of();
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            if (batch != null) batch.cancel(true);
+            failure = new IllegalStateException("race coordinator was interrupted");
+            responses = List.of();
+        } catch (java.util.concurrent.ExecutionException | RejectedExecutionException exception) {
+            Throwable cause = exception.getCause() == null ? exception : exception.getCause();
+            failure = new IllegalStateException(cause.getMessage(), cause);
+            responses = List.of();
+        }
+        for (int worker = 0; worker < prepared.size(); worker++) {
+            RuntimeException error = failure;
+            HttpResponse response = worker < responses.size() ? responses.get(worker) : null;
+            results.add(sendWorker(target, prepared.get(worker), worker, iteration, iterationStarted, releasedAt,
+                    warnings, () -> {
+                        if (error != null) throw error;
+                        return response;
+                    }));
+        }
+        boolean failed = results.stream().anyMatch(result -> result.runStatus() == RunStatus.FAILED);
+        return new IterationOutcome(results, List.copyOf(warnings), false, failed);
+    }
+
+    /** True when every request goes to the same scheme, host and port: one connection can carry them all. */
+    static boolean sameTarget(List<StoredRequestTemplate> requests) {
+        return requests.stream().map(request -> request.scheme().toLowerCase(java.util.Locale.ROOT) + "://"
+                + request.host().toLowerCase(java.util.Locale.ROOT) + ":" + request.port()).distinct().count() <= 1;
     }
 
     /**
@@ -608,7 +720,8 @@ public final class RaceRunner implements AutoCloseable {
                         finishedAt,
                         prepared.warnings());
             }
-            return sendWorker(target, prepared, workerIndex, iteration, workerStarted, releasedAt, runWarnings);
+            return sendWorker(target, prepared, workerIndex, iteration, workerStarted, releasedAt, runWarnings,
+                    () -> httpClient.send(requestAdapter.toHttpRequest(prepared.request().orElseThrow())));
         };
     }
 
@@ -619,10 +732,10 @@ public final class RaceRunner implements AutoCloseable {
             int iteration,
             long workerStarted,
             long releasedAt,
-            ConcurrentLinkedQueue<String> runWarnings) {
+            ConcurrentLinkedQueue<String> runWarnings,
+            java.util.function.Supplier<HttpResponse> send) {
         try {
-            StoredRequestTemplate request = prepared.request().orElseThrow();
-            HttpResponse response = httpClient.send(requestAdapter.toHttpRequest(request));
+            HttpResponse response = send.get();
             if (response == null) {
                 throw new IllegalStateException("HTTP client returned no response");
             }

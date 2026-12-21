@@ -51,6 +51,21 @@ class ViewRailTest {
     }
 
     @Test
+    void theSearchButtonSitsOnTopAndOpensThePalette() {
+        rail.addView("Target", ViewRail.Icon.TARGET, "Target", new JLabel(), first, null);
+        int[] opened = {0};
+        rail.setPaletteAction(() -> opened[0]++, dev.nquangit.corestra.actions.HotkeyAction.COMMAND_PALETTE);
+        List<Component> items = visibleItems();
+        Component search = items.stream().filter(c -> ViewRail.PALETTE_ITEM.equals(c.getName())).findFirst().orElseThrow();
+        Component target = items.stream().filter(c -> "rail.Target".equals(c.getName())).findFirst().orElseThrow();
+        assertTrue(search.getY() < target.getY(), "search first, above the tab's views");
+        rail.click(search);
+        assertEquals(1, opened[0]);
+        assertFalse(host.isDrawerOpen(), "opens the palette, not a drawer");
+        assertTrue(((javax.swing.JComponent) search).getToolTipText().contains("Ctrl+Alt+K"));
+    }
+
+    @Test
     void aSecondViewWithTheSameNameIsRefused() { // Manual's If/Then once silently replaced Flowise's
         rail.addView("If/Then", ViewRail.Icon.BRANCH, "A", new JLabel(), first, null);
         org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
