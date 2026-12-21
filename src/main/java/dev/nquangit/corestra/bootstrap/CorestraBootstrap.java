@@ -483,8 +483,6 @@ public final class CorestraBootstrap {
         });
         registry.registerCloseable(sessionsPanel);
         rootPanel.installSessions(sessionsPanel, api);
-        // The rail dot also names sessions whose automatic login is failing or paused, not only paused live handling.
-        sessionsPanel.setAlertListener(note -> rootPanel.viewRail().setAlert("Sessions", note));
         // Command palette (Ctrl+Alt+K inside the Corestra tab): providers read the current flows/profiles on open.
         var commandPalette = new dev.nquangit.corestra.ui.palette.CommandRegistry();
         dev.nquangit.corestra.ui.palette.PaletteCommands.install(commandPalette, rootPanel, controller, manualController,

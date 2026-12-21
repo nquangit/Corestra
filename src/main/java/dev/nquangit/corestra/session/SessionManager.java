@@ -73,8 +73,8 @@ public final class SessionManager {
     /** Provider rules (provider id, rule id) already warned about as not applied to live traffic. */
     private final java.util.Set<String> warnedAccessOnlyRules = ConcurrentHashMap.newKeySet();
     private final ConcurrentHashMap<String, String> requestedWhileOff = new ConcurrentHashMap<>();
-    private final dev.nquangit.corestra.access.runner.TargetAuthFailureDetector failureDetector =
-            new dev.nquangit.corestra.access.runner.TargetAuthFailureDetector();
+    private final dev.nquangit.corestra.auth.runtime.TargetAuthFailureDetector failureDetector =
+            new dev.nquangit.corestra.auth.runtime.TargetAuthFailureDetector();
     /** Runtime-only binds, source profile id → target profile id; never persisted (lost on unload). */
     private final ConcurrentHashMap<String, String> bindings = new ConcurrentHashMap<>();
     /** Why each profile's authentication last changed; runtime only. */
@@ -1146,7 +1146,7 @@ public final class SessionManager {
         ArrayList<SessionChoice> choices = new ArrayList<>();
         List<SessionProfile> profiles = repository.loadProfiles();
         // Ordinals come from the full profile list so "Name #2" matches the Session Handler table.
-        List<String> names = dev.nquangit.corestra.ui.component.UniqueLabels.of(
+        List<String> names = dev.nquangit.corestra.util.UniqueLabels.of(
                 profiles.stream().map(SessionProfile::name).toList());
         for (int i = 0; i < profiles.size(); i++) {
             SessionProfile profile = profiles.get(i);
@@ -1170,7 +1170,7 @@ public final class SessionManager {
         Objects.requireNonNull(context, "context");
         ArrayList<SessionChoice> choices = new ArrayList<>();
         List<SessionProfile> profiles = repository.loadProfiles();
-        List<String> names = dev.nquangit.corestra.ui.component.UniqueLabels.of(
+        List<String> names = dev.nquangit.corestra.util.UniqueLabels.of(
                 profiles.stream().map(SessionProfile::name).toList());
         for (int i = 0; i < profiles.size(); i++) {
             SessionProfile profile = profiles.get(i);
@@ -1935,20 +1935,28 @@ public final class SessionManager {
     private final ThreadLocal<Map<String, Long>> totpReserved = new ThreadLocal<>();
 
     /**
-     * Reserves the replay-guard window of every {@code {{totp:…}}} secret the profile's own injection rules use, before
-     * the caller takes the profile lock, so waiting for a fresh code never blocks other requests or the UI. The secret
-     * is read without the lock.
+     * Reserves the replay-guard window of every {@code {{totp:…}}} secret the profile's own injection rules and its
+     * linked Auth Provider's rules use, before the caller takes the profile lock, so waiting for a fresh code never
+     * blocks other requests or the UI. The secret is read without the lock.
      */
     private Map<String, Long> reserveTotpCodes(String profileId) {
         SessionProfile profile = repository.profile(profileId).orElse(null);
-        if (profile == null || profile.injectionRules().stream().noneMatch(r -> r.enabled() && r.valueTemplate().contains("totp:"))) {
-            return Map.of();
-        }
+        if (profile == null) return Map.of();
         AuthProfile actor = profile.usesLinkedAuthProfile() && accessRepository != null
                 ? accessRepository.authProfile(profile.linkedAuthProfileId()).orElse(null) : null;
+        LinkedHashMap<String, Long> reserved = new LinkedHashMap<>();
+        if (actor != null && !actor.anonymous()) {
+            AuthProvider provider = accessRepository.authProvider(actor.providerId()).orElse(null);
+            for (String secret : AuthInjectionRuleRenderer.totpSecrets(actor, provider)) {
+                reserved.computeIfAbsent(secret,
+                        key -> dev.nquangit.corestra.http.transform.TotpReplayGuard.sendTime(key, clock.millis()));
+            }
+        }
+        if (profile.injectionRules().stream().noneMatch(r -> r.enabled() && r.valueTemplate().contains("totp:"))) {
+            return reserved;
+        }
         SessionState state = actor != null ? linkedState(actor) : profile.state();
         Map<String, String> credentials = actor == null ? Map.of() : actor.credentials();
-        LinkedHashMap<String, Long> reserved = new LinkedHashMap<>();
         for (SessionInjectionRule rule : profile.injectionRules()) {
             if (!rule.enabled()) continue;
             Matcher matcher = SESSION_OR_AUTH_PLACEHOLDER.matcher(rule.valueTemplate());
@@ -1966,9 +1974,11 @@ public final class SessionManager {
 
     /** Runs {@code work} (which takes the profile lock) with this profile's TOTP windows reserved beforehand. */
     private <T> T withReservedTotp(String profileId, Supplier<T> work) {
-        totpReserved.set(reserveTotpCodes(profileId));
+        Map<String, Long> reserved = reserveTotpCodes(profileId);
+        totpReserved.set(reserved);
         try {
-            return work.get();
+            return reserved.isEmpty() ? work.get()
+                    : dev.nquangit.corestra.http.transform.TotpReplayGuard.withReserved(reserved, work);
         } finally {
             totpReserved.remove();
         }
