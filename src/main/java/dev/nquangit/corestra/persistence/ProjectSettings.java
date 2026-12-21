@@ -62,7 +62,7 @@ public final class ProjectSettings {
      */
     @JsonCreator
     static ProjectSettings fromJson(
-            @JsonProperty("sendMode") HttpSendMode sendMode,
+            @JsonProperty("sendMode") String sendMode,
             @JsonProperty("proxyHost") String proxyHost,
             @JsonProperty("proxyPort") int proxyPort,
             @JsonProperty("sessionSelection") SessionSelectionConfig sessionSelection,
@@ -73,8 +73,20 @@ public final class ProjectSettings {
             @JsonProperty("organizerLog") Boolean organizerLog,
             @JsonProperty("liveSessions") Boolean liveSessions,
             @JsonProperty("globalRetry") LegacyGlobalRetryPolicy legacyRetry) {
-        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups,
+        return new ProjectSettings(sendModeOf(sendMode), proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups,
                 manualFlowGroups, organizerLog == null || organizerLog, liveSessions == null || liveSessions, legacyRetry);
+    }
+
+    /** The project's default route; one saved by a newer Corestra reads as Standard (a step override never does). */
+    private static HttpSendMode sendModeOf(String name) {
+        if (name == null) return null;
+        try {
+            return HttpSendMode.valueOf(name);
+        } catch (IllegalArgumentException unknown) {
+            dev.nquangit.corestra.diagnostics.CorestraLog.warn(dev.nquangit.corestra.diagnostics.CorestraLog.Area.STORAGE,
+                    "Project settings", "Read unknown send mode '" + name + "' as Standard (saved by a newer Corestra?)", "");
+            return HttpSendMode.STANDARD;
+        }
     }
 
     private ProjectSettings(HttpSendMode sendMode, String proxyHost, int proxyPort,

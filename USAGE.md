@@ -341,7 +341,7 @@ Linked mode shares credentials, token/cookie state, provider login/refresh/valid
 
 ### Retry rate-limited or WAF-blocked live requests
 
-The **Global Retry** view (icon rail, Ctrl+Alt+G) retries or flags responses on live Burp traffic from Proxy, Repeater, Intruder and Scanner. It is disabled by default; tick **Enable global retry** and **Save**.
+The **Global Retry** view (icon rail, Ctrl+Alt+G) retries or flags responses on live Burp traffic from Proxy, Repeater, Intruder and Scanner. It is disabled by default; tick **Enable global retry** and **Save** (or Ctrl+S). While the form holds edits not saved yet, the view shows a **Not saved** pill and Esc or a click outside only hides it, keeping the edits.
 
 - **Profiles** (left list) are tried top to bottom; the first enabled profile that covers a request handles it. Coverage: tools, Burp target scope, host regex (full match), path regex (searched, includes the query) and methods. Each profile also has its own waiting limits: max retries, backoff (`base × multiplier^attempt`, capped per wait), Retry-After, a per-request wait budget and host cooldown. Put host- or path-specific profiles above a catch-all one.
 - **Rules** in a profile are tried top to bottom on every response, including each resent one. The first match decides: **RETRY** waits and resends; **STOP** delivers the response as-is (for example a permanent application 403 or a WAF signature block). No match delivers the response unchanged. A rule can override the delay (fixed ms) and max retries, and can set a Burp highlight colour.
@@ -711,6 +711,12 @@ Use Race Run only for authorized testing of race-condition hypotheses.
 Race runs can send multiple target requests with configurable concurrency. Use dry-run first, configure teardown where needed, and avoid production systems unless explicitly authorized.
 
 Each race batch has a worker-completion deadline. Workers that do not finish before the deadline are cancelled and reported as failed, so a stalled HTTP request cannot block the race coordinator indefinitely.
+
+A race is saved as **one result** in Results: the aggregate verdict, a reason with the 2xx count, and one evidence part per worker ("Worker 3 · iteration 1", request and response) under **Race workers**, followed by the post-check and teardown evidence of the after-batch hooks.
+
+**At most N successful (2xx) request(s)** (race dialog; ticked with N = 1 when the template is marked consumable) decides the aggregate verdict: more 2xx responses than N is **Suspicious** ("possible race condition"), whatever each response's own verdict says, so ten redemptions of a one-time coupon on an ALLOW row no longer show OK. Within the limit the race is OK (Error when a worker got no response). Without a limit the race takes the worst worker verdict (Suspicious, then Error, Review, OK).
+
+Teardown runs for **every scenario the race set up**: with the fresh scenario modes each worker's scenario is torn down (post-checks run once, with the first scenario), and scenarios already set up are torn down when a later setup or an iteration fails.
 
 ## 21. Results and Evidence
 

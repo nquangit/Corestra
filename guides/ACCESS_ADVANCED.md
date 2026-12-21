@@ -246,7 +246,8 @@ Run Race hiện dành cho **REQUEST_TEMPLATE**. Không dùng nó để chạy m�
 4. Chọn Scenario Mode và Auth Mode theo mục tiêu.
 5. Bật **Synchronize start** nếu cần các worker bắt đầu gần nhau.
 6. Dùng **Dry-run / render only** để kiểm tra request; khi chạy live có dialog xác nhận tiếp theo.
-7. Đọc từng result cùng post-check sau batch, không chỉ tổng số 200.
+7. Muốn kiểm tra "chỉ một request được thành công" (coupon dùng một lần, rút tiền…): tick **At most N successful (2xx) request(s)** (template đánh dấu consumable thì mặc định tick, N = 1). Có nhiều 2xx hơn N thì cả race là **Suspicious**, dù từng response riêng lẻ trông OK.
+8. Đọc kết quả: mỗi race lưu **một result** trong Results (verdict tổng, số 2xx), mục **Race workers** có request/response của từng worker, rồi post-check và teardown sau batch.
 
 | Scenario Mode | Khi dùng |
 | --- | --- |
@@ -261,7 +262,7 @@ Run Race hiện dành cho **REQUEST_TEMPLATE**. Không dùng nó để chạy m�
 
 Các mode fresh của Race được runner race xử lý riêng, khác với Scenario Policy của run thông thường. Nếu test tranh chấp cùng một giao dịch nhưng chọn fresh mỗi iteration, bạn có thể đang test các giao dịch khác nhau.
 
-Concurrency × Iterations là số target request; login/setup/post-check/teardown có thể làm tổng traffic cao hơn. Đồng bộ start ở phía client không bảo đảm server nhận các request cùng thời điểm. Chọn **Run post-checks after batch** để kiểm tra số lần side effect, **Run teardown after batch** để dọn dữ liệu sau khi batch hoàn tất.
+Concurrency × Iterations là số target request; login/setup/post-check/teardown có thể làm tổng traffic cao hơn. Đồng bộ start ở phía client không bảo đảm server nhận các request cùng thời điểm. Chọn **Run post-checks after batch** để kiểm tra số lần side effect, **Run teardown after batch** để dọn dữ liệu sau khi batch hoàn tất. Teardown chạy cho **mọi scenario** race đã setup: với mode fresh, scenario của từng worker đều được dọn (post-check chỉ chạy một lần với scenario đầu); nếu setup hay một iteration hỏng giữa chừng, các scenario đã tạo vẫn được dọn.
 
 ## 7. Import Templates từ OpenAPI/Postman
 

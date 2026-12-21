@@ -81,6 +81,8 @@ class ManualSwapDialogTest {
         assertEquals("bob", rendered.get(2), "only the unedited actor is rendered again");
         assertTrue(requestEditors(dialog).get(1).getText().contains("mallory"));
         assertTrue(requestEditors(dialog).get(0).getText().contains("/admin"), "a hand edit is kept");
+        assertTrue(all(dialog).anyMatch(c -> c instanceof JLabel l && l.getText().contains("session/variables changed since this edit")),
+                "the hand edit is flagged stale after a variable change");
 
         // Choosing another pair shows that actor; edits of actors outside the pair are kept.
         var combos = all(dialog).filter(c -> c instanceof JComboBox).map(JComboBox.class::cast).toList();

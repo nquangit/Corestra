@@ -186,6 +186,46 @@ class OverlayHostTest {
     }
 
     @Test
+    void unsavedContentShowsANotSavedPillAndTheSaveKeyStoresIt() {
+        AtomicBoolean dirty = new AtomicBoolean(true);
+        class Editing extends JLabel implements UnsavedChanges {
+            @Override public boolean hasUnsavedChanges() { return dirty.get(); }
+            @Override public boolean saveChanges() { dirty.set(false); return true; }
+        }
+        JPanel body = new JPanel();
+        body.add(new Editing());
+        Drawer.Handle h = Drawer.open(anchor, new Drawer.Spec("Global Retry").body(body).key("t.retry"));
+        Drawer.Panel panel = live(h).panel;
+        panel.refreshSaveState();
+        assertTrue(panel.notSavedShown(), "pill shown while the content holds an edit");
+        panel.saveContent();
+        assertFalse(dirty.get(), "the save key reached the content");
+        panel.refreshSaveState();
+        assertFalse(panel.notSavedShown());
+    }
+
+    @Test
+    void aDirtySpecWithoutUnsavedContentShowsNoPill() {
+        Drawer.Handle h = Drawer.open(anchor, new Drawer.Spec("Okta").body(new JLabel()).dirty(() -> true));
+        live(h).panel.refreshSaveState();
+        assertFalse(live(h).panel.notSavedShown(), "record drawers keep their own save-on-close pill");
+    }
+
+    @Test
+    void disposeAllClosesShownAndStashedDrawersWithoutAsking() {
+        AtomicInteger closed = new AtomicInteger();
+        Drawer.Handle parked = Drawer.open(anchor, new Drawer.Spec("Okta").body(new JLabel()).key("t.a")
+                .dirty(() -> true).onCloseRequest(() -> false).onClosed(closed::incrementAndGet));
+        Drawer.Handle shown = Drawer.open(anchor, new Drawer.Spec("Flow").body(new JLabel()).key("t.b")
+                .onCloseRequest(() -> false).onClosed(closed::incrementAndGet));
+        assertTrue(parked.isOpen() && shown.isOpen());
+        host.disposeAll();
+        assertFalse(parked.isOpen() || shown.isOpen());
+        assertEquals(2, closed.get());
+        assertFalse(host.holdsDrawers());
+    }
+
+    @Test
     void vetoKeepsItOpenAndBlocksReplacement() {
         AtomicBoolean valid = new AtomicBoolean(false);
         AtomicInteger closed = new AtomicInteger();

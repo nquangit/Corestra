@@ -470,6 +470,11 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   save on close, Ctrl+S `DRAWER_SAVE`, invalid → "Discard and close / Keep editing"); Access setup uses `AccessDrawers`.
   Flowise ⚙ Flow settings opens as a drawer (`showFlowSettings`); the Flowise request template stays read-only (steps come
   from capture, `AddStepActions` paste raw / Proxy history). Flowise toolbar = `ui.flowise.FlowToolbar`.
+- **One save model for drawer content**: a view with an explicit save implements `ui.component.UnsavedChanges`
+  (`hasUnsavedChanges()` side-effect free, polled every 500 ms while shown; `saveChanges()` = its Save). `Drawer` then
+  stashes instead of closing on click-outside/Esc, shows a "Not saved" header pill and binds `DRAWER_SAVE` (Ctrl+S) to
+  `saveChanges()` (action enabled only while something is unsaved). Global Retry adopts it; a new drawer view never adds
+  its own Ctrl+S or pill. `OverlayHost.disposeAll` (unload, via `CorestraRootPanel.closeDrawers`) closes every drawer unasked.
 - Watch view (rail, `ui.watch.WatchPanel`): `SegmentedControl` Board | Configure (no watch = `EmptyStateCard` "+ New watch" →
   Configure). Configure = `RecordTabs` (one tab per watch, order = match order) over the definition editor. Board =
   `WatchBoard` rows built by the pure `WatchBoardModel` from the History (no polling of its own; ▶ / ⟳ drive the console of the
@@ -524,7 +529,10 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
 ## Persistence (`persistence`, `access.persistence`)
 
 Versioned JSON in `extensionData()` (`FlowSerializer` + `PersistenceMigrationService`); unreadable documents go through
-`persistence.Quarantine.move` (copy first, log the cause, delete the primary only after the copy succeeded);
+`persistence.Quarantine.move` (copy first, log the cause, delete the primary only after the copy succeeded; a copy already
+at `<key>.quarantine` moves to `<key>.quarantine.<epoch millis>` first, newest `KEPT_OLDER` kept, `.at` = when the newest was
+moved); stored/imported documents are read with `persistence.StoredJson.mapper(what)` (fields from a newer jar are skipped
+with a WARN, unknown enum values still fail; the project send mode alone reads an unknown value as Standard);
 preferences in `preferences()`; `lastResponseRaw` is Base64. Project import/export
 (`ProjectSerializer`) must keep secret sanitization (`FlowExportSanitizer`). New enum values are
 appended so existing documents keep loading; add round-trip tests for schema changes. Malformed
