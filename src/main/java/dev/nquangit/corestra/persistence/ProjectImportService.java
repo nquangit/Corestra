@@ -315,6 +315,7 @@ public final class ProjectImportService {
             case SESSIONS -> withField(local, file, mode, "profiles", counter);
             case ACCESS -> mergeAccess(local, file, mode, counter);
             case SETTINGS -> mode == Mode.REPLACE ? counter.take(file) : mergeSettings(local, file, counter);
+            case EXTRAS -> mergeKeyed(local, file, mode, counter);
         };
     }
 
