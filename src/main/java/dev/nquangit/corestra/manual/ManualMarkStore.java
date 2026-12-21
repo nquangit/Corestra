@@ -17,6 +17,7 @@ import java.util.Objects;
 public final class ManualMarkStore {
     /** Project extension-data key; a malformed document is moved to {@code STORAGE_KEY + ".quarantine"}. */
     public static final String STORAGE_KEY = "corestra.manual.marks";
+    private static final com.fasterxml.jackson.databind.ObjectMapper READER = dev.nquangit.corestra.persistence.StoredJson.mapper("Manual Testing marks");
 
     private final PersistedObject data;
     private final Map<String, Map<String, ManualMark>> marks = new LinkedHashMap<>();
@@ -26,7 +27,7 @@ public final class ManualMarkStore {
         String raw = data.getString(STORAGE_KEY);
         if (raw == null || raw.isBlank()) return;
         try {
-            Map<String, LinkedHashMap<String, ManualMark>> loaded = RawHttpMessage.JSON.readValue(raw,
+            Map<String, LinkedHashMap<String, ManualMark>> loaded = READER.readValue(raw,
                     new TypeReference<LinkedHashMap<String, LinkedHashMap<String, ManualMark>>>() { });
             if (loaded != null) loaded.forEach((flow, steps) -> {
                 if (flow == null || steps == null) return;
@@ -35,9 +36,7 @@ public final class ManualMarkStore {
                 if (!kept.isEmpty()) marks.put(flow, kept);
             });
         } catch (Exception malformed) {
-            dev.nquangit.corestra.diagnostics.CorestraLog.reportQuarantine("Manual Testing marks", STORAGE_KEY + ".quarantine");
-            data.setString(STORAGE_KEY + ".quarantine", raw);
-            data.deleteString(STORAGE_KEY);
+            dev.nquangit.corestra.persistence.Quarantine.move(data, "Manual Testing marks", STORAGE_KEY, STORAGE_KEY + ".quarantine", raw, malformed);
         }
     }
 
