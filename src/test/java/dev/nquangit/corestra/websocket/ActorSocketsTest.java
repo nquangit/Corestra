@@ -1,0 +1,101 @@
+package dev.nquangit.corestra.websocket;
+
+import dev.nquangit.corestra.shadow.ShadowRequest;
+import org.junit.jupiter.api.Test;
+
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class ActorSocketsTest {
+    private static final ShadowRequest UPGRADE = ShadowRequest.parse(true, "chat.test", 443, ("GET /ws HTTP/1.1\r\nHost: chat.test\r\n"
+            + "Upgrade: websocket\r\nConnection: Upgrade\r\nCookie: sid=captured\r\n\r\n").getBytes(StandardCharsets.ISO_8859_1));
+
+    private final Map<String, ActorSockets.Listener> listeners = new HashMap<>();
+    private final Map<String, List<String>> sent = new HashMap<>();
+    private final List<String> openedWith = new ArrayList<>();
+    private final AtomicInteger closed = new AtomicInteger();
+
+    private ActorSockets sockets() {
+        ActorSockets.Connector connector = (request, listener) -> {
+            String actor = request.header("Cookie");
+            openedWith.add(actor);
+            if (actor.equals("sid=refused")) throw new IllegalStateException("upgrade refused: HTTP/1.1 403 Forbidden");
+            listeners.put(actor, listener);
+            return new ActorSockets.Connection() {
+                @Override public void send(String text) { sent.computeIfAbsent(actor, k -> new ArrayList<>()).add(text); }
+                @Override public void close() { closed.incrementAndGet(); }
+            };
+        };
+        return new ActorSockets((actorId, original) -> {
+            if (actorId.equals("broken")) throw new IllegalStateException("login failed: bad password");
+            List<String> headers = original.headers().stream().filter(h -> !h.startsWith("Cookie:")).collect(java.util.stream.Collectors.toCollection(ArrayList::new));
+            headers.add("Cookie: sid=" + actorId);
+            return original.with(original.requestLine(), headers, original.body());
+        }, connector, id -> "Name " + id, Clock.fixed(Instant.EPOCH, ZoneOffset.UTC));
+    }
+
+    @Test
+    void opensOneSocketPerActorWithItsOwnAuthAndSendsToEveryOpenOne() {
+        ActorSockets sockets = sockets();
+        AtomicInteger changes = new AtomicInteger();
+        sockets.addListener(changes::incrementAndGet);
+        sockets.connect(UPGRADE, List.of("alice", "bob", "broken", "refused"));
+        assertEquals(List.of("sid=alice", "sid=bob", "sid=refused"), openedWith);
+        List<ActorSockets.Lane> lanes = sockets.lanes();
+        assertEquals(List.of("Name alice", "Name bob", "Name broken", "Name refused"), lanes.stream().map(ActorSockets.Lane::name).toList());
+        assertEquals(ActorSockets.State.OPEN, lanes.get(0).state());
+        assertEquals(ActorSockets.State.FAILED, lanes.get(2).state());
+        assertEquals("login failed: bad password", lanes.get(2).detail());
+        assertEquals("upgrade refused: HTTP/1.1 403 Forbidden", lanes.get(3).detail());
+
+        assertEquals(2, sockets.send("{\"op\":\"me\"}"));
+        assertEquals(List.of("{\"op\":\"me\"}"), sent.get("sid=alice"));
+        assertEquals(List.of("{\"op\":\"me\"}"), sent.get("sid=bob"));
+        listeners.get("sid=bob").text("{\"user\":\"bob\"}");
+        listeners.get("sid=bob").binary(new byte[]{1, 2, (byte) 0xff});
+        List<ActorSockets.Message> bob = lanes.get(1).messages();
+        assertEquals(3, bob.size());
+        assertEquals(ActorSockets.Direction.SENT, bob.get(0).direction());
+        assertEquals("{\"user\":\"bob\"}", bob.get(1).text());
+        assertTrue(bob.get(2).binary());
+        assertEquals("(binary, 3 bytes) 0102ff", bob.get(2).text());
+        assertTrue(changes.get() > 0);
+
+        listeners.get("sid=alice").closed();
+        assertEquals(ActorSockets.State.CLOSED, lanes.get(0).state());
+        assertEquals(1, sockets.send("x"), "only bob is still open");
+
+        sockets.close();
+        assertEquals(ActorSockets.State.CLOSED, lanes.get(1).state());
+        assertEquals(2, closed.get());
+        assertEquals(0, sockets.send("y"));
+    }
+
+    @Test
+    void reconnectClosesThePreviousSockets() {
+        ActorSockets sockets = sockets();
+        sockets.connect(UPGRADE, List.of("alice"));
+        sockets.connect(UPGRADE, List.of("bob"));
+        assertEquals(1, closed.get());
+        assertEquals(List.of("Name bob"), sockets.lanes().stream().map(ActorSockets.Lane::name).toList());
+    }
+
+    @Test
+    void recognisesUpgradeRequests() {
+        assertTrue(ActorSockets.isUpgrade(UPGRADE.headers()));
+        assertTrue(ActorSockets.isUpgrade(List.of("upgrade:  WebSocket")));
+        assertFalse(ActorSockets.isUpgrade(List.of("Upgrade: h2c")));
+        assertFalse(ActorSockets.isUpgrade(List.of()));
+    }
+}

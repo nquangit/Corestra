@@ -45,7 +45,8 @@ public final class CorestraLog {
     public enum Area {
         FLOWISE("Flowise"), MANUAL_TESTING("Manual Testing"), AUTH("Auth"), SESSION("Session"),
         AUTO_TRIGGER("Auto Trigger"), ACCESS("Access"), GLOBAL_RETRY("Global Retry"), WATCH("Watch"),
-        STORAGE("Storage"), HOTKEYS("Hotkeys"), EXTENSION("Extension"), SCHEDULER("Scheduler"), SHADOW("Shadow");
+        STORAGE("Storage"), HOTKEYS("Hotkeys"), EXTENSION("Extension"), SCHEDULER("Scheduler"), SHADOW("Shadow"),
+        WEBSOCKET("WebSocket");
 
         private final String label;
 
