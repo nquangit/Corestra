@@ -97,6 +97,14 @@ public final class ProjectSerializer {
         root.set("sessions", objectMapper.valueToTree(
                 new SessionProfilesDocument(sessionProfilesForMode(doc.sessionProfiles(), exportMode))));
         root.set("watches", objectMapper.valueToTree(watchesForMode(doc.watches(), exportMode)));
+        ObjectNode extras = root.putObject(ProjectSection.EXTRAS.field());
+        doc.extras().forEach((key, raw) -> {
+            try {
+                extras.set(key, objectMapper.readTree(raw));
+            } catch (JsonProcessingException unreadable) {
+                extras.put(key, raw); // kept as text: the store quarantines it when it reads it
+            }
+        });
         return root;
     }
 
@@ -142,6 +150,7 @@ public final class ProjectSerializer {
         AccessWorkspaceDocument access = AccessWorkspaceDocument.empty();
         List<SessionProfile> sessions = List.of();
         List<WatchDefinition> watches = List.of();
+        Map<String, String> extras = Map.of();
         for (ProjectSection section : ProjectSection.values()) {
             JsonNode node = root.get(section.field());
             if (node == null || node.isNull()) continue;
@@ -154,6 +163,7 @@ public final class ProjectSerializer {
                     case ACCESS -> access = AccessWorkspaceConfiguration.projectState(accessWorkspaceSerializer.deserialize(node));
                     case SESSIONS -> sessions = readSessions(node);
                     case WATCHES -> watches = deserializeWatches(node);
+                    case EXTRAS -> extras = readExtras(node);
                 }
             } catch (IllegalArgumentException | JsonProcessingException exception) {
                 errors.put(section, firstLine(exception.getMessage()));
@@ -161,7 +171,7 @@ public final class ProjectSerializer {
         }
         ProjectDocument document = new ProjectDocument(CURRENT_SCHEMA_VERSION, metadata, settings, flows,
                 access.workspace(), access.evidence(), access.latestSummary().orElse(null), access.reportDrafts(), sessions)
-                .withManualFlows(manualFlows).withWatches(watches);
+                .withManualFlows(manualFlows).withWatches(watches).withExtras(extras);
         return new ParsedProject(document, java.util.Set.copyOf(present), Map.copyOf(errors));
     }
 
@@ -189,6 +199,17 @@ public final class ProjectSerializer {
                     Map.of(section, "The saved copy holds no " + section.label()));
         }
         return parsed;
+    }
+
+    /** Only {@link ProjectSection#EXTRA_KEYS} are read: a file must not write other project keys. */
+    private static Map<String, String> readExtras(JsonNode node) {
+        if (!node.isObject()) throw new IllegalArgumentException("extras must be an object");
+        Map<String, String> out = new java.util.LinkedHashMap<>();
+        for (String key : ProjectSection.EXTRA_KEYS) {
+            JsonNode value = node.get(key);
+            if (value != null && !value.isNull()) out.put(key, value.isTextual() ? value.textValue() : value.toString());
+        }
+        return out;
     }
 
     private List<FlowDefinition> readFlowArray(JsonNode node, String field) {

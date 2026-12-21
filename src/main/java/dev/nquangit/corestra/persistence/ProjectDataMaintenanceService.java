@@ -104,6 +104,24 @@ public final class ProjectDataMaintenanceService {
     }
 
     /** Project key of the snapshot taken before the last import. */
+    /** The {@link ProjectSection#EXTRA_KEYS} documents stored now, raw, by key. */
+    public java.util.Map<String, String> extras() {
+        java.util.Map<String, String> out = new java.util.LinkedHashMap<>();
+        for (String key : ProjectSection.EXTRA_KEYS) {
+            String raw = extensionData.getString(key);
+            if (raw != null) out.put(key, raw);
+        }
+        return out;
+    }
+
+    /** Writes the {@link ProjectSection#EXTRA_KEYS} documents; a key absent from {@code documents} is removed. */
+    public void writeExtras(java.util.Map<String, String> documents) {
+        for (String key : ProjectSection.EXTRA_KEYS) {
+            String raw = documents.get(key);
+            if (raw == null) extensionData.deleteString(key); else extensionData.setString(key, raw);
+        }
+    }
+
     public static final String IMPORT_UNDO_KEY = "corestra.import.undo";
     private static final String QUARANTINE = ".quarantine";
 
@@ -143,7 +161,7 @@ public final class ProjectDataMaintenanceService {
             String text = extensionData.getString(key);
             if (text == null) continue;
             ProjectSection section = null;
-            for (ProjectSection candidate : ProjectSection.values()) if (candidate.storageKey().equals(base)) section = candidate;
+            for (ProjectSection candidate : ProjectSection.values()) if (base.equals(candidate.storageKey())) section = candidate;
             String what = section != null ? section.label()
                     : base.equals(dev.nquangit.corestra.config.CorestraSettingsKeys.ACCESS_AUTH_PROFILES_CHECKPOINT)
                     ? "Auth Profile state checkpoint" : base.startsWith("corestra.") ? base.substring("corestra.".length()) : base;
