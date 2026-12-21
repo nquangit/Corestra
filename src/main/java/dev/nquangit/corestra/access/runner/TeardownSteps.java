@@ -103,6 +103,40 @@ final class TeardownSteps {
         return config.runOnFailure();
     }
 
+    /** A row's teardown that runs at most once, whichever exit path reaches it first (B14). */
+    Once once(AccessTestCase testCase, AccessWorkspace workspace, DataProfile dataProfile,
+              Map<String, String> env, Map<String, String> legacy, RenderMode mode) {
+        return new Once(testCase, workspace, dataProfile, env, legacy, mode);
+    }
+
+    final class Once {
+        private final AccessTestCase testCase;
+        private final AccessWorkspace workspace;
+        private final DataProfile dataProfile;
+        private final Map<String, String> env;
+        private final Map<String, String> legacy;
+        private final RenderMode mode;
+        private TeardownRunResult result;
+
+        private Once(AccessTestCase testCase, AccessWorkspace workspace, DataProfile dataProfile,
+                     Map<String, String> env, Map<String, String> legacy, RenderMode mode) {
+            this.testCase = testCase;
+            this.workspace = workspace;
+            this.dataProfile = dataProfile;
+            this.env = env;
+            this.legacy = legacy;
+            this.mode = mode;
+        }
+
+        TeardownRunResult run(AuthProfile actor, Map<String, String> scenario, RunStatus status, Verdict verdict) {
+            if (result == null) {
+                result = TeardownSteps.this.run(testCase, workspace, actor, dataProfile, env, scenario, legacy, mode,
+                        status, verdict);
+            }
+            return result;
+        }
+    }
+
     static boolean failed(TeardownRunResult teardown) {
         return teardown.executed() && !teardown.success();
     }

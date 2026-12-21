@@ -170,6 +170,10 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
   (never falls back). SNI via `integration.TransportOptions` → `RequestOptions.withServerNameIndicator` (Montoya only). Not in
   Manual Testing. Transforms `urlOrigin/urlHost/urlPort/urlPath`. Guide `guides/TARGET_RULES.md`.
 - `FlowEngine` limits: retries ≤ 10, sleep ≤ 300 s, triggered-flow depth ≤ 5 with cycle detection.
+- Stop = interrupt the run's thread: `FlowEngine` checks it before every step ("Run stopped"); Flowise keeps Run disabled until
+  the worker returns; the palette's Run flow clicks Flowise's ▶ Run flow (`FlowWorkspaceController.RUN_FLOW_BUTTON`).
+  Retry flow from start goes back to the context with the flow's default variables. `FlowWorkspaceController.flows()` is
+  an immutable volatile snapshot (proxy threads read it).
 
 ## Extraction / injection rules (`http.extract`, `http.inject`)
 
@@ -202,6 +206,8 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
   (`FlowSender.collect`) sorts by `timingData().timeRequestSent()` when every entry has it.
 - Host: capture keeps a Host line only when it differs from the service authority (virtual host); every request builder
   adds `Host: authority` only when the template has none; proxy pipeline sends the request's own Host.
+- User regexes on live paths (Auto Trigger criteria, `RegexExtractor`, regex inject rules) go through `http.Regexes`:
+  `compile` (cached) and `bounded(text)` (stops with `Regexes.Timeout` after 2 s or on interrupt = no match / skipped rule).
 - `HttpMessageSnapshot.regexInput(source)` is the single source of truth for the text a regex
   searches; `ExtractionService` and `RegexSuggestionService` must both use it.
 - Build snapshots from Montoya messages with `integration.HttpMessageSnapshots` so every path
@@ -469,6 +475,11 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   save on close, Ctrl+S `DRAWER_SAVE`, invalid → "Discard and close / Keep editing"); Access setup uses `AccessDrawers`.
   Flowise ⚙ Flow settings opens as a drawer (`showFlowSettings`); the Flowise request template stays read-only (steps come
   from capture, `AddStepActions` paste raw / Proxy history). Flowise toolbar = `ui.flowise.FlowToolbar`.
+- **One save model for drawer content**: a view with an explicit save implements `ui.component.UnsavedChanges`
+  (`hasUnsavedChanges()` side-effect free, polled every 500 ms while shown; `saveChanges()` = its Save). `Drawer` then
+  stashes instead of closing on click-outside/Esc, shows a "Not saved" header pill and binds `DRAWER_SAVE` (Ctrl+S) to
+  `saveChanges()` (action enabled only while something is unsaved). Global Retry adopts it; a new drawer view never adds
+  its own Ctrl+S or pill. `OverlayHost.disposeAll` (unload, via `CorestraRootPanel.closeDrawers`) closes every drawer unasked.
 - Watch view (rail, `ui.watch.WatchPanel`): `SegmentedControl` Board | Configure (no watch = `EmptyStateCard` "+ New watch" →
   Configure). Configure = `RecordTabs` (one tab per watch, order = match order) over the definition editor. Board =
   `WatchBoard` rows built by the pure `WatchBoardModel` from the History (no polling of its own; ▶ / ⟳ drive the console of the

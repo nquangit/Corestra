@@ -137,9 +137,11 @@ public final class InjectionService {
             }
 
             if (rule.target() == InjectRule.Target.REQUEST_STRIP_IDENTITY) {
-                IdentityScrubber.Scrubbed scrubbed = IdentityScrubber.fromConfig(rule.staticValue()).scrub(requestLine, headers);
+                IdentityScrubber.Scrubbed scrubbed = IdentityScrubber.fromConfig(rule.staticValue())
+                        .scrub(requestLine, headers, body);
                 requestLine = scrubbed.requestLine();
                 headers = new ArrayList<>(scrubbed.headers());
+                body = scrubbed.body();
                 diagnostics.add("Rule '" + rule.name() + "': " + (scrubbed.changed() ? "removed auth material" : "removed nothing (no auth material present)"));
                 continue;
             }
@@ -180,6 +182,19 @@ public final class InjectionService {
                     continue;
                 }
                 value = transformed.value();
+
+                if ((rule.target() == InjectRule.Target.REQUEST_HEADER
+                        || rule.target() == InjectRule.Target.REQUEST_COOKIE)
+                        && (value.indexOf('\r') >= 0 || value.indexOf('\n') >= 0)) {
+                    String failure = "Rule '" + rule.name()
+                            + "': value contains a line break; header not injected";
+                    if (rule.valueSourceType() == InjectRule.ValueSourceType.INTERACTIVE) {
+                        throw new InteractionAbortedException(failure);
+                    }
+                    if (mandatory) throw new IllegalArgumentException(failure);
+                    diagnostics.add("Rule '" + rule.name() + "': skipped — value contains a line break");
+                    continue;
+                }
 
                 if (mandatory && rule.target() == InjectRule.Target.REQUEST_QUERY_PARAMETER && requestLine.split(" ", 3).length < 2) {
                     throw new IllegalArgumentException("Cannot parse request line for required query injection");
@@ -303,7 +318,7 @@ public final class InjectionService {
         boolean interactive = rule.valueSourceType() == InjectRule.ValueSourceType.INTERACTIVE;
         Pattern pattern;
         try {
-            pattern = Pattern.compile(rule.targetSelector());
+            pattern = dev.nquangit.corestra.http.Regexes.compile(rule.targetSelector(), 0);
         } catch (java.util.regex.PatternSyntaxException invalid) {
             if (interactive) throw new InteractionAbortedException("Invalid regex for rule '" + rule.name() + "'");
             if (mandatory) throw new IllegalArgumentException("Rule '" + rule.name()
@@ -312,6 +327,19 @@ public final class InjectionService {
                     + "': " + invalid.getMessage());
             return null;
         }
+        CharSequence bounded = dev.nquangit.corestra.http.Regexes.bounded(text);
+        try {
+            return regexReplace(rule, pattern, bounded, value, mandatory, interactive, scope, diagnostics);
+        } catch (dev.nquangit.corestra.http.Regexes.Timeout timeout) {
+            if (interactive) throw new InteractionAbortedException("Regex timed out for rule '" + rule.name() + "'");
+            if (mandatory) throw new IllegalArgumentException("Rule '" + rule.name() + "': " + timeout.getMessage());
+            diagnostics.add("Rule '" + rule.name() + "': skipped — " + timeout.getMessage());
+            return null;
+        }
+    }
+
+    private String regexReplace(InjectRule rule, Pattern pattern, CharSequence text, String value, boolean mandatory,
+                                boolean interactive, String scope, List<String> diagnostics) {
         if (mandatory && !pattern.matcher(text).find()) {
             if (interactive) throw new InteractionAbortedException("Regex did not match for rule '" + rule.name() + "'");
             throw new IllegalArgumentException("Rule '" + rule.name() + "': regex did not match " + scope);

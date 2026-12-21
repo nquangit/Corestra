@@ -47,7 +47,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.CancellationException;
 
 /**
  * Flow-level toolbar above the Flowise workspace: sidebar collapse, ▶ Run flow (the one primary action), Run step,
@@ -67,6 +66,9 @@ final class FlowToolbar extends JPanel {
     private final java.util.function.BiConsumer<String, Map<String, ManualRunProgress.Status>> progressSink;
     private String failedStepId;
     private SwingWorker<ExecutionResult, Void> running;
+    private volatile boolean stopRequested;
+    private final Object workerLock = new Object();
+    private Thread worker;
     private String authProfileId = "";
     private String dataProfileId = "";
     private String customVariablesText = "";
@@ -84,12 +86,13 @@ final class FlowToolbar extends JPanel {
         this.controller = Objects.requireNonNull(controller, "controller");
         this.accessController = accessController;
         setName("flowToolbar");
+        runFlow.setName(FlowWorkspaceController.RUN_FLOW_BUTTON);
         setBorder(BorderFactory.createEmptyBorder(3, 4, 4, 6));
 
         runFlow.setToolTipText("Execute the active flow from the first to the last enabled step");
         runStep.setToolTipText("Execute only the selected step (for debugging)");
         runFromHere.setToolTipText("Execute from the selected step to the end, reusing values extracted by the last run");
-        stop.setToolTipText("Stop the running flow (the request in flight is cancelled)");
+        stop.setToolTipText("Stop the running flow; no further step is sent after the request in flight");
         context.setToolTipText("Auth/Data Profile and custom variables for runs started here");
         context.setVisible(accessController != null);
         status.setName("flowRunStatus");
@@ -208,41 +211,49 @@ final class FlowToolbar extends JPanel {
 
     private void execute(Run task, ManualRunProgress progress, String runningStatus) {
         String flowId = controller.activeFlow().id();
-        boolean[] stopped = {false};
         progressSink.accept(flowId, progress.snapshot());
-        setRunning(true, runningStatus);
+        stopRequested = false;
         running = new SwingWorker<>() {
             @Override protected ExecutionResult doInBackground() throws Exception {
-                // Progress is UI state: apply every event on the EDT, in order.
-                return task.call(event -> SwingUtilities.invokeLater(() -> {
-                    progress.accept(event, stopped[0]);
-                    progressSink.accept(flowId, progress.snapshot());
-                }));
+                synchronized (workerLock) { worker = Thread.currentThread(); }
+                try {
+                    // Progress is UI state: apply every event on the EDT, in order.
+                    return task.call(event -> SwingUtilities.invokeLater(() -> {
+                        progress.accept(event, stopRequested);
+                        progressSink.accept(flowId, progress.snapshot());
+                    }));
+                } finally {
+                    synchronized (workerLock) { worker = null; }
+                    Thread.interrupted(); // pooled thread: never leak a Stop into the next task
+                }
             }
 
             @Override protected void done() {
-                stopped[0] = isCancelled();
+                boolean stopped = stopRequested;
                 try {
                     ExecutionResult result = get();
                     controller.setLastExecutionResult(result);
-                    showResult(result);
-                } catch (CancellationException cancelled) {
-                    showStatus("Stopped", null, false, null);
+                    if (stopped) showStatus("Stopped", result.failureMessage(), false, null);
+                    else showResult(result);
                 } catch (Exception failure) {
                     Throwable cause = failure.getCause() == null ? failure : failure.getCause();
-                    showStatus("Execution failed", cause.getMessage(), true, null);
-                    Toast.error(FlowToolbar.this, "Execution failed: " + cause.getMessage());
+                    if (stopped) showStatus("Stopped", cause.getMessage(), false, null);
+                    else {
+                        showStatus("Execution failed", cause.getMessage(), true, null);
+                        Toast.error(FlowToolbar.this, "Execution failed: " + cause.getMessage());
+                    }
                 } finally {
                     running = null;
                     // After the queued progress events, so a late event cannot repaint a finished run.
                     SwingUtilities.invokeLater(() -> {
-                        progress.finish(stopped[0]);
+                        progress.finish(stopped);
                         progressSink.accept(flowId, progress.snapshot());
                     });
                     setRunning(false, null);
                 }
             }
         };
+        setRunning(true, runningStatus);
         running.execute();
     }
 
@@ -286,8 +297,13 @@ final class FlowToolbar extends JPanel {
         active.steps().stream().filter(step -> step.id().equals(failedStepId)).findFirst().ifPresent(controller::setSelectedStep);
     }
 
+    /** Interrupts the run's thread; Run stays disabled until that thread has really returned (done()). */
     private void stopRun() {
-        if (running != null) running.cancel(true); // interrupts the transport; the step ends CANCELLED
+        if (running == null || stopRequested) return;
+        stopRequested = true;
+        synchronized (workerLock) { if (worker != null) worker.interrupt(); }
+        showStatus("Stopping…", "Waiting for the request in flight to end", false, null);
+        updateButtons();
     }
 
     private void setRunning(boolean busy, String runningStatus) {
@@ -302,7 +318,7 @@ final class FlowToolbar extends JPanel {
         runFlow.setEnabled(canRun);
         runStep.setEnabled(canRun && hasStep);
         runFromHere.setEnabled(canRun && hasStep);
-        stop.setEnabled(busy);
+        stop.setEnabled(busy && !stopRequested);
     }
 
     // -------------------------------------------------------------------------
