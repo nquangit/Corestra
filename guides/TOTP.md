@@ -59,7 +59,7 @@ Ghi đè tham số: `totp:8` (8 chữ số), `totp::60` (chu kỳ 60 s), `totp:6
 
 Nhấn **Ctrl+Alt+O** ở bất kỳ cửa sổ nào của Burp (Repeater, Proxy, dialog, tab Corestra…) hoặc chuột phải → **Corestra → Copy credential**. Popup hiện ngay tại con trỏ, trước hết liệt kê các user (Auth Profile, dạng `tên (role)` kèm số giá trị). **Enter** hoặc **→** để vào một user và thấy các credential (khác rỗng) của user đó; **←** hoặc Backspace khi ô lọc trống để quay lại. Giá trị thường (username, password…) hiện và copy nguyên văn; secret TOTP hiện mã hiện tại và số giây còn lại, tự cập nhật mỗi giây.
 
-Trong 5 phút sau lần copy gần nhất, Ctrl+Alt+O mở thẳng vào user vừa dùng, nên đăng nhập web chỉ cần: Ctrl+Alt+O → chọn user → username, dán; Ctrl+Alt+O → password, dán; Ctrl+Alt+O → OTP, dán. Nếu chỉ có một Auth Profile thì popup mở thẳng vào profile đó.
+Trong 5 phút sau lần copy gần nhất, Ctrl+Alt+O mở thẳng vào user vừa dùng, nên đăng nhập web chỉ cần: Ctrl+Alt+O → chọn user → username, dán; Ctrl+Alt+O → password, dán; Ctrl+Alt+O → OTP, dán. Nếu chỉ có một Auth Profile thì popup mở thẳng vào profile đó. Giá trị đã copy tự bị xoá khỏi clipboard sau 30 giây, chỉ khi clipboard vẫn còn đúng giá trị đó (thứ bạn copy sau đó không bị đụng tới); đổi thời gian hoặc tắt (0) ở **Project > General > Clear a copied credential…**.
 
 - Gõ để lọc ngay ở danh sách user: tìm xuyên mọi user (mỗi từ phải khớp user, key hoặc giá trị, ví dụ `alice pass`). ↑↓, PgUp/PgDn để chọn, **Enter** hoặc click: mã được tính lại đúng lúc chọn và copy vào clipboard; thông báo nhỏ cho biết còn bao nhiêu giây (≤3 giây thì vẫn copy kèm cảnh báo).
 - Menu chuột phải có một submenu cho mỗi user; submenu hiển thị mã tại lúc mở menu (khi click vẫn tính lại), cuối menu có **Live picker…** mở popup tự cập nhật.
