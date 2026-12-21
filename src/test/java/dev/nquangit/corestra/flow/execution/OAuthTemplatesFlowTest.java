@@ -78,6 +78,18 @@ class OAuthTemplatesFlowTest {
     }
 
     @Test
+    void basicClientAuthFormEncodesIdAndSecretBeforeBase64() {
+        // RFC 6749 2.3.1: client id and secret are application/x-www-form-urlencoded, then Base64.
+        Server server = new Server(new Inputs("API", Grant.CLIENT_CREDENTIALS, TOKEN, "my app", "s:e/c%", "", "",
+                ClientAuth.BASIC, "", "", null), Map.of(), null);
+
+        assertFalse(server.ensure().failed());
+
+        assertTrue(server.sent.get(0).headers().contains("Authorization: Basic " + Base64.getEncoder().encodeToString(
+                "my+app:s%3Ae%2Fc%25".getBytes(StandardCharsets.UTF_8))), server.sent.get(0).headers().toString());
+    }
+
+    @Test
     void credentialOverridesTheProvidersClientIdInTheBody() {
         Server server = new Server(new Inputs("API", Grant.CLIENT_CREDENTIALS, TOKEN, "app", "s3cret", "", "",
                 ClientAuth.BODY, "", "", null), Map.of("client_id", "tenant-b", "client_secret", "b-secret"), null);

@@ -471,8 +471,9 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   Bring back dock with tab, divider and mode kept. Bounds in pref `corestra.detailWindow.bounds`, `PopOutWindow.place`
   clamps to connected screens (gone screen → centred on Burp's). Disposed on removal and unload (`disposeAll`).
 - Flowise toolbar extras: **Render** (selected step with `StepExecutor.RENDER_ONLY_STEP`, shown in a read-only dialog; the
-  bootstrap's failed-run log skips RENDERED results), **Strict** (runs with `FlowInputValidator.REQUIRE_INPUTS`; Run Context
-  pre-check = `FlowRunContext.missingVariables(..., true)`, every referenced key). Run step carries the last run's values
+  bootstrap's failed-run log skips RENDERED results; Flow Log shows them as "RENDERED (not sent)", `FlowLogPanel.outcome`), **Strict** (runs with
+  `FlowInputValidator.REQUIRE_INPUTS`; Run Context pre-check = `FlowRunContext.missingVariables(..., true)`, every referenced key;
+  on/off remembered per flow, runtime only, like Highlight). Run step carries the last run's values
   (`carryOver`) like Run from here; Run flow is disabled without an enabled step; an empty flow shows an `EmptyStateCard`
   (capture guidance) in the request | response area. `StepExecutionRecord.skippedRules` (inject problems + extractors that set
   nothing; JSON NON_EMPTY) → step-row pill "N not applied".

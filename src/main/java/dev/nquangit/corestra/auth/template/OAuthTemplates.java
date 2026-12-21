@@ -229,8 +229,9 @@ public final class OAuthTemplates {
             List<InjectRule> rules = new ArrayList<>(grantRules);
             boolean secret = !in.clientSecret().isEmpty() || in.grant() == Grant.CLIENT_CREDENTIALS;
             if (secret && in.clientAuth() == ClientAuth.BASIC) {
-                // shortcut: id and secret are not form-encoded before Base64 (RFC 6749 2.3.1); edit the rule for exotic ids.
-                rules.add(template(InjectRule.Target.REQUEST_HEADER, "Authorization", "{{client_id}}:{{client_secret}}",
+                // RFC 6749 2.3.1: id and secret are form-encoded (urlEncode), then joined and Base64-encoded.
+                rules.add(template(InjectRule.Target.REQUEST_HEADER, "Authorization",
+                        "{{client_id|urlEncode}}:{{client_secret|urlEncode}}",
                         List.of("base64Encode", "prefix:Basic ")));
             } else {
                 rules.add(form("client_id", "{{client_id}}"));

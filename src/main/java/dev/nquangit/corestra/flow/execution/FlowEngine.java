@@ -345,6 +345,11 @@ public final class FlowEngine {
             CorestraLog.info(logArea, flow.name(), "Step '" + flow.stepLabel(step) + "' retargeted by " + record.target(), null);
         if (!CorestraLog.isEnabled(CorestraLog.Level.DEBUG)) return;
         try {
+            if (record.failureType() == ExecutionFailureType.RENDERED) {
+                CorestraLog.debug(logArea, flow.name(), "Step '" + flow.stepLabel(step) + "' "
+                        + requestLine(record.renderedRequest()) + ": " + StepExecutor.RENDERED_MESSAGE.toLowerCase(java.util.Locale.ROOT), () -> "");
+                return;
+            }
             String status = record.responseStatusCode() > 0 ? "HTTP " + record.responseStatusCode() : "no response";
             CorestraLog.debug(logArea, flow.name(), "Step '" + flow.stepLabel(step) + "' " + requestLine(record.renderedRequest())
                     + " -> " + status + (record.success() ? "" : " (failed)"), () -> CorestraLog.details(
