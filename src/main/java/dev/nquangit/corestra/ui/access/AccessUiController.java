@@ -40,6 +40,10 @@ import dev.nquangit.corestra.access.report.FindingDraftBuilder;
 import dev.nquangit.corestra.access.report.SavedFindingDraft;
 import dev.nquangit.corestra.access.result.AccessEvidence;
 import dev.nquangit.corestra.access.result.AccessTestResult;
+import dev.nquangit.corestra.access.retest.RetestEntry;
+import dev.nquangit.corestra.access.evaluate.OwnerDiff;
+import dev.nquangit.corestra.http.diff.DiffIgnoreRules;
+import dev.nquangit.corestra.http.diff.RawHttpMessage;
 import dev.nquangit.corestra.access.scenario.ScenarioInstance;
 import dev.nquangit.corestra.access.runner.AccessPlanListener;
 import dev.nquangit.corestra.access.runner.AccessPlanPreview;
@@ -81,6 +85,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.nio.charset.StandardCharsets;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -397,6 +402,17 @@ public final class AccessUiController {
     /** Returns whether this controller can persist an explicit Flowise migration. */
     public boolean canUpdateFlows() {
         return flowUpdater != null;
+    }
+
+    /** Whether whoami checks can be sent from here (a runner is wired). */
+    public boolean canCheckWhoami() {
+        return runner != null;
+    }
+
+    /** Logs {@code profileId} in when needed and sends {@code provider}'s whoami request as it. Call off the EDT. */
+    public dev.nquangit.corestra.access.runner.SingleAccessTestRunner.WhoamiResult checkWhoami(String profileId, AuthProvider provider) {
+        if (runner == null) throw new IllegalStateException("Whoami checks are not available in this UI context");
+        return runner.checkWhoami(profileId, provider, repository.snapshot(), Map.of());
     }
 
     /** Installs how a new Flowise flow is added (bootstrap: the Flowise controller); null = templates unavailable. */
@@ -1540,7 +1556,7 @@ public final class AccessUiController {
                 Duplicates.copyName(p.name(), repository.authProviders().stream().map(AuthProvider::name).toList()),
                 p.description(), p.enabled(), p.loginFlowId(), p.refreshFlowId(), p.validateFlowId(),
                 p.injectionRules(), p.successRules(), p.failureRules(), p.fallbackPolicy(), p.targetRetryPolicy(),
-                p.stateTtlSeconds(), p.keepAlive(), p.liveExtractRules(), p.liveResend());
+                p.stateTtlSeconds(), p.keepAlive(), p.liveExtractRules(), p.liveResend(), p.whoami());
         repository.insertAuthProviderAfter(p.id(), copy);
         ensureAnonymousProfile(copy);
         return copy;
@@ -1832,6 +1848,64 @@ public final class AccessUiController {
     }
 
     /**
+     * Returns the evidence of a row's newest kept run that has a response.
+     *
+     * @param testCaseId row id
+     * @return evidence with a response, or empty
+     */
+    public Optional<AccessEvidence> latestResponseEvidence(String testCaseId) {
+        for (AccessTestResult result : resultHistory(testCaseId)) {
+            Optional<AccessEvidence> evidence = evidenceByResultId(result.id()).filter(e -> !e.responseRaw().isBlank());
+            if (evidence.isPresent()) {
+                return evidence;
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * Captures one result for a retest baseline: verdict, response status and the Vs owner summary against the
+     * owner's newest response.
+     *
+     * @param result kept result
+     * @param rules owner diff ignore rules
+     * @return the entry
+     */
+    public RetestEntry retestEntry(
+            AccessTestResult result, DiffIgnoreRules rules) {
+        List<AccessTestCase> rows = testCases();
+        AccessTestCase row = rows.stream().filter(r -> r.id().equals(result.testCaseId())).findFirst().orElse(null);
+        String response = evidenceByResultId(result.id()).map(AccessEvidence::responseRaw).orElse("");
+        int status = response.isBlank() ? -1 : RawHttpMessage.parse(
+                response.getBytes(StandardCharsets.UTF_8)).status();
+        String owner = row == null || response.isBlank() ? "" : OwnerDiff.ownerRow(row, rows)
+                .flatMap(o -> latestResponseEvidence(o.id()))
+                .map(o -> OwnerDiff.summary(
+                        OwnerDiff.diff(o.responseRaw(), response, rules)))
+                .orElse("");
+        return new RetestEntry(result.testCaseId(), row == null ? "" : row.name(),
+                result.id(), result.verdict(), status, owner);
+    }
+
+    /**
+     * Captures the newest result of each row that has one, in matrix order.
+     *
+     * @param rules owner diff ignore rules
+     * @return entries of rows that ran
+     */
+    public List<RetestEntry> retestEntries(
+            DiffIgnoreRules rules) {
+        java.util.ArrayList<RetestEntry> entries = new java.util.ArrayList<>();
+        for (AccessTestCase row : testCases()) {
+            List<AccessTestResult> history = resultHistory(row.id());
+            if (!history.isEmpty()) {
+                entries.add(retestEntry(history.getFirst(), rules));
+            }
+        }
+        return List.copyOf(entries);
+    }
+
+    /**
      * Sends a row's request {@code count} more times without keeping the results (owner diff noise learning).
      *
      * @param testCaseId row id
@@ -1937,6 +2011,27 @@ public final class AccessUiController {
      */
     public boolean isPlanRunning() {
         return planRunner != null && planRunner.isRunning();
+    }
+
+    private volatile java.util.function.Supplier<String> throttleStatus = () -> "";
+    private volatile java.util.function.Supplier<dev.nquangit.corestra.http.ThrottleLimits> projectThrottle =
+            () -> dev.nquangit.corestra.http.ThrottleLimits.NONE;
+
+    /** Wires the request throttle (bootstrap): its "throttled: N waiting" status and the project limits. */
+    public void setThrottle(java.util.function.Supplier<String> status,
+                            java.util.function.Supplier<dev.nquangit.corestra.http.ThrottleLimits> projectLimits) {
+        throttleStatus = status == null ? () -> "" : status;
+        projectThrottle = projectLimits == null ? () -> dev.nquangit.corestra.http.ThrottleLimits.NONE : projectLimits;
+    }
+
+    /** "throttled: N waiting" while requests wait for the per-host throttle, else empty. */
+    public String throttleStatus() {
+        return throttleStatus.get();
+    }
+
+    /** The project's per-host request limits (default of a plan run's throttle). */
+    public dev.nquangit.corestra.http.ThrottleLimits projectThrottle() {
+        return projectThrottle.get();
     }
 
     /**

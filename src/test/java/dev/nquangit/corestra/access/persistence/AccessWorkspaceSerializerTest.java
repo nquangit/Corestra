@@ -128,6 +128,30 @@ class AccessWorkspaceSerializerTest {
     }
 
     @Test
+    void authProviderWhoamiRoundTripsAndOldDocumentsHaveNone() {
+        var whoami = new dev.nquangit.corestra.auth.AuthWhoami(new dev.nquangit.corestra.flow.StoredRequestTemplate("GET",
+                "https", "api.test", 443, "/me", List.of("Authorization: Bearer {{auth.accessToken}}"), ""),
+                List.of(new dev.nquangit.corestra.auth.AuthSuccessRule("r", "200", true,
+                        dev.nquangit.corestra.auth.AuthRuleType.STATUS_CODE, "200", "")));
+        AuthProvider provider = new AuthProvider("provider", "Provider", "", true, "", "", "", List.of(), List.of(),
+                List.of(), AuthFallbackPolicy.MANUAL_ONLY, AuthRetryPolicy.NO_RETRY, 300L).withWhoami(whoami);
+        AccessWorkspace workspace = AccessWorkspace.builder().authProvider(provider).build();
+        assertEquals(whoami, serializer.deserialize(serializer.serialize(workspace, List.of(), ExportMode.FULL_EXPORT))
+                .workspace().authProviders().get("provider").whoami());
+        for (ExportMode mode : List.of(ExportMode.SANITIZED_EXPORT, ExportMode.EXCLUDE_SECRETS)) {
+            var exported = serializer.deserialize(serializer.serialize(workspace, List.of(), mode))
+                    .workspace().authProviders().get("provider").whoami();
+            assertEquals("/me", exported.request().pathAndQuery(), mode.name());
+            assertEquals(whoami.successRules(), exported.successRules(), mode.name());
+        }
+        ObjectNode old = serializer.serialize(workspace, List.of(), ExportMode.FULL_EXPORT);
+        old.findParents("whoami").forEach(parent -> ((ObjectNode) parent).remove("whoami"));
+        assertEquals(provider.withWhoami(null), serializer.deserialize(old).workspace().authProviders().get("provider"));
+        assertFalse(serializer.writeJson(serializer.serialize(AccessWorkspace.builder().authProvider(provider.withWhoami(null))
+                .build(), List.of(), ExportMode.FULL_EXPORT)).contains("whoami"), "absent field stays absent");
+    }
+
+    @Test
     void authProviderLiveResendPolicySurvivesEveryExportModeAndOldDocumentsLoadDefaults() {
         var custom = new dev.nquangit.corestra.auth.LiveResendPolicy(List.of("GET", "PUT"), "");
         AuthProvider provider = new AuthProvider("provider", "Provider", "", true, "", "", "", List.of(), List.of(),

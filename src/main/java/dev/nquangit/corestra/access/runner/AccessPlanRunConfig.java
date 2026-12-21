@@ -16,6 +16,7 @@ public final class AccessPlanRunConfig {
     private final boolean stopOnFirstError;
     private final boolean includeDisabledRows;
     private final boolean dryRun;
+    private final dev.nquangit.corestra.http.ThrottleLimits throttle;
 
     /**
      * Creates a plan run config.
@@ -56,6 +57,23 @@ public final class AccessPlanRunConfig {
             boolean stopOnFirstError,
             boolean includeDisabledRows,
             boolean dryRun) {
+        this(renderMode, env, scenario, legacy, stopOnFirstError, includeDisabledRows, dryRun, null);
+    }
+
+    /**
+     * Creates a plan run config with a throttle override.
+     *
+     * @param throttle per-host request limits for this run instead of the project setting, or null to use it
+     */
+    public AccessPlanRunConfig(
+            RenderMode renderMode,
+            Map<String, String> env,
+            Map<String, String> scenario,
+            Map<String, String> legacy,
+            boolean stopOnFirstError,
+            boolean includeDisabledRows,
+            boolean dryRun,
+            dev.nquangit.corestra.http.ThrottleLimits throttle) {
         this.renderMode = Objects.requireNonNullElse(renderMode, RenderMode.STRICT);
         this.env = Map.copyOf(Objects.requireNonNullElse(env, Map.of()));
         this.scenario = Map.copyOf(Objects.requireNonNullElse(scenario, Map.of()));
@@ -63,6 +81,12 @@ public final class AccessPlanRunConfig {
         this.stopOnFirstError = stopOnFirstError;
         this.includeDisabledRows = includeDisabledRows;
         this.dryRun = dryRun;
+        this.throttle = throttle;
+    }
+
+    /** Per-host request limits of this run in place of the project setting, or null to use the project setting. */
+    public dev.nquangit.corestra.http.ThrottleLimits throttle() {
+        return throttle;
     }
 
     /**

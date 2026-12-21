@@ -51,7 +51,12 @@ public final class AccessPlanRunner {
             throw new IllegalStateException("Access plan is already running");
         }
         try (LogTrace.Scope trace = LogTrace.openIfAbsent(LogTrace.ACCESS)) {
-            AccessPlanSummary summary = runPlan(runConfig, safeListener);
+            if (runConfig.throttle() != null) {
+                CorestraLog.info(CorestraLog.Area.ACCESS, "Plan", "Throttle for this run: " + runConfig.throttle().describe(), "");
+            }
+            // The plan sends every row on this thread, so a thread override covers setup, target, post-checks, teardown.
+            AccessPlanSummary summary = dev.nquangit.corestra.http.HostThrottle.withOverride(runConfig.throttle(),
+                    () -> runPlan(runConfig, safeListener));
             CorestraLog.info(CorestraLog.Area.ACCESS, "Plan", (summary.stopped() ? "Plan stopped: " : "Plan finished: ")
                             + summary.attempted() + " of " + summary.total() + " row(s) run",
                     CorestraLog.details("completed", summary.completed(), "ok", summary.ok(),
