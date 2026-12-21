@@ -109,6 +109,10 @@ public final class SessionScopeCriterion {
             return dev.nquangit.corestra.http.json.JsonPathSelector.bodyValues(context.body(), selector).stream()
                     .anyMatch(value -> pattern.isBlank() || found(value));
         }
+        if (type == SessionCriterionType.GRAPHQL_OPERATION) {
+            return dev.nquangit.corestra.http.graphql.GraphQl.parse(headerValue(context.headers(), "Content-Type"), context.body())
+                    .stream().anyMatch(op -> pattern.isBlank() || found(op.label()));
+        }
         String value = switch (type) {
             case METHOD -> context.method();
             case HOST -> context.host();
@@ -117,7 +121,7 @@ public final class SessionScopeCriterion {
             case PATH -> context.path();
             case HEADER -> headerValue(context.headers(), selector);
             case BODY -> context.body();
-            case JSON_PATH -> null;
+            case JSON_PATH, GRAPHQL_OPERATION -> null;
         };
         return value != null && (pattern.isBlank() || found(value));
     }
@@ -133,6 +137,7 @@ public final class SessionScopeCriterion {
             case HEADER -> "Header " + selector;
             case BODY -> "Body";
             case JSON_PATH -> "JSON " + selector;
+            case GRAPHQL_OPERATION -> "GraphQL";
         };
         return pattern.isBlank() ? label + (type == SessionCriterionType.HEADER ? " present" : " (any)") : label + " ~ " + pattern;
     }

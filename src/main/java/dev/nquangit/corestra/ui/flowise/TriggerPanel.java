@@ -511,10 +511,10 @@ public final class TriggerPanel extends JPanel {
     static final class CriterionForm {
         private static final MatchType[] TYPES = {MatchType.METHOD, MatchType.HOST, MatchType.PATH, MatchType.QUERY,
                 MatchType.URL, MatchType.HEADER, MatchType.COOKIE, MatchType.PARAMETER, MatchType.CONTENT_TYPE, MatchType.BODY,
-                MatchType.JSON_PATH};
+                MatchType.JSON_PATH, MatchType.GRAPHQL_OPERATION};
         private static final String[] TYPE_LABELS = {"Method", "Host", "Path", "Query string", "URL (path + query)",
                 "Header", "Cookie", "Parameter (query or form)", "Content-Type", "Body",
-                "JSON body (JSONPath)"};
+                "JSON body (JSONPath)", "GraphQL operation"};
         private static final String[] METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"};
 
         final JPanel panel = new JPanel(new GridBagLayout());

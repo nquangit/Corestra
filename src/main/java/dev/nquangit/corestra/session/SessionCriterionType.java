@@ -36,5 +36,8 @@ public enum SessionCriterionType {
     BODY,
 
     /** Matches values a JSONPath in Selector picks from a JSON request body (any value; empty pattern = exists). */
-    JSON_PATH
+    JSON_PATH,
+
+    /** Matches the GraphQL operations of the body ({@code mutation UpdateUser}; empty pattern = any GraphQL request). */
+    GRAPHQL_OPERATION
 }

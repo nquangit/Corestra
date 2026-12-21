@@ -39,7 +39,29 @@ class StepTriggerRuleTest {
         StepTriggerRule rule = new StepTriggerRule(true, List.of(), List.of(role, filtered));
         ObjectMapper mapper = new ObjectMapper();
         assertEquals(rule, mapper.readValue(mapper.writeValueAsString(rule), StepTriggerRule.class));
-        assertEquals(MatchType.JSON_PATH, MatchType.values()[MatchType.values().length - 1], "appended last");
+        assertEquals(MatchType.JSON_PATH, MatchType.values()[MatchType.values().length - 2], "appended");
+    }
+
+    @Test
+    void graphQlOperationCriterionMatchesOperationLabels() throws Exception {
+        String body = "[{\"query\":\"query Me { me { id } }\"},{\"query\":\"mutation UpdateUser { updateUser(id: 1) { id } }\"}]";
+        List<String> json = List.of("Content-Type: application/json");
+        MatchCriterion update = new MatchCriterion(MatchType.GRAPHQL_OPERATION, "", "^mutation UpdateUser$");
+        MatchCriterion any = new MatchCriterion(MatchType.GRAPHQL_OPERATION, "", "");
+        assertTrue(update.matchesRequest("POST", "h", "/graphql", "", json, body));
+        assertTrue(any.matchesRequest("POST", "h", "/graphql", "", json, body));
+        assertFalse(any.matchesRequest("POST", "h", "/api", "", json, "{\"a\":1}"));
+        assertFalse(new MatchCriterion(MatchType.GRAPHQL_OPERATION, "", "^query UpdateUser$")
+                .matchesRequest("POST", "h", "/graphql", "", json, body));
+        // GET with the document in the query string.
+        assertTrue(new MatchCriterion(MatchType.GRAPHQL_OPERATION, "", "query Me").matchesRequest("GET", "h", "/graphql",
+                "query=query%20Me%20%7B%20me%20%7D", List.of(), ""));
+        assertFalse(MatchType.GRAPHQL_OPERATION.needsSelector());
+        assertEquals("GraphQL ~ ^mutation UpdateUser$", update.describe());
+        assertEquals(MatchType.GRAPHQL_OPERATION, MatchType.values()[MatchType.values().length - 1], "appended last");
+        StepTriggerRule rule = new StepTriggerRule(true, List.of(), List.of(update));
+        ObjectMapper mapper = new ObjectMapper();
+        assertEquals(rule, mapper.readValue(mapper.writeValueAsString(rule), StepTriggerRule.class));
     }
 
     @Test
