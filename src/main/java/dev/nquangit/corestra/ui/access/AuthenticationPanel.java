@@ -76,6 +76,11 @@ public final class AuthenticationPanel extends JPanel {
         profilesPanel.usePreferences(reader, writer);
     }
 
+    /** Enables "Use for live traffic…" on Auth Profiles (menu and drawer): {@code action} gets an anchor and the id. */
+    public void setLiveTrafficAction(java.util.function.BiConsumer<java.awt.Component, String> action) {
+        profilesPanel.setLiveTrafficAction(action);
+    }
+
     /** Enables "Open session profile" on Auth Profiles: {@code opener} gets the Auth Profile id. */
     public void setSessionOpener(java.util.function.Consumer<String> opener) {
         profilesPanel.setSessionOpener(opener);

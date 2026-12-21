@@ -294,6 +294,13 @@ public final class AuthProvider {
                 keepAlive, rules, liveResend);
     }
 
+    /** Returns a copy with other failure ("session lost") rules. */
+    public AuthProvider withFailureRules(List<AuthFailureRule> rules) {
+        return new AuthProvider(id, name, description, enabled, loginFlowId, refreshFlowId, validateFlowId,
+                injectionRules, successRules, rules, fallbackPolicy, targetRetryPolicy, stateTtlSeconds,
+                keepAlive, liveExtractRules, liveResend);
+    }
+
     /** Returns what the Session Handler may resend after a live re-login. */
     public LiveResendPolicy liveResend() {
         return liveResend;

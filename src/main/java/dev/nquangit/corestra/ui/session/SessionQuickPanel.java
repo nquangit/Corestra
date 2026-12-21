@@ -78,6 +78,7 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
     private JPanel liveBar;
     private dev.nquangit.corestra.ui.component.SegmentedControl<String> pages;
     private AutoCloseable decisionsView;
+    private java.util.function.BiConsumer<Component, String> liveTraffic;
 
     /**
      * @param openProfile selects the root Session Handler tab and the profile with this id
@@ -125,6 +126,12 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
     /** The pill of a profile whose automatic login fails: retry countdown, or paused. */
     static Status healthStatus(SessionHealth.Status health, long now) {
         return new Status(health.label(now), health.paused() ? UiPalette.Tone.BAD : UiPalette.Tone.WARN);
+    }
+
+    /** Adds "Live traffic…" to linked rows: {@code action} gets the button and the Auth Profile id. */
+    public void setLiveTrafficAction(java.util.function.BiConsumer<Component, String> action) {
+        liveTraffic = action;
+        refresh();
     }
 
     /**
@@ -392,6 +399,12 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
             open.setToolTipText("Open in Session Handler");
             open.addActionListener(event -> openProfile.accept(profile.id()));
             actions.add(open);
+            if (liveTraffic != null && profile.usesLinkedAuthProfile() && !sessions.anonymousManaged(profile)) {
+                JButton live = StyledButton.ghost("Live traffic…");
+                live.setToolTipText("Use for live traffic: enable, choose which requests get this session, test one");
+                live.addActionListener(event -> liveTraffic.accept(live, profile.linkedAuthProfileId()));
+                actions.add(live);
+            }
             actions.add(enabled); // the switch sits at the right edge, as on the Authentication cards
             add(actions, BorderLayout.EAST);
         }

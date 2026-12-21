@@ -83,6 +83,11 @@ Corestra is shown, opens top-centre; also the search button at the top of the ra
   `integration.SessionDecisions` ring buffer (200, runtime only) filled by `CorestraSessionHttpHandler` (`setDecisions`; one
   `Pending` per request: why via `SessionScope.matchReason`, outcome, rules, problems, spoofed 503; response side adds
   relogin note + final response); Corestra-origin/closed requests are not recorded.
+  "Use for live traffic…" (`ui.session.LiveTrafficDialog`, wired in bootstrap to Auth Profile menu + drawer via
+  `AuthenticationPanel.setLiveTrafficAction` and Sessions rows via `SessionQuickPanel.setLiveTrafficAction`):
+  `SessionManager.useForLiveTraffic(authProfileId, LiveTrafficScope, loginHosts)` (linked profile created if missing,
+  enabled, scope BURP_TARGET_SCOPE | HOST `(?i)^(?:…)$` | generated header; tools kept), `AccessUiController.addDefaultFailureRules`
+  (`AuthFailureRule.defaultSessionLost` 401/403, only when none), test send = `CorestraSessionHttpHandler.probe` (resend transport).
   Fail-closed: `SessionInjectionPlan.notReady` (login failed / backing off with an expired session / rule without value,
   profiles with authentication only) → `LiveResendPolicy.notReady` BLOCK (default, `RequestToBeSentAction.spoof` 503
   "Corestra: session … not ready") | DROP | SEND. An `X-Corestra-User` no enabled profile matches never falls back to

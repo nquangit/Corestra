@@ -537,6 +537,23 @@ class LiveAuthFailureRecoveryTest {
     }
 
     @Test
+    void testSendInjectsLikeLiveTrafficAndReportsTheResponse() {
+        CorestraSessionHttpHandler handler = linkedHandler(AuthRetryPolicy.LOGIN_AND_RETRY_ONCE);
+        resendStatus = 204;
+
+        CorestraSessionHttpHandler.Probe probe = handler.probe(SessionProfile.GENERAL_ID,
+                request(9, List.of(header(SessionManager.ACTOR_HEADER, "x"), header("Cookie", "token=captured"))));
+
+        assertEquals("General", probe.profile());
+        assertEquals(List.of("token"), probe.rules());
+        assertEquals("", probe.notReady());
+        assertEquals("token=old", probe.sent().headerValue("Cookie"));
+        assertFalse(probe.sent().hasHeader(SessionManager.ACTOR_HEADER));
+        assertEquals(204, probe.response().statusCode());
+        assertEquals(1, resent.size(), "sent once through the Corestra-origin transport");
+    }
+
+    @Test
     void stripCapturedIdentityRemovesTheCapturedUsersCookies() {
         CorestraSessionHttpHandler handler = linkedHandler(AuthRetryPolicy.LOGIN_AND_RETRY_ONCE);
         List<HttpHeader> captured = List.of(header("Cookie", "PHPSESSID=alice; theme=dark; token=alice"));

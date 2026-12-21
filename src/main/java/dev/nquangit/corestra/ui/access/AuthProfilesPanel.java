@@ -60,6 +60,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
     private boolean cardLayout = true;
     private java.util.function.BiConsumer<String, String> prefWriter = (key, value) -> { };
     private java.util.function.Consumer<String> sessionOpener;
+    private java.util.function.BiConsumer<java.awt.Component, String> liveTraffic;
     private final java.awt.CardLayout views = new java.awt.CardLayout();
     private final JPanel viewHost = new JPanel(views);
     private final ProfileCardGroups cards;
@@ -132,6 +133,8 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
                 .item("Duplicate as blank template", whenEditable(() -> duplicate(true))).hiddenWhen(this::anonymousSelected)
                 .item("Open session profile", () -> selectedProfile().ifPresent(profile -> sessionOpener.accept(profile.id())))
                 .hiddenWhen(() -> sessionOpener == null || selectedProfile().isEmpty())
+                .item("Use for live traffic…", () -> selectedProfile().ifPresent(profile -> liveTraffic.accept(this, profile.id())))
+                .hiddenWhen(() -> liveTraffic == null || selectedProfile().isEmpty() || anonymousSelected())
                 .item("Auth actions…", () -> selectedProfile().ifPresent(this::showSessionActions))
                 .group(MenuGroup.RUN).hiddenWhen(this::anonymousSelected)
                 .item("Clear auth state", whenEditable(() -> selectedProfile().ifPresent(this::clearState))).group(MenuGroup.DELETE)
@@ -182,6 +185,11 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
 
     boolean cardLayout() {
         return cardLayout;
+    }
+
+    /** Opens "Use for live traffic…" for an Auth Profile id (anchor component, id); enables the menu item and drawer button. */
+    void setLiveTrafficAction(java.util.function.BiConsumer<java.awt.Component, String> action) {
+        liveTraffic = action;
     }
 
     /** Opens the Session profile linked to an Auth Profile id; enables "Open session profile". */
@@ -390,6 +398,15 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
                 .orElse(null));
         header.add(form.enabled);
         header.add(authActions);
+        if (liveTraffic != null) {
+            JButton live = StyledButton.neutral("Use for live traffic…");
+            live.setToolTipText("Enable this user's session on live Burp traffic, choose which requests, test one (saves first)");
+            live.setEnabled(existing != null);
+            live.addActionListener(event -> {
+                if (drawer.saveIfChanged(live) && !savedId[0].isEmpty()) liveTraffic.accept(live, savedId[0]);
+            });
+            header.add(live);
+        }
         header.add(drawer.statePill());
         Drawer.Spec spec = new Drawer.Spec(existing == null ? "New Auth Profile" : existing.name()).key("access.authProfile")
                 .icon(drawerAvatar(existing))
