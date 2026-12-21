@@ -145,6 +145,8 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
         List<String> rules = List.of();
         List<String> skipped = List.of();
         HttpResponse response;
+        /** The request names a user (actor header or mapped PwnFox colour): failures never send it as anyone else. */
+        boolean namesActor;
     }
 
     /** Where "Why this session" entries go; null = not recorded. */
@@ -169,18 +171,20 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                     request.toolSource().toolType().toolName(), request.method() + " " + requestPath(request),
                     request.httpService() == null ? "" : request.httpService().host(), profile, selected, pending.why,
                     outcome, pending.rules, pending.skipped, null,
-                    kind == RequestAction.CONTINUE ? action.request() : null, pending.response));
+                    kind == RequestAction.CONTINUE ? SessionDecisions.capped(() -> action.request().toByteArray()) : null,
+                    pending.response == null ? null : SessionDecisions.capped(pending.response::toByteArray),
+                    pending.response == null ? 0 : statusOf(pending.response)));
         } catch (RuntimeException ignored) { /* The view must not affect live traffic. */ }
     }
 
+    private static int statusOf(HttpResponse response) {
+        try { return response.statusCode(); } catch (RuntimeException unreadable) { return 0; }
+    }
+
     /** How the request's session was picked, in words. */
-    private static String why(HttpRequestToBeSent request, SessionTrafficContext context, SessionProfile profile) {
+    private static String why(SessionTrafficContext context, SessionProfile profile) {
         Optional<String> actor = SessionManager.actorHeader(context);
-        if (actor.isPresent()) {
-            String colour = request.hasHeader(SessionManager.ACTOR_HEADER) ? null
-                    : request.headerValue(SessionManager.PWNFOX_HEADER);
-            return (colour == null ? "" : "PwnFox " + colour.strip() + " → ") + SessionManager.ACTOR_HEADER + ": " + actor.get();
-        }
+        if (actor.isPresent()) return SessionManager.ACTOR_HEADER + ": " + actor.get();
         if (profile == null) return "no session profile matches";
         if (profile.isGeneral()) return "General (no other profile matched)";
         return "scope: " + profile.scope().matchReason(context);
@@ -209,8 +213,12 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                 return RequestToBeSentAction.continueWith(withoutActorHeader(requestToBeSent));
             }
             decision.why = "error before a session was chosen";
-            // A mapped PwnFox colour names its user like X-Corestra-User (SessionManager.withPwnFoxActor).
-            SessionTrafficContext context = sessionManager.withPwnFoxActor(requestContext(requestToBeSent));
+            decision.namesActor = requestToBeSent.hasHeader(SessionManager.ACTOR_HEADER);
+            // A mapped PwnFox colour selects its user's Session profile by id, only for Burp-scope or that profile's hosts.
+            SessionManager.PwnFoxChoice pwnFox = sessionManager.pwnFox(requestContext(requestToBeSent));
+            SessionTrafficContext context = pwnFox.context();
+            decision.namesActor = SessionManager.actorHeader(context).isPresent()
+                    || pwnFox.kind() == SessionManager.PwnFoxKind.USE || pwnFox.kind() == SessionManager.PwnFoxKind.STOP;
             boolean extension = requestToBeSent.toolSource().toolType() == ToolType.EXTENSIONS;
             if (extension && origin == null) { // without the origin tracker Corestra's own sends look like foreign ones
                 debug("Skipped: EXTENSIONS tool traffic", () -> CorestraLog.details("Request", describe(requestToBeSent)));
@@ -229,9 +237,25 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                 if (closed) throw new InteractionAbortedException("Extension unloaded while selecting a session");
                 selectedId = plan.profileId();
             } else {
-                SessionProfileSelection selection = inheritedByTrigger
-                        ? sessionManager.selectProfile(context) : sessionManager.selectLiveProfile(context);
-                decision.why = why(requestToBeSent, context, selection.profile().orElse(null));
+                if (pwnFox.kind() == SessionManager.PwnFoxKind.OUT_OF_SCOPE) {
+                    decision.why = "PwnFox " + pwnFox.colour() + ": " + context.host() + " is outside Burp's target scope and '"
+                            + pwnFox.profile().name() + "' conditions";
+                    return RequestToBeSentAction.continueWith(withoutActorHeader(requestToBeSent));
+                }
+                if (pwnFox.kind() == SessionManager.PwnFoxKind.STOP) {
+                    decision.why = "PwnFox " + pwnFox.colour();
+                    log(CorestraLog.Level.WARN, "Request stopped: PwnFox " + pwnFox.colour() + " — " + pwnFox.problem(),
+                            () -> CorestraLog.details("Request", describe(requestToBeSent), "Message", requestToBeSent.messageId()));
+                    decision.outcome = "stopped: Corestra 503 (" + pwnFox.problem() + ")";
+                    decision.response = notReadyResponse("no session for PwnFox " + pwnFox.colour(), pwnFox.problem());
+                    return RequestToBeSentAction.spoof(decision.response);
+                }
+                SessionProfileSelection selection = pwnFox.kind() == SessionManager.PwnFoxKind.USE
+                        ? SessionProfileSelection.of(pwnFox.profile(), List.of())
+                        : inheritedByTrigger ? sessionManager.selectProfile(context) : sessionManager.selectLiveProfile(context);
+                decision.why = pwnFox.kind() == SessionManager.PwnFoxKind.USE
+                        ? "PwnFox " + pwnFox.colour() + " → " + pwnFox.profile().name()
+                        : why(context, selection.profile().orElse(null));
                 if (selection.profile().isEmpty()) {
                     Optional<String> actorProblem = sessionManager.unmatchedActorProblem(context);
                     if (actorProblem.isPresent()) { // asked for a user Corestra cannot send as: never send another one
@@ -306,6 +330,23 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                 decision.outcome = "dropped (the selected session could not be applied)";
                 return RequestToBeSentAction.drop();
             }
+            if (decision.namesActor) { // never send a request naming a user with the captured identity instead
+                LiveResendPolicy.NotReady policy = decision.profileId == null ? LiveResendPolicy.NotReady.BLOCK
+                        : sessionManager.liveResendPolicy(decision.profileId).map(live -> live.policy().notReady())
+                        .orElse(LiveResendPolicy.NotReady.BLOCK);
+                log(CorestraLog.Level.ERROR, "Session could not be applied to a request naming a user: " + describe(requestToBeSent),
+                        () -> CorestraLog.details("Message", requestToBeSent.messageId(), "When not ready", policy,
+                                "Error", CorestraLog.describe(failure)));
+                if (policy == LiveResendPolicy.NotReady.BLOCK) {
+                    decision.outcome = "stopped: Corestra 503 (session could not be applied: " + failure.getMessage() + ")";
+                    decision.response = notReadyResponse("session could not be applied", String.valueOf(failure.getMessage()));
+                    return RequestToBeSentAction.spoof(decision.response);
+                }
+                if (policy == LiveResendPolicy.NotReady.DROP) {
+                    decision.outcome = "dropped (session could not be applied)";
+                    return RequestToBeSentAction.drop();
+                }
+            }
             decision.profileId = null;
             decision.outcome = "sent without session (error: " + failure.getMessage() + ")";
             try {
@@ -313,7 +354,9 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                         () -> CorestraLog.details("Message", requestToBeSent.messageId(), "Error", CorestraLog.describe(failure)));
             } catch (RuntimeException ignored) { /* The request is still sent. */ }
             try { return RequestToBeSentAction.continueWith(withoutActorHeader(requestToBeSent)); }
-            catch (RuntimeException stillFailing) { return RequestToBeSentAction.continueWith(requestToBeSent); }
+            catch (RuntimeException stillFailing) { // the actor headers could not be removed: never send them on
+                return decision.namesActor ? RequestToBeSentAction.drop() : RequestToBeSentAction.continueWith(requestToBeSent);
+            }
         }
     }
 
@@ -486,7 +529,8 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
             ResponseReceivedAction decorated = withDebugHeaders(action, responseReceived.messageId());
             SessionDecisions log = decisions;
             if (log != null && decorated != null && decorated.response() != null) {
-                log.update(responseReceived.messageId(), entry -> entry.withResponse(decorated.response()));
+                log.update(responseReceived.messageId(), entry -> entry.withResponse(
+                        SessionDecisions.capped(() -> decorated.response().toByteArray()), statusOf(decorated.response())));
             }
             return decorated;
         }

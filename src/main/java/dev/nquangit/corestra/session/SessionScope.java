@@ -109,6 +109,22 @@ public final class SessionScope {
         return new SessionScope(mode, criteria, rules, tools);
     }
 
+    /**
+     * Whether the conditions of this scope that are not request headers hold, and there is at least one (Burp target
+     * scope counts as one). A header-only scope never matches here: a header says who, not where.
+     */
+    public boolean matchesIgnoringHeaders(SessionTrafficContext context) {
+        if (mode == SessionScopeMode.BURP_TARGET_SCOPE) return context.burpInScope();
+        java.util.function.Predicate<SessionScopeCriterion> notHeader = c -> c.type() != SessionCriterionType.HEADER;
+        List<SessionScopeCriterion> own = criteria.stream().filter(notHeader).toList();
+        List<SessionScopeRule> hostRules = rules.stream()
+                .map(rule -> new SessionScopeRule(rule.name(), rule.criteria().stream().filter(notHeader).toList()))
+                .filter(rule -> !rule.criteria().isEmpty()).toList();
+        if (own.isEmpty() && hostRules.isEmpty()) return false;
+        return own.stream().allMatch(c -> c.matches(context))
+                && (hostRules.isEmpty() || hostRules.stream().anyMatch(rule -> rule.matches(context)));
+    }
+
     /** Why {@code context} is in this scope, for the Sessions view: "Burp target scope", "Host ~ ^api$ · rule 'Admin'". */
     public String matchReason(SessionTrafficContext context) {
         if (mode == SessionScopeMode.BURP_TARGET_SCOPE) return "Burp target scope";
