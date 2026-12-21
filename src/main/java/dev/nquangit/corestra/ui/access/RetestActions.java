@@ -1,6 +1,7 @@
 package dev.nquangit.corestra.ui.access;
 
 import burp.api.montoya.MontoyaApi;
+import dev.nquangit.corestra.access.evaluate.OwnerDiff;
 import dev.nquangit.corestra.access.result.AccessTestResult;
 import dev.nquangit.corestra.access.retest.RetestBaseline;
 import dev.nquangit.corestra.access.retest.RetestBaselineStore;
@@ -32,6 +33,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -127,12 +129,14 @@ final class RetestActions {
         running = new SwingWorker<List<RetestEntry>, Void>() {
             @Override
             protected List<RetestEntry> doInBackground() {
-                List<RetestEntry> after = new ArrayList<>();
+                Map<String, AccessTestResult> results = new LinkedHashMap<>();
                 for (RetestEntry entry : baseline.entries()) {
                     if (controller.testCases().stream().noneMatch(row -> row.id().equals(entry.testCaseId()))) continue;
-                    AccessTestResult result = controller.runTestCase(entry.testCaseId(), Map.of(), Map.of(), Map.of(), RenderMode.STRICT);
-                    after.add(controller.retestEntry(result, current));
+                    results.put(entry.testCaseId(), controller.runTestCase(entry.testCaseId(), Map.of(), Map.of(), Map.of(), RenderMode.STRICT));
                 }
+                results.putAll(controller.reconcileBaselines(results));
+                List<RetestEntry> after = new ArrayList<>();
+                results.values().forEach(result -> after.add(controller.retestEntry(result, current)));
                 return after;
             }
 
@@ -197,7 +201,7 @@ final class RetestActions {
     /** Footer button of a finding draft: reruns the draft's row and appends the outcome to the draft, then saves it. */
     JButton retestFinding(String resultId, JTextArea draft) {
         JButton retest = StyledButton.neutral("Retest this finding");
-        retest.setToolTipText("Rerun this result's row and append the outcome to the draft (saved)");
+        retest.setToolTipText("Rerun this result's row (after its owner row, so a broken owner keeps it in Review) and append the outcome to the draft (saved)");
         retest.addActionListener(event -> {
             if (busy()) return;
             AccessTestResult original = controller.results().stream().filter(r -> r.id().equals(resultId)).findFirst()
@@ -210,8 +214,16 @@ final class RetestActions {
             running = new SwingWorker<RetestEntry, Void>() {
                 @Override
                 protected RetestEntry doInBackground() {
-                    return controller.retestEntry(controller.runTestCase(original.testCaseId(), Map.of(), Map.of(), Map.of(),
-                            RenderMode.STRICT), current);
+                    // The owner (ALLOW) row runs first: a DENY "fixed" only counts while the owner still gets through.
+                    Map<String, AccessTestResult> results = new LinkedHashMap<>();
+                    controller.testCases().stream().filter(row -> row.id().equals(original.testCaseId())).findFirst()
+                            .flatMap(row -> OwnerDiff.ownerRow(row, controller.testCases()))
+                            .ifPresent(owner -> results.put(owner.id(),
+                                    controller.runTestCase(owner.id(), Map.of(), Map.of(), Map.of(), RenderMode.STRICT)));
+                    results.put(original.testCaseId(), controller.runTestCase(original.testCaseId(), Map.of(), Map.of(),
+                            Map.of(), RenderMode.STRICT));
+                    results.putAll(controller.reconcileBaselines(results));
+                    return controller.retestEntry(results.get(original.testCaseId()), current);
                 }
 
                 @Override

@@ -60,9 +60,11 @@ public final class ResponseDiff {
         }
     }
 
-    private static String position(JsonNode array, JsonNode element) {
-        if (array != null) for (int i = 0; i < array.size(); i++) if (array.get(i) == element) return "[" + i + "]";
-        return "";
+    /** Element (by identity) → "[i]" for one array; empty for a missing side. */
+    private static Map<JsonNode, String> positions(JsonNode array) {
+        Map<JsonNode, String> out = new java.util.IdentityHashMap<>();
+        if (array != null) for (int i = 0; i < array.size(); i++) out.put(array.get(i), "[" + i + "]");
+        return out;
     }
 
     private static void walk(JsonNode a, JsonNode b, String path, String key, boolean ignored, DiffIgnoreRules rules,
@@ -83,15 +85,21 @@ public final class ResponseDiff {
             String idKey = idKey(a, b);
             if (idKey != null) {
                 Map<String, JsonNode> left = byId(a, idKey), right = byId(b, idKey);
+                Map<JsonNode, String> leftAt = positions(a), rightAt = positions(b);
                 Set<String> ids = new LinkedHashSet<>(left.keySet()); ids.addAll(right.keySet());
-                for (String id : ids)
+                for (String id : ids) {
+                    if (out.size() >= MAX_FIELDS) { truncated[0] = true; return; }
                     walk(left.get(id), right.get(id), path + "[" + idKey + "=" + id + "]", "",
-                            ignored || sel.hit(a, b, position(a, left.get(id)), position(b, right.get(id))), rules, sel, out, truncated, depth + 1);
+                            ignored || sel.hit(a, b, leftAt.getOrDefault(left.get(id), ""), rightAt.getOrDefault(right.get(id), "")),
+                            rules, sel, out, truncated, depth + 1);
+                }
             } else {
                 int size = Math.max(a == null ? 0 : a.size(), b == null ? 0 : b.size());
-                for (int i = 0; i < size; i++)
+                for (int i = 0; i < size; i++) {
+                    if (out.size() >= MAX_FIELDS) { truncated[0] = true; return; }
                     walk(a == null ? null : a.get(i), b == null ? null : b.get(i), path + "[" + i + "]", "",
                             ignored || sel.hit(a, b, "[" + i + "]", "[" + i + "]"), rules, sel, out, truncated, depth + 1);
+                }
             }
             return;
         }
