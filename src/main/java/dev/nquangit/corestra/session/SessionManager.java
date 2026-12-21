@@ -343,7 +343,12 @@ public final class SessionManager {
                                 + other.name() + "\" (one Session profile per Auth Profile)");
                     });
         }
-        SessionProfile saved = repository.saveProfile(profile);
+        SessionProfile saved;
+        synchronized (repository) {
+            // A form or switch holds a copy read earlier: never write its state over a token stored since.
+            SessionProfile latest = repository.profile(profile.id()).orElse(null);
+            saved = repository.saveProfile(latest == null ? profile : profile.withState(latest.state()));
+        }
         if (health.reset(saved.id())) notifyHealth(saved.id()); // new settings deserve a fresh attempt
         notifyProfileChanged(new SessionProfileChangeEvent(saved.id(), SessionProfileChangeType.PROFILE_SAVED));
         pruneBindings();
@@ -534,13 +539,20 @@ public final class SessionManager {
         try {
             for (String id : ids) {
                 ReentrantLock lock = locks.computeIfAbsent(id, ignored -> new ReentrantLock());
-                lock.lock();
+                // Called from the UI: a login holding the lock (network, TOTP wait) must not freeze Burp.
+                if (!lock.tryLock(3, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("A login is running for Session profile '"
+                            + repository.profile(id).map(SessionProfile::name).orElse(id) + "'; try again when it finishes");
+                }
                 acquired.add(lock);
             }
             repository.clear();
             bindings.clear();
             ids.forEach(id -> notifyProfileChanged(
                     new SessionProfileChangeEvent(id, SessionProfileChangeType.PROFILE_DELETED)));
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while waiting for running logins", interrupted);
         } finally {
             for (int index = acquired.size() - 1; index >= 0; index--) {
                 acquired.get(index).unlock();
@@ -1088,13 +1100,7 @@ public final class SessionManager {
     }
 
     private void expireLinkedAuthState(SessionProfile profile, long now) {
-        if (accessRepository == null) return;
-        accessRepository.authProfile(profile.linkedAuthProfileId()).ifPresent(actor -> {
-            AuthState state = actor.state();
-            accessRepository.saveAuthProfile(new AuthProfile(actor.id(), actor.name(), actor.role(), actor.providerId(),
-                    actor.credentials(), new AuthState(state.variables(), state.headers(), state.cookies(), now, now),
-                    actor.enabled(), actor.totpReuse()));
-        });
+        changeLinkedAuthState(profile, state -> new AuthState(state.variables(), state.headers(), state.cookies(), now, now));
     }
 
     /**
@@ -1114,23 +1120,25 @@ public final class SessionManager {
         Objects.requireNonNull(selectedProfile, "selectedProfile");
         Objects.requireNonNull(context, "context");
         String id = resolve(selectedProfile.id());
-        ReentrantLock lock = lockFor(id);
-        lock.lock();
-        try {
-            SessionProfile current = repository.profile(id).orElse(null);
-            if (current == null) {
-                return new SessionInjectionPlan(id, authenticationGeneration(id), List.of());
+        return withReservedTotp(id, () -> {
+            ReentrantLock lock = lockFor(id);
+            lock.lock();
+            try {
+                SessionProfile current = repository.profile(id).orElse(null);
+                if (current == null) {
+                    return new SessionInjectionPlan(id, authenticationGeneration(id), List.of());
+                }
+                Ensured ensured = ensure(current, context);
+                SessionProfile ready = ensured.profile();
+                List<InjectRule> rules = renderedInjectionRules(ready, context.toolTypeName());
+                String notReady = !ensured.notReady().isEmpty() ? ensured.notReady()
+                        : missingRuleProblem(ready, context.toolTypeName(), rules);
+                return new SessionInjectionPlan(ready.id(), authenticationGeneration(ready.id()), rules,
+                        authenticationRevision(ready), notReady);
+            } finally {
+                lock.unlock();
             }
-            Ensured ensured = ensure(current, context);
-            SessionProfile ready = ensured.profile();
-            List<InjectRule> rules = renderedInjectionRules(ready, context.toolTypeName());
-            String notReady = !ensured.notReady().isEmpty() ? ensured.notReady()
-                    : missingRuleProblem(ready, context.toolTypeName(), rules);
-            return new SessionInjectionPlan(ready.id(), authenticationGeneration(ready.id()), rules,
-                    authenticationRevision(ready), notReady);
-        } finally {
-            lock.unlock();
-        }
+        });
     }
 
     /** Lists currently usable existing sessions; ordinary profile scope is overridden by explicit choice. */
@@ -1201,12 +1209,12 @@ public final class SessionManager {
 
     /** Revalidates the chosen existing session and captures its rules atomically, without re-login. */
     public SessionInjectionPlan prepareExistingSession(String id, SessionTrafficContext context) {
-        return prepareExistingSession(id, context, false);
+        return withReservedTotp(resolve(id), () -> prepareExistingSession(id, context, false));
     }
 
     /** Revalidates an existing session while allowing complete rules rendered from expired last values. */
     public SessionInjectionPlan prepareExistingSessionAllowingExpired(String id, SessionTrafficContext context) {
-        return prepareExistingSession(id, context, true);
+        return withReservedTotp(resolve(id), () -> prepareExistingSession(id, context, true));
     }
 
     private SessionInjectionPlan prepareExistingSession(
@@ -1233,12 +1241,12 @@ public final class SessionManager {
 
     /** Captures an existing session consistently while waiting briefly for harmless keep-alive maintenance. */
     public SessionInjectionPlan prepareBoundSession(String id, SessionTrafficContext context) {
-        return prepareSessionSnapshot(id, context, true);
+        return withReservedTotp(resolve(id), () -> prepareSessionSnapshot(id, context, true));
     }
 
     /** Prepares a complete scoped plan, preserving explicit write strategies without binding another request. */
     public SessionInjectionPlan prepareScopedSession(String id, SessionTrafficContext context) {
-        return prepareSessionSnapshot(id, context, false);
+        return withReservedTotp(resolve(id), () -> prepareSessionSnapshot(id, context, false));
     }
 
     private SessionInjectionPlan prepareSessionSnapshot(String chosenId, SessionTrafficContext context, boolean binding) {
@@ -1432,22 +1440,34 @@ public final class SessionManager {
      */
     public LiveAuthRecovery recoverFromLiveFailure(String profileId, long expectedAuthenticationGeneration,
                                                    int statusCode, String rawResponse, LiveAuthRecovery.Request request) {
+        return recoverFromLiveFailure(profileId, expectedAuthenticationGeneration, statusCode, () -> rawResponse, request);
+    }
+
+    /** Same, with the response text built only when a failure rule has to read it. */
+    public LiveAuthRecovery recoverFromLiveFailure(String profileId, long expectedAuthenticationGeneration,
+                                                   int statusCode, Supplier<String> rawResponse, LiveAuthRecovery.Request request) {
         Objects.requireNonNull(request, "request");
         Optional<SessionProfile> stored = repository.profile(profileId);
         if (stored.isEmpty() || !effectivelyEnabled(stored.get()) || !hasAuthentication(stored.get())) {
             return LiveAuthRecovery.notAuthFailure();
         }
         SessionProfile profile = stored.get();
-        String raw = Objects.requireNonNullElse(rawResponse, "");
         dev.nquangit.corestra.auth.AuthRetryPolicy policy;
         Optional<String> matched;
         if (profile.usesLinkedAuthProfile()) {
             AuthProvider provider = linkedProvider(profile).orElse(null);
             if (provider == null || !provider.enabled()) return LiveAuthRecovery.notAuthFailure();
-            matched = failureDetector.matchedRule(provider, statusCode, raw);
+            if (provider.failureRules().stream().noneMatch(dev.nquangit.corestra.auth.AuthFailureRule::enabled)) {
+                return LiveAuthRecovery.notAuthFailure();
+            }
+            matched = failureDetector.matchedRule(provider, statusCode, Objects.requireNonNullElse(rawResponse.get(), ""));
             policy = provider.targetRetryPolicy();
         } else {
-            matched = failureDetector.matchedRule(profile.authConfig().failureRules(), statusCode, raw);
+            if (profile.authConfig().failureRules().stream().noneMatch(dev.nquangit.corestra.auth.AuthFailureRule::enabled)) {
+                return LiveAuthRecovery.notAuthFailure();
+            }
+            matched = failureDetector.matchedRule(profile.authConfig().failureRules(), statusCode,
+                    Objects.requireNonNullElse(rawResponse.get(), ""));
             policy = profile.authConfig().retryPolicy();
         }
         if (matched.isEmpty()) return LiveAuthRecovery.notAuthFailure();
@@ -1708,13 +1728,23 @@ public final class SessionManager {
                 }
             }
         }
+        if (profile.usesLinkedAuthProfile() && accessRepository != null) {
+            Optional<AuthProfile> actor = accessRepository.authProfile(profile.linkedAuthProfileId());
+            if (actor.isPresent()) {
+                Map<String, String> current = actor.get().state().variables();
+                updates.entrySet().removeIf(e -> e.getValue().equals(current.get(e.getKey())));
+                if (updates.isEmpty()) return profile; // same token again: nothing to write
+                if (updateLinkedAuthState(profile, updates)) {
+                    SessionProfile latest = synchronizeLinkedStateMarker(profile, false);
+                    notifyProfileChanged(new SessionProfileChangeEvent(latest.id(), SessionProfileChangeType.STATE_UPDATED));
+                    return latest;
+                }
+            }
+        }
+        Map<String, String> stored = profile.state().values();
+        updates.entrySet().removeIf(e -> e.getValue().equals(stored.get(e.getKey())));
         if (updates.isEmpty()) {
             return profile;
-        }
-        if (profile.usesLinkedAuthProfile() && updateLinkedAuthState(profile, updates)) {
-            SessionProfile latest = synchronizeLinkedStateMarker(profile, false);
-            notifyProfileChanged(new SessionProfileChangeEvent(latest.id(), SessionProfileChangeType.STATE_UPDATED));
-            return latest;
         }
         Optional<SessionProfile> saved = repository.updateState(profile.id(),
                 state -> state.withExtractedValues(updates, clock.millis()));
@@ -1886,9 +1916,11 @@ public final class SessionManager {
             }
             if (matcher.group(1) != null) {
                 try {
-                    long now = clock.millis();
-                    value = dev.nquangit.corestra.http.transform.Totp.code(value,
-                            dev.nquangit.corestra.http.transform.TotpReplayGuard.sendTime(value, now));
+                    // The send paths reserved this secret's window before taking the profile lock (the guard may wait
+                    // up to 30 s); anything else (choice lists, checks) renders the current code without using it up.
+                    Map<String, Long> reserved = totpReserved.get();
+                    Long at = reserved == null ? null : reserved.get(value);
+                    value = dev.nquangit.corestra.http.transform.Totp.code(value, at != null ? at : clock.millis());
                 } catch (IllegalArgumentException invalidSecret) {
                     return Optional.empty(); // same as a missing key: the rule is skipped, never sent half-rendered
                 }
@@ -1897,6 +1929,49 @@ public final class SessionManager {
         }
         matcher.appendTail(rendered);
         return Optional.of(rendered.toString());
+    }
+
+    /** TOTP send times reserved by {@link #reserveTotpCodes} for the render on this thread, secret → time. */
+    private final ThreadLocal<Map<String, Long>> totpReserved = new ThreadLocal<>();
+
+    /**
+     * Reserves the replay-guard window of every {@code {{totp:…}}} secret the profile's own injection rules use, before
+     * the caller takes the profile lock, so waiting for a fresh code never blocks other requests or the UI. The secret
+     * is read without the lock.
+     */
+    private Map<String, Long> reserveTotpCodes(String profileId) {
+        SessionProfile profile = repository.profile(profileId).orElse(null);
+        if (profile == null || profile.injectionRules().stream().noneMatch(r -> r.enabled() && r.valueTemplate().contains("totp:"))) {
+            return Map.of();
+        }
+        AuthProfile actor = profile.usesLinkedAuthProfile() && accessRepository != null
+                ? accessRepository.authProfile(profile.linkedAuthProfileId()).orElse(null) : null;
+        SessionState state = actor != null ? linkedState(actor) : profile.state();
+        Map<String, String> credentials = actor == null ? Map.of() : actor.credentials();
+        LinkedHashMap<String, Long> reserved = new LinkedHashMap<>();
+        for (SessionInjectionRule rule : profile.injectionRules()) {
+            if (!rule.enabled()) continue;
+            Matcher matcher = SESSION_OR_AUTH_PLACEHOLDER.matcher(rule.valueTemplate());
+            while (matcher.find()) {
+                if (matcher.group(1) == null) continue;
+                String secret = "credentials".equals(matcher.group(2)) ? credentials.get(matcher.group(3))
+                        : state.values().get(matcher.group(3));
+                if (secret != null && !reserved.containsKey(secret)) {
+                    reserved.put(secret, dev.nquangit.corestra.http.transform.TotpReplayGuard.sendTime(secret, clock.millis()));
+                }
+            }
+        }
+        return reserved;
+    }
+
+    /** Runs {@code work} (which takes the profile lock) with this profile's TOTP windows reserved beforehand. */
+    private <T> T withReservedTotp(String profileId, Supplier<T> work) {
+        totpReserved.set(reserveTotpCodes(profileId));
+        try {
+            return work.get();
+        } finally {
+            totpReserved.remove();
+        }
     }
 
     private static void addTemplate(Map<String, String> templates, String namespace, String key) {
@@ -2073,8 +2148,11 @@ public final class SessionManager {
                     result.reason(), Optional.of(profile), result.warnings());
         }
         SessionProfile synchronizedProfile = synchronizeLinkedStateMarker(profile, true);
-        notifyProfileChanged(new SessionProfileChangeEvent(
-                synchronizedProfile.id(), SessionProfileChangeType.STATE_UPDATED));
+        if (synchronizedProfile != profile || (result.status() != AuthEnsureStatus.VALID
+                && result.status() != AuthEnsureStatus.MANUAL)) { // a still-valid check (every request) changes nothing
+            notifyProfileChanged(new SessionProfileChangeEvent(
+                    synchronizedProfile.id(), SessionProfileChangeType.STATE_UPDATED));
+        }
         if (result.status() == AuthEnsureStatus.MANUAL || result.status() == AuthEnsureStatus.SKIPPED) {
             return new SessionAuthenticationResult(profile.id(), SessionAuthenticationResult.Outcome.SKIPPED,
                     result.reason(), Optional.of(synchronizedProfile), result.warnings());
@@ -2137,7 +2215,10 @@ public final class SessionManager {
         AuthState authState = authProfile.state();
         long updatedAt = authState.lastUpdatedAtEpochMillis();
         if (updatedAt == 0L && markAuthenticatedNow) {
-            updatedAt = clock.millis();
+            // An actor that never stores state (Anonymous, manual) keeps its first marker: a new "now" per request
+            // would rewrite the profiles document on every request.
+            long kept = profile.state().lastUpdatedAtEpochMillis();
+            updatedAt = kept > 0L ? kept : clock.millis();
         }
         long lastAuthenticated = updatedAt > 0L ? updatedAt : profile.state().lastAuthenticatedAtEpochMillis();
         SessionState marker = new SessionState(
@@ -2158,32 +2239,31 @@ public final class SessionManager {
     }
 
     private boolean updateLinkedAuthState(SessionProfile profile, Map<String, String> updates) {
-        if (accessRepository == null) {
-            return false;
-        }
-        AuthProfile authProfile = accessRepository.authProfile(profile.linkedAuthProfileId()).orElse(null);
-        if (authProfile == null) {
-            return false;
-        }
-        LinkedHashMap<String, String> variables = new LinkedHashMap<>(authProfile.state().variables());
-        variables.putAll(updates);
-        AuthState old = authProfile.state();
-        AuthState updated = new AuthState(
-                variables, old.headers(), old.cookies(), old.expiresAtEpochMillis(), clock.millis());
-        accessRepository.saveAuthProfile(new AuthProfile(
-                authProfile.id(), authProfile.name(), authProfile.role(), authProfile.providerId(),
-                authProfile.credentials(), updated, authProfile.enabled(), authProfile.totpReuse()));
-        return true;
+        long now = clock.millis();
+        return changeLinkedAuthState(profile, old -> {
+            LinkedHashMap<String, String> variables = new LinkedHashMap<>(old.variables());
+            variables.putAll(updates);
+            return variables.equals(old.variables()) ? old
+                    : new AuthState(variables, old.headers(), old.cookies(), old.expiresAtEpochMillis(), now);
+        });
     }
 
     private void clearLinkedAuthState(SessionProfile profile) {
-        if (accessRepository == null) {
-            return;
-        }
-        accessRepository.authProfile(profile.linkedAuthProfileId()).ifPresent(authProfile ->
-                accessRepository.saveAuthProfile(new AuthProfile(
-                        authProfile.id(), authProfile.name(), authProfile.role(), authProfile.providerId(),
-                        authProfile.credentials(), AuthState.empty(), authProfile.enabled(), authProfile.totpReuse())));
+        changeLinkedAuthState(profile, ignored -> AuthState.empty());
+    }
+
+    /**
+     * Writes the linked actor's state through {@link AuthManager} under its actor lock, so a login or an Access run
+     * writing the same actor is never overwritten (lost update). False when the actor is gone.
+     */
+    private boolean changeLinkedAuthState(SessionProfile profile, java.util.function.UnaryOperator<AuthState> change) {
+        if (accessRepository == null) return false;
+        if (authManager != null) return authManager.updateState(profile.linkedAuthProfileId(), change).isPresent();
+        AuthProfile actor = accessRepository.authProfile(profile.linkedAuthProfileId()).orElse(null);
+        if (actor == null) return false; // no shared runtime (tests): nothing else writes the actor
+        accessRepository.saveAuthProfile(new AuthProfile(actor.id(), actor.name(), actor.role(), actor.providerId(),
+                actor.credentials(), change.apply(actor.state()), actor.enabled(), actor.totpReuse()));
+        return true;
     }
 
     private void notifyProfileChanged(SessionProfileChangeEvent event) {

@@ -458,9 +458,13 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                 return ResponseReceivedAction.continueWith(responseReceived);
             }
 
-            List<ExtractRule> binaryRules = sessionManager.liveExtractionRules(marker.profileId(), marker.toolTypeName())
-                    .stream().filter(rule -> rule.extractorType() == ExtractRule.ExtractorType.BODY_RAW).toList();
-            HttpMessageSnapshot liveResponse = responseSnapshot(responseReceived, binaryRules);
+            List<ExtractRule> liveRules = sessionManager.liveExtractionRules(marker.profileId(), marker.toolTypeName());
+            List<ExtractRule> binaryRules = liveRules.stream()
+                    .filter(rule -> rule.extractorType() == ExtractRule.ExtractorType.BODY_RAW).toList();
+            // Built only when a failure rule or an extraction rule reads it: most responses need neither.
+            HttpMessageSnapshot[] snapshot = new HttpMessageSnapshot[1];
+            java.util.function.Supplier<HttpMessageSnapshot> liveResponse = () -> snapshot[0] != null ? snapshot[0]
+                    : (snapshot[0] = responseSnapshot(responseReceived, binaryRules));
             SessionTrafficContext context = requestContext(initiating, marker.toolTypeName());
 
             // User-configured "session lost" conditions take precedence: a failure page must not be
@@ -470,7 +474,7 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
             // SessionManager logs the match, the policy decision and the re-login; resending is logged here.
             LiveAuthRecovery recovery = sessionManager.recoverFromLiveFailure(marker.profileId(),
                     marker.authenticationGeneration(), responseReceived.statusCode(),
-                    liveResponse.regexInput(ExtractRule.RegexSource.FULL_MESSAGE), live);
+                    () -> liveResponse.get().regexInput(ExtractRule.RegexSource.FULL_MESSAGE), live);
             if (recovery.detected()) {
                 if (recovery.resend() && !closed) {
                     Optional<HttpResponse> retried = resendWithCurrentSession(marker, initiating, context, binaryRules, live,
@@ -483,13 +487,14 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                 noteRelogin(responseReceived.messageId(), "session lost, not resent");
                 return ResponseReceivedAction.continueWith(responseReceived);
             }
+            if (liveRules.isEmpty()) return ResponseReceivedAction.continueWith(responseReceived);
             Map<String, String> before = CorestraLog.isEnabled(CorestraLog.Level.DEBUG) ? stateValues(marker.profileId()) : null;
             sessionManager.applyExtractionRulesIfCurrent(
                     marker.profileId(),
                     marker.authenticationGeneration(),
                     context,
                     requestSnapshot(initiating, binaryRules),
-                    liveResponse);
+                    liveResponse.get());
             if (before != null) {
                 debug("Live extraction checked", () -> {
                     Map<String, String> after = stateValues(marker.profileId());
@@ -622,16 +627,33 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
         return version == null || version.isBlank() ? "HTTP/1.1" : version;
     }
 
-    private synchronized void rememberGeneration(int messageId, SessionInjectionPlan plan,
-                                                 SessionTrafficContext context, HttpRequest prepared) {
-        if (!closed && !plan.profileId().isBlank()) {
-            boolean capture = captureSession.test(context);
-            if (!capture) {
-                var actual = SessionTrafficContexts.fromRequest(prepared, context.toolTypeName());
-                capture = captureSession.test(new SessionTrafficContext(actual.toolTypeName(), actual.burpInScope(),
-                        actual.method(), actual.host(), actual.path(), SessionRequestSession.matchHeaders(context.headers(), actual.headers()),
-                        actual.body(), actual.scheme(), actual.port()));
-            }
+    /**
+     * Cheap check whether any enabled Auto Trigger inherits the session; while false, requests skip the capture test
+     * (which re-reads the prepared request). Default: always check.
+     */
+    public void setInheritingTriggers(java.util.function.BooleanSupplier exist) {
+        this.inheritingTriggers = Objects.requireNonNull(exist, "exist");
+    }
+
+    private volatile java.util.function.BooleanSupplier inheritingTriggers = () -> true;
+
+    private void rememberGeneration(int messageId, SessionInjectionPlan plan,
+                                    SessionTrafficContext context, HttpRequest prepared) {
+        if (closed || plan.profileId().isBlank()) return;
+        // Computed outside the lock: Burp sends many requests in parallel and every one of them passes here.
+        boolean capture = inheritingTriggers.getAsBoolean() && captureSession.test(context);
+        if (!capture && inheritingTriggers.getAsBoolean()) {
+            var actual = SessionTrafficContexts.fromRequest(prepared, context.toolTypeName());
+            capture = captureSession.test(new SessionTrafficContext(actual.toolTypeName(), actual.burpInScope(),
+                    actual.method(), actual.host(), actual.path(), SessionRequestSession.matchHeaders(context.headers(), actual.headers()),
+                    actual.body(), actual.scheme(), actual.port()));
+        }
+        storeMarker(messageId, plan, context, capture);
+    }
+
+    private synchronized void storeMarker(int messageId, SessionInjectionPlan plan, SessionTrafficContext context,
+                                          boolean capture) {
+        if (!closed) {
             pruneExpired();
             requestMarkers.put(messageId, new SessionRequestMarker(
                     plan.profileId(), plan.authenticationGeneration(), context.toolTypeName(), clock.millis(),

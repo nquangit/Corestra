@@ -80,6 +80,12 @@ Corestra is shown, opens top-centre). Access Testing is a left stepper (`ui.acce
   General (`select` → none, `unmatchedActorProblem` → 503 + WARN; disabled profile → `requestedWhileOff` "Enable" offer).
   `LiveResendPolicy.stripCapturedIdentity` (provider) prepends `AuthInjectionRuleRenderer.stripCapturedIdentityRule`.
   `CorestraSessionHttpHandler.stripActorHeader` removes every copy (also `RoutingHttpClient`).
+  Hot path: `SessionProfileRepository.updateState` skips equal states; live extraction drops unchanged values; the
+  Anonymous marker keeps its first time; `rememberGeneration` tests captures outside the lock and only while
+  `setInheritingTriggers` says an inheriting Auto Trigger exists; the response snapshot is built lazily. Linked actor
+  writes (live extract, expire, clear) go through `AuthManager.updateState` (actor lock). `{{totp:}}` windows of the
+  send paths are reserved before the profile lock (`withReservedTotp`); listings render unguarded. `saveProfile`
+  keeps the stored state. Clear state runs off the EDT; `clearAllProfiles` waits ≤3 s per running login.
 - **Log** view (`ui.log.LogPanel`, rail) shows `diagnostics.CorestraLog`, the only runtime log — **never use `api.logging()`**
   (only exception: the "Corestra <version> loaded" line bootstrap writes to Burp's Extensions output). Levels ERROR/WARN/INFO/DEBUG; record level = Burp preference
   `corestra.log.level` (default INFO). Static helpers `CorestraLog.error/warn/info(area, source, message, details)`,

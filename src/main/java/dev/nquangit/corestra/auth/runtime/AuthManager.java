@@ -398,6 +398,31 @@ public final class AuthManager {
         }
     }
 
+    /**
+     * Changes an actor's auth state under the actor lock, so it never interleaves with a login or another write (live
+     * extraction, expire, clear). Nothing is written when {@code change} returns an equal state.
+     *
+     * @return the actor after the change, or empty when it does not exist
+     */
+    public Optional<AuthProfile> updateState(String authProfileId, java.util.function.UnaryOperator<AuthState> change) {
+        Objects.requireNonNull(change, "change");
+        String id = normalizeRequiredText(authProfileId, "authProfileId");
+        ReentrantLock lock = locksByProfileId.computeIfAbsent(id, ignored -> new ReentrantLock());
+        lock.lock();
+        try {
+            AuthProfile profile = accessRepository.authProfile(id).orElse(null);
+            if (profile == null) return Optional.empty();
+            AuthState next = change.apply(profile.state());
+            if (next == null || next.equals(profile.state())) return Optional.of(profile);
+            AuthProfile updated = new AuthProfile(profile.id(), profile.name(), profile.role(), profile.providerId(),
+                    profile.credentials(), next, profile.enabled(), profile.totpReuse());
+            accessRepository.saveAuthProfile(updated);
+            return Optional.of(updated);
+        } finally {
+            lock.unlock();
+        }
+    }
+
     /** Why {@link #run} cannot run {@code purpose} for this actor now, or empty when it can. */
     public Optional<String> runProblem(String authProfileId, AuthFlowPurpose purpose) {
         AuthProfile profile = accessRepository.authProfile(authProfileId).orElse(null);

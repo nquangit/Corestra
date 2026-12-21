@@ -609,6 +609,10 @@ public final class CorestraBootstrap {
         // Corestra-origin sends are skipped by this handler and Auto Trigger, so there is no loop.
         sessionHttpHandler.setRetrySender(new MontoyaHttpClient(api, trafficOrigin));
         sessionHttpHandler.setLivePaused(liveSessionsPaused);
+        // Without an Auto Trigger that inherits the session, requests skip the per-request capture test.
+        sessionHttpHandler.setInheritingTriggers(() -> controller.flows().stream().filter(FlowDefinition::enabled)
+                .flatMap(flow -> flow.steps().stream()).filter(FlowStep::enabled).map(FlowStep::triggerRule)
+                .anyMatch(rule -> rule.enabled() && rule.inheritSession()));
         registry.registerCloseable(sessionHttpHandler);
         api.http().registerHttpHandler(sessionHttpHandler);
 

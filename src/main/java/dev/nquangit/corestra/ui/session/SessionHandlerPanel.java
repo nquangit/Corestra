@@ -2021,8 +2021,26 @@ public final class SessionHandlerPanel extends JPanel {
                 "Clear stored values for \"" + profile.name() + "\"?\n" + detail,
                 "Clear Session State", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE);
         if (choice == JOptionPane.OK_OPTION) {
-            sessionManager.clearState(profile.id());
-            refreshProfiles(profile.id());
+            // Off the EDT: clearing waits for a login holding the profile lock (network, TOTP wait).
+            new javax.swing.SwingWorker<Void, Void>() {
+                @Override protected Void doInBackground() {
+                    sessionManager.run(profile.id(), dev.nquangit.corestra.session.SessionAction.CLEAR);
+                    return null;
+                }
+
+                @Override protected void done() {
+                    try {
+                        get();
+                    } catch (Exception exception) {
+                        if (exception instanceof InterruptedException) Thread.currentThread().interrupt();
+                        Throwable cause = exception.getCause() == null ? exception : exception.getCause();
+                        dev.nquangit.corestra.diagnostics.CorestraLog.warn(dev.nquangit.corestra.diagnostics.CorestraLog.Area.SESSION, profile.name(),
+                                "Clear state failed", dev.nquangit.corestra.diagnostics.CorestraLog.describe(cause));
+                        dev.nquangit.corestra.ui.component.Toast.error(SessionHandlerPanel.this, "Clear state failed: " + cause.getMessage());
+                    }
+                    refreshProfiles(profile.id());
+                }
+            }.execute();
         }
     }
 
