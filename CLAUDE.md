@@ -509,11 +509,15 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   HORIZONTAL_WRAP JList; one wrap JList gives every cell one height, headings included; one selection across groups, ↑/↓ hop
   groups); `ProfileRowRenderer` paints all, pill = relative expiry, 30 s repaint while shown; the list reloads from the repository when a stored profile differs (`AuthProfilesPanel.reloadIfChanged`: that tick, and `AuthenticationPanel.authStateChanged` on every Session profile event, wired in bootstrap) so a live login shows on the card as in Sessions. "+"/"⋯" sit on the sub-tab strip
   (`AccessTabPanel.tabActions`, FlatLaf trailing component), no title row. Auth Profile "Open session profile" ↔ Session
-  profile "Open Auth Profile" (wired in bootstrap); Session Handler list = two-line avatar rows
+  profile "Open Auth Profile" (wired in bootstrap); Session Handler list = two-line avatar rows + painted enabled switch
   (`SessionHandlerPanel.ProfileCellRenderer`, `text()` unchanged). Avatars via `ui.component.ActorAvatar` (initials, colour by
-  role else name, glyphs for anonymous/General/standalone/empty slot). Switches only inside painted cards/rows and for a lone on/off
-  control (`ui.component.SwitchBox` = a JCheckBox painted as the switch: drawer header Enabled, Sessions view rows and
-  live switch; forms full of options keep JCheckBox). Drawer titles take `Drawer.Spec.icon` (provider kind glyph
+  role else name, glyphs for anonymous/General/standalone/empty slot). On/off controls (owner decision 2026-12-21, #334):
+  a switch for every on/off state (Enabled of records/rows, feature switches) and every option that is a persistent setting,
+  also in forms with a Save (`ui.component.SwitchBox` = a JCheckBox painted as the switch; painted rows use
+  `ActorAvatar.paintSwitch`; table columns named On/Enabled/Active/"Apply on live target" get `ui.component.SwitchCells`,
+  installed on every table by `ThemeCoordinator`); short fixed choice sets (methods, Burp tools) = `ChipField.toggle`;
+  exclusive choices = `SegmentedControl`; check boxes stay only for picking items for an action ("Add"/"Use" columns,
+  steps/actors for one run) and options of one-off action dialogs or view filters. Drawer titles take `Drawer.Spec.icon` (provider kind glyph
   `ProviderCardRenderer.kindIcon`, profile avatar): `ActorAvatar.switchBounds`/`switchHit`/`geometryFontHeight` are shared by paint and hit test, list toggles via
   `EnabledToggle.install(JList, …, inToggle, …)` (RowActions skips double-click edit on the switch).
 - Names (flow tabs, steps) rename inline via `ui.component.InlineEditor` (Enter/focus-out commit, Esc cancel).
