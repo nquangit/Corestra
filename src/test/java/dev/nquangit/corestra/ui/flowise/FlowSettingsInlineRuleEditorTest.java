@@ -119,6 +119,33 @@ class FlowSettingsInlineRuleEditorTest {
         });
     }
 
+    @Test void theEditorReactsToAnImportAtOnceInsteadOfShowingTheOldForm() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            panel.extractTable.setRowSelectionInterval(0, 0);
+            panel.editExtract();
+            controller.replaceAll(List.of(controller.flows().get(1)));
+            assertNull(panel.rulesHost.page(), "a clean page closes when its flow goes away");
+
+            controller.addFlow(FlowisePerformanceTest.flow("C"));
+            controller.setActiveFlow(controller.flows().getLast());
+            controller.updateActiveFlowRules(rules().withSharedRules(List.of(bodyRegex("e2", "x=(\\d+)", "x")), List.of()));
+            panel.extractTable.setRowSelectionInterval(0, 0);
+            panel.editExtract();
+            nameField().setText("Typed");
+            controller.replaceAll(List.of(controller.flows().getFirst()));
+            assertTrue(panel.rulesHost.page().problemText().contains("replaced"), "a dirty page says so before Save");
+
+            controller.addFlow(FlowisePerformanceTest.flow("D"));
+            controller.setActiveFlow(controller.flows().getLast());
+            controller.updateActiveFlowRules(rules().withSharedRules(List.of(bodyRegex("e3", "y=(\\d+)", "y")), List.of()));
+            panel.extractTable.setRowSelectionInterval(0, 0);
+            panel.editExtract();
+            nameField().setText("Typed");
+            controller.updateActiveFlowRules(rules().withSharedRules(List.of(), List.of()));
+            assertTrue(panel.rulesHost.page().problemText().contains("deleted"), "rule gone: Save as new offered at once");
+        });
+    }
+
     @Test void afterTheFlowIsRemovedTheEditorNeverBlocksSelection() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             panel.extractTable.setRowSelectionInterval(0, 0);

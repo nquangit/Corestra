@@ -2,6 +2,7 @@ package dev.nquangit.corestra.ui.access;
 
 import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.auth.AuthProfile;
+import dev.nquangit.corestra.auth.AuthState;
 import dev.nquangit.corestra.auth.AuthProvider;
 import dev.nquangit.corestra.auth.TotpReuse;
 import dev.nquangit.corestra.session.SessionAction;
@@ -651,7 +652,10 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         if (AuthProfile.MANUAL_PROVIDER_ID.equals(profile.providerId())) return new AuthStateLabel("Manual", UiPalette.Tone.MUTED);
         if (profile.anonymous()) return new AuthStateLabel("Anonymous · no session", UiPalette.Tone.MUTED);
         long expiresAt = profile.state().expiresAtEpochMillis();
-        if (profile.state().lastUpdatedAtEpochMillis() == 0L) return new AuthStateLabel("Not acquired", UiPalette.Tone.MUTED);
+        AuthState state = profile.state();
+        // An empty state with no expiry is nothing acquired, even when an older save stamped lastUpdatedAt.
+        boolean empty = state.variables().isEmpty() && state.headers().isEmpty() && state.cookies().isEmpty() && expiresAt == 0L;
+        if (state.lastUpdatedAtEpochMillis() == 0L || empty) return new AuthStateLabel("Not acquired", UiPalette.Tone.MUTED);
         if (expiresAt == 0L) return new AuthStateLabel("Valid · expiry unknown", UiPalette.Tone.INFO);
         String timestamp = STATE_TIME.format(Instant.ofEpochMilli(expiresAt));
         return expiresAt <= now ? new AuthStateLabel("Expired " + timestamp, UiPalette.Tone.BAD)

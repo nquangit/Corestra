@@ -143,6 +143,7 @@ public final class OpenApiAccessTemplateImporter implements AccessTemplateImport
             List<ImportError> errors,
             int[] skipped) {
         pathItem = refs.resolve(pathItem, apiPath);
+        Endpoint pathEndpoint = operationEndpoint(endpoint, pathItem, options, warnings, apiPath);
         List<JsonNode> inheritedParameters = parameters(refs, pathItem.path("parameters"), apiPath);
         for (Map.Entry<String, JsonNode> entry : iterable(pathItem.fields())) {
             String method = entry.getKey().toLowerCase(Locale.ROOT);
@@ -157,7 +158,7 @@ public final class OpenApiAccessTemplateImporter implements AccessTemplateImport
                 continue;
             }
             try {
-                Endpoint operationEndpoint = operationEndpoint(endpoint, operation, options, warnings, location);
+                Endpoint operationEndpoint = operationEndpoint(pathEndpoint, operation, options, warnings, location);
                 List<JsonNode> operationParameters = new ArrayList<>(inheritedParameters);
                 operationParameters.addAll(parameters(refs, operation.path("parameters"), location));
                 String pathAndQuery = buildPathAndQuery(apiPath, operationParameters, options, warnings, location);
@@ -215,14 +216,18 @@ public final class OpenApiAccessTemplateImporter implements AccessTemplateImport
             String location) {
         JsonNode servers = operation.path("servers");
         if (servers.isArray() && !servers.isEmpty()) {
-            String url = servers.get(0).path("url").asText("");
-            Endpoint own = endpointFromServerUrl(url, options, warnings, location + " servers[0]");
+            String url = servers.get(0).path("url").asText("").strip();
+            Endpoint own = url.startsWith("/") && !url.startsWith("//")
+                    // relative to the API: same origin, its own base path
+                    ? new Endpoint(fallback.scheme(), fallback.host(), fallback.port(),
+                            options.basePathOverride().isBlank() ? normalizeBasePath(url) : options.basePathOverride())
+                    : endpointFromServerUrl(url, options, warnings, location + " servers[0]");
             if (own.scheme().equalsIgnoreCase(fallback.scheme()) && own.host().equalsIgnoreCase(fallback.host())
                     && own.port() == fallback.port()) {
                 return own; // same origin: only its base path (unless overridden) differs
             }
             // Access sends actor credentials to the template's host: a document must not move one operation elsewhere.
-            warnings.add(new ImportWarning(location, "Operation server '" + url + "' is on another host than the API ("
+            warnings.add(new ImportWarning(location, "Server '" + url + "' is on another host than the API ("
                     + fallback.scheme() + "://" + fallback.host() + ":" + fallback.port()
                     + "); ignored, this template targets the API host. Edit the template to send it elsewhere."));
         }

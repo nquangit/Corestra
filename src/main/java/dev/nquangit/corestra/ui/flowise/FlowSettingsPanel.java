@@ -300,6 +300,7 @@ public final class FlowSettingsPanel extends JPanel {
     // -------------------------------------------------------------------------
 
     private void refresh() {
+        if (rulesHost != null) rulesHost.sync();
         if (variablesTable.isEditing()) return; // keep the cell being typed in
         FlowDefinition flow = controller.activeFlow();
         FlowRuleSet rules = flow == null ? FlowRuleSet.empty() : flow.rules();
@@ -516,6 +517,21 @@ public final class FlowSettingsPanel extends JPanel {
             close();
             controller.updateFlow(new FlowDefinition(flow.id(), flow.name(), flow.description(), flow.enabled(), flow.steps(),
                     now.withSharedRules(extract, inject), flow.aggregation(), flow.triggerConfig()));
+        }
+
+        /** After a flow change (import, undo, another view): the open page reacts now, not on its next Save. */
+        void sync() {
+            RuleEditorPage current = page;
+            if (current == null) return;
+            FlowDefinition flow = editedFlow();
+            if (flow == null) {
+                if (!current.dirty()) close();
+                else current.showProblem("The flow of this rule was deleted or replaced (import, undo) while you were "
+                        + "editing it; it cannot be saved.", null);
+            } else if (current.session.ruleId() != null && !hasRule(flow.rules(), current.session.ruleId())) {
+                if (!current.dirty()) close();
+                else gone(current);
+            }
         }
 
         private void gone(RuleEditorPage current) {
