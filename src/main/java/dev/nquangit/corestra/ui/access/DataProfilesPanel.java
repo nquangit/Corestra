@@ -135,7 +135,7 @@ final class DataProfilesPanel extends JPanel implements AccessTabPanel {
     private static final class DataProfileFormPanel extends JPanel {
         private final JTextField name = new JTextField();
         private final JComboBox<ComboItem> owner = new JComboBox<>();
-        private final JCheckBox enabled = new JCheckBox("Enabled", true);
+        private final JCheckBox enabled = new dev.nquangit.corestra.ui.component.SwitchBox("Enabled", true);
         private final KeyValueTablePanel values;
 
         DataProfileFormPanel(AccessUiController controller, DataProfileFormModel model) {

@@ -13,7 +13,7 @@ import java.util.Set;
  */
 public final class SwitchCells {
     private static final String INSTALLED = "corestra.switchCells";
-    private static final Set<String> SWITCH_COLUMNS = Set.of("on", "enabled", "active", "enable");
+    private static final Set<String> SWITCH_COLUMNS = Set.of("on", "enabled", "active", "enable", "apply on live target");
 
     private SwitchCells() {
     }

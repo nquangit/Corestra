@@ -1367,7 +1367,7 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
         private final JTextField environment = new JTextField(12);
         private final JComboBox<ExpectedResult> expected = EnumLabels.combo(ExpectedResult.values());
         private final JComboBox<AccessUi.Option> evaluationProfile;
-        private final JCheckBox enabled = new JCheckBox("Enabled", true);
+        private final JCheckBox enabled = new dev.nquangit.corestra.ui.component.SwitchBox("Enabled", true);
         private final JComboBox<SetupMode> setupMode = EnumLabels.combo(SetupMode.values());
         private final JComboBox<AccessUi.Option> setupFlow;
         private final JComboBox<AccessUi.Option> untilBeforeStep = new JComboBox<>();
@@ -1379,9 +1379,9 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
         private final JComboBox<AccessUi.Option> teardownFlow;
         private final JComboBox<TeardownAuthBinding> teardownAuthBinding = EnumLabels.combo(TeardownAuthBinding.values());
         private final JComboBox<AccessUi.Option> teardownAuthProfile;
-        private final JCheckBox teardownRunOnSuccess = new JCheckBox("Run on success", true);
-        private final JCheckBox teardownRunOnFailure = new JCheckBox("Run on failure");
-        private final JCheckBox teardownRunOnSkipped = new JCheckBox("Run on skipped");
+        private final JCheckBox teardownRunOnSuccess = new dev.nquangit.corestra.ui.component.SwitchBox("Run on success", true);
+        private final JCheckBox teardownRunOnFailure = new dev.nquangit.corestra.ui.component.SwitchBox("Run on failure");
+        private final JCheckBox teardownRunOnSkipped = new dev.nquangit.corestra.ui.component.SwitchBox("Run on skipped");
         private final PostChecksTablePanel postChecks;
         private final JComponent setupPage;
         private final JComponent teardownPage;

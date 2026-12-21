@@ -224,7 +224,7 @@ final class FlowTargetsPanel extends JPanel implements AccessTabPanel {
                 target.targetStepId());
         JComboBox<FlowTargetRunMode> runMode = EnumLabels.combo(FlowTargetRunMode.values());
         runMode.setSelectedItem(target.runMode());
-        JCheckBox enabled = new JCheckBox("Enabled", target.enabled());
+        JCheckBox enabled = new dev.nquangit.corestra.ui.component.SwitchBox("Enabled", target.enabled());
         JPanel form = AccessUi.grid(2,
                 "Name", name, "Run mode", runMode,
                 "Target step", step, "", enabled);

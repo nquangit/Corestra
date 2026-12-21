@@ -51,11 +51,11 @@ final class TargetRuleForm extends JPanel {
     private boolean loading;
     private Consumer<TargetRule> onCommit = rule -> { };
     final JTextField nameField = new JTextField(12);
-    final JCheckBox enabledBox = new JCheckBox("Enabled");
+    final JCheckBox enabledBox = new dev.nquangit.corestra.ui.component.SwitchBox("Enabled");
     final JComboBox<String> matchMode = new JComboBox<>(new String[]{ANY, GLOB, REGEX});
     final JTextField matchField = new JTextField(12);
     final JTextField connectField = new JTextField(16);
-    final JCheckBox pathBox = new JCheckBox("Take path + query from the URL");
+    final JCheckBox pathBox = new dev.nquangit.corestra.ui.component.SwitchBox("Take path + query from the URL");
     final JComboBox<String> hostMode = new JComboBox<>(HOST_LABELS);
     final JTextField hostField = new JTextField(12);
     final JComboBox<String> sniMode = new JComboBox<>(SNI_LABELS);

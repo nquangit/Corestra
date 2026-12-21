@@ -69,8 +69,8 @@ public final class FlowSettingsPanel extends JPanel {
     final JTable targetTable = table(targetModel);
     private boolean refreshing;
     private final JComboBox<dev.nquangit.corestra.flow.OrganizerLogMode> organizerLog = OrganizerLogControl.flowSelector();
-    final JCheckBox flowEnabledBox = new JCheckBox("Enable this flow");
-    final JCheckBox sessionHandlingBox = new JCheckBox("Register as session-handling prerequisite");
+    final JCheckBox flowEnabledBox = new dev.nquangit.corestra.ui.component.SwitchBox("Enable this flow");
+    final JCheckBox sessionHandlingBox = new dev.nquangit.corestra.ui.component.SwitchBox("Register as session-handling prerequisite");
     private final JComponent rulesPage;
     /** Shared rules page: the tables, or the inline rule editor (as on Flowise steps). */
     final RulesHost rulesHost;

@@ -137,7 +137,7 @@ final class EvaluationProfilesPanel extends JPanel implements AccessTabPanel {
     /** The drawer form: General plus one structured rule table per list. */
     static final class EvaluationProfileForm {
         private final JTextField name = new JTextField(24);
-        private final JCheckBox enabled = new JCheckBox("Enabled", true);
+        private final JCheckBox enabled = new dev.nquangit.corestra.ui.component.SwitchBox("Enabled", true);
         private final PipeRowsEditor allowIndicators = new PipeRowsEditor(INDICATORS, "No allow indicators.");
         private final PipeRowsEditor denyIndicators = new PipeRowsEditor(INDICATORS, "No deny indicators.");
         private final PipeRowsEditor sensitiveRules = new PipeRowsEditor(SENSITIVE, "No sensitive fields.");

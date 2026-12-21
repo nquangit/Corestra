@@ -28,7 +28,7 @@ public final class AwsSigV4Form extends JPanel {
     private final JTextField service = field("awsService", 14);
     private final JTextField signedHeaders = field("awsSignedHeaders", 20);
     private final JComboBox<String> payload = new JComboBox<>(new String[]{"signed", "unsigned"});
-    private final JCheckBox contentSha256 = new JCheckBox("Send X-Amz-Content-Sha256");
+    private final JCheckBox contentSha256 = new SwitchBox("Send X-Amz-Content-Sha256");
 
     /** Creates a form populated from a {@code key=value} block. */
     public AwsSigV4Form(String configText) {

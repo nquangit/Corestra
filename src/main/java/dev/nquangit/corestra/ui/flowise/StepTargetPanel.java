@@ -35,8 +35,8 @@ public final class StepTargetPanel extends JPanel {
     private final FlowWorkspaceController controller;
     final JLabel title = new JLabel(" ");
     final StatusPill source = new StatusPill("Captured", UiPalette.Tone.MUTED);
-    final JCheckBox overrideBox = new JCheckBox("Override the target for this step");
-    final JCheckBox useFlowBox = new JCheckBox("Use the flow target on this step");
+    final JCheckBox overrideBox = new dev.nquangit.corestra.ui.component.SwitchBox("Override the target for this step");
+    final JCheckBox useFlowBox = new dev.nquangit.corestra.ui.component.SwitchBox("Use the flow target on this step");
     final WrappedText status = new WrappedText("No step selected.", 420) {
         @Override public Color getForeground() { return UiPalette.muted(); }
     };

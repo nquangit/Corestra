@@ -62,7 +62,7 @@ final class FlowToolbar extends JPanel {
     final JButton runFromHere = StyledButton.neutral("Run from here");
     final JButton render = StyledButton.neutral("Render");
     final JButton stop = StyledButton.danger("■ Stop");
-    final javax.swing.JCheckBox strict = new javax.swing.JCheckBox("Strict");
+    final javax.swing.JCheckBox strict = new dev.nquangit.corestra.ui.component.SwitchBox("Strict");
     final JButton context = StyledButton.neutral("Context: none ▾");
     final StyledButton status = StyledButton.ghost("");
     private final java.util.function.BiConsumer<String, Map<String, ManualRunProgress.Status>> progressSink;

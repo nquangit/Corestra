@@ -142,8 +142,8 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private StoredRequestTemplate displayedTemplate;
     private final StepListPanel steps;
     private final JLayer<JPanel> stepLayer;
-    private final JCheckBox keepVariables = new JCheckBox("Keep variables when changing session");
-    private final JCheckBox applyInjectRules = new JCheckBox("Apply inject rules for this request", true);
+    private final JCheckBox keepVariables = new dev.nquangit.corestra.ui.component.SwitchBox("Keep variables when changing session");
+    private final JCheckBox applyInjectRules = new dev.nquangit.corestra.ui.component.SwitchBox("Apply inject rules for this request", true);
     private JTabbedPane details;
     /** Steps over the detail tabs (Variables · Rules); view kept per flow. */
     private final StepDetailColumn leftColumn;
@@ -509,7 +509,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
                 .free("Type an origin (scheme://host:port), then Enter").splitOnWhitespace(true).validator(ManualTestingPanel::originError);
         originChoice.setName("manualOptionOrigins");
         originChoice.setValues(originList(origins.getText()));
-        JCheckBox keepChoice = new JCheckBox("Keep variables when an actor's session changes", keepVariables.isSelected());
+        JCheckBox keepChoice = new dev.nquangit.corestra.ui.component.SwitchBox("Keep variables when an actor's session changes", keepVariables.isSelected());
         keepChoice.setName("manualOptionKeep");
         JComboBox<ManualSwapDialog.OpenTab> tabChoice = new JComboBox<>(ManualSwapDialog.OpenTab.values());
         tabChoice.setName("manualOptionBreakpointTab"); tabChoice.setSelectedItem(breakpointTab());
@@ -1595,7 +1595,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         profiles.add(new JLabel("Auth profile")); profiles.add(auth); profiles.add(new JLabel("Data profile")); profiles.add(data);
         JPanel sessionRow = new JPanel(new GridLayout(0, 2, 6, 4));
         sessionRow.add(new JLabel("Session")); sessionRow.add(session);
-        JCheckBox strip = new JCheckBox("Strip captured identity", lane.stripIdentity());
+        JCheckBox strip = new dev.nquangit.corestra.ui.component.SwitchBox("Strip captured identity", lane.stripIdentity());
         strip.setToolTipText("Before this actor's session is applied, remove the Authorization header, token query parameters and"
                 + " session-like cookies of the captured request (as an Anonymous profile does); CSRF and other cookies stay");
         sessionRow.add(new JLabel("")); sessionRow.add(strip);
