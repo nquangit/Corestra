@@ -95,6 +95,42 @@ class AnonymousSessionTest {
     }
 
     @Test
+    void requestsDoNotRewriteTheAnonymousProfileOrNotifyEachTime() {
+        SessionManager manager = setup(true);
+        SessionProfile profile = anonymousSession(manager);
+        manager.prepareInjectionRules(profile, LinkedSessionAuthTest.context());
+        SessionProfile afterFirst = sessions.profile(profile.id()).orElseThrow();
+        List<SessionProfileChangeEvent> events = new java.util.ArrayList<>();
+        manager.addProfileChangeListener(events::add);
+
+        for (int i = 0; i < 3; i++) manager.prepareInjectionRules(profile, LinkedSessionAuthTest.context());
+
+        assertSame(afterFirst, sessions.profile(profile.id()).orElseThrow(), "the profiles document is not written again");
+        assertTrue(events.isEmpty(), events.toString());
+    }
+
+    @Test
+    void unchangedStateIsNotSavedAgain() {
+        sessions.saveProfile(SessionProfile.general());
+        SessionProfile general = sessions.profile(SessionProfile.GENERAL_ID).orElseThrow();
+        assertSame(general, sessions.updateState(SessionProfile.GENERAL_ID, state -> state).orElseThrow());
+    }
+
+    @Test
+    void savingAProfileFromAFormKeepsTheStateStoredMeanwhile() {
+        SessionManager manager = setup(true);
+        sessions.saveProfile(SessionProfile.general());
+        SessionProfile form = sessions.profile(SessionProfile.GENERAL_ID).orElseThrow(); // the form's copy
+        sessions.updateState(SessionProfile.GENERAL_ID, ignored -> new SessionState(Map.of("token", "fresh"), 5, 0, 5));
+
+        manager.saveProfile(form.withEnabled(!form.enabled()));
+
+        SessionProfile saved = sessions.profile(SessionProfile.GENERAL_ID).orElseThrow();
+        assertEquals(!form.enabled(), saved.enabled());
+        assertEquals("fresh", saved.state().values().get("token"), "the form's old state must not overwrite a new token");
+    }
+
+    @Test
     void worksWhileTheProviderIsDisabled() {
         SessionManager manager = setup(false);
         SessionInjectionPlan plan = manager.prepareInjectionRules(anonymousSession(manager), LinkedSessionAuthTest.context());

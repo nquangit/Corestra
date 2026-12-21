@@ -92,6 +92,9 @@ public final class ProjectSerializer {
         root.set("sessions", objectMapper.valueToTree(
                 new SessionProfilesDocument(sessionProfilesForMode(doc.sessionProfiles(), exportMode))));
         root.set("watches", objectMapper.valueToTree(watchesForMode(doc.watches(), exportMode)));
+        if (exportMode != ExportMode.FULL_EXPORT) {
+            FlowExportSanitizer.redactTransformKeys(root, exportMode == ExportMode.EXCLUDE_SECRETS);
+        }
         return writeJson(root);
     }
 
@@ -139,14 +142,23 @@ public final class ProjectSerializer {
     }
 
     /**
-     * Serializes selected flows as a flow-only document.
+     * Serializes selected flows as a flow-only document with every value (no sanitizing).
      *
      * @param flows flow definitions
      * @return serialized flow JSON
      */
     public String serializeFlows(List<FlowDefinition> flows) {
+        return serializeFlows(flows, ExportMode.FULL_EXPORT);
+    }
+
+    /** Serializes flows as a flow-only document, sanitized like a project export of the same mode. */
+    public String serializeFlows(List<FlowDefinition> flows, ExportMode exportMode) {
         Objects.requireNonNull(flows, "flows");
-        return flowSerializer.serialize(flows);
+        if (exportMode == ExportMode.FULL_EXPORT) return flowSerializer.serialize(flows);
+        ObjectNode root = flowSerializer.wrapWithCurrentVersion(
+                flowSerializer.objectMapper().valueToTree(flowsForMode(flows, exportMode)));
+        FlowExportSanitizer.redactTransformKeys(root, exportMode == ExportMode.EXCLUDE_SECRETS);
+        return flowSerializer.writeJson(root);
     }
 
     /**

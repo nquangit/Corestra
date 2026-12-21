@@ -783,7 +783,8 @@ public final class ValueTransformService {
         }
     }
 
-    private static String safeSpecification(String specification) {
+    /** {@code specification} with an hmac/hmacBase64 key replaced by {@code <redacted>} (errors, sanitized exports). */
+    public static String safeSpecification(String specification) {
         String stripped = specification.stripLeading();
         String operation = operationOf(stripped);
         if (!operation.equalsIgnoreCase("hmac") && !operation.equalsIgnoreCase("hmacBase64")) return specification;

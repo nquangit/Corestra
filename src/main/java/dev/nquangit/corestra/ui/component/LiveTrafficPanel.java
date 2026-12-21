@@ -51,7 +51,15 @@ public final class LiveTrafficPanel extends JPanel implements javax.swing.Scroll
             .addSegment(Mode.OFF, "Off", "Failure matches leave the response untouched")
             .addSegment(Mode.RELOGIN, "Re-login only", "Re-login, but never resend the failed request")
             .addSegment(Mode.RESEND, "Re-login + resend", "Re-login, then resend the failed request once if its method is allowed");
-    private final JLabel modeNote = muted("Once per session generation · 30 s cooldown after a failed re-login.");
+    private final JLabel modeNote = muted("Once per session generation · failed or useless logins back off (30 s to 5 min).");
+    private final SegmentedControl<LiveResendPolicy.NotReady> notReady = new SegmentedControl<LiveResendPolicy.NotReady>()
+            .addSegment(LiveResendPolicy.NotReady.BLOCK, "Corestra response",
+                    "Burp gets a 503 from Corestra naming the session and the reason; nothing reaches the target (default)")
+            .addSegment(LiveResendPolicy.NotReady.DROP, "Drop", "The request is dropped; nothing reaches the target")
+            .addSegment(LiveResendPolicy.NotReady.SEND, "Send anyway",
+                    "The request goes out with whatever identity it carries (captured or stale), with a WARN in Log");
+    private final JCheckBox stripIdentity = new JCheckBox("Strip captured identity before injecting this user's session");
+    private final JComponent stripSection;
     private final JPanel chipsHolder = new JPanel(new BorderLayout());
     private final JLabel methodsNote = muted(" ");
     private final List<JButton> quickButtons = new ArrayList<>();
@@ -121,7 +129,23 @@ public final class LiveTrafficPanel extends JPanel implements javax.swing.Scroll
         patterns.add(patternButtons, BorderLayout.CENTER);
         patterns.add(tester, BorderLayout.SOUTH);
 
+        notReady.addChangeListener(value -> { if (!loading) onChange.run(); });
+        stripIdentity.setOpaque(false);
+        stripIdentity.addActionListener(e -> { if (!loading) onChange.run(); });
+        JPanel stripRow = flow();
+        stripRow.add(stripIdentity);
+        stripSection = Section.of("Captured identity",
+                "On: cookies and headers the request was captured with (this provider's names and the usual session"
+                        + " names) are removed before this user's session is injected, so a request captured as Alice and"
+                        + " sent as Bob does not keep Alice's cookies. Off: only the names the rules set are replaced.",
+                stripRow);
+        JPanel notReadyRow = flow();
+        notReadyRow.add(notReady);
         add(Section.stack(
+                Section.of("When the session is not ready",
+                        "Login failing or paused, or a value the injection rules need is missing. Default: a Corestra"
+                                + " response, so the captured or stale identity is never sent.", notReadyRow),
+                stripSection,
                 Section.of("Re-login on live failure",
                         "When a response the Session Handler handles matches a Failure rule.", modeRow),
                 Section.of("Resend after re-login",
@@ -146,6 +170,8 @@ public final class LiveTrafficPanel extends JPanel implements javax.swing.Scroll
             lastMethods = stored.isEmpty() ? LiveResendPolicy.DEFAULT_METHODS : stored;
             mode.setSelected(!reloginOn ? Mode.OFF : shown.methods().isEmpty() ? Mode.RELOGIN : Mode.RESEND);
             rebuildPatterns(PathPatterns.split(shown.ignorePathRegex()));
+            notReady.setSelected(shown.notReady());
+            stripIdentity.setSelected(shown.stripCapturedIdentity());
         } finally {
             loading = false;
         }
@@ -204,7 +230,23 @@ public final class LiveTrafficPanel extends JPanel implements javax.swing.Scroll
         }
         List<String> stored = mode() == Mode.RELOGIN ? List.of()
                 : anyMethod ? List.of(LiveResendPolicy.ANY_METHOD) : methods.getValues();
-        return new LiveResendPolicy(stored, PathPatterns.join(rows));
+        return new LiveResendPolicy(stored, PathPatterns.join(rows), notReady.getSelected(),
+                stripSection.isVisible() && stripIdentity.isSelected());
+    }
+
+    /** Shows the "Captured identity" option (Auth Providers; a standalone profile has no user to strip for). */
+    public void setStripIdentityShown(boolean shown) {
+        stripSection.setVisible(shown);
+    }
+
+    /** The not-ready control (tests, focus). */
+    public SegmentedControl<LiveResendPolicy.NotReady> notReadyControl() {
+        return notReady;
+    }
+
+    /** The "Strip captured identity" box (tests, focus). */
+    public JCheckBox stripIdentityBox() {
+        return stripIdentity;
     }
 
     /** The pattern rows as shown, including text still being typed. */
@@ -345,6 +387,8 @@ public final class LiveTrafficPanel extends JPanel implements javax.swing.Scroll
     private void refreshState() {
         boolean methodsOn = editable && mode() != Mode.OFF;
         mode.setEnabled(editable);
+        notReady.setEnabled(editable);
+        stripIdentity.setEnabled(editable);
         methods.setEnabled(methodsOn);
         quickButtons.forEach(b -> b.setEnabled(methodsOn));
         methodsNote.setText(mode() == Mode.OFF ? "Not used while re-login is Off."

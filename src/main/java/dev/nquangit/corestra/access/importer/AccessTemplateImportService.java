@@ -9,6 +9,8 @@ import java.util.Objects;
  * Dispatches access template imports to the importer matching the selected format.
  */
 public final class AccessTemplateImportService implements AccessTemplateImporter {
+    private static final java.util.regex.Pattern YAML_ROOT =
+            java.util.regex.Pattern.compile("(?m)^[\"']?(?:openapi|swagger)[\"']?\\s*:");
     private final OpenApiAccessTemplateImporter openApiImporter;
     private final PostmanAccessTemplateImporter postmanImporter;
 
@@ -49,13 +51,8 @@ public final class AccessTemplateImportService implements AccessTemplateImporter
                 : source.format();
         ImportSource resolvedSource = new ImportSource(source.name(), source.content(), format);
         return switch (format) {
-            case OPENAPI_JSON, SWAGGER_JSON -> openApiImporter.importTemplates(resolvedSource, options);
+            case OPENAPI_JSON, OPENAPI_YAML, SWAGGER_JSON -> openApiImporter.importTemplates(resolvedSource, options);
             case POSTMAN_COLLECTION_JSON -> postmanImporter.importTemplates(resolvedSource, options);
-            case OPENAPI_YAML -> new ImportResult(
-                    List.of(),
-                    List.of(),
-                    List.of(new ImportError(source.name(), "OpenAPI YAML import is deferred in PR 22; use JSON input.")),
-                    1);
             case AUTO_DETECT -> new ImportResult(
                     List.of(),
                     List.of(),
@@ -66,6 +63,9 @@ public final class AccessTemplateImportService implements AccessTemplateImporter
 
     private ImportFormat detectFormat(String content) {
         String text = content == null ? "" : content.strip();
+        if (!text.startsWith("{") && YAML_ROOT.matcher(text).find()) {
+            return ImportFormat.OPENAPI_YAML;
+        }
         if (text.contains("\"item\"") && text.contains("\"request\"")) {
             return ImportFormat.POSTMAN_COLLECTION_JSON;
         }
@@ -74,9 +74,6 @@ public final class AccessTemplateImportService implements AccessTemplateImporter
         }
         if (text.contains("\"openapi\"")) {
             return ImportFormat.OPENAPI_JSON;
-        }
-        if (text.startsWith("openapi:") || text.contains("\nopenapi:")) {
-            return ImportFormat.OPENAPI_YAML;
         }
         return ImportFormat.AUTO_DETECT;
     }

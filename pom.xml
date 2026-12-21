@@ -60,6 +60,11 @@
             <groupId>com.fasterxml.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
         </dependency>
+        <dependency>
+            <!-- OpenAPI YAML import; SnakeYAML is relocated in the shaded jar. -->
+            <groupId>com.fasterxml.jackson.dataformat</groupId>
+            <artifactId>jackson-dataformat-yaml</artifactId>
+        </dependency>
 
         <dependency>
             <groupId>org.junit.jupiter</groupId>
@@ -169,6 +174,10 @@
                                 <relocation>
                                     <pattern>com.google.zxing</pattern>
                                     <shadedPattern>dev.nquangit.corestra.shaded.zxing</shadedPattern>
+                                </relocation>
+                                <relocation>
+                                    <pattern>org.yaml.snakeyaml</pattern>
+                                    <shadedPattern>dev.nquangit.corestra.shaded.snakeyaml</shadedPattern>
                                 </relocation>
                                 <relocation>
                                     <pattern>org.slf4j</pattern>

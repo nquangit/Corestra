@@ -46,6 +46,13 @@ public final class ManualLaneStore {
         return List.of(new ManualLane(id, "A1", legacy.authProfileId(), legacy.dataProfileId(), ManualRunOptions.Mode.SCOPED, ""));
     }
 
+    /** True when the flow still has only its default placeholder actor (nothing stored, no legacy profiles). */
+    public synchronized boolean untouched(String flowId) {
+        if (lanes.containsKey(flowId)) return false;
+        var legacy = new ManualProfileSelections(data).get(flowId);
+        return legacy.authProfileId().isEmpty() && legacy.dataProfileId().isEmpty();
+    }
+
     /** Validates then saves; an empty list removes the flow's entry. */
     public synchronized void put(String flowId, List<ManualLane> next) {
         List<ManualLane> copy = List.copyOf(next == null ? List.of() : next);

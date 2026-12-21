@@ -163,7 +163,11 @@ public final class SessionProfileRepository {
      */
     public synchronized Optional<SessionProfile> updateState(String id, UnaryOperator<SessionState> update) {
         Objects.requireNonNull(update, "update");
-        return profile(id).map(current -> saveProfile(current.withState(update.apply(current.state()))));
+        return profile(id).map(current -> {
+            SessionState next = update.apply(current.state());
+            // Unchanged state is not written again: live traffic calls this per response.
+            return next.equals(current.state()) ? current : saveProfile(current.withState(next));
+        });
     }
 
     /** Removes all persisted profiles and restores the in-memory default General profile. */

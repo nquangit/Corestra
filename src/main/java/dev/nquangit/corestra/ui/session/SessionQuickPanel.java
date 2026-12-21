@@ -196,6 +196,8 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
                     "Session profiles inject and refresh sessions on live Burp traffic. Create one in Session Handler.", open));
         } else {
             long now = System.currentTimeMillis();
+            sessions.requestedWhileOff().forEach((id, value) -> profiles.stream().filter(p -> p.id().equals(id))
+                    .findFirst().ifPresent(profile -> rows.add(enableOffer(profile, value))));
             for (SessionProfile profile : profiles) {
                 Row row = new Row(profile, now);
                 rowsById.put(profile.id(), row);
@@ -204,6 +206,40 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
         }
         rows.revalidate();
         rows.repaint();
+    }
+
+    /** "Enable Bob's session?": live requests named a profile that is off; Corestra answered them instead of sending. */
+    private JComponent enableOffer(SessionProfile profile, String headerValue) {
+        JPanel offer = new JPanel(new BorderLayout(6, 0));
+        offer.setAlignmentX(Component.LEFT_ALIGNMENT);
+        offer.setBackground(UiPalette.Tone.WARN.background());
+        offer.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, UiPalette.hairline()),
+                BorderFactory.createEmptyBorder(6, 8, 6, 6)));
+        JLabel text = new JLabel(ChooserPopup.clip("Enable " + profile.name() + "'s session? Requests with "
+                + SessionManager.ACTOR_HEADER + ": " + headerValue + " are stopped while it is off.", 110));
+        text.setToolTipText(Tooltips.text("Corestra answered those requests with a 503 instead of sending them as another"
+                + " user. Enable turns the Session profile on; the next request logs in if needed."));
+        offer.add(text, BorderLayout.CENTER);
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
+        buttons.setOpaque(false);
+        JButton enable = StyledButton.primary("Enable");
+        enable.setName("enable-offer:" + profile.id());
+        enable.addActionListener(event -> {
+            sessions.profiles().stream().filter(p -> p.id().equals(profile.id())).findFirst()
+                    .ifPresent(current -> sessions.saveProfile(current.withEnabled(true)));
+            Toast.success(this, profile.name() + "'s session is on");
+            refresh();
+        });
+        JButton dismiss = StyledButton.ghost("Dismiss");
+        dismiss.addActionListener(event -> {
+            sessions.dismissRequestedWhileOff(profile.id());
+            refresh();
+        });
+        buttons.add(enable);
+        buttons.add(dismiss);
+        offer.add(buttons, BorderLayout.EAST);
+        offer.setMaximumSize(new Dimension(Integer.MAX_VALUE, offer.getPreferredSize().height));
+        return offer;
     }
 
     /** The pill text and tone for one profile. */
@@ -249,6 +285,21 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
 
     JCheckBox liveSwitch() {
         return liveSwitch;
+    }
+
+    /** The Enable button of the "Enable X's session?" offer, or null without one. */
+    JButton enableOfferButton(String profileId) {
+        for (Component offer : rows.getComponents()) {
+            if (!(offer instanceof JPanel panel) || panel instanceof Row) continue;
+            for (Component part : panel.getComponents()) {
+                if (part instanceof JPanel buttons) {
+                    for (Component button : buttons.getComponents()) {
+                        if (("enable-offer:" + profileId).equals(button.getName())) return (JButton) button;
+                    }
+                }
+            }
+        }
+        return null;
     }
 
     /** One profile. */

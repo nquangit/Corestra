@@ -79,6 +79,18 @@ Corestra is shown, opens top-centre; also the search button at the top of the ra
   `HEALTH_CHANGED`): failed on-demand/live/scheduled logins, a resent request that still matches a failure rule
   (`checkResentResponse`) or ≥5 re-logins/min back off 30 s doubling to 5 min, paused after 5 in a row; pill
   `healthStatus` + "Retry now"; rail note via `setAlertListener` (bootstrap; replaces `setPausedListener`).
+  Fail-closed: `SessionInjectionPlan.notReady` (login failed / backing off with an expired session / rule without value,
+  profiles with authentication only) → `LiveResendPolicy.notReady` BLOCK (default, `RequestToBeSentAction.spoof` 503
+  "Corestra: session … not ready") | DROP | SEND. An `X-Corestra-User` no enabled profile matches never falls back to
+  General (`select` → none, `unmatchedActorProblem` → 503 + WARN; disabled profile → `requestedWhileOff` "Enable" offer).
+  `LiveResendPolicy.stripCapturedIdentity` (provider) prepends `AuthInjectionRuleRenderer.stripCapturedIdentityRule`.
+  `CorestraSessionHttpHandler.stripActorHeader` removes every copy (also `RoutingHttpClient`).
+  Hot path: `SessionProfileRepository.updateState` skips equal states; live extraction drops unchanged values; the
+  Anonymous marker keeps its first time; `rememberGeneration` tests captures outside the lock and only while
+  `setInheritingTriggers` says an inheriting Auto Trigger exists; the response snapshot is built lazily. Linked actor
+  writes (live extract, expire, clear) go through `AuthManager.updateState` (actor lock). `{{totp:}}` windows of the
+  send paths are reserved before the profile lock (`withReservedTotp`); listings render unguarded. `saveProfile`
+  keeps the stored state. Clear state runs off the EDT; `clearAllProfiles` waits ≤3 s per running login.
 - **Log** view (`ui.log.LogPanel`, rail) shows `diagnostics.CorestraLog`, the only runtime log — **never use `api.logging()`**
   (only exception: the "Corestra <version> loaded" line bootstrap writes to Burp's Extensions output). Levels ERROR/WARN/INFO/DEBUG; record level = Burp preference
   `corestra.log.level` (default INFO). Static helpers `CorestraLog.error/warn/info(area, source, message, details)`,
@@ -104,7 +116,10 @@ everything and registers tabs, context menus, the session-handling action and HT
   Testing engine (own repository document). Manual actor lanes: `manual.ManualLaneRunner` runs one range per
   lane through `ManualTestRunner.run(runId, …)` (whole range per lane, sequential or parallel); `ManualLane`/
   `ManualLaneStore` (key `corestra.manual.lanes`) persist lanes per flow; `ManualLane.validate` forbids two lanes
-  on one session (same FIXED profile, or >1 SCOPED/ASK). A lane may use another Auth Profile's Data Profile (cross-actor/IDOR;
+  on one session (same FIXED profile, or >1 SCOPED/ASK). `ManualLane.stripIdentity` → `ManualRunOptions.stripIdentity`: `ManualSessionHttpClient.prepare` applies a
+  `REQUEST_STRIP_IDENTITY` rule (default `IdentityScrubber` names) before the session. ＋ = `addChoices()` (people, then Anonymous profiles);
+  first ＋ on an untouched flow (`ManualLaneStore.untouched`) replaces A1; disabled linked Session profile → Enable & use / strip.
+  "Test as the other actors" (step menu, Compare cell menu) = copy variables + run step for all lanes + open Compare. A lane may use another Auth Profile's Data Profile (cross-actor/IDOR;
   listed last as "— data of <owner>", never dropped). Step rows follow the selected lane (`StepListPanel.setLaneExecutionStatuses(…, focusLane)`,
   per-lane pills); chips show `ManualRunProgress.shortSummary()` via `LaneBar.setSummaries`. UI: `ui.manual.LaneBar` chips; panel state keyed by
   `LaneKey(flowId, laneId)`, `runLanes` maps runId → lane (Flow Log filter, Watch resolver). Breakpoints:
@@ -554,7 +569,9 @@ Versioned JSON in `extensionData()` (`FlowSerializer` + `PersistenceMigrationSer
 at `<key>.quarantine` moves to `<key>.quarantine.<epoch millis>` first, newest `KEPT_OLDER` kept, `.at` = when the newest was
 moved); stored/imported documents are read with `persistence.StoredJson.mapper(what)` (fields from a newer jar are skipped
 with a WARN, unknown enum values still fail; the project send mode alone reads an unknown value as Standard);
-preferences in `preferences()`; `lastResponseRaw` is Base64. Project import/export
+preferences in `preferences()`; `lastResponseRaw` is Base64. Access document writes go through
+`access.persistence.DebouncedAccessPersistence` (1 s per burst, off the repository lock, flushed on unload); result/evidence texts longer
+than `AccessWorkspaceProjectRepository.STORED_TEXT_CAP` (256 K chars) are cut with a marker in the stored JSON only. Project import/export
 (`ProjectSerializer`) must keep secret sanitization (`FlowExportSanitizer`). New enum values are
 appended so existing documents keep loading; add round-trip tests for schema changes. Malformed
 stored documents are quarantined — don't overwrite valid user data with defaults.

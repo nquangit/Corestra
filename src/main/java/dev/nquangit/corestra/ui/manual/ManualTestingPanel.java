@@ -51,7 +51,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private final JComboBox<String> rightView = new JComboBox<>(new String[]{"Response", "Rendered"});
     private final JLabel renderedInfoLeft = new JLabel(), renderedInfoRight = new JLabel();
     private final JPanel leftCards = new JPanel(new CardLayout()), rightCards = new JPanel(new CardLayout());
-    private final JButton targetButton = new JButton("Target…");
+    private final JButton targetButton = StyledButton.neutral("Target…");
     /** Shown while a manual send waits for a fresh TOTP code; sends now with the current code instead. */
     private final JButton totpSendNow = StyledButton.primary("Send now");
     private int totpWaits;
@@ -204,6 +204,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         renderedRight = api.userInterface().createHttpRequestEditor(EditorOptions.READ_ONLY);
         prefs = api.persistence().preferences();
         compareView = new ManualCompareView(comparer, stepId -> guarded(() -> promoteStep(stepId)).run(), api.persistence().extensionData());
+        compareView.setTestAsOthers((stepId, laneId) -> guarded(() -> testAsOtherActors(stepId, laneId)).run());
         laneStore = new ManualLaneStore(api.persistence().extensionData());
         markStore = new ManualMarkStore(api.persistence().extensionData());
         laneRunner = new ManualLaneRunner(runner);
@@ -217,6 +218,8 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         steps.setBeforeDuplicate(() -> commitDisplayed(true)); // the copy must include unsaved editor text
         steps.setAddAction("Add request", guarded(this::addRequest));
         steps.addRowAction("Promote to Access Testing…", dev.nquangit.corestra.ui.component.MenuGroup.SUGGEST, step -> guarded(this::promote).run());
+        steps.addRowAction("Test as the other actors", dev.nquangit.corestra.ui.component.MenuGroup.RUN,
+                step -> guarded(() -> testAsOtherActors(step.id(), displayedLane)).run());
         settingsRepo = new dev.nquangit.corestra.persistence.ProjectSettingsRepository(api.persistence());
         flowTabs = new FlowTabsPanel(controller, api, new TabsHost());
         flowTabs.setName("manualFlowTabs");
@@ -715,7 +718,8 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         var copy = new ManualFlowImporter().copy(flow, source.flows());
         List<FlowDefinition> combined = new ArrayList<>(controller.flows()); combined.addAll(copy.flows());
         controller.replaceAll(combined); controller.setActiveFlow(copy.flows().getFirst());
-        status("Copied " + copy.flows().size() + " manual flow(s); " + copy.notices().size() + " injection rule(s) retained in Rules.");
+        status("Copied " + copy.flows().size() + " manual flow(s); " + copy.notices().size() + " injection rule(s) retained in Rules, "
+                + copy.inlined().size() + " static one(s) inlined.");
         showRetained(copy);
     }
 
@@ -736,13 +740,17 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
                 group.color(), false, copy.flows().stream().map(FlowDefinition::id).toList()))));
         List<FlowDefinition> combined = new ArrayList<>(controller.flows()); combined.addAll(copy.flows());
         controller.replaceAll(combined); controller.setActiveFlow(copy.flows().getFirst());
-        status("Copied group ‘" + name + "’: " + copy.flows().size() + " manual flow(s); " + copy.notices().size() + " injection rule(s) retained in Rules. Nothing was sent.");
+        status("Copied group ‘" + name + "’: " + copy.flows().size() + " manual flow(s); " + copy.notices().size() + " injection rule(s) retained in Rules, "
+                + copy.inlined().size() + " static one(s) inlined. Nothing was sent.");
         showRetained(copy);
     }
     private void showRetained(ManualFlowImporter.Result copy) {
-        if (copy.notices().isEmpty()) return;
-        JTextArea text = new JTextArea(String.join("\n", copy.notices()), 10, 70); text.setEditable(false); text.setCaretPosition(0);
-        MessageDialogs.showMessageDialog(this, new JScrollPane(text), "Manual copy: retained injection rules", JOptionPane.INFORMATION_MESSAGE);
+        if (copy.notices().isEmpty() && copy.inlined().isEmpty()) return;
+        List<String> lines = new ArrayList<>();
+        if (!copy.inlined().isEmpty()) { lines.add("Inlined into the request:"); lines.addAll(copy.inlined()); }
+        if (!copy.notices().isEmpty()) { if (!lines.isEmpty()) lines.add(""); lines.add("Retained in Rules:"); lines.addAll(copy.notices()); }
+        JTextArea text = new JTextArea(String.join("\n", lines), 10, 70); text.setEditable(false); text.setCaretPosition(0);
+        MessageDialogs.showMessageDialog(this, new JScrollPane(text), "Manual copy: injection rules", JOptionPane.INFORMATION_MESSAGE);
     }
 
     private void chooseSource() {
@@ -796,7 +804,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     /** Gives {@code toFlowId} the actors of {@code fromFlowId} under new lane ids (Watch and the log map runs to lane ids). */
     private void copyLanes(String fromFlowId, String toFlowId) {
         saveLanes(toFlowId, lanes(fromFlowId).stream().map(l -> new ManualLane(UUID.randomUUID().toString(), l.name(), l.authProfileId(),
-                l.dataProfileId(), l.sessionMode(), l.sessionProfileId())).toList());
+                l.dataProfileId(), l.sessionMode(), l.sessionProfileId(), l.stripIdentity())).toList());
     }
     private void deleteDraft(FlowDefinition flow) {
         var f = current(flow).orElse(null); if (f == null) return;
@@ -898,10 +906,12 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
                 SwingUtilities.invokeLater(() -> {
                     if (closed) return;
                     finishRun(flow, outcomes, progress, names, multi);
+                    Runnable after = afterRun; afterRun = null;
+                    if (after != null) after.run();
                     if (renderStep != null && rendered(outcomes) && !"Rendered".equals(leftView.getSelectedItem()) && !"Rendered".equals(rightView.getSelectedItem()))
                         setView("Rendered", "Response");
                 });
-            } catch (Exception e) { SwingUtilities.invokeLater(() -> { if (!closed) { progress.values().forEach(p -> p.finish(cancelled.get())); showProgress(); status("Stopped: " + e.getMessage()); } }); }
+            } catch (Exception e) { SwingUtilities.invokeLater(() -> { afterRun = null; if (!closed) { progress.values().forEach(p -> p.finish(cancelled.get())); showProgress(); status("Stopped: " + e.getMessage()); } }); }
             finally { activeThread.set(null); Thread.interrupted(); SwingUtilities.invokeLater(() -> { if (!closed) setRunning(false); }); }
         });
     }
@@ -1340,7 +1350,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         String data = lane.dataProfileId().isEmpty() ? "none" : datas.stream().filter(d -> d.id().equals(lane.dataProfileId()))
                 .findFirst().map(d -> d.name()).orElse("(missing)");
         String session = lane.sessionMode() == ManualRunOptions.Mode.NONE ? "—" : sessionLabel(lane);
-        return lane.name() + " · Auth " + auth + " · Data " + data + " · Session " + session;
+        return lane.name() + " · Auth " + auth + " · Data " + data + " · Session " + session + (lane.stripIdentity() ? " · captured identity stripped" : "");
     }
     private String laneDescription(ManualLane lane) {
         var auths = access.authProfiles(); var datas = access.dataProfiles();
@@ -1351,39 +1361,127 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         String owner = crossOwner(lane);
         if (owner != null) data += " (data of " + owner + ")";
         return "Auth: " + auth + " · Data: " + data + " · Session: " + sessionLabel(lane)
-                + (lane.sessionMode() == ManualRunOptions.Mode.SCOPED ? " (Session Handler scope)" : "");
+                + (lane.sessionMode() == ManualRunOptions.Mode.SCOPED ? " (Session Handler scope)" : "")
+                + (lane.stripIdentity() ? " · strips captured identity" : "");
     }
 
-    /** ＋ : a new lane for the first enabled Auth Profile no lane uses yet. */
+    /**
+     * ＋ : an actor for an Auth Profile no actor uses yet (a menu when there is a choice, Anonymous profiles last). On a
+     * flow that still has only its default actor, the first ＋ replaces that placeholder.
+     */
     void addLane() {
         if (displayedFlow == null) return;
         var lanes = lanes(displayedFlow);
-        if (lanes.size() >= ManualLane.MAX_LANES) throw new IllegalArgumentException("At most " + ManualLane.MAX_LANES + " actors per flow");
-        var used = lanes.stream().map(ManualLane::authProfileId).collect(java.util.stream.Collectors.toSet());
-        var auth = access.authProfiles().stream().filter(AuthProfile::enabled).filter(a -> !used.contains(a.id())).findFirst();
-        var names = lanes.stream().map(ManualLane::name).toList();
-        // The suggested Auth Profile's name, else the lowest unused "A<n>", so removals never produce duplicates.
-        String name;
-        if (auth.isPresent()) name = names.contains(auth.get().name()) ? dev.nquangit.corestra.util.Duplicates.copyName(auth.get().name(), names) : auth.get().name();
-        else { int n = 1; while (names.contains("A" + n)) n++; name = "A" + n; }
-        insertLane(ManualLane.forAuthProfile(name, auth.map(AuthProfile::id).orElse(""), "", sessions.profiles()), lanes.size(), "Added");
+        boolean placeholder = placeholder(displayedFlow);
+        if (!placeholder && lanes.size() >= ManualLane.MAX_LANES) throw new IllegalArgumentException("At most " + ManualLane.MAX_LANES + " actors per flow");
+        var free = addChoices();
+        if (free.size() <= 1) { addActor(free.isEmpty() ? null : free.getFirst(), placeholder); return; }
+        JPopupMenu menu = new JPopupMenu();
+        for (int i = 0; i < free.size(); i++) {
+            var auth = free.get(i);
+            if (i > 0 && auth.anonymous() && !free.get(i - 1).anonymous()) menu.addSeparator();
+            menu.add(menuItem(auth.name(), () -> addActor(auth, placeholder)));
+        }
+        menu.addSeparator();
+        menu.add(menuItem("Actor without Auth Profile", () -> addActor(null, placeholder)));
+        menu.show(laneBar.addButton(), 0, laneBar.addButton().getHeight());
     }
+    /** Enabled Auth Profiles no actor uses yet (all of them over the placeholder): people first, then Anonymous profiles. */
+    List<AuthProfile> addChoices() {
+        var lanes = lanes(displayedFlow);
+        var used = placeholder(displayedFlow) ? Set.<String>of() : lanes.stream().map(ManualLane::authProfileId).collect(java.util.stream.Collectors.toSet());
+        var free = access.authProfiles().stream().filter(AuthProfile::enabled).filter(a -> !used.contains(a.id())).toList();
+        return java.util.stream.Stream.concat(free.stream().filter(a -> !a.anonymous()), free.stream().filter(AuthProfile::anonymous)).toList();
+    }
+    /** The flow still has only its default actor, never configured or run. */
+    private boolean placeholder(String flowId) {
+        var lanes = lanes(flowId);
+        return lanes.size() == 1 && laneStore.untouched(flowId) && !states.containsKey(new LaneKey(flowId, lanes.getFirst().id()));
+    }
+    /** Adds (or, over the placeholder, replaces it with) an actor for {@code auth}; null = no Auth Profile. */
+    void addActor(AuthProfile auth, boolean replacePlaceholder) {
+        replacePlaceholder &= auth != null; // another blank actor would not replace anything
+        var names = replacePlaceholder ? List.<String>of() : lanes(displayedFlow).stream().map(ManualLane::name).toList();
+        // The Auth Profile's name, else the lowest unused "A<n>", so removals never produce duplicates.
+        String name;
+        if (auth != null) name = names.contains(auth.name()) ? dev.nquangit.corestra.util.Duplicates.copyName(auth.name(), names) : auth.name();
+        else { int n = 1; while (names.contains("A" + n)) n++; name = "A" + n; }
+        Boolean session = auth == null ? Boolean.TRUE : linkedSessionReady(auth);
+        if (session == null) return;
+        var lane = ManualLane.forAuthProfile(name, auth == null ? "" : auth.id(), "", sessions.profiles());
+        if (!session) lane = lane.withStripIdentity(true);
+        if (replacePlaceholder) {
+            var old = lanes(displayedFlow).getFirst();
+            dropRuntime(new LaneKey(displayedFlow, old.id()));
+            insertLane(lane, 0, "Replaced the default actor with", true);
+        } else insertLane(lane, lanes(displayedFlow).size(), "Added", false);
+    }
+    /**
+     * True when the Auth Profile's linked Session profile is enabled (or the user enabled it now); false = add without
+     * it, stripping the captured identity; null = cancelled. A disabled profile used to fall back to no session, so the
+     * request silently kept the capturer's cookies.
+     */
+    private Boolean linkedSessionReady(AuthProfile auth) {
+        var linked = sessions.linkedProfile(auth.id()).orElse(null);
+        if (linked == null || linked.enabled()) return Boolean.TRUE;
+        int choice = disabledSessionChoice.applyAsInt("‘" + linked.name() + "’, the Session profile of ‘" + auth.name() + "’, is disabled. "
+                + "Without it this actor has no session of its own, and its requests would keep the captured cookies and headers "
+                + "(the identity of whoever captured them).");
+        if (choice == 0) {
+            sessions.saveProfile(linked.withEnabled(true));
+            dev.nquangit.corestra.diagnostics.CorestraLog.info(dev.nquangit.corestra.diagnostics.CorestraLog.Area.MANUAL_TESTING, "Manual Testing",
+                    "Session profile enabled for a new actor: " + linked.name(), "");
+            return Boolean.TRUE;
+        }
+        return choice == 1 ? Boolean.FALSE : null;
+    }
+
+    /**
+     * "Test as the other actors": copies {@code referenceLaneId}'s non-identity variables to every other actor, runs
+     * {@code stepId} for all actors and opens Compare. Nothing is sent before Run starts.
+     */
+    void testAsOtherActors(String stepId, String referenceLaneId) {
+        if (running || displayedFlow == null) return;
+        var lanes = lanes(displayedFlow);
+        if (lanes.size() < 2) throw new IllegalArgumentException("Add another actor first (＋ on the actor bar)");
+        var flow = controller.activeFlow();
+        var step = flow == null ? null : flow.steps().stream().filter(s -> s.id().equals(stepId)).findFirst().orElse(null);
+        if (step == null) return;
+        controller.setSelectedStep(step);
+        if (referenceLaneId != null && !referenceLaneId.equals(displayedLane)) selectLane(referenceLaneId);
+        for (var lane : lanes) if (!lane.id().equals(displayedLane)) copyVariablesTo(lane.id());
+        if (runMode.getSelectedIndex() == 2) runMode.setSelectedIndex(0); // every actor
+        afterRun = () -> { if (rail != null && !rail.shown("Compare")) rail.toggle("Compare"); };
+        try { run(0); } catch (RuntimeException notStarted) { afterRun = null; throw notStarted; }
+    }
+    /** Asks what to do about a disabled linked Session profile: 0 Enable & use, 1 add stripping identity, else cancel. */
+    java.util.function.ToIntFunction<String> disabledSessionChoice = message -> {
+        Object[] options = {"Enable & use", "Add, strip captured identity", "Cancel"};
+        return MessageDialogs.showOptionDialog(this, message, "Session profile disabled", JOptionPane.DEFAULT_OPTION,
+                JOptionPane.WARNING_MESSAGE, null, options, options[0]);
+    };
+    /** Runs once on the EDT after the next run finished (e.g. open Compare); cleared when that run cannot start. */
+    private Runnable afterRun;
     void duplicateLane(String laneId) {
         var lanes = lanes(displayedFlow); var lane = lane(displayedFlow, laneId).orElseThrow();
         if (lanes.size() >= ManualLane.MAX_LANES) throw new IllegalArgumentException("At most " + ManualLane.MAX_LANES + " actors per flow");
         var copy = new ManualLane(UUID.randomUUID().toString(), dev.nquangit.corestra.util.Duplicates.copyName(lane.name(), lanes.stream().map(ManualLane::name).toList()),
-                lane.authProfileId(), lane.dataProfileId(), lane.sessionMode(), lane.sessionProfileId());
-        insertLane(copy, lanes.indexOf(lane) + 1, "Duplicated");
+                lane.authProfileId(), lane.dataProfileId(), lane.sessionMode(), lane.sessionProfileId(), lane.stripIdentity());
+        insertLane(copy, lanes.indexOf(lane) + 1, "Duplicated", false);
     }
     /** Two lanes must never share a session: a conflicting new lane starts without session injection, and says so. */
-    private void insertLane(ManualLane lane, int index, String verb) {
-        List<ManualLane> next = new ArrayList<>(lanes(displayedFlow)); next.add(index, lane);
-        String note = "";
+    private void insertLane(ManualLane lane, int index, String verb, boolean replaceFirst) {
+        List<ManualLane> next = new ArrayList<>(lanes(displayedFlow));
+        if (replaceFirst) next.removeFirst();
+        next.add(index, lane);
+        String note = lane.stripIdentity() ? " It strips the captured identity (no session of its own)." : "";
         try { ManualLane.validate(next); }
         catch (IllegalArgumentException conflict) {
-            lane = new ManualLane(lane.id(), lane.name(), lane.authProfileId(), lane.dataProfileId(), ManualRunOptions.Mode.NONE, "");
+            // No session of its own: strip the captured cookies/headers, or it would silently send as the capturer.
+            lane = new ManualLane(lane.id(), lane.name(), lane.authProfileId(), lane.dataProfileId(), ManualRunOptions.Mode.NONE, "", true);
             next.set(index, lane);
-            note = " It starts with no session injection (" + conflict.getMessage() + "); double-click its chip to choose a Session Profile.";
+            note = " It starts with no session injection and strips the captured identity (" + conflict.getMessage()
+                    + "); double-click its chip to choose a Session Profile.";
         }
         saveLanes(displayedFlow, next);
         selectLane(lane.id()); refreshLanes(); showProgress();
@@ -1416,7 +1514,9 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         if (!edited.id().equals(displayedLane)) selectLane(edited.id());
         var old = lane(displayedFlow, edited.id()).orElseThrow(() -> new IllegalArgumentException("Actor no longer exists"));
         var next = edited;
-        boolean sessionChanged = old.sessionMode() != next.sessionMode() || !old.sessionProfileId().equals(next.sessionProfileId());
+        // Stripping changes the identity the actor sends with, so it counts as a session change (fresh binding).
+        boolean sessionChanged = old.sessionMode() != next.sessionMode() || !old.sessionProfileId().equals(next.sessionProfileId())
+                || old.stripIdentity() != next.stripIdentity();
         Map<String, String> retained = sessionChanged && keepVariables.isSelected() ? editedVariables() : Map.of();
         var target = next;
         saveLanes(displayedFlow, lanes(displayedFlow).stream().map(l -> l.id().equals(target.id()) ? target : l).toList());
@@ -1440,11 +1540,12 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         if (key.equals(displayedKey())) return;
         Map<String, String> merged = new LinkedHashMap<>(laneVariables(key, lane));
         int copied = 0;
-        for (var e : source.entrySet()) if (!e.getKey().startsWith("credentials.") && !e.getKey().startsWith("auth.")) { merged.put(e.getKey(), e.getValue()); copied++; }
+        // static.* = Flow settings defaults from Copy to Manual Testing (e.g. a TOTP secret): never another actor's value.
+        for (var e : source.entrySet()) if (!e.getKey().startsWith("credentials.") && !e.getKey().startsWith("auth.") && !e.getKey().startsWith("static.")) { merged.put(e.getKey(), e.getValue()); copied++; }
         var state = states.get(key);
         states.put(key, state == null ? new ManualTestRunner.State(merged, Map.of(), Map.of(), lane.options(base()))
                 : new ManualTestRunner.State(merged, state.history(), state.binding(), state.options()));
-        status("Copied " + copied + " variable(s) to ‘" + lane.name() + "’ (credentials.* / auth.* skipped). No request was sent.");
+        status("Copied " + copied + " variable(s) to ‘" + lane.name() + "’ (credentials.* / auth.* / static.* skipped). No request was sent.");
     }
     private void showCopyMenu() {
         if (displayedFlow == null) return;
@@ -1474,6 +1575,10 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         profiles.add(new JLabel("Auth profile")); profiles.add(auth); profiles.add(new JLabel("Data profile")); profiles.add(data);
         JPanel sessionRow = new JPanel(new GridLayout(0, 2, 6, 4));
         sessionRow.add(new JLabel("Session")); sessionRow.add(session);
+        JCheckBox strip = new JCheckBox("Strip captured identity", lane.stripIdentity());
+        strip.setToolTipText("Before this actor's session is applied, remove the Authorization header, token query parameters and"
+                + " session-like cookies of the captured request (as an Anonymous profile does); CSRF and other cookies stay");
+        sessionRow.add(new JLabel("")); sessionRow.add(strip);
         JComponent form = dev.nquangit.corestra.ui.component.Section.stack(
                 dev.nquangit.corestra.ui.component.Section.of("Actor", null, identity),
                 dev.nquangit.corestra.ui.component.Section.of("Profiles", "Values loaded into this actor's variables: credentials.* / auth.* from the Auth profile, data.* from the Data profile.", profiles),
@@ -1483,7 +1588,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         while (FormDialogs.showForm(this, form, "Edit actor")) {
             try {
                 var s = (SessionItem) session.getSelectedItem();
-                updateLane(new ManualLane(lane.id(), name.getText(), choiceId(auth), choiceId(data), s.mode(), s.id()));
+                updateLane(new ManualLane(lane.id(), name.getText(), choiceId(auth), choiceId(data), s.mode(), s.id(), strip.isSelected()));
                 return;
             } catch (IllegalArgumentException | IllegalStateException invalid) {
                 MessageDialogs.showMessageDialog(this, invalid.getMessage(), "Invalid actor", JOptionPane.ERROR_MESSAGE);

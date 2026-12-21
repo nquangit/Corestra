@@ -50,6 +50,7 @@ public final class ManualCompareView extends JPanel implements AutoCloseable {
 
     private final Consumer<List<byte[]>> comparer;
     private final Consumer<String> promote;
+    private java.util.function.BiConsumer<String, String> testAsOthers;
     private final PersistedObject projectData;
     private final ExecutorService ownWorker = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "corestra-manual-compare"); t.setDaemon(true); return t; });
     /** Runs matrix/pair/export work; replaced in tests. */
@@ -443,8 +444,15 @@ public final class ManualCompareView extends JPanel implements AutoCloseable {
                 .item("Send this step's responses (all actors) to Comparer", () -> sendStep(selectedStepId())).group(dev.nquangit.corestra.ui.component.MenuGroup.RUN)
                 .item("Ignore a JSON path from this response…", () -> ignoreJsonPath(null))
                 .item("Promote to Access Testing…", () -> promote.accept(selectedStepId())).group(dev.nquangit.corestra.ui.component.MenuGroup.SUGGEST)
+                .item("Test this step as the other actors", () -> {
+                    if (testAsOthers != null && selectedStepId() != null)
+                        testAsOthers.accept(selectedStepId(), selectedLaneId() == null ? referenceId() : selectedLaneId());
+                }).group(dev.nquangit.corestra.ui.component.MenuGroup.RUN)
                 .install();
     }
+
+    /** "Test this step as the other actors" from a cell: (step id, the cell's actor = the reference whose variables are copied). */
+    public void setTestAsOthers(java.util.function.BiConsumer<String, String> action) { testAsOthers = action; }
 
     private void compareWith() {
         String step = selectedStepId(), right = selectedLaneId();
