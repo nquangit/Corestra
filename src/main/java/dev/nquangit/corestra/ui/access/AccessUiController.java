@@ -338,6 +338,16 @@ public final class AccessUiController {
     }
 
     /**
+     * Returns the kept runs of one matrix row, newest first.
+     *
+     * @param testCaseId matrix row id
+     * @return kept results, newest first
+     */
+    public List<AccessTestResult> resultHistory(String testCaseId) {
+        return repository.resultHistory(testCaseId);
+    }
+
+    /**
      * Returns the latest saved plan summary.
      *
      * @return latest plan summary, or empty

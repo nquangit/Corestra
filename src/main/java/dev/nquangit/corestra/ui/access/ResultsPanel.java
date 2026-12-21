@@ -20,6 +20,7 @@ import dev.nquangit.corestra.ui.component.UiPalette.Tone;
 import javax.swing.AbstractButton;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
+import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JFileChooser;
 import javax.swing.JLabel;
@@ -83,6 +84,9 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
     private final RawMessageView request;
     private final RawMessageView response;
     private final JTextArea postChecks = new JTextArea();
+    /** Kept runs of the selected row, newest first; the table lists only the latest run of each row. */
+    private final JComboBox<RunChoice> run = new JComboBox<>();
+    private boolean fillingRuns;
     private Map<String, String> names = Map.of();
 
     ResultsPanel(AccessUiController controller) {
@@ -116,6 +120,7 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
         RowActions.on(table).edit("Finding draft…", this::showFindingDraft).install();
         table.getSelectionModel().addListSelectionListener(event -> {
             if (!event.getValueIsAdjusting()) {
+                refreshRuns();
                 showEvidence();
             }
         });
@@ -142,7 +147,13 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
         JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         bar.add(filter);
         bar.add(search);
+        bar.add(new JLabel("Run"));
+        bar.add(run);
         bar.add(draft);
+        run.setToolTipText("Earlier runs of the selected row, newest first; the finding draft follows the run shown");
+        run.addActionListener(event -> {
+            if (!fillingRuns) showEvidence();
+        });
 
         JSplitPane evidenceSplit = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT,
                 Section.of("Request", null, request.panel()),
@@ -181,7 +192,7 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
     }
 
     private void showFindingDraft() {
-        String resultId = selectedResultId();
+        String resultId = shownResultId();
         if (resultId.isBlank()) {
             Toast.info(this, "Select a result first.");
             return;
@@ -267,7 +278,42 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
         }
         filter.revalidate();
         select(selected);
+        refreshRuns();
         showEvidence();
+    }
+
+    /** One kept run of the selected row in the Run picker. */
+    private record RunChoice(String id, String label) {
+        @Override
+        public String toString() {
+            return label;
+        }
+    }
+
+    private void refreshRuns() {
+        String shown = run.getSelectedItem() instanceof RunChoice choice ? choice.id() : "";
+        String testCaseId = selectedTestCaseId();
+        List<AccessTestResult> history = testCaseId.isBlank() ? List.of() : controller.resultHistory(testCaseId);
+        fillingRuns = true;
+        try {
+            run.removeAllItems();
+            for (int index = 0; index < history.size(); index++) {
+                AccessTestResult result = history.get(index);
+                run.addItem(new RunChoice(result.id(), "#" + (history.size() - index) + " · "
+                        + (result.finishedAtEpochMillis() == 0 ? "not finished"
+                        : FINISHED.format(Instant.ofEpochMilli(result.finishedAtEpochMillis())))
+                        + " · " + EnumLabels.label(result.verdict()) + (index == 0 ? " (latest)" : "")));
+                if (result.id().equals(shown)) run.setSelectedIndex(index);
+            }
+            run.setEnabled(history.size() > 1);
+        } finally {
+            fillingRuns = false;
+        }
+    }
+
+    /** The run whose evidence is shown: the one picked in Run, else the selected row's latest. */
+    private String shownResultId() {
+        return run.getSelectedItem() instanceof RunChoice choice ? choice.id() : selectedResultId();
     }
 
     private void applyFilter() {
@@ -287,7 +333,7 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
     }
 
     private void showEvidence() {
-        String resultId = selectedResultId();
+        String resultId = shownResultId();
         AccessEvidence evidence = resultId.isBlank() ? null : controller.evidenceByResultId(resultId).orElse(null);
         if (evidence == null) {
             request.setText("");
