@@ -73,6 +73,7 @@ public final class ThemeCoordinator {
                 undoBurp(c, "renderer", (old, now) -> !(old instanceof UIResource),
                         old -> c.setRenderer((ListCellRenderer<Object>) old));
             } else if (component instanceof JTable table) {
+                dev.nquangit.corestra.ui.component.SwitchCells.install(table);
                 undoBurp(table, "rowHeight", (old, now) -> old instanceof Integer o && now instanceof Integer n && o > n,
                         old -> table.setRowHeight((Integer) old));
             } else if (component instanceof JTextArea area) {

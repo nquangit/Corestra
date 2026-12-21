@@ -32,7 +32,9 @@ public class SwitchBox extends JCheckBox {
 
     private Rectangle track(int fontHeight) {
         Rectangle track = ActorAvatar.switchBounds(0, getHeight(), fontHeight);
-        track.x = getInsets().left;
+        String text = getText();
+        track.x = getHorizontalAlignment() == CENTER && (text == null || text.isEmpty())
+                ? (getWidth() - track.width) / 2 : getInsets().left; // centred in table cells
         return track;
     }
 
@@ -58,6 +60,10 @@ public class SwitchBox extends JCheckBox {
     protected void paintComponent(Graphics graphics) {
         Graphics2D g = (Graphics2D) graphics.create();
         try {
+            if (isOpaque()) { // table cell renderers
+                g.setColor(getBackground());
+                g.fillRect(0, 0, getWidth(), getHeight());
+            }
             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
             int fh = ActorAvatar.geometryFontHeight(this);

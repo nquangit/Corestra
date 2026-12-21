@@ -28,7 +28,7 @@ import java.util.Map;
  */
 final class RuleRowRenderer implements TableCellRenderer {
     /** Clicks left of this x hit the check box. */
-    static final int CHECK_WIDTH = 26;
+    static final int CHECK_WIDTH = 36;
 
     /**
      * One table row: a rule of the step ({@code shared} false), a Flow settings rule, or the sub-header ({@code rule} null).
@@ -54,7 +54,7 @@ final class RuleRowRenderer implements TableCellRenderer {
     }
 
     private final JPanel row = new JPanel(new BorderLayout(4, 0));
-    private final JCheckBox box = new JCheckBox();
+    private final JCheckBox box = new dev.nquangit.corestra.ui.component.SwitchBox();
     private final Component boxSpace = Box.createRigidArea(new Dimension(CHECK_WIDTH - 4, 1));
     private final JPanel boxColumn = new JPanel(new BorderLayout());
     private final JLabel text = new JLabel();
