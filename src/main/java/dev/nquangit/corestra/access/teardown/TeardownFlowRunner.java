@@ -3,6 +3,7 @@ package dev.nquangit.corestra.access.teardown;
 import burp.api.montoya.http.message.HttpHeader;
 import burp.api.montoya.http.message.responses.HttpResponse;
 import dev.nquangit.corestra.auth.AuthProfile;
+import dev.nquangit.corestra.auth.AuthProvider;
 import dev.nquangit.corestra.access.data.DataProfile;
 import dev.nquangit.corestra.access.matrix.AccessTestCase;
 import dev.nquangit.corestra.access.runner.ManualAuthApplier;
@@ -57,6 +58,12 @@ public final class TeardownFlowRunner {
     private final AccessScopedVariableStoreFactory storeFactory = new AccessScopedVariableStoreFactory();
     private final ManualAuthApplier manualAuthApplier = new ManualAuthApplier(
             new TemplateRenderer(new VariableResolver(new DefaultRuntimeValueProvider())));
+    private final dev.nquangit.corestra.access.runner.AccessTargetRequestPreparer authorizer =
+            new dev.nquangit.corestra.access.runner.AccessTargetRequestPreparer(
+                    new dev.nquangit.corestra.access.template.AccessRequestTemplateRenderer(
+                            new TemplateRenderer(new VariableResolver(new DefaultRuntimeValueProvider()))),
+                    storeFactory, manualAuthApplier, new StoredRequestHttpRequestAdapter());
+    private final dev.nquangit.corestra.auth.runtime.AuthManager authManager;
 
     /**
      * Creates a teardown flow runner.
@@ -81,7 +88,8 @@ public final class TeardownFlowRunner {
                 null,
                 null,
                 redactionService,
-                clock);
+                clock,
+                null);
     }
 
     /**
@@ -107,6 +115,30 @@ public final class TeardownFlowRunner {
             StoredRequestHttpRequestAdapter requestAdapter,
             RedactionService redactionService,
             Clock clock) {
+        this(flowSupplier, extractionService, injectionService, httpClient, requestAdapter, redactionService, clock, null);
+    }
+
+    /**
+     * Creates a teardown flow runner that re-authenticates its actor before sending.
+     *
+     * @param flowSupplier supplier for available flows
+     * @param extractionService extraction service used to derive teardown variables
+     * @param injectionService injection service used to render teardown requests
+     * @param httpClient HTTP client used to send teardown requests
+     * @param requestAdapter stored-request to Montoya request adapter
+     * @param redactionService redaction service for evidence
+     * @param clock clock used for timestamps
+     * @param authManager ensures a data-owner or fixed teardown actor is logged in, or null
+     */
+    public TeardownFlowRunner(
+            Supplier<List<FlowDefinition>> flowSupplier,
+            ExtractionService extractionService,
+            InjectionService injectionService,
+            HttpClient httpClient,
+            StoredRequestHttpRequestAdapter requestAdapter,
+            RedactionService redactionService,
+            Clock clock,
+            dev.nquangit.corestra.auth.runtime.AuthManager authManager) {
         this(
                 flowSupplier,
                 null,
@@ -115,7 +147,8 @@ public final class TeardownFlowRunner {
                 Objects.requireNonNull(httpClient, "httpClient"),
                 Objects.requireNonNull(requestAdapter, "requestAdapter"),
                 redactionService,
-                clock);
+                clock,
+                authManager);
     }
 
     private TeardownFlowRunner(
@@ -126,7 +159,9 @@ public final class TeardownFlowRunner {
             HttpClient httpClient,
             StoredRequestHttpRequestAdapter requestAdapter,
             RedactionService redactionService,
-            Clock clock) {
+            Clock clock,
+            dev.nquangit.corestra.auth.runtime.AuthManager authManager) {
+        this.authManager = authManager;
         this.flowSupplier = Objects.requireNonNull(flowSupplier, "flowSupplier");
         this.flowEngine = flowEngine;
         this.extractionService = extractionService;
@@ -169,12 +204,24 @@ public final class TeardownFlowRunner {
         }
         FlowDefinition flow = plan.flow().orElseThrow();
         AuthProfile teardownAuth = plan.authProfile().orElseThrow();
+        if (authManager != null && testCase.teardown().authBinding() != TeardownAuthBinding.TARGET_ACTOR) {
+            // The workspace snapshot is from plan start; this actor may have logged in or expired since.
+            dev.nquangit.corestra.auth.runtime.AuthEnsureResult ensured = authManager.ensureAuth(
+                    teardownAuth.id(), testCase.target().environmentId(), env, renderMode);
+            if (ensured.failed()) {
+                String reason = "Teardown actor auth failed: " + ensured.reason();
+                return new TeardownRunResult(true, false, reason, List.of(reason), Optional.empty());
+            }
+            teardownAuth = ensured.updatedProfile().orElse(teardownAuth);
+        }
+        AuthProvider provider = providerOf(teardownAuth, workspace);
         Map<String, String> variables = dev.nquangit.corestra.flow.FlowStepEffective.withDefaults(flow,
                 initialVariables(teardownAuth, targetDataProfile, env, scenario, legacy));
         if (canRunDirectly()) {
             return runDirect(
                     flow,
                     teardownAuth,
+                    provider,
                     targetDataProfile,
                     env,
                     scenario,
@@ -245,6 +292,7 @@ public final class TeardownFlowRunner {
         }
         FlowDefinition flow = plan.flow().orElseThrow();
         AuthProfile teardownAuth = plan.authProfile().orElseThrow();
+        AuthProvider provider = providerOf(teardownAuth, workspace);
         Map<String, String> variables = dev.nquangit.corestra.flow.FlowStepEffective.withDefaults(flow,
                 initialVariables(teardownAuth, targetDataProfile, env, scenario, legacy));
         ArrayList<TeardownStepEvidence> steps = new ArrayList<>();
@@ -256,6 +304,7 @@ public final class TeardownFlowRunner {
             DryRenderedStep rendered = renderStep(
                     step,
                     teardownAuth,
+                    provider,
                     targetDataProfile,
                     env,
                     scenario,
@@ -405,6 +454,7 @@ public final class TeardownFlowRunner {
     private TeardownRunResult runDirect(
             FlowDefinition flow,
             AuthProfile teardownAuth,
+            AuthProvider provider,
             DataProfile targetDataProfile,
             Map<String, String> env,
             Map<String, String> scenario,
@@ -415,6 +465,7 @@ public final class TeardownFlowRunner {
         DirectExecution execution = executeDirect(
                 flow,
                 teardownAuth,
+                provider,
                 targetDataProfile,
                 env,
                 scenario,
@@ -444,6 +495,7 @@ public final class TeardownFlowRunner {
     private DirectExecution executeDirect(
             FlowDefinition flow,
             AuthProfile teardownAuth,
+            AuthProvider provider,
             DataProfile targetDataProfile,
             Map<String, String> env,
             Map<String, String> scenario,
@@ -460,6 +512,7 @@ public final class TeardownFlowRunner {
             DirectStepExecution stepExecution = executeDirectStep(
                     step,
                     teardownAuth,
+                    provider,
                     targetDataProfile,
                     env,
                     scenario,
@@ -479,6 +532,7 @@ public final class TeardownFlowRunner {
     private DirectStepExecution executeDirectStep(
             FlowStep step,
             AuthProfile teardownAuth,
+            AuthProvider provider,
             DataProfile targetDataProfile,
             Map<String, String> env,
             Map<String, String> scenario,
@@ -498,7 +552,7 @@ public final class TeardownFlowRunner {
         }
         StoredRequestTemplate template = teardownAuth == null
                 ? step.requestTemplate()
-                : dev.nquangit.corestra.auth.runtime.AuthInjectionRuleRenderer.identityScrubber(teardownAuth, null)
+                : dev.nquangit.corestra.auth.runtime.AuthInjectionRuleRenderer.identityScrubber(teardownAuth, provider)
                         .scrub(step.requestTemplate());
         MutableHttpRequest mutableRequest = new MutableHttpRequest(
                 template.method() + " " + template.pathAndQuery() + " HTTP/1.1",
@@ -517,6 +571,7 @@ public final class TeardownFlowRunner {
         StoredRequestTemplate renderedTemplate = applyManualAuth(
                 renderedTemplate(template, mutation),
                 teardownAuth,
+                provider,
                 targetDataProfile,
                 env,
                 scenario,
@@ -585,27 +640,30 @@ public final class TeardownFlowRunner {
         return Map.copyOf(extracted);
     }
 
+    /** The actor's provider; for Anonymous the provider whose identity it strips; none for manual actors. */
+    private static AuthProvider providerOf(AuthProfile actor, AccessWorkspace workspace) {
+        if (actor.anonymous()) {
+            return workspace.authProviders().get(actor.anonymousOf());
+        }
+        return actor.manualAuth() ? null : workspace.authProviders().get(actor.providerId());
+    }
+
     private StoredRequestTemplate applyManualAuth(
             StoredRequestTemplate request,
             AuthProfile authProfile,
+            AuthProvider provider,
             DataProfile dataProfile,
             Map<String, String> env,
             Map<String, String> scenario,
             Map<String, String> legacy,
             RenderMode renderMode) {
-        ScopedVariableStore store = storeFactory.from(
-                env,
-                authProfile == null ? null : authProfile.state(),
-                dataProfile,
-                scenario,
-                legacy);
-        return authProfile == null
-                ? request
-                : manualAuthApplier.apply(
-                        request,
-                        authProfile.state(),
-                        store,
-                        Objects.requireNonNullElse(renderMode, RenderMode.STRICT));
+        if (authProfile == null) {
+            return request;
+        }
+        ScopedVariableStore store = storeFactory.from(env, authProfile.state(), dataProfile, scenario, legacy);
+        // Same identity as the row's own requests: provider injection, the actor's state, then SigV4 signing.
+        return authorizer.authorize(request, authProfile, provider, store,
+                Objects.requireNonNullElse(renderMode, RenderMode.STRICT), new ArrayList<>());
     }
 
     private StoredRequestTemplate renderedTemplate(
@@ -694,6 +752,7 @@ public final class TeardownFlowRunner {
     private DryRenderedStep renderStep(
             FlowStep step,
             AuthProfile teardownAuth,
+            AuthProvider provider,
             DataProfile targetDataProfile,
             Map<String, String> env,
             Map<String, String> scenario,
@@ -702,7 +761,7 @@ public final class TeardownFlowRunner {
             Map<String, String> variables) {
         StoredRequestTemplate template = teardownAuth == null
                 ? step.requestTemplate()
-                : dev.nquangit.corestra.auth.runtime.AuthInjectionRuleRenderer.identityScrubber(teardownAuth, null)
+                : dev.nquangit.corestra.auth.runtime.AuthInjectionRuleRenderer.identityScrubber(teardownAuth, provider)
                         .scrub(step.requestTemplate());
         String requestLine =template.method() + " " + template.pathAndQuery() + " HTTP/1.1";
         RequestMutationResult mutation = injectionService.apply(
@@ -712,6 +771,7 @@ public final class TeardownFlowRunner {
         StoredRequestTemplate renderedTemplate = applyManualAuth(
                 renderedTemplate(template, mutation),
                 teardownAuth,
+                provider,
                 targetDataProfile,
                 env,
                 scenario,

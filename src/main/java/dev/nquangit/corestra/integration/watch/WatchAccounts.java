@@ -70,6 +70,16 @@ public final class WatchAccounts implements MontoyaWatchProbeClient.AccountSessi
                         probe.headers().stream().map(h -> h.name() + ": " + h.value()).toList(), probe.bodyToString())));
     }
 
+    /** The linked Session profile of the account, or the profile it is bound to (named in {@code boundFrom}). */
+    @Override
+    public dev.nquangit.corestra.watch.WatchProbeClient.ProbeSession probeSession(String authProfileId) {
+        SessionProfile own = sessions.linkedProfile(authProfileId).orElse(null);
+        if (own == null) return null;
+        SessionProfile used = sessions.boundTarget(own.id()).orElse(null);
+        return used == null ? new dev.nquangit.corestra.watch.WatchProbeClient.ProbeSession(own.id(), own.name(), null)
+                : new dev.nquangit.corestra.watch.WatchProbeClient.ProbeSession(used.id(), used.name(), own.name());
+    }
+
     /**
      * The account of {@code watch} that sent a live request, or null.
      *

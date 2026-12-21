@@ -42,6 +42,9 @@ public final class CookieInjector {
         Objects.requireNonNull(cookieName, "cookieName");
         Objects.requireNonNull(value, "value");
         Objects.requireNonNull(strategy, "strategy");
+        if (hasLineBreak(cookieName) || hasLineBreak(value)) {
+            throw new IllegalArgumentException("Cookie name and value must not contain line breaks");
+        }
 
         List<String> result = new ArrayList<>(headers);
         int firstCookie = -1;
@@ -78,5 +81,9 @@ public final class CookieInjector {
         String separator = existing.isBlank() || existing.endsWith(";") ? " " : "; ";
         result.set(firstCookie, header + separator + pair);
         return result;
+    }
+
+    private static boolean hasLineBreak(String value) {
+        return value.indexOf('\r') >= 0 || value.indexOf('\n') >= 0;
     }
 }

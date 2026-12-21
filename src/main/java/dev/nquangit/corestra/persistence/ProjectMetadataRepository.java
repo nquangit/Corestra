@@ -14,7 +14,7 @@ public final class ProjectMetadataRepository {
 
     public ProjectMetadataRepository(Persistence persistence) {
         this.extensionData = Objects.requireNonNull(persistence, "persistence").extensionData();
-        this.objectMapper = new ObjectMapper();
+        this.objectMapper = StoredJson.mapper("Project details");
     }
 
     public ProjectMetadata load() {

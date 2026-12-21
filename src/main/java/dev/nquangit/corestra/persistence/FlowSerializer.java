@@ -25,7 +25,7 @@ public final class FlowSerializer {
      * Creates a serializer using the default Jackson object mapper.
      */
     public FlowSerializer() {
-        this.objectMapper = new ObjectMapper();
+        this.objectMapper = StoredJson.mapper("Flows");
         this.flowListType = objectMapper.getTypeFactory().constructCollectionType(List.class, FlowDefinition.class);
     }
 

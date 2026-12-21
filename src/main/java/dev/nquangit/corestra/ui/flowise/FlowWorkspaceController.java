@@ -29,10 +29,13 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * Dispatch Thread.</p>
  */
 public final class FlowWorkspaceController {
+    /** Component name of Flowise's ▶ Run flow; the command palette clicks it so its runs share the toolbar's run state. */
+    public static final String RUN_FLOW_BUTTON = "flowiseRunFlow";
 
     private final FlowRepository flowRepository;
     private final FlowEngine flowEngine;
-    private final List<FlowDefinition> flows;
+    /** Immutable snapshot, replaced on the EDT; proxy/handler threads read it through {@link #flows()}. */
+    private volatile List<FlowDefinition> flows;
     private final List<Runnable> changeListeners;
     // Asked before a user-visible selection change; any false keeps the current selection.
     private final List<java.util.function.BiPredicate<FlowDefinition, FlowStep>> selectionVetoes = new CopyOnWriteArrayList<>();
@@ -68,7 +71,7 @@ public final class FlowWorkspaceController {
     public FlowWorkspaceController(FlowRepository flowRepository, FlowEngine flowEngine) {
         this.flowRepository = Objects.requireNonNull(flowRepository, "flowRepository");
         this.flowEngine = flowEngine;
-        this.flows = new ArrayList<>(flowRepository.loadAll());
+        this.flows = List.copyOf(flowRepository.loadAll());
         this.changeListeners = new CopyOnWriteArrayList<>();
     }
 
@@ -87,7 +90,7 @@ public final class FlowWorkspaceController {
      * @return the current list of flow definitions
      */
     public List<FlowDefinition> flows() {
-        return List.copyOf(flows);
+        return flows;
     }
 
     /**
@@ -244,7 +247,7 @@ public final class FlowWorkspaceController {
      */
     public void addFlow(FlowDefinition flow) {
         Objects.requireNonNull(flow, "flow");
-        flows.add(flow);
+        flows = java.util.stream.Stream.concat(flows.stream(), java.util.stream.Stream.of(flow)).toList();
         persist();
         notifyListeners();
     }
@@ -260,7 +263,7 @@ public final class FlowWorkspaceController {
      */
     public void removeFlow(FlowDefinition flow) {
         Objects.requireNonNull(flow, "flow");
-        flows.removeIf(existing -> existing.id().equals(flow.id()));
+        flows = flows.stream().filter(existing -> !existing.id().equals(flow.id())).toList();
         pruneCapturedResponses();
         if (activeFlow != null && activeFlow.id().equals(flow.id())) {
             activeFlow = null;
@@ -286,7 +289,9 @@ public final class FlowWorkspaceController {
         if (index < 0) {
             throw new IllegalArgumentException("No flow found with id: " + updated.id());
         }
-        flows.set(index, updated);
+        List<FlowDefinition> next = new ArrayList<>(flows);
+        next.set(index, updated);
+        flows = List.copyOf(next);
         pruneCapturedResponses();
         if (activeFlow != null && activeFlow.id().equals(updated.id())) {
             activeFlow = updated;
@@ -310,8 +315,7 @@ public final class FlowWorkspaceController {
             return i < 0 ? Integer.MAX_VALUE : i;
         }));
         if (sorted.equals(flows)) return;
-        flows.clear();
-        flows.addAll(sorted);
+        flows = List.copyOf(sorted);
         persist();
         notifyListeners();
     }
@@ -323,7 +327,7 @@ public final class FlowWorkspaceController {
         flowRepository.saveAll(snapshot);
         String selectedFlowId = activeFlow == null ? "" : activeFlow.id();
         String selectedStepId = selectedStep == null ? "" : selectedStep.id();
-        flows.clear(); flows.addAll(snapshot); pruneCapturedResponses();
+        flows = snapshot; pruneCapturedResponses();
         activeFlow = flows.stream().filter(f -> f.id().equals(selectedFlowId)).findFirst().orElse(flows.isEmpty() ? null : flows.getFirst());
         selectedStep = activeFlow == null ? null : activeFlow.steps().stream().filter(s -> s.id().equals(selectedStepId)).findFirst()
                 .orElse(activeFlow.steps().isEmpty() ? null : activeFlow.steps().getFirst());
@@ -399,7 +403,7 @@ public final class FlowWorkspaceController {
     }
 
     private void persist() {
-        flowRepository.saveAll(List.copyOf(flows));
+        flowRepository.saveAll(flows);
     }
 
     private void notifyListeners() {
