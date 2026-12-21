@@ -742,7 +742,7 @@ The Results panel shows:
 - post-check evidence
 - teardown evidence
 
-Evidence is redacted by default. Redacted evidence hides common secret names (`Authorization`, cookies, `X-Session-Token`, `X-Amz-Security-Token`, any name ending in `token`, `secret` or `session`, `jwt`), every header, cookie and query name your Auth Providers inject, JWTs anywhere, and body fields such as `"token"` or `"client_secret"`. Raw evidence export should be treated as sensitive and only used when explicitly required.
+Evidence is redacted by default. Raw evidence export should be treated as sensitive and only used when explicitly required.
 
 Access Testing data is written to the Burp project about one second after the last change (a plan or race that saves many times writes once per burst, off the UI) and when the extension unloads. In the project file each result/evidence text (raw request, response, summary) is kept up to 256 KB (262,144 characters) and then cut with a `[Corestra: truncated when saved to the project; …]` marker; the full text stays on screen until the project is reopened. Templates and other configuration are never cut.
 

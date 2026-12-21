@@ -267,9 +267,7 @@ public final class CorestraBootstrap {
                 authManager,
                 new dev.nquangit.corestra.access.id.UuidAccessIdGenerator(),
                 authClock);
-        // Evidence redaction also hides the header/cookie/query names the project's Auth Providers inject.
-        RedactionService redactionService = new RedactionService(dev.nquangit.corestra.access.security.DefaultSensitiveKeyMatcher.forEvidence(
-                new dev.nquangit.corestra.access.security.ProviderInjectedNames(accessRepository::authProviders)), null);
+        RedactionService redactionService = new RedactionService();
         StoredRequestHttpRequestAdapter requestAdapter = new StoredRequestHttpRequestAdapter();
         TeardownFlowRunner teardownFlowRunner = new TeardownFlowRunner(
                 flowRepository::loadAll,
