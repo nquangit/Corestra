@@ -671,7 +671,7 @@ public final class TeardownFlowRunner {
             RequestMutationResult mutation) {
         String[] line = mutation.requestLine().split(" ", 3);
         String method = line.length > 0 && !line[0].isBlank() ? line[0] : source.method();
-        return new StoredRequestTemplate(
+        return source.with(
                 method,
                 source.scheme(),
                 source.host(),

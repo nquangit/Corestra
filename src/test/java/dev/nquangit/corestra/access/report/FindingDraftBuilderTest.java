@@ -124,6 +124,21 @@ class FindingDraftBuilderTest {
     }
 
     @Test
+    void raceWorkerPartsAreListedAsRaceWorkers() {
+        AccessEvidence evidence = new AccessEvidence("case-1", "result-1", "GET /a HTTP/1.1", "GET /a HTTP/1.1",
+                "HTTP/1.1 200 OK", "HTTP/1.1 200 OK",
+                List.of(new dev.nquangit.corestra.access.result.FlowStepEvidence("race-001-001", "Worker 1", true,
+                        "GET /a HTTP/1.1", "HTTP/1.1 200 OK", 200, true, "", 1L)),
+                List.of(), List.of(), 1200L);
+
+        String markdown = exporter.export(builder.build(result(Verdict.SUSPICIOUS, ExpectedResult.DENY),
+                Optional.of(evidence), workspace(ExpectedResult.DENY)));
+
+        assertTrue(markdown.contains("Race workers:"), markdown);
+        assertFalse(markdown.contains("Flow steps:"), markdown);
+    }
+
+    @Test
     void markdownExporterEscapesEvidenceFences() {
         FindingDraft draft = new FindingDraft(
                 "Review/manual evidence: Fence",

@@ -1754,6 +1754,27 @@ public final class AccessUiController {
     }
 
     /**
+     * Sends a row's request {@code count} more times without keeping the results (owner diff noise learning).
+     *
+     * @param testCaseId row id
+     * @param count how many sends
+     * @return raw responses of the sends that got one
+     */
+    public List<String> sampleResponses(String testCaseId, int count) {
+        if (runner == null) {
+            throw new IllegalStateException("Manual access test runner is not configured");
+        }
+        AccessTestCase row = repository.testCase(testCaseId)
+                .orElseThrow(() -> new IllegalArgumentException("Test case not found"));
+        java.util.ArrayList<String> responses = new java.util.ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            runner.run(row, repository.snapshot(), Map.of(), Map.of(), Map.of(), RenderMode.STRICT).evidence()
+                    .map(AccessEvidence::responseRaw).filter(raw -> !raw.isBlank()).ifPresent(responses::add);
+        }
+        return List.copyOf(responses);
+    }
+
+    /**
      * Runs one explicitly selected race configuration.
      *
      * @param config race configuration

@@ -36,7 +36,7 @@ import dev.nquangit.corestra.ui.component.StatusPill;
 import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.component.Toast;
 import dev.nquangit.corestra.ui.component.UiPalette;
-import dev.nquangit.corestra.ui.component.UniqueLabels;
+import dev.nquangit.corestra.util.UniqueLabels;
 import dev.nquangit.corestra.ui.component.WrappedText;
 
 import javax.swing.BorderFactory;

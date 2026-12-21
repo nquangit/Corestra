@@ -5,11 +5,9 @@ import dev.nquangit.corestra.flow.control.StepConditionOperator;
 
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
@@ -49,7 +47,6 @@ public record RetryProfile(String id, String name, boolean enabled, List<String>
     /** Hard cap on one delay and on the per-request budget. */
     public static final long MAX_DELAY_MILLIS = 300_000L;
 
-    private static final Map<String, Pattern> PATTERNS = new ConcurrentHashMap<>();
 
     /** Validates and normalizes the profile. */
     public RetryProfile {
@@ -125,8 +122,8 @@ public record RetryProfile(String id, String name, boolean enabled, List<String>
         if (!methods.isEmpty() && (request.method() == null
                 || !methods.contains(request.method().toUpperCase(Locale.ROOT)))) return false;
         if (!hostPattern.isEmpty() && (request.host() == null
-                || !pattern("(?i)" + hostPattern).matcher(request.host()).matches())) return false;
-        return pathPattern.isEmpty() || (request.path() != null && pattern(pathPattern).matcher(request.path()).find());
+                || !matches(hostPattern, Pattern.CASE_INSENSITIVE, request.host(), true))) return false;
+        return pathPattern.isEmpty() || (request.path() != null && matches(pathPattern, 0, request.path(), false));
     }
 
     /** Returns a copy with other rules. */
@@ -154,11 +151,9 @@ public record RetryProfile(String id, String name, boolean enabled, List<String>
         return text.append(", ").append(active).append(active == 1 ? " rule" : " rules").toString();
     }
 
-    static Pattern pattern(String regex) {
-        Pattern cached = PATTERNS.get(regex);
-        if (cached != null) return cached;
-        if (PATTERNS.size() >= 256) PATTERNS.clear();
-        return PATTERNS.computeIfAbsent(regex, Pattern::compile);
+    private boolean matches(String regex, int flags, String text, boolean whole) {
+        return dev.nquangit.corestra.http.Regexes.find(dev.nquangit.corestra.http.Regexes.compile(regex, flags), text,
+                whole, dev.nquangit.corestra.diagnostics.CorestraLog.Area.GLOBAL_RETRY, "Profile '" + name + "'");
     }
 
     private static void checkRegex(String regex, String label, String profile) {

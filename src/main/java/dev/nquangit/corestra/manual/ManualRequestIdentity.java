@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.manual;
 
+import dev.nquangit.corestra.http.diff.RawHttpMessage;
 import dev.nquangit.corestra.http.inject.IdentityScrubber;
 
 import java.net.URLDecoder;
@@ -47,7 +48,7 @@ public final class ManualRequestIdentity {
     static Map<String, String> identity(String raw) {
         Map<String, String> out = new LinkedHashMap<>();
         if (raw == null || raw.isEmpty()) return out;
-        var message = ManualHttpMessage.parse(raw.getBytes(StandardCharsets.ISO_8859_1));
+        var message = RawHttpMessage.parse(raw.getBytes(StandardCharsets.ISO_8859_1));
         for (var header : message.headers()) {
             String lower = header.getKey().toLowerCase(Locale.ROOT);
             if (IDENTITY.isIdentityHeader(lower)) out.merge(header.getKey(), header.getValue(), (x, y) -> x + ", " + y);
