@@ -57,7 +57,8 @@ import java.util.stream.Collectors;
 /** Run results: verdict filter, Burp request/response editors for the evidence, post-check summary, finding drafts. */
 final class ResultsPanel extends JPanel implements AccessTabPanel {
     private static final int VERDICT = 3;
-    private static final int ID = 6;
+    private static final int OWNER = 5;
+    private static final int ID = 7;
     private static final DateTimeFormatter FINISHED = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
             .withZone(ZoneId.systemDefault());
 
@@ -84,6 +85,7 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
     private final RawMessageView request;
     private final RawMessageView response;
     private final JTextArea postChecks = new JTextArea();
+    private final OwnerDiffView ownerDiff;
     /** Kept runs of the selected row, newest first; the table lists only the latest run of each row. */
     private final JComboBox<RunChoice> run = new JComboBox<>();
     private boolean fillingRuns;
@@ -99,8 +101,9 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
         setBorder(BorderFactory.createEmptyBorder(6, 8, 8, 8));
         request = RawMessageView.request(api, false);
         response = RawMessageView.response(api);
+        ownerDiff = new OwnerDiffView(controller, api, this::fillOwnerSummaries);
         tableModel = new DefaultTableModel(
-                new Object[]{"Test case", "Actor", "Expected", "Verdict", "Reason", "Finished", "Id"}, 0) {
+                new Object[]{"Test case", "Actor", "Expected", "Verdict", "Reason", "Vs owner", "Finished", "Id"}, 0) {
             @Override
             public boolean isCellEditable(int row, int column) {
                 return false;
@@ -160,8 +163,20 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
                 Section.of("Response", null, response.panel()));
         evidenceSplit.setResizeWeight(0.5);
         evidenceSplit.setBorder(BorderFactory.createEmptyBorder());
-        JSplitPane lowerSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, evidenceSplit,
-                Section.of("Post-checks, flow steps and teardown", null, scrolled(postChecks, 90)));
+        java.awt.CardLayout cards = new java.awt.CardLayout();
+        JPanel details = new JPanel(cards);
+        details.add(scrolled(postChecks, 90), Detail.CHECKS.name());
+        details.add(ownerDiff, Detail.OWNER.name());
+        SegmentedControl<Detail> detail = new SegmentedControl<>();
+        detail.addSegment(Detail.CHECKS, "Post-checks, flow steps and teardown", null);
+        detail.addSegment(Detail.OWNER, "Vs owner", "This response against the owner row's (ALLOW, same target and data)");
+        detail.addChangeListener(value -> cards.show(details, value.name()));
+        JPanel lower = new JPanel(new BorderLayout(0, 4));
+        JPanel detailBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        detailBar.add(detail);
+        lower.add(detailBar, BorderLayout.NORTH);
+        lower.add(details, BorderLayout.CENTER);
+        JSplitPane lowerSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, evidenceSplit, lower);
         lowerSplit.setResizeWeight(0.7);
         evidenceSplit.setPreferredSize(new java.awt.Dimension(640, 260));
         lowerSplit.setBorder(BorderFactory.createEmptyBorder());
@@ -172,6 +187,17 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
         add(bar, BorderLayout.NORTH);
         add(split, BorderLayout.CENTER);
         refreshUi();
+    }
+
+    /** What the area under the request/response editors shows. */
+    private enum Detail { CHECKS, OWNER }
+
+    /** Writes the owner diff summaries into the Vs owner column (they arrive from a worker). */
+    private void fillOwnerSummaries() {
+        for (int row = 0; row < tableModel.getRowCount(); row++) {
+            String summary = ownerDiff.summaryOf((String) tableModel.getValueAt(row, ID));
+            if (!summary.equals(tableModel.getValueAt(row, OWNER))) tableModel.setValueAt(summary, row, OWNER);
+        }
     }
 
     private static JScrollPane scrolled(JTextArea area, int height) {
@@ -265,6 +291,7 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
                     testCase == null ? "" : testCase.expected(),
                     result.verdict(),
                     AccessUi.humanize(result.reason(), names),
+                    ownerDiff.summaryOf(result.id()),
                     result.finishedAtEpochMillis() == 0 ? ""
                             : FINISHED.format(Instant.ofEpochMilli(result.finishedAtEpochMillis())),
                     result.id()});
@@ -280,6 +307,7 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
         select(selected);
         refreshRuns();
         showEvidence();
+        ownerDiff.refresh();
     }
 
     /** One kept run of the selected row in the Run picker. */
@@ -334,6 +362,7 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
 
     private void showEvidence() {
         String resultId = shownResultId();
+        ownerDiff.show(resultId);
         AccessEvidence evidence = resultId.isBlank() ? null : controller.evidenceByResultId(resultId).orElse(null);
         if (evidence == null) {
             request.setText("");
