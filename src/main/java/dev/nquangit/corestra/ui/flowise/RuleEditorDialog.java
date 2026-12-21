@@ -562,7 +562,7 @@ public final class RuleEditorDialog extends JDialog {
     }
 
     /**
-     * Builds the inject form; {@code selectionSource} (null = none) adds "Regex from editor selection", which turns the
+     * Builds the inject form; {@code selectionSource} (null = none) adds "Regex from selection", which turns the
      * value selected in the request editor into a regex replacement rule that rewrites exactly that value.
      */
     static JPanel buildInjectForm(FlowDefinition flow, FlowStep step, InjectRule existing,
@@ -708,13 +708,15 @@ public final class RuleEditorDialog extends JDialog {
         JPanel valueSourceRow = inline(sourceTypeCombo);
         JPanel writeRow = inline(strategyCombo);
         JLabel transformsLabel = new JLabel("Transforms:");
-        JButton suggestRegexButton = StyledButton.neutral("Regex from editor selection");
+        JButton suggestRegexButton = StyledButton.neutral("Regex from selection");
         suggestRegexButton.setName("injectSuggestRegex");
         suggestRegexButton.setToolTipText(Tooltips.text("Select the value to replace in the request editor, then click: the rule "
                 + "becomes a regex replacement whose match is exactly that value (body, or full request for a start line/header)."));
         JLabel suggestStatus = new JLabel(" ");
         suggestStatus.setName("injectSuggestStatus");
-        JPanel suggestRow = inline(suggestRegexButton, suggestStatus);
+        JPanel suggestRow = new JPanel(new BorderLayout(0, 2)); // status on its own line: the page column is narrow
+        suggestRow.add(inline(suggestRegexButton), BorderLayout.NORTH);
+        suggestRow.add(suggestStatus, BorderLayout.CENTER);
         JLabel suggestSpacer = new JLabel("");
         suggestRow.setVisible(selectionSource != null);
         suggestRegexButton.addActionListener(event -> {
@@ -722,6 +724,7 @@ public final class RuleEditorDialog extends JDialog {
             InjectRegexSuggestion suggestion = suggestInjectRegex(selection.orElse(null),
                     (InjectRule.Target) targetCombo.getSelectedItem());
             suggestStatus.setText(suggestion.message());
+            suggestStatus.setToolTipText(Tooltips.text(suggestion.message()));
             if (suggestion.target() == null) return;
             targetCombo.setSelectedItem(suggestion.target());
             selectorField.setText(suggestion.regex());
@@ -1358,7 +1361,7 @@ public final class RuleEditorDialog extends JDialog {
     }
 
     /** Lays related small fields out on one row; text fields and scroll panes take the spare width. */
-    /** What "Regex from editor selection" does in the inject form: a target and selector, or only a message. */
+    /** What "Regex from selection" does in the inject form: a target and selector, or only a message. */
     record InjectRegexSuggestion(InjectRule.Target target, String regex, String message) { }
 
     /**

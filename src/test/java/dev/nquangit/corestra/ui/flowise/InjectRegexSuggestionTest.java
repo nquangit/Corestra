@@ -9,7 +9,7 @@ import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Issue #332: "Regex from editor selection" in the inject rule form. */
+/** Issue #332: "Regex from selection" in the inject rule form. */
 class InjectRegexSuggestionTest {
     private static final String HEAD = "POST /api/orders HTTP/1.1\r\nHost: shop.test\r\nX-Csrf: tok123\r\n\r\n";
     private static final String BODY = "{\"id\":\"abc123\",\"owner\":\"abc123x\"}";
@@ -37,6 +37,16 @@ class InjectRegexSuggestionTest {
                 InjectRule.Target.REQUEST_FULL_REGEX_REPLACEMENT);
         assertEquals(InjectRule.Target.REQUEST_FULL_REGEX_REPLACEMENT, body.target(), "the chosen full target is kept");
         assertEquals(full.replace("\"abc123\"", "\"NEW\""), Pattern.compile(body.regex()).matcher(full).replaceAll("NEW"));
+    }
+
+    @Test
+    void aStartLineSelectionRewritesOnlyThatPathSegment() {
+        String head = "GET /api/orders/202 HTTP/1.1\r\nHost: 127.0.0.1:8765\r\nAuthorization: Bearer c2b2\r\n\r\n";
+        int start = head.indexOf("202");
+        var selection = RegexSelection.fromRawMessage(ExtractRule.SourceSide.REQUEST, head, "", start, start + 3).orElseThrow();
+        var suggestion = RuleEditorDialog.suggestInjectRegex(selection, InjectRule.Target.REQUEST_HEADER);
+        String full = head;
+        assertEquals(full.replace("202", "NEW"), Pattern.compile(suggestion.regex()).matcher(full).replaceAll("NEW"), suggestion.regex());
     }
 
     @Test
