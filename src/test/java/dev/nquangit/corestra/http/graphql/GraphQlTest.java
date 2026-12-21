@@ -135,6 +135,47 @@ class GraphQlTest {
         assertEquals(List.of("a", "b"), fields(op));
     }
 
+    /** Runs on a small-stack thread, like a busy proxy thread; returns the result or the throwable's class name. */
+    private static Object onSmallStack(java.util.function.Supplier<Object> work) throws InterruptedException {
+        Object[] out = new Object[1];
+        Thread thread = new Thread(null, () -> {
+            try {
+                out[0] = work.get();
+            } catch (Throwable t) {
+                out[0] = t.getClass().getName();
+            }
+        }, "small-stack", 256 * 1024);
+        thread.start();
+        thread.join();
+        return out[0];
+    }
+
+    @Test
+    void deepNestingIsRefusedNotAStackOverflow() throws InterruptedException {
+        for (int n : new int[]{100, 20_000}) {
+            String q = "{" + "...{".repeat(n) + "a" + "}".repeat(n) + "}";
+            assertEquals(List.of(), onSmallStack(() -> GraphQl.parse("application/json", "{\"query\":\"" + q + "\"}")), "inline " + n);
+            StringBuilder f = new StringBuilder("query Q{...f0}");
+            for (int i = 0; i < n; i++) f.append(" fragment f").append(i).append(" on T{...f").append(i + 1).append('}');
+            f.append(" fragment f").append(n).append(" on T{a}");
+            assertEquals(List.of(), onSmallStack(() -> GraphQl.parse("application/graphql", f.toString())), "fragments " + n);
+        }
+        // Within the limit both still parse.
+        String q = "{" + "...{".repeat(40) + "a" + "}".repeat(40) + "}";
+        assertEquals(List.of("a"), fields(GraphQl.parse("application/graphql", q).getFirst()));
+        StringBuilder f = new StringBuilder("query Q{...f0}");
+        for (int i = 0; i < 40; i++) f.append(" fragment f").append(i).append(" on T{...f").append(i + 1).append('}');
+        f.append(" fragment f40 on T{a}");
+        assertEquals(List.of("a"), fields(GraphQl.parse("application/graphql", f.toString()).getFirst()));
+    }
+
+    @Test
+    void tooManyTokensIsRefused() {
+        String many = "{ a(" + "x: 1 ".repeat(GraphQl.MAX_TOKENS) + ") }";
+        assertTrue(GraphQl.parse("application/graphql", many).isEmpty());
+        assertEquals(1, GraphQl.parse("application/graphql", "{ a(" + "x: 1 ".repeat(1000) + ") }").size());
+    }
+
     @Test
     void looksLikeGraphQlWithoutContentType() {
         assertTrue(GraphQl.isGraphQl(null, "{\"query\":\"{ a }\"}"));
