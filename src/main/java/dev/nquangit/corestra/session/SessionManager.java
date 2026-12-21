@@ -70,6 +70,9 @@ public final class SessionManager {
     private final SessionHealth health = new SessionHealth();
     /** Match lists already warned about (several profiles matching one request), so the WARN is logged once. */
     private final java.util.Set<String> warnedMultipleMatches = ConcurrentHashMap.newKeySet();
+    /** Provider rules (provider id, rule id) already warned about as not applied to live traffic. */
+    private final java.util.Set<String> warnedAccessOnlyRules = ConcurrentHashMap.newKeySet();
+    private final ConcurrentHashMap<String, String> requestedWhileOff = new ConcurrentHashMap<>();
     private final dev.nquangit.corestra.access.runner.TargetAuthFailureDetector failureDetector =
             new dev.nquangit.corestra.access.runner.TargetAuthFailureDetector();
     /** Runtime-only binds, source profile id → target profile id; never persisted (lost on unload). */
@@ -617,10 +620,55 @@ public final class SessionManager {
             }
             return SessionProfileSelection.of(matches.getFirst(), warnings);
         }
+        Optional<String> actor = actorHeader(context);
+        if (actor.isPresent()) {
+            // The request asked for a user: never send it as General's user instead.
+            return SessionProfileSelection.none();
+        }
         if (general != null && general.matches(context)) {
             return SessionProfileSelection.of(general, List.of());
         }
         return SessionProfileSelection.none();
+    }
+
+    /** The {@value #ACTOR_HEADER} value of a request, if it has one. */
+    public static Optional<String> actorHeader(SessionTrafficContext context) {
+        String prefix = ACTOR_HEADER.toLowerCase(java.util.Locale.ROOT) + ":";
+        return context.headers().stream()
+                .filter(line -> line.toLowerCase(java.util.Locale.ROOT).startsWith(prefix))
+                .map(line -> line.substring(prefix.length()).strip()).findFirst();
+    }
+
+    /**
+     * Why a live request naming a user in {@value #ACTOR_HEADER} found no session: the profile is off (remembered for the
+     * Sessions view's "Enable?" offer), does not take this tool's requests, or none matches. Empty without the header.
+     */
+    public Optional<String> unmatchedActorProblem(SessionTrafficContext context) {
+        String value = actorHeader(context).orElse(null);
+        if (value == null) return Optional.empty();
+        for (SessionProfile profile : repository.loadProfiles()) {
+            if (profile.isGeneral() || !profile.withEnabled(true).matches(context)) continue;
+            if (!effectivelyEnabled(profile)) {
+                if (requestedWhileOff.put(profile.id(), value) == null) notifyHealth(profile.id());
+                return Optional.of("session '" + profile.name() + "' is off (enable it in the Sessions view)");
+            }
+            if (!profile.scope().tools().allows(context.toolTypeName())) {
+                return Optional.of("session '" + profile.name() + "' does not take " + context.toolTypeName()
+                        + " requests (Session Handler > Scope > Requests from)");
+            }
+        }
+        return Optional.of("no Session profile matches " + ACTOR_HEADER + ": " + value);
+    }
+
+    /** Disabled profiles live requests asked for by {@value #ACTOR_HEADER}, id → header value; runtime only. */
+    public Map<String, String> requestedWhileOff() {
+        requestedWhileOff.keySet().removeIf(id -> repository.profile(id).map(this::effectivelyEnabled).orElse(true));
+        return Map.copyOf(requestedWhileOff);
+    }
+
+    /** Forgets a "requested while off" note (the user dismissed the offer). */
+    public void dismissRequestedWhileOff(String profileId) {
+        if (profileId != null && requestedWhileOff.remove(profileId) != null) notifyHealth(profileId);
     }
 
     /**
@@ -631,28 +679,38 @@ public final class SessionManager {
      * @return current profile state after auth attempt
      */
     public SessionProfile ensureAuthenticated(SessionProfile profile, SessionTrafficContext context) {
+        return ensure(profile, context).profile();
+    }
+
+    /** The profile after an on-demand login, and why its session is not ready (blank = ready). */
+    private record Ensured(SessionProfile profile, String notReady) { }
+
+    private Ensured ensure(SessionProfile profile, SessionTrafficContext context) {
         Objects.requireNonNull(profile, "profile");
         Objects.requireNonNull(context, "context");
         if (!hasAuthentication(profile)) {
-            return profile;
+            return new Ensured(profile, "");
         }
         if (!profile.authConfig().matchesTrigger(context)) {
-            return profile;
+            return new Ensured(profile, "");
         }
         if (!profile.usesLinkedAuthProfile() && !profile.state().missingOrExpired(clock.millis())) {
-            return profile;
+            return new Ensured(profile, "");
         }
         Optional<SessionHealth.Status> blocked = health.blocking(profile.id(), clock.millis());
         if (blocked.isPresent()) {
+            String label = blocked.get().label(clock.millis());
             log(CorestraLog.Level.DEBUG, profile.name(), "Login on demand skipped for '" + profile.name() + "': "
-                    + blocked.get().label(clock.millis()), () -> CorestraLog.details("Request", context.toolTypeName()
+                    + label, () -> CorestraLog.details("Request", context.toolTypeName()
                     + " " + context.method() + " " + context.path(), "Last problem", blocked.get().lastProblem()));
-            return profile;
+            // A session still valid by its expiry is used while logins back off (e.g. after a useless re-login).
+            return new Ensured(profile, usable(profile) ? "" : label + ": " + blocked.get().lastProblem());
         }
         long before = authenticationGeneration(profile.id());
         SessionAuthenticationResult result = withCause("login on demand (session missing or expired) for "
                 + context.toolTypeName() + " " + context.method() + " " + context.path(),
                 () -> runAuthFlowLockedWithResult(profile.id(), AuthRunMode.ON_DEMAND));
+        String notReady = "";
         if (result.outcome() == SessionAuthenticationResult.Outcome.FAILED) {
             SessionHealth.Status status = recordLoginFailure(profile, result.reason());
             if (!status.paused()) {
@@ -660,10 +718,54 @@ public final class SessionManager {
                         + status.failures() + " in a row); next try in " + status.secondsLeft(clock.millis()) + " s: "
                         + result.reason(), () -> "");
             }
+            notReady = "login failed: " + result.reason();
         } else if (result.succeeded() && authenticationGeneration(profile.id()) != before && health.recovered(profile.id())) {
             notifyHealth(profile.id()); // a login actually ran and worked
         }
-        return result.profile().orElseGet(SessionProfile::general);
+        return new Ensured(result.profile().orElseGet(SessionProfile::general), notReady);
+    }
+
+    /** Whether the stored session is still valid by its expiry (linked: the actor's; an expiry of 0 never is). */
+    private boolean usable(SessionProfile profile) {
+        long now = clock.millis();
+        if (!profile.usesLinkedAuthProfile()) return !profile.state().missingOrExpired(now);
+        AuthProfile actor = accessRepository == null ? null : accessRepository.authProfile(profile.linkedAuthProfileId()).orElse(null);
+        return actor != null && (actor.manualAuth() || actor.state().expiresAtEpochMillis() > now);
+    }
+
+    /**
+     * Why the rendered rules of a profile that can log in do not carry its whole session: an enabled rule left out
+     * because a value is missing. Blank when complete or when the profile has no authentication.
+     */
+    private String missingRuleProblem(SessionProfile profile, String toolTypeName, List<InjectRule> rendered) {
+        if (!hasAuthentication(profile)) return "";
+        java.util.Set<String> ids = rendered.stream().map(InjectRule::id).collect(java.util.stream.Collectors.toSet());
+        if (profile.usesLinkedAuthProfile()) {
+            AuthProfile actor = accessRepository == null ? null : accessRepository.authProfile(profile.linkedAuthProfileId()).orElse(null);
+            if (actor == null || actor.manualAuth()) return "";
+            AuthProvider provider = accessRepository.authProvider(actor.providerId()).orElse(null);
+            if (provider == null || !provider.enabled()) return "";
+            for (var rule : provider.injectionRules()) {
+                if (rule.enabled() && liveLocation(rule.location()) && !ids.contains("linked-provider-" + rule.id())) {
+                    return "injection rule '" + rule.name() + "' has no value";
+                }
+            }
+            return "";
+        }
+        for (SessionInjectionRule rule : profile.injectionRules()) {
+            if (rule.enabled() && rule.allowsTool(toolTypeName) && !ids.contains(rule.id())) {
+                return "injection rule for " + rule.targetSelector() + " has no value (" + rule.valueTemplate() + ")";
+            }
+        }
+        return "";
+    }
+
+    /** Provider injection locations Session Handler applies to traffic (Body JSON / Form / Path are Access only). */
+    private static boolean liveLocation(dev.nquangit.corestra.auth.AuthInjectionLocation location) {
+        return switch (location) {
+            case HEADER, COOKIE, QUERY, AWS_SIGV4 -> true;
+            case BODY_JSON, BODY_FORM, PATH -> false;
+        };
     }
 
     /**
@@ -1019,10 +1121,13 @@ public final class SessionManager {
             if (current == null) {
                 return new SessionInjectionPlan(id, authenticationGeneration(id), List.of());
             }
-            SessionProfile ready = ensureAuthenticated(current, context);
-            return new SessionInjectionPlan(
-                    ready.id(), authenticationGeneration(ready.id()),
-                    renderedInjectionRules(ready, context.toolTypeName()), authenticationRevision(ready));
+            Ensured ensured = ensure(current, context);
+            SessionProfile ready = ensured.profile();
+            List<InjectRule> rules = renderedInjectionRules(ready, context.toolTypeName());
+            String notReady = !ensured.notReady().isEmpty() ? ensured.notReady()
+                    : missingRuleProblem(ready, context.toolTypeName(), rules);
+            return new SessionInjectionPlan(ready.id(), authenticationGeneration(ready.id()), rules,
+                    authenticationRevision(ready), notReady);
         } finally {
             lock.unlock();
         }
@@ -1641,6 +1746,13 @@ public final class SessionManager {
             provider = accessRepository.authProvider(actor.anonymousOf()).orElse(null); // whose auth it removes
         }
         if (actor != null) {
+            if (!actor.anonymous() && provider != null && provider.enabled()) {
+                // A request captured as Alice and sent as Bob must not keep Alice's cookies (false IDOR).
+                if (provider.liveResend().stripCapturedIdentity()) {
+                    rules.add(AuthInjectionRuleRenderer.stripCapturedIdentityRule(actor, provider));
+                }
+                warnAccessOnlyRules(provider);
+            }
             rules.addAll(authInjectionRuleRenderer.render(actor, provider));
             selectedTemplateState = linkedState(actor);
         }
@@ -1654,6 +1766,18 @@ public final class SessionManager {
                     rules.add(rule.toInjectRule(value)));
         }
         return List.copyOf(rules);
+    }
+
+    /** WARNs once per provider rule that Session Handler never applies (Body JSON / Form / Path: Access Testing only). */
+    private void warnAccessOnlyRules(AuthProvider provider) {
+        for (var rule : provider.injectionRules()) {
+            if (!rule.enabled() || liveLocation(rule.location())) continue;
+            if (!warnedAccessOnlyRules.add(provider.id() + "\u0000" + rule.id())) continue;
+            log(CorestraLog.Level.WARN, provider.name(), "Auth Provider '" + provider.name() + "' rule '" + rule.name()
+                    + "' (" + rule.location() + ") is not applied by Session Handler", () -> "Body JSON, Body form and"
+                    + " Path injection only work in Access Testing runs; requests Session Handler handles go out without"
+                    + " this value. Use a Header, Cookie or Query rule for live traffic.");
+        }
     }
 
     /**

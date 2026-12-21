@@ -48,9 +48,7 @@ public final class RoutingHttpClient implements HttpClient {
     @Override
     public HttpResponse send(HttpRequest request, HttpSendMode sendModeOverride) {
         // Corestra's actor marker only selects a session; it must never reach the target.
-        if (request != null && request.hasHeader(dev.nquangit.corestra.session.SessionManager.ACTOR_HEADER)) {
-            request = request.withRemovedHeader(dev.nquangit.corestra.session.SessionManager.ACTOR_HEADER);
-        }
+        request = CorestraSessionHttpHandler.stripActorHeader(request);
         HttpSendMode mode = sendModeOverride != null ? sendModeOverride
                 : Objects.requireNonNullElse(settingsSupplier.get(), ProjectSettings.defaults()).sendMode();
         if (CorestraLog.isEnabled(CorestraLog.Level.DEBUG)) {
