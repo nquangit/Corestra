@@ -216,6 +216,27 @@ class AccessUiControllerDuplicateTest {
         assertEquals(List.of(alice.id()), deleted);
     }
 
+
+    @Test
+    void graphQlBatchSplitAndAliasVariantsAddTemplatesAfterTheSource() {
+        AccessRequestTemplate batch = controller.saveManualTemplate("Batch", new StoredRequestTemplate("POST", "https", "app.test", 443,
+                "/graphql", List.of("Content-Type: application/json"),
+                "[{\"query\":\"query Me { me { id } }\"},{\"query\":\"mutation Del($id: ID!) { deleteUser(id: $id) }\",\"variables\":{\"id\":{{data.userId}}}}]"),
+                OperationMetadata.unknown());
+        AccessRequestTemplate last = controller.saveManualTemplate("Last", new StoredRequestTemplate("GET", "https", "app.test", 443,
+                "/x", List.of(), ""), OperationMetadata.unknown());
+        List<AccessRequestTemplate> parts = controller.splitGraphQlBatch(batch.id());
+        assertEquals(List.of("Batch · query Me", "Batch · mutation Del"), parts.stream().map(AccessRequestTemplate::name).toList());
+        assertEquals(List.of("Batch", "Batch · query Me", "Batch · mutation Del", "Last"),
+                controller.templates().stream().map(AccessRequestTemplate::name).toList());
+        assertTrue(parts.get(1).placeholders().stream().anyMatch(p -> p.toString().contains("userId")), parts.get(1).placeholders().toString());
+        assertEquals(dev.nquangit.corestra.access.template.OperationType.STATE_CHANGING, parts.get(1).operationMetadata().operationType());
+        assertThrows(IllegalArgumentException.class, () -> controller.splitGraphQlBatch(last.id()));
+
+        AccessRequestTemplate variants = controller.addGraphQlAliasVariants(parts.get(1).id(), 0, "id", List.of("7", "8"));
+        assertEquals("Batch · mutation Del · 2 aliases of deleteUser", variants.name());
+        assertTrue(variants.baseRequest().body().contains("v2: deleteUser(id: 8)"), variants.baseRequest().body());
+    }
     private static AccessUiController controller(InMemoryAccessRepository repository) {
         AtomicInteger ids = new AtomicInteger();
         AccessIdGenerator idGenerator = prefix -> prefix + "-" + ids.incrementAndGet();
