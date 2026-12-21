@@ -1,6 +1,8 @@
 package dev.nquangit.corestra.shadow;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import dev.nquangit.corestra.manual.ManualIgnoreRules;
 
 import java.util.List;
@@ -68,6 +70,22 @@ public record ShadowConfig(boolean enabled, List<String> actors, List<String> to
         queueSize = queueSize <= 0 ? 200 : Math.min(queueSize, MAX_QUEUE);
         concurrency = concurrency <= 0 ? 2 : Math.min(concurrency, MAX_CONCURRENCY);
         hostDelayMillis = clamp(hostDelayMillis, 0, MAX_HOST_DELAY_MILLIS);
+    }
+
+    /** Stored JSON: an absent number takes its default (a primitive would read 0, which means "off" for dedupe and delay). */
+    @JsonCreator
+    static ShadowConfig fromJson(@JsonProperty("enabled") boolean enabled, @JsonProperty("actors") List<String> actors,
+                                 @JsonProperty("tools") List<String> tools, @JsonProperty("scope") Scope scope,
+                                 @JsonProperty("hosts") List<String> hosts, @JsonProperty("methods") List<String> methods,
+                                 @JsonProperty("skipExtensions") List<String> skipExtensions,
+                                 @JsonProperty("skipContentTypes") List<String> skipContentTypes,
+                                 @JsonProperty("ignoreRules") List<ManualIgnoreRules.Rule> ignoreRules,
+                                 @JsonProperty("dedupeSeconds") Integer dedupeSeconds, @JsonProperty("queueSize") Integer queueSize,
+                                 @JsonProperty("concurrency") Integer concurrency,
+                                 @JsonProperty("hostDelayMillis") Integer hostDelayMillis) {
+        return new ShadowConfig(enabled, actors, tools, scope, hosts, methods, skipExtensions, skipContentTypes, ignoreRules,
+                Objects.requireNonNullElse(dedupeSeconds, 60), Objects.requireNonNullElse(queueSize, 200),
+                Objects.requireNonNullElse(concurrency, 2), Objects.requireNonNullElse(hostDelayMillis, 250));
     }
 
     /** Off, no actors, Proxy only, Burp scope, safe methods, static assets skipped, 60 s dedupe, 200 queued, 2 at once, 250 ms per host. */

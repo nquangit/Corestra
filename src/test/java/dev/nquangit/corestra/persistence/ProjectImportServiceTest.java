@@ -60,6 +60,25 @@ class ProjectImportServiceTest {
     }
 
     @Test
+    void importedShadowSettingsLandSwitchedOffAndThePreviewNamesUnsafeChoices() {
+        dev.nquangit.corestra.shadow.ShadowConfig risky = new dev.nquangit.corestra.shadow.ShadowConfig(true, List.of("a"),
+                List.of("PROXY", "INTRUDER", "SCANNER"), null, List.of(), List.of("GET", "POST", "DELETE"), null, null, null,
+                0, 200, 2, 250);
+        ProjectDocument other = new ProjectDocument(1, ProjectMetadata.createNew(), ProjectSettings.defaults().withShadow(risky),
+                List.of(), AccessWorkspace.empty(), List.of(), null, Map.of(), List.of());
+        var parsed = serializer.readProject(serializer.serializeProject(other, ExportMode.FULL_EXPORT));
+
+        var plan = service.plan(parsed, local(), Map.of(ProjectSection.SETTINGS, Mode.REPLACE));
+
+        assertFalse(plan.merged().settings().shadow().enabled(), "never switched on by an import");
+        assertEquals(risky.methods(), plan.merged().settings().shadow().methods(), "the rest is imported as the file has it");
+        String notes = String.join("\n", plan.results().get(ProjectSection.SETTINGS).warnings());
+        assertTrue(notes.contains("switched off"), notes);
+        assertTrue(notes.contains("POST, DELETE"), notes);
+        assertTrue(notes.contains("Intruder, Scanner"), notes);
+    }
+
+    @Test
     void replaceDropsLocalOnlyItems() {
         ProjectDocument local = local();
         ProjectDocument other = new ProjectDocument(1, ProjectMetadata.createNew(), ProjectSettings.defaults(), List.of(),

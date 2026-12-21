@@ -76,7 +76,15 @@ public final class ProjectImportService {
 
     /** Counts of one section's import. */
     public record SectionResult(int added, int updated, int unchanged, int removed, int copied,
-                                int redacted) {
+                                int redacted, List<String> notes) {
+        public SectionResult {
+            notes = notes == null ? List.of() : List.copyOf(notes);
+        }
+
+        public SectionResult(int added, int updated, int unchanged, int removed, int copied, int redacted) {
+            this(added, updated, unchanged, removed, copied, redacted, List.of());
+        }
+
         /** One line for the preview, e.g. "3 new · 1 updated · 2 unchanged". */
         public String summary() {
             List<String> parts = new ArrayList<>();
@@ -88,10 +96,11 @@ public final class ProjectImportService {
             return parts.isEmpty() ? "Nothing to change" : String.join(" · ", parts);
         }
 
-        /** Redaction notes for the preview. */
+        /** Redaction and safety notes for the preview. */
         public List<String> warnings() {
             List<String> notes = new ArrayList<>();
             if (redacted > 0) notes.add("Warning: " + redacted + " value(s) in the file are <redacted> and are written as they are.");
+            notes.addAll(this.notes);
             return notes;
         }
     }
@@ -320,7 +329,7 @@ public final class ProjectImportService {
             case WATCHES -> mergeKeyed(local, file, mode, counter);
             case SESSIONS -> withField(local, file, mode, "profiles", counter);
             case ACCESS -> mergeAccess(local, file, mode, counter);
-            case SETTINGS -> mode == Mode.REPLACE ? counter.take(file) : mergeSettings(local, file, counter);
+            case SETTINGS -> mode == Mode.REPLACE ? shadowOff(counter.take(file), counter) : mergeSettings(local, file, counter);
             case EXTRAS -> mode == Mode.MERGE ? mergeExtras(local, file, counter) : mergeKeyed(local, file, mode, counter);
         };
     }
@@ -354,6 +363,35 @@ public final class ProjectImportService {
                 out.set(name, mergeKeyed(localValue, fileValue, mode, counter));
             }
         }
+        return out;
+    }
+
+    /**
+     * Shadow replay sends live traffic again as other users, so a file never switches it on (Merge keeps the local
+     * settings anyway); the preview names methods and tools beyond the safe defaults.
+     */
+    private static JsonNode shadowOff(JsonNode settings, Counter counter) {
+        if (settings == null || !(settings.get("shadow") instanceof ObjectNode shadow)) return settings;
+        ObjectNode out = ((ObjectNode) settings).deepCopy();
+        ObjectNode off = shadow.deepCopy().put("enabled", false);
+        out.set("shadow", off);
+        if (shadow.path("enabled").asBoolean()) {
+            counter.notes.add("Shadow replay is on in the file; it is imported switched off. Check it before switching it on.");
+        }
+        List<String> methods = new ArrayList<>();
+        shadow.path("methods").forEach(m -> {
+            String method = m.asText().toUpperCase(java.util.Locale.ROOT);
+            if (!dev.nquangit.corestra.shadow.ShadowConfig.SAFE_METHODS.contains(method)) methods.add(method);
+        });
+        if (!methods.isEmpty()) counter.notes.add("Warning: Shadow replay in the file replays " + String.join(", ", methods)
+                + " requests, which can change data as each user.");
+        List<String> tools = new ArrayList<>();
+        shadow.path("tools").forEach(t -> {
+            String tool = t.asText().toUpperCase(java.util.Locale.ROOT);
+            if (!tool.equals("PROXY")) tools.add(tool.charAt(0) + tool.substring(1).toLowerCase(java.util.Locale.ROOT));
+        });
+        if (!tools.isEmpty()) counter.notes.add("Warning: Shadow replay in the file replays traffic from "
+                + String.join(", ", tools) + ".");
         return out;
     }
 
@@ -472,9 +510,10 @@ public final class ProjectImportService {
 
     private static final class Counter {
         int added, updated, unchanged, removed, copied, redacted;
+        final List<String> notes = new ArrayList<>();
 
         SectionResult result() {
-            return new SectionResult(added, updated, unchanged, removed, copied, redacted);
+            return new SectionResult(added, updated, unchanged, removed, copied, redacted, notes);
         }
 
         /** Notes the {@code <redacted>} placeholders an item brings; they are written as they are. */
