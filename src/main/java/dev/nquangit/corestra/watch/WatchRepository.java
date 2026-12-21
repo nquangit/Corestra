@@ -3,10 +3,8 @@ package dev.nquangit.corestra.watch;
 import burp.api.montoya.persistence.PersistedObject;
 import burp.api.montoya.persistence.Persistence;
 import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.nquangit.corestra.config.CorestraSettingsKeys;
@@ -62,9 +60,7 @@ public final class WatchRepository {
      * @return new mapper
      */
     public static ObjectMapper mapper() {
-        return JsonMapper.builder()
-                .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
-                .build();
+        return dev.nquangit.corestra.persistence.StoredJson.mapper("Watch definitions");
     }
 
     /**
@@ -84,7 +80,7 @@ public final class WatchRepository {
         ArrayList<String> problems = new ArrayList<>();
         cached = List.copyOf(parse(json, problems));
         if (!problems.isEmpty()) {
-            quarantine(json);
+            quarantine(json, String.join("\n", problems));
             dev.nquangit.corestra.diagnostics.CorestraLog.report(dev.nquangit.corestra.diagnostics.CorestraLog.Area.STORAGE, "Watch definitions", String.join("\n", problems)
                     + "\nThe original document was copied to project key '" + CorestraSettingsKeys.WATCH_DOCUMENT_QUARANTINE + "'.");
             problems.add("The original Watch document was copied to " + CorestraSettingsKeys.WATCH_DOCUMENT_QUARANTINE + ".");
@@ -294,9 +290,13 @@ public final class WatchRepository {
         return List.copyOf(watches);
     }
 
-    private void quarantine(String json) {
+    /** Copies the document aside (older copies kept); the original stays until the next save writes the readable watches. */
+    private void quarantine(String json, String problems) {
         try {
-            extensionData.setString(CorestraSettingsKeys.WATCH_DOCUMENT_QUARANTINE, json);
+            // The same unreadable document is loaded again on every start until a save: copy it once.
+            if (json.equals(extensionData.getString(CorestraSettingsKeys.WATCH_DOCUMENT_QUARANTINE))) return;
+            dev.nquangit.corestra.persistence.Quarantine.move(extensionData, "Watch definitions", null,
+                    CorestraSettingsKeys.WATCH_DOCUMENT_QUARANTINE, json, new IllegalStateException(problems));
         } catch (RuntimeException ignored) {
             // Recovery must not fail loading; the original document is left in place.
         }
