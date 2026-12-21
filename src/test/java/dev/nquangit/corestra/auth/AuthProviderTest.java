@@ -11,6 +11,33 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AuthProviderTest {
+    /** Every {@code withX(v)} copy must keep all other fields: {@code p.withX(p.x())} equals {@code p}. */
+    @Test
+    void everyWithCopyKeepsEveryField() throws Exception {
+        AuthProvider full = new AuthProvider("p", "P", "d", true, "login", "refresh", "validate",
+                List.of(new AuthInjectionRule("i", "Bearer", true, AuthInjectionLocation.HEADER, "Authorization",
+                        "Bearer {{auth.t}}", AuthInjectionMode.OVERRIDE)),
+                List.of(new AuthSuccessRule("s", "200", true, AuthRuleType.STATUS_CODE, "200", "")),
+                List.of(new AuthFailureRule("f", "401", true, AuthRuleType.STATUS_CODE, "401", "")),
+                AuthFallbackPolicy.REFRESH_THEN_LOGIN, AuthRetryPolicy.LOGIN_AND_RETRY_ONCE, 77L,
+                new AuthKeepAliveConfig("keep", List.of(), List.of()),
+                List.of(new dev.nquangit.corestra.flow.rule.ExtractRule("x", "X", true,
+                        dev.nquangit.corestra.flow.rule.ExtractRule.SourceSide.RESPONSE,
+                        dev.nquangit.corestra.flow.rule.ExtractRule.ExtractorType.COOKIE, "sid", "sid", List.of())),
+                new LiveResendPolicy(List.of("GET", "PUT"), ""),
+                new AuthWhoami(new dev.nquangit.corestra.flow.StoredRequestTemplate("GET", "https", "a.test", 443, "/me",
+                        List.of(), ""), List.of()));
+        int checked = 0;
+        for (java.lang.reflect.Method with : AuthProvider.class.getMethods()) {
+            if (!with.getName().startsWith("with") || with.getParameterCount() != 1) continue;
+            String field = Character.toLowerCase(with.getName().charAt(4)) + with.getName().substring(5);
+            Object value = AuthProvider.class.getMethod(field).invoke(full);
+            assertEquals(full, with.invoke(full, value), with.getName() + " drops a field");
+            checked++;
+        }
+        assertTrue(checked >= 4, "with… copies found: " + checked);
+    }
+
     @Test
     void authProviderDefensivelyCopiesRuleCollections() {
         AuthInjectionRule injectionRule = injectionRule();

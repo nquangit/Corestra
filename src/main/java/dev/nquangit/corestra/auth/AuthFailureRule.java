@@ -85,10 +85,12 @@ public final class AuthFailureRule {
         return name;
     }
 
-    /** The usual "session lost" rules offered to a provider that has none: status 401, status 403. */
+    /**
+     * The "session lost" rule offered to a provider that has none: status 401. Not 403: most apps answer 403 for a
+     * correct denial, which would then re-login, resend and count as a dead session (add it by hand when 403 means expired).
+     */
     public static List<AuthFailureRule> defaultSessionLost() {
-        return List.of(new AuthFailureRule("session-lost-401", "Status 401", true, AuthRuleType.STATUS_CODE, "401", ""),
-                new AuthFailureRule("session-lost-403", "Status 403", true, AuthRuleType.STATUS_CODE, "403", ""));
+        return List.of(new AuthFailureRule("session-lost-401", "Status 401", true, AuthRuleType.STATUS_CODE, "401", ""));
     }
 
     /**

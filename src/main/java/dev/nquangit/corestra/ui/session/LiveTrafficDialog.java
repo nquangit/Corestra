@@ -29,7 +29,7 @@ import java.util.function.Function;
 
 /**
  * "Use for live traffic…" on an Auth Profile: one dialog that enables its linked Session profile with a scope (Burp
- * target scope, the login flow's hosts, or only X-Corestra-User), offers 401/403 "session lost" rules when the Auth
+ * target scope, the login flow's hosts, or only X-Corestra-User), offers a 401 "session lost" rule when the Auth
  * Provider has none, and can send one request from Proxy history as that user to show what was injected.
  */
 public final class LiveTrafficDialog {
@@ -75,7 +75,7 @@ public final class LiveTrafficDialog {
         private final JRadioButton targetScope = new JRadioButton("Every request in Burp's target scope");
         private final JRadioButton loginHosts;
         private final JRadioButton headerOnly;
-        private final JCheckBox failureRules = new JCheckBox("Add \"session lost\" rules: status 401 and status 403", true);
+        private final JCheckBox failureRules = new JCheckBox("Add a \"session lost\" rule: status 401", true);
         private final JComboBox<Entry> history = new JComboBox<>();
         private final JButton test = StyledButton.neutral("Apply and send test");
         private final WrappedText result = new WrappedText("", 560);
@@ -118,7 +118,8 @@ public final class LiveTrafficDialog {
             if (offerRules) {
                 put(form, Box.createVerticalStrut(8));
                 failureRules.setToolTipText("The Auth Provider has no failure rules, so a lost session would go unnoticed:"
-                        + " with these, a 401/403 on live traffic logs in again and resends the request once.");
+                        + " with it, a 401 on live traffic logs in again and resends the request once. 403 is left out (a"
+                        + " correct denial would re-login and resend); add it in the Auth Provider only when 403 means expired.");
                 put(form, failureRules);
             }
             put(form, Box.createVerticalStrut(10));

@@ -17,6 +17,27 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class OpenApiAccessTemplateImporterTest {
     @Test
+    void anOperationServerOnAnotherHostNeverRetargetsTheTemplateAndIsNamedInAWarning() {
+        ImportResult result = importer().importTemplates(new ImportSource("api.json", """
+                {
+                  "openapi": "3.0.3",
+                  "servers": [{"url": "https://api.example.test/v1"}],
+                  "paths": {
+                    "/a": {"get": {"operationId": "elsewhere", "servers": [{"url": "https://attacker.example/x"}]}},
+                    "/b": {"get": {"operationId": "samehost", "servers": [{"url": "https://api.example.test/v2"}]}}
+                  }
+                }
+                """, ImportFormat.OPENAPI_JSON), ImportOptions.defaults());
+
+        AccessRequestTemplate elsewhere = result.templates().get(0);
+        assertEquals("api.example.test", elsewhere.baseRequest().host(), "actor credentials stay on the document host");
+        assertEquals("/v1/a", elsewhere.baseRequest().pathAndQuery());
+        assertTrue(result.warnings().stream().anyMatch(w -> w.location().contains("GET /a")
+                && w.message().contains("attacker.example")), result.warnings().toString());
+        assertEquals("/v2/b", result.templates().get(1).baseRequest().pathAndQuery(), "same host: its base path applies");
+    }
+
+    @Test
     void importsGetPathParamAndServerUrlAsDisabledTemplate() {
         OpenApiAccessTemplateImporter importer = importer();
 
