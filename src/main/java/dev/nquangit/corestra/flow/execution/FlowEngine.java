@@ -209,11 +209,15 @@ public final class FlowEngine {
             if (!Objects.equals(currentContext.variables().get(entry.getKey()), entry.getValue()))
                 currentContext = currentContext.withVariable(entry.getKey(), entry.getValue());
         }
+        ExecutionContext startContext = currentContext; // what "Retry flow from start" goes back to
 
         int stepIndex = 0;
         boolean observing = controlState.progress != NO_PROGRESS;
         try {
         while (stepIndex < flow.steps().size()) {
+            if (Thread.currentThread().isInterrupted()) // Stop (toolbar, palette, Manual) interrupts the run's thread
+                return ExecutionResult.failure(flow.id(), flow.name(), List.copyOf(allRecords), List.copyOf(actionRecords),
+                        "Run stopped", complete(currentContext));
             FlowStep step = flow.steps().get(stepIndex);
             if (!step.enabled()) {
                 // Skip disabled steps — not recorded
@@ -272,7 +276,7 @@ public final class FlowEngine {
                     effective, // Flow settings If/Then rules run after the step's own
                     record,
                     currentContext,
-                    context,
+                    startContext,
                     beforeStepContext,
                     controlState);
             actionRecords.addAll(actionOutcome.records());
@@ -301,7 +305,7 @@ public final class FlowEngine {
                 continue;
             }
             if (actionOutcome.control() == ActionControl.RETRY_FLOW_FROM_START) {
-                currentContext = context;
+                currentContext = startContext;
                 stepIndex = 0;
                 continue;
             }

@@ -37,7 +37,7 @@ public enum HotkeyAction {
     VIEW_LOG("view.log", "Show / hide the Log view (rail)", "Corestra tab", Kind.LOCAL, "Ctrl+Alt+N"),
     VIEW_SESSIONS("view.sessions", "Show / hide the Sessions view (rail)", "Corestra tab", Kind.LOCAL, "Ctrl+Alt+U"),
     DRAWER_STASH("drawer.stash", "Hide / bring back the side drawer (keeps its state)", "Corestra tab", Kind.LOCAL, "Ctrl+Alt+B"),
-    DRAWER_SAVE("drawer.save", "Save the open Auth Provider / Auth Profile editor", "Authentication", Kind.LOCAL, "Ctrl+S"),
+    DRAWER_SAVE("drawer.save", "Save the open drawer (Auth Provider / Profile, Global Retry, ...)", "Corestra tab", Kind.LOCAL, "Ctrl+S"),
     RULE_EDITOR_SAVE("flowise.ruleSave", "Save the open rule editor (extract/inject, If/Then)", "Flowise", Kind.LOCAL, "Ctrl+S");
 
     /** Hotkey registration scope. */

@@ -49,7 +49,7 @@ import java.util.Objects;
  * Save: a rule is often briefly incomplete while it is edited, and the whole configuration is validated together.
  * All guidance is plain text; Burp's look-and-feel does not render HTML labels reliably.
  */
-public final class GlobalRetryPanel extends JPanel {
+public final class GlobalRetryPanel extends JPanel implements dev.nquangit.corestra.ui.component.UnsavedChanges {
     private final ProjectSettingsRepository repository;
     private final RetryRuleTester tester = new RetryRuleTester(Clock.systemUTC());
 
@@ -163,11 +163,32 @@ public final class GlobalRetryPanel extends JPanel {
 
     /** Reloads only when the form has no unsaved edits, so switching tabs never discards work. */
     private boolean storedMatchesLoaded() {
+        return !hasUnsavedChanges();
+    }
+
+    /**
+     * The form differs from the configuration last loaded or saved (an incomplete rule counts). Reads the editors
+     * without committing them, so the drawer can poll it while the user types.
+     */
+    @Override
+    public boolean hasUnsavedChanges() {
         try {
-            return Objects.equals(currentConfig(), loaded);
+            List<RetryRule> formRules = new ArrayList<>(rules);
+            RetryRule rule = formRule();
+            if (rule != null) formRules.set(ruleIndex, rule);
+            List<RetryProfile> formProfiles = new ArrayList<>(profiles);
+            RetryProfile profile = formProfile(formRules);
+            if (profile != null) formProfiles.set(profileIndex, profile);
+            return !Objects.equals(new RetryConfig(masterEnabled.isSelected(), formProfiles), loaded);
         } catch (IllegalArgumentException invalid) {
-            return false;
+            return true;
         }
+    }
+
+    /** The drawer save hotkey (Ctrl+S): same as the Save button. */
+    @Override
+    public boolean saveChanges() {
+        return save();
     }
 
     // ── Layout ──────────────────────────────────────────────────────────────
@@ -578,20 +599,25 @@ public final class GlobalRetryPanel extends JPanel {
         } catch (java.text.ParseException exception) {
             throw new IllegalArgumentException("Check the numeric waiting fields");
         }
-        RetryProfile current = profiles.get(profileIndex);
-        RetryProfile updated = new RetryProfile(current.id(), profileName.getText(), profileEnabled.isSelected(),
-                tools.entrySet().stream().filter(entry -> entry.getValue().isSelected()).map(Map.Entry::getKey).toList(),
-                scopeOnly.isSelected(), hostPattern.getText(), pathPattern.getText(), methods.getValues(),
-                rules, ((Number) maxRetries.getValue()).intValue(), ((Number) baseDelay.getValue()).longValue(),
-                ((Number) maxDelay.getValue()).longValue(), ((Number) multiplier.getValue()).doubleValue(),
-                retryAfter.isSelected(), ((Number) budget.getValue()).intValue(), cooldown.isSelected());
-        profiles.set(profileIndex, updated);
+        profiles.set(profileIndex, formProfile(rules));
         updating = true;
         try {
             refreshProfileList();
         } finally {
             updating = false;
         }
+    }
+
+    /** The selected profile as the form shows it, with {@code profileRules}; null when none is selected. */
+    private RetryProfile formProfile(List<RetryRule> profileRules) {
+        if (profileIndex < 0 || profileIndex >= profiles.size()) return null;
+        RetryProfile current = profiles.get(profileIndex);
+        return new RetryProfile(current.id(), profileName.getText(), profileEnabled.isSelected(),
+                tools.entrySet().stream().filter(entry -> entry.getValue().isSelected()).map(Map.Entry::getKey).toList(),
+                scopeOnly.isSelected(), hostPattern.getText(), pathPattern.getText(), methods.getValues(),
+                profileRules, ((Number) maxRetries.getValue()).intValue(), ((Number) baseDelay.getValue()).longValue(),
+                ((Number) maxDelay.getValue()).longValue(), ((Number) multiplier.getValue()).doubleValue(),
+                retryAfter.isSelected(), ((Number) budget.getValue()).intValue(), cooldown.isSelected());
     }
 
     private void commitRule() {
@@ -602,14 +628,19 @@ public final class GlobalRetryPanel extends JPanel {
         } catch (java.text.ParseException exception) {
             throw new IllegalArgumentException("Check the rule's delay and max retries");
         }
+        rules.set(ruleIndex, formRule());
+        ruleTableModel.fireTableRowsUpdated(ruleIndex, ruleIndex);
+    }
+
+    /** The selected rule as the form shows it (validated); null when none is selected. */
+    private RetryRule formRule() {
+        if (ruleIndex < 0 || ruleIndex >= rules.size()) return null;
         RetryRule current = rules.get(ruleIndex);
-        RetryRule updated = new RetryRule(current.id(), ruleName.getText(), ruleEnabled.isSelected(),
+        return new RetryRule(current.id(), ruleName.getText(), ruleEnabled.isSelected(),
                 ruleAction.getSelected(), conditions(conditionGroups.getRows()),
                 ownDelay.isSelected() ? ((Number) ruleDelay.getValue()).longValue() : null,
                 ownMaxRetries.isSelected() ? ((Number) ruleMaxRetries.getValue()).intValue() : null,
                 (RetryRule.Highlight) ruleHighlight.getSelectedItem());
-        rules.set(ruleIndex, updated);
-        ruleTableModel.fireTableRowsUpdated(ruleIndex, ruleIndex);
     }
 
     void clearAllProfiles() {
