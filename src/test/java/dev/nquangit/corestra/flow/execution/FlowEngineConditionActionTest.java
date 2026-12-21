@@ -117,6 +117,42 @@ class FlowEngineConditionActionTest {
     }
 
     @Test
+    void retryFlowFromStartKeepsTheFlowsDefaultVariables() {
+        QueueStepExecutor executor = new QueueStepExecutor();
+        executor.add("step-1", record("step-1", 200, Map.of("device", "extracted")));
+        executor.add("step-2", record("step-2", 500, Map.of()));
+        executor.add("step-1", record("step-1", 200, Map.of()));
+        executor.add("step-2", record("step-2", 200, Map.of()));
+        FlowStep step2 = step("step-2").withConditionActionRules(List.of(rule(
+                action(StepActionType.RETRY_FLOW_FROM_START, Map.of("maxAttempts", "1")), statusCondition("500"))));
+        FlowDefinition plain = flow("flow-1", step("step-1"), step2);
+        FlowDefinition flow = new FlowDefinition(plain.id(), plain.name(), "", true, plain.steps(),
+                FlowRuleSet.empty().withDefaultVariables(Map.of("device", "pixel")), null, FlowTriggerConfig.none());
+
+        assertTrue(engine(executor).execute(flow, context("flow-1")).success());
+
+        assertEquals("pixel", executor.contextFor("step-1").variables().get("device"), "retried step-1 sees the default again");
+    }
+
+    @Test
+    void stopBetweenStepsEndsTheRunBeforeTheNextSend() {
+        QueueStepExecutor executor = new QueueStepExecutor() {
+            @Override public StepExecutionRecord execute(FlowStep step, ExecutionContext context, HttpClient httpClient) {
+                Thread.currentThread().interrupt(); // Stop pressed while this step was in flight
+                return super.execute(step, context, httpClient);
+            }
+        };
+        try {
+            ExecutionResult result = engine(executor).execute(flow("flow", step("one"), step("two")), context("flow"));
+            assertFalse(result.success());
+            assertEquals(List.of("one"), executor.executedSteps());
+            assertTrue(result.failureMessage().contains("stopped"), result.failureMessage());
+        } finally {
+            Thread.interrupted();
+        }
+    }
+
+    @Test
     void sleepActionUsesInjectedSleeper() {
         QueueStepExecutor executor = new QueueStepExecutor();
         executor.add("step-1", record("step-1", 200, Map.of()));
@@ -344,7 +380,7 @@ class FlowEngineConditionActionTest {
                 extractedVariables);
     }
 
-    private static final class QueueStepExecutor extends StepExecutor {
+    private static class QueueStepExecutor extends StepExecutor {
         private final Map<String, Queue<StepExecutionRecord>> records = new HashMap<>();
         private final List<String> executedSteps = new ArrayList<>();
         private final Map<String, ExecutionContext> contexts = new HashMap<>();

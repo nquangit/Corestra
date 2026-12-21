@@ -170,6 +170,10 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
   (never falls back). SNI via `integration.TransportOptions` → `RequestOptions.withServerNameIndicator` (Montoya only). Not in
   Manual Testing. Transforms `urlOrigin/urlHost/urlPort/urlPath`. Guide `guides/TARGET_RULES.md`.
 - `FlowEngine` limits: retries ≤ 10, sleep ≤ 300 s, triggered-flow depth ≤ 5 with cycle detection.
+- Stop = interrupt the run's thread: `FlowEngine` checks it before every step ("Run stopped"); Flowise keeps Run disabled until
+  the worker returns; the palette's Run flow clicks Flowise's ▶ Run flow (`FlowWorkspaceController.RUN_FLOW_BUTTON`).
+  Retry flow from start goes back to the context with the flow's default variables. `FlowWorkspaceController.flows()` is
+  an immutable volatile snapshot (proxy threads read it).
 
 ## Extraction / injection rules (`http.extract`, `http.inject`)
 
@@ -197,6 +201,8 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
   `StepExecutor` records/extracts from it (`capturingSent`), so the Flow Log includes unbound session injection.
 - Host: capture keeps a Host line only when it differs from the service authority (virtual host); every request builder
   adds `Host: authority` only when the template has none; proxy pipeline sends the request's own Host.
+- User regexes on live paths (Auto Trigger criteria, `RegexExtractor`, regex inject rules) go through `http.Regexes`:
+  `compile` (cached) and `bounded(text)` (stops with `Regexes.Timeout` after 2 s or on interrupt = no match / skipped rule).
 - `HttpMessageSnapshot.regexInput(source)` is the single source of truth for the text a regex
   searches; `ExtractionService` and `RegexSuggestionService` must both use it.
 - Build snapshots from Montoya messages with `integration.HttpMessageSnapshots` so every path

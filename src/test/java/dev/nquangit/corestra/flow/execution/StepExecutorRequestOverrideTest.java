@@ -67,6 +67,7 @@ class StepExecutorRequestOverrideTest {
         assertEquals(0, prepared);
         assertEquals("true", sendContexts.getFirst().metadata().get(StepExecutor.SEND_EXACT));
         assertTrue(record.renderedRequest().contains("X-Mine: 1"), "the log records what was sent");
+        assertEquals("999", request.headerValue("Content-Length"), "an exact send keeps the edited framing");
 
         // A different step in the same run renders and prepares normally.
         var other = executor.execute(step("second", HEADER), context("first", raw, Map.of("x", "7")), client);
@@ -74,6 +75,14 @@ class StepExecutorRequestOverrideTest {
         assertEquals("rule", sent.get(1).headerValue("X-Inject")); assertEquals("injected", sent.get(1).headerValue("X-Session"));
         assertEquals("/second", sent.get(1).path()); assertEquals(1, prepared);
         assertNull(sendContexts.get(1).metadata().get(StepExecutor.SEND_EXACT));
+    }
+
+    @Test void exactSendDoesNotAddAHostTheUserRemoved() {
+        var executor = new StepExecutor(new ExtractionService(), new InjectionService());
+        var record = executor.execute(step("first"), context("first", "GET /raw HTTP/1.1\r\nX-Mine: 1\r\n\r\n", Map.of()), client);
+        assertTrue(record.success(), record.errorMessage());
+        assertFalse(sent.getFirst().hasHeader("Host"));
+        assertFalse(sent.getFirst().hasHeader("Content-Length"));
     }
 
     @Test void awsSigV4RulesReSignTheEditedRequest() {

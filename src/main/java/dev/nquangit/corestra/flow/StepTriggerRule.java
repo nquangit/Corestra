@@ -371,15 +371,26 @@ public final class StepTriggerRule {
             Pattern compiled;
             try {
                 compiled = pattern.isEmpty() ? null
-                        : Pattern.compile(pattern, ignoreCase ? Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE : 0);
+                        : dev.nquangit.corestra.http.Regexes.compile(pattern, ignoreCase ? Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE : 0);
             } catch (PatternSyntaxException invalid) {
                 return false;
             }
             List<String> safeHeaders = headers == null ? List.of() : headers;
+            try {
+                return matchesTarget(compiled, method, host, path, query, safeHeaders, body) != negate;
+            } catch (dev.nquangit.corestra.http.Regexes.Timeout timeout) {
+                // Runs on Burp's handler thread: a runaway pattern must neither block it nor match.
+                dev.nquangit.corestra.diagnostics.CorestraLog.warn(dev.nquangit.corestra.diagnostics.CorestraLog.Area.FLOWISE,
+                        "Auto trigger", "Trigger rule '" + pattern + "' " + timeout.getMessage() + "; treated as not matching", null);
+                return false;
+            }
+        }
+
+        private boolean matchesTarget(Pattern compiled, String method, String host, String path, String query,
+                                      List<String> safeHeaders, String body) {
             if (type == MatchType.JSON_PATH) {
-                boolean found = JsonPathSelector.bodyValues(body, selector).stream()
-                        .anyMatch(value -> compiled == null || compiled.matcher(value).find());
-                return found != negate;
+                return JsonPathSelector.bodyValues(body, selector).stream()
+                        .anyMatch(value -> compiled == null || compiled.matcher(dev.nquangit.corestra.http.Regexes.bounded(value)).find());
             }
             String target = switch (type) {
                 case METHOD       -> method;
@@ -394,8 +405,7 @@ public final class StepTriggerRule {
                 case CONTENT_TYPE -> findHeaderValue(safeHeaders, "Content-Type");
                 case JSON_PATH    -> null;
             };
-            boolean found = target != null && (compiled == null || compiled.matcher(target).find());
-            return found != negate;
+            return target != null && (compiled == null || compiled.matcher(dev.nquangit.corestra.http.Regexes.bounded(target)).find());
         }
 
         @Override
