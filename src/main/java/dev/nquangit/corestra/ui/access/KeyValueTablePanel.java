@@ -61,8 +61,7 @@ final class KeyValueTablePanel extends JPanel {
         AccessTables.commit(table);
         tableModel.addRow(new Object[]{"", ""});
         int row = table.convertRowIndexToView(tableModel.getRowCount() - 1);
-        table.setRowSelectionInterval(row, row);
-        table.editCellAt(row, 0);
+        AccessTables.editNew(table, row, 0);
     }
 
     private void removeSelectedRow() {

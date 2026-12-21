@@ -65,6 +65,25 @@ final class AccessTables {
         }
     }
 
+    /**
+     * Selects a just-added row and starts editing {@code column} with the keyboard focus in the editor, so typing goes
+     * into the cell (not to Burp). Focus is asked again after the current event: a right-click menu that ran the action
+     * gives focus back to its invoker when it closes.
+     */
+    static void editNew(JTable table, int viewRow, int column) {
+        table.setRowSelectionInterval(viewRow, viewRow);
+        table.scrollRectToVisible(table.getCellRect(viewRow, column, true));
+        if (!table.editCellAt(viewRow, column)) return;
+        Runnable focus = () -> {
+            if (table.isEditing() && table.getEditorComponent() != null) {
+                table.getEditorComponent().requestFocusInWindow();
+                if (table.getEditorComponent() instanceof JTextComponent text) text.selectAll();
+            }
+        };
+        focus.run();
+        javax.swing.SwingUtilities.invokeLater(focus);
+    }
+
     /** Commits the active cell edit (cancelling it if the editor rejects the value). Safe to call any time. */
     static void commit(JTable table) {
         TableCellEditor editor = table.getCellEditor();
