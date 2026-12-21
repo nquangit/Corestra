@@ -1,5 +1,9 @@
 package dev.nquangit.corestra.http.inject;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
 
 import java.net.URLDecoder;
@@ -20,17 +24,20 @@ import java.util.Set;
  * leaving them in place makes another actor's request look authorized (false SUSPICIOUS) or keeps
  * extra identity cookies such as {@code remember_me} that the actor's auth never overrides.</p>
  *
- * <p>Only identity material is removed: credential headers, token query parameters, cookies whose
- * names look like session/auth cookies, and every header, cookie or parameter name the actor's
- * own auth will set. Other cookies (CSRF double-submit, locale, load-balancer, bot-protection) are
- * kept. Values containing a template placeholder ({@code {{...}}}) were written by the template
- * author on purpose and are always preserved.</p>
+ * <p>Only identity material is removed: credential headers, token query parameters and body fields,
+ * cookies whose names look like session/auth cookies, and every header, cookie or parameter name
+ * the actor's own auth will set. Body scrubbing is limited to form-urlencoded bodies and top-level
+ * JSON fields (including a top-level GraphQL {@code variables} object). Other cookies (CSRF
+ * double-submit, locale, load-balancer, bot-protection) are kept. Values containing a template
+ * placeholder ({@code {{...}}}) were written by the template author on purpose and are always
+ * preserved.</p>
  *
  * <p>Access runs use it on captured requests ({@code AuthInjectionRuleRenderer.identityScrubber} adds the actor's names);
  * an Auth Provider's Anonymous profile applies it to live traffic through
  * {@code InjectRule.Target.REQUEST_STRIP_IDENTITY}, whose value is {@link #config()}.</p>
  */
 public final class IdentityScrubber {
+    private static final ObjectMapper JSON = new ObjectMapper();
     private static final Set<String> DEFAULT_HEADERS = Set.of(
             "authorization",
             "x-api-key",
@@ -42,6 +49,14 @@ public final class IdentityScrubber {
             "api_key",
             "apikey",
             "auth_token");
+    private static final Set<String> DEFAULT_BODY_FIELDS = Set.of(
+            "access_token",
+            "api_key",
+            "apikey",
+            "auth_token",
+            "token",
+            "id_token",
+            "refresh_token");
     /** Words that mark a cookie as carrying identity, matched on whole name parts. */
     private static final Set<String> IDENTITY_COOKIE_WORDS = Set.of(
             "session", "sessionid", "sess", "sid", "jsessionid", "phpsessid", "auth", "authtoken", "token",
@@ -50,6 +65,7 @@ public final class IdentityScrubber {
 
     private final Set<String> headerNames;
     private final Set<String> queryParameterNames;
+    private final Set<String> bodyFieldNames;
     private final Set<String> cookieNames;
     private final Set<String> extraHeaders;
     private final Set<String> extraQuery;
@@ -78,6 +94,7 @@ public final class IdentityScrubber {
         this.extraCookies = lowerCaseUnion(Set.of(), extraCookieNames);
         this.headerNames = lowerCaseUnion(DEFAULT_HEADERS, extraHeaderNames);
         this.queryParameterNames = lowerCaseUnion(DEFAULT_QUERY_PARAMETERS, extraQueryParameterNames);
+        this.bodyFieldNames = lowerCaseUnion(DEFAULT_BODY_FIELDS, extraQueryParameterNames);
         this.cookieNames = extraCookies;
     }
 
@@ -107,16 +124,29 @@ public final class IdentityScrubber {
         return List.of(
                 "Headers: " + String.join(", ", new java.util.TreeSet<>(headerNames)),
                 "Query parameters: " + String.join(", ", new java.util.TreeSet<>(queryParameterNames)),
+                "Body fields: " + String.join(", ", new java.util.TreeSet<>(bodyFieldNames)),
                 "Cookies: " + (extraCookies.isEmpty() ? "" : String.join(", ", new java.util.TreeSet<>(extraCookies)) + ", plus ")
                         + "any named like session, sid, token, auth, jwt, remember, login (CSRF/XSRF cookies are kept)");
     }
 
-    /** A live request without identity material: its request line (query) and header lines. */
-    public record Scrubbed(String requestLine, List<String> headers, boolean changed) {
+    /** A live request without identity material: its request line (query), header lines and body. */
+    public record Scrubbed(String requestLine, List<String> headers, String body, boolean changed) {
     }
 
     /** Scrubs a raw request line ({@code METHOD target VERSION}) and its header lines. */
     public Scrubbed scrub(String requestLine, List<String> headers) {
+        return scrub(requestLine, headers, "");
+    }
+
+    /**
+     * Scrubs a raw request line, header lines and supported request body fields.
+     *
+     * @param requestLine raw HTTP request line
+     * @param headers raw header lines
+     * @param body raw request body
+     * @return the scrubbed request parts and whether any part changed
+     */
+    public Scrubbed scrub(String requestLine, List<String> headers, String body) {
         String[] parts = Objects.requireNonNullElse(requestLine, "").split(" ", 3);
         String line = requestLine;
         if (parts.length >= 2) {
@@ -124,7 +154,9 @@ public final class IdentityScrubber {
             if (!target.equals(parts[1])) line = parts[0] + " " + target + (parts.length == 3 ? " " + parts[2] : "");
         }
         List<String> kept = scrubHeaders(headers);
-        return new Scrubbed(line, kept, !Objects.equals(line, requestLine) || !kept.equals(headers));
+        String keptBody = scrubBody(headers, Objects.requireNonNullElse(body, ""));
+        return new Scrubbed(line, kept, keptBody,
+                !Objects.equals(line, requestLine) || !kept.equals(headers) || !keptBody.equals(body));
     }
 
     /**
@@ -138,9 +170,11 @@ public final class IdentityScrubber {
         List<String> headers = scrubHeaders(request.headerLines());
         boolean changed = !headers.equals(request.headerLines());
         String pathAndQuery = scrubQuery(request.pathAndQuery());
+        String body = scrubBody(request.headerLines(), request.body());
         if (!pathAndQuery.equals(request.pathAndQuery())) {
             changed = true;
         }
+        if (!body.equals(request.body())) changed = true;
         if (!changed) {
             return request;
         }
@@ -151,7 +185,70 @@ public final class IdentityScrubber {
                 request.port(),
                 pathAndQuery,
                 headers,
-                request.body());
+                body);
+    }
+
+    private String scrubBody(List<String> headers, String body) {
+        String contentType = contentType(headers);
+        if (contentType != null
+                && contentType.split(";", 2)[0].strip().equalsIgnoreCase("application/x-www-form-urlencoded")) {
+            return scrubForm(body);
+        }
+        if ((contentType != null && contentType.toLowerCase(Locale.ROOT).contains("json"))
+                || (contentType == null && body.stripLeading().startsWith("{"))) {
+            return scrubJson(body);
+        }
+        return body;
+    }
+
+    private String scrubForm(String body) {
+        List<String> kept = new ArrayList<>();
+        boolean removed = false;
+        for (String pair : body.split("&", -1)) {
+            int equals = pair.indexOf('=');
+            String rawName = equals < 0 ? pair : pair.substring(0, equals);
+            String value = equals < 0 ? "" : pair.substring(equals + 1);
+            if (bodyFieldNames.contains(decode(rawName).toLowerCase(Locale.ROOT)) && !hasPlaceholder(value)) {
+                removed = true;
+            } else {
+                kept.add(pair);
+            }
+        }
+        return removed ? String.join("&", kept) : body;
+    }
+
+    private String scrubJson(String body) {
+        try {
+            JsonNode parsed = JSON.readTree(body);
+            if (!(parsed instanceof ObjectNode root)) return body;
+            boolean removed = removeBodyFields(root);
+            if (root.get("variables") instanceof ObjectNode variables) removed |= removeBodyFields(variables);
+            return removed ? JSON.writeValueAsString(root) : body;
+        } catch (JsonProcessingException exception) {
+            return body;
+        }
+    }
+
+    private boolean removeBodyFields(ObjectNode object) {
+        List<String> remove = new ArrayList<>();
+        for (var field : object.properties()) {
+            if (bodyFieldNames.contains(field.getKey().toLowerCase(Locale.ROOT))
+                    && !hasPlaceholder(field.getValue().toString())) {
+                remove.add(field.getKey());
+            }
+        }
+        object.remove(remove);
+        return !remove.isEmpty();
+    }
+
+    private static String contentType(List<String> headers) {
+        for (String header : headers) {
+            int colon = header == null ? -1 : header.indexOf(':');
+            if (colon > 0 && header.substring(0, colon).strip().equalsIgnoreCase("Content-Type")) {
+                return header.substring(colon + 1).strip();
+            }
+        }
+        return null;
     }
 
     private List<String> scrubHeaders(List<String> lines) {

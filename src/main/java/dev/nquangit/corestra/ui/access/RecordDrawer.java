@@ -55,6 +55,12 @@ final class RecordDrawer {
         this.lockedView = Objects.requireNonNull(lockedView, "lockedView");
         statePill.setVisible(false);
         lockTimer = new Timer(500, event -> updateLock());
+        // Runs only while the drawer is in the window: stops when it is set aside or removed on unload.
+        statePill.addHierarchyListener(event -> {
+            if ((event.getChangeFlags() & java.awt.event.HierarchyEvent.DISPLAYABILITY_CHANGED) == 0) return;
+            if (statePill.isDisplayable() && handle != null && handle.isOpen()) lockTimer.start();
+            else lockTimer.stop();
+        });
     }
 
     /** Header pill showing "Locked" / "Not saved" states; add it to the drawer header. */
