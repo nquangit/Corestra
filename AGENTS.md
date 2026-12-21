@@ -185,6 +185,13 @@ local Javadocs before implementation.
   malformed placeholder, matching Flowise rendering.
 - Flowise flow tab menu "Create Auth Provider from Flow…" opens the Auth Provider editor via
   `ui.access.AuthProviderEditor.createFromFlow` (shared `AuthProvidersPanel.showEditor` loop).
+- Auth Provider templates (`auth.template.OAuthTemplates.generate(Inputs, ids)` → provider + Flowise flows; UI
+  `ui.access.AuthProviderTemplateDialog`, "+ > New provider from template…", `AuthProvidersPanel.saveTemplate` adds the
+  flows through `AccessUiController.setFlowAdder` before saving the provider). Provider values are flow default
+  variables (`client_id`, `client_secret`, `scope`, `audience`, `redirect_uri`); a same-named credential wins. Refresh-token
+  rotation uses flat `{{refreshToken}}` (state beats credential in `AuthFlowExecutor.initialVariables`). PKCE paste mode =
+  INTERACTIVE rule whose prompt `InjectionService` renders with the step variables. OIDC discovery: `OidcDiscovery` +
+  `AccessUiController.setUrlFetcher` (bootstrap, Corestra-origin GET).
 - `SingleAccessTestRunner` supports request templates and flow targets, scenario setup,
   authentication, target execution, evaluation, post-checks, teardown and evidence. It delegates to
   package-private parts in `access.runner`: `FlowTargetRunner` (flow-target rows), `PostCheckRunner` +

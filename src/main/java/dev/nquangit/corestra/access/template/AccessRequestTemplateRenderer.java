@@ -51,7 +51,7 @@ public final class AccessRequestTemplateRenderer {
         RequestParts parts = RequestParts.from(original);
         List<RenderResult> renderResults = templateRenderer.renderAll(parts.values(), store, mode);
 
-        StoredRequestTemplate rendered = new StoredRequestTemplate(
+        StoredRequestTemplate rendered = original.with(
                 renderResults.get(0).rendered(),
                 renderResults.get(1).rendered(),
                 renderResults.get(2).rendered(),

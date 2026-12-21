@@ -73,7 +73,6 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
     private final Consumer<SessionProfileChangeEvent> listener = event -> scheduleRefresh();
     private final Timer refreshSoon = new Timer(250, event -> refreshIfIdle());
     private final Timer clock = new Timer(30_000, event -> refreshIfIdle());
-    private Consumer<Boolean> pausedListener = paused -> { };
     private Consumer<String> alertListener;
 
     /**
@@ -102,15 +101,9 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
         refresh();
     }
 
-    /** Called with {@code true} while live handling is paused (and once now), e.g. to mark the rail icon. */
-    public void setPausedListener(Consumer<Boolean> listener) {
-        pausedListener = Objects.requireNonNull(listener, "listener");
-        if (alertListener == null) listener.accept(!settings.load().liveSessions());
-    }
-
     /**
      * Called with the rail note (live handling paused, sessions failing to log in) or null without one, on every refresh
-     * and once now. Replaces {@link #setPausedListener}.
+     * and once now.
      */
     public void setAlertListener(Consumer<String> listener) {
         alertListener = Objects.requireNonNull(listener, "listener");
@@ -185,8 +178,6 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
                 .flatMap(profile -> sessions.health(profile.id()).stream()).toList();
         if (alertListener != null) {
             alertListener.accept(alertNote(live, failing.size(), (int) failing.stream().filter(SessionHealth.Status::paused).count()));
-        } else {
-            pausedListener.accept(!live);
         }
         clock.setDelay(failing.isEmpty() ? 30_000 : 5_000); // keeps "retry in 27 s" close to true
         if (profiles.isEmpty()) {

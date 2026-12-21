@@ -328,6 +328,13 @@ public final class CorestraBootstrap {
                 raceRunner,
                 controller::updateFlow);
         accessUiController.setRequestPreparer(raceRequestPreparer); // Send to Repeater as …: render only, no TOTP wait
+        accessUiController.setFlowAdder(controller::addFlow); // Auth Provider templates add their flows to Flowise
+        MontoyaHttpClient discoveryClient = new MontoyaHttpClient(api, trafficOrigin);
+        accessUiController.setUrlFetcher(url -> {
+            var response = discoveryClient.send(burp.api.montoya.http.message.requests.HttpRequest.httpRequestFromUrl(url));
+            if (response == null) throw new IllegalStateException("no response from " + url);
+            return response.bodyToString();
+        });
         AccessTestingPanel accessTestingPanel = new AccessTestingPanel(accessUiController, api);
         AuthenticationPanel authenticationPanel = new AuthenticationPanel(accessUiController);
         FlowisePanel flowisePanel = new FlowisePanel(controller, api, accessUiController, executionLog);
@@ -477,8 +484,6 @@ public final class CorestraBootstrap {
         });
         registry.registerCloseable(sessionsPanel);
         rootPanel.installSessions(sessionsPanel, api);
-        // The rail dot also names sessions whose automatic login is failing or paused, not only paused live handling.
-        sessionsPanel.setAlertListener(note -> rootPanel.viewRail().setAlert("Sessions", note));
         // Command palette (Ctrl+Alt+K inside the Corestra tab): providers read the current flows/profiles on open.
         var commandPalette = new dev.nquangit.corestra.ui.palette.CommandRegistry();
         dev.nquangit.corestra.ui.palette.PaletteCommands.install(commandPalette, rootPanel, controller, manualController,

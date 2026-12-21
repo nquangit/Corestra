@@ -99,8 +99,9 @@ public final class RetryRuleEvaluator {
         return switch (operator) {
             case EQUALS -> fold(actual.strip(), condition).equals(fold(expected.strip(), condition));
             case CONTAINS -> fold(actual, condition).contains(fold(expected, condition));
-            case MATCHES_REGEX -> RetryProfile.pattern((condition.caseSensitive() ? "" : "(?i)") + expected)
-                    .matcher(actual).find();
+            case MATCHES_REGEX -> dev.nquangit.corestra.http.Regexes.find(dev.nquangit.corestra.http.Regexes.compile(
+                    expected, condition.caseSensitive() ? 0 : Pattern.CASE_INSENSITIVE), actual, false,
+                    dev.nquangit.corestra.diagnostics.CorestraLog.Area.GLOBAL_RETRY, "Rule condition");
             case IN -> {
                 String folded = fold(actual.strip(), condition);
                 for (String option : expected.split(",")) {

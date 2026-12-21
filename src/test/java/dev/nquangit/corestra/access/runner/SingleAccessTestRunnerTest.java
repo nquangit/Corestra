@@ -1,5 +1,7 @@
 package dev.nquangit.corestra.access.runner;
 
+import dev.nquangit.corestra.auth.runtime.TargetAuthFailureDetector;
+
 import burp.api.montoya.http.message.requests.HttpRequest;
 import burp.api.montoya.http.message.responses.HttpResponse;
 import dev.nquangit.corestra.auth.AuthFailureRule;

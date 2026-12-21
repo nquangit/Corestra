@@ -103,6 +103,8 @@ public final class AccessUiController {
     private final AccessTemplateImportService importService;
     private final Supplier<List<FlowDefinition>> flowSupplier;
     private final Consumer<FlowDefinition> flowUpdater;
+    private volatile Consumer<FlowDefinition> flowAdder;
+    private volatile java.util.function.Function<String, String> urlFetcher;
     private final FlowTargetHasher flowTargetHasher = new FlowTargetHasher();
     private volatile Consumer<AuthProfile> authProfileCreatedListener = ignored -> { };
     private volatile java.util.function.BiConsumer<AuthProfile, AuthProfile> authProfileRenamedListener = (before, after) -> { };
@@ -395,6 +397,33 @@ public final class AccessUiController {
     /** Returns whether this controller can persist an explicit Flowise migration. */
     public boolean canUpdateFlows() {
         return flowUpdater != null;
+    }
+
+    /** Installs how a new Flowise flow is added (bootstrap: the Flowise controller); null = templates unavailable. */
+    public void setFlowAdder(Consumer<FlowDefinition> adder) {
+        this.flowAdder = adder;
+    }
+
+    /** Whether new Flowise flows can be added from here (Auth Provider templates). */
+    public boolean canAddFlows() {
+        return flowAdder != null;
+    }
+
+    /** Adds a new flow to Flowise. */
+    public void addFlow(FlowDefinition flow) {
+        ensureEditable();
+        if (flowAdder == null) throw new IllegalStateException("Flowise is not available in this UI context");
+        flowAdder.accept(Objects.requireNonNull(flow, "flow"));
+    }
+
+    /** Installs the one-shot GET used by OIDC discovery (url → response body); null = discovery unavailable. */
+    public void setUrlFetcher(java.util.function.Function<String, String> fetcher) {
+        this.urlFetcher = fetcher;
+    }
+
+    /** The OIDC discovery fetcher, or null. Call it off the EDT. */
+    public java.util.function.Function<String, String> urlFetcher() {
+        return urlFetcher;
     }
 
     /** Persists a replacement flow through the authoritative Flowise controller. */

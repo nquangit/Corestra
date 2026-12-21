@@ -213,4 +213,13 @@ class TotpReplayGuardTest {
         ValueTransformService.preview().apply(SECRET, List.of("totp"));
         assertTrue(sleeps.isEmpty());
     }
+
+    @Test
+    void windowReservedBeforeALockIsUsedWithoutReservingAgain() {
+        TotpReplayGuard.setEnabled(true);
+        long reserved = TotpReplayGuard.sendTime(SECRET, 59_000L);
+        assertEquals(reserved, (long) TotpReplayGuard.withReserved(java.util.Map.of(SECRET, reserved),
+                () -> TotpReplayGuard.sendTime(SECRET, 59_100L)));
+        assertEquals(List.of(), sleeps, "the reserved window is not taken twice");
+    }
 }
