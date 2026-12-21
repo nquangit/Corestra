@@ -216,9 +216,14 @@ public final class CorestraBootstrap {
         ProjectMetadataRepository metadataRepo = new ProjectMetadataRepository(api.persistence());
         ProjectSerializer projectSerializer = new ProjectSerializer(serializer);
         AccessWorkspaceProjectRepository accessProjectRepository = new AccessWorkspaceProjectRepository(api.persistence());
+        // Plans and races save many times: write the Access document once per burst, off the repository lock.
+        // Registered here so unload closes (= writes what is pending) after everything that might still save.
+        var accessSaves = new dev.nquangit.corestra.access.persistence.DebouncedAccessPersistence(
+                accessProjectRepository::save, 1_000L);
+        registry.registerCloseable(accessSaves);
         InMemoryAccessRepository accessRepository = new InMemoryAccessRepository(
                 accessProjectRepository.load(),
-                accessProjectRepository::save);
+                accessSaves);
         dev.nquangit.corestra.http.transform.TotpReplayGuard.setPolicy(secret -> {
             TotpReuse selected = TotpReuse.PROJECT_DEFAULT;
             for (var profile : accessRepository.authProfiles()) {
