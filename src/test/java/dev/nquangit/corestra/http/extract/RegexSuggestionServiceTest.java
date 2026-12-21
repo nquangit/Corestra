@@ -63,4 +63,71 @@ class RegexSuggestionServiceTest {
 
         assertFalse(result.success());
     }
+
+    @Test
+    void suggestsReplacementRegexForJsonBody() {
+        String body = "{\"id\":\"abc123\",\"name\":\"x\"}";
+        String selected = "abc123";
+        int start = body.indexOf(selected);
+
+        RegexSuggestionService.SuggestionResult result = service.suggestReplacement(
+                new HttpMessageSnapshot("POST / HTTP/1.1", List.of("Content-Type: application/json"), body),
+                ExtractRule.RegexSource.BODY,
+                start,
+                start + selected.length());
+
+        assertTrue(result.success());
+        assertEquals(0, result.suggestion().captureGroup());
+        assertTrue(result.suggestion().regex().startsWith("(?<="));
+        Matcher matcher = Pattern.compile(result.suggestion().regex()).matcher(body);
+        assertTrue(matcher.find());
+        assertEquals(selected, matcher.group());
+        assertEquals("{\"id\":\"NEW\",\"name\":\"x\"}", matcher.replaceAll("NEW"));
+    }
+
+    @Test
+    void replacementInFullMessagePreservesMessageSeparators() {
+        HttpMessageSnapshot snapshot = new HttpMessageSnapshot(
+                "GET / HTTP/1.1", List.of("Host: example.test", "X-Trace: old-value"), "body");
+        String input = snapshot.regexInput(ExtractRule.RegexSource.FULL_MESSAGE);
+        String selected = "old-value";
+        int start = input.indexOf(selected);
+
+        RegexSuggestionService.SuggestionResult result = service.suggestReplacement(
+                snapshot, ExtractRule.RegexSource.FULL_MESSAGE, start, start + selected.length());
+
+        assertTrue(result.success());
+        String replaced = Pattern.compile(result.suggestion().regex()).matcher(input).replaceAll("new-value");
+        assertEquals("GET / HTTP/1.1\r\nHost: example.test\r\nX-Trace: new-value\r\n\r\nbody", replaced);
+    }
+
+    @Test
+    void replacementUsesPrefixToSelectOneOfRepeatedValues() {
+        String body = "first=abc123&second=abc123";
+        String selected = "abc123";
+        int start = body.lastIndexOf(selected);
+
+        RegexSuggestionService.SuggestionResult result = service.suggestReplacement(
+                new HttpMessageSnapshot("POST / HTTP/1.1", List.of(), body),
+                ExtractRule.RegexSource.BODY,
+                start,
+                start + selected.length());
+
+        assertTrue(result.success());
+        assertTrue(result.suggestion().unique());
+        assertEquals(1, result.suggestion().matchCount());
+        assertEquals("first=abc123&second=NEW",
+                Pattern.compile(result.suggestion().regex()).matcher(body).replaceAll("NEW"));
+    }
+
+    @Test
+    void replacementRejectsEmptySelection() {
+        RegexSuggestionService.SuggestionResult result = service.suggestReplacement(
+                new HttpMessageSnapshot("POST / HTTP/1.1", List.of(), "body"),
+                ExtractRule.RegexSource.BODY,
+                2,
+                2);
+
+        assertFalse(result.success());
+    }
 }
