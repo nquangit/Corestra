@@ -87,6 +87,8 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
     private final JTextArea postChecks = new JTextArea();
     private final OwnerDiffView ownerDiff;
     private final RetestActions retest;
+    /** Run after Retest stores results, so the Access stepper badges follow at once. */
+    private Runnable onResultsChanged = () -> { };
     /** Kept runs of the selected row, newest first; the table lists only the latest run of each row. */
     private final JComboBox<RunChoice> run = new JComboBox<>();
     private boolean fillingRuns;
@@ -103,7 +105,10 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
         request = RawMessageView.request(api, false);
         response = RawMessageView.response(api);
         ownerDiff = new OwnerDiffView(controller, api, this::fillOwnerSummaries);
-        retest = new RetestActions(controller, api, ownerDiff::rules, this::refreshUi);
+        retest = new RetestActions(controller, api, ownerDiff::rules, () -> {
+            refreshUi();
+            onResultsChanged.run();
+        });
         tableModel = new DefaultTableModel(
                 new Object[]{"Test case", "Actor", "Expected", "Verdict", "Reason", "Vs owner", "Finished", "Id"}, 0) {
             @Override
@@ -198,6 +203,10 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
         add(bar, BorderLayout.NORTH);
         add(split, BorderLayout.CENTER);
         refreshUi();
+    }
+
+    void setOnResultsChanged(Runnable onResultsChanged) {
+        this.onResultsChanged = java.util.Objects.requireNonNullElse(onResultsChanged, () -> { });
     }
 
     /** What the area under the request/response editors shows. */

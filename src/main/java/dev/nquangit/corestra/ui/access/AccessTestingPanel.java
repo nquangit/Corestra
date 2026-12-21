@@ -111,6 +111,7 @@ public final class AccessTestingPanel extends JPanel {
         addStep(AccessSteps.Step.MATRIX, new MatrixPanel(controller, () -> select(AccessSteps.Step.RESULTS)),
                 "Rows, setup, post-checks, teardown; dry runs and live plans.");
         results = new ResultsPanel(controller, api);
+        results.setOnResultsChanged(this::refreshMeta);
         addStep(AccessSteps.Step.RESULTS, results,
                 "Verdicts, raw request/response evidence, post-checks and finding drafts.");
         addStep(AccessSteps.Step.GUIDE, new AccessGuidePanel(),
@@ -204,6 +205,16 @@ public final class AccessTestingPanel extends JPanel {
 
     private void select(AccessSteps.Step step) {
         steps.setSelectedValue(step, true);
+    }
+
+    /** Recounts the stepper badges now (Retest and "Test as other actors" store results outside a plan run). */
+    void resultsChanged() {
+        refreshMeta();
+    }
+
+    /** The badge and meta line a step shows (tests). */
+    AccessSteps.Meta meta(AccessSteps.Step step) {
+        return metas.get(step);
     }
 
     private void refreshMeta() {

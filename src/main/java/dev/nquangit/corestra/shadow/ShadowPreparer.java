@@ -65,11 +65,19 @@ public final class ShadowPreparer implements ShadowEngine.Preparer {
             CorestraLog.warn(CorestraLog.Area.SHADOW, profile.name(), "Some auth rules did not change the replayed request",
                     String.join("\n", result.problems()));
         }
-        return original.with(result.requestLine(), result.headers(), result.body());
+        List<String> sentHeaders = result.body().equals(original.body()) ? result.headers()
+                : result.headers().stream().map(line -> named(line, "Content-Length")
+                        ? "Content-Length: " + result.body().length() : line).toList(); // ISO-8859-1: one char = one byte
+        return original.with(result.requestLine(), sentHeaders, result.body());
     }
 
+    /** Corestra's actor header and PwnFox's colour: routing hints for Burp, never for the target. */
     private static boolean isActorHeader(String line) {
+        return named(line, SessionManager.ACTOR_HEADER) || named(line, SessionManager.PWNFOX_HEADER);
+    }
+
+    private static boolean named(String line, String name) {
         int colon = line.indexOf(':');
-        return colon > 0 && line.substring(0, colon).strip().equalsIgnoreCase(SessionManager.ACTOR_HEADER);
+        return colon > 0 && line.substring(0, colon).strip().equalsIgnoreCase(name);
     }
 }

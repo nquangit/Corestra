@@ -185,6 +185,7 @@ public final class ActorTestShortcut {
             @Override
             protected void process(List<Runnable> updates) {
                 updates.forEach(Runnable::run);
+                panel.resultsChanged(); // stepper badges follow each stored result, not the 2 s tick
             }
 
             @Override

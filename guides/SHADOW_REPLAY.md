@@ -19,8 +19,8 @@ Nhấn **Save** (hoặc Ctrl+S). Khi còn thay đổi chưa lưu, view hiện **
 ## 2. Mỗi lần gửi lại làm gì
 
 1. Đăng nhập actor nếu state thiếu hoặc hết hạn (giống Access Testing, `AuthManager.ensureAuth`). Đăng nhập lỗi → ô của actor là `!` kèm lý do.
-2. Xoá identity đã bắt được: các tên header/cookie/query mà provider sẽ set, các tên trong state của actor và các tên phổ biến (`Authorization`, `X-Api-Key`, cookie session…). Xoá luôn `X-Corestra-User`.
-3. Áp auth của actor: rule của provider, header/cookie thủ công, AWS SigV4 ký sau cùng. Anonymous chỉ xoá.
+2. Xoá identity đã bắt được: các tên header/cookie/query mà provider sẽ set, các tên trong state của actor và các tên phổ biến (`Authorization`, `X-Api-Key`, cookie session…). Xoá luôn `X-Corestra-User` và `X-PwnFox-Color`.
+3. Áp auth của actor: rule của provider, header/cookie thủ công, AWS SigV4 ký sau cùng. Anonymous chỉ xoá. Nếu body đổi (vd. xoá `access_token` trong form), `Content-Length` được tính lại.
 4. Gửi thẳng qua Burp (không qua Proxy Pipeline), đánh dấu là traffic của Corestra: Session Handler, Auto Trigger, Watch và chính Shadow không xử lý lại; Logger hiện là traffic Extensions.
 
 Live traffic không bao giờ bị sửa hay làm chậm: handler của Shadow đăng ký sau cùng, chỉ đọc exchange cuối rồi đưa vào hàng đợi.
@@ -43,7 +43,7 @@ Thanh trên cùng hiện số request đang chờ, đang chạy, đã gửi lạ
 
 ## 4. Giới hạn
 
-- Chỉ trong bộ nhớ: tối đa 1.000 dòng và 64 MB, dòng cũ nhất bị xoá trước; mỗi body lưu tối đa 256 KB (cột length vẫn là kích thước đầy đủ). Kết quả không lưu vào project; cài đặt lưu cùng project settings (export/import mang theo).
+- Chỉ trong bộ nhớ: tối đa 1.000 dòng và 64 MB, dòng cũ nhất bị xoá trước; mỗi body lưu tối đa 256 KB (cột length vẫn là kích thước đầy đủ). Kết quả không lưu vào project; cài đặt lưu cùng project settings (export/import mang theo; import luôn để Shadow ở trạng thái tắt và preview cảnh báo khi file bật method ngoài GET/HEAD/OPTIONS hoặc tool ngoài Proxy).
 - Request HTTP/2 được gửi lại với dòng request `HTTP/2` như Flowise; hãy kiểm tra trong Logger nếu target chỉ nhận HTTP/2.
 - Mỗi lần gửi lại là một request thật tới target: giữ method an toàn trừ khi bạn chắc chắn.
 - Response `401` kèm `WWW-Authenticate: Basic`/`NTLM`/`Negotiate` (hay gặp khi gửi lại dưới Anonymous) làm Burp bật hộp thoại "Authentication required" và luồng gửi đứng chờ tới khi đóng hộp thoại (Shadow kẹt ở "running N"). Trước khi replay dưới actor khác, bỏ tick **Burp > Settings > Network > HTTP > Platform authentication > Prompt for credentials on platform authentication failure**, hoặc chọn không hỏi lại cho host đó. Montoya không có tuỳ chọn theo request để tắt hộp thoại này.
