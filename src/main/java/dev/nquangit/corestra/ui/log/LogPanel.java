@@ -47,6 +47,7 @@ import javax.swing.table.AbstractTableModel;
 /**
  * Log tab: read-only view of the in-memory {@link CorestraLog} with level/area/text/trace filters, refreshed in
  * batches off a Swing timer (a dirty flag set by the log listener), so DEBUG bursts never rebuild the model per entry.
+ * While hidden a tick only updates the unseen count; the table is rebuilt once the view is on screen again.
  */
 public final class LogPanel extends JPanel implements AutoCloseable {
     static final int REFRESH_MILLIS = 250;
@@ -79,7 +80,10 @@ public final class LogPanel extends JPanel implements AutoCloseable {
     private Consumer<String> clipboard = text -> java.awt.Toolkit.getDefaultToolkit().getSystemClipboard()
             .setContents(new java.awt.datatransfer.StringSelection(text), null);
     private long seenCount;
+    private long reportedUnseen = -1;
     private LongConsumer unseenListener = unseen -> { };
+    /** Lowercased searchable text per entry (by identity: the log keeps its instances), only while a search is set. */
+    private java.util.Map<CorestraLog.Entry, String> lowered = new java.util.IdentityHashMap<>();
 
     /**
      * Creates the panel; call {@link #close()} on unload to stop its timer.
@@ -188,9 +192,7 @@ public final class LogPanel extends JPanel implements AutoCloseable {
         add(split, BorderLayout.CENTER);
 
         log.addListener(logListener);
-        timer = new Timer(REFRESH_MILLIS, event -> {
-            if (dirty.getAndSet(false)) refresh();
-        });
+        timer = new Timer(REFRESH_MILLIS, event -> tick());
         timer.start();
         refresh();
     }
@@ -198,13 +200,31 @@ public final class LogPanel extends JPanel implements AutoCloseable {
     /** Receives the unseen ERROR+WARN count whenever it changes (call on the EDT). */
     public void setUnseenListener(LongConsumer listener) {
         unseenListener = Objects.requireNonNull(listener, "listener");
-        listener.accept(unseenCount());
+        reportUnseen(unseenCount(), true);
     }
 
     /** Marks every reported ERROR/WARN as seen (the tab was shown). */
     public void markSeen() {
         seenCount = log.reportedCount();
-        unseenListener.accept(0);
+        reportUnseen(0, true);
+    }
+
+    private void reportUnseen(long unseen, boolean always) {
+        if (!always && unseen == reportedUnseen) return;
+        reportedUnseen = unseen;
+        unseenListener.accept(unseen);
+    }
+
+    /** Timer tick. */
+    void tick() {
+        tick(isShowing());
+    }
+
+    /** New entries: rebuilt when {@code showing}; hidden, only the unseen count follows (the entries stay pending). */
+    void tick(boolean showing) {
+        if (!dirty.get()) return;
+        if (showing) refresh();
+        else reportUnseen(unseenCount(), false);
     }
 
     long unseenCount() {
@@ -278,25 +298,29 @@ public final class LogPanel extends JPanel implements AutoCloseable {
         String needle = search.getText().strip().toLowerCase(Locale.ROOT);
         List<CorestraLog.Entry> all = log.snapshot();
         List<CorestraLog.Entry> rows = new ArrayList<>();
+        java.util.Map<CorestraLog.Entry, String> text = new java.util.IdentityHashMap<>();
         for (CorestraLog.Entry entry : all) {
             if (shown instanceof Level wanted && !entry.level().within(wanted)) continue;
             if (area instanceof CorestraLog.Area wanted && entry.area() != wanted) continue;
             if (!traceFilter.isEmpty() && !entry.trace().equals(traceFilter)) continue;
-            if (!needle.isEmpty() && !contains(entry.source(), needle) && !contains(entry.message(), needle)
-                    && !contains(entry.details(), needle) && !contains(entry.trace(), needle)) continue;
+            if (!needle.isEmpty() && !text.computeIfAbsent(entry, this::searchText).contains(needle)) continue;
             rows.add(entry);
         }
+        lowered = text; // only the entries still held; empty (released) without a search
         model.setRows(rows);
         countLabel.setText(rows.size() == all.size() ? all.size() + " entries" : rows.size() + " of " + all.size() + " entries");
         int index = selected == null ? -1 : indexOf(rows, selected);
         if (index >= 0) table.setRowSelectionInterval(index, index);
         else showDetail();
         if (isShowing()) markSeen();
-        else unseenListener.accept(unseenCount());
+        else reportUnseen(unseenCount(), false);
     }
 
-    private static boolean contains(String text, String needle) {
-        return text.toLowerCase(Locale.ROOT).contains(needle);
+    /** Source, message, details and trace lowercased, computed once per entry while a search is set. */
+    private String searchText(CorestraLog.Entry entry) {
+        String cached = lowered.get(entry);
+        if (cached != null) return cached;
+        return (entry.source() + '\n' + entry.message() + '\n' + entry.details() + '\n' + entry.trace()).toLowerCase(Locale.ROOT);
     }
 
     private static int indexOf(List<CorestraLog.Entry> rows, CorestraLog.Entry wanted) {

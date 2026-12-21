@@ -1,11 +1,9 @@
 package dev.nquangit.corestra.access.persistence;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JavaType;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.nquangit.corestra.auth.AuthProfile;
 import dev.nquangit.corestra.auth.AuthKeepAliveConfig;
@@ -83,9 +81,7 @@ public final class AccessWorkspaceSerializer {
     public AccessWorkspaceSerializer(RedactionService redactionService) {
         this.redactionService = Objects.requireNonNull(redactionService, "redactionService");
         this.flowExportSanitizer = new FlowExportSanitizer(redactionService);
-        this.objectMapper = JsonMapper.builder()
-                .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
-                .build();
+        this.objectMapper = dev.nquangit.corestra.persistence.StoredJson.mapper("Access Testing workspace");
         this.authProviderMapType = mapType(AuthProvider.class);
         this.authProfileMapType = mapType(AuthProfile.class);
         this.dataProfileMapType = mapType(DataProfile.class);
