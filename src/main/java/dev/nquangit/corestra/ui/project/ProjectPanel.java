@@ -779,10 +779,12 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
 
         List<FlowDefinition> selected = showFlowSelectDialog(all);
         if (selected == null || selected.isEmpty()) return;
+        ExportMode exportMode = currentAccessExportMode();
+        if (exportMode == ExportMode.FULL_EXPORT && !confirmFullAccessExport()) return;
 
         String json;
         try {
-            json = projectSerializer.serializeFlows(selected);
+            json = projectSerializer.serializeFlows(selected, exportMode);
         } catch (IllegalArgumentException e) {
             showError("Serialization failed: " + e.getMessage());
             return;
@@ -792,7 +794,8 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
         chooser.setSelectedFile(new File("flows-export.json"));
         if (chooser.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) return;
 
-        writeFile(chooser.getSelectedFile(), json, selected.size() + " flow(s) exported.");
+        writeFile(chooser.getSelectedFile(), json, selected.size() + " flow(s) exported. "
+                + exportSuccessMessage(exportMode).replace("Project exported successfully. ", ""));
     }
 
     // ── Import flows ──────────────────────────────────────────────────────────
@@ -955,7 +958,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
             case FULL_EXPORT -> "Keeps every value: tokens, cookies, credentials and keys in flows, Authentication, "
                     + "Access Testing, Session Handler, watches and settings.";
             case SANITIZED_EXPORT -> "Replaces secrets with <redacted> in flows, Authentication, Access Testing, "
-                    + "Session Handler and watches.";
+                    + "Session Handler, watches and transform keys (hmac). Applies to Export Flow(s) too.";
             case EXCLUDE_SECRETS -> "Removes secrets and auth state from every section, keeping the rest.";
             case ENCRYPTED_EXPORT -> "Encrypted access export is reserved for a future release.";
         };
