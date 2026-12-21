@@ -504,6 +504,8 @@ public final class CorestraBootstrap {
         sessionsPanel.addDecisionsView(new dev.nquangit.corestra.ui.session.SessionDecisionsPanel(sessionDecisions, api));
         registry.registerCloseable(sessionsPanel);
         rootPanel.installSessions(sessionsPanel, api);
+        rootPanel.viewRail().usePreferences(api.persistence().preferences()::getString,
+                api.persistence().preferences()::setString);
         // Command palette (Ctrl+Alt+K inside the Corestra tab): providers read the current flows/profiles on open.
         var commandPalette = new dev.nquangit.corestra.ui.palette.CommandRegistry();
         dev.nquangit.corestra.ui.palette.PaletteCommands.install(commandPalette, rootPanel, controller, manualController,

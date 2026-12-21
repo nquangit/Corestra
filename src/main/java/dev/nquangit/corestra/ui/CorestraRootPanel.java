@@ -109,12 +109,28 @@ public final class CorestraRootPanel extends JPanel {
         add(overlayHost, BorderLayout.CENTER);
         // Outside the host: a drawer never covers the rail.
         rail = new ViewRail(overlayHost, tabs);
-        add(rail, BorderLayout.EAST);
+        rail.arrange("Live traffic", "Sessions", "Shadow", "Global Retry", "Watch");
+        rail.arrange("Diagnostics", "Log");
+        rail.arrange("Help", "Getting started");
+        add(rail, BorderLayout.EAST, 0); // in front: names shown on hover cover the content
         flowisePanel.setViewRail(rail);
 
         ThemeCoordinator.applyTheme(this, api);
         UiPolish.apply(this);
     }
+
+    @Override
+    public void doLayout() {
+        super.doLayout();
+        rail.placeOverlay();
+    }
+
+    /** The rail overlaps the content while its names are out on hover. */
+    @Override
+    public boolean isOptimizedDrawingEnabled() {
+        return rail == null || !rail.overlaying();
+    }
+
     /** Closes every drawer, shown or stashed, without asking (extension unload). */
     public void closeDrawers() {
         if (javax.swing.SwingUtilities.isEventDispatchThread()) overlayHost.disposeAll();

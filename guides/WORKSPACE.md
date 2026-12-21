@@ -21,16 +21,19 @@ Enter / → để mở, Esc để đóng. Phím tắt chỉ có hiệu lực khi
 
 ## Thanh icon bên phải (view rail)
 
-Dải icon rộng 36 px, màu nền panel của Burp đậm hơn một chút, ở mép phải ngoài cùng của Corestra, có ở mọi tab:
+Dải icon rộng 36 px, màu nền panel của Burp đậm hơn một chút, ở mép phải ngoài cùng của Corestra, có ở mọi tab. Từ trên xuống, giữa các nhóm có vạch ngăn (hoặc tiêu đề khi đang hiện tên):
 
-- **Nhóm trên**: view của tab đang mở (Flowise: **Target**, **If/Then**, **Trigger** của step đang chọn;
-  Manual Testing: **If/Then**, **Compare**).
-- **Nhóm dưới** (luôn có): **Watch** (Ctrl+Alt+W), **Global Retry** (Ctrl+Alt+G), **Log** (Ctrl+Alt+N).
-  Watch, Global Retry và Log không còn là tab gốc. Phím đổi được trong Project > Hotkeys.
+- Nút **kính lúp** mở command palette.
+- **Live traffic**: **Sessions** (`Ctrl+Alt+U`, xem [Session Scope](SESSION_SCOPE.md)), **Shadow** (xem [Shadow Replay](SHADOW_REPLAY.md)), **Global Retry** (`Ctrl+Alt+G`), **Watch** (`Ctrl+Alt+W`). **Diagnostics**: **Log** (`Ctrl+Alt+N`). **Help**: **Getting started**. Các mục này luôn có và giữ nguyên vị trí ở mọi tab. Phím đổi được trong Project > Hotkeys.
+- Nhóm mang tên **tab đang mở**: Flowise có **Target**, **If/Then**, **Trigger** của step đang chọn; Manual Testing có **Compare**, **If/Then**. Drawer cất tạm nằm tiếp theo, dưới nhóm **Waiting**.
+- **View names** (nút cuối cùng của rail) chọn khi nào hiện tên cạnh icon, dùng chung cho mọi project:
+  - **Show names on hover** (mặc định): dừng chuột trên rail thì tên mở sang trái, đè lên nội dung, nội dung không bị xê dịch; đưa chuột ra khỏi cả vùng đang mở thì đóng lại. Bấm thẳng vào icon thì view mở ra và tên không bung cho tới khi chuột rời rail.
+  - **Always show names**: rail luôn mở, nội dung hẹp lại.
+  - **Icons only**: không bao giờ mở tên; xem tooltip của icon.
 - Bấm icon để mở view, bấm lại để ẩn (giữ nguyên trạng thái). Mọi icon nằm trên ô xám; view đang hiện
   có ô màu cam của Burp với icon trắng; view đang ẩn có viền cam.
 - Số (pill trung tính) ở góc trên phải = số thứ view đang có cho step đang chọn (ví dụ số rule If/Then đang bật; trên 9
-  hiện `9+`). Chấm ở góc dưới phải = có tin mới (tooltip của Log ghi số lỗi/cảnh báo mới).
+  hiện `9+`). Chấm ở góc dưới phải = có tin mới (tooltip của Log ghi số lỗi/cảnh báo mới); đĩa có dấu **!** = một trạng thái kéo dài tới khi bạn đổi (ví dụ đang tạm dừng live session handling).
 - View mở thành drawer từ mép phải: kéo mép trái (thanh grip, chỉ ở đó có con trỏ resize) để đổi độ rộng, **ghim** (pin) để drawer chiếm chỗ
   và nội dung tab co lại thay vì bị che; độ rộng và trạng thái ghim được nhớ theo từng view.
 - Esc hoặc bấm ra ngoài một view chưa ghim: nếu **không có gì chưa lưu** thì view **đóng hẳn** (icon không còn viền);
@@ -50,8 +53,8 @@ mở thành panel đè lên bên phải tab thay vì dialog (hiện đủ độ 
 - Menu bên trái là các mục; huy hiệu cạnh mục cho biết số lỗi/số rule.
 - Chuyển sang tab gốc khác thì drawer tạm ẩn, quay lại vẫn còn. Đổi theme Burp khi drawer/trang đang ẩn
   thì trang đó được vẽ lại theo theme mới khi mở.
-- Mỗi lúc chỉ một drawer. Drawer bị ẩn (ví dụ ⚙ Flow settings) hiện thành một icon tạm ở giữa
-  thanh icon bên phải; bấm icon đó, **Ctrl+Alt+B**, hoặc mở lại đúng chức năng đó (ví dụ bấm lại
+- Mỗi lúc chỉ một drawer. Drawer bị ẩn (ví dụ ⚙ Flow settings) hiện thành một icon tạm trên
+  thanh icon bên phải, dưới các view (nhóm **Waiting**); bấm icon đó, **Ctrl+Alt+B**, hoặc mở lại đúng chức năng đó (ví dụ bấm lại
   **⚙ Flow settings**) để hiện lại chính drawer đó. Mỗi chức năng chỉ có một drawer, không mở thêm bản thứ hai.
 
 ## Cột trái và vùng chi tiết (Flowise, Manual Testing)
