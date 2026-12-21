@@ -354,6 +354,8 @@ public final class CorestraBootstrap {
         authenticationPanel.usePreferences(api.persistence().preferences()::getString,
                 api.persistence().preferences()::setString);
         sessionHandlerPanel.setAuthProfileOpener(authenticationPanel::showAuthProfile);
+        // Live logins and expiries write the linked Auth Profile in the background: keep its card in step with Sessions.
+        sessionManager.addProfileChangeListener(event -> authenticationPanel.authStateChanged());
         authenticationPanel.setSessionOpener(authProfileId -> sessionManager.profiles().stream()
                 .filter(profile -> authProfileId.equals(profile.linkedAuthProfileId())).findFirst()
                 .ifPresentOrElse(profile -> {

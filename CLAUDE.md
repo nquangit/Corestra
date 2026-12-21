@@ -507,7 +507,7 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   `corestra.authProfiles.collapsed`: rows (one JList, `ProfileRows.rows` header items, `ProfileRows.SelectionModel` skips
   headers, zebra, Anonymous = thin last line) and cards (`ProfileCardGroups`: per group a heading strip + its own
   HORIZONTAL_WRAP JList; one wrap JList gives every cell one height, headings included; one selection across groups, ↑/↓ hop
-  groups); `ProfileRowRenderer` paints all, pill = relative expiry, 30 s repaint while shown. "+"/"⋯" sit on the sub-tab strip
+  groups); `ProfileRowRenderer` paints all, pill = relative expiry, 30 s repaint while shown; the list reloads from the repository when a stored profile differs (`AuthProfilesPanel.reloadIfChanged`: that tick, and `AuthenticationPanel.authStateChanged` on every Session profile event, wired in bootstrap) so a live login shows on the card as in Sessions. "+"/"⋯" sit on the sub-tab strip
   (`AccessTabPanel.tabActions`, FlatLaf trailing component), no title row. Auth Profile "Open session profile" ↔ Session
   profile "Open Auth Profile" (wired in bootstrap); Session Handler list = two-line avatar rows
   (`SessionHandlerPanel.ProfileCellRenderer`, `text()` unchanged). Avatars via `ui.component.ActorAvatar` (initials, colour by
