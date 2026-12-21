@@ -36,4 +36,29 @@ class CaptureRequestIntoFlowActionTest {
                 CaptureRequestIntoFlowAction.toTemplate(vhost).headerLines());
         assertEquals(java.util.List.of(), CaptureRequestIntoFlowAction.toTemplate(plain).headerLines());
     }
+
+    @Test
+    void captureKeepsTheHttpVersionAndBinaryBodyBytes() {
+        byte[] bytes = {'-', '-', 'b', '\r', '\n', (byte) 0xff, (byte) 0xd8, 0, 'x'};
+        var service = dev.nquangit.corestra.integration.ManualTestMessages.service("api.test", 443, true);
+        HttpRequest text = dev.nquangit.corestra.integration.ManualTestMessages.request(service, "POST", "/up",
+                java.util.List.of(), "{\"name\":\"caf\u00e9\"}");
+        HttpRequest binary = dev.nquangit.corestra.integration.ManualTestMessages.proxy(HttpRequest.class, (p, m, a) -> switch (m.getName()) {
+            case "httpVersion" -> "HTTP/2";
+            case "body" -> dev.nquangit.corestra.integration.ManualTestMessages.bytes(bytes);
+            default -> m.invoke(text, a);
+        });
+
+        var captured = CaptureRequestIntoFlowAction.toTemplate(binary);
+        assertEquals("HTTP/2", captured.httpVersion());
+        org.junit.jupiter.api.Assertions.assertArrayEquals(bytes, captured.rawBody());
+        assertEquals("HTTP/1.1", CaptureRequestIntoFlowAction.toTemplate(text).httpVersion());
+        org.junit.jupiter.api.Assertions.assertNull(CaptureRequestIntoFlowAction.toTemplate(text).rawBody(), "UTF-8 text keeps no raw copy");
+    }
+
+    @Test
+    void aRequestWithoutATargetServiceIsRefusedInsteadOfGoingToExampleCom() {
+        HttpRequest noService = dev.nquangit.corestra.integration.ManualTestMessages.request(null, "GET", "/", java.util.List.of(), "");
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () -> CaptureRequestIntoFlowAction.toTemplate(noService));
+    }
 }
