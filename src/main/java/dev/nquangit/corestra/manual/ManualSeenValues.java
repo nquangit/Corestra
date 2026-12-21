@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.manual;
 
+import dev.nquangit.corestra.http.diff.RawHttpMessage;
 import com.fasterxml.jackson.databind.JsonNode;
 import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.intel.access.ObjectIdentifierDetector;
@@ -51,8 +52,8 @@ public final class ManualSeenValues {
             position++;
             var exchange = exchanges.get(step.id());
             if (exchange == null) continue;
-            var message = ManualHttpMessage.parse(exchange.responseBytes());
-            if (message.binary() || message.body().length > ManualHttpMessage.MAX_BODY) continue;
+            var message = RawHttpMessage.parse(exchange.responseBytes());
+            if (message.binary() || message.body().length > RawHttpMessage.MAX_BODY) continue;
             for (var found : detector.detectJson(message.bodyText())) {
                 if (found.parameterized()) continue;
                 if (ValueCorrelationService.eligible(found.value()))
@@ -68,12 +69,12 @@ public final class ManualSeenValues {
      * Looks the candidates up in another actor's response. Values that actor also has as a variable are left out
      * (counted as skipped); values also present in its own request are kept and flagged as echo.
      */
-    public static Result find(Candidates candidates, ManualHttpMessage response, String request, Map<String, String> otherVariables) {
+    public static Result find(Candidates candidates, RawHttpMessage response, String request, Map<String, String> otherVariables) {
         Set<String> own = new HashSet<>(otherVariables.values());
         List<Map.Entry<String, String>> leaves = new ArrayList<>();
         JsonNode json = response.json();
         if (json != null) leaves(json, "$", leaves, 0);
-        String body = json == null && !response.binary() && response.body().length <= ManualHttpMessage.MAX_BODY ? response.bodyText() : "";
+        String body = json == null && !response.binary() && response.body().length <= RawHttpMessage.MAX_BODY ? response.bodyText() : "";
         List<Seen> seen = new ArrayList<>();
         int skipped = candidates.skipped();
         for (Candidate candidate : candidates.values()) {

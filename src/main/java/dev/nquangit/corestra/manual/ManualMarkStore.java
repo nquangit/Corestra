@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.manual;
 
+import dev.nquangit.corestra.http.diff.RawHttpMessage;
 import burp.api.montoya.persistence.PersistedObject;
 import com.fasterxml.jackson.core.type.TypeReference;
 
@@ -25,7 +26,7 @@ public final class ManualMarkStore {
         String raw = data.getString(STORAGE_KEY);
         if (raw == null || raw.isBlank()) return;
         try {
-            Map<String, LinkedHashMap<String, ManualMark>> loaded = ManualHttpMessage.JSON.readValue(raw,
+            Map<String, LinkedHashMap<String, ManualMark>> loaded = RawHttpMessage.JSON.readValue(raw,
                     new TypeReference<LinkedHashMap<String, LinkedHashMap<String, ManualMark>>>() { });
             if (loaded != null) loaded.forEach((flow, steps) -> {
                 if (flow == null || steps == null) return;
@@ -73,7 +74,7 @@ public final class ManualMarkStore {
             if (!kept.isEmpty()) stored.put(flow, kept);
         });
         if (stored.isEmpty()) { data.deleteString(STORAGE_KEY); return; }
-        try { data.setString(STORAGE_KEY, ManualHttpMessage.JSON.writeValueAsString(stored)); }
+        try { data.setString(STORAGE_KEY, RawHttpMessage.JSON.writeValueAsString(stored)); }
         catch (Exception e) { throw new IllegalStateException("Could not save marks", e); }
     }
 }

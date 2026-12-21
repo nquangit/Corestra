@@ -1,4 +1,4 @@
-package dev.nquangit.corestra.manual;
+package dev.nquangit.corestra.http.diff;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -15,20 +15,20 @@ import java.util.Map;
 import java.util.zip.GZIPInputStream;
 
 /**
- * A raw HTTP message (request or response) split for the Compare tab: start line, headers and body.
+ * A raw HTTP message (request or response) split for response comparison (Manual Compare, Access owner diff): start line, headers and body.
  * A gzip body (Content-Encoding: gzip) is decoded, capped at {@link #MAX_BODY}.
  */
-public record ManualHttpMessage(String startLine, List<Map.Entry<String, String>> headers, byte[] body) {
+public record RawHttpMessage(String startLine, List<Map.Entry<String, String>> headers, byte[] body) {
     /** Largest body parsed as JSON or decoded from gzip; larger bodies are compared by hash and size only. */
     public static final int MAX_BODY = 1_048_576;
-    static final ObjectMapper JSON = new ObjectMapper();
+    public static final ObjectMapper JSON = new ObjectMapper();
 
-    public ManualHttpMessage {
+    public RawHttpMessage {
         headers = List.copyOf(headers);
     }
 
     /** Parses raw bytes (CRLF or LF line endings). Never throws; null gives an empty message. */
-    public static ManualHttpMessage parse(byte[] raw) {
+    public static RawHttpMessage parse(byte[] raw) {
         if (raw == null) raw = new byte[0];
         int split = -1, skip = 0;
         for (int i = 0; i + 1 < raw.length; i++) {
@@ -43,11 +43,11 @@ public record ManualHttpMessage(String startLine, List<Map.Entry<String, String>
             int colon = lines[i].indexOf(':');
             if (colon > 0) headers.add(Map.entry(lines[i].substring(0, colon).strip(), lines[i].substring(colon + 1).strip()));
         }
-        var message = new ManualHttpMessage(lines.length == 0 ? "" : lines[0], headers, body);
+        var message = new RawHttpMessage(lines.length == 0 ? "" : lines[0], headers, body);
         if (message.header("Content-Encoding").toLowerCase(Locale.ROOT).contains("gzip") && body.length > 0) {
             try (var in = new GZIPInputStream(new ByteArrayInputStream(body))) {
                 body = in.readNBytes(MAX_BODY + 1);
-                message = new ManualHttpMessage(message.startLine, headers, body);
+                message = new RawHttpMessage(message.startLine, headers, body);
             } catch (Exception notGzip) {
                 // Burp usually stores decoded bodies; keep the raw bytes when they are not gzip after all.
             }
