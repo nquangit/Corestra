@@ -27,5 +27,10 @@ public enum SessionProfileChangeType {
     /**
      * A runtime bind to another profile's session was added or removed.
      */
-    BINDING_CHANGED
+    BINDING_CHANGED,
+
+    /**
+     * Login health changed (backoff, pause or recovery; {@link SessionManager#health}). Runtime only.
+     */
+    HEALTH_CHANGED
 }
