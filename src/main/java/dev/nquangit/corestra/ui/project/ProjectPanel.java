@@ -97,6 +97,11 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
     private final JRadioButton proxyPipelineRadio = new JRadioButton("Proxy Pipeline");
     private final javax.swing.JCheckBox organizerLogBox = new javax.swing.JCheckBox(
             "Copy requests sent by Flowise and Manual Testing runs to Burp Organizer");
+    // Per-host request throttle of Access runs, races and Manual Testing sends (0 = off).
+    private final javax.swing.JSpinner throttleConcurrent = new javax.swing.JSpinner(
+            new javax.swing.SpinnerNumberModel(0, 0, dev.nquangit.corestra.http.ThrottleLimits.MAX_CONCURRENT, 1));
+    private final javax.swing.JSpinner throttleDelay = new javax.swing.JSpinner(new javax.swing.SpinnerNumberModel(
+            0, 0, (int) dev.nquangit.corestra.http.ThrottleLimits.MAX_DELAY_MILLIS, 50));
     private final JTextField proxyHostField = new JTextField();
     private final JTextField proxyPortField = new JTextField();
     private final JComboBox<ExportMode> accessExportModeCombo = EnumLabels.combo(
@@ -245,7 +250,9 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
                 Section.of("HTTP send mode", "How Flowise and Manual Testing send requests: through Burp, or through a Proxy listener.",
                         buildSettingsSection()),
                 Section.of("Organizer evidence", "Copy requests sent by Flowise and Manual Testing to the Burp Organizer inbox.",
-                        buildOrganizerSection()));
+                        buildOrganizerSection()),
+                Section.of("Request throttle", "Per target host: Access Testing runs and races, and Manual Testing sends."
+                        + " Races keep only the concurrency limit. 0 = no limit.", buildThrottleSection()));
         sidebar.addPage(PROJECT_GROUP, "Sending & evidence", "How Corestra sends requests, and what it copies to Burp Organizer",
                 sending, false);
         sidebar.addPage(PROJECT_GROUP, "Import / Export", "Move projects and flows between Burp projects", buildTransferSection(), false);
@@ -349,6 +356,27 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
         });
         JPanel section = new JPanel(new BorderLayout());
         section.add(organizerLogBox, BorderLayout.CENTER);
+        return section;
+    }
+
+    private JPanel buildThrottleSection() {
+        javax.swing.event.ChangeListener save = e -> {
+            if (refreshingSettingsControls) return;
+            var limits = new dev.nquangit.corestra.http.ThrottleLimits(((Number) throttleConcurrent.getValue()).intValue(),
+                    ((Number) throttleDelay.getValue()).longValue());
+            currentSettings = settingsRepo.load().withThrottle(limits);
+            settingsRepo.save(currentSettings);
+            dev.nquangit.corestra.diagnostics.CorestraLog.info(dev.nquangit.corestra.diagnostics.CorestraLog.Area.ACCESS,
+                    "Request throttle", "Request throttle set: " + limits.describe(), "");
+            touchProject();
+        };
+        throttleConcurrent.addChangeListener(save);
+        throttleDelay.addChangeListener(save);
+        JPanel section = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        section.add(new JLabel("Max concurrent requests per host"));
+        section.add(throttleConcurrent);
+        section.add(new JLabel("Minimum delay between requests (ms)"));
+        section.add(throttleDelay);
         return section;
     }
 
@@ -633,6 +661,8 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
             standardSendRadio.setSelected(currentSettings.sendMode() == HttpSendMode.STANDARD);
             proxyPipelineRadio.setSelected(currentSettings.sendMode() == HttpSendMode.PROXY_PIPELINE);
             organizerLogBox.setSelected(currentSettings.organizerLog());
+            throttleConcurrent.setValue(currentSettings.throttle().maxConcurrent());
+            throttleDelay.setValue((int) currentSettings.throttle().minDelayMillis());
             proxyHostField.setText(currentSettings.proxyHost());
             proxyPortField.setText(Integer.toString(currentSettings.proxyPort()));
             // Requests may opt into Proxy Pipeline even when the project default is Standard.

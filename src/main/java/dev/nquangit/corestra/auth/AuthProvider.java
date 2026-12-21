@@ -35,6 +35,8 @@ public final class AuthProvider {
     private final AuthKeepAliveConfig keepAlive;
     private final List<ExtractRule> liveExtractRules;
     private final LiveResendPolicy liveResend;
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private final AuthWhoami whoami;
 
     /**
      * Creates an auth provider configuration.
@@ -127,6 +129,19 @@ public final class AuthProvider {
      * Creates a provider with a live resend policy: which live requests the Session Handler may resend after
      * re-login, and which never trigger re-login (absent = {@link LiveResendPolicy#defaults()}).
      */
+    public AuthProvider(
+            String id, String name, String description, boolean enabled,
+            String loginFlowId, String refreshFlowId, String validateFlowId,
+            List<AuthInjectionRule> injectionRules, List<AuthSuccessRule> successRules,
+            List<AuthFailureRule> failureRules, AuthFallbackPolicy fallbackPolicy,
+            AuthRetryPolicy targetRetryPolicy, Long stateTtlSeconds, AuthKeepAliveConfig keepAlive,
+            List<ExtractRule> liveExtractRules, LiveResendPolicy liveResend) {
+        this(id, name, description, enabled, loginFlowId, refreshFlowId, validateFlowId, injectionRules,
+                successRules, failureRules, fallbackPolicy, targetRetryPolicy, stateTtlSeconds, keepAlive,
+                liveExtractRules, liveResend, null);
+    }
+
+    /** Creates a provider with an optional whoami check (null = none: the Access actor check uses the validate flow). */
     @JsonCreator
     public AuthProvider(
             @JsonProperty("id") String id, @JsonProperty("name") String name,
@@ -141,7 +156,9 @@ public final class AuthProvider {
             @JsonProperty("stateTtlSeconds") Long stateTtlSeconds,
             @JsonProperty("keepAlive") AuthKeepAliveConfig keepAlive,
             @JsonProperty("liveExtractRules") List<ExtractRule> liveExtractRules,
-            @JsonProperty("liveResend") LiveResendPolicy liveResend) {
+            @JsonProperty("liveResend") LiveResendPolicy liveResend,
+            @JsonProperty("whoami") AuthWhoami whoami) {
+        this.whoami = whoami;
         this.id = normalizeRequiredText(id, "id");
         this.name = normalizeRequiredText(name, "name");
         this.description = normalizeOptionalText(description);
@@ -291,7 +308,19 @@ public final class AuthProvider {
     public AuthProvider withLiveExtractRules(List<ExtractRule> rules) {
         return new AuthProvider(id, name, description, enabled, loginFlowId, refreshFlowId, validateFlowId,
                 injectionRules, successRules, failureRules, fallbackPolicy, targetRetryPolicy, stateTtlSeconds,
-                keepAlive, rules, liveResend);
+                keepAlive, rules, liveResend, whoami);
+    }
+
+    /** Returns the whoami check, or null when the provider has none. */
+    public AuthWhoami whoami() {
+        return whoami;
+    }
+
+    /** Returns a copy with another whoami check (null = none). */
+    public AuthProvider withWhoami(AuthWhoami check) {
+        return new AuthProvider(id, name, description, enabled, loginFlowId, refreshFlowId, validateFlowId,
+                injectionRules, successRules, failureRules, fallbackPolicy, targetRetryPolicy, stateTtlSeconds,
+                keepAlive, liveExtractRules, liveResend, check);
     }
 
     /** Returns a copy with other failure ("session lost") rules. */
@@ -310,7 +339,7 @@ public final class AuthProvider {
     public AuthProvider withLiveResend(LiveResendPolicy policy) {
         return new AuthProvider(id, name, description, enabled, loginFlowId, refreshFlowId, validateFlowId,
                 injectionRules, successRules, failureRules, fallbackPolicy, targetRetryPolicy, stateTtlSeconds,
-                keepAlive, liveExtractRules, policy);
+                keepAlive, liveExtractRules, policy, whoami);
     }
 
     /**
@@ -341,6 +370,7 @@ public final class AuthProvider {
                 && Objects.equals(keepAlive, that.keepAlive)
                 && Objects.equals(liveExtractRules, that.liveExtractRules)
                 && Objects.equals(liveResend, that.liveResend)
+                && Objects.equals(whoami, that.whoami)
                 && fallbackPolicy == that.fallbackPolicy
                 && targetRetryPolicy == that.targetRetryPolicy;
     }
@@ -353,7 +383,7 @@ public final class AuthProvider {
     @Override
     public int hashCode() {
         return Objects.hash(id, name, description, enabled, loginFlowId, refreshFlowId, validateFlowId,
-                injectionRules, successRules, failureRules, fallbackPolicy, targetRetryPolicy, stateTtlSeconds, keepAlive, liveExtractRules, liveResend);
+                injectionRules, successRules, failureRules, fallbackPolicy, targetRetryPolicy, stateTtlSeconds, keepAlive, liveExtractRules, liveResend, whoami);
     }
 
     /**

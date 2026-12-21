@@ -108,7 +108,9 @@ public final class FindingDraftBuilder {
     }
 
     private String flowStepSummary(AccessEvidence evidence) {
-        StringBuilder summary = new StringBuilder("Flow steps:\n");
+        // Race results keep one evidence part per worker (ids "race-<iteration>-<worker>").
+        boolean race = evidence.flowStepEvidence().stream().allMatch(step -> step.stepId().startsWith("race-"));
+        StringBuilder summary = new StringBuilder(race ? "Race workers:\n" : "Flow steps:\n");
         evidence.flowStepEvidence().forEach(step -> summary.append("- ")
                 .append(step.targetStep() ? "[target] " : "")
                 .append(step.stepName())

@@ -96,6 +96,9 @@ final class OwnerDiffView extends JPanel {
         show("");
     }
 
+    /** The rules comparisons use now (built-ins + the project's). */
+    DiffIgnoreRules rules() { return rules; }
+
     /** Column text for a result: the summary once compared, else "". */
     String summaryOf(String resultId) {
         Compared c = compared.get(resultId);
@@ -124,7 +127,7 @@ final class OwnerDiffView extends JPanel {
                     if (evidence == null || evidence.responseRaw().isBlank()) continue;
                     if (!asked.contains(resultId) && !OwnerDiff.automatic(row, evidence.responseRaw())) continue;
                     Optional<AccessTestCase> owner = OwnerDiff.ownerRow(row, rows);
-                    Optional<AccessEvidence> ownerEvidence = owner.flatMap(OwnerDiffView.this::latestEvidence);
+                    Optional<AccessEvidence> ownerEvidence = owner.flatMap(o -> controller.latestResponseEvidence(o.id()));
                     if (ownerEvidence.isEmpty()) continue;
                     Compared known = compared.get(resultId);
                     if (known != null && known.ownerResultId().equals(ownerEvidence.get().resultId())) continue;
@@ -155,15 +158,6 @@ final class OwnerDiffView extends JPanel {
         return null;
     }
 
-    /** The owner's newest kept run that has a response. */
-    private Optional<AccessEvidence> latestEvidence(AccessTestCase owner) {
-        for (AccessTestResult result : controller.resultHistory(owner.id())) {
-            Optional<AccessEvidence> evidence = controller.evidenceByResultId(result.id()).filter(e -> !e.responseRaw().isBlank());
-            if (evidence.isPresent()) return evidence;
-        }
-        return Optional.empty();
-    }
-
     /** Shows the comparison of one result (or why there is none). */
     void show(String resultId) {
         shown = resultId == null ? "" : resultId;
@@ -187,7 +181,7 @@ final class OwnerDiffView extends JPanel {
         else if (owner.isEmpty()) summary.setText(row.expected() == dev.nquangit.corestra.access.matrix.ExpectedResult.ALLOW
                 ? "ALLOW rows are owners: select a DENY or REVIEW row of the same template and data."
                 : "No owner row: add an ALLOW row with the same target and data profile.");
-        else if (latestEvidence(owner.get()).isEmpty()) summary.setText("Owner row " + owner.get().name() + " has no response yet: run it first.");
+        else if (controller.latestResponseEvidence(owner.get().id()).isEmpty()) summary.setText("Owner row " + owner.get().name() + " has no response yet: run it first.");
         else summary.setText("Not compared yet. DENY rows that got 2xx are compared automatically.");
     }
 
@@ -239,7 +233,7 @@ final class OwnerDiffView extends JPanel {
         AccessTestCase row = rowOf(shown);
         AccessTestCase owner = row == null ? null : OwnerDiff.ownerRow(row, controller.testCases()).orElse(null);
         if (owner == null) return;
-        Optional<AccessEvidence> kept = latestEvidence(owner);
+        Optional<AccessEvidence> kept = controller.latestResponseEvidence(owner.id());
         if (MessageDialogs.showConfirmDialog(this, "Send the request of " + owner.name() + " " + LEARN_SENDS
                         + " more times? Fields that change between these identical requests are added to the ignore rules. "
                         + "The row's setup, post-checks and teardown run too, if it has any; the runs are not kept as results.",
