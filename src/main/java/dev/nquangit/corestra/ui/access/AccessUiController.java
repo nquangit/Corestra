@@ -1964,6 +1964,27 @@ public final class AccessUiController {
         return planRunner != null && planRunner.isRunning();
     }
 
+    private volatile java.util.function.Supplier<String> throttleStatus = () -> "";
+    private volatile java.util.function.Supplier<dev.nquangit.corestra.http.ThrottleLimits> projectThrottle =
+            () -> dev.nquangit.corestra.http.ThrottleLimits.NONE;
+
+    /** Wires the request throttle (bootstrap): its "throttled: N waiting" status and the project limits. */
+    public void setThrottle(java.util.function.Supplier<String> status,
+                            java.util.function.Supplier<dev.nquangit.corestra.http.ThrottleLimits> projectLimits) {
+        throttleStatus = status == null ? () -> "" : status;
+        projectThrottle = projectLimits == null ? () -> dev.nquangit.corestra.http.ThrottleLimits.NONE : projectLimits;
+    }
+
+    /** "throttled: N waiting" while requests wait for the per-host throttle, else empty. */
+    public String throttleStatus() {
+        return throttleStatus.get();
+    }
+
+    /** The project's per-host request limits (default of a plan run's throttle). */
+    public dev.nquangit.corestra.http.ThrottleLimits projectThrottle() {
+        return projectThrottle.get();
+    }
+
     /**
      * Renders a template preview using selected auth and data profiles.
      *

@@ -157,6 +157,21 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private JComponent railRegion;
     private ConditionActionPanel ifThenView;
 
+    // "throttled: N waiting" beside the status line while a run waits for the per-host request throttle.
+    private final JLabel throttleLabel = new JLabel();
+    private final javax.swing.Timer throttleTimer = new javax.swing.Timer(500, e -> showThrottle());
+    private volatile java.util.function.Supplier<String> throttleStatus = () -> "";
+
+    /** Wires the request throttle status (bootstrap). */
+    public void setThrottleStatus(java.util.function.Supplier<String> status) { throttleStatus = status == null ? () -> "" : status; }
+
+    private void showThrottle() {
+        String text = running ? throttleStatus.get() : "";
+        throttleLabel.setForeground(dev.nquangit.corestra.ui.component.UiPalette.Tone.WARN.foreground());
+        throttleLabel.setText(text);
+        throttleLabel.setVisible(!text.isEmpty());
+    }
+
     /** Puts this tab's Compare view on the root rail; it floats over the request | response area; news dot when actors differ. */
     public void setViewRail(dev.nquangit.corestra.ui.component.ViewRail rail) {
         this.rail = rail;
@@ -316,6 +331,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         cards.add(work, "work"); cards.add(emptyState(), "empty");
         add(cards, BorderLayout.CENTER); status.setEditable(false);
         JPanel statusRow = new JPanel(new BorderLayout(4, 0)); statusRow.add(status, BorderLayout.CENTER); statusRow.add(totpSendNow, BorderLayout.EAST);
+        throttleLabel.setVisible(false); statusRow.add(throttleLabel, BorderLayout.WEST);
         add(statusRow, BorderLayout.SOUTH);
         totpSendNow.setName("manualTotpSendNow"); totpSendNow.setVisible(false);
         totpSendNow.setToolTipText("Stop waiting and send with the TOTP code that is valid now (the server may reject a reused code)");
@@ -1666,7 +1682,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         } catch (RuntimeException e) { status(e.getMessage()); }
     }
     private void setRunning(boolean value) {
-        running = value; idleButtons.forEach(b -> b.setEnabled(!value)); flowTabs.repaint();
+        running = value; if (value) throttleTimer.start(); else throttleTimer.stop(); showThrottle(); idleButtons.forEach(b -> b.setEnabled(!value)); flowTabs.repaint();
         laneBar.setEditable(!value); runMode.setEnabled(!value);
         // Requests stay selectable and the response actor switchable during a run (view only); the list itself is locked.
         target.setEnabled(!value); targetButton.setEnabled(!value); variableTable.setEnabled(!value); steps.setLocked(value);

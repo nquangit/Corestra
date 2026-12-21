@@ -161,6 +161,12 @@ public final class CorestraBootstrap {
         SessionAwareHttpClient sessionAwareHttpClient = new SessionAwareHttpClient(
                 routingHttpClient, sessionManagerRef::get, injectionService, bindingRef::get);
         HttpClient actorIsolatedHttpClient = new ActorIsolatedHttpClient(routingHttpClient);
+        // Per-host request throttle (Project > Sending & evidence): Access rows, races (no delay) and Manual Testing sends.
+        dev.nquangit.corestra.http.HostThrottle hostThrottle = new dev.nquangit.corestra.http.HostThrottle(() -> settingsRepo.load().throttle());
+        HttpClient throttledAccessHttpClient = new ActorIsolatedHttpClient(
+                new dev.nquangit.corestra.integration.ThrottledHttpClient(routingHttpClient, hostThrottle, true));
+        HttpClient throttledRaceHttpClient = new ActorIsolatedHttpClient(
+                new dev.nquangit.corestra.integration.ThrottledHttpClient(routingHttpClient, hostThrottle, false));
 
         dev.nquangit.corestra.flow.execution.FlowDefinitionResolver flowLookup = flowId ->
                 flowRepository.loadAll().stream().filter(flow -> flow.id().equals(flowId)).findFirst();
@@ -273,7 +279,7 @@ public final class CorestraBootstrap {
                 flowRepository::loadAll,
                 extractionService,
                 injectionService,
-                actorIsolatedHttpClient,
+                throttledAccessHttpClient,
                 requestAdapter,
                 redactionService,
                 authClock,
@@ -289,7 +295,7 @@ public final class CorestraBootstrap {
         SingleAccessTestRunner accessRunner = new SingleAccessTestRunner(
                 accessRequestTemplateRenderer,
                 accessStoreFactory,
-                actorIsolatedHttpClient,
+                throttledAccessHttpClient,
                 new BasicResultEvaluator(),
                 redactionService,
                 new ManualAuthApplier(accessTemplateRenderer),
@@ -303,7 +309,7 @@ public final class CorestraBootstrap {
                 accessRepository,
                 raceRequestPreparer,
                 requestAdapter,
-                actorIsolatedHttpClient,
+                throttledRaceHttpClient,
                 new BasicResultEvaluator(),
                 redactionService,
                 new dev.nquangit.corestra.access.id.UuidAccessIdGenerator(),
@@ -317,6 +323,7 @@ public final class CorestraBootstrap {
         // Same-host races go out as one parallel batch (single packet on HTTP/2), marked as Corestra traffic.
         raceRunner.useBatchSender(new dev.nquangit.corestra.access.race.MontoyaRaceBatchSender(
                 api::http, trafficOrigin, () -> settingsRepo.load().sendMode()));
+        raceRunner.useThrottle(() -> hostThrottle.limits().maxConcurrent());
         AccessUiController accessUiController = new AccessUiController(
                 accessRepository,
                 new dev.nquangit.corestra.access.id.UuidAccessIdGenerator(),
@@ -327,6 +334,7 @@ public final class CorestraBootstrap {
                 flowRepository::loadAll,
                 raceRunner,
                 controller::updateFlow);
+        accessUiController.setThrottle(hostThrottle::status, () -> settingsRepo.load().throttle());
         accessUiController.setFlowAdder(controller::addFlow); // Auth Provider templates add their flows to Flowise
         MontoyaHttpClient discoveryClient = new MontoyaHttpClient(api, trafficOrigin);
         accessUiController.setUrlFetcher(url -> {
@@ -395,7 +403,8 @@ public final class CorestraBootstrap {
         }
         FlowRepository manualRepository = new FlowRepository(api.persistence(), serializer, migration,
                 dev.nquangit.corestra.config.CorestraSettingsKeys.MANUAL_FLOWS_DOCUMENT);
-        var manualTransport = new dev.nquangit.corestra.manual.ManualSessionHttpClient(routingHttpClient, sessionManager,
+        var manualTransport = new dev.nquangit.corestra.manual.ManualSessionHttpClient(
+                new dev.nquangit.corestra.integration.ThrottledHttpClient(routingHttpClient, hostThrottle, true), sessionManager,
                 new SessionSelectionService(sessionManager, () -> settingsRepo.load().sessionSelection(), prompts), injectionService);
         dev.nquangit.corestra.flow.execution.FlowDefinitionResolver manualLookup =
                 id -> manualRepository.loadAll().stream().filter(f -> f.id().equals(id)).findFirst();
@@ -409,6 +418,7 @@ public final class CorestraBootstrap {
                 new dev.nquangit.corestra.manual.ManualTestRunner(manualEngine, manualTransport), sessionManager, accessUiController, manualLog, api,
                 responses -> api.comparer().sendToComparer(responses.stream()
                         .map(burp.api.montoya.core.ByteArray::byteArray).toArray(burp.api.montoya.core.ByteArray[]::new)));
+        manualPanel.setThrottleStatus(hostThrottle::status);
         registry.registerCloseable(manualPanel);
         ProjectPanel projectPanel = new ProjectPanel(controller, metadataRepo, projectSerializer,
                 settingsRepo, accessRepository, sessionProfileRepository, () -> {

@@ -734,6 +734,8 @@ Before the first row of a live plan (not a dry run), Corestra checks each actor 
 
 Plan runs use a snapshot of configuration captured at start. Mid-run edits do not alter queued rows.
 
+**Request throttle.** **Project > Sending & evidence > Request throttle** limits requests per target host: **Max concurrent requests per host** and **Minimum delay between requests (ms)** (time between the starts of two requests to the same host); 0 = no limit, both off by default. It applies to Access Testing rows (setup flows excepted: target, post-checks, teardown), race runs and Manual Testing sends; Flowise, auth/login flows and live Burp traffic are not throttled. Races keep only the concurrency limit, never the delay; a race with more workers than the limit cannot go as one single-packet batch and says so in its warnings ("the request throttle allows N concurrent request(s) per host"). In the **Start Plan** confirmation, **Throttle this run differently** sets other limits for that plan only. While requests wait, the Matrix run bar and Manual Testing's status line show **throttled: N waiting**. The setting is saved in the project.
+
 ## 20. Race / Parallel Testing
 
 Use Race Run only for authorized testing of race-condition hypotheses.
