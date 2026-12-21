@@ -5,7 +5,7 @@ import dev.nquangit.corestra.http.transform.Totp;
 import dev.nquangit.corestra.http.transform.TotpReplayGuard;
 import dev.nquangit.corestra.ui.component.ChooserPopup;
 import dev.nquangit.corestra.ui.component.Toast;
-import dev.nquangit.corestra.ui.component.UniqueLabels;
+import dev.nquangit.corestra.util.UniqueLabels;
 
 import java.awt.Component;
 import java.util.ArrayList;

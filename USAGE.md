@@ -334,6 +334,8 @@ Only one re-authentication runs per session: other in-flight responses from the 
 
 **`X-Corestra-User` never falls back to General.** A live request naming a user that no enabled profile matches gets the same Corestra 503 (`no session for X-Corestra-User: Bob (session 'Bob' is off …)`, or `does not take INTRUDER requests`, or `no Session profile matches …`) and a WARN with the value. When it names a disabled profile, the **Sessions** view offers **Enable** for it. Every copy of the header is removed before a request leaves.
 
+**PwnFox colours.** **PwnFox colours…** (Session Handler, next to **Send with session…**) maps each PwnFox container colour (blue, cyan, green, yellow, orange, red, pink, magenta) to an Auth Profile. A request from a mapped container (`X-PwnFox-Color`) is handled as if it carried `X-Corestra-User: <that Auth Profile's name>`: its linked Session profile is used and it never falls back to General (same 503 when that user is off or matches no profile). An explicit `X-Corestra-User` wins. An unmapped colour is logged once at WARN and the request uses the normal scope. `X-PwnFox-Color` is always removed before a request leaves. Stored per project.
+
 **Strip captured identity** (Auth Provider → Live traffic, off by default): before a linked user's session is injected, cookies, headers and query parameters the request was captured with (the names the provider's rules set plus usual session names such as `PHPSESSID`, `token`, `Authorization`) are removed, so a request captured as Alice and sent as Bob does not keep Alice's cookies. Provider rules that inject into Body JSON, Body form or Path work in Access Testing only; Session Handler logs one WARN per such rule. Every step is recorded in the **Log** tab under the live request's trace (`L-<message id>`): the failure rule that matched, the re-login and its auth flow, and whether the request was resent or why not. When this re-login breaks a running Manual Testing lane, the lane's error names it as the cause. A failure page is never used as a source for session extraction rules. The resend goes directly (not through the Proxy pipeline send mode) and, because it is Corestra-origin traffic, it is not processed again by the Session Handler or Auto Trigger. Proxy/Repeater history still shows the original request; the delivered response is the resent one.
 
 Configure keep-alive's independent **Success** and **Session Expired** rules in the provider's **Keep-alive** tab. Timeout/network/unknown failures keep state unchanged and retry with backoff; only an explicit expiry match permits re-authentication. The keep-alive step needs its own `auth.*` injection rules. **▾ → Keep-alive** runs the keep-alive flow immediately (it never logs in); **Run Auth Now** continues to run the original authentication policy. See [Keep-alive setup for one or multiple actors](guides/KEEP_ALIVE.md).
@@ -419,6 +421,23 @@ An Auth Provider defines how Corestra obtains and applies authentication materia
 
 Shortcut: right-click a flow tab in **Flowise** > **Create Auth Provider from Flow…**. The same editor opens with that flow selected as the **Login Flow** and the flow name as the provider name; finish the remaining fields and save. The item is disabled while an Access plan is running.
 
+### New provider from template (OAuth 2.0 / OIDC)
+
+**+** (or right-click the list) > **New provider from template…** generates a ready provider and its Flowise flows; nothing is sent until a login runs. Fill **Token endpoint**, **Client id**, **Client secret** (empty for a public client), **Scope**, **Audience** (optional) and **Client authentication** (`HTTP Basic header` or `in the body`). **Issuer** + **Discover** sends one GET to `<issuer>/.well-known/openid-configuration` and fills the token and authorization endpoints.
+
+Every template creates: a login flow (one token request whose parameters are Flowise inject rules), extractors `access_token → accessToken`, `refresh_token → refreshToken`, `id_token → idToken`, `expires_in → expiresIn` (the expiry of the Auth State), the injection `Authorization: Bearer {{auth.accessToken}}`, the success rule "`accessToken` extracted" and failure rules 401 / 403. The client id/secret, scope, audience and redirect URI are the flows' **default variables** (Flow settings > Variables); an Auth Profile credential with the same name (`client_id`, `client_secret`, …) overrides them for that actor. Everything stays editable afterwards.
+
+| Template | Flows | Auth Profile credentials |
+| --- | --- | --- |
+| Client credentials | Login (`grant_type=client_credentials`) | none, or `client_id` / `client_secret` to log in as another client |
+| Resource owner password | Login (`grant_type=password`) + Refresh | `username`, `password` |
+| Refresh token (rotating) | Login (`grant_type=refresh_token`) | `refreshToken` = the first token; each login stores the newest one in Auth State and uses it next time |
+| Authorization code + PKCE | Login + Refresh | Cookie mode: `idpCookie` (the IdP session cookie); Paste mode: none |
+
+Authorization code + PKCE also asks for the **Authorization endpoint** and **Redirect URI**, and how to get the code:
+- **IdP session cookie**: step 1 sends the authorize request (`response_type=code`, `state`, `code_challenge={{pkce.challenge}}`, `S256`) with `Cookie: {{idpCookie}}` and reads `code` from the `Location` header; step 2 exchanges it with `code_verifier={{pkce.verifier}}`. The IdP must redirect straight back (session and consent already exist); redirects are not followed. To log in to the IdP first, capture those steps before step 1 and extract the cookie into `idpCookie`.
+- **Paste the redirect URL**: each login shows a prompt with this run's authorize URL; open it in a browser, sign in, then paste the address you land on (or only the code). The refresh flow keeps you from being asked again until refreshing fails.
+
 Request bodies may contain literal `}}` (nested JSON such as `{"user":{"meta":{}}}`); only real `{{...}}` placeholders are checked, so such login flows save and run exactly as they do in Flowise.
 
 When adding or editing a provider:
@@ -456,6 +475,8 @@ Provider injection currently supports headers, individual cookies, and query par
 
 Use `403` as an auth failure signal only when the application truly uses it for expired authentication. If `403` means a correct authorization denial, adding it as an auth failure rule can cause an unnecessary refresh/login and retry. When the final target response (after the retry, or with `NO_RETRY`) still matches a failure rule, the row verdict is `REVIEW` "Actor session invalid": a dead session never counts as a correct deny. A manual actor that gets `401` on a DENY row is `REVIEW` too.
 
+
+**Whoami check (Check > Whoami).** An optional raw request (e.g. `GET /api/me HTTP/1.1` plus headers) and **Target** (`https://host[:port]`; empty = the full URL on the first line or the `Host` header). It is sent as the actor: this provider's injection and the actor's Auth State are applied, `{{auth.*}}` / `{{credentials.*}}` are rendered. **Whoami succeeded** cards work like success rules; with no card any 2xx passes. When set, the Access pre-run actor check sends it instead of the validate flow (logging in again once when it fails). **▶ Check now as** an Auth Profile saves the provider, logs that profile in when needed, sends the request and shows the status, the reason and the start of the body (also in the Log). Clear the request to remove the check.
 Do not store real production credentials in shared exports. Use sanitized export when sharing projects.
 
 ## 8. Authentication: Auth Profiles
@@ -722,9 +743,11 @@ Run a plan:
 5. Start the run.
 6. Use **Stop** if needed.
 
-Before the first row of a live plan (not a dry run), Corestra checks each actor of the selected rows once: it logs in when needed, then runs the provider's validate flow when there is one, logging in again once if validation fails. Anonymous and manual actors are not checked. An actor that still fails gets a warning toast and a log entry before any row runs, and its rows are recorded `SKIPPED` / `NOT_RUN` with the reason ("actor \"Bob\" failed the pre-run check (login failed: …)") instead of being sent with a dead session. These rows never trip stop-on-first-error.
+Before the first row of a live plan (not a dry run), Corestra checks each actor of the selected rows once: it logs in when needed, then sends the provider's **whoami** request when it has one (Auth Provider > Check > Whoami), else runs its validate flow, logging in again once if the check fails. Anonymous and manual actors are not checked. An actor that still fails gets a warning toast and a log entry before any row runs, and its rows are recorded `SKIPPED` / `NOT_RUN` with the reason ("actor \"Bob\" failed the pre-run check (login failed: …)") instead of being sent with a dead session. These rows never trip stop-on-first-error.
 
 Plan runs use a snapshot of configuration captured at start. Mid-run edits do not alter queued rows.
+
+**Request throttle.** **Project > Sending & evidence > Request throttle** limits requests per target host: **Max concurrent requests per host** and **Minimum delay between requests (ms)** (time between the starts of two requests to the same host); 0 = no limit, both off by default. It applies to Access Testing rows (setup flows excepted: target, post-checks, teardown), race runs and Manual Testing sends; Flowise, auth/login flows and live Burp traffic are not throttled. Races keep only the concurrency limit, never the delay; a race with more workers than the limit cannot go as one single-packet batch and says so in its warnings ("the request throttle allows N concurrent request(s) per host"). In the **Start Plan** confirmation, **Throttle this run differently** sets other limits for that plan only. While requests wait, the Matrix run bar and Manual Testing's status line show **throttled: N waiting**. The setting is saved in the project.
 
 ## 20. Race / Parallel Testing
 
@@ -762,6 +785,8 @@ Access Testing data is written to the Burp project about one second after the la
 The table lists the latest run of each matrix row. Re-running a row keeps earlier runs: **Run** (next to the filter) lists the kept runs of the selected row, newest first (`#3 · time · verdict (latest)`), and shows that run's evidence; the finding draft follows the run shown. The last 5 runs per row are kept, plus the run a saved finding draft was written for, so a re-run never deletes a draft you edited. Deleting the matrix row deletes its runs, evidence and draft.
 
 **Vs owner.** A row's *owner* is the ALLOW row with the same template (or flow target) and Data Profile. The **Vs owner** column compares a result's response with the owner's latest response: `same as owner` or `differs in N fields` (JSON leaves added, removed or changed, headers, status; a non-JSON body counts as one field). DENY rows that got a 2xx are compared automatically; for any other row pick **Vs owner** under the editors and click **Compare with owner**. The view lists every difference (status, body hash, JSON path, header) with the owner's and this result's values; ignored ones stay listed, struck through, and do not count. **Ignore rules…** edits the project's rules (same format and built-ins as Manual Testing Compare, stored separately). **Learn noisy fields** sends the owner's request 3 more times (its setup, post-checks and teardown run too; the runs are not kept as results) and adds every field or header that changed between those identical requests to the ignore rules. The comparison is a fact for you to read: it never changes a verdict.
+
+**Retest.** **Retest ▾** (next to Finding draft) → **Save results as baseline…** keeps, under a name, the newest result of every row that ran: verdict, response status and Vs owner summary. Baselines are saved in the Burp project and never edited or deleted (append-only). After a fix, **Retest ▾ → Retest “name”** reruns that baseline's rows one by one (deleted rows are skipped; refused while a plan runs) and opens a drawer listing only the rows that moved: **Fixed** (verdict better: Suspicious → Review → OK), **Regressed** (worse), **Changed** (same verdict but another status class such as 2xx → 4xx, another Vs owner summary, or Error/Not run). In a finding draft, **Retest this finding** reruns the draft's row and appends a `## Retest <time>` section (outcome, verdict, status, Vs owner before → after) to the draft, then saves it.
 
 ## 22. Finding Drafts
 

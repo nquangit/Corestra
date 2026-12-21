@@ -179,7 +179,8 @@ public final class CorestraRootPanel extends JPanel {
     public void installSessions(dev.nquangit.corestra.ui.session.SessionQuickPanel panel, MontoyaApi api) {
         installGlobalView("Sessions", ViewRail.Icon.SESSION, "Sessions: switch, bind and authenticate session profiles",
                 panel, HotkeyAction.VIEW_SESSIONS, api);
-        panel.setPausedListener(paused -> rail.setAlert("Sessions", paused ? "live session handling paused" : null));
+        // The rail dot names paused live handling and sessions whose automatic login is failing or paused.
+        panel.setAlertListener(note -> rail.setAlert("Sessions", note));
     }
 
     /** Installs Shadow (replay of live traffic as other actors) as a global view; its count = rows not seen yet. */

@@ -150,6 +150,8 @@ Failure rule: STATUS_CODE / 401
 
 Validate flow nhận auth state của profile. Nó có thể dùng Inject Rule trong chính flow với `auth.accessToken` hoặc `auth.sessionId`.
 
+**Whoami thay cho validate flow (Access pre-run check).** Auth Provider > **Check > Whoami**: nhập request thô (ví dụ `GET /api/me HTTP/1.1` + header) và **Target** (`https://host[:port]`; để trống thì lấy từ URL đầy đủ ở dòng đầu hoặc header `Host`). Request được gửi như actor: áp injection của provider và Auth State của actor, render `{{auth.*}}`/`{{credentials.*}}`. Card "Whoami succeeded" giống success rule; không có card nào thì mọi status 2xx là đạt. Khi provider có whoami, bước kiểm tra actor trước plan Access dùng nó (lỗi thì login lại một lần rồi gửi lại) thay vì validate flow. **▶ Check now as** (chọn Auth Profile) lưu provider, login khi cần, gửi whoami rồi hiện status, lý do và đoạn đầu body (cũng ghi vào Log). Xoá hết nội dung request = tắt whoami.
+
 ## 11. Anonymous actor
 
 Tạo manual profile `Anonymous`, không nhập headers/cookies/variables. Dùng profile này cho Matrix row cần xác nhận endpoint có chặn unauthenticated request.
@@ -178,3 +180,20 @@ Auth success/failure rule thực thi `STATUS_CODE`, `HEADER_EXISTS`, `BODY_CONTA
 | Refresh thành công nhưng target vẫn 401 | Kiểm tra refresh flow có extract token mới và provider injection dùng đúng tên biến không. |
 | 403 gây login lại | Bỏ failure rule 403 nếu 403 là authorization denial hợp lệ. |
 | Dry Run unresolved `auth.*` | Profile chưa có cached state; chạy auth live một lần hoặc dùng state mẫu khi kiểm tra template. |
+
+## 14. Tạo nhanh từ mẫu OAuth 2.0 / OIDC
+
+**Auth Providers > + > New provider from template…** sinh sẵn provider và các flow Flowise; không gửi request nào cho tới khi login chạy. Điền **Token endpoint**, **Client id**, **Client secret** (để trống với public client), **Scope**, **Audience** (tuỳ chọn), **Client authentication** (`HTTP Basic header` hoặc gửi trong body). Ô **Issuer** + nút **Discover** gửi đúng một GET tới `<issuer>/.well-known/openid-configuration` để điền token/authorization endpoint.
+
+Mọi mẫu đều tạo: login flow (một request token, các tham số là Inject Rule của Flowise), extractor `access_token → accessToken`, `refresh_token → refreshToken`, `id_token → idToken`, `expires_in → expiresIn` (hạn của Auth State), injection `Authorization: Bearer {{auth.accessToken}}`, success rule "đã extract `accessToken`", failure rule 401 và 403. Client id/secret, scope, audience, redirect URI nằm ở **default variables** của flow (Flow settings > Variables); credential cùng tên trong Auth Profile (`client_id`, `client_secret`, …) sẽ thay giá trị đó cho actor ấy. Sau khi tạo, mọi thứ vẫn sửa được như provider bình thường.
+
+| Mẫu | Flow | Credential của Auth Profile |
+| --- | --- | --- |
+| Client credentials | Login (`grant_type=client_credentials`) | không cần; hoặc `client_id` / `client_secret` để đăng nhập bằng client khác |
+| Resource owner password | Login (`grant_type=password`) + Refresh | `username`, `password` |
+| Refresh token (rotating) | Login (`grant_type=refresh_token`) | `refreshToken` = token đầu tiên; mỗi lần login lưu token mới nhất vào Auth State và lần sau dùng token đó (rotation) |
+| Authorization code + PKCE | Login + Refresh | chế độ cookie: `idpCookie` (session cookie của IdP); chế độ dán URL: không cần |
+
+Authorization code + PKCE cần thêm **Authorization endpoint**, **Redirect URI** và cách lấy code:
+- **IdP session cookie**: bước 1 gửi request authorize (`response_type=code`, `state`, `code_challenge={{pkce.challenge}}`, `S256`) kèm `Cookie: {{idpCookie}}` rồi lấy `code` từ header `Location`; bước 2 đổi code lấy token với `code_verifier={{pkce.verifier}}`. IdP phải redirect thẳng về (đã có session và consent); Corestra không tự follow redirect. Nếu cần đăng nhập IdP trước, capture các bước đó vào trước bước 1 và extract cookie vào biến `idpCookie`.
+- **Dán redirect URL**: mỗi lần login hiện hộp thoại chứa authorize URL của lần chạy này; mở URL trong trình duyệt, đăng nhập, rồi dán địa chỉ được chuyển tới (hoặc chỉ code). Nhờ refresh flow, bạn chỉ bị hỏi lại khi refresh thất bại.
