@@ -117,7 +117,7 @@ final class TotpCredentialsPanel extends JPanel {
         JPanel footer = new JPanel(new BorderLayout(0, 4));
         footer.add(inspector, BorderLayout.NORTH);
         footer.add(new WrappedText("Select a row: Ctrl+C copies its current code, Ctrl+Shift+C its placeholder. "
-                + "Right-click > Import QR image… or Ctrl+V pastes a screenshot of a QR code. "
+                + "Right-click > Import QR image… or Ctrl+V pastes a screenshot of a QR code as a new row (or into a selected empty row). "
                 + "Use {{totp:credentials.<key>}} in auth flow templates, or the totp transform on an "
                 + "inject rule that reads credentials.<key>. Codes are generated at send time; this preview "
                 + "only runs while the tab is open."), BorderLayout.CENTER);
@@ -229,7 +229,7 @@ final class TotpCredentialsPanel extends JPanel {
         return value == null ? "" : value.toString();
     }
 
-    /** Applies decoded QR text to the selected row, or to a new row when none is selected. */
+    /** Applies decoded QR text to the selected row when it has no secret yet, otherwise to a new row. */
     void applyDecoded(String text) {
         applyDecoded(text, selectedRowRef());
     }
@@ -241,7 +241,7 @@ final class TotpCredentialsPanel extends JPanel {
 
     /**
      * Stores a TOTP secret (otpauth URI or bare Base32) in {@code target}, a row captured when the import started,
-     * or in a new row when that row is gone. Other text is shown, never stored: values() would refuse to save it.
+     * when that row has no secret yet; otherwise in a new row with a unique key (a stored secret is never replaced). Other text is shown, never stored: values() would refuse to save it.
      */
     private void applyDecoded(String text, Object target) {
         if (!validTotp(text)) {
@@ -251,10 +251,12 @@ final class TotpCredentialsPanel extends JPanel {
         }
         AccessTables.commit(table);
         int modelRow = modelRowOf(target);
+        if (modelRow >= 0 && !text(modelRow, SECRET).isEmpty()) modelRow = -1; // never replace a stored secret
         if (modelRow < 0) {
             modelRow = tableModel.getRowCount();
             tableModel.addRow(new Object[]{uniqueKey(suggestedKey(text)), text, ""});
         } else {
+            if (text(modelRow, KEY).isEmpty()) tableModel.setValueAt(uniqueKey(suggestedKey(text)), modelRow, KEY);
             tableModel.setValueAt(text, modelRow, SECRET);
         }
         int viewRow = table.convertRowIndexToView(modelRow);

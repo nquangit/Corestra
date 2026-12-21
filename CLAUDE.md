@@ -53,7 +53,7 @@ every icon on a grey tile, view on screen = Burp-orange tile + white glyph, stas
 `HotkeyAction.VIEW_WATCH/VIEW_GLOBAL_RETRY/VIEW_LOG/VIEW_SESSIONS` Ctrl+Alt+W/G/N/U; `setAlert(name, note)` = lasting dot + tooltip note (kept while shown); `showTab(name)` falls back to `rail.show`). Rail views
 open as `Drawer`s (`Spec.global` = belongs to no tab, survives tab switches, docks into the selected tab when pinned;
 `Spec.escapeStashes` = Esc hides; pinned/width remembered per `Spec.key`. A click outside, Esc on a rail view or its rail icon closes a drawer with nothing
-unsaved and stashes it only when dirty (`Spec.dirty(BooleanSupplier)` or content implementing `ui.component.UnsavedChanges`); the host keeps one stash per
+unsaved and stashes it only when dirty (`Spec.dirty(BooleanSupplier)` or content implementing `ui.component.UnsavedChanges`); `Spec.beforeHide` runs first on every hide (click outside, Esc, another drawer, another root tab) and `RecordDrawer` saves a valid Auth Provider/Profile there, so a stash never holds edits a run elsewhere would miss; the host keeps one stash per
 `Spec.key` aside while another drawer is open (Auth Provider/Profile and Access drawers have per-kind keys). `Drawer.open` with a held key and the same title brings
 that drawer back; another title (another record) closes it first, asking "Back to … / Close it and open …" when it is dirty; drawers appear at full width at once, no slide animation; the left edge is a
 separate `Drawer.Grip` that owns the W-resize cursor; `OverlayHost.refreshIfStale` runs `updateComponentTreeUI` once on a drawer
@@ -293,7 +293,7 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
 - `qrDecode[:all]` (`http.transform.QrCodes`, ZXing core shaded to `dev.nquangit.corestra.shaded.zxing`, QR readers only): image bytes,
   `data:image/...;base64,` or Base64 → the QR text verbatim (generic, never assumed otpauth). Text `base64Decode`/`base64UrlDecode`
   directly before `qrDecode` keeps raw bytes. Auth Profile TOTP tab: Import QR image… / Ctrl+V screenshot (non-TOTP text is shown,
-  never stored; target row captured before the async decode); caps `QrCodes.MAX_BYTES`/`MAX_PIXELS` checked before allocation and a per-row otpauth inspector (never shows the secret).
+  never stored; target row captured before the async decode; it is filled only when it has no secret, otherwise a new row); caps `QrCodes.MAX_BYTES`/`MAX_PIXELS` checked before allocation and a per-row otpauth inspector (never shows the secret).
 - Transform groups: `group:NAME` in any chain runs a project group (`http.transform.TransformGroup`, stored in
   `ProjectSettings.transformGroups`; process-wide `TransformGroups` registry installed by bootstrap; depth ≤ 5,
   cycles rejected; send-time/raw-bytes checks see through groups). UI: `ui.flowise.TransformGroupsDialog`,

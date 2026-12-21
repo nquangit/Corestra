@@ -107,6 +107,7 @@ public final class Drawer {
         private boolean escapeStashes;
         private Runnable onStateChange;
         private BooleanSupplier dirty;
+        private Runnable beforeHide;
 
         public Spec(String title) {
             this.title = Objects.requireNonNullElse(title, "");
@@ -177,6 +178,15 @@ public final class Drawer {
          */
         public Spec dirty(BooleanSupplier dirty) {
             this.dirty = dirty;
+            return this;
+        }
+
+        /**
+         * Runs before a drawer with unsaved edits is hidden (click outside, Esc, another drawer, another root tab),
+         * e.g. to save a valid record; when it leaves nothing unsaved the drawer closes instead of being stashed.
+         */
+        public Spec beforeHide(Runnable beforeHide) {
+            this.beforeHide = beforeHide;
             return this;
         }
 
@@ -352,6 +362,11 @@ public final class Drawer {
         /** Unsaved edits: the spec's supplier, or content implementing {@link UnsavedChanges}. */
         boolean dirty() {
             return spec.dirty != null && spec.dirty.getAsBoolean() || hasUnsaved(panel);
+        }
+
+        /** Gives a drawer about to be hidden with unsaved edits the chance to save them ({@link Spec#beforeHide}). */
+        void beforeHide() {
+            if (spec.beforeHide != null && dirty()) spec.beforeHide.run();
         }
 
         private static boolean hasUnsaved(Component component) {
@@ -804,7 +819,12 @@ public final class Drawer {
         }
 
         void refresh() {
-            String b = section.badge() == null ? null : section.badge().get();
+            String b;
+            try {
+                b = section.badge() == null ? null : section.badge().get();
+            } catch (RuntimeException invalid) {
+                b = "invalid"; // e.g. a table that cannot be read while half edited
+            }
             badge = b == null ? "" : b.strip();
             getAccessibleContext().setAccessibleDescription(badge.isEmpty() ? null : badge);
         }
