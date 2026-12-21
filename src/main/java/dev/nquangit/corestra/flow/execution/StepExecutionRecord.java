@@ -26,6 +26,9 @@ public final class StepExecutionRecord {
     /** Where a target rule sent the request ("https://h:443 · Host … · SNI …"), or null when no rule applied. */
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     private final String target;
+    /** Inject rules that did not change the request and extractors that set nothing, one line each (empty = all applied). */
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
+    private final java.util.List<String> skippedRules;
 
     /**
      * Creates a step execution record.
@@ -75,7 +78,9 @@ public final class StepExecutionRecord {
             @JsonProperty("completedAtEpochMillis") long completedAtEpochMillis,
             @JsonProperty("extractedVariables") Map<String, String> extractedVariables,
             @JsonProperty("failureType") ExecutionFailureType failureType,
-            @JsonProperty("target") String target) {
+            @JsonProperty("target") String target,
+            @JsonProperty("skippedRules") java.util.List<String> skippedRules) {
+        this.skippedRules = skippedRules == null ? java.util.List.of() : java.util.List.copyOf(skippedRules);
         this.target = target == null || target.isBlank() ? null : target;
         this.stepId = normalizeRequiredText(stepId, "stepId");
         this.renderedRequest = renderedRequest == null ? "" : renderedRequest;
@@ -90,13 +95,30 @@ public final class StepExecutionRecord {
                 : failureType == null || failureType == ExecutionFailureType.NONE ? ExecutionFailureType.UNKNOWN : failureType;
     }
 
+    /** A step outcome with target-rule details. */
+    public StepExecutionRecord(String stepId, String renderedRequest, String receivedResponse, int responseStatusCode,
+                               boolean success, String errorMessage, long startedAtEpochMillis, long completedAtEpochMillis,
+                               Map<String, String> extractedVariables, ExecutionFailureType failureType, String target) {
+        this(stepId, renderedRequest, receivedResponse, responseStatusCode, success, errorMessage, startedAtEpochMillis,
+                completedAtEpochMillis, extractedVariables, failureType, target, null);
+    }
+
+    /** Inject rules and extractors of this step that did not apply in this run (empty when all did). */
+    public java.util.List<String> skippedRules() { return skippedRules; }
+
+    /** Returns a copy listing the rules that did not apply. */
+    public StepExecutionRecord withSkippedRules(java.util.List<String> value) {
+        return new StepExecutionRecord(stepId, renderedRequest, receivedResponse, responseStatusCode, success, errorMessage,
+                startedAtEpochMillis, completedAtEpochMillis, extractedVariables, failureType, target, value);
+    }
+
     /** Returns where a target rule sent the request, or null when none applied. */
     public String target() { return target; }
 
     /** Returns a copy with target-rule details. */
     public StepExecutionRecord withTarget(String value) {
         return new StepExecutionRecord(stepId, renderedRequest, receivedResponse, responseStatusCode, success, errorMessage,
-                startedAtEpochMillis, completedAtEpochMillis, extractedVariables, failureType, value);
+                startedAtEpochMillis, completedAtEpochMillis, extractedVariables, failureType, value, skippedRules);
     }
 
     /** Returns the execution failure category; HTTP 403/429 alone are NONE. */
@@ -207,7 +229,8 @@ public final class StepExecutionRecord {
                 && Objects.equals(errorMessage, that.errorMessage)
                 && failureType == that.failureType
                 && Objects.equals(extractedVariables, that.extractedVariables)
-                && Objects.equals(target, that.target);
+                && Objects.equals(target, that.target)
+                && Objects.equals(skippedRules, that.skippedRules);
     }
 
     /**
@@ -217,7 +240,7 @@ public final class StepExecutionRecord {
      */
     @Override
     public int hashCode() {
-        return Objects.hash(stepId, renderedRequest, receivedResponse, responseStatusCode, success, errorMessage, startedAtEpochMillis, completedAtEpochMillis, extractedVariables, failureType);
+        return Objects.hash(stepId, renderedRequest, receivedResponse, responseStatusCode, success, errorMessage, startedAtEpochMillis, completedAtEpochMillis, extractedVariables, failureType, skippedRules);
     }
 
     /**

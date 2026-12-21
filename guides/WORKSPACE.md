@@ -72,11 +72,18 @@ mở thành panel đè lên bên phải tab thay vì dialog (hiện đủ độ 
 
 ## Flowise: step, rule và trạng thái chạy
 
-- Toolbar: **▶ Run flow**, **▶ Run step**, **Run from here**, **■ Stop**, **Context ▾** (Auth Profile,
-  Data Profile, Custom variables… cho lần chạy bấm tay), rồi trạng thái chạy. Step lỗi: bấm vào trạng
-  thái để chọn step đó. Không còn tab Execution và Notes.
+- Toolbar: **▶ Run flow**, **▶ Run step**, **Run from here**, **Render**, **■ Stop**, **Strict**, **Context ▾**
+  (Auth Profile, Data Profile, Custom variables… cho lần chạy bấm tay), rồi trạng thái chạy. Step lỗi: bấm
+  vào trạng thái để chọn step đó. Không còn tab Execution và Notes.
+- **Run step** và **Run from here** dùng lại giá trị mà lần chạy trước của flow để lại. **Render** hiện đúng
+  request mà Run step sẽ gửi (target rule, session, SigV4) nhưng không gửi. **Strict**: không chạy khi còn
+  biến được tham chiếu mà chưa có giá trị, và dừng ở inject rule đầu tiên không áp được thay vì gửi thiếu.
+  **■ Stop** không gửi thêm step nào; nút Run chỉ bật lại khi request đang bay đã xong. Flow chưa có step bật
+  thì Run flow bị tắt; flow rỗng hướng dẫn capture (chuột phải › Extensions › Corestra › Add to Corestra Flow,
+  Ctrl+Alt+F; step giữ đúng thứ tự request đã gửi).
 - Mỗi step một dòng: số thứ tự · method · tên · status/ms của lần chạy gần nhất (cập nhật khi đang
-  chạy) · badge `E`/`I` (extract/inject), `⑂ If` (bấm để mở view If/Then), `⚡` (auto trigger). Hover xem
+  chạy) · badge `E`/`I` (extract/inject), `⑂ If` (bấm để mở view If/Then), `⚡` (auto trigger), `N not applied` (rule
+  inject/extractor không áp được ở lần chạy gần nhất; hover để xem). Hover xem
   endpoint, số rule và ghi chú; chuột phải **Clear note** xoá ghi chú.
 - Tab **Rules**: **Inject** ở trên **Extract**, mỗi rule một câu kèm pill kết quả lần chạy gần nhất
   (giá trị, `no match`, `missing x`); rule chung nằm dưới **⚙ From flow settings**. Hover xem đủ mọi

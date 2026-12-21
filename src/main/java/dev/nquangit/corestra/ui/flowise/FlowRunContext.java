@@ -63,6 +63,11 @@ public final class FlowRunContext {
      * {@code onlyStep} is null.
      */
     static List<String> missingScopedVariables(FlowDefinition flow, FlowStep onlyStep, Map<String, String> initialVariables) {
+        return missingVariables(flow, onlyStep, initialVariables, false);
+    }
+
+    /** Like {@link #missingScopedVariables}; {@code everyKey} (strict runs) checks every referenced variable, not only profile keys. */
+    static List<String> missingVariables(FlowDefinition flow, FlowStep onlyStep, Map<String, String> initialVariables, boolean everyKey) {
         LinkedHashSet<String> available = new LinkedHashSet<>(initialVariables.keySet());
         available.addAll(flow.rules().defaultVariables().keySet());
         LinkedHashSet<String> missing = new LinkedHashSet<>();
@@ -73,7 +78,7 @@ public final class FlowRunContext {
             for (InjectRule rule : step.injectRules()) {
                 if (!rule.enabled()) continue;
                 for (String key : rule.referencedVariableKeys()) {
-                    if (isProfileScoped(key) && !available.contains(key)) missing.add(key);
+                    if ((everyKey || isProfileScoped(key)) && !available.contains(key)) missing.add(key);
                 }
             }
             step.extractRules().stream().filter(ExtractRule::enabled).forEach(rule -> available.add(rule.targetVariableName()));

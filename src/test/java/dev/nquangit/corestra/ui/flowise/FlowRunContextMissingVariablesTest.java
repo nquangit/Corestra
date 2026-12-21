@@ -53,6 +53,17 @@ class FlowRunContextMissingVariablesTest {
                 flow, null, Map.of("credentials.username", "alice")));
     }
 
+    @Test
+    void strictRunsCheckEveryReferencedVariable() {
+        FlowStep login = step("login", List.of(extract("csrf")), List.of());
+        FlowStep target = step("target", List.of(), List.of(inject("csrf"), inject("tenant"), inject("credentials.username")));
+        FlowDefinition flow = flow(login, target);
+
+        assertEquals(List.of("credentials.username"), FlowRunContext.missingScopedVariables(flow, null, Map.of()));
+        assertEquals(List.of("tenant", "credentials.username"), FlowRunContext.missingVariables(flow, null, Map.of(), true));
+        assertEquals(List.of("csrf", "tenant"), FlowRunContext.missingVariables(flow, target, Map.of("credentials.username", "a"), true));
+    }
+
     private static FlowDefinition flow(FlowStep... steps) {
         return new FlowDefinition("flow", "Flow", "", true, List.of(steps), FlowRuleSet.empty(),
                 AggregationPlan.disabled(), FlowTriggerConfig.none());
