@@ -4,9 +4,9 @@ Trang **Project › Import / Export** và **Project › Danger Zone**.
 
 ## Xuất
 
-- Combo **Secrets** áp dụng cho mọi phần (Flowise, Manual Testing, Authentication, Access Testing, Session Handler, Watch, settings) và cho cả **Export Flow(s)**:
-  - *Full export*: giữ mọi giá trị (token, cookie, credential, key của transform `hmac`). Chỉ dùng trong nơi lưu trữ tin cậy.
-  - *Sanitized export*: thay bí mật bằng `<redacted>`; key của `hmac:ALG:KEY` / `hmacBase64:ALG:KEY` (trong chuỗi transform, transform group và pipe `{{x | hmac:…}}`) cũng bị che, thuật toán được giữ.
+- Combo **Secrets** áp dụng cho mọi phần của file project (Flowise, Manual Testing, Authentication, Access Testing, Session Handler, Watch); **Export Flow(s)** ghi flow nguyên trạng:
+  - *Full export*: giữ mọi giá trị (token, cookie, credential).
+  - *Sanitized export*: thay bí mật bằng `<redacted>`.
   - *Exclude secrets*: bỏ hẳn bí mật và auth state.
 - File được ghi ra file tạm rồi mới chuyển vào chỗ: ghi lỗi giữa chừng không để lại file dở.
 
@@ -22,7 +22,7 @@ Trang **Project › Import / Export** và **Project › Danger Zone**.
 
 - Mỗi dòng ghi rõ số mục mới / cập nhật / không đổi / bị xoá. Settings khi Merge: giữ send mode, proxy và các công tắc của bạn; gộp transform group, flow group và profile Global Retry theo tên/id.
 - Phần không có trong file, hoặc không đọc được, hiện lý do và được giữ nguyên (không còn lặng lẽ dùng giá trị mặc định).
-- File đã sanitize: giá trị `<redacted>` (hoặc bị làm rỗng) **không bao giờ** ghi đè giá trị thật của cùng mục ở máy bạn; màn hình xem trước đếm số giá trị được giữ và số giá trị vẫn `<redacted>` (mục mới) để bạn điền lại.
+- Giá trị được ghi đúng như trong file. Nếu các mục sắp ghi có giá trị `<redacted>` (file đã sanitize), màn hình xem trước cảnh báo kèm số lượng.
 - Flow (Flowise hoặc Manual) trùng id nhưng nội dung khác được thêm thành bản sao với id mới; mọi tham chiếu tới nó trong file (action TRIGGER_FLOW, flow group, flow login/refresh/validate của Auth Provider, flow target của Access, flow login của Session Handler) đi theo bản sao. Flow giống hệt thì bỏ qua.
 - Không nhập được khi Access Testing plan hoặc Manual Testing đang chạy.
 - Trước khi ghi, Corestra lưu bản sao các phần sắp bị thay đổi: nút **Undo last import** đưa chúng về như trước (thay đổi làm sau đó trong các phần này sẽ mất). Nếu ghi lỗi giữa chừng, dữ liệu cũ được ghi lại ngay.

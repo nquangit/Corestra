@@ -22,15 +22,14 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
-import java.util.regex.Pattern;
 
 /**
  * Imports a project file section by section (Keep / Merge / Replace), without Swing.
  *
  * <p>Both sides are compared as canonical project-file trees: items of a collection match by id (map key, or
  * {@code name} for transform groups, {@code resultId} for evidence). Merge adds new items and updates matching ones;
- * Replace makes the file's collection the whole collection. Either way a value the file has as {@code <redacted>} (or
- * empty, in a sanitized file) keeps the local value of the same item. A Flowise/Manual flow whose id exists locally with
+ * Replace makes the file's collection the whole collection. Values are written as the file has them; {@code <redacted>}
+ * placeholders are only counted, so the preview can warn. A Flowise/Manual flow whose id exists locally with
  * other content is added as a copy under a new id; one id map then rewrites every reference to it in the file (trigger
  * actions, flow groups, Auth Providers, access flow targets, Session Handler login flows).</p>
  */
@@ -77,7 +76,7 @@ public final class ProjectImportService {
 
     /** Counts of one section's import. */
     public record SectionResult(int added, int updated, int unchanged, int removed, int copied,
-                                int keptLocalValues, int redactedLeft) {
+                                int redacted) {
         /** One line for the preview, e.g. "3 new · 1 updated · 2 unchanged". */
         public String summary() {
             List<String> parts = new ArrayList<>();
@@ -92,8 +91,7 @@ public final class ProjectImportService {
         /** Redaction notes for the preview. */
         public List<String> warnings() {
             List<String> notes = new ArrayList<>();
-            if (keptLocalValues > 0) notes.add("Keeps " + keptLocalValues + " local value(s) the file has redacted.");
-            if (redactedLeft > 0) notes.add(redactedLeft + " value(s) stay <redacted> (no local value to keep): fill them in after the import.");
+            if (redacted > 0) notes.add("Warning: " + redacted + " value(s) in the file are <redacted> and are written as they are.");
             return notes;
         }
     }
@@ -123,7 +121,7 @@ public final class ProjectImportService {
         ObjectNode localTree = serializer.toTree(local, ExportMode.FULL_EXPORT);
         ObjectNode fileTree = serializer.toTree(parsed.document(), ExportMode.FULL_EXPORT);
         Map<ProjectSection, Counter> counters = new EnumMap<>(ProjectSection.class);
-        for (ProjectSection section : ProjectSection.values()) counters.put(section, new Counter(parsed.sanitized()));
+        for (ProjectSection section : ProjectSection.values()) counters.put(section, new Counter());
 
         Map<String, String> flowIds = prepareFlowCopies(ProjectSection.FLOWS, localTree, fileTree, modes, counters);
         Map<String, String> manualIds = prepareFlowCopies(ProjectSection.MANUAL_FLOWS, localTree, fileTree, modes, counters);
@@ -263,18 +261,16 @@ public final class ProjectImportService {
             JsonNode existing = local.get(keyOf(flow));
             if (existing == null) {
                 counter.added++;
-                counter.redactedLeft += Counter.countRedacted(flow);
-                kept.add(flow);
+                kept.add(counter.take(flow));
                 continue;
             }
-            JsonNode protectedFlow = counter.protect(existing, flow);
-            if (protectedFlow.equals(existing)) {
+            if (flow.equals(existing)) {
                 counter.unchanged++;
                 continue;
             }
             renamed.put(id, ids.get());
             counter.copied++;
-            kept.add(protectedFlow);
+            kept.add(counter.take(flow));
         }
         fileTree.set(section.field(), kept);
         return renamed;
@@ -318,7 +314,7 @@ public final class ProjectImportService {
             case WATCHES -> mergeKeyed(local, file, mode, counter);
             case SESSIONS -> withField(local, file, mode, "profiles", counter);
             case ACCESS -> mergeAccess(local, file, mode, counter);
-            case SETTINGS -> mode == Mode.REPLACE ? counter.protect(local, file) : mergeSettings(local, file, counter);
+            case SETTINGS -> mode == Mode.REPLACE ? counter.take(file) : mergeSettings(local, file, counter);
         };
     }
 
@@ -378,11 +374,13 @@ public final class ProjectImportService {
         Map<String, JsonNode> out = new LinkedHashMap<>(mode == Mode.MERGE ? localItems : Map.of());
         fileItems.forEach((key, item) -> {
             JsonNode existing = localItems.get(key);
-            JsonNode merged = counter.protect(existing, item);
-            if (existing == null) counter.added++;
-            else if (merged.equals(existing)) counter.unchanged++;
-            else counter.updated++;
-            out.put(key, merged);
+            if (item.equals(existing)) {
+                counter.unchanged++;
+            } else {
+                if (existing == null) counter.added++; else counter.updated++;
+                counter.take(item);
+            }
+            out.put(key, item);
         });
         if (mode == Mode.REPLACE) {
             counter.removed += (int) localItems.keySet().stream().filter(key -> !fileItems.containsKey(key)).count();
@@ -425,84 +423,17 @@ public final class ProjectImportService {
         return null;
     }
 
-    // ── Redaction protection ─────────────────────────────────────────────────
-
     private static final class Counter {
-        private final boolean sanitized;
-        int added, updated, unchanged, removed, copied, keptLocalValues, redactedLeft;
-
-        Counter(boolean sanitized) {
-            this.sanitized = sanitized;
-        }
+        int added, updated, unchanged, removed, copied, redacted;
 
         SectionResult result() {
-            return new SectionResult(added, updated, unchanged, removed, copied, keptLocalValues, redactedLeft);
+            return new SectionResult(added, updated, unchanged, removed, copied, redacted);
         }
 
-        /** {@code file}, where each redacted (or, in a sanitized file, emptied) value keeps the value of {@code local}. */
-        JsonNode protect(JsonNode local, JsonNode file) {
-            if (file == null) return null;
-            if (local == null || local.isNull() || local.isMissingNode()) {
-                redactedLeft += countRedacted(file);
-                return file;
-            }
-            if (file.isTextual()) {
-                String text = file.textValue();
-                if (text.contains(REDACTED)) {
-                    if (local.isTextual() && matchesRedacted(text, local.textValue())) {
-                        keptLocalValues++;
-                        return local;
-                    }
-                    redactedLeft++;
-                    return file;
-                }
-                if (sanitized && text.isEmpty() && local.isTextual() && !local.textValue().isEmpty()) {
-                    keptLocalValues++;
-                    return local;
-                }
-                return file;
-            }
-            if (file.isObject() && local.isObject()) {
-                if (sanitized && file.isEmpty() && !local.isEmpty()) {
-                    keptLocalValues++;
-                    return local;
-                }
-                ObjectNode out = JsonNodeFactory.instance.objectNode();
-                file.properties().forEach(entry -> out.set(entry.getKey(), protect(local.get(entry.getKey()), entry.getValue())));
-                return out;
-            }
-            if (file.isArray() && local.isArray()) {
-                ArrayNode out = JsonNodeFactory.instance.arrayNode();
-                for (int i = 0; i < file.size(); i++) out.add(protect(counterpart(local, file, i), file.get(i)));
-                return out;
-            }
-            redactedLeft += countRedacted(file);
-            return file;
-        }
-
-        private static JsonNode counterpart(JsonNode local, JsonNode file, int index) {
-            JsonNode item = file.get(index);
-            String key = keyOf(item);
-            if (key != null) {
-                for (JsonNode candidate : local) if (key.equals(keyOf(candidate))) return candidate;
-                return null;
-            }
-            if (item.isTextual() && item.textValue().contains(REDACTED)) {
-                JsonNode same = local.get(index);
-                if (same != null && same.isTextual() && matchesRedacted(item.textValue(), same.textValue())) return same;
-                for (JsonNode candidate : local) {
-                    if (candidate.isTextual() && matchesRedacted(item.textValue(), candidate.textValue())) return candidate;
-                }
-                return null;
-            }
-            return local.size() == file.size() ? local.get(index) : null;
-        }
-
-        private static boolean matchesRedacted(String redacted, String value) {
-            if (value == null || value.contains(REDACTED)) return false;
-            List<String> parts = new ArrayList<>();
-            for (String part : redacted.split(Pattern.quote(REDACTED), -1)) parts.add(Pattern.quote(part));
-            return Pattern.compile(String.join("(?s).*", parts), Pattern.DOTALL).matcher(value).matches();
+        /** Notes the {@code <redacted>} placeholders an item brings; they are written as they are. */
+        JsonNode take(JsonNode item) {
+            redacted += countRedacted(item);
+            return item;
         }
 
         private static int countRedacted(JsonNode node) {

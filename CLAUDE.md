@@ -571,12 +571,11 @@ with a WARN, unknown enum values still fail; the project send mode alone reads a
 preferences in `preferences()`; `lastResponseRaw` is Base64. Access document writes go through
 `access.persistence.DebouncedAccessPersistence` (1 s per burst, off the repository lock, flushed on unload); result/evidence texts longer
 than `AccessWorkspaceProjectRepository.STORED_TEXT_CAP` (256 K chars) are cut with a marker in the stored JSON only. Project import/export
-(`ProjectSerializer`) must keep secret sanitization (`FlowExportSanitizer`; safe modes also run
-`FlowExportSanitizer.redactTransformKeys` over the whole tree: hmac keys in `transformChain`/`transforms` and `{{x|hmac:…}}`
-pipes; `serializeFlows(flows, mode)` for Export Flow(s); files record `exportMode`). Import = `ProjectSerializer.readProject`
+(`ProjectSerializer`) must keep secret sanitization (`FlowExportSanitizer`); no new secrecy/masking features (user decision
+2026-12-21). Import = `ProjectSerializer.readProject`
 (per-`ProjectSection` errors, never defaults) → `persistence.ProjectImportService.plan` (Keep/Merge/Replace per section on
-canonical FULL trees; items match by id/map key, `name` for transform groups, `resultId` for evidence; `<redacted>`/sanitized-empty
-values keep the local value; a colliding flow with other content becomes a copy and one id map rewrites every equal text in the
+canonical FULL trees; items match by id/map key, `name` for transform groups, `resultId` for evidence; values are written as the
+file has them, `<redacted>` placeholders are only counted for a preview warning; a colliding flow with other content becomes a copy and one id map rewrites every equal text in the
 file) → `apply` (snapshot to `ProjectDataMaintenanceService.importUndo()` = key `corestra.import.undo`, writes back on failure)
 / `undo`. UI: `ui.project.ImportPreviewPanel`; the panel's `Workspace` writes repositories; bootstrap's idle check refuses
 while an Access plan or Manual send runs. Danger Zone "Recovered data" = `ProjectDataMaintenanceService.recovered()`

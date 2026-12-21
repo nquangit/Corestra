@@ -1,6 +1,5 @@
 package dev.nquangit.corestra.ui.project;
 
-import dev.nquangit.corestra.access.security.ExportMode;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.persistence.FlowSerializer;
 import dev.nquangit.corestra.persistence.ProjectDocument;
@@ -21,7 +20,7 @@ class ImportPreviewPanelTest {
     void sectionsInTheFileMergeByDefaultAndTheOthersAreKept() {
         ProjectSerializer serializer = new ProjectSerializer(new FlowSerializer());
         var parsed = serializer.readProject(serializer.serializeFlows(
-                List.of(new FlowDefinition("f1", "Login", "", true, List.of(), null, null, null)), ExportMode.FULL_EXPORT));
+                List.of(new FlowDefinition("f1", "Login", "", true, List.of(), null, null, null))));
         ProjectDocument local = new ProjectDocument(1, ProjectMetadata.createNew(), List.of());
         ProjectImportService service = new ProjectImportService(serializer);
 

@@ -1,7 +1,6 @@
 package dev.nquangit.corestra.persistence;
 
 import burp.api.montoya.persistence.PersistedObject;
-import dev.nquangit.corestra.access.security.ExportMode;
 import dev.nquangit.corestra.config.CorestraSettingsKeys;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import org.junit.jupiter.api.Test;
@@ -83,12 +82,5 @@ class RecoveredDataTest {
         assertEquals("{\"at\":1}", data.get(ProjectDataMaintenanceService.IMPORT_UNDO_KEY));
         undo.clear();
         assertNull(undo.load());
-    }
-
-    @Test
-    void exportRecordsItsModeSoImportKnowsASanitizedFile() {
-        ProjectDocument doc = new ProjectDocument(1, ProjectMetadata.createNew(), List.of());
-        assertTrue(serializer.readProject(serializer.serializeProject(doc, ExportMode.SANITIZED_EXPORT)).sanitized());
-        assertTrue(!serializer.readProject(serializer.serializeProject(doc, ExportMode.FULL_EXPORT)).sanitized());
     }
 }

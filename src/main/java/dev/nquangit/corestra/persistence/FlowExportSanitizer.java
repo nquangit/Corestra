@@ -6,16 +6,10 @@ import dev.nquangit.corestra.flow.FlowRuleSet;
 import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
 import dev.nquangit.corestra.flow.rule.InjectRule;
-import dev.nquangit.corestra.http.transform.ValueTransformService;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.fasterxml.jackson.databind.node.TextNode;
 
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -171,63 +165,6 @@ public final class FlowExportSanitizer {
                 rule.id(), rule.name(), rule.enabled(), rule.target(), rule.targetSelector(),
                 rule.valueSourceType(), rule.valueSourceKey(), staticValue, rule.writeStrategy(),
                 rule.transformChain(), rule.ruleType(), rule.interactiveInput());
-    }
-
-    private static final Pattern PLACEHOLDER = Pattern.compile("\\{\\{(.*?)}}", Pattern.DOTALL);
-    private static final Pattern PIPE = Pattern.compile("(?<!\\\\)\\|");
-    private static final Set<String> TRANSFORM_LISTS = Set.of("transformChain", "transforms");
-
-    /**
-     * Redacts hmac/hmacBase64 keys in an exported tree, in place: in every {@code transformChain}/{@code transforms} list
-     * (rules of flows, Session Handler, Auth Providers, transform groups) and in every {@code {{key | hmac:ALG:KEY}}} pipe
-     * of any text. Other transforms stay as they are.
-     */
-    public static void redactTransformKeys(JsonNode node, boolean excludeSecrets) {
-        if (node instanceof ObjectNode object) {
-            for (String name : ProjectImportService.fieldNames(object)) {
-                JsonNode value = object.get(name);
-                if (TRANSFORM_LISTS.contains(name) && value instanceof ArrayNode list) {
-                    for (int i = 0; i < list.size(); i++) {
-                        if (list.get(i).isTextual()) {
-                            list.set(i, TextNode.valueOf(keyless(ValueTransformService.safeSpecification(list.get(i).textValue()), excludeSecrets)));
-                        }
-                    }
-                } else if (value.isTextual()) {
-                    object.set(name, TextNode.valueOf(redactPipes(value.textValue(), excludeSecrets)));
-                } else {
-                    redactTransformKeys(value, excludeSecrets);
-                }
-            }
-        } else if (node instanceof ArrayNode array) {
-            for (int i = 0; i < array.size(); i++) {
-                if (array.get(i).isTextual()) array.set(i, TextNode.valueOf(redactPipes(array.get(i).textValue(), excludeSecrets)));
-                else redactTransformKeys(array.get(i), excludeSecrets);
-            }
-        }
-    }
-
-    private static String redactPipes(String text, boolean excludeSecrets) {
-        if (!text.contains("{{") || !text.toLowerCase(java.util.Locale.ROOT).contains("hmac")) return text;
-        Matcher placeholder = PLACEHOLDER.matcher(text);
-        StringBuilder out = new StringBuilder();
-        while (placeholder.find()) {
-            String[] segments = PIPE.split(placeholder.group(1), -1);
-            for (int i = 1; i < segments.length; i++) {
-                String segment = segments[i];
-                String spec = segment.strip();
-                int start = segment.indexOf(spec);
-                segments[i] = segment.substring(0, start)
-                        + keyless(ValueTransformService.safeSpecification(spec), excludeSecrets)
-                        + segment.substring(start + spec.length());
-            }
-            placeholder.appendReplacement(out, Matcher.quoteReplacement("{{" + String.join("|", segments) + "}}"));
-        }
-        placeholder.appendTail(out);
-        return out.toString();
-    }
-
-    private static String keyless(String specification, boolean excludeSecrets) {
-        return excludeSecrets ? specification.replace("<redacted>", "") : specification;
     }
 
     private String removeReplacement(String value) {
