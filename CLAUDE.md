@@ -133,7 +133,7 @@ everything and registers tabs, context menus, the session-handling action and HT
   `manual.ManualWatchHook` late-bound via `ManualSessionHttpClient.setWatchHook` (lane key from `setLaneResolver`); no Manual Watch
   tab: results go to the global Watch view (source "Manual · <lane>"), whose `WatchConsole` holds Run on manual sends / Probe as.
   Compare (off-EDT, cached): `ManualLaneMatrix` (steps × actors, equality groups after `ManualIgnoreRules`,
-  key `corestra.manual.compare.ignore`), `ManualPairDiff`, `ManualSeenValues`, `ManualRequestIdentity`,
+  key `corestra.manual.compare.ignore`), `http.diff.ResponseDiff` (shared core with `RawHttpMessage`, `DiffIgnoreRules`; `ManualIgnoreRules` extends it), `ManualSeenValues`, `ManualRequestIdentity`,
   `ManualCompareSummary`; marks persisted by `ManualMarkStore` (`corestra.manual.marks`). Toolbar: one Run ⇄ Stop button derived only from
   `running`/`stopping` (`applyRunState`; 400 ms double-click guard, clicks ignored 700 ms after a run ends) + ▾ (Run selected,
   Render, Reset runtime…); `Range` split button (pref `corestra.manual.rangeAction`, actor-mode radios with 2+ lanes; `runMode`

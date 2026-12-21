@@ -4,9 +4,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
-import dev.nquangit.corestra.manual.ManualHttpMessage;
+import dev.nquangit.corestra.http.diff.RawHttpMessage;
 import dev.nquangit.corestra.manual.ManualIgnoreRules;
-import dev.nquangit.corestra.manual.ManualPairDiff;
+import dev.nquangit.corestra.http.diff.ResponseDiff;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -15,7 +15,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Swing-free probe body diff for the Watch console: JSON by path (Manual Testing's {@link ManualPairDiff}, no
+ * Swing-free probe body diff for the Watch console: JSON by path (Manual Testing's {@link ResponseDiff}, no
  * second JSON walker) and raw by line (JSON bodies are pretty-printed first so one-line JSON still diffs by line).
  */
 public final class WatchBodyDiff {
@@ -40,8 +40,8 @@ public final class WatchBodyDiff {
      * @param b newer body
      * @return diff
      */
-    public static ManualPairDiff.Result json(String a, String b) {
-        return ManualPairDiff.diff(message(a), message(b), ManualIgnoreRules.builtIn());
+    public static ResponseDiff.Result json(String a, String b) {
+        return ResponseDiff.diff(message(a), message(b), ManualIgnoreRules.builtIn());
     }
 
     /**
@@ -50,8 +50,8 @@ public final class WatchBodyDiff {
      * @param result diff
      * @return fields whose change is not SAME
      */
-    public static List<ManualPairDiff.Field> changes(ManualPairDiff.Result result) {
-        return result.fields().stream().filter(f -> f.change() != ManualPairDiff.Change.SAME).toList();
+    public static List<ResponseDiff.Field> changes(ResponseDiff.Result result) {
+        return result.fields().stream().filter(f -> f.change() != ResponseDiff.Change.SAME).toList();
     }
 
     /**
@@ -91,7 +91,7 @@ public final class WatchBodyDiff {
     }
 
     /**
-     * Turns a {@link ManualPairDiff} field path into a selector a JSON_SELECTOR observation accepts: id-keyed array
+     * Turns a {@link ResponseDiff} field path into a selector a JSON_SELECTOR observation accepts: id-keyed array
      * segments ({@code [id=9913]}) become filters ({@code [?(@.id==9913 || @.id=='9913')]}).
      *
      * @param path diff path
@@ -111,8 +111,8 @@ public final class WatchBodyDiff {
         return out.toString();
     }
 
-    private static ManualHttpMessage message(String body) {
-        return new ManualHttpMessage("HTTP/1.1 200", List.of(), (body == null ? "" : body).getBytes(StandardCharsets.UTF_8));
+    private static RawHttpMessage message(String body) {
+        return new RawHttpMessage("HTTP/1.1 200", List.of(), (body == null ? "" : body).getBytes(StandardCharsets.UTF_8));
     }
 
     private static String pretty(String body) {

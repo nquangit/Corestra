@@ -7,7 +7,7 @@ import dev.nquangit.corestra.actions.HotkeyAction;
 import dev.nquangit.corestra.actions.Hotkeys;
 import dev.nquangit.corestra.diagnostics.CorestraLog;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
-import dev.nquangit.corestra.manual.ManualPairDiff;
+import dev.nquangit.corestra.http.diff.ResponseDiff;
 import dev.nquangit.corestra.manual.ManualWatchHook;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 import dev.nquangit.corestra.ui.component.HotkeyBinder;
@@ -777,7 +777,7 @@ final class WatchConsole extends JPanel implements AutoCloseable {
         String a = pair.a().snapshot().probeBody(), b = pair.b().snapshot().probeBody();
         diffWorker = new SwingWorker<>() {
             @Override protected Object[] doInBackground() {
-                ManualPairDiff.Result json = WatchBodyDiff.json(a, b);
+                ResponseDiff.Result json = WatchBodyDiff.json(a, b);
                 return new Object[]{json, WatchBodyDiff.changes(json), WatchBodyDiff.lines(a, b)};
             }
 
@@ -785,8 +785,8 @@ final class WatchConsole extends JPanel implements AutoCloseable {
                 if (isCancelled() || shownPair != pair) return;
                 try {
                     Object[] out = get();
-                    ManualPairDiff.Result json = (ManualPairDiff.Result) out[0];
-                    jsonModel.setRows((List<ManualPairDiff.Field>) out[1]);
+                    ResponseDiff.Result json = (ResponseDiff.Result) out[0];
+                    jsonModel.setRows((List<ResponseDiff.Field>) out[1]);
                     rawModel.setRows((List<WatchBodyDiff.Line>) out[2]);
                     diffMode.setSegmentEnabled(Boolean.TRUE, json.json());
                     if (!json.json() && Boolean.TRUE.equals(diffMode.getSelected())) diffMode.setSelected(Boolean.FALSE);
@@ -804,13 +804,13 @@ final class WatchConsole extends JPanel implements AutoCloseable {
         diffWorker.execute();
     }
 
-    private ManualPairDiff.Field selectedField() {
+    private ResponseDiff.Field selectedField() {
         int row = jsonTable.getSelectedRow();
         return row < 0 || row >= jsonModel.rows.size() ? null : jsonModel.rows.get(row);
     }
 
     private void watchSelectedPath() {
-        ManualPairDiff.Field field = selectedField();
+        ResponseDiff.Field field = selectedField();
         if (field == null || watch == null) return;
         WatchDefinition def = definition.get();
         List<String> names = def == null ? List.of() : def.observations().stream().map(WatchObservation::name).toList();
@@ -888,16 +888,16 @@ final class WatchConsole extends JPanel implements AutoCloseable {
 
     private static final class JsonDiffModel extends AbstractTableModel {
         private static final String[] COLUMNS = {"Path", "A", "B", "Change"};
-        private List<ManualPairDiff.Field> rows = List.of();
+        private List<ResponseDiff.Field> rows = List.of();
 
-        void setRows(List<ManualPairDiff.Field> values) { rows = List.copyOf(values); fireTableDataChanged(); }
+        void setRows(List<ResponseDiff.Field> values) { rows = List.copyOf(values); fireTableDataChanged(); }
 
         @Override public int getRowCount() { return rows.size(); }
         @Override public int getColumnCount() { return COLUMNS.length; }
         @Override public String getColumnName(int column) { return COLUMNS[column]; }
 
         @Override public Object getValueAt(int rowIndex, int column) {
-            ManualPairDiff.Field field = rows.get(rowIndex);
+            ResponseDiff.Field field = rows.get(rowIndex);
             return switch (column) {
                 case 0 -> field.path();
                 case 1 -> field.ref() == null ? "(absent)" : field.ref();

@@ -1,5 +1,7 @@
 package dev.nquangit.corestra.manual;
 
+import dev.nquangit.corestra.http.diff.ResponseDiff;
+import dev.nquangit.corestra.http.diff.RawHttpMessage;
 import burp.api.montoya.persistence.PersistedObject;
 import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
@@ -96,28 +98,28 @@ class ManualCompareModelTest {
     // ── pair diff ───────────────────────────────────────────────────────────
 
     @Test void pairDiffReportsChangedAddedRemovedSameAndIgnoredFields() {
-        var ref = ManualHttpMessage.parse(response("200 OK", "X-Tenant: t1\r\nDate: x\r\nETag: \"1\"\r\n",
+        var ref = RawHttpMessage.parse(response("200 OK", "X-Tenant: t1\r\nDate: x\r\nETag: \"1\"\r\n",
                 "{\"id\":7,\"permissions\":{\"canEdit\":true},\"old\":1,\"fetchedAt\":\"a\",\"items\":[{\"id\":1,\"q\":1},{\"id\":2,\"q\":2}]}"));
-        var other = ManualHttpMessage.parse(response("200 OK", "X-Tenant: t2\r\nDate: y\r\nETag: \"2\"\r\n",
+        var other = RawHttpMessage.parse(response("200 OK", "X-Tenant: t2\r\nDate: y\r\nETag: \"2\"\r\n",
                 "{\"id\":7,\"permissions\":{\"canEdit\":false},\"new\":true,\"fetchedAt\":\"b\",\"items\":[{\"id\":2,\"q\":2},{\"id\":1,\"q\":1}]}"));
-        var diff = ManualPairDiff.diff(ref, other, ManualIgnoreRules.builtIn());
+        var diff = ResponseDiff.diff(ref, other, ManualIgnoreRules.builtIn());
         assertTrue(diff.json());
-        Map<String, ManualPairDiff.Field> byPath = new HashMap<>();
+        Map<String, ResponseDiff.Field> byPath = new HashMap<>();
         diff.fields().forEach(f -> byPath.put(f.path(), f));
-        assertEquals(ManualPairDiff.Change.CHANGED, byPath.get("$.permissions.canEdit").change());
+        assertEquals(ResponseDiff.Change.CHANGED, byPath.get("$.permissions.canEdit").change());
         assertEquals("true", byPath.get("$.permissions.canEdit").ref());
         assertEquals("false", byPath.get("$.permissions.canEdit").other());
-        assertEquals(ManualPairDiff.Change.ADDED, byPath.get("$.new").change());
+        assertEquals(ResponseDiff.Change.ADDED, byPath.get("$.new").change());
         assertNull(byPath.get("$.new").ref());
-        assertEquals(ManualPairDiff.Change.REMOVED, byPath.get("$.old").change());
+        assertEquals(ResponseDiff.Change.REMOVED, byPath.get("$.old").change());
         assertTrue(byPath.get("$.fetchedAt").ignored(), "ignored fields stay visible");
-        assertEquals(ManualPairDiff.Change.SAME, byPath.get("$.items[id=1].q").change(), "arrays matched by id, not index");
-        assertEquals(1, diff.count(ManualPairDiff.Change.CHANGED));
+        assertEquals(ResponseDiff.Change.SAME, byPath.get("$.items[id=1].q").change(), "arrays matched by id, not index");
+        assertEquals(1, diff.count(ResponseDiff.Change.CHANGED));
         assertEquals(1, diff.ignoredCount());
-        var headers = diff.headers().stream().map(ManualPairDiff.HeaderRow::name).toList();
+        var headers = diff.headers().stream().map(ResponseDiff.HeaderRow::name).toList();
         assertEquals(List.of("X-Tenant", "ETag"), headers, "noise headers (Date) hidden");
         assertTrue(diff.headers().get(1).ignored());
-        assertEquals(ManualPairDiff.Change.CHANGED, diff.headers().getFirst().change());
+        assertEquals(ResponseDiff.Change.CHANGED, diff.headers().getFirst().change());
     }
 
     @Test void fullJsonPathIgnoreRulesSelectNodesInEachBody() {
@@ -125,12 +127,12 @@ class ManualCompareModelTest {
                 new ManualIgnoreRules.Rule(ManualIgnoreRules.Where.JSON_PATH, "$..etag", false),
                 new ManualIgnoreRules.Rule(ManualIgnoreRules.Where.JSON_PATH, "$.items[?(@.kind=='ad')]", false),
                 new ManualIgnoreRules.Rule(ManualIgnoreRules.Where.JSON_PATH, "$['x.y']", false)));
-        var ref = ManualHttpMessage.parse(response("200 OK", "",
+        var ref = RawHttpMessage.parse(response("200 OK", "",
                 "{\"a\":{\"etag\":1},\"x.y\":1,\"items\":[{\"id\":1,\"v\":1},{\"id\":2,\"kind\":\"ad\",\"v\":5}]}"));
-        var other = ManualHttpMessage.parse(response("200 OK", "",
+        var other = RawHttpMessage.parse(response("200 OK", "",
                 "{\"a\":{\"etag\":2},\"x.y\":2,\"items\":[{\"id\":2,\"kind\":\"ad\",\"v\":6},{\"id\":1,\"v\":1}]}"));
-        var diff = ManualPairDiff.diff(ref, other, rules);
-        assertEquals(0, diff.count(ManualPairDiff.Change.CHANGED), diff.fields().toString());
+        var diff = ResponseDiff.diff(ref, other, rules);
+        assertEquals(0, diff.count(ResponseDiff.Change.CHANGED), diff.fields().toString());
         assertTrue(diff.ignoredCount() >= 3);
 
         var lanes = List.of(lane("a", Map.of("s", response("200 OK", "", new String(ref.body(), StandardCharsets.ISO_8859_1))), Map.of()),
@@ -142,13 +144,13 @@ class ManualCompareModelTest {
     }
 
     @Test void pairDiffComparesArraysWithoutIdByIndexAndNonJsonByHash() {
-        var diff = ManualPairDiff.diff(ManualHttpMessage.parse(response("200 OK", "", "[1,2]")),
-                ManualHttpMessage.parse(response("200 OK", "", "[1,3,4]")), ManualIgnoreRules.builtIn());
-        assertEquals(List.of("$[0]", "$[1]", "$[2]"), diff.fields().stream().map(ManualPairDiff.Field::path).toList());
-        assertEquals(ManualPairDiff.Change.ADDED, diff.fields().get(2).change());
+        var diff = ResponseDiff.diff(RawHttpMessage.parse(response("200 OK", "", "[1,2]")),
+                RawHttpMessage.parse(response("200 OK", "", "[1,3,4]")), ManualIgnoreRules.builtIn());
+        assertEquals(List.of("$[0]", "$[1]", "$[2]"), diff.fields().stream().map(ResponseDiff.Field::path).toList());
+        assertEquals(ResponseDiff.Change.ADDED, diff.fields().get(2).change());
 
-        var html = ManualPairDiff.diff(ManualHttpMessage.parse(response("200 OK", "", "<p>a</p>")),
-                ManualHttpMessage.parse(response("200 OK", "", "<p>a</p>")), ManualIgnoreRules.builtIn());
+        var html = ResponseDiff.diff(RawHttpMessage.parse(response("200 OK", "", "<p>a</p>")),
+                RawHttpMessage.parse(response("200 OK", "", "<p>a</p>")), ManualIgnoreRules.builtIn());
         assertFalse(html.json());
         assertTrue(html.fields().isEmpty());
         assertTrue(html.bodiesIdentical());
@@ -157,12 +159,12 @@ class ManualCompareModelTest {
 
     @Test void pairDiffCapsFields() {
         StringBuilder big = new StringBuilder("{");
-        for (int i = 0; i < ManualPairDiff.MAX_FIELDS + 50; i++) big.append(i == 0 ? "" : ",").append("\"k").append(i).append("\":").append(i);
+        for (int i = 0; i < ResponseDiff.MAX_FIELDS + 50; i++) big.append(i == 0 ? "" : ",").append("\"k").append(i).append("\":").append(i);
         big.append('}');
-        var diff = ManualPairDiff.diff(ManualHttpMessage.parse(response("200 OK", "", big.toString())),
-                ManualHttpMessage.parse(response("200 OK", "", "{}")), ManualIgnoreRules.builtIn());
+        var diff = ResponseDiff.diff(RawHttpMessage.parse(response("200 OK", "", big.toString())),
+                RawHttpMessage.parse(response("200 OK", "", "{}")), ManualIgnoreRules.builtIn());
         assertTrue(diff.truncated());
-        assertEquals(ManualPairDiff.MAX_FIELDS, diff.fields().size());
+        assertEquals(ResponseDiff.MAX_FIELDS, diff.fields().size());
     }
 
     // ── seen values ─────────────────────────────────────────────────────────
@@ -174,7 +176,7 @@ class ManualCompareModelTest {
         assertEquals(2, candidates.skipped(), "common and short values are skipped");
         assertTrue(candidates.values().stream().anyMatch(c -> c.source().equals("step 1 $.user.addressId")));
 
-        var other = ManualHttpMessage.parse(response("200 OK", "X-Owner: alice@corp.example\r\n",
+        var other = RawHttpMessage.parse(response("200 OK", "X-Owner: alice@corp.example\r\n",
                 "{\"id\":1009,\"other\":10091,\"tenant\":\"tenant-shared\",\"shipping\":{\"addressId\":\"3f2c9e0a-1b2c-4d5e-8f90-a1b2c3d4e5f6\"}}"));
         var result = ManualSeenValues.find(candidates, other, "GET /orders/1009 HTTP/1.1\r\n\r\n", Map.of("data.tenant", "tenant-shared"));
         Map<String, ManualSeenValues.Seen> byValue = new HashMap<>();
