@@ -305,9 +305,11 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
         if (evidence.flowStepEvidence().isEmpty()) {
             return "";
         }
-        StringBuilder summary = new StringBuilder("Flow steps\n");
+        // Race results keep one evidence part per worker (ids "race-<iteration>-<worker>").
+        boolean race = evidence.flowStepEvidence().stream().allMatch(step -> step.stepId().startsWith("race-"));
+        StringBuilder summary = new StringBuilder(race ? "Race workers\n" : "Flow steps\n");
         for (dev.nquangit.corestra.access.result.FlowStepEvidence step : evidence.flowStepEvidence()) {
-            summary.append(step.targetStep() ? "[target] " : "")
+            summary.append(step.targetStep() && !race ? "[target] " : "")
                     .append(step.stepName())
                     .append(" - ")
                     .append(step.success() ? "PASS" : "FAIL");

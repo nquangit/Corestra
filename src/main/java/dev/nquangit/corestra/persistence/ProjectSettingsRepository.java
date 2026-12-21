@@ -21,7 +21,7 @@ public final class ProjectSettingsRepository {
      */
     public ProjectSettingsRepository() {
         this.extensionData = null;
-        this.objectMapper = new ObjectMapper();
+        this.objectMapper = StoredJson.mapper("Project settings");
         this.inMemorySettings = ProjectSettings.defaults();
     }
 
@@ -32,7 +32,7 @@ public final class ProjectSettingsRepository {
      */
     public ProjectSettingsRepository(Persistence persistence) {
         this.extensionData = Objects.requireNonNull(persistence, "persistence").extensionData();
-        this.objectMapper = new ObjectMapper();
+        this.objectMapper = StoredJson.mapper("Project settings");
         this.inMemorySettings = ProjectSettings.defaults();
     }
 
