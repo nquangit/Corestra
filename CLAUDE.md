@@ -477,8 +477,7 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   (Enter/Delete/Esc/arrows, table Ctrl+C) stay fixed. Editor: `ui.project.HotkeySettingsPanel` (Project > Hotkeys, records key presses).
 - Hotkeys (`actions.CorestraHotkeys`/`CorestraHotkeyRegistrar`, user prefs, Project > Hotkeys): Ctrl+Alt+F/J send
   selection via `actions.FlowSender` (shared with the context menu); Ctrl+Alt+H inserts a session header from
-  `session.SessionHeaderChoices`; Ctrl+Alt+O (`actions.CredentialCopyAction`, AWT-wide via `actions.GlobalHotkey`, not Burp's hotkey API; clipboard cleared after
-  pref `corestra.credentials.clipboardClearSeconds` s, default 30, 0 = never, only while it still holds the copied value) copies any
+  `session.SessionHeaderChoices`; Ctrl+Alt+O (`actions.CredentialCopyAction`, AWT-wide via `actions.GlobalHotkey`, not Burp's hotkey API) copies any
   Auth Profile credential raw, or a live TOTP code for otpauth values, from any Burp window (users as `ChooserPopup.Option.folder` rows, last user reopened for 5 min; `ChooserPopup` supports `inGroup` headers, folder drill-down with search across levels, ≤10 single-line rows + scroll; `filter` matches every word); Ctrl+Alt+V (`actions.InsertVariableAction`) inserts `{{auth.*}}`/`{{credentials.*}}`/
   `{{session.*}}`/`{{totp:...}}` at the caret. `CorestraSessionHttpHandler` renders those placeholders
   (`session.RequestTemplateRenderer`, values from `SessionManager.requestTemplateValues`) in any request a session
