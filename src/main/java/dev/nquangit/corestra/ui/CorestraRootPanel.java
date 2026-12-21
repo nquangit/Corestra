@@ -183,6 +183,14 @@ public final class CorestraRootPanel extends JPanel {
         panel.setAlertListener(note -> rail.setAlert("Sessions", note));
     }
 
+    /** Installs Shadow (replay of live traffic as other actors) as a global view; its count = rows not seen yet. */
+    public void installShadow(dev.nquangit.corestra.ui.shadow.ShadowPanel panel, MontoyaApi api) {
+        rail.addView("Shadow", ViewRail.Icon.SHADOW, "Shadow: live requests replayed as other actors, side by side",
+                Objects.requireNonNull(panel));
+        panel.setUnseenListener(count -> rail.setCount("Shadow", count));
+        ThemeCoordinator.applyTheme(panel, api); UiPolish.apply(panel);
+    }
+
     /** Installs the "Getting started" checklist as a global view on the rail (no hotkey; the palette opens it). */
     public void installGettingStarted(String name, JPanel panel, MontoyaApi api) {
         rail.addView(name, ViewRail.Icon.CHECKLIST, "Getting started: three recipes, each step jumps to where it is done",

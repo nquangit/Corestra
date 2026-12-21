@@ -180,6 +180,15 @@ everything and registers tabs, context menus, the session-handling action and HT
   (scoped session injection), `AutoTriggerHttpHandler` (per-step trigger rules; prerequisites →
   inject → send → **extract from live response before running downstream steps**).
   `CorestraTrafficOrigin` (per-send nonce + message IDs) stops Corestra reprocessing its own traffic.
+- **Shadow replay** (`shadow`, rail view `ui.shadow.ShadowPanel`, Autorize-style, off by default, settings `ProjectSettings.shadow`
+  = `ShadowConfig`): `ShadowHttpHandler` is registered **last** among live handlers (notes chosen-tool message ids on the request
+  side, skips Corestra-origin; response side → `ShadowDecider.skipReason` (tool, method, Burp scope or host list, static assets)
+  → `Deduper` (method + host + `pathTemplate` + body hash) → `ShadowEngine.submit`; never changes live traffic). `ShadowEngine`:
+  bounded queue (full = drop + count), concurrency, per-host delay, pause; per actor `ShadowPreparer` = `AuthManager.ensureAuth`
+  → `stripCapturedIdentityRule` (not Anonymous) + `AuthInjectionRuleRenderer.render` via `InjectionService.apply`, strips
+  `X-Corestra-User`; sent by `ActorIsolatedHttpClient(MontoyaHttpClient(api, trafficOrigin))` (never proxy pipeline).
+  `ShadowStore` (memory only: 1,000 rows / 64 MB, 256 KB per body) marks `=`/`≈`/`≠`/`!` via `ManualLaneMatrix.normalize`
+  + Manual ignore rules. No verdict, no Burp issues; rail count = unseen rows. Guide `guides/SHADOW_REPLAY.md`.
 - `GlobalRetryHttpHandler` (**Global Retry** rail view, `ui.retry.GlobalRetryPanel`; ordered profiles (tab strip `ui.component.RecordTabs`, leftmost first; empty → `EmptyStateCard`; explicit Save) → rules → AND/OR condition groups in `ProjectSettings.retry`, `http.retry`) is registered first among live
   handlers: host cooldown before session injection; retryable responses are resent
   (Corestra-origin) and replaced before Session Handler / Auto Trigger see them.

@@ -72,7 +72,7 @@ public final class ManualLaneMatrix {
     public record Result(String referenceLaneId, List<Row> rows, int[] hits) { }
 
     /** Normalized facts of one response, cached by lane, step and exchange identity. */
-    record Normalized(int status, int size, String bodyKey, String redirect, boolean binary, int[] hits) { }
+    public record Normalized(int status, int size, String bodyKey, String redirect, boolean binary, int[] hits) { }
 
     /** Reusable cache; clear it when the ignore rules change. Not thread-safe: use from one worker at a time. */
     public static final class Cache {
@@ -126,7 +126,8 @@ public final class ManualLaneMatrix {
         return index < 26 ? String.valueOf((char) ('A' + index)) : "Z" + (index - 25);
     }
 
-    static Normalized normalize(byte[] raw, ManualIgnoreRules rules) {
+    /** Status, size and a body key after {@code rules} (equal keys = equal bodies); shared with Shadow replay. */
+    public static Normalized normalize(byte[] raw, ManualIgnoreRules rules) {
         RawHttpMessage message = RawHttpMessage.parse(raw);
         int[] hits = new int[rules.rules().size()];
         for (var header : message.headers()) { int rule = rules.headerRule(header.getKey()); if (rule >= 0) hits[rule]++; }

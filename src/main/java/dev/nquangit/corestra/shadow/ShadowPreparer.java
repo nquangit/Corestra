@@ -1,0 +1,75 @@
+package dev.nquangit.corestra.shadow;
+
+import dev.nquangit.corestra.auth.AuthProfile;
+import dev.nquangit.corestra.auth.AuthProvider;
+import dev.nquangit.corestra.auth.AuthStore;
+import dev.nquangit.corestra.auth.runtime.AuthEnsureResult;
+import dev.nquangit.corestra.auth.runtime.AuthInjectionRuleRenderer;
+import dev.nquangit.corestra.diagnostics.CorestraLog;
+import dev.nquangit.corestra.flow.rule.InjectRule;
+import dev.nquangit.corestra.http.inject.InjectionService;
+import dev.nquangit.corestra.http.inject.RequestMutationResult;
+import dev.nquangit.corestra.session.SessionManager;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Function;
+
+/**
+ * Turns a live request into the request an actor sends, the way Access Testing does: log the actor in when its state
+ * is missing or stale ({@code AuthManager.ensureAuth}), strip the captured identity ({@code IdentityScrubber}: the names
+ * the provider's rules and the actor's state set, plus the well-known identity names), then apply the actor's auth
+ * ({@link AuthInjectionRuleRenderer}: provider rules, manual headers/cookies, AWS SigV4 last). An Anonymous profile only
+ * strips. The {@code X-Corestra-User} header is always removed.
+ */
+public final class ShadowPreparer implements ShadowEngine.Preparer {
+    private final AuthStore auth;
+    private final Function<String, AuthEnsureResult> ensure;
+    private final InjectionService injections;
+    private final AuthInjectionRuleRenderer renderer;
+
+    /**
+     * @param auth       Auth Profiles and Providers
+     * @param ensure     Auth Profile id → logged-in profile ({@code authManager.ensureAuth(id, "", Map.of(), STRICT)})
+     * @param injections applies the rendered rules
+     */
+    public ShadowPreparer(AuthStore auth, Function<String, AuthEnsureResult> ensure, InjectionService injections,
+                          AuthInjectionRuleRenderer renderer) {
+        this.auth = Objects.requireNonNull(auth);
+        this.ensure = Objects.requireNonNull(ensure);
+        this.injections = Objects.requireNonNull(injections);
+        this.renderer = Objects.requireNonNull(renderer);
+    }
+
+    @Override
+    public ShadowRequest prepare(String actorId, ShadowRequest original) {
+        AuthProfile profile = auth.authProfile(actorId).orElseThrow(() -> new IllegalStateException("Auth Profile was deleted"));
+        if (!profile.enabled()) throw new IllegalStateException("'" + profile.name() + "' is disabled");
+        if (!profile.manualAuth()) {
+            AuthEnsureResult ensured = ensure.apply(actorId);
+            if (ensured.failed()) throw new IllegalStateException("login failed: " + ensured.reason());
+            profile = ensured.updatedProfile().orElse(profile);
+        }
+        // As Access: a manual actor ignores any provider; an Anonymous one strips its provider's names.
+        AuthProvider provider = profile.manualAuth() && !profile.anonymous() ? null
+                : auth.authProvider(profile.anonymous() ? profile.anonymousOf() : profile.providerId()).orElse(null);
+        List<InjectRule> rules = new ArrayList<>();
+        if (!profile.anonymous()) rules.add(AuthInjectionRuleRenderer.stripCapturedIdentityRule(profile, provider));
+        rules.addAll(renderer.render(profile, provider));
+        List<String> headers = original.headers().stream().filter(line -> !isActorHeader(line)).toList();
+        RequestMutationResult result = injections.apply(rules, Map.of(), new InjectionService.MutableHttpRequest(
+                original.requestLine(), headers, original.body(), original.authority()));
+        if (!result.problems().isEmpty()) {
+            CorestraLog.warn(CorestraLog.Area.SHADOW, profile.name(), "Some auth rules did not change the replayed request",
+                    String.join("\n", result.problems()));
+        }
+        return original.with(result.requestLine(), result.headers(), result.body());
+    }
+
+    private static boolean isActorHeader(String line) {
+        int colon = line.indexOf(':');
+        return colon > 0 && line.substring(0, colon).strip().equalsIgnoreCase(SessionManager.ACTOR_HEADER);
+    }
+}
