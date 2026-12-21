@@ -635,8 +635,13 @@ Indicator types include:
 - header value contains
 - JSON path equals
 - JSON path exists or does not exist
+- regex on the body, a header value or any JSON match (`BODY_MATCHES_REGEX`, `HEADER_VALUE_MATCHES_REGEX`, `JSON_PATH_MATCHES_REGEX`; the regex goes in Expected Value and is searched, not anchored)
 
 Deny indicators take precedence over allow indicators.
+
+Bodies are read the way the application sends them: a `Content-Encoding: gzip`/`deflate` body is decoded, and JSON behind an XSSI prefix (`)]}'`, `while(1);`, `for(;;);`) or a JSONP callback is found. When the profile has JSON indicators (or sensitive-field rules on a MASKED row) and the body still is not JSON, a JSON value never counts as "absent": unless a text indicator decides, the verdict is `REVIEW` ("Response body is not JSON").
+
+Row assertions stored on a matrix row (`assertions` in the project JSON) are checked against the target response too: a failed one makes a DENY/READ_ONLY/MASKED row `SUSPICIOUS` and other rows `REVIEW`, like a failed post-check assertion. `CUSTOM` assertions are not checked automatically (a warning says so).
 
 ## 16. Post-checks
 
@@ -649,7 +654,7 @@ Examples:
 - Delete attempt: verify the object still exists.
 - Create attempt: verify the object was not created.
 
-Post-checks run after the target request only when the target was sent successfully.
+Post-checks run after the target request only when the target was sent successfully. JSON assertions look at every match: `JSON_PATH_EQUALS` passes when any match equals the expected value, `JSON_PATH_NOT_EQUALS` when none does (a missing path fails both). Regex types: `BODY_MATCHES_REGEX`, `HEADER_VALUE_MATCHES_REGEX`, `JSON_PATH_MATCHES_REGEX`.
 
 ## 17. Teardown Flows
 
