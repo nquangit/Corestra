@@ -15,7 +15,7 @@ import java.util.*;
 public final class ManualProfileSelections {
     /** Project extension-data key; a malformed document is moved to {@code STORAGE_KEY + ".quarantine"}. */
     public static final String STORAGE_KEY = "corestra.manual.profile.selections";
-    private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final ObjectMapper MAPPER = dev.nquangit.corestra.persistence.StoredJson.mapper("Manual Testing session selections");
 
     /** Selected profile ids for one manual flow; blank = none. */
     @JsonIgnoreProperties(ignoreUnknown = true)
@@ -39,9 +39,7 @@ public final class ManualProfileSelections {
             Map<String, Selection> loaded = MAPPER.readValue(raw, new TypeReference<LinkedHashMap<String, Selection>>() { });
             if (loaded != null) loaded.forEach((flow, s) -> { if (flow != null && s != null && !s.isEmpty()) selections.put(flow, s); });
         } catch (Exception malformed) {
-            dev.nquangit.corestra.diagnostics.CorestraLog.reportQuarantine("Manual Testing session selections", STORAGE_KEY + ".quarantine");
-            data.setString(STORAGE_KEY + ".quarantine", raw);
-            data.deleteString(STORAGE_KEY);
+            dev.nquangit.corestra.persistence.Quarantine.move(data, "Manual Testing session selections", STORAGE_KEY, STORAGE_KEY + ".quarantine", raw, malformed);
         }
     }
 

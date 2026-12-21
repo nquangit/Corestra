@@ -14,7 +14,7 @@ import java.util.*;
 public final class ManualLaneStore {
     /** Project extension-data key; a malformed document is moved to {@code STORAGE_KEY + ".quarantine"}. */
     public static final String STORAGE_KEY = "corestra.manual.lanes";
-    private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final ObjectMapper MAPPER = dev.nquangit.corestra.persistence.StoredJson.mapper("Manual Testing lanes");
 
     private final PersistedObject data;
     private final Map<String, List<ManualLane>> lanes = new LinkedHashMap<>();
@@ -30,9 +30,7 @@ public final class ManualLaneStore {
             });
             lanes.values().removeIf(List::isEmpty);
         } catch (Exception malformed) {
-            dev.nquangit.corestra.diagnostics.CorestraLog.reportQuarantine("Manual Testing lanes", STORAGE_KEY + ".quarantine");
-            data.setString(STORAGE_KEY + ".quarantine", raw);
-            data.deleteString(STORAGE_KEY);
+            dev.nquangit.corestra.persistence.Quarantine.move(data, "Manual Testing lanes", STORAGE_KEY, STORAGE_KEY + ".quarantine", raw, malformed);
         }
     }
 
