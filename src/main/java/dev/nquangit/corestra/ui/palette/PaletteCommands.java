@@ -100,6 +100,8 @@ public final class PaletteCommands {
                 + Hotkeys.hint(HotkeyAction.VIEW_SESSIONS), () -> root.showTab("Sessions")));
         out.add(new CommandRegistry.Command(ACTIONS, "Open Watch", "Before/after state checks" + Hotkeys.hint(HotkeyAction.VIEW_WATCH),
                 () -> root.showTab("Watch")));
+        out.add(new CommandRegistry.Command(ACTIONS, "Open Shadow", "Live requests replayed as other actors",
+                () -> root.showTab("Shadow")));
         out.add(new CommandRegistry.Command(ACTIONS, "Open Global Retry", "Retry rules for live traffic"
                 + Hotkeys.hint(HotkeyAction.VIEW_GLOBAL_RETRY), () -> root.showTab("Global Retry")));
         out.add(new CommandRegistry.Command(ACTIONS, "Toggle details", "Collapse / restore detail tabs"
