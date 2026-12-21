@@ -214,8 +214,8 @@ local Javadocs before implementation.
 The root `CorestraRootPanel` uses **`JTabbedPane.TOP`** with tabs in this order:
 Flowise, Manual Testing, Authentication (sub-tabs Auth Providers, Auth Profiles, Session Handler), Access Testing, Project. Watch, Global Retry and Log are
 not tabs: they are global views on the `ui.component.ViewRail` icon rail at Corestra's right edge (Ctrl+Alt+W/G/N),
-opened as drawers; per-tab views (Flowise Target, If/Then, Trigger; Manual Testing If/Then, Compare) sit at the top of
-the same rail, with number badges (`ViewRail.setCount`). A click outside or Esc closes a drawer with nothing unsaved and
+opened as drawers; per-tab views (Flowise Target, If/Then, Trigger; Manual Testing If/Then, Compare) follow the global ones on
+the same rail, with number badges (`ViewRail.setCount`); names show on hover, always or never (`ViewRail.Labels`). A click outside or Esc closes a drawer with nothing unsaved and
 stashes it only when it is dirty (`Drawer.Spec.dirty`, `ui.component.UnsavedChanges`); the host keeps one stash per drawer key
 (Flow settings, Auth Provider, Auth Profile, If/Then, …) aside while another drawer is open, each with its own rail item.
 Opening a held key with the same title brings that drawer back; drawers open at full width at once.

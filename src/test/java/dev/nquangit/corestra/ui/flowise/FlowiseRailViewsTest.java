@@ -92,7 +92,7 @@ class FlowiseRailViewsTest {
     private static List<String> visible(ViewRail rail) {
         rail.doLayout();
         List<String> names = new ArrayList<>();
-        for (Component item : rail.getComponents()) if (item.isVisible()) names.add(item.getName());
+        for (Component item : rail.getComponents()) if (item.isVisible() && !"rail.labels".equals(item.getName())) names.add(item.getName());
         return names;
     }
 

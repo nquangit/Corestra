@@ -34,7 +34,7 @@ class ViewRailTest {
     private List<Component> visibleItems() {
         rail.doLayout();
         List<Component> out = new ArrayList<>();
-        for (Component c : rail.getComponents()) if (c.isVisible()) out.add(c);
+        for (Component c : rail.getComponents()) if (c.isVisible() && !ViewRail.LABELS_ITEM.equals(c.getName())) out.add(c);
         return out;
     }
 
@@ -46,8 +46,7 @@ class ViewRailTest {
         assertEquals(2, items.size());
         assertEquals(ViewRail.WIDTH, rail.getPreferredSize().width);
         for (var c : items) assertTrue(c.getWidth() > 20 && c.getHeight() > 20);
-        assertTrue(items.get(1).getY() > items.get(0).getY()); // global views stack at the bottom, in order
-        assertTrue(items.get(1).getY() + items.get(1).getHeight() > 400 - 10);
+        assertTrue(items.get(1).getY() > items.get(0).getY());
     }
 
     @Test
@@ -78,11 +77,130 @@ class ViewRailTest {
         rail.addView("Log", ViewRail.Icon.LOG, "Log", new JLabel());
         List<Component> onFirst = visibleItems();
         assertEquals(2, onFirst.size());
-        assertTrue(onFirst.get(0).getY() < 40, "tab views on top");
+        assertTrue(onFirst.get(0).getY() > onFirst.get(1).getY(), "the tab's views come after the global ones");
         tabs.setSelectedComponent(second);
         List<Component> onSecond = visibleItems();
         assertEquals(1, onSecond.size(), "only the global view");
         assertEquals(onFirst.get(1).getY(), onSecond.get(0).getY());
+    }
+
+    private Component item(String name) {
+        rail.doLayout();
+        for (Component c : rail.getComponents()) if (("rail." + name).equals(c.getName())) return c;
+        throw new AssertionError(name);
+    }
+
+    @Test
+    void globalViewsFollowTheirSectionsNotTheInstallOrder() {
+        rail.arrange("Live traffic", "Sessions", "Watch");
+        rail.arrange("Diagnostics", "Log");
+        for (String name : List.of("Watch", "Log", "Unlisted", "Sessions")) rail.addView(name, ViewRail.Icon.EYE, name, new JLabel());
+        List<String> order = visibleItems().stream().sorted(java.util.Comparator.comparingInt(Component::getY))
+                .map(Component::getName).toList();
+        assertEquals(List.of("rail.Sessions", "rail.Watch", "rail.Log", "rail.Unlisted"), order);
+    }
+
+    /** A parent like the root panel: the open rail covers the content. */
+    private JPanel root() {
+        JPanel root = new JPanel(new java.awt.BorderLayout()) {
+            @Override public void doLayout() { super.doLayout(); rail.placeOverlay(); }
+        };
+        root.add(rail, java.awt.BorderLayout.EAST);
+        root.add(host, java.awt.BorderLayout.CENTER);
+        root.setSize(1000, 600);
+        root.doLayout();
+        return root;
+    }
+
+    private static void ticks(ViewRail rail, boolean inside, int count) {
+        for (int i = 0; i < count; i++) rail.hoverTick(inside);
+    }
+
+    @Test
+    void hoverOpensNamesOverTheContentAndLeavingClosesThem() {
+        rail.addView("Log", ViewRail.Icon.LOG, "Log", new JLabel());
+        rail.setLabels(ViewRail.Labels.HOVER);
+        JPanel root = root();
+        int rowY = item("Log").getY();
+        ticks(rail, true, 2);
+        ticks(rail, false, 1);
+        ticks(rail, true, 3);
+        assertFalse(rail.overlaying(), "passing over the rail does not open it");
+        ticks(rail, true, 5);
+        assertTrue(rail.overlaying());
+        root.doLayout();
+        assertTrue(rail.getWidth() > ViewRail.WIDTH);
+        assertEquals(1000, rail.getX() + rail.getWidth(), "grows to the left");
+        assertEquals(1000 - ViewRail.WIDTH, host.getWidth(), "the content keeps its width");
+        assertEquals(rowY, item("Log").getY(), "rows stay under the pointer");
+        ticks(rail, false, 2);
+        ticks(rail, true, 1);
+        ticks(rail, false, 5);
+        assertTrue(rail.overlaying(), "a short slip outside does not close it");
+        ticks(rail, false, 1);
+        assertFalse(rail.overlaying());
+        root.doLayout();
+        assertEquals(ViewRail.WIDTH, rail.getWidth());
+    }
+
+    private static java.awt.image.BufferedImage picture(Component item) {
+        java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(item.getWidth(), item.getHeight(),
+                java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        java.awt.Graphics2D g = image.createGraphics();
+        item.paint(g);
+        g.dispose();
+        return image;
+    }
+
+    @Test
+    void theIconLooksTheSameWithAndWithoutItsName() {
+        rail.addView("Log", ViewRail.Icon.LOG, "Log", new JLabel());
+        rail.setLabels(ViewRail.Labels.NEVER);
+        root();
+        var bare = picture(item("Log"));
+        assertEquals(KitColors.railTile().getRGB(), bare.getRGB(5, 6), "the tile fills the bare icon's box");
+        rail.setLabels(ViewRail.Labels.ALWAYS);
+        root();
+        var named = picture(item("Log"));
+        int names = named.getWidth() - bare.getWidth();
+        assertTrue(names > 20);
+        for (int x = 0; x < bare.getWidth(); x++) {
+            for (int y = 0; y < bare.getHeight(); y++) assertEquals(bare.getRGB(x, y), named.getRGB(names + x, y));
+        }
+    }
+
+    @Test
+    void aClickOnABareIconKeepsNamesInUntilThePointerLeaves() {
+        rail.addView("Log", ViewRail.Icon.LOG, "Log", new JLabel());
+        rail.setLabels(ViewRail.Labels.HOVER);
+        rail.hoverTick(true);
+        rail.click(item("Log"));
+        assertTrue(rail.shown("Log"));
+        ticks(rail, true, 20);
+        assertFalse(rail.overlaying(), "would cover the view just opened");
+        rail.hoverTick(false);
+        ticks(rail, true, 5);
+        assertTrue(rail.overlaying());
+    }
+
+    @Test
+    void namesAlwaysTakeRoomAndTheChoiceIsKept() {
+        rail.addView("Log", ViewRail.Icon.LOG, "Log", new JLabel());
+        java.util.Map<String, String> stored = new java.util.HashMap<>(java.util.Map.of(ViewRail.LABELS_PREF, "ALWAYS"));
+        rail.usePreferences(stored::get, stored::put);
+        assertEquals(ViewRail.Labels.ALWAYS, rail.labels());
+        root();
+        assertTrue(rail.getWidth() > ViewRail.WIDTH);
+        assertEquals(1000 - rail.getWidth(), host.getWidth());
+        ticks(rail, true, 20);
+        assertFalse(rail.overlaying());
+        rail.setLabels(ViewRail.Labels.NEVER);
+        ticks(rail, true, 20);
+        assertFalse(rail.overlaying());
+        assertEquals(ViewRail.WIDTH, rail.getPreferredSize().width);
+        ViewRail other = new ViewRail(host, tabs);
+        other.usePreferences(key -> "true", (key, value) -> { });
+        assertEquals(ViewRail.Labels.HOVER, other.labels(), "an unknown stored value keeps the default");
     }
 
     @Test
