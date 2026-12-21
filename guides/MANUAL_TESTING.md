@@ -36,9 +36,12 @@ Các rule chuyển được an toàn sẽ trở thành nội dung ngay trong req
 | Query/Form `id` từ biến `objectId` | `id={{objectId|urlEncode}}` |
 | JSON Path `token` từ biến `token` | `"token":"{{token|jsonEscape}}"` |
 | Raw Body Replace từ biến `payload` | `{{payload}}` ở body |
-| Giá trị static | Áp dụng vào snapshot của bản sao ngay khi copy |
+| Giá trị static (chain không có transform chỉ chạy khi gửi) | Áp dụng vào snapshot của bản sao ngay khi copy |
+| Giá trị static có transform chỉ chạy khi gửi, ví dụ `totp` | `{{static.<rule>|chain}}` + biến mặc định `static.<rule>` trong Flow settings |
 
 Transform của VARIABLE được giữ trong placeholder khi biểu diễn được. Query/Form có thêm `urlEncode`, JSON string có thêm `jsonEscape`. Phần query không liên quan, ví dụ `path=/login.php`, giữ nguyên.
+
+Giá trị **STATIC** có transform chỉ chạy khi gửi (`totp`, kể cả khi nằm trong transform group) không bị áp dụng lúc copy: rule trở thành placeholder `{{static.<rule>|chain}}` và giá trị gốc nằm ở biến mặc định `static.<rule>` trong **Flow settings**, nên mã TOTP được sinh lại mỗi lần gửi và không giữ chỗ trong TOTP replay guard lúc copy. Nếu trùng tên biến mặc định, hậu tố `_2`, `_3`, … được thêm vào. Chain có đối số chứa placeholder, ví dụ `hmac:sha256:{{runtime.uuid}}`, không biểu diễn được trong template nên rule ở lại tab **Extract / Inject Rules** để chạy lúc gửi.
 
 **Regex replacement, interactive input, template có transform phức tạp, hoặc mutation không chuyển an toàn được** sẽ ở lại tab **Rules**. Để giữ đúng thứ tự, các inject rule phía sau rule chưa chuyển cũng được giữ lại. Thông báo sau khi copy liệt kê chúng. Các rule còn bật này chạy **sau** template và có thể ghi đè nội dung bạn sửa.
 
