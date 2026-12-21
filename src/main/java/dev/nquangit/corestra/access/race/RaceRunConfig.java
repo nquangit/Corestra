@@ -32,6 +32,7 @@ public final class RaceRunConfig {
     private final boolean runTeardownAfterBatch;
     private final boolean stopOnFirstError;
     private final int maxSuccesses;
+    private final RaceSendMode sendMode;
 
     /**
      * Creates a race run configuration.
@@ -105,7 +106,7 @@ public final class RaceRunConfig {
             long completionTimeoutMillis) {
         this(testCaseId, concurrency, iterations, synchronizeStart, preGateDelayMillis, betweenIterationDelayMillis,
                 preparationTimeoutMillis, scenarioMode, authMode, dryRun, runPostChecksAfterBatch,
-                runTeardownAfterBatch, stopOnFirstError, completionTimeoutMillis, NO_SUCCESS_LIMIT);
+                runTeardownAfterBatch, stopOnFirstError, completionTimeoutMillis, NO_SUCCESS_LIMIT, RaceSendMode.SINGLE_PACKET);
     }
 
     private RaceRunConfig(
@@ -123,7 +124,9 @@ public final class RaceRunConfig {
             boolean runTeardownAfterBatch,
             boolean stopOnFirstError,
             long completionTimeoutMillis,
-            int maxSuccesses) {
+            int maxSuccesses,
+            RaceSendMode sendMode) {
+        this.sendMode = Objects.requireNonNullElse(sendMode, RaceSendMode.SINGLE_PACKET);
         if (maxSuccesses < NO_SUCCESS_LIMIT) {
             throw new IllegalArgumentException("maxSuccesses must not be negative");
         }
@@ -252,7 +255,7 @@ public final class RaceRunConfig {
         return new RaceRunConfig(testCaseId, concurrency, iterations, synchronizeStart,
                 preGateDelayMillis, betweenIterationDelayMillis, preparationTimeoutMillis,
                 scenarioMode, authMode, value, runPostChecksAfterBatch, runTeardownAfterBatch,
-                stopOnFirstError, completionTimeoutMillis, maxSuccesses);
+                stopOnFirstError, completionTimeoutMillis, maxSuccesses, sendMode);
     }
 
     /**
@@ -266,7 +269,25 @@ public final class RaceRunConfig {
         return new RaceRunConfig(testCaseId, concurrency, iterations, synchronizeStart,
                 preGateDelayMillis, betweenIterationDelayMillis, preparationTimeoutMillis,
                 scenarioMode, authMode, dryRun, runPostChecksAfterBatch, runTeardownAfterBatch,
-                stopOnFirstError, completionTimeoutMillis, value);
+                stopOnFirstError, completionTimeoutMillis, value, sendMode);
+    }
+
+    /**
+     * Returns a copy with another send mode.
+     *
+     * @param value how workers are put on the wire
+     * @return updated config
+     */
+    public RaceRunConfig withSendMode(RaceSendMode value) {
+        return new RaceRunConfig(testCaseId, concurrency, iterations, synchronizeStart,
+                preGateDelayMillis, betweenIterationDelayMillis, preparationTimeoutMillis,
+                scenarioMode, authMode, dryRun, runPostChecksAfterBatch, runTeardownAfterBatch,
+                stopOnFirstError, completionTimeoutMillis, maxSuccesses, value);
+    }
+
+    /** @return how workers are put on the wire (default {@link RaceSendMode#SINGLE_PACKET}) */
+    public RaceSendMode sendMode() {
+        return sendMode;
     }
 
     /** @return highest allowed number of 2xx responses, or {@link #NO_SUCCESS_LIMIT} */

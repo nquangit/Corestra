@@ -314,6 +314,9 @@ public final class CorestraBootstrap {
                 java.util.concurrent.Executors.newFixedThreadPool(
                         dev.nquangit.corestra.access.race.RaceRunConfig.MAX_CONCURRENCY));
         registry.registerCloseable(raceRunner);
+        // Same-host races go out as one parallel batch (single packet on HTTP/2), marked as Corestra traffic.
+        raceRunner.useBatchSender(new dev.nquangit.corestra.access.race.MontoyaRaceBatchSender(
+                api::http, trafficOrigin, () -> settingsRepo.load().sendMode()));
         AccessUiController accessUiController = new AccessUiController(
                 accessRepository,
                 new dev.nquangit.corestra.access.id.UuidAccessIdGenerator(),
