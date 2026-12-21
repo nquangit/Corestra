@@ -83,6 +83,26 @@ class AccessWorkspaceProjectRepositoryTest {
     }
 
     @Test
+    void resultHistorySurvivesReopening() {
+        FakePersistence persistence = new FakePersistence();
+        dev.nquangit.corestra.access.repository.InMemoryAccessRepository live =
+                new dev.nquangit.corestra.access.repository.InMemoryAccessRepository(AccessWorkspaceDocument.empty(),
+                        new AccessWorkspaceProjectRepository(persistence.persistence())::save);
+        for (String id : List.of("run-1", "run-2", "run-3")) {
+            live.saveResult(new dev.nquangit.corestra.access.result.AccessTestResult(id, "case-1",
+                    dev.nquangit.corestra.access.matrix.RunStatus.COMPLETED, Verdict.OK, id, 1000L, 1100L, "", "",
+                    List.of()));
+        }
+
+        dev.nquangit.corestra.access.repository.InMemoryAccessRepository reopened =
+                new dev.nquangit.corestra.access.repository.InMemoryAccessRepository(
+                        new AccessWorkspaceProjectRepository(persistence.persistence()).load(), document -> { });
+
+        assertEquals(List.of("run-3", "run-2", "run-1"), reopened.resultHistory("case-1").stream()
+                .map(dev.nquangit.corestra.access.result.AccessTestResult::id).toList());
+    }
+
+    @Test
     void savingEmptyProjectStateDeletesStoredPayload() {
         FakePersistence persistence = new FakePersistence();
         persistence.state().seedString(CorestraSettingsKeys.ACCESS_WORKSPACE_DOCUMENT, "stale");

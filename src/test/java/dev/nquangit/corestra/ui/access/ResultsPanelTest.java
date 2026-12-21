@@ -93,6 +93,33 @@ class ResultsPanelTest {
         assertTrue(textAreas.stream().allMatch(JTextArea::getWrapStyleWord));
     }
 
+    @Test
+    void runPickerShowsAnEarlierRunOfTheSelectedRow() throws Exception {
+        InMemoryAccessRepository repository = new InMemoryAccessRepository();
+        for (String run : List.of("first", "second")) {
+            repository.saveResult(new AccessTestResult(run, "case-1", RunStatus.COMPLETED, Verdict.OK, run,
+                    1L, 2L, "", "", List.of()));
+            repository.saveEvidence(new AccessEvidence("case-1", run, "GET /" + run + "-request HTTP/1.1", "",
+                    "HTTP/1.1 200 OK", "", 2L));
+        }
+
+        ResultsPanel panel = new ResultsPanel(new AccessUiController(repository));
+        SwingUtilities.invokeAndWait(() -> find(panel, JTable.class).setRowSelectionInterval(0, 0));
+        javax.swing.JComboBox<?> runs = find(panel, javax.swing.JComboBox.class);
+        assertTrue(runs.isEnabled());
+        assertTrue(shown(panel).contains("second-request"));
+
+        SwingUtilities.invokeAndWait(() -> runs.setSelectedIndex(1));
+
+        assertTrue(shown(panel).contains("first-request"));
+        assertFalse(shown(panel).contains("second-request"));
+        assertTrue(find(panel, JTable.class).getRowCount() == 1);
+    }
+
+    private static String shown(Container panel) {
+        return findAll(panel, JTextArea.class).stream().map(JTextArea::getText).reduce("", String::concat);
+    }
+
     private static <T extends Component> T find(Container root, Class<T> type) {
         if (type.isInstance(root)) return type.cast(root);
         for (Component child : root.getComponents()) {

@@ -736,6 +736,8 @@ The Results panel shows:
 
 Evidence is redacted by default. Raw evidence export should be treated as sensitive and only used when explicitly required.
 
+The table lists the latest run of each matrix row. Re-running a row keeps earlier runs: **Run** (next to the filter) lists the kept runs of the selected row, newest first (`#3 · time · verdict (latest)`), and shows that run's evidence; the finding draft follows the run shown. The last 5 runs per row are kept, plus the run a saved finding draft was written for, so a re-run never deletes a draft you edited. Deleting the matrix row deletes its runs, evidence and draft.
+
 ## 22. Finding Drafts
 
 Use **Create Finding Draft** from a selected result to generate Markdown evidence.
