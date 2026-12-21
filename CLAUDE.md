@@ -390,6 +390,12 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   bring it to front); title "Corestra · flow › Step n: name"; the column shows the steps + "Bring back · Focus" bar; X/Esc/
   Bring back dock with tab, divider and mode kept. Bounds in pref `corestra.detailWindow.bounds`, `PopOutWindow.place`
   clamps to connected screens (gone screen → centred on Burp's). Disposed on removal and unload (`disposeAll`).
+- Flowise toolbar extras: **Render** (selected step with `StepExecutor.RENDER_ONLY_STEP`, shown in a read-only dialog; the
+  bootstrap's failed-run log skips RENDERED results), **Strict** (runs with `FlowInputValidator.REQUIRE_INPUTS`; Run Context
+  pre-check = `FlowRunContext.missingVariables(..., true)`, every referenced key). Run step carries the last run's values
+  (`carryOver`) like Run from here; Run flow is disabled without an enabled step; an empty flow shows an `EmptyStateCard`
+  (capture guidance) in the request | response area. `StepExecutionRecord.skippedRules` (inject problems + extractors that set
+  nothing; JSON NON_EMPTY) → step-row pill "N not applied".
 - Flowise request/response editors (`RequestResponsePanel`): Template/Last sent and Saved/Last run combos; last-run
   views read the shared Flow Log via `LastRunPreview` (view only: no render, never rewrites `lastResponseRaw`).
 - Highlight view (`ui.flowise.highlight`, Flowise only): `Editor | ◉ Highlight` switch next to those combos

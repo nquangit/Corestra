@@ -245,6 +245,7 @@ Run Race hiện dành cho **REQUEST_TEMPLATE**. Không dùng nó để chạy m�
 3. Đặt Concurrency = 2, Iterations = 1 cho lần đầu; review **Total target requests**.
 4. Chọn Scenario Mode và Auth Mode theo mục tiêu.
 5. Bật **Synchronize start** nếu cần các worker bắt đầu gần nhau.
+   **Send = Single packet** (mặc định): mỗi iteration được gửi thành một batch song song qua Burp (`http().sendRequests`, single-packet attack trên HTTP/2: mọi request kết thúc trong cùng một gói TCP). Chỉ dùng khi mọi request cùng scheme/host/port, Synchronize start bật và send mode của project không phải *Proxy pipeline*; nếu không, iteration đó chạy bằng thread và warning ghi lý do. **Threads**: mỗi worker một thread, mở cùng lúc bằng start gate.
 6. Dùng **Dry-run / render only** để kiểm tra request; khi chạy live có dialog xác nhận tiếp theo.
 7. Muốn kiểm tra "chỉ một request được thành công" (coupon dùng một lần, rút tiền…): tick **At most N successful (2xx) request(s)** (template đánh dấu consumable thì mặc định tick, N = 1). Có nhiều 2xx hơn N thì cả race là **Suspicious**, dù từng response riêng lẻ trông OK.
 8. Đọc kết quả: mỗi race lưu **một result** trong Results (verdict tổng, số 2xx), mục **Race workers** có request/response của từng worker, rồi post-check và teardown sau batch.
@@ -262,7 +263,7 @@ Run Race hiện dành cho **REQUEST_TEMPLATE**. Không dùng nó để chạy m�
 
 Các mode fresh của Race được runner race xử lý riêng, khác với Scenario Policy của run thông thường. Nếu test tranh chấp cùng một giao dịch nhưng chọn fresh mỗi iteration, bạn có thể đang test các giao dịch khác nhau.
 
-Concurrency × Iterations là số target request; login/setup/post-check/teardown có thể làm tổng traffic cao hơn. Đồng bộ start ở phía client không bảo đảm server nhận các request cùng thời điểm. Chọn **Run post-checks after batch** để kiểm tra số lần side effect, **Run teardown after batch** để dọn dữ liệu sau khi batch hoàn tất. Teardown chạy cho **mọi scenario** race đã setup: với mode fresh, scenario của từng worker đều được dọn (post-check chỉ chạy một lần với scenario đầu); nếu setup hay một iteration hỏng giữa chừng, các scenario đã tạo vẫn được dọn.
+Concurrency × Iterations là số target request; login/setup/post-check/teardown có thể làm tổng traffic cao hơn. Ở chế độ Threads, đồng bộ start ở phía client không bảo đảm server nhận các request cùng thời điểm; Single packet khắc phục điều đó với HTTP/2. Chọn **Run post-checks after batch** để kiểm tra số lần side effect, **Run teardown after batch** để dọn dữ liệu sau khi batch hoàn tất. Teardown chạy cho **mọi scenario** race đã setup: với mode fresh, scenario của từng worker đều được dọn (post-check chỉ chạy một lần với scenario đầu); nếu setup hay một iteration hỏng giữa chừng, các scenario đã tạo vẫn được dọn.
 
 ## 7. Import Templates từ OpenAPI/Postman
 

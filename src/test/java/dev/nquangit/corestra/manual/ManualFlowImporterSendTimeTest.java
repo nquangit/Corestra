@@ -90,6 +90,29 @@ class ManualFlowImporterSendTimeTest {
                 updated.steps().getFirst().requestTemplate().headerLines());
     }
 
+    @Test void theNoticeListsInlinedStaticRulesAndGeneratedDefaults() {
+        var plain = new InjectRule("p", "Tenant", true, InjectRule.Target.REQUEST_HEADER, "X-Signature",
+                InjectRule.ValueSourceType.STATIC, "", "acme", InjectRule.WriteStrategy.OVERWRITE, List.of());
+        var result = new ManualFlowImporter().copy(flow(step(List.of(plain, totpRule("r", "TOTP", "X-Code", SECRET)))), List.of());
+        assertTrue(result.notices().isEmpty(), "nothing retained: " + result.notices());
+        assertEquals(2, result.inlined().size(), result.inlined().toString());
+        assertTrue(result.inlined().get(0).contains("'Tenant'"), result.inlined().toString());
+        assertTrue(result.inlined().get(1).contains("'TOTP'") && result.inlined().get(1).contains("static.totp"), result.inlined().toString());
+    }
+
+    @Test void aTransformGroupWithRuntimeArgumentsStaysAtSendTime() {
+        try {
+            dev.nquangit.corestra.http.transform.TransformGroups.install(
+                    () -> List.of(new dev.nquangit.corestra.http.transform.TransformGroup("sign", List.of("hmac:sha256:{{runtime.uuid}}"))), g -> { });
+            var rule = new InjectRule("r", "Sign", true, InjectRule.Target.REQUEST_HEADER, "X-Signature",
+                    InjectRule.ValueSourceType.STATIC, "", "payload", InjectRule.WriteStrategy.OVERWRITE, List.of("group:sign"));
+            var converted = new ManualFlowImporter().copy(flow(step(List.of(rule))), List.of()).flows().getFirst().steps().getFirst();
+            assertEquals(List.of(rule), converted.injectRules(), "the group's runtime argument is resolved per send, never frozen");
+        } finally {
+            dev.nquangit.corestra.http.transform.TransformGroups.reset();
+        }
+    }
+
     private static String signed(List<InjectRule> rules) {
         var request = new InjectionService.MutableHttpRequest("GET /login HTTP/1.1",
                 List.of("Host: app.test", "X-Code: old", "X-Signature: old"), "");
