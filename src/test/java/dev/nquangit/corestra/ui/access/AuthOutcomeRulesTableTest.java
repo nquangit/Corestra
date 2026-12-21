@@ -73,7 +73,7 @@ class AuthOutcomeRulesTableTest {
         assertEquals("NOT (header[WWW-Authenticate] exists)", saved.name());
 
         Cells status = AuthOutcomeRows.withType(headerRow.cells(), AuthRuleType.STATUS_CODE, false);
-        assertEquals("401,403", status.value());
+        assertEquals("401", status.value(), "403 is opt-in");
         assertEquals("", AuthOutcomeRows.toFailure(headerRow.withCells(status), false).expression());
     }
 

@@ -83,6 +83,13 @@ final class TargetSender {
         int status = sent.response().statusCode();
         if (provider != null && !isManual(actor)) {
             java.util.Optional<String> rule = targetAuthFailureDetector.matchedRule(provider, status, sent.rawResponse());
+            if (rule.isPresent() && status == 403 && (expected == dev.nquangit.corestra.access.matrix.ExpectedResult.DENY
+                    || expected == dev.nquangit.corestra.access.matrix.ExpectedResult.READ_ONLY)) {
+                // A 403 is the deny such a row expects: only a rule that reads more than the status proves a dead session.
+                rule = targetAuthFailureDetector.matchedRule(provider.withFailureRules(provider.failureRules().stream()
+                        .filter(failure -> failure.type() != dev.nquangit.corestra.auth.AuthRuleType.STATUS_CODE).toList()),
+                        status, sent.rawResponse());
+            }
             if (rule.isPresent()) {
                 return java.util.Optional.of("Actor session invalid: the response matched failure rule \""
                         + rule.get() + "\" of " + provider.name() + " (HTTP " + status + ")");

@@ -20,6 +20,16 @@ class OidcDiscoveryTest {
     }
 
     @Test
+    void crossHostEndpointsAreNamedInAWarning() {
+        String url = "https://idp.example/.well-known/openid-configuration";
+        assertTrue(OidcDiscovery.crossHostWarning(url, new OidcDiscovery.Endpoints("", "https://IDP.example/token",
+                "https://idp.example/auth")).isEmpty());
+        String warning = OidcDiscovery.crossHostWarning(url, new OidcDiscovery.Endpoints("",
+                "https://evil.test/token", "")).orElseThrow();
+        assertTrue(warning.contains("idp.example") && warning.contains("evil.test"), warning);
+    }
+
+    @Test
     void parseRefusesHtmlAndDocumentsWithoutTokenEndpoint() {
         assertTrue(assertThrows(IllegalArgumentException.class, () -> OidcDiscovery.parse("<html>login</html>"))
                 .getMessage().contains("not a JSON"));

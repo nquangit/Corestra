@@ -327,7 +327,7 @@ public final class AuthProvider {
     public AuthProvider withFailureRules(List<AuthFailureRule> rules) {
         return new AuthProvider(id, name, description, enabled, loginFlowId, refreshFlowId, validateFlowId,
                 injectionRules, successRules, rules, fallbackPolicy, targetRetryPolicy, stateTtlSeconds,
-                keepAlive, liveExtractRules, liveResend);
+                keepAlive, liveExtractRules, liveResend, whoami);
     }
 
     /** Returns what the Session Handler may resend after a live re-login. */
