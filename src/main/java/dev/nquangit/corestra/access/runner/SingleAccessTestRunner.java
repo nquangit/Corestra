@@ -275,7 +275,7 @@ public final class SingleAccessTestRunner {
         this.preparer = new AccessTargetRequestPreparer(
                 templateRenderer, storeFactory, authApplier, providerAuthApplier, requestAdapter);
         this.targetSender = new TargetSender(httpClient, requestAdapter, authManager, targetAuthFailureDetector);
-        this.postCheckRunner = new PostCheckRunner(preparer, targetSender, redactionService);
+        this.postCheckRunner = new PostCheckRunner(preparer, targetSender, redactionService, authManager);
         this.teardownSteps = new TeardownSteps(teardownFlowRunner);
         this.flowTargetRunner = new FlowTargetRunner(storeFactory, httpClient, evaluator, redactionService,
                 authApplier, requestAdapter, idGenerator, authManager, providerAuthApplier, scenarioManager,
@@ -360,6 +360,35 @@ public final class SingleAccessTestRunner {
             targetScenario = scenarioVariables(targetScenario, scenarioResult.scenario());
         }
 
+        boolean setupRan = testCase.setup().mode() != SetupMode.NONE;
+        TeardownSteps.Once teardown = teardownSteps.once(testCase, workspace, dataProfile, env, legacy, mode);
+        AuthProfile actor = authProfile;
+        try {
+            return sendRow(testCase, workspace, template, authProfile, dataProfile, env, targetScenario, legacy, mode,
+                    startedAt, scenarioWarnings, setupRan, teardown);
+        } catch (RuntimeException failure) {
+            // Whatever failed, what the setup created must still be cleaned up.
+            CorestraLog.error(CorestraLog.Area.ACCESS, testCase.name(), "Row run failed", CorestraLog.describe(failure));
+            return RunnerSupport.endedAfterSetup(idGenerator, testCase, RunStatus.FAILED, Verdict.ERROR,
+                    "Row failed: " + failure.getMessage(), startedAt, scenarioWarnings,
+                    teardown.run(actor, targetScenario, RunStatus.FAILED, Verdict.ERROR));
+        }
+    }
+
+    private AccessRunResult sendRow(
+            AccessTestCase testCase,
+            AccessWorkspace workspace,
+            AccessRequestTemplate template,
+            AuthProfile authProfile,
+            DataProfile dataProfile,
+            Map<String, String> env,
+            Map<String, String> targetScenario,
+            Map<String, String> legacy,
+            RenderMode mode,
+            long startedAt,
+            List<String> scenarioWarnings,
+            boolean setupRan,
+            TeardownSteps.Once teardown) {
         AuthProvider authProvider = providerFor(authProfile, workspace);
         List<String> authWarnings = List.of();
         if (authManager != null && !isManual(authProfile)) {
@@ -370,8 +399,8 @@ public final class SingleAccessTestRunner {
                     mode);
             authWarnings = ensureResult.warnings();
             if (ensureResult.failed()) {
-                return notSent(testCase, RunStatus.FAILED, Verdict.ERROR,
-                        "Auth ensure failed: " + ensureResult.reason(), startedAt,
+                return endedAfterSetup(testCase, setupRan, teardown, authProfile, targetScenario,
+                        RunStatus.FAILED, Verdict.ERROR, "Auth ensure failed: " + ensureResult.reason(), startedAt,
                         warnings(scenarioWarnings, authWarnings));
             }
             authProfile = ensureResult.updatedProfile().orElse(authProfile);
@@ -389,8 +418,8 @@ public final class SingleAccessTestRunner {
                 mode,
                 warnings(scenarioWarnings, authWarnings));
         if (!prepared.success()) {
-            return notSent(testCase, RunStatus.INVALID, Verdict.NOT_RUN,
-                    prepared.reason(), startedAt, prepared.warnings());
+            return endedAfterSetup(testCase, setupRan, teardown, authProfile, targetScenario,
+                    RunStatus.INVALID, Verdict.NOT_RUN, prepared.reason(), startedAt, prepared.warnings());
         }
 
         try {
@@ -410,7 +439,7 @@ public final class SingleAccessTestRunner {
                 if (retryResult.failed()) {
                     return sentFailure(testCase, workspace, startedAt, sent,
                             "Auth retry failed: " + retryResult.reason(), retryWarnings,
-                            authProfile, dataProfile, env, targetScenario, legacy, mode);
+                            authProfile, dataProfile, env, targetScenario, legacy, mode, teardown);
                 }
 
                 authProfile = retryResult.updatedProfile().orElse(authProfile);
@@ -428,17 +457,17 @@ public final class SingleAccessTestRunner {
                     return sentFailure(testCase, workspace, startedAt, sent,
                             "Auth retry request render failed: " + retryPrepared.reason(),
                             retryPrepared.warnings(),
-                            authProfile, dataProfile, env, targetScenario, legacy, mode);
+                            authProfile, dataProfile, env, targetScenario, legacy, mode, teardown);
                 }
                 sent = targetSender.send(retryPrepared.request().orElseThrow(), retryPrepared.rawRequest());
                 return completed(testCase, workspace, startedAt, sent, retryPrepared.warnings(),
-                        authProfile, dataProfile, env, targetScenario, legacy, mode);
+                        authProfile, dataProfile, env, targetScenario, legacy, mode, teardown);
             }
             return completed(testCase, workspace, startedAt, sent, prepared.warnings(),
-                    authProfile, dataProfile, env, targetScenario, legacy, mode);
+                    authProfile, dataProfile, env, targetScenario, legacy, mode, teardown);
         } catch (RuntimeException exception) {
             return requestFailed(testCase, workspace, startedAt, prepared.rawRequest(), prepared.warnings(), exception,
-                    authProfile, dataProfile, env, targetScenario, legacy, mode);
+                    authProfile, dataProfile, env, targetScenario, legacy, mode, teardown);
         }
     }
 
@@ -720,14 +749,15 @@ public final class SingleAccessTestRunner {
             Map<String, String> env,
             Map<String, String> scenario,
             Map<String, String> legacy,
-            RenderMode mode) {
+            RenderMode mode,
+            TeardownSteps.Once teardownOnce) {
         long finishedAt = Math.max(System.currentTimeMillis(), startedAt);
         EvaluationProfile profile = evaluationProfile(testCase, workspace).orElse(null);
-        EvaluationResult evaluation = evaluator.evaluate(
+        EvaluationResult evaluation = RunnerSupport.sessionChecked(evaluator.evaluate(
                 testCase.expected(),
                 sent.response().statusCode(),
                 sent.rawResponse(),
-                profile);
+                profile), targetSender.deadSession(authProfile, providerFor(authProfile, workspace), testCase.expected(), sent));
         PostCheckRunSummary postChecks = postCheckRunner.run(
                 testCase,
                 workspace,
@@ -741,16 +771,7 @@ public final class SingleAccessTestRunner {
         String reason = postChecks.reason().isBlank()
                 ? evaluation.reason()
                 : evaluation.reason() + " " + postChecks.reason();
-        TeardownRunResult teardown = teardownSteps.run(
-                testCase,
-                workspace,
-                authProfile,
-                dataProfile,
-                env,
-                scenario,
-                legacy,
-                mode,
-                RunStatus.COMPLETED,
+        TeardownRunResult teardown = teardownOnce.run(authProfile, scenario, RunStatus.COMPLETED,
                 finalVerdict);
         String resultId = idGenerator.newId("result");
         String redactedRequest = redactionService.redactHttpMessage(sent.rawRequest());
@@ -818,18 +839,10 @@ public final class SingleAccessTestRunner {
             Map<String, String> env,
             Map<String, String> scenario,
             Map<String, String> legacy,
-            RenderMode mode) {
+            RenderMode mode,
+            TeardownSteps.Once teardownOnce) {
         long finishedAt = Math.max(System.currentTimeMillis(), startedAt);
-        TeardownRunResult teardown = teardownSteps.run(
-                testCase,
-                workspace,
-                authProfile,
-                dataProfile,
-                env,
-                scenario,
-                legacy,
-                mode,
-                RunStatus.FAILED,
+        TeardownRunResult teardown = teardownOnce.run(authProfile, scenario, RunStatus.FAILED,
                 Verdict.ERROR);
         long finishedAtAfterTeardown = Math.max(System.currentTimeMillis(), finishedAt);
         String resultId = idGenerator.newId("result");
@@ -871,18 +884,10 @@ public final class SingleAccessTestRunner {
             Map<String, String> env,
             Map<String, String> scenario,
             Map<String, String> legacy,
-            RenderMode mode) {
+            RenderMode mode,
+            TeardownSteps.Once teardownOnce) {
         long finishedAt = Math.max(System.currentTimeMillis(), startedAt);
-        TeardownRunResult teardown = teardownSteps.run(
-                testCase,
-                workspace,
-                authProfile,
-                dataProfile,
-                env,
-                scenario,
-                legacy,
-                mode,
-                RunStatus.FAILED,
+        TeardownRunResult teardown = teardownOnce.run(authProfile, scenario, RunStatus.FAILED,
                 Verdict.ERROR);
         long finishedAtAfterTeardown = Math.max(System.currentTimeMillis(), finishedAt);
         AccessTestResult result = new AccessTestResult(
@@ -915,6 +920,17 @@ public final class SingleAccessTestRunner {
     private static AuthProviderRequestApplier defaultProviderAuthApplier() {
         return new AuthProviderRequestApplier(
                 new TemplateRenderer(new VariableResolver(new DefaultRuntimeValueProvider())));
+    }
+
+    /** A row that stops before its target request; what its setup created is still torn down. */
+    private AccessRunResult endedAfterSetup(AccessTestCase testCase, boolean setupRan, TeardownSteps.Once teardown,
+                                            AuthProfile actor, Map<String, String> scenario, RunStatus runStatus,
+                                            Verdict verdict, String reason, long startedAt, List<String> warnings) {
+        if (!setupRan) {
+            return notSent(testCase, runStatus, verdict, reason, startedAt, warnings);
+        }
+        return RunnerSupport.endedAfterSetup(idGenerator, testCase, runStatus, verdict, reason, startedAt, warnings,
+                teardown.run(actor, scenario, RunStatus.FAILED, Verdict.ERROR));
     }
 
     private AccessRunResult notSent(AccessTestCase testCase, RunStatus runStatus, Verdict verdict, String reason,

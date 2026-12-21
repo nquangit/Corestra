@@ -149,6 +149,36 @@ final class FlowTargetRunner {
             targetScenario = scenarioVariables(targetScenario, scenarioResult.scenario());
         }
 
+        boolean setupRan = testCase.setup().mode() != SetupMode.NONE;
+        TeardownSteps.Once teardown = teardownSteps.once(testCase, workspace, dataProfile, env, legacy, mode);
+        try {
+            return sendFlowTarget(testCase, workspace, flowTarget, authProfile, dataProfile, env, targetScenario, legacy,
+                    mode, startedAt, scenarioWarnings, setupRan, teardown);
+        } catch (RuntimeException failure) {
+            // Whatever failed, what the setup or earlier flow steps created must still be cleaned up.
+            dev.nquangit.corestra.diagnostics.CorestraLog.error(dev.nquangit.corestra.diagnostics.CorestraLog.Area.ACCESS,
+                    testCase.name(), "Row run failed",
+                    dev.nquangit.corestra.diagnostics.CorestraLog.describe(failure));
+            return RunnerSupport.endedAfterSetup(idGenerator, testCase, RunStatus.FAILED, Verdict.ERROR,
+                    "Row failed: " + failure.getMessage(), startedAt, scenarioWarnings,
+                    teardown.run(authProfile, targetScenario, RunStatus.FAILED, Verdict.ERROR));
+        }
+    }
+
+    private AccessRunResult sendFlowTarget(
+            AccessTestCase testCase,
+            AccessWorkspace workspace,
+            AccessFlowTarget flowTarget,
+            AuthProfile authProfile,
+            DataProfile dataProfile,
+            Map<String, String> env,
+            Map<String, String> targetScenario,
+            Map<String, String> legacy,
+            RenderMode mode,
+            long startedAt,
+            List<String> scenarioWarnings,
+            boolean setupRan,
+            TeardownSteps.Once teardown) {
         AuthProvider authProvider = providerFor(authProfile, workspace);
         List<String> authWarnings = List.of();
         if (authManager != null && !isManual(authProfile)) {
@@ -159,9 +189,13 @@ final class FlowTargetRunner {
                     mode);
             authWarnings = ensureResult.warnings();
             if (ensureResult.failed()) {
-                return notSent(testCase, RunStatus.FAILED, Verdict.ERROR,
-                        "Auth ensure failed: " + ensureResult.reason(), startedAt,
-                        warnings(scenarioWarnings, authWarnings));
+                List<String> failedWarnings = warnings(scenarioWarnings, authWarnings);
+                String reason = "Auth ensure failed: " + ensureResult.reason();
+                return setupRan
+                        ? RunnerSupport.endedAfterSetup(idGenerator, testCase, RunStatus.FAILED, Verdict.ERROR, reason,
+                        startedAt, failedWarnings,
+                        teardown.run(authProfile, targetScenario, RunStatus.FAILED, Verdict.ERROR))
+                        : notSent(testCase, RunStatus.FAILED, Verdict.ERROR, reason, startedAt, failedWarnings);
             }
             authProfile = ensureResult.updatedProfile().orElse(authProfile);
             authProvider = providerFor(authProfile, workspace);
@@ -180,15 +214,15 @@ final class FlowTargetRunner {
                 warnings(scenarioWarnings, authWarnings));
         if (!execution.success()) {
             return flowTargetFailed(testCase, workspace, startedAt, execution, authProfile, dataProfile,
-                    env, execution.scenario(), legacy, mode);
+                    env, execution.scenario(), legacy, mode, setupRan, teardown);
         }
         SentTargetRequest targetSent = execution.targetSent().orElseThrow();
         List<String> runWarnings = new ArrayList<>(execution.warnings());
         if (targetSender.shouldRetryAuth(authProfile, authProvider, targetSent)) {
-            runWarnings.add("Target auth failure detected on flow target; full-flow auth retry is not supported in V1");
+            runWarnings.add("Target auth failure detected on flow target; full-flow auth retry is not supported");
         }
         return flowTargetCompleted(testCase, workspace, startedAt, execution, runWarnings,
-                authProfile, dataProfile, env, execution.scenario(), legacy, mode);
+                authProfile, dataProfile, env, execution.scenario(), legacy, mode, teardown);
     }
 
     AccessRunResult dryRun(
@@ -681,15 +715,17 @@ final class FlowTargetRunner {
             Map<String, String> env,
             Map<String, String> scenario,
             Map<String, String> legacy,
-            RenderMode mode) {
+            RenderMode mode,
+            TeardownSteps.Once teardownOnce) {
         SentTargetRequest sent = execution.targetSent().orElseThrow();
         long finishedAt = Math.max(System.currentTimeMillis(), startedAt);
         EvaluationProfile profile = evaluationProfile(testCase, workspace).orElse(null);
-        EvaluationResult evaluation = evaluator.evaluate(
+        EvaluationResult evaluation = RunnerSupport.sessionChecked(evaluator.evaluate(
                 testCase.expected(),
                 sent.response().statusCode(),
                 sent.rawResponse(),
-                profile);
+                profile), targetSender.deadSession(authProfile, providerFor(authProfile, workspace),
+                testCase.expected(), sent));
         PostCheckRunSummary postChecks = postCheckRunner.run(
                 testCase,
                 workspace,
@@ -703,17 +739,7 @@ final class FlowTargetRunner {
         String reason = postChecks.reason().isBlank()
                 ? evaluation.reason()
                 : evaluation.reason() + " " + postChecks.reason();
-        TeardownRunResult teardown = teardownSteps.run(
-                testCase,
-                workspace,
-                authProfile,
-                dataProfile,
-                env,
-                scenario,
-                legacy,
-                mode,
-                RunStatus.COMPLETED,
-                finalVerdict);
+        TeardownRunResult teardown = teardownOnce.run(authProfile, scenario, RunStatus.COMPLETED, finalVerdict);
         String resultId = idGenerator.newId("result");
         String redactedRequest = redactionService.redactHttpMessage(sent.rawRequest());
         String redactedResponse = redactionService.redactHttpMessage(sent.rawResponse());
@@ -753,11 +779,12 @@ final class FlowTargetRunner {
             Map<String, String> env,
             Map<String, String> scenario,
             Map<String, String> legacy,
-            RenderMode mode) {
+            RenderMode mode,
+            boolean setupRan,
+            TeardownSteps.Once teardownOnce) {
         long finishedAt = Math.max(System.currentTimeMillis(), startedAt);
-        TeardownRunResult teardown = execution.requestSent()
-                ? teardownSteps.run(testCase, workspace, authProfile, dataProfile, env, scenario, legacy, mode,
-                RunStatus.FAILED, Verdict.ERROR)
+        TeardownRunResult teardown = execution.requestSent() || setupRan
+                ? teardownOnce.run(authProfile, scenario, RunStatus.FAILED, Verdict.ERROR)
                 : TeardownRunResult.notConfigured();
         long finishedAtAfterTeardown = Math.max(System.currentTimeMillis(), finishedAt);
         AccessTestResult result = new AccessTestResult(
@@ -771,7 +798,7 @@ final class FlowTargetRunner {
                 targetStepEvidenceSummary(execution.evidence(), true),
                 targetStepEvidenceSummary(execution.evidence(), false),
                 warnings(execution.warnings(), teardown.warnings()));
-        if (!execution.requestSent() && execution.evidence().isEmpty()) {
+        if (!execution.requestSent() && execution.evidence().isEmpty() && teardown.evidence().isEmpty()) {
             return new AccessRunResult(result, Optional.empty(), false);
         }
         AccessEvidence evidence = new AccessEvidence(

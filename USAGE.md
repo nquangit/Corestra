@@ -434,7 +434,7 @@ Typical provider setup:
 
 Provider injection currently supports headers, individual cookies, and query parameters. Put auth values required in a JSON/form body or path directly in an Access Template as `{{auth.variableName}}`, or use a Flow Target with Flowise injection rules.
 
-Use `403` as an auth failure signal only when the application truly uses it for expired authentication. If `403` means a correct authorization denial, adding it as an auth failure rule can cause an unnecessary refresh/login and retry.
+Use `403` as an auth failure signal only when the application truly uses it for expired authentication. If `403` means a correct authorization denial, adding it as an auth failure rule can cause an unnecessary refresh/login and retry. When the final target response (after the retry, or with `NO_RETRY`) still matches a failure rule, the row verdict is `REVIEW` "Actor session invalid": a dead session never counts as a correct deny. A manual actor that gets `401` on a DENY row is `REVIEW` too.
 
 Do not store real production credentials in shared exports. Use sanitized export when sharing projects.
 
@@ -655,7 +655,7 @@ Post-checks run after the target request only when the target was sent successfu
 
 Use teardown when setup or target execution creates temporary objects.
 
-Teardown can run after success, failure, or both depending on row configuration. Teardown warnings are added to the result, but teardown should not hide the main target verdict.
+Teardown can run after success, failure, or both depending on row configuration. Teardown warnings are added to the result, but teardown should not hide the main target verdict. Once setup has run, teardown also runs (as a failure) when the row stops before or after its target request: auth failure, unresolved variables, or an unexpected error. The teardown actor (`DATA_OWNER` or a fixed profile) is read again and logged in if needed, and its requests carry the provider's injection rules and AWS SigV4 signing like the target request. Post-check actors other than the target actor are read again the same way.
 
 Dry-run mode renders teardown requests but does not send them.
 
