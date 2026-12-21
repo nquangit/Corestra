@@ -38,6 +38,15 @@ class AuthProfileSaveStateTest {
         assertEquals(42L, kept.state().lastUpdatedAtEpochMillis());
     }
 
+    @Test
+    void anEmptyStateStampedByAnOlderSaveReadsNotAcquired() {
+        AccessUiController controller = controller();
+        AuthProfile stamped = controller.saveAuthProfile("", model("Dave", Map.of("username", "d"), Map.of(), 42L));
+        assertEquals("Not acquired", AuthProfilesPanel.authState(stamped, 1_000L).text(), "no values, no expiry: nothing acquired");
+        AuthProfile real = controller.saveAuthProfile("", model("Erin", Map.of(), Map.of("accessToken", "t"), 42L));
+        assertEquals("Valid · expiry unknown", AuthProfilesPanel.authState(real, 1_000L).text());
+    }
+
     private static AuthProfileFormModel model(String name, Map<String, String> credentials, Map<String, String> variables,
                                               long lastUpdated) {
         return new AuthProfileFormModel(name, "user", "provider-1", true, credentials, variables, Map.of(), Map.of(),

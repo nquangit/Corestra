@@ -38,6 +38,32 @@ class OpenApiAccessTemplateImporterTest {
     }
 
     @Test
+    void aPathItemServerAppliesToItsOperationsUnlessAnOperationHasItsOwn() {
+        ImportResult result = importer().importTemplates(new ImportSource("api.json", """
+                {
+                  "openapi": "3.0.3",
+                  "servers": [{"url": "https://api.example.test/v1"}],
+                  "paths": {
+                    "/a": {
+                      "servers": [{"url": "https://api.example.test/v2"}],
+                      "get": {"operationId": "inherits"},
+                      "post": {"operationId": "own", "servers": [{"url": "/v3"}]}
+                    },
+                    "/b": {"servers": [{"url": "https://attacker.example/x"}], "get": {"operationId": "elsewhere"}}
+                  }
+                }
+                """, ImportFormat.OPENAPI_JSON), ImportOptions.defaults());
+
+        assertEquals("/v2/a", result.templates().get(0).baseRequest().pathAndQuery(), "path item server applies");
+        assertEquals("/v3/a", result.templates().get(1).baseRequest().pathAndQuery(), "operation server wins");
+        assertEquals("api.example.test", result.templates().get(1).baseRequest().host(), "relative server keeps the API host");
+        assertEquals("api.example.test", result.templates().get(2).baseRequest().host());
+        assertEquals("/v1/b", result.templates().get(2).baseRequest().pathAndQuery());
+        assertTrue(result.warnings().stream().anyMatch(w -> w.location().equals("/b")
+                && w.message().contains("attacker.example")), result.warnings().toString());
+    }
+
+    @Test
     void importsGetPathParamAndServerUrlAsDisabledTemplate() {
         OpenApiAccessTemplateImporter importer = importer();
 
