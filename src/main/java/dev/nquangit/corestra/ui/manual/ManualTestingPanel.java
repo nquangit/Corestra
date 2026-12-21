@@ -1540,12 +1540,11 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         if (key.equals(displayedKey())) return;
         Map<String, String> merged = new LinkedHashMap<>(laneVariables(key, lane));
         int copied = 0;
-        // static.* = Flow settings defaults from Copy to Manual Testing (e.g. a TOTP secret): never another actor's value.
-        for (var e : source.entrySet()) if (!e.getKey().startsWith("credentials.") && !e.getKey().startsWith("auth.") && !e.getKey().startsWith("static.")) { merged.put(e.getKey(), e.getValue()); copied++; }
+        for (var e : source.entrySet()) if (!e.getKey().startsWith("credentials.") && !e.getKey().startsWith("auth.")) { merged.put(e.getKey(), e.getValue()); copied++; }
         var state = states.get(key);
         states.put(key, state == null ? new ManualTestRunner.State(merged, Map.of(), Map.of(), lane.options(base()))
                 : new ManualTestRunner.State(merged, state.history(), state.binding(), state.options()));
-        status("Copied " + copied + " variable(s) to ‘" + lane.name() + "’ (credentials.* / auth.* / static.* skipped). No request was sent.");
+        status("Copied " + copied + " variable(s) to ‘" + lane.name() + "’ (credentials.* / auth.* skipped). No request was sent.");
     }
     private void showCopyMenu() {
         if (displayedFlow == null) return;
