@@ -66,8 +66,9 @@ public final class BasicResultEvaluator {
         ExpectedResult normalizedExpected = Objects.requireNonNullElse(expected, ExpectedResult.REVIEW);
         ResponseView snapshot = ResponseView.of(statusCode, rawResponse);
         List<String> warnings = new ArrayList<>();
-        // A body JSON rules cannot read must not pass as "JSON value absent" (XSSI, HTML error page, binary).
-        boolean unreadable = snapshot.notJson() && usesJson(profile, normalizedExpected);
+        // A 2xx body JSON rules cannot read must not pass as "JSON value absent" (XSSI, HTML page, binary); other
+        // statuses (an HTML/WAF 403) fall back to the status.
+        boolean unreadable = statusCode >= 200 && statusCode < 300 && snapshot.notJson() && usesJson(profile, normalizedExpected);
         boolean denyMatched = matchesAny(profile.denyIndicators(), snapshot, warnings);
         boolean allowMatched = matchesAny(profile.allowIndicators(), snapshot, warnings);
 

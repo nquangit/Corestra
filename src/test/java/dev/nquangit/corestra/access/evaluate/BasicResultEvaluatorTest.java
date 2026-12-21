@@ -204,6 +204,15 @@ class BasicResultEvaluatorTest {
     }
 
     @Test
+    void deniedHtmlPageFallsBackToTheStatusEvenWithJsonIndicators() {
+        EvaluationProfile profile = profile(List.of(indicator(IndicatorType.JSON_PATH_EXISTS, "data", "")),
+                List.of(indicator(IndicatorType.JSON_PATH_NOT_EXISTS, "data", "")), List.of(), List.of());
+
+        assertEquals(Verdict.OK, evaluator.evaluate(ExpectedResult.DENY, 403,
+                raw(403, "<html><body>Request blocked</body></html>"), profile).verdict());
+    }
+
+    @Test
     void maskedRowWithABodyThatIsNotJsonIsReview() {
         EvaluationProfile profile = profile(List.of(), List.of(),
                 List.of(new SensitiveFieldRule("sensitive-1", "SSN", true, "user.ssn")), List.of());

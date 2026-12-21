@@ -93,20 +93,20 @@ final class ResultBurpActions {
             return;
         }
         String notes = AccessBurpExport.organizerNotes(row.get().id(), row.get().name(), actorName(row.get()), resultId);
-        HttpService service = service(target.get());
+        StoredRequestTemplate origin = target.get();
         int copied = 0;
-        if (copy(service, evidence.get().renderedRequestRaw(), evidence.get().responseRaw(), notes)) copied++;
+        if (copy(origin, evidence.get().renderedRequestRaw(), evidence.get().responseRaw(), notes)) copied++;
         for (FlowStepEvidence part : evidence.get().flowStepEvidence()) {
-            if (copy(service, part.renderedRequestRaw(), part.responseRaw(), notes + " · " + part.stepName())) copied++;
+            if (copy(origin, part.renderedRequestRaw(), part.responseRaw(), notes + " · " + part.stepName())) copied++;
         }
         CorestraLog.info(CorestraLog.Area.ACCESS, row.get().name(), "Added " + copied + " request(s) to Organizer", notes);
         Toast.show(owner, copied == 0 ? "Nothing to add: the evidence has no request." : "Added " + copied
                 + " request(s) to Organizer (Inbox). Notes start with " + notes.substring(0, notes.indexOf(']') + 1));
     }
 
-    private boolean copy(HttpService service, String request, String response, String notes) {
+    private boolean copy(StoredRequestTemplate origin, String request, String response, String notes) {
         if (request == null || request.isBlank()) return false;
-        return OrganizerLog.copy(HttpRequest.httpRequest(service, request),
+        return OrganizerLog.copy(HttpRequest.httpRequest(service(origin, request), request),
                 response == null || response.isBlank() ? null : HttpResponse.httpResponse(response), notes);
     }
 
@@ -144,11 +144,11 @@ final class ResultBurpActions {
         form.add(confidence);
         if (!FormDialogs.showForm(owner, form, "Create Burp issue")) return;
 
-        HttpService service = service(target.get());
+        StoredRequestTemplate origin = target.get();
         List<HttpRequestResponse> messages = new ArrayList<>();
         evidence.ifPresent(found -> {
-            add(messages, service, found.renderedRequestRaw(), found.responseRaw());
-            found.flowStepEvidence().forEach(part -> add(messages, service, part.renderedRequestRaw(), part.responseRaw()));
+            add(messages, origin, found.renderedRequestRaw(), found.responseRaw());
+            found.flowStepEvidence().forEach(part -> add(messages, origin, part.renderedRequestRaw(), part.responseRaw()));
         });
         List<String> postChecks = evidence.map(found -> found.postCheckEvidence().stream()
                 .map(check -> check.name() + ": " + check.verdict() + " " + check.reason()).toList()).orElse(List.of());
@@ -170,9 +170,9 @@ final class ResultBurpActions {
         Toast.show(owner, "Burp issue created (Target > Site map, Dashboard).");
     }
 
-    private static void add(List<HttpRequestResponse> messages, HttpService service, String request, String response) {
+    private static void add(List<HttpRequestResponse> messages, StoredRequestTemplate origin, String request, String response) {
         if (request == null || request.isBlank() || messages.size() >= 10) return;
-        messages.add(HttpRequestResponse.httpRequestResponse(HttpRequest.httpRequest(service, request),
+        messages.add(HttpRequestResponse.httpRequestResponse(HttpRequest.httpRequest(service(origin, request), request),
                 response == null || response.isBlank() ? null : HttpResponse.httpResponse(response)));
     }
 
@@ -185,8 +185,57 @@ final class ResultBurpActions {
         return target.scheme() + "://" + target.authority() + path;
     }
 
-    private static HttpService service(StoredRequestTemplate target) {
-        return HttpService.httpService(target.host(), target.port(), "https".equalsIgnoreCase(target.scheme()));
+    /** Where one evidence part was sent. */
+    record Endpoint(String host, int port, boolean secure) { }
+
+    /**
+     * The part's own host: an absolute request line, else its Host header (scheme from the row's target; the target's
+     * port for the target host, the scheme's default for another host), else the target. Setup/login steps on an IdP,
+     * race and flow parts are filed under the host they went to.
+     */
+    static Endpoint endpoint(StoredRequestTemplate target, String requestRaw) {
+        boolean secure = "https".equalsIgnoreCase(target.scheme());
+        Endpoint fallback = new Endpoint(target.host(), target.port(), secure);
+        if (requestRaw == null || requestRaw.isBlank()) return fallback;
+        List<String> lines = requestRaw.lines().toList();
+        String[] start = lines.getFirst().split(" ");
+        if (start.length >= 2 && start[1].matches("(?i)https?://.*")) {
+            try {
+                java.net.URI uri = java.net.URI.create(start[1]);
+                boolean absoluteSecure = "https".equalsIgnoreCase(uri.getScheme());
+                if (uri.getHost() != null) return new Endpoint(uri.getHost().replaceAll("^\\[|]$", ""),
+                        uri.getPort() > 0 ? uri.getPort() : absoluteSecure ? 443 : 80, absoluteSecure);
+            } catch (IllegalArgumentException notAUri) {
+                // fall through to the Host header
+            }
+        }
+        for (String line : lines.subList(1, lines.size())) {
+            if (line.isBlank()) break;
+            int colon = line.indexOf(':');
+            if (colon <= 0 || !line.substring(0, colon).strip().equalsIgnoreCase("Host")) continue;
+            String value = line.substring(colon + 1).strip();
+            String host = value;
+            int port = -1;
+            int portAt = value.startsWith("[") ? value.indexOf("]:") + 1 : value.lastIndexOf(':');
+            if (portAt > 0) {
+                try {
+                    port = Integer.parseInt(value.substring(portAt + 1));
+                    host = value.substring(0, portAt);
+                } catch (NumberFormatException notAPort) {
+                    port = -1;
+                }
+            }
+            host = host.replaceAll("^\\[|]$", "");
+            if (host.isBlank()) return fallback;
+            if (port < 0) port = host.equalsIgnoreCase(target.host()) ? target.port() : secure ? 443 : 80;
+            return new Endpoint(host, port, secure);
+        }
+        return fallback;
+    }
+
+    private static HttpService service(StoredRequestTemplate target, String requestRaw) {
+        Endpoint endpoint = endpoint(target, requestRaw);
+        return HttpService.httpService(endpoint.host(), endpoint.port(), endpoint.secure());
     }
 
     private String actorName(AccessTestCase row) {

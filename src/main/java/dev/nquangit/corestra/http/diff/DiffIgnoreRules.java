@@ -3,6 +3,8 @@ package dev.nquangit.corestra.http.diff;
 import burp.api.montoya.persistence.PersistedObject;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.databind.JsonNode;
+import dev.nquangit.corestra.diagnostics.CorestraLog;
+import dev.nquangit.corestra.http.Regexes;
 import dev.nquangit.corestra.http.json.JsonPathSelector;
 import com.fasterxml.jackson.core.type.TypeReference;
 
@@ -64,6 +66,10 @@ public class DiffIgnoreRules {
             new Rule(Where.JSON_KEY, "(?i)^(?:csrf.*|_csrf|xsrf.*|_token)$", true),
             new Rule(Where.HEADER, "Date, ETag, Set-Cookie, X-Request-Id, Content-Length", true));
 
+    // Shared by Manual Compare, Access owner diff and Shadow replay: user regexes run bounded (http.Regexes).
+    private static final CorestraLog.Area LOG_AREA = CorestraLog.Area.EXTENSION;
+    private static final String LOG_SOURCE = "Diff ignore rules";
+
     private final List<Rule> rules;
     private final List<Pattern> compiled = new ArrayList<>();
 
@@ -75,7 +81,7 @@ public class DiffIgnoreRules {
             catch (RuntimeException invalid) { /* stored by hand or by an older version: not applied */ }
         }
         rules = List.copyOf(all);
-        for (Rule rule : rules) compiled.add(rule.where() == Where.JSON_KEY || rule.where() == Where.BODY_REGEX ? Pattern.compile(rule.pattern()) : null);
+        for (Rule rule : rules) compiled.add(rule.where() == Where.JSON_KEY || rule.where() == Where.BODY_REGEX ? Regexes.compile(rule.pattern(), 0) : null);
     }
 
     /** Built-ins only. */
@@ -92,7 +98,7 @@ public class DiffIgnoreRules {
         String wildcard = path.replaceAll("\\[[^\\]]*]", "[*]");
         for (int i = 0; i < rules.size(); i++) {
             Rule rule = rules.get(i);
-            if (rule.where() == Where.JSON_KEY && !key.isEmpty() && compiled.get(i).matcher(key).matches()) return i;
+            if (rule.where() == Where.JSON_KEY && !key.isEmpty() && Regexes.find(compiled.get(i), key, true, LOG_AREA, LOG_SOURCE)) return i;
             if (rule.where() == Where.JSON_PATH && (rule.pattern().equals(path) || rule.pattern().equals(wildcard)
                     || path.startsWith(rule.pattern() + ".") || path.startsWith(rule.pattern() + "[")
                     || wildcard.startsWith(rule.pattern() + ".") || wildcard.startsWith(rule.pattern() + "["))) return i;
@@ -141,10 +147,16 @@ public class DiffIgnoreRules {
     public String stripBody(String body, int[] hits) {
         for (int i = 0; i < rules.size(); i++) {
             if (rules.get(i).where() != Where.BODY_REGEX) continue;
-            var matcher = compiled.get(i).matcher(body);
+            var matcher = compiled.get(i).matcher(Regexes.bounded(body));
             StringBuilder out = new StringBuilder(); int count = 0;
-            while (matcher.find()) { count++; matcher.appendReplacement(out, ""); }
-            matcher.appendTail(out);
+            try {
+                while (matcher.find()) { count++; matcher.appendReplacement(out, ""); }
+                matcher.appendTail(out);
+            } catch (Regexes.Timeout timeout) {
+                CorestraLog.warn(LOG_AREA, LOG_SOURCE, "Body regex '" + rules.get(i).pattern() + "' " + timeout.getMessage()
+                        + "; the rule was skipped for this body", null);
+                continue;
+            }
             if (hits != null) hits[i] += count;
             body = out.toString();
         }

@@ -29,4 +29,36 @@ class ResponseDiffTest {
         assertTrue(diff.headers().stream().anyMatch(h -> h.name().equals("X-Role") && h.ignored()));
         assertEquals(200, diff.otherStatus());
     }
+
+    @Test
+    void bodyRegexScanIsBoundedAndSkippedWhenStopped() {
+        DiffIgnoreRules rules = new DiffIgnoreRules(List.of(new DiffIgnoreRules.Rule(DiffIgnoreRules.Where.BODY_REGEX, "a", false)));
+        String body = "a".repeat(20_000);
+
+        Thread.currentThread().interrupt(); // the bounded scan stops as it does after its 2 s deadline
+        try {
+            assertEquals(body, rules.stripBody(body, null), "the rule is skipped, the body kept");
+        } finally {
+            Thread.interrupted();
+        }
+        assertEquals("", rules.stripBody(body, null));
+    }
+
+    @Test
+    void largeIdKeyedArraysAreWalkedOnceAndTruncated() {
+        StringBuilder a = new StringBuilder("["), b = new StringBuilder("[");
+        for (int i = 0; i < 20_000; i++) {
+            a.append(i == 0 ? "" : ",").append("{\"id\":").append(i).append(",\"v\":1}");
+            b.append(i == 0 ? "" : ",").append("{\"id\":").append(i).append(",\"v\":2}");
+        }
+        RawHttpMessage left = response("Content-Type: application/json\r\n", a.append("]").toString());
+        RawHttpMessage right = response("Content-Type: application/json\r\n", b.append("]").toString());
+
+        long started = System.nanoTime();
+        ResponseDiff.Result diff = ResponseDiff.diff(left, right, DiffIgnoreRules.builtIn());
+
+        assertTrue(diff.truncated());
+        assertEquals(ResponseDiff.MAX_FIELDS, diff.fields().size());
+        assertTrue(System.nanoTime() - started < 5_000_000_000L, "no per-element scan of the array");
+    }
 }
