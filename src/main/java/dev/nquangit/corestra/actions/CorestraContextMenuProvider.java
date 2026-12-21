@@ -46,6 +46,12 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
 
     private final FlowWorkspaceController controller;
     private final AccessUiController accessController;
+    private volatile dev.nquangit.corestra.ui.access.ActorTestShortcut actorTests;
+
+    /** Wires "Test this request as other actors…" (bootstrap). */
+    public void setActorTests(dev.nquangit.corestra.ui.access.ActorTestShortcut shortcut) {
+        actorTests = shortcut;
+    }
     private final FlowWorkspaceController manualController;
     private final FlowSender sender;
     private final Supplier<CorestraHotkeys> hotkeys;
@@ -135,6 +141,14 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
             JMenuItem addToTemplates = new JMenuItem("Add to Access Templates");
             addToTemplates.addActionListener(e -> addToAccessTemplates(pairs));
             root.add(addToTemplates);
+            if (actorTests != null) {
+                JMenuItem testAs = new JMenuItem(dev.nquangit.corestra.ui.access.ActorTestShortcut.TITLE);
+                testAs.setToolTipText(Tooltips.text("Owner vs others: Matrix rows for the actors you pick, run now,"
+                        + " results in a drawer in Access Testing"));
+                testAs.addActionListener(e -> actorTests.testCaptured(pairs.stream()
+                        .map(pair -> CaptureRequestIntoFlowAction.toTemplate(pair.request())).toList(), anchor));
+                root.add(testAs);
+            }
             root.addSeparator();
         }
 

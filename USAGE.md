@@ -602,6 +602,8 @@ Generated rows are suggestions. They are not run automatically.
 
 ## 13. Generate Matrix Rows
 
+**Shortcut from Burp: Test this request as other actors….** Right-click one or more requests anywhere in Burp > Corestra > **Test this request as other actors…** (or, for an existing template, palette Ctrl+Alt+K > **Test a template as other actors…**). Pick the **Owner** (preselected when the request carries an `X-Corestra-User` header naming an Auth Profile, otherwise you must choose) and the actors to test as (every enabled Auth Profile, Anonymous included, ticked by default). On OK, Corestra reuses the template captured from the very same request (same source hash) or creates one (without `X-Corestra-User`, enabled), replaces literal object ids with `{{data.*}}` values in a Data Profile owned by the owner (an empty one when the request has no ids), generates Owner vs Others rows for the owner and the chosen actors (owner ALLOW as baseline; same-role peers and Anonymous DENY; admins and other roles REVIEW), runs them one by one exactly like **Run Selected** (request throttle applies) and opens a drawer in Access Testing: one line per actor with HTTP status, body length, verdict and reason; double-click opens that result in **Results**. The template, Data Profile and rows stay for later plans.
+
 Use **Generate Matrix** for suggested rows.
 
 Basic strategies:

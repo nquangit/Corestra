@@ -88,6 +88,15 @@ public final class AccessTestingPanel extends JPanel {
      * @param controller access UI controller
      * @param api Burp API for the HTTP message editors, or {@code null} (plain text views)
      */
+    private ResultsPanel results;
+
+    /** Shows the Results step with this result selected (the "Test as other actors" drawer opens rows here). */
+    public void showResult(String resultId) {
+        refreshUi();
+        select(AccessSteps.Step.RESULTS);
+        results.select(resultId);
+    }
+
     public AccessTestingPanel(AccessUiController controller, MontoyaApi api) {
         super(new BorderLayout());
         this.controller = Objects.requireNonNull(controller, "controller");
@@ -101,7 +110,8 @@ public final class AccessTestingPanel extends JPanel {
                 "Response indicators, masking checks and sensitive-field rules.");
         addStep(AccessSteps.Step.MATRIX, new MatrixPanel(controller, () -> select(AccessSteps.Step.RESULTS)),
                 "Rows, setup, post-checks, teardown; dry runs and live plans.");
-        addStep(AccessSteps.Step.RESULTS, new ResultsPanel(controller, api),
+        results = new ResultsPanel(controller, api);
+        addStep(AccessSteps.Step.RESULTS, results,
                 "Verdicts, raw request/response evidence, post-checks and finding drafts.");
         addStep(AccessSteps.Step.GUIDE, new AccessGuidePanel(),
                 "Setup checklist, auth model and injection recipes.");
