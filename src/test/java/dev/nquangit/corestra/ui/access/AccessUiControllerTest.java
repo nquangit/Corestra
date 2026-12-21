@@ -1151,6 +1151,26 @@ class AccessUiControllerTest {
     }
 
     @Test
+    void sampleResponsesSendsTheRowAgainWithoutKeepingResults() {
+        InMemoryAccessRepository repository = new InMemoryAccessRepository();
+        CountingHttpClient httpClient = new CountingHttpClient();
+        AccessUiController controller = controller(repository, httpClient);
+        AuthProfile authProfile = new AuthProfileFormModel("Owner", "admin", true, Map.of("accessToken", "t"),
+                Map.of(), Map.of()).toAuthProfile("auth-1");
+        AccessRequestTemplate template = template("template-1", "/accounts", List.of(), "", Set.of());
+        repository.saveAuthProfile(authProfile);
+        repository.saveTemplate(template);
+        AccessTestCase testCase = controller.saveTestCase("", new MatrixRowFormModel(
+                "Owner", template.id(), authProfile.id(), "", "", ExpectedResult.ALLOW, true));
+
+        List<String> samples = controller.sampleResponses(testCase.id(), 3);
+
+        assertEquals(3, httpClient.count());
+        assertEquals(3, samples.size());
+        assertTrue(controller.results().isEmpty(), "samples are not kept as results");
+    }
+
+    @Test
     void runSelectedRowKeepsEditsMadeWhileItRan() {
         InMemoryAccessRepository repository = new InMemoryAccessRepository();
         CountingHttpClient httpClient = new CountingHttpClient();

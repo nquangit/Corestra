@@ -1,6 +1,10 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.access.matrix.AccessTestCase;
+import dev.nquangit.corestra.access.matrix.ExpectedResult;
 import dev.nquangit.corestra.access.matrix.RunStatus;
+import dev.nquangit.corestra.access.matrix.SetupConfig;
+import dev.nquangit.corestra.access.matrix.TargetBinding;
 import dev.nquangit.corestra.access.postcheck.PostCheckEvidence;
 import dev.nquangit.corestra.access.repository.InMemoryAccessRepository;
 import dev.nquangit.corestra.access.result.AccessEvidence;
@@ -19,6 +23,7 @@ import java.awt.Container;
 import java.util.ArrayList;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -114,6 +119,47 @@ class ResultsPanelTest {
         assertTrue(shown(panel).contains("first-request"));
         assertFalse(shown(panel).contains("second-request"));
         assertTrue(find(panel, JTable.class).getRowCount() == 1);
+    }
+
+    @Test
+    void denyRowThatGotSuccessIsComparedWithItsOwnerUnasked() throws Exception {
+        InMemoryAccessRepository repository = new InMemoryAccessRepository();
+        for (var row : List.of(row("owner", ExpectedResult.ALLOW), row("attacker", ExpectedResult.DENY))) {
+            repository.saveTestCase(row);
+        }
+        save(repository, "owner", "{\"id\":1,\"email\":\"owner@x\",\"phone\":\"1\"}");
+        save(repository, "attacker", "{\"id\":1,\"email\":\"other@x\"}");
+
+        ResultsPanel panel = new ResultsPanel(new AccessUiController(repository));
+        javax.swing.table.TableModel model = find(panel, JTable.class).getModel();
+        String[] summary = {""};
+        for (int i = 0; i < 100 && summary[0].isEmpty(); i++) {
+            Thread.sleep(50);
+            SwingUtilities.invokeAndWait(() -> {
+                for (int r = 0; r < model.getRowCount(); r++) {
+                    if ("result-attacker".equals(model.getValueAt(r, 7))) summary[0] = (String) model.getValueAt(r, 5);
+                }
+            });
+        }
+        assertEquals("differs in 2 fields", summary[0], "email changed, phone only on the owner");
+        SwingUtilities.invokeAndWait(() -> {
+            for (int r = 0; r < model.getRowCount(); r++) {
+                if ("result-owner".equals(model.getValueAt(r, 7))) assertEquals("", model.getValueAt(r, 5), "owner rows are not compared");
+            }
+        });
+    }
+
+    private static AccessTestCase row(String id, ExpectedResult expected) {
+        return new AccessTestCase(id, id, "template-1", "", "", SetupConfig.none(),
+                new TargetBinding("auth-" + id, "data-1", "", ""), expected, "", List.of(), List.of(), true,
+                RunStatus.COMPLETED, 2L);
+    }
+
+    private static void save(InMemoryAccessRepository repository, String rowId, String body) {
+        repository.saveResult(new AccessTestResult("result-" + rowId, rowId, RunStatus.COMPLETED, Verdict.OK, "",
+                1L, 2L, "", "", List.of()));
+        repository.saveEvidence(new AccessEvidence(rowId, "result-" + rowId, "GET /a HTTP/1.1", "",
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n" + body, "", 2L));
     }
 
     private static String shown(Container panel) {

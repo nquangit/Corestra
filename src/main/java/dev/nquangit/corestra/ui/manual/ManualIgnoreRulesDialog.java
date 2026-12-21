@@ -15,11 +15,18 @@ import java.util.List;
 import java.util.Optional;
 
 /** Compare › Ignore rules: built-ins (read-only) and project rules, with hit counts from the current flow. */
-final class ManualIgnoreRulesDialog {
+public final class ManualIgnoreRulesDialog {
     private ManualIgnoreRulesDialog() { }
 
     /** Returns the edited user rules, or empty when cancelled. */
     static Optional<List<ManualIgnoreRules.Rule>> show(Component parent, List<ManualIgnoreRules.Rule> rules, int[] hits) {
+        return show(parent, rules, hits, "Compare · Ignore rules (project)", "Ignored fields stay visible (struck through) in the diff; "
+                + "they only stop counting for grouping. Hits count this flow's retained responses.");
+    }
+
+    /** Same editor for another feature's rules (Access owner diff), with its own title and note. */
+    public static Optional<List<ManualIgnoreRules.Rule>> show(Component parent, List<ManualIgnoreRules.Rule> rules, int[] hits,
+                                                             String title, String note) {
         Model model = new Model(rules, hits);
         JTable table = EmptyHint.table(model, "No rules.");
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
@@ -43,10 +50,8 @@ final class ManualIgnoreRulesDialog {
         JScrollPane scroll = new JScrollPane(table);
         scroll.setPreferredSize(new Dimension(760, 220));
         content.add(scroll, BorderLayout.CENTER);
-        content.add(new WrappedText("Right-click to add, duplicate or remove; double-click to edit. Built-in rules cannot be changed. "
-                + "Ignored fields stay visible (struck through) in the diff; they only stop counting for grouping. "
-                + "Hits count this flow's retained responses."), BorderLayout.SOUTH);
-        if (!FormDialogs.showForm(parent, content, "Compare · Ignore rules (project)")) return Optional.empty();
+        content.add(new WrappedText("Right-click to add, duplicate or remove; double-click to edit. Built-in rules cannot be changed. " + note), BorderLayout.SOUTH);
+        if (!FormDialogs.showForm(parent, content, title)) return Optional.empty();
         return Optional.of(model.rows.stream().filter(r -> !r.builtIn()).toList());
     }
 

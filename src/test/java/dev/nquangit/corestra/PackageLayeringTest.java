@@ -27,8 +27,6 @@ class PackageLayeringTest {
     private static final Pattern COMMENTS = Pattern.compile("/\\*.*?\\*/|//[^\\n]*", Pattern.DOTALL);
     /** shortcut: known violations, removed in wave 2 (file → feature package). */
     private static final Set<String> KNOWN = Set.of(
-            "session/SessionManager.java -> access",
-            "session/SessionManager.java -> ui",
             "flow/execution/StepExecutor.java -> manual");
 
     @Test

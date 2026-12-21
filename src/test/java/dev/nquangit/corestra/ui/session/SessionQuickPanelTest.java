@@ -62,17 +62,17 @@ class SessionQuickPanelTest {
     void pauseSwitchPersistsAndTellsTheRail() throws Exception {
         ProjectSettingsRepository settings = new ProjectSettingsRepository();
         SessionQuickPanel panel = panel(manager(repository()), settings, new ArrayList<>());
-        List<Boolean> paused = new ArrayList<>();
-        onEdt(() -> panel.setPausedListener(paused::add));
+        List<String> notes = new ArrayList<>();
+        onEdt(() -> panel.setAlertListener(notes::add));
         assertTrue(panel.liveSwitch().isSelected());
 
         onEdt(() -> panel.liveSwitch().doClick());
         assertFalse(settings.load().liveSessions());
-        assertEquals(Boolean.TRUE, paused.getLast());
+        assertEquals("live session handling paused", notes.getLast());
 
         onEdt(() -> panel.liveSwitch().doClick());
         assertTrue(settings.load().liveSessions());
-        assertEquals(Boolean.FALSE, paused.getLast());
+        assertNull(notes.getLast());
     }
 
     @Test
@@ -105,22 +105,6 @@ class SessionQuickPanelTest {
         assertEquals("live session handling paused", SessionQuickPanel.alertNote(false, 2, 1));
         assertEquals("1 session paused after failed logins", SessionQuickPanel.alertNote(true, 2, 1));
         assertEquals("2 sessions failing to log in", SessionQuickPanel.alertNote(true, 2, 0));
-    }
-
-    @Test
-    void alertListenerReplacesThePausedListener() throws Exception {
-        ProjectSettingsRepository settings = new ProjectSettingsRepository();
-        SessionQuickPanel panel = panel(manager(repository()), settings, new ArrayList<>());
-        List<String> notes = new ArrayList<>();
-        List<Boolean> paused = new ArrayList<>();
-        onEdt(() -> {
-            panel.setAlertListener(notes::add);
-            panel.setPausedListener(paused::add);
-        });
-        onEdt(() -> panel.liveSwitch().doClick());
-
-        assertEquals("live session handling paused", notes.getLast());
-        assertTrue(paused.isEmpty());
     }
 
     @Test

@@ -22,6 +22,8 @@ public class StoredRequestHttpRequestAdapter {
         boolean secure = "https".equalsIgnoreCase(request.scheme());
         HttpService service = HttpService.httpService(request.host(), request.port(), secure);
         HttpRequest built = HttpRequest.httpRequest(service, head(request));
+        byte[] raw = request.rawBody(); // only kept while the body is the captured one (StoredRequestTemplate.with)
+        if (raw != null) return built.withBody(burp.api.montoya.core.ByteArray.byteArray(raw));
         // withBody lets Burp frame the body in its own encoding; the captured Content-Length is stale after rendering.
         return framed(request) ? built.withBody(request.body()) : built;
     }
@@ -44,7 +46,7 @@ public class StoredRequestHttpRequestAdapter {
     /** Request line, Host (unless the template carries its own) and header lines without Content-Length, then CRLFCRLF. */
     private static String head(StoredRequestTemplate request) {
         StringBuilder raw = new StringBuilder();
-        raw.append(request.method()).append(' ').append(request.pathAndQuery()).append(" HTTP/1.1\r\n");
+        raw.append(request.method()).append(' ').append(request.pathAndQuery()).append(' ').append(request.httpVersion()).append("\r\n");
         if (request.headerLines().stream().noneMatch(StoredRequestHttpRequestAdapter::isHost)) {
             raw.append("Host: ").append(hostHeader(request)).append("\r\n");
         }

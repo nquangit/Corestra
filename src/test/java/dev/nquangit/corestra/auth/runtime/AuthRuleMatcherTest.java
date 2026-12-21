@@ -6,7 +6,7 @@ import dev.nquangit.corestra.auth.AuthRuleOptions;
 import dev.nquangit.corestra.auth.AuthRuleScope;
 import dev.nquangit.corestra.auth.AuthRuleType;
 import dev.nquangit.corestra.auth.AuthSuccessRule;
-import dev.nquangit.corestra.access.runner.TargetAuthFailureDetector;
+import dev.nquangit.corestra.auth.runtime.TargetAuthFailureDetector;
 import dev.nquangit.corestra.flow.control.StepConditionOperator;
 import org.junit.jupiter.api.Test;
 

@@ -1,5 +1,7 @@
 package dev.nquangit.corestra.access.runner;
 
+import dev.nquangit.corestra.auth.runtime.TargetAuthFailureDetector;
+
 import dev.nquangit.corestra.auth.AuthProfile;
 import dev.nquangit.corestra.auth.AuthProvider;
 import dev.nquangit.corestra.diagnostics.CorestraLog;
