@@ -6,6 +6,7 @@ import burp.api.montoya.http.message.HttpHeader;
 import burp.api.montoya.http.message.requests.HttpRequest;
 import burp.api.montoya.http.message.responses.HttpResponse;
 import dev.nquangit.corestra.flow.FlowStep;
+import dev.nquangit.corestra.flow.ManualRequestTemplate;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
 import dev.nquangit.corestra.flow.TargetRule;
 import dev.nquangit.corestra.flow.rule.ExtractRule;
@@ -104,11 +105,11 @@ public class StepExecutor {
 
         long startedAt = System.currentTimeMillis();
         // This gate is local to Manual Testing, including child flows. Keep the saved rules intact.
-        if ("true".equals(context.metadata().get(dev.nquangit.corestra.manual.ManualRequestTemplate.ENABLED))
+        if ("true".equals(context.metadata().get(ManualRequestTemplate.ENABLED))
                 && !step.manualInjectRulesEnabled()) {
             step = step.withInjectRules(List.of());
         }
-        if ("true".equals(context.metadata().get(dev.nquangit.corestra.manual.ManualRequestTemplate.ENABLED)) && Thread.currentThread().isInterrupted())
+        if ("true".equals(context.metadata().get(ManualRequestTemplate.ENABLED)) && Thread.currentThread().isInterrupted())
             return injectionFailure(step, startedAt, new dev.nquangit.corestra.interaction.InteractionAbortedException("Manual run cancelled").getMessage());
         boolean exact = step.id().equals(context.metadata().get(REQUEST_OVERRIDE_STEP));
         boolean requireInputs = !exact && "true".equals(context.metadata().get(FlowInputValidator.REQUIRE_INPUTS));
@@ -124,9 +125,9 @@ public class StepExecutor {
 
         // 1. Build MutableHttpRequest from template
         StoredRequestTemplate template = step.requestTemplate();
-        if (!exact && "true".equals(context.metadata().get(dev.nquangit.corestra.manual.ManualRequestTemplate.ENABLED))) {
+        if (!exact && "true".equals(context.metadata().get(ManualRequestTemplate.ENABLED))) {
             try {
-                StoredRequestTemplate rendered = dev.nquangit.corestra.manual.ManualRequestTemplate.render(template, variables);
+                StoredRequestTemplate rendered = ManualRequestTemplate.render(template, variables);
                 // Keep the captured HTTP version, and the raw body bytes while rendering left the body alone.
                 template = template.with(rendered.method(), rendered.scheme(), rendered.host(), rendered.port(),
                         rendered.pathAndQuery(), rendered.headerLines(), rendered.body());
@@ -138,7 +139,7 @@ public class StepExecutor {
         String target = null;
         TargetRule targetRule = step.targetRule();
         if (!exact && targetRule != null && targetRule.enabled()
-                && !"true".equals(context.metadata().get(dev.nquangit.corestra.manual.ManualRequestTemplate.ENABLED))) {
+                && !"true".equals(context.metadata().get(ManualRequestTemplate.ENABLED))) {
             try {
                 TargetRule.Resolved resolved = targetRule.resolve(template, variables);
                 template = resolved.template();
@@ -173,7 +174,7 @@ public class StepExecutor {
 
         List<String> problems = mutationResult.problems();
         if (!problems.isEmpty()) {
-            boolean manual = "true".equals(context.metadata().get(dev.nquangit.corestra.manual.ManualRequestTemplate.ENABLED));
+            boolean manual = "true".equals(context.metadata().get(ManualRequestTemplate.ENABLED));
             dev.nquangit.corestra.diagnostics.CorestraLog.warn(manual ? dev.nquangit.corestra.diagnostics.CorestraLog.Area.MANUAL_TESTING
                             : dev.nquangit.corestra.diagnostics.CorestraLog.Area.FLOWISE, step.name(),
                     problems.size() + " inject rule(s) did not apply; the request was sent without them",
@@ -273,7 +274,7 @@ public class StepExecutor {
                 skipped.add("Extractor '" + rule.name() + "' did not set {{" + result.targetVariable() + "}}: " + result.failureReason());
                 // Without this the next step silently uses an empty or stale variable.
                 dev.nquangit.corestra.diagnostics.CorestraLog.info(
-                        "true".equals(context.metadata().get(dev.nquangit.corestra.manual.ManualRequestTemplate.ENABLED))
+                        "true".equals(context.metadata().get(ManualRequestTemplate.ENABLED))
                                 ? dev.nquangit.corestra.diagnostics.CorestraLog.Area.MANUAL_TESTING
                                 : dev.nquangit.corestra.diagnostics.CorestraLog.Area.FLOWISE, step.name(),
                         "Extractor '" + rule.name() + "' did not set {{" + result.targetVariable() + "}}",

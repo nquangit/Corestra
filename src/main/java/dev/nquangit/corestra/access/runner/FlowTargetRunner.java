@@ -547,7 +547,7 @@ final class FlowTargetRunner {
         LinkedHashMap<String, String> variables = new LinkedHashMap<>(context);
         variables.putAll(overrides);
         FlowStep rendered = step.withRequestTemplate(
-                dev.nquangit.corestra.manual.ManualRequestTemplate.render(step.requestTemplate(), variables));
+                dev.nquangit.corestra.flow.ManualRequestTemplate.render(step.requestTemplate(), variables));
         return rendered.manualInjectRulesEnabled() ? rendered : rendered.withInjectRules(List.of());
     }
 
