@@ -292,6 +292,10 @@ public final class FlowSettingsPanel extends JPanel {
             }
         };
         controller.addFlowChangeListener(sync);
+        // An empty flow shows this panel only once Flow settings is asked for (card switch after sync ran): open then.
+        panel.addHierarchyListener(event -> {
+            if ((event.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0 && panel.isShowing()) sync.run();
+        });
         return panel;
     }
 
@@ -555,6 +559,13 @@ public final class FlowSettingsPanel extends JPanel {
         }
 
         private RuleEditSession.Leave askLeave() {
+            if (editedFlow() == null) { // the flow is gone (import, undo): Save cannot work, so it is not offered
+                Object[] options = {"Discard", "Keep editing"};
+                int choice = dev.nquangit.corestra.ui.component.MessageDialogs.showOptionDialog(this,
+                        "This rule cannot be saved: its flow was deleted or replaced.", "Unsaved rule",
+                        javax.swing.JOptionPane.YES_NO_OPTION, javax.swing.JOptionPane.WARNING_MESSAGE, null, options, options[1]);
+                return choice == 0 ? RuleEditSession.Leave.DISCARD : RuleEditSession.Leave.KEEP;
+            }
             Object[] options = {"Save", "Discard", "Keep editing"};
             int choice = dev.nquangit.corestra.ui.component.MessageDialogs.showOptionDialog(this, "This rule has unsaved changes.",
                     "Unsaved rule", javax.swing.JOptionPane.YES_NO_CANCEL_OPTION, javax.swing.JOptionPane.QUESTION_MESSAGE,

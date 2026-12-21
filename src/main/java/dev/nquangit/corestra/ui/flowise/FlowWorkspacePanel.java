@@ -116,7 +116,8 @@ public final class FlowWorkspacePanel extends JPanel {
         right.add(emptyFlowCard(addStep), "empty");
         Runnable showCard = () -> {
             FlowDefinition active = controller.activeFlow();
-            rightCards.show(right, active != null && active.steps().isEmpty() ? "empty" : "flow");
+            rightCards.show(right, active != null && active.steps().isEmpty() && !controller.flowSettingsShown()
+                    ? "empty" : "flow"); // Flow settings opens over the flow view, also on an empty flow
         };
         controller.addFlowChangeListener(showCard);
         showCard.run();
