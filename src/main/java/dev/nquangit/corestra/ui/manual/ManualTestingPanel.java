@@ -710,7 +710,8 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         var copy = new ManualFlowImporter().copy(flow, source.flows());
         List<FlowDefinition> combined = new ArrayList<>(controller.flows()); combined.addAll(copy.flows());
         controller.replaceAll(combined); controller.setActiveFlow(copy.flows().getFirst());
-        status("Copied " + copy.flows().size() + " manual flow(s); " + copy.notices().size() + " injection rule(s) retained in Rules.");
+        status("Copied " + copy.flows().size() + " manual flow(s); " + copy.notices().size() + " injection rule(s) retained in Rules, "
+                + copy.inlined().size() + " static one(s) inlined.");
         showRetained(copy);
     }
 
@@ -731,13 +732,17 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
                 group.color(), false, copy.flows().stream().map(FlowDefinition::id).toList()))));
         List<FlowDefinition> combined = new ArrayList<>(controller.flows()); combined.addAll(copy.flows());
         controller.replaceAll(combined); controller.setActiveFlow(copy.flows().getFirst());
-        status("Copied group ‘" + name + "’: " + copy.flows().size() + " manual flow(s); " + copy.notices().size() + " injection rule(s) retained in Rules. Nothing was sent.");
+        status("Copied group ‘" + name + "’: " + copy.flows().size() + " manual flow(s); " + copy.notices().size() + " injection rule(s) retained in Rules, "
+                + copy.inlined().size() + " static one(s) inlined. Nothing was sent.");
         showRetained(copy);
     }
     private void showRetained(ManualFlowImporter.Result copy) {
-        if (copy.notices().isEmpty()) return;
-        JTextArea text = new JTextArea(String.join("\n", copy.notices()), 10, 70); text.setEditable(false); text.setCaretPosition(0);
-        MessageDialogs.showMessageDialog(this, new JScrollPane(text), "Manual copy: retained injection rules", JOptionPane.INFORMATION_MESSAGE);
+        if (copy.notices().isEmpty() && copy.inlined().isEmpty()) return;
+        List<String> lines = new ArrayList<>();
+        if (!copy.inlined().isEmpty()) { lines.add("Inlined into the request:"); lines.addAll(copy.inlined()); }
+        if (!copy.notices().isEmpty()) { if (!lines.isEmpty()) lines.add(""); lines.add("Retained in Rules:"); lines.addAll(copy.notices()); }
+        JTextArea text = new JTextArea(String.join("\n", lines), 10, 70); text.setEditable(false); text.setCaretPosition(0);
+        MessageDialogs.showMessageDialog(this, new JScrollPane(text), "Manual copy: injection rules", JOptionPane.INFORMATION_MESSAGE);
     }
 
     private void chooseSource() {
@@ -1432,11 +1437,12 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         if (key.equals(displayedKey())) return;
         Map<String, String> merged = new LinkedHashMap<>(laneVariables(key, lane));
         int copied = 0;
-        for (var e : source.entrySet()) if (!e.getKey().startsWith("credentials.") && !e.getKey().startsWith("auth.")) { merged.put(e.getKey(), e.getValue()); copied++; }
+        // static.* = Flow settings defaults from Copy to Manual Testing (e.g. a TOTP secret): never another actor's value.
+        for (var e : source.entrySet()) if (!e.getKey().startsWith("credentials.") && !e.getKey().startsWith("auth.") && !e.getKey().startsWith("static.")) { merged.put(e.getKey(), e.getValue()); copied++; }
         var state = states.get(key);
         states.put(key, state == null ? new ManualTestRunner.State(merged, Map.of(), Map.of(), lane.options(base()))
                 : new ManualTestRunner.State(merged, state.history(), state.binding(), state.options()));
-        status("Copied " + copied + " variable(s) to ‘" + lane.name() + "’ (credentials.* / auth.* skipped). No request was sent.");
+        status("Copied " + copied + " variable(s) to ‘" + lane.name() + "’ (credentials.* / auth.* / static.* skipped). No request was sent.");
     }
     private void showCopyMenu() {
         if (displayedFlow == null) return;
