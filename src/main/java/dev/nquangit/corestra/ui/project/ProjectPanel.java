@@ -891,7 +891,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
                 sessionRepository.loadProfiles());
         if (manualController != null) doc = doc.withManualFlows(manualController.flows());
         if (watchRepository != null) doc = doc.withWatches(watchRepository.load());
-        return doc;
+        return doc.withExtras(dataMaintenanceService.extras());
     }
 
     /** Writes import results to the live repositories, section by section. */
@@ -909,6 +909,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
                     case ACCESS -> accessRepository.replaceWith(document.accessDocument());
                     case SESSIONS -> sessionRepository.saveProfiles(document.sessionProfiles());
                     case WATCHES -> { if (watchRepository != null) watchRepository.save(document.watches()); }
+                    case EXTRAS -> dataMaintenanceService.writeExtras(document.extras());
                 }
             }
         }

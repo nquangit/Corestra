@@ -30,6 +30,7 @@ public final class ProjectDocument {
     private final Map<String, SavedFindingDraft> accessReportDrafts;
     private final List<SessionProfile> sessionProfiles;
     private final List<WatchDefinition> watches;
+    private final Map<String, String> extras;
 
     /**
      * Creates a flow-only project document.
@@ -221,7 +222,29 @@ public final class ProjectDocument {
         this.latestAccessPlanSummary = latestAccessPlanSummary;
         this.accessReportDrafts = Map.copyOf(Objects.requireNonNull(accessReportDrafts, "accessReportDrafts"));
         this.sessionProfiles = SessionProfilesDocument.ensureGeneral(sessionProfiles);
+        this.extras = Map.of();
     }
+
+    private ProjectDocument(ProjectDocument base, Map<String, String> extras) {
+        this.schemaVersion = base.schemaVersion;
+        this.metadata = base.metadata;
+        this.settings = base.settings;
+        this.flows = base.flows;
+        this.manualFlows = base.manualFlows;
+        this.accessWorkspace = base.accessWorkspace;
+        this.accessEvidence = base.accessEvidence;
+        this.latestAccessPlanSummary = base.latestAccessPlanSummary;
+        this.accessReportDrafts = base.accessReportDrafts;
+        this.sessionProfiles = base.sessionProfiles;
+        this.watches = base.watches;
+        this.extras = Map.copyOf(Objects.requireNonNull(extras, "extras"));
+    }
+
+    /** Raw JSON of the {@link ProjectSection#EXTRA_KEYS} documents present, by project key. */
+    public Map<String, String> extras() { return extras; }
+
+    /** A copy carrying these {@link ProjectSection#EXTRAS} documents. */
+    public ProjectDocument withExtras(Map<String, String> documents) { return new ProjectDocument(this, documents); }
 
     /**
      * Returns the project schema version.
@@ -257,7 +280,7 @@ public final class ProjectDocument {
     /** Adds manual configuration to a document while preserving every other subsystem. */
     public ProjectDocument withManualFlows(List<FlowDefinition> drafts) {
         return new ProjectDocument(schemaVersion, metadata, settings, flows, accessWorkspace, accessEvidence,
-                latestAccessPlanSummary, accessReportDrafts, sessionProfiles, drafts, watches);
+                latestAccessPlanSummary, accessReportDrafts, sessionProfiles, drafts, watches).withExtras(extras);
     }
 
     /** Returns Watch definitions (configuration only; results are runtime state). */
@@ -266,7 +289,7 @@ public final class ProjectDocument {
     /** Adds Watch definitions to a document while preserving every other subsystem. */
     public ProjectDocument withWatches(List<WatchDefinition> definitions) {
         return new ProjectDocument(schemaVersion, metadata, settings, flows, accessWorkspace, accessEvidence,
-                latestAccessPlanSummary, accessReportDrafts, sessionProfiles, manualFlows, definitions);
+                latestAccessPlanSummary, accessReportDrafts, sessionProfiles, manualFlows, definitions).withExtras(extras);
     }
 
     /**

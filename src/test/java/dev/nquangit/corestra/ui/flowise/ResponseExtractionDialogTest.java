@@ -26,7 +26,7 @@ class ResponseExtractionDialogTest {
             SwingUtilities.invokeAndWait(() -> {
                 JTable table = find(active[0], JTable.class); var model = table.getModel();
                 int cookie = -1;
-                for (int row = 0; row < model.getRowCount(); row++) if ("COOKIE".equals(model.getValueAt(row, 1))) cookie = row;
+                for (int row = 0; row < model.getRowCount(); row++) if (dev.nquangit.corestra.ui.component.EnumLabels.label(dev.nquangit.corestra.flow.rule.ExtractRule.ExtractorType.COOKIE).equals(model.getValueAt(row, 1))) cookie = row;
                 assertTrue(cookie >= 0); assertEquals("abc", model.getValueAt(cookie, 3));
                 assertNull(saved.get());
                 model.setValueAt(true, cookie, 0); model.setValueAt("cookieToken", cookie, 4);

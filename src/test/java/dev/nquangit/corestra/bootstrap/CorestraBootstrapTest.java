@@ -90,8 +90,13 @@ class CorestraBootstrapTest {
                     default -> objectMethod(proxy, method.getName(), args);
                 });
 
-        Preferences preferences = proxy(Preferences.class,
-                (p, m, a) -> objectMethod(p, m.getName(), a));
+        // Preferences start empty (every Corestra preference has a default); writes are ignored.
+        Preferences preferences = proxy(Preferences.class, (p, m, a) -> {
+            String name = m.getName();
+            if (name.startsWith("get") || name.startsWith("set") || name.startsWith("delete")) return null;
+            if (name.endsWith("Keys")) return Set.of();
+            return objectMethod(p, name, a);
+        });
 
         Persistence persistence = proxy(Persistence.class, (proxy, method, args) ->
                 switch (method.getName()) {
