@@ -28,6 +28,7 @@ public final class CorestraRootPanel extends JPanel {
     private final JTabbedPane tabs;
     private JPanel manualTesting;
     private final ViewRail rail;
+    private final OverlayHost overlayHost;
     private final AuthenticationPanel authenticationPanel;
 
     /**
@@ -99,7 +100,7 @@ public final class CorestraRootPanel extends JPanel {
                     () -> tabs.setSelectedComponent(authenticationPanel));
         }
         // Drawers (ui.component.Drawer) open over the tab that opened them; themed like tab content.
-        OverlayHost overlayHost = new OverlayHost(tabs);
+        overlayHost = new OverlayHost(tabs);
         overlayHost.setTabs(tabs);
         overlayHost.setThemeApplier(component -> {
             ThemeCoordinator.applyTheme(component, api);
@@ -114,6 +115,12 @@ public final class CorestraRootPanel extends JPanel {
         ThemeCoordinator.applyTheme(this, api);
         UiPolish.apply(this);
     }
+    /** Closes every drawer, shown or stashed, without asking (extension unload). */
+    public void closeDrawers() {
+        if (javax.swing.SwingUtilities.isEventDispatchThread()) overlayHost.disposeAll();
+        else javax.swing.SwingUtilities.invokeLater(overlayHost::disposeAll);
+    }
+
     /** Installs Manual Testing beside Flowise while keeping Project last. */
     public void installManualTesting(JPanel panel, MontoyaApi api) {
         if (manualTesting != null) throw new IllegalStateException("Manual workspace already installed");

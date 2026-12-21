@@ -58,6 +58,22 @@ class GlobalRetryPanelTest {
     }
 
     @Test
+    void editsAreUnsavedUntilSavedAndCheckingChangesNothing() throws Exception {
+        ProjectSettingsRepository repository = new ProjectSettingsRepository();
+        SwingUtilities.invokeAndWait(() -> {
+            GlobalRetryPanel panel = new GlobalRetryPanel(repository);
+            assertFalse(panel.hasUnsavedChanges(), "freshly loaded");
+            panel.addProfile();
+            List<RetryProfile> before = panel.workingProfiles();
+            assertTrue(panel.hasUnsavedChanges(), "a new profile is not stored yet");
+            assertEquals(before, panel.workingProfiles(), "the check itself commits nothing");
+            assertTrue(panel.saveChanges());
+            assertFalse(panel.hasUnsavedChanges());
+        });
+        assertFalse(repository.load().retry().profiles().isEmpty(), "Ctrl+S stored the form");
+    }
+
+    @Test
     void savingTheLoadedFormKeepsProfilesRulesAndOtherSettings() throws Exception {
         ProjectSettingsRepository repository = new ProjectSettingsRepository();
         RetryProfile cdn = new RetryProfile(null, "CDN host", true, List.of("PROXY", "SCANNER"), false, "cdn\\..*",

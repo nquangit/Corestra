@@ -90,6 +90,21 @@ class AutoTriggerLifecycleTest {
     }
 
     @Test
+    void requestsAreNotReadWhenNoTriggerIsEnabled() {
+        AutoTriggerHttpHandler handler = handler(false, false);
+        FlowDefinition original = flows.get().getFirst();
+        flows.set(List.of(new FlowDefinition(original.id(), original.name(), original.description(), false,
+                original.steps(), original.rules(), original.aggregation(), original.triggerConfig())));
+        HttpRequestToBeSent base = request(101, "/api", "");
+        HttpRequestToBeSent guarded = proxy(HttpRequestToBeSent.class, (p, m, a) -> {
+            if (m.getName().equals("bodyToString") || m.getName().equals("headers")) throw new AssertionError("read " + m.getName());
+            return m.invoke(base, a);
+        });
+        assertSame(guarded, handler.handleHttpRequestToBeSent(guarded).request());
+        assertEquals(0, sends.get());
+    }
+
+    @Test
     void responseWithoutMatchingRequestIsNeverAggregated() {
         AutoTriggerHttpHandler handler = handler(true, false);
         HttpResponseReceived response = response(999, request(999, "/api", ""), "live");

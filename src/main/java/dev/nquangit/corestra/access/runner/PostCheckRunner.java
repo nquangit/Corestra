@@ -33,8 +33,11 @@ final class PostCheckRunner {
     private final AccessTargetRequestPreparer preparer;
     private final TargetSender targetSender;
     private final RedactionService redactionService;
+    private final dev.nquangit.corestra.auth.runtime.AuthManager authManager;
 
-    PostCheckRunner(AccessTargetRequestPreparer preparer, TargetSender targetSender, RedactionService redactionService) {
+    PostCheckRunner(AccessTargetRequestPreparer preparer, TargetSender targetSender, RedactionService redactionService,
+                    dev.nquangit.corestra.auth.runtime.AuthManager authManager) {
+        this.authManager = authManager;
         this.preparer = preparer;
         this.targetSender = targetSender;
         this.redactionService = redactionService;
@@ -249,6 +252,15 @@ final class PostCheckRunner {
         }
 
         Map<String, String> postScenario = postCheckScenario(postCheck, scenario, workspace);
+        if (authManager != null && postCheck.authBinding() != PostCheckAuthBinding.TARGET_ACTOR) {
+            // The workspace snapshot is from plan start; another actor may have logged in or expired since.
+            dev.nquangit.corestra.auth.runtime.AuthEnsureResult ensured = authManager.ensureAuth(
+                    authProfile.id(), testCase.target().environmentId(), env, mode);
+            if (ensured.failed()) {
+                return postCheckError(postCheck, "Post-check actor auth failed: " + ensured.reason(), capturedAt);
+            }
+            authProfile = ensured.updatedProfile().orElse(authProfile);
+        }
         AuthProvider authProvider = providerFor(authProfile, workspace);
         PreparedAccessRequest prepared = preparer.prepare(
                 template,
