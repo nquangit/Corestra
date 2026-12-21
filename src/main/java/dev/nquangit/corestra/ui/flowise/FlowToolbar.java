@@ -74,6 +74,9 @@ final class FlowToolbar extends JPanel {
     private String authProfileId = "";
     private String dataProfileId = "";
     private String customVariablesText = "";
+    /** Strict on/off per flow id (runtime only, like the Highlight switch); off for a flow not seen yet. */
+    private final Map<String, Boolean> strictByFlow = new java.util.HashMap<>();
+    private String strictFlowId;
 
     FlowToolbar(FlowWorkspaceController controller, AccessUiController accessController, JComponent collapse,
                 JComponent sendVia, JComponent viewSwitch) {
@@ -97,6 +100,7 @@ final class FlowToolbar extends JPanel {
         strict.setToolTipText("Strict inputs: refuse to start when a referenced variable has no value, and stop at the first "
                 + "inject rule that cannot be applied, instead of sending the request without it");
         strict.setOpaque(false);
+        strict.addItemListener(e -> { if (strictFlowId != null) strictByFlow.put(strictFlowId, strict.isSelected()); });
         stop.setToolTipText("Stop the running flow; no further step is sent after the request in flight");
         context.setToolTipText("Auth/Data Profile and custom variables for runs started here");
         context.setVisible(accessController != null);
@@ -361,6 +365,13 @@ final class FlowToolbar extends JPanel {
     }
 
     private void updateButtons() {
+        FlowDefinition active = controller.activeFlow();
+        String activeId = active == null ? null : active.id();
+        if (!Objects.equals(activeId, strictFlowId)) {
+            strictFlowId = null; // setSelected below must not be recorded for the previous flow
+            strict.setSelected(activeId != null && strictByFlow.getOrDefault(activeId, false));
+            strictFlowId = activeId;
+        }
         boolean busy = running != null;
         boolean canRun = !busy && controller.flowEngine() != null && controller.activeFlow() != null;
         boolean hasStep = selectedStepOf(controller.activeFlow()) != null;

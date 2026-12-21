@@ -178,7 +178,7 @@ public final class FlowLogPanel extends JPanel {
         for (FlowExecutionLog.Entry entry : visibleEntries) {
             model.addRow(new Object[]{
                     entry.startedAtEpochMillis() == 0 ? "" : TIME.format(Instant.ofEpochMilli(entry.startedAtEpochMillis())),
-                    entry.flowName(), requestLine(entry), stepName(entry), (entry.success() ? "PASS" : "FAIL")
+                    entry.flowName(), requestLine(entry), stepName(entry), outcome(entry)
                             + (entry.errorMessage().contains("Raw HTTP omitted from Flow Log:") ? " (payload omitted)" : ""),
                     entry.statusCode() == 0 ? "-" : entry.statusCode(), entry.durationMillis()});
         }
@@ -241,5 +241,12 @@ public final class FlowLogPanel extends JPanel {
         panel.add(new JLabel(title), BorderLayout.NORTH); panel.add(editor, BorderLayout.CENTER);
         panel.setMinimumSize(new java.awt.Dimension(0, 0)); panel.setPreferredSize(new java.awt.Dimension(100, 100));
         return panel;
+    }
+
+    /** PASS, FAIL, or RENDERED for a Render (prepared and deliberately not sent: never a failed run). */
+    static String outcome(FlowExecutionLog.Entry entry) {
+        if (entry.success()) return "PASS";
+        return entry.errorMessage().startsWith(dev.nquangit.corestra.flow.execution.StepExecutor.RENDERED_MESSAGE)
+                ? "RENDERED (not sent)" : "FAIL";
     }
 }

@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.project;
 
+import dev.nquangit.corestra.diagnostics.CorestraLog;
 import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
@@ -469,8 +470,10 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
         return section;
     }
 
+    private StyledButton cleanButton;
+
     private JComponent buildDangerZone() {
-        StyledButton cleanButton = StyledButton.danger("Clean Burp Project Data");
+        cleanButton = StyledButton.danger("Clean Burp Project Data");
         cleanButton.setToolTipText(Tooltips.text("Permanently deletes Corestra flows, Authentication and Access Testing data/evidence,"
                 + " Session Handler profiles/state, watches, metadata and settings from this Burp project."));
         cleanButton.addActionListener(event -> cleanBurpProjectData());
@@ -680,15 +683,24 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
     }
 
     private void refreshStats() {
+        // Flow changes are also published from run threads (last responses); Swing and countedFlows stay on the EDT.
+        if (!javax.swing.SwingUtilities.isEventDispatchThread()) {
+            javax.swing.SwingUtilities.invokeLater(this::refreshStats);
+            return;
+        }
         List<FlowDefinition> flows = controller.flows();
         if (flows.equals(countedFlows)) return;
         countedFlows = flows;
+        statsLabel.setText(stats(flows));
+    }
+
+    /** "Flows · Steps · Rules": extract and inject rules of the steps and of each flow's settings. */
+    static String stats(List<FlowDefinition> flows) {
         int stepCount = flows.stream().mapToInt(f -> f.steps().size()).sum();
-        int ruleCount = flows.stream().flatMap(f -> f.steps().stream())
-                .mapToInt(s -> s.extractRules().size() + s.injectRules().size()).sum();
-        statsLabel.setText("Flows: " + flows.size()
-                + "   •   Steps: " + stepCount
-                + "   •   Rules: " + ruleCount);
+        int ruleCount = flows.stream().mapToInt(f -> f.rules().sharedExtractRules().size()
+                + f.rules().sharedInjectRules().size()
+                + f.steps().stream().mapToInt(s -> s.extractRules().size() + s.injectRules().size()).sum()).sum();
+        return "Flows: " + flows.size() + "   •   Steps: " + stepCount + "   •   Rules: " + ruleCount;
     }
 
     /** Refreshes the project-scoped Corestra persistence usage shown in Danger Zone. */
@@ -735,8 +747,27 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
         usageWorker.execute();
     }
 
+    /** Measures, confirms, then deletes off the EDT; the button stays disabled until it is done. */
     private void cleanBurpProjectData() {
-        ProjectDataMaintenanceService.StorageUsage usage = dataMaintenanceService.storageUsage();
+        cleanButton.setEnabled(false);
+        storageUsageLabel.setText("Measuring Corestra data…");
+        new javax.swing.SwingWorker<ProjectDataMaintenanceService.StorageUsage, Void>() {
+            @Override protected ProjectDataMaintenanceService.StorageUsage doInBackground() {
+                return dataMaintenanceService.storageUsage();
+            }
+            @Override protected void done() {
+                try {
+                    confirmAndClean(get());
+                } catch (Exception failed) {
+                    cleanButton.setEnabled(true);
+                    showError("Cleanup failed: " + failed.getMessage());
+                    refreshProjectDataUsage();
+                }
+            }
+        }.execute();
+    }
+
+    private void confirmAndClean(ProjectDataMaintenanceService.StorageUsage usage) {
         String message = "Permanently delete all Corestra data from this Burp project?\n\n"
                 + "Current serialized data: "
                 + ProjectDataMaintenanceService.formatBytes(usage.serializedStringBytes())
@@ -748,33 +779,54 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
                 this, message, "Clean Corestra Project Data",
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE);
         if (choice != JOptionPane.OK_OPTION) {
+            cleanButton.setEnabled(true);
+            refreshProjectDataUsage();
             return;
         }
-
         try {
+            // Idle checks and the flow list (its listeners update Swing) stay on the EDT.
             beforeProjectDataClear.run();
             for (FlowDefinition flow : new ArrayList<>(controller.flows())) {
                 controller.removeFlow(flow);
             }
-            accessRepository.replaceWith(AccessWorkspaceDocument.empty());
-            sessionRepository.clear();
-            if (watchRepository != null) watchRepository.clear();
-            metadataRepo.clear();
-            settingsRepo.clear();
-            dataMaintenanceService.clearAllProjectData();
-
-            currentMeta = ProjectMetadata.createNew();
-            currentSettings = ProjectSettings.defaults();
-            refreshAll();
-            refreshRecovered();
-            accessRefreshCallback.run();
-            MessageDialogs.showMessageDialog(this,
-                    "Corestra project data was removed. UI preferences outside project data were preserved.",
-                    "Project Data Cleaned", JOptionPane.INFORMATION_MESSAGE);
         } catch (RuntimeException exception) {
+            cleanButton.setEnabled(true);
             showError("Cleanup failed: " + exception.getMessage());
             refreshProjectDataUsage();
+            return;
         }
+        storageUsageLabel.setText("Deleting Corestra data…");
+        new javax.swing.SwingWorker<Void, Void>() {
+            @Override protected Void doInBackground() {
+                accessRepository.replaceWith(AccessWorkspaceDocument.empty());
+                sessionRepository.clear();
+                if (watchRepository != null) watchRepository.clear();
+                metadataRepo.clear();
+                settingsRepo.clear();
+                dataMaintenanceService.clearAllProjectData();
+                return null;
+            }
+            @Override protected void done() {
+                cleanButton.setEnabled(true);
+                try {
+                    get();
+                    currentMeta = ProjectMetadata.createNew();
+                    currentSettings = ProjectSettings.defaults();
+                    refreshAll();
+                    refreshRecovered();
+                    accessRefreshCallback.run();
+                    CorestraLog.info(CorestraLog.Area.STORAGE, "Danger Zone", "All Corestra project data was deleted", "");
+                    MessageDialogs.showMessageDialog(ProjectPanel.this,
+                            "Corestra project data was removed. UI preferences outside project data were preserved.",
+                            "Project Data Cleaned", JOptionPane.INFORMATION_MESSAGE);
+                } catch (Exception exception) {
+                    Throwable cause = exception instanceof java.util.concurrent.ExecutionException e && e.getCause() != null
+                            ? e.getCause() : exception;
+                    showError("Cleanup failed: " + cause.getMessage());
+                    refreshProjectDataUsage();
+                }
+            }
+        }.execute();
     }
 
     // ── Export project ────────────────────────────────────────────────────────

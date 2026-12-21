@@ -41,4 +41,28 @@ class FlowToolbarTest {
         assertEquals(Map.of("user", "alice"), FlowToolbar.carryOver(last, "other", Map.of("user", "alice")));
         assertEquals(Map.of(), FlowToolbar.carryOver(null, "A", Map.of()));
     }
+
+    @Test void strictIsRememberedPerFlow() {
+        var persistence = FlowisePerformanceTest.persistence();
+        var controller = new FlowWorkspaceController(new dev.nquangit.corestra.persistence.FlowRepository(persistence,
+                new dev.nquangit.corestra.persistence.FlowSerializer(), new dev.nquangit.corestra.persistence.PersistenceMigrationService()));
+        var a = FlowisePerformanceTest.flow("A"); var b = FlowisePerformanceTest.flow("B");
+        controller.addFlow(a); controller.addFlow(b); controller.setActiveFlow(a);
+        FlowToolbar toolbar = new FlowToolbar(controller, null, null, null, null);
+
+        toolbar.strict.setSelected(true);
+        controller.setActiveFlow(b);
+        assertFalse(toolbar.strict.isSelected(), "another flow starts with Strict off");
+        controller.setActiveFlow(a);
+        assertTrue(toolbar.strict.isSelected());
+    }
+
+    @Test void renderIsShownAsRenderedNotAsAFailure() {
+        var rendered = new dev.nquangit.corestra.flow.execution.FlowExecutionLog.Entry("r", "f", "F", "s", false,
+                dev.nquangit.corestra.flow.execution.StepExecutor.RENDERED_MESSAGE, 0, 0L, 0L, "GET / HTTP/1.1", "", null);
+        assertEquals("RENDERED (not sent)", FlowLogPanel.outcome(rendered));
+        var failed = new dev.nquangit.corestra.flow.execution.FlowExecutionLog.Entry("r", "f", "F", "s", false,
+                "timeout", 0, 0L, 0L, "GET / HTTP/1.1", "", null);
+        assertEquals("FAIL", FlowLogPanel.outcome(failed));
+    }
 }
