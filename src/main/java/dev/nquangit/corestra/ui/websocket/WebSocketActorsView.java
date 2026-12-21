@@ -1,0 +1,193 @@
+package dev.nquangit.corestra.ui.websocket;
+
+import dev.nquangit.corestra.auth.AuthProfile;
+import dev.nquangit.corestra.shadow.ShadowRequest;
+import dev.nquangit.corestra.ui.component.Drawer;
+import dev.nquangit.corestra.ui.component.StyledButton;
+import dev.nquangit.corestra.ui.component.Toast;
+import dev.nquangit.corestra.ui.component.Tooltips;
+import dev.nquangit.corestra.ui.component.WrappedText;
+import dev.nquangit.corestra.websocket.ActorSockets;
+
+import javax.swing.BorderFactory;
+import javax.swing.JButton;
+import javax.swing.JCheckBox;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.JSplitPane;
+import javax.swing.JTextArea;
+import javax.swing.SwingUtilities;
+import javax.swing.SwingWorker;
+import java.awt.BorderLayout;
+import java.awt.Component;
+import java.awt.FlowLayout;
+import java.awt.Font;
+import java.awt.GridLayout;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Supplier;
+
+/**
+ * "Open this WebSocket as actors": pick actors, Connect (one socket each, the upgrade request rendered with that actor's
+ * auth), type a message, Send to all, and read what each actor received side by side. Facts only, no verdict.
+ */
+public final class WebSocketActorsView extends JPanel {
+    public static final String TITLE = "Open this WebSocket as actors…";
+    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId.systemDefault());
+
+    private final ActorSockets sockets;
+    private final ShadowRequest upgrade;
+    private final Map<String, JCheckBox> actors = new LinkedHashMap<>();
+    private final JPanel columns = new JPanel(new GridLayout(1, 0, 6, 0));
+    private final JTextArea message = new JTextArea(4, 40);
+    private final JButton connect = StyledButton.primary("Connect");
+    private final JButton send = StyledButton.success("Send to all");
+    private final AtomicBoolean refreshQueued = new AtomicBoolean();
+
+    public WebSocketActorsView(ActorSockets sockets, ShadowRequest upgrade, Supplier<List<AuthProfile>> profiles) {
+        super(new BorderLayout(0, 6));
+        this.sockets = sockets;
+        this.upgrade = upgrade;
+        setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 12));
+
+        JPanel picker = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        picker.add(new JLabel("Actors:"));
+        for (AuthProfile profile : profiles.get()) {
+            if (!profile.enabled()) continue;
+            JCheckBox box = new JCheckBox(profile.name(), !profile.anonymous());
+            actors.put(profile.id(), box);
+            picker.add(box);
+        }
+        if (actors.isEmpty()) picker.add(new JLabel("no enabled Auth Profile (Authentication > Auth Profiles)"));
+        JButton closeAll = StyledButton.neutral("Close sockets");
+        picker.add(connect);
+        picker.add(closeAll);
+        JPanel top = new JPanel(new BorderLayout(0, 4));
+        top.add(new WrappedText(upgrade.url() + " · each actor's copy of the upgrade request: captured identity removed,"
+                + " the actor's auth added (as Access Testing). Burp opens the sockets; nothing is stored.", 620), BorderLayout.NORTH);
+        top.add(picker, BorderLayout.CENTER);
+        add(top, BorderLayout.NORTH);
+
+        message.setFont(new Font(Font.MONOSPACED, Font.PLAIN, message.getFont().getSize()));
+        message.setLineWrap(true);
+        JPanel composer = new JPanel(new BorderLayout(6, 0));
+        composer.add(new JScrollPane(message), BorderLayout.CENTER);
+        JPanel buttons = new JPanel(new BorderLayout());
+        buttons.add(send, BorderLayout.NORTH);
+        composer.add(buttons, BorderLayout.EAST);
+        message.setToolTipText(Tooltips.text("Sent as one text message to every open socket"));
+        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, columns, composer);
+        split.setResizeWeight(0.8);
+        add(split, BorderLayout.CENTER);
+
+        connect.addActionListener(event -> connect());
+        closeAll.addActionListener(event -> sockets.close());
+        send.addActionListener(event -> send());
+        send.setEnabled(false);
+        sockets.addListener(this::queueRefresh);
+        refresh();
+    }
+
+    /** Opens the view in a drawer that stays across tabs; closing it closes the sockets. */
+    public static Drawer.Handle open(Component anchor, ActorSockets sockets, ShadowRequest upgrade, Supplier<List<AuthProfile>> profiles) {
+        WebSocketActorsView view = new WebSocketActorsView(sockets, upgrade, profiles);
+        return Drawer.open(anchor, new Drawer.Spec("WebSocket as actors · " + upgrade.path()).body(view)
+                .key("websocket.actors").global(true).width(0.7, 560, 1400).onClosed(sockets::close)
+                .footerText("Closing this drawer closes the sockets"));
+    }
+
+    private void connect() {
+        List<String> chosen = actors.entrySet().stream().filter(e -> e.getValue().isSelected()).map(Map.Entry::getKey).toList();
+        if (chosen.isEmpty()) {
+            Toast.warn(this, "Tick at least one actor");
+            return;
+        }
+        connect.setEnabled(false);
+        new SwingWorker<Void, Void>() {
+            @Override
+            protected Void doInBackground() {
+                sockets.connect(upgrade, chosen);
+                return null;
+            }
+
+            @Override
+            protected void done() {
+                connect.setEnabled(true);
+                connect.setText("Reconnect");
+                refresh();
+            }
+        }.execute();
+    }
+
+    private void send() {
+        String text = message.getText();
+        if (text.isEmpty()) return;
+        new SwingWorker<Integer, Void>() {
+            @Override
+            protected Integer doInBackground() {
+                return sockets.send(text);
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    Toast.info(WebSocketActorsView.this, "Sent to " + get() + " socket(s)");
+                } catch (Exception ignored) {
+                    // the lanes show what happened
+                }
+            }
+        }.execute();
+    }
+
+    private void queueRefresh() {
+        if (refreshQueued.compareAndSet(false, true)) SwingUtilities.invokeLater(() -> {
+            refreshQueued.set(false);
+            refresh();
+        });
+    }
+
+    private void refresh() {
+        List<ActorSockets.Lane> lanes = sockets.lanes();
+        send.setEnabled(lanes.stream().anyMatch(lane -> lane.state() == ActorSockets.State.OPEN));
+        columns.removeAll();
+        if (lanes.isEmpty()) {
+            columns.add(new WrappedText("Tick actors and press Connect: one socket per actor opens here.", 420));
+        }
+        for (ActorSockets.Lane lane : lanes) {
+            JPanel column = new JPanel(new BorderLayout(0, 2));
+            JLabel heading = new JLabel(lane.name() + " · " + label(lane.state()));
+            heading.setFont(heading.getFont().deriveFont(Font.BOLD));
+            heading.setToolTipText(Tooltips.text(lane.detail()));
+            column.add(heading, BorderLayout.NORTH);
+            JTextArea log = new JTextArea();
+            log.setEditable(false);
+            log.setLineWrap(true);
+            log.setFont(new Font(Font.MONOSPACED, Font.PLAIN, log.getFont().getSize()));
+            StringBuilder text = new StringBuilder();
+            if (lane.state() == ActorSockets.State.FAILED) text.append(lane.detail()).append('\n');
+            for (ActorSockets.Message m : lane.messages()) {
+                text.append(TIME.format(m.at())).append(m.direction() == ActorSockets.Direction.SENT ? " → " : " ← ")
+                        .append(m.text()).append('\n');
+            }
+            log.setText(text.toString());
+            column.add(new JScrollPane(log), BorderLayout.CENTER);
+            columns.add(column);
+        }
+        columns.revalidate();
+        columns.repaint();
+    }
+
+    private static String label(ActorSockets.State state) {
+        return switch (state) {
+            case CONNECTING -> "connecting…";
+            case OPEN -> "open";
+            case FAILED -> "failed";
+            case CLOSED -> "closed";
+        };
+    }
+}
