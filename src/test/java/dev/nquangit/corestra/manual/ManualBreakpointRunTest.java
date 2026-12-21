@@ -31,6 +31,11 @@ class ManualBreakpointRunTest {
     private MontoyaObjectFactory old;
     private final List<HttpRequest> sent = Collections.synchronizedList(new ArrayList<>());
     private ManualLaneRunner lanes;
+    private ManualSessionHttpClient transport;
+    /** Sends block here while set (parallel Stop test); counts sends that returned. */
+    private volatile java.util.concurrent.CountDownLatch release;
+    private final java.util.concurrent.atomic.AtomicInteger returned = new java.util.concurrent.atomic.AtomicInteger();
+    private final java.util.concurrent.CountDownLatch entered = new java.util.concurrent.CountDownLatch(2);
 
     private static SessionProfile actor(String name) {
         return new SessionProfile(name, name, true, false, SessionScope.custom(List.of()), SessionAuthConfig.defaults(),
@@ -47,8 +52,17 @@ class ManualBreakpointRunTest {
         sessions.saveProfile(actor("alice")); sessions.saveProfile(actor("bob"));
         var manager = new SessionManager(sessions, List::of, new FlowEngine(extraction, injection, r -> null), extraction, Clock.systemUTC());
         var selector = new SessionSelectionService(manager, SessionSelectionConfig::disabled, (c, o, t) -> Optional.empty());
-        var transport = new ManualSessionHttpClient(request -> {
+        transport = new ManualSessionHttpClient(request -> {
             sent.add(request);
+            entered.countDown();
+            var gate = release;
+            boolean interrupted = false;
+            // A real send is not interruptible: it returns even when the lane thread is interrupted.
+            while (gate != null) {
+                try { gate.await(); break; } catch (InterruptedException e) { interrupted = true; }
+            }
+            if (interrupted) Thread.currentThread().interrupt();
+            returned.incrementAndGet();
             return ManualTestMessages.response("{\"me\":\"" + request.headerValue("X-Who") + "\"}");
         }, manager, selector, injection);
         lanes = new ManualLaneRunner(new ManualTestRunner(new FlowEngine(extraction, injection, transport), transport));
@@ -189,5 +203,73 @@ class ManualBreakpointRunTest {
         assertEquals(2, outcomes.size());
         assertThrows(IllegalArgumentException.class, () -> run(Set.of("two"), pause -> new Decision(Action.CONTINUE, Map.of(), Map.of("alice", "bob")),
                 new AtomicBoolean(), new ArrayList<>(), lane("alice"), lane("bob")), "not a permutation");
+    }
+
+    @Test void renderWhileTheLaneRunIdIsActiveAndTwiceAtOnce() {
+        run(Set.of("two"), pause -> {
+            var model = new ManualSwapModel(pause);
+            String runId = pause.lanes().getFirst().runId();
+            // Continue begins the next segment under the lane's run id while a render may still be running.
+            try (var segment = transport.begin(runId, pause.lanes().getFirst().lane().options(), Map.of(), new AtomicBoolean())) {
+                assertTrue(lanes.render(pause, model.decision(Action.CONTINUE), "alice", new AtomicBoolean()).startsWith("POST /two"));
+            }
+            var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+            try {
+                var a = pool.submit(() -> lanes.render(pause, model.decision(Action.CONTINUE), "alice", new AtomicBoolean()));
+                var b = pool.submit(() -> lanes.render(pause, model.decision(Action.CONTINUE), "alice", new AtomicBoolean()));
+                assertEquals(a.get(), b.get());
+            } catch (java.util.concurrent.ExecutionException e) { fail(e.getCause()); }
+            finally { pool.shutdownNow(); }
+            return model.decision(Action.CONTINUE);
+        }, new AtomicBoolean(), new ArrayList<>(), lane("alice"));
+        assertEquals(List.of("/one:alice:alice:", "/two:alice:null:alice", "/three:alice:alice:"), trace());
+    }
+
+    @Test void swappedSessionsLastForThatRunOnly() {
+        var outcomes = run(Set.of("two"), pause -> {
+            var model = new ManualSwapModel(pause);
+            model.swapSessions("alice", "bob");
+            return model.decision(Action.CONTINUE);
+        }, new AtomicBoolean(), new ArrayList<>(), lane("alice"), lane("bob"));
+        for (var outcome : outcomes) {
+            var state = outcome.outcome().state();
+            assertEquals(outcome.laneId(), state.options().profileId(), "each lane leaves with its own session options");
+            var bound = SessionExecutionBinding.read(dev.nquangit.corestra.flow.execution.ExecutionContext.start("c", "flow", state.binding(), 0));
+            assertEquals(outcome.laneId(), bound.profileId(), "and its own session's binding");
+        }
+        sent.clear();
+        var alice = outcomes.getFirst().outcome().state();
+        lanes.run(FLOW, 2, 2, true, List.of(new Lane("alice", alice.variables(), alice, lane("alice").options())), Order.ONE_AFTER_ANOTHER,
+                new AtomicBoolean(), e -> { });
+        assertEquals(List.of("/three:alice:alice:"), trace(), "the next run continues with alice's own session (variables kept)");
+    }
+
+    @Test void stopDuringAParallelRunKeepsPartialResultsAndReturnsAfterSendsEnd() throws Exception {
+        release = new java.util.concurrent.CountDownLatch(1);
+        var cancelled = new AtomicBoolean();
+        var result = new java.util.concurrent.atomic.AtomicReference<List<LaneOutcome>>();
+        var failure = new java.util.concurrent.atomic.AtomicReference<Throwable>();
+        var returnedAtEnd = new java.util.concurrent.atomic.AtomicInteger(-1);
+        Thread runner = new Thread(() -> {
+            try { result.set(lanes.run(FLOW, 0, 2, false, List.of(lane("alice"), lane("bob")), Order.PARALLEL, cancelled, e -> { })); }
+            catch (Throwable t) { failure.set(t); }
+            finally { returnedAtEnd.set(returned.get()); }
+        });
+        runner.start();
+        assertTrue(entered.await(10, java.util.concurrent.TimeUnit.SECONDS), "both lanes are sending");
+        runner.interrupt(); // Stop
+        Thread.sleep(200);
+        assertTrue(runner.isAlive(), "the run waits for the sends in flight");
+        release.countDown();
+        runner.join(10_000);
+        assertNull(failure.get());
+        assertEquals(2, returnedAtEnd.get(), "returned only after both sends ended");
+        assertTrue(cancelled.get());
+        assertEquals(2, result.get().size(), "one outcome per lane");
+        for (var outcome : result.get()) {
+            assertNotNull(outcome.outcome(), "the step already sent is kept");
+            assertEquals(1, outcome.outcome().result().stepRecords().stream().filter(r -> r.responseStatusCode() > 0).count());
+        }
+        assertEquals(2, sent.size(), "nothing more was sent");
     }
 }
