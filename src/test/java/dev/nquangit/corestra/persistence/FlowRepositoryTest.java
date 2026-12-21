@@ -191,7 +191,7 @@ class FlowRepositoryTest {
         assertEquals(
                 invalidPayload,
                 persistence.extensionDataState().getString(CorestraSettingsKeys.FLOW_STORAGE_DOCUMENT_QUARANTINE));
-        assertEquals(1, persistence.extensionDataState().setStringCallCount());
+        assertEquals(2, persistence.extensionDataState().setStringCallCount()); // the copy and when it was made
         assertEquals(1, persistence.extensionDataState().deleteStringCallCount());
     }
 

@@ -155,6 +155,11 @@ TYPE|EXPRESSION|EXPECTED|NEGATE
 | JSON_PATH_EXISTS | JSON path, ví dụ transaction.status | Để trống |
 | JSON_PATH_EQUALS | JSON path | Giá trị literal |
 | JSON_PATH_NOT_EQUALS | JSON path | Giá trị literal |
+| BODY_MATCHES_REGEX | Để trống | Regex (tìm trong body, không cần khớp toàn bộ) |
+| HEADER_VALUE_MATCHES_REGEX | Tên header | Regex |
+| JSON_PATH_MATCHES_REGEX | JSON path | Regex, chỉ cần một match khớp |
+
+Với JSON path trả nhiều match: `JSON_PATH_EQUALS` đạt khi **có một** match bằng Expected, `JSON_PATH_NOT_EQUALS` đạt khi **không match nào** bằng Expected; path không tồn tại thì cả hai đều trượt. Body có tiền tố XSSI (`)]}'`, `while(1);`) hoặc gzip vẫn được đọc; body không phải JSON làm assertion JSON trượt với lý do "not JSON".
 
 NEGATE = true đảo kết quả kiểm tra; thông thường để false. JSON selector dùng chung bộ chọn của Corestra: dot path cũ (`transaction.status`, `items.0.id`) vẫn chạy như trước, và có thể dùng JSONPath đầy đủ như `$..status`, `$.items[?(@.id==5)].status` hoặc `$['a.b']` (xem [JSON selector](JSON_EXTRACTION.md#dùng-chung-ở-mọi-nơi)). Expected của assertion là literal, không được template-render từ `{{scenario.*}}`. UI phân tách bằng `|` và `;`, không có escape riêng cho các delimiter đó.
 
