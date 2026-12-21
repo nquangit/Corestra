@@ -126,8 +126,18 @@ public final class ManualSessionHttpClient implements HttpClient {
         catch (RuntimeException ignored) { /* Logging must not change a manual send. */ }
     }
 
+    /** Removes captured identity (Authorization, token parameters, session-like cookies) the way an Anonymous profile does. */
+    private static final dev.nquangit.corestra.flow.rule.InjectRule STRIP_IDENTITY = new dev.nquangit.corestra.flow.rule.InjectRule(
+            "strip-captured-identity", "Strip captured identity", true, dev.nquangit.corestra.flow.rule.InjectRule.Target.REQUEST_STRIP_IDENTITY, "",
+            dev.nquangit.corestra.flow.rule.InjectRule.ValueSourceType.STATIC, "", new dev.nquangit.corestra.http.inject.IdentityScrubber().config(),
+            dev.nquangit.corestra.flow.rule.InjectRule.WriteStrategy.OVERWRITE, List.of());
+
     private HttpRequest prepare(HttpRequest request, ExecutionContext context) {
         Run run = run(context); run.currentPlan = null;
+        // Before the session: the actor's own session then adds its identity to a request without the capturer's.
+        if (run.options.stripIdentity()) request = HttpRequestMutationAdapter.apply(request, injections.applyRequired(List.of(STRIP_IDENTITY), Map.of(),
+                new InjectionService.MutableHttpRequest(request.method() + " " + request.path() + " " + request.httpVersion(),
+                        request.headers().stream().map(h -> h.name() + ": " + h.value()).toList(), request.bodyToString())));
         HttpRequest original = request;
         if (!run.binding.isEmpty()) return bindings.apply(run.bound(context), request);
         if (run.options.mode() == ManualRunOptions.Mode.NONE) return request;

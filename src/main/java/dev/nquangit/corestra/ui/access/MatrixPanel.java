@@ -395,6 +395,17 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
             }
 
             @Override
+            public void onActorsChecked(Map<String, String> unusableActors) {
+                if (unusableActors.isEmpty()) {
+                    return;
+                }
+                StringBuilder text = new StringBuilder(unusableActors.size()
+                        + " actor(s) failed the pre-run check; their rows will not run:");
+                unusableActors.forEach((name, problem) -> text.append("\n").append(name).append(": ").append(problem));
+                SwingUtilities.invokeLater(() -> Toast.warn(MatrixPanel.this, text.toString()));
+            }
+
+            @Override
             public void onRowStarted(String testCaseId, int index, int total) {
                 SwingUtilities.invokeLater(() -> {
                     progressLabel.setText("Running " + index + " / " + total);

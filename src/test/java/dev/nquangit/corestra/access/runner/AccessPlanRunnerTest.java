@@ -2,8 +2,17 @@ package dev.nquangit.corestra.access.runner;
 
 import burp.api.montoya.http.message.requests.HttpRequest;
 import burp.api.montoya.http.message.responses.HttpResponse;
+import dev.nquangit.corestra.access.result.AccessTestResult;
+import dev.nquangit.corestra.auth.AuthFallbackPolicy;
 import dev.nquangit.corestra.auth.AuthProfile;
+import dev.nquangit.corestra.auth.AuthProvider;
+import dev.nquangit.corestra.auth.AuthRetryPolicy;
 import dev.nquangit.corestra.auth.AuthState;
+import dev.nquangit.corestra.auth.runtime.AuthFlowPurpose;
+import dev.nquangit.corestra.auth.runtime.AuthFlowRunResult;
+import dev.nquangit.corestra.auth.runtime.AuthFlowRunner;
+import dev.nquangit.corestra.auth.runtime.AuthManager;
+import dev.nquangit.corestra.auth.runtime.AuthRuleEvaluator;
 import dev.nquangit.corestra.access.data.DataProfile;
 import dev.nquangit.corestra.access.evaluate.BasicResultEvaluator;
 import dev.nquangit.corestra.access.id.AccessIdGenerator;
@@ -32,6 +41,9 @@ import dev.nquangit.corestra.integration.HttpClient;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -286,6 +298,112 @@ class AccessPlanRunnerTest {
         assertFalse(httpClient.request(1).contains("acct-edited"));
     }
 
+    @Test
+    void rowsOfAnActorThatFailsTheCheckAreNotRunAndTheListenerHearsFirst() {
+        QueueHttpClient client = new QueueHttpClient(403);
+        InMemoryAccessRepository repository = repository();
+        repository.saveAuthProvider(provider(""));
+        repository.saveAuthProfile(providerActor());
+        repository.saveTestCase(testCase("case-1", true, ExpectedResult.DENY, SetupConfig.none()));
+        repository.saveTestCase(testCase("case-2", true, ExpectedResult.DENY, SetupConfig.none(), "data-1", "auth-2"));
+        List<String> logins = new ArrayList<>();
+        AuthManager authManager = authManager(repository, (flowId, profile, provider, env, purpose, mode) -> {
+            logins.add(purpose + " " + profile.id());
+            return AuthFlowRunResult.notExecuted("login server down");
+        });
+        List<String> events = new ArrayList<>();
+
+        AccessPlanSummary summary = runner(repository, client, authManager).run(
+                new AccessPlanRunConfig(RenderMode.STRICT, Map.of(), Map.of(), Map.of(), true, false),
+                new AccessPlanListener() {
+                    @Override
+                    public void onActorsChecked(Map<String, String> unusableActors) {
+                        events.add("checked " + unusableActors.keySet());
+                    }
+
+                    @Override
+                    public void onRowStarted(String testCaseId, int index, int total) {
+                        events.add("row " + testCaseId);
+                    }
+                });
+
+        assertEquals("checked [Bob]", events.getFirst());
+        assertEquals(1, client.count());
+        assertEquals(List.of("LOGIN auth-2"), logins);
+        AccessTestResult notRun = repository.resultHistory("case-2").getFirst();
+        assertEquals(RunStatus.SKIPPED, notRun.runStatus());
+        assertEquals(Verdict.NOT_RUN, notRun.verdict());
+        assertTrue(notRun.reason().contains("Bob") && notRun.reason().contains("login server down"), notRun.reason());
+        assertFalse(summary.stopped(), "a row skipped by the actor check does not trip stop-on-first-error");
+        assertEquals(2, summary.attempted());
+    }
+
+    @Test
+    void actorWhoseValidateFlowStillFailsAfterAFreshLoginIsNotRun() {
+        QueueHttpClient client = new QueueHttpClient();
+        InMemoryAccessRepository repository = repository();
+        repository.saveAuthProvider(provider("validate-flow"));
+        repository.saveAuthProfile(providerActor());
+        repository.saveTestCase(testCase("case-2", true, ExpectedResult.DENY, SetupConfig.none(), "data-1", "auth-2"));
+        List<String> runs = new ArrayList<>();
+        AuthManager authManager = authManager(repository, (flowId, profile, provider, env, purpose, mode) -> {
+            runs.add(purpose.name());
+            return purpose == AuthFlowPurpose.VALIDATE
+                    ? AuthFlowRunResult.executed(false, "who am I: 401", 401, Map.of(), "HTTP/1.1 401\r\n\r\n", List.of())
+                    : AuthFlowRunResult.executed(true, "login ok", 200, Map.of("accessToken", "t"), "HTTP/1.1 200\r\n\r\n",
+                    List.of());
+        });
+
+        runner(repository, client, authManager).run(AccessPlanRunConfig.defaults(), null);
+
+        assertEquals(0, client.count());
+        assertTrue(runs.indexOf("VALIDATE") < runs.lastIndexOf("LOGIN") && runs.getLast().equals("VALIDATE"),
+                "validate, log in again, validate again: " + runs);
+        AccessTestResult notRun = repository.resultHistory("case-2").getFirst();
+        assertEquals(Verdict.NOT_RUN, notRun.verdict());
+        assertTrue(notRun.reason().contains("validation"), notRun.reason());
+    }
+
+    @Test
+    void dryRunsAndManualActorsAreNotChecked() {
+        InMemoryAccessRepository repository = repository();
+        repository.saveTestCase(testCase("case-1", true, ExpectedResult.DENY, SetupConfig.none()));
+        List<String> runs = new ArrayList<>();
+        AuthManager authManager = authManager(repository, (flowId, profile, provider, env, purpose, mode) -> {
+            runs.add(purpose.name());
+            return AuthFlowRunResult.notExecuted("unexpected");
+        });
+        List<Map<String, String>> checked = new ArrayList<>();
+        AccessPlanListener listener = new AccessPlanListener() {
+            @Override
+            public void onActorsChecked(Map<String, String> unusableActors) {
+                checked.add(unusableActors);
+            }
+        };
+
+        runner(repository, new QueueHttpClient(403), authManager).run(AccessPlanRunConfig.defaults(), listener);
+        runner(repository, new QueueHttpClient(), authManager).run(
+                new AccessPlanRunConfig(RenderMode.STRICT, Map.of(), Map.of(), Map.of(), false, false, true), listener);
+
+        assertEquals(List.of(), runs);
+        assertEquals(List.of(Map.of()), checked, "live run: checked, nothing unusable; dry run: no check");
+    }
+
+    private static AuthProvider provider(String validateFlowId) {
+        return new AuthProvider("provider-1", "Provider", "", true, "login-flow", "", validateFlowId,
+                List.of(), List.of(), List.of(), AuthFallbackPolicy.LOGIN_ONLY, AuthRetryPolicy.NO_RETRY);
+    }
+
+    private static AuthProfile providerActor() {
+        return new AuthProfile("auth-2", "Bob", "user", "provider-1", Map.of("username", "bob"),
+                new AuthState(Map.of(), Map.of(), Map.of(), 0, 0), true);
+    }
+
+    private static AuthManager authManager(InMemoryAccessRepository repository, AuthFlowRunner flows) {
+        return new AuthManager(repository, flows, new AuthRuleEvaluator(),
+                Clock.fixed(Instant.ofEpochMilli(1000L), ZoneOffset.UTC));
+    }
+
     private static InMemoryAccessRepository repository() {
         InMemoryAccessRepository repository = new InMemoryAccessRepository();
         repository.saveAuthProfile(new AuthProfile(
@@ -302,6 +420,11 @@ class AccessPlanRunnerTest {
     }
 
     private static AccessPlanRunner runner(InMemoryAccessRepository repository, QueueHttpClient httpClient) {
+        return runner(repository, httpClient, null);
+    }
+
+    private static AccessPlanRunner runner(
+            InMemoryAccessRepository repository, QueueHttpClient httpClient, AuthManager authManager) {
         TemplateRenderer templateRenderer = new TemplateRenderer(new VariableResolver(key -> Optional.empty()));
         AtomicInteger counter = new AtomicInteger();
         AccessIdGenerator ids = prefix -> prefix + "-" + counter.incrementAndGet();
@@ -313,7 +436,10 @@ class AccessPlanRunnerTest {
                 new RedactionService(),
                 new ManualAuthApplier(templateRenderer),
                 new FakeRequestAdapter(),
-                ids);
+                ids,
+                authManager,
+                new AuthProviderRequestApplier(templateRenderer),
+                new TargetAuthFailureDetector());
         return new AccessPlanRunner(repository, singleRunner);
     }
 
@@ -335,6 +461,11 @@ class AccessPlanRunnerTest {
     }
 
     private static AccessTestCase testCase(String id, boolean enabled, ExpectedResult expected, SetupConfig setup, String dataId) {
+        return testCase(id, enabled, expected, setup, dataId, "auth-1");
+    }
+
+    private static AccessTestCase testCase(
+            String id, boolean enabled, ExpectedResult expected, SetupConfig setup, String dataId, String actorId) {
         return new AccessTestCase(
                 id,
                 id,
@@ -342,7 +473,7 @@ class AccessPlanRunnerTest {
                 "flow-1",
                 "step-1",
                 setup,
-                new TargetBinding("auth-1", dataId, "", ""),
+                new TargetBinding(actorId, dataId, "", ""),
                 expected,
                 List.of(),
                 enabled,

@@ -196,7 +196,7 @@ local Javadocs before implementation.
   isolation, and distinctions between run status and evaluation verdict.
 - `BasicResultEvaluator` applies response checks/evaluation profiles. `RedactionService`
   and export modes control evidence sanitization; finding drafts use `access.report`.
-- `access.importer` supports OpenAPI and Postman request-template imports.
+- `access.importer` supports OpenAPI (JSON/YAML via shaded jackson-dataformat-yaml, SnakeYAML relocated; local `$ref`s only) and Postman request-template imports.
 
 ## UI conventions
 
