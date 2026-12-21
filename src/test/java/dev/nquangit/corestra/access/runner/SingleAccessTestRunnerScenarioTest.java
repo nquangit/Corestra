@@ -26,6 +26,10 @@ import dev.nquangit.corestra.access.template.AccessRequestTemplate;
 import dev.nquangit.corestra.access.template.AccessRequestTemplateRenderer;
 import dev.nquangit.corestra.access.template.AccessScopedVariableStoreFactory;
 import dev.nquangit.corestra.access.template.OperationMetadata;
+import dev.nquangit.corestra.access.teardown.TeardownAuthBinding;
+import dev.nquangit.corestra.access.teardown.TeardownConfig;
+import dev.nquangit.corestra.access.teardown.TeardownFlowRunner;
+import dev.nquangit.corestra.access.teardown.TeardownMode;
 import dev.nquangit.corestra.variable.RenderMode;
 import dev.nquangit.corestra.variable.ScopedVariableRef;
 import dev.nquangit.corestra.variable.TemplateRenderer;
@@ -153,6 +157,73 @@ class SingleAccessTestRunnerScenarioTest {
         assertTrue(result.result().reason().contains("no executable steps"));
         assertFalse(result.requestSent());
         assertEquals(0, targetHttpClient.count());
+    }
+
+    @Test
+    void teardownRunsWhenTheTargetCannotRenderAfterSetup() {
+        CountingHttpClient httpClient = new CountingHttpClient(200);
+        ScenarioSetupRunResult setupSuccess = ScenarioSetupRunResult.success(
+                "setup ok", Map.of("other", "x"), Map.of("scenario.other", "x"), List.of());
+        SingleAccessTestRunner runner = runnerWithTeardown(httpClient,
+                scenarioManager(new CapturingSetupRunner(setupSuccess)));
+
+        AccessRunResult result = runner.run(
+                testCaseWithTeardown(setup(SetupMode.RUN_SETUP_FLOW, "flow-setup", "", SetupAuthBinding.DATA_OWNER, "",
+                        ScenarioPolicy.FRESH_PER_TEST)),
+                workspace(template(), false), Map.of(), Map.of(), Map.of(), RenderMode.STRICT);
+
+        assertEquals(RunStatus.INVALID, result.result().runStatus());
+        assertFalse(result.requestSent());
+        assertEquals(1, httpClient.count(), "only the teardown request");
+        assertTrue(httpClient.lastRequest().contains("/cleanup"));
+        assertEquals(1, result.evidence().orElseThrow().teardownEvidence().size());
+    }
+
+    @Test
+    void teardownIsNotRunWhenNothingWasSetUpOrSent() {
+        CountingHttpClient httpClient = new CountingHttpClient(200);
+        AccessRunResult result = runnerWithTeardown(httpClient, null).run(
+                testCaseWithTeardown(SetupConfig.none()),
+                workspace(template(), false), Map.of(), Map.of(), Map.of(), RenderMode.STRICT);
+
+        assertEquals(RunStatus.INVALID, result.result().runStatus());
+        assertEquals(0, httpClient.count());
+    }
+
+    private static SingleAccessTestRunner runnerWithTeardown(CountingHttpClient httpClient, ScenarioManager scenarioManager) {
+        TemplateRenderer templateRenderer = new TemplateRenderer(new VariableResolver(key -> Optional.empty()));
+        AtomicInteger counter = new AtomicInteger();
+        AccessIdGenerator ids = prefix -> prefix + "-" + counter.incrementAndGet();
+        FlowDefinition cleanup = new FlowDefinition("flow-teardown", "Cleanup", "", true,
+                List.of(new FlowStep("cleanup-step", "Cleanup", true, "",
+                        new StoredRequestTemplate("DELETE", "https", "example.test", 443, "/cleanup", List.of(), ""),
+                        List.of(), List.of(), List.of(), StepErrorStrategy.FAIL_FLOW)),
+                FlowRuleSet.empty(), AggregationPlan.disabled(), FlowTriggerConfig.none());
+        TeardownFlowRunner teardown = new TeardownFlowRunner(() -> List.of(cleanup), new ExtractionService(),
+                new InjectionService(), httpClient, new FakeRequestAdapter(), new RedactionService(), CLOCK);
+        return new SingleAccessTestRunner(
+                new AccessRequestTemplateRenderer(templateRenderer),
+                new AccessScopedVariableStoreFactory(),
+                httpClient,
+                new BasicResultEvaluator(),
+                new RedactionService(),
+                new ManualAuthApplier(templateRenderer),
+                new FakeRequestAdapter(),
+                ids,
+                null,
+                new AuthProviderRequestApplier(templateRenderer),
+                new TargetAuthFailureDetector(),
+                scenarioManager,
+                teardown);
+    }
+
+    private static AccessTestCase testCaseWithTeardown(SetupConfig setup) {
+        return new AccessTestCase("case-1", "Confirm transfer", "template-1",
+                "flow-target", "target-step", setup, new TargetBinding("auth-target", "data-1", "env-1", ""),
+                ExpectedResult.DENY, "", List.of(), List.of(),
+                new TeardownConfig(TeardownMode.RUN_FLOW, "flow-teardown", TeardownAuthBinding.TARGET_ACTOR, "",
+                        true, true, false),
+                true, RunStatus.PENDING, 0L);
     }
 
     private static SingleAccessTestRunner runner(CountingHttpClient httpClient, ScenarioManager scenarioManager) {

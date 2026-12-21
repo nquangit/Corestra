@@ -271,7 +271,8 @@ public final class CorestraBootstrap {
                 actorIsolatedHttpClient,
                 requestAdapter,
                 redactionService,
-                authClock);
+                authClock,
+                authManager);
         // Race requests and UI previews must not wait for or reserve fresh TOTP codes.
         TemplateRenderer raceTemplateRenderer = new TemplateRenderer(
                 new VariableResolver(new DefaultRuntimeValueProvider(), false));
