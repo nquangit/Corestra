@@ -12,6 +12,7 @@ import dev.nquangit.corestra.flow.StepTriggerRule.MatchCriterion;
 import dev.nquangit.corestra.flow.StepTriggerRule.MatchCriterion.MatchType;
 import dev.nquangit.corestra.ui.access.AccessUiController;
 import dev.nquangit.corestra.ui.component.ChipField;
+import dev.nquangit.corestra.ui.component.ChipValues;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
@@ -19,6 +20,7 @@ import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.Section;
 import dev.nquangit.corestra.ui.component.SegmentedControl;
 import dev.nquangit.corestra.ui.component.StyledButton;
+import dev.nquangit.corestra.ui.component.SwitchBox;
 import dev.nquangit.corestra.ui.component.TableHeaderBar;
 import dev.nquangit.corestra.ui.component.Toast;
 import dev.nquangit.corestra.ui.component.UiPalette;
@@ -47,7 +49,6 @@ import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -79,7 +80,7 @@ public final class TriggerPanel extends JPanel {
     private final TriggerInputsPanel inputPanel;
 
     private final WrappedText summary = new WrappedText(" ", 380);
-    private final JCheckBox enabledBox = new JCheckBox("Enable auto-trigger for this step");
+    private final JCheckBox enabledBox = new SwitchBox("Enable auto-trigger for this step");
     final ChipField toolChips = ChipField.toggle(IntStream.range(0, TOOL_ENTRIES.length).mapToObj(i -> TOOL_ENTRIES[i][0]).toList());
     private final DefaultTableModel criteriaModel = new DefaultTableModel(new String[]{"Match rule"}, 0) {
         @Override public boolean isCellEditable(int r, int c) { return false; }
@@ -94,7 +95,7 @@ public final class TriggerPanel extends JPanel {
     CriterionForm criterionEditor;
     private int editingRow = -1;
 
-    private final JCheckBox aggEnabled = new JCheckBox("Add the output of these steps to the live response");
+    private final JCheckBox aggEnabled = new SwitchBox("Add the output of these steps to the live response");
     final SegmentedControl<AggregationPlan.Mode> aggMode = new SegmentedControl<AggregationPlan.Mode>()
             .addSegment(AggregationPlan.Mode.APPEND_RAW_RESPONSES, "Raw responses", "Each included step's response body, in step order")
             .addSegment(AggregationPlan.Mode.APPEND_NORMALIZED_SUMMARIES, "Summaries", "Per included step: step, status code, then the body")
@@ -120,7 +121,7 @@ public final class TriggerPanel extends JPanel {
             .addSegment(StepTriggerRule.ExecutionScope.FULL_FLOW, "Full flow", "Continue to the last step");
     private final JComboBox<ScopeStepEntry> scopeStepCombo = new JComboBox<>();
     private final JLabel scopeWarningLabel = new JLabel(" ");
-    private final JCheckBox inheritSessionBox = new JCheckBox("Use the session of the triggering request for the whole run");
+    private final JCheckBox inheritSessionBox = new SwitchBox("Use the session of the triggering request for the whole run");
     final ChipField sessionOrigins = ChipField.free("Exact origin, e.g. https://api.example.test:443, then Enter").splitOnWhitespace(true);
 
     public TriggerPanel(FlowWorkspaceController controller) {
@@ -507,7 +508,7 @@ public final class TriggerPanel extends JPanel {
         commitRule(step, step.triggerRule().withCriteria(List.copyOf(newCriteria)));
     }
 
-    /** Criterion editor: method checkboxes for METHOD, a selector only where needed, NOT / ignore case. */
+    /** Criterion editor: method chips for METHOD, a selector only where needed, NOT / ignore case. */
     static final class CriterionForm {
         private static final MatchType[] TYPES = {MatchType.METHOD, MatchType.HOST, MatchType.PATH, MatchType.QUERY,
                 MatchType.URL, MatchType.HEADER, MatchType.COOKIE, MatchType.PARAMETER, MatchType.CONTENT_TYPE, MatchType.BODY,
@@ -521,13 +522,13 @@ public final class TriggerPanel extends JPanel {
         final JComboBox<String> typeCombo = new JComboBox<>(TYPE_LABELS);
         final JTextField selectorField = new JTextField(22);
         final JTextField patternField = new JTextField(22);
-        final JCheckBox negateBox = new JCheckBox("NOT (match when this does not match)");
-        final JCheckBox ignoreCaseBox = new JCheckBox("Ignore case");
-        final Map<String, JCheckBox> methodBoxes = new LinkedHashMap<>();
+        final JCheckBox negateBox = new SwitchBox("NOT (match when this does not match)");
+        final JCheckBox ignoreCaseBox = new SwitchBox("Ignore case");
+        final ChipField methodChips = ChipField.toggle(List.of(METHODS)).casing(ChipValues.Case.UPPER);
         private final JLabel selectorLabel = new JLabel("Header name:");
         private final JLabel patternLabel = new JLabel("Pattern (regex):");
         private final JLabel methodsLabel = new JLabel("Methods:");
-        private final JPanel methodPanel = new JPanel(new java.awt.GridLayout(0, 4, 4, 0));
+        private final JPanel methodPanel = new JPanel(new BorderLayout());
         final WrappedText errorLabel = new WrappedText(" ", 320);
 
         CriterionForm(MatchCriterion existing) {
@@ -538,13 +539,10 @@ public final class TriggerPanel extends JPanel {
             negateBox.setSelected(initial.negate());
             ignoreCaseBox.setSelected(initial.ignoreCase());
             List<String> chosen = StepTriggerRule.methodsFromPattern(initial.pattern());
-            for (String method : METHODS) {
-                JCheckBox box = new JCheckBox(method, chosen.contains(method));
-                box.addActionListener(e -> patternField.setText(StepTriggerRule.methodPattern(
-                        methodBoxes.values().stream().filter(JCheckBox::isSelected).map(JCheckBox::getText).toList())));
-                methodBoxes.put(method, box);
-                methodPanel.add(box);
-            }
+            methodChips.setValues(chosen);
+            methodChips.addChangeListener(values -> patternField.setText(StepTriggerRule.methodPattern(
+                    List.of(METHODS).stream().filter(values::contains).toList())));
+            methodPanel.add(methodChips, BorderLayout.CENTER);
             dev.nquangit.corestra.ui.component.ThemeChanges.foreground(errorLabel, () -> UiPalette.Tone.BAD.foreground());
             errorLabel.setVisible(false);
             panel.setOpaque(false);

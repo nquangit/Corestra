@@ -5,10 +5,10 @@ import dev.nquangit.corestra.http.retry.RetryCondition;
 import dev.nquangit.corestra.http.retry.RetryConditionSource;
 import dev.nquangit.corestra.ui.component.ChipField;
 import dev.nquangit.corestra.ui.component.EnumLabels;
+import dev.nquangit.corestra.ui.component.SwitchBox;
 import dev.nquangit.corestra.ui.component.UiPalette;
 import dev.nquangit.corestra.ui.component.WrapLayout;
 
-import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
@@ -30,7 +30,7 @@ import java.util.function.Consumer;
 final class RetryConditionEditor extends JPanel {
     private ConditionDraft draft;
     private final Consumer<ConditionDraft> edited;
-    private final JCheckBox on = new JCheckBox();
+    private final SwitchBox on = new SwitchBox("");
     private final JComboBox<RetryConditionSource> source = EnumLabels.combo(RetryConditionSource.values());
     private final JTextField selector = new JTextField(12);
     private final JComboBox<StepConditionOperator> operator = EnumLabels.combo(StepConditionOperator.values());

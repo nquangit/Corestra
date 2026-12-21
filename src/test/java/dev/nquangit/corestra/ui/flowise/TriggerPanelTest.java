@@ -247,16 +247,16 @@ class TriggerPanelTest {
             var form = new TriggerPanel.CriterionForm(null);
             assertEquals(StepTriggerRule.MatchCriterion.MatchType.METHOD, form.type());
             assertTrue(form.read().isEmpty(), "a method rule needs a method or regex");
-            form.methodBoxes.get("GET").doClick();
-            form.methodBoxes.get("DELETE").doClick();
+            chip(form.methodChips, "GET").doClick();
+            chip(form.methodChips, "DELETE").doClick();
             assertEquals("^(?:GET|DELETE)$", form.patternField.getText());
             assertEquals("^(?:GET|DELETE)$", form.read().orElseThrow().pattern());
 
             var edit = new TriggerPanel.CriterionForm(new StepTriggerRule.MatchCriterion(
                     StepTriggerRule.MatchCriterion.MatchType.METHOD, "", "^(?:PUT|PATCH)$", true, false));
-            assertTrue(edit.methodBoxes.get("PUT").isSelected());
-            assertTrue(edit.methodBoxes.get("PATCH").isSelected());
-            assertFalse(edit.methodBoxes.get("GET").isSelected());
+            assertTrue(chip(edit.methodChips, "PUT").isSelected());
+            assertTrue(chip(edit.methodChips, "PATCH").isSelected());
+            assertFalse(chip(edit.methodChips, "GET").isSelected());
             assertTrue(edit.negateBox.isSelected());
 
             var cookie = new TriggerPanel.CriterionForm(new StepTriggerRule.MatchCriterion(
@@ -324,7 +324,7 @@ class TriggerPanelTest {
             assertFalse(panel.applyCriterionEditor(), "a method rule needs a method");
             assertTrue(form.errorLabel.isVisible());
             assertTrue(controller.selectedStep().triggerRule().criteria().isEmpty(), "nothing saved while invalid");
-            form.methodBoxes.get("POST").doClick();
+            chip(form.methodChips, "POST").doClick();
             assertTrue(panel.applyCriterionEditor());
             assertNull(panel.criterionEditor);
             assertEquals("Method is POST", controller.selectedStep().triggerRule().criteria().getFirst().describe());
@@ -425,9 +425,12 @@ class TriggerPanelTest {
         return null;
     }
     private static javax.swing.AbstractButton toolChip(TriggerPanel panel, String label) {
-        for (var c : panel.toolChips.getComponents())
+        return chip(panel.toolChips, label);
+    }
+    private static javax.swing.AbstractButton chip(dev.nquangit.corestra.ui.component.ChipField field, String label) {
+        for (var c : field.getComponents())
             if (c instanceof javax.swing.AbstractButton b && label.equals(b.getText())) return b;
-        throw new AssertionError("No tool chip " + label);
+        throw new AssertionError("No chip " + label);
     }
 
     @Test void summaryDescribesStepsActorToolsAndRules() {

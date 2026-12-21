@@ -93,6 +93,21 @@ class GlobalRetryPanelTest {
     }
 
     @Test
+    void toolChipsReadAndWriteProfileTools() throws Exception {
+        ProjectSettingsRepository repository = new ProjectSettingsRepository();
+        RetryProfile profile = new RetryProfile(null, "Tools", true, List.of("PROXY", "SCANNER"), false, "", "",
+                List.of(), RetryProfile.standard("Default").rules(), 3, 1_000, 30_000, 2.0, true, 60, true);
+        repository.save(ProjectSettings.defaults().withRetry(new RetryConfig(true, List.of(profile))));
+
+        SwingUtilities.invokeAndWait(() -> {
+            GlobalRetryPanel panel = new GlobalRetryPanel(repository);
+            assertEquals(List.of("PROXY", "SCANNER"), panel.tools.getValues());
+            panel.tools.setValues(List.of("REPEATER", "INTRUDER"));
+            assertEquals(List.of("REPEATER", "INTRUDER"), panel.currentConfig().profiles().getFirst().toolTypes());
+        });
+    }
+
+    @Test
     void presetsAreAddedToTheSelectedProfile() throws Exception {
         ProjectSettingsRepository repository = new ProjectSettingsRepository();
         SwingUtilities.invokeAndWait(() -> {
