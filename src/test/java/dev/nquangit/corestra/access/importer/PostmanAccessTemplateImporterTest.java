@@ -65,7 +65,7 @@ class PostmanAccessTemplateImporterTest {
         assertEquals(2, result.templates().size());
         AccessRequestTemplate get = result.templates().getFirst();
         assertEquals("Accounts / Get Account", get.name());
-        assertEquals("{{env.baseUrl}}", get.baseRequest().host());
+        assertEquals("example.test", get.baseRequest().host());
         assertEquals("/accounts/{{data.accountId}}", get.baseRequest().pathAndQuery());
         assertTrue(get.baseRequest().headerLines().contains("X-Request-Id: {{runtime.uuid}}"));
         assertTrue(get.baseRequest().headerLines().contains("X-Unknown: {{legacy.mystery}}"));
@@ -80,6 +80,59 @@ class PostmanAccessTemplateImporterTest {
         assertTrue(result.warnings().stream().anyMatch(warning -> warning.message().contains("script")));
         assertTrue(result.warnings().stream().anyMatch(warning -> warning.message().contains("auth helper")));
         assertTrue(result.warnings().stream().anyMatch(warning -> warning.message().contains("legacy.mystery")));
+        assertTrue(result.warnings().stream().anyMatch(warning -> warning.message().contains("has no value in the collection variables")),
+                result.warnings().toString());
+    }
+
+    @Test
+    void resolvesBaseUrlFromCollectionVariablesPortAndPathVariables() {
+        ImportResult result = importer().importTemplates(new ImportSource("collection.json", """
+                {
+                  "variable": [
+                    {"key": "baseUrl", "value": "http://api.example.test:8080/v2"},
+                    {"key": "apiHost", "value": "files.example.test"}
+                  ],
+                  "item": [
+                    {
+                      "name": "Structured",
+                      "request": {
+                        "method": "GET",
+                        "url": {
+                          "host": ["{{baseUrl}}"],
+                          "path": ["accounts", ":accountId", "cards", ":cardId"],
+                          "variable": [{"key": "accountId"}, {"key": "cardId"}]
+                        }
+                      }
+                    },
+                    {
+                      "name": "Raw",
+                      "request": {"method": "GET", "url": "{{baseUrl}}/orders/:orderId?x=1"}
+                    },
+                    {
+                      "name": "Port",
+                      "request": {
+                        "method": "GET",
+                        "url": {"protocol": "https", "host": ["{{apiHost}}"], "port": "8443", "path": ["files"]}
+                      }
+                    }
+                  ]
+                }
+                """, ImportFormat.POSTMAN_COLLECTION_JSON), ImportOptions.defaults());
+
+        assertTrue(result.errors().isEmpty(), result.errors().toString());
+        var structured = result.templates().get(0).baseRequest();
+        assertEquals("http", structured.scheme());
+        assertEquals("api.example.test", structured.host());
+        assertEquals(8080, structured.port());
+        assertEquals("/v2/accounts/{{data.accountId}}/cards/{{data.cardId}}", structured.pathAndQuery());
+        var raw = result.templates().get(1).baseRequest();
+        assertEquals("api.example.test", raw.host());
+        assertEquals(8080, raw.port());
+        assertEquals("/v2/orders/{{data.orderId}}?x=1", raw.pathAndQuery());
+        var port = result.templates().get(2).baseRequest();
+        assertEquals("files.example.test", port.host());
+        assertEquals(8443, port.port());
+        assertEquals("/files", port.pathAndQuery());
     }
 
     private static PostmanAccessTemplateImporter importer() {
