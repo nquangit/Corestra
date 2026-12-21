@@ -29,7 +29,7 @@ class FlowRuleAnalysisActionTest {
 
         assertEquals(List.of("Orders (#3) · Header Authorization  ←  Login: replaces inject rule 'Old'"),
                 FlowRuleAnalysisAction.conflictLines(flow, plan));
-        assertEquals("3 steps added, 2 extract rules + 1 inject rule applied — review them in Extract/Inject Rules."
+        assertEquals("3 steps added, 2 extract rules + 1 inject rule applied — review them in the Rules tab."
                         + "\n1 suggestion(s) skipped because they conflict with existing rules;"
                         + " use Analyze & apply rules… on the flow to review them."
                         + "\n2 low-confidence match(es) left out; Suggest on a step lists them.",

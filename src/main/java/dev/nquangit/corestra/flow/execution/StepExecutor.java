@@ -257,12 +257,14 @@ public class StepExecutor {
 
         // 6. Apply extract rules and collect extracted variables
         Map<String, String> extractedVariables = new LinkedHashMap<>();
+        List<String> skipped = new java.util.ArrayList<>(problems);
         for (ExtractRule rule : step.extractRules()) {
             if (!rule.enabled()) continue;
             ExtractionResult result = extractionService.extract(rule, requestSnapshot, responseSnapshot);
             if (result.isSuccess()) {
                 extractedVariables.put(result.targetVariable(), result.value());
             } else {
+                skipped.add("Extractor '" + rule.name() + "' did not set {{" + result.targetVariable() + "}}: " + result.failureReason());
                 // Without this the next step silently uses an empty or stale variable.
                 dev.nquangit.corestra.diagnostics.CorestraLog.info(
                         "true".equals(context.metadata().get(dev.nquangit.corestra.manual.ManualRequestTemplate.ENABLED))
@@ -284,7 +286,7 @@ public class StepExecutor {
                 "",
                 startedAt,
                 Math.max(completedAt, startedAt),
-                extractedVariables, ExecutionFailureType.NONE, target);
+                extractedVariables, ExecutionFailureType.NONE, target).withSkippedRules(skipped);
     }
 
     private static String ruleLabel(TargetRule rule) {
