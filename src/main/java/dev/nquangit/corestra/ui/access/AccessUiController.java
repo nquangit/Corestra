@@ -1647,6 +1647,46 @@ public final class AccessUiController {
         return copy;
     }
 
+    /** Splits a GraphQL batch template into one template per operation, inserted after it in batch order. */
+    public List<AccessRequestTemplate> splitGraphQlBatch(String templateId) {
+        ensureEditable();
+        AccessRequestTemplate t = repository.template(templateId)
+                .orElseThrow(() -> new IllegalArgumentException("Template not found: " + templateId));
+        var parts = dev.nquangit.corestra.access.template.GraphQlTemplates.split(t.baseRequest());
+        if (parts.isEmpty()) throw new IllegalArgumentException("'" + t.name() + "' is not a GraphQL batch of 2+ operations");
+        List<AccessRequestTemplate> added = new java.util.ArrayList<>();
+        String after = t.id();
+        for (var part : parts) {
+            AccessRequestTemplate derived = insertDerived(t, after, t.name() + " · " + part.label(), part.request());
+            added.add(derived);
+            after = derived.id();
+        }
+        return List.copyOf(added);
+    }
+
+    /** Adds a template whose root field is repeated under aliases with {@code values} (one per alias), after the source. */
+    public AccessRequestTemplate addGraphQlAliasVariants(String templateId, int fieldIndex, String argument, List<String> values) {
+        ensureEditable();
+        AccessRequestTemplate t = repository.template(templateId)
+                .orElseThrow(() -> new IllegalArgumentException("Template not found: " + templateId));
+        StoredRequestTemplate request = dev.nquangit.corestra.access.template.GraphQlTemplates
+                .aliasVariants(t.baseRequest(), fieldIndex, argument, values);
+        String field = dev.nquangit.corestra.access.template.GraphQlTemplates.fieldNames(t.baseRequest()).get(fieldIndex);
+        return insertDerived(t, t.id(), t.name() + " · " + values.size() + " aliases of " + field, request);
+    }
+
+    private AccessRequestTemplate insertDerived(AccessRequestTemplate source, String afterId, String name, StoredRequestTemplate request) {
+        OperationMetadata metadata = new dev.nquangit.corestra.intel.access.OperationClassifier().classify(request).metadata();
+        AccessRequestTemplate fresh = templateFactory().fromStoredRequest(name, request, metadata);
+        List<String> taken = repository.templates().stream().map(AccessRequestTemplate::name).toList();
+        AccessRequestTemplate derived = new AccessRequestTemplate(idGenerator.newId("tmpl"),
+                taken.contains(name) ? Duplicates.copyName(name, taken) : name,
+                fresh.baseRequest(), fresh.placeholders(), metadata, source.sourceFlowId(), source.sourceStepId(), "",
+                source.enabled());
+        repository.insertTemplateAfter(afterId, derived);
+        return derived;
+    }
+
     /** Copies a flow target under a new id and a unique "(copy)" name, right after the source. */
     public AccessFlowTarget duplicateFlowTarget(String id) {
         ensureEditable();

@@ -116,6 +116,10 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
                 .item("Duplicate", () -> selectedTemplate().ifPresent(template -> AccessTables.duplicate(
                         table, ID_COLUMN, "Template",
                         () -> controller.duplicateTemplate(template.id()).id(), this::refresh)))
+                .item("Split GraphQL batch into one template per operation", this::splitGraphQlBatch)
+                .group(dev.nquangit.corestra.ui.component.MenuGroup.CREATE)
+                .item("GraphQL alias variants…", this::showAliasVariants)
+                .group(dev.nquangit.corestra.ui.component.MenuGroup.CREATE)
                 .item("Preview with selected auth/data", this::renderPreview)
                 .item("Enable", () -> setSelectedEnabled(true))
                 .item("Disable", () -> setSelectedEnabled(false))
@@ -341,6 +345,62 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
         details.setTitleAt(UNRESOLVED_TAB, count == 0 ? "Unresolved variables" : "Unresolved variables (" + count + ")");
     }
 
+
+    private void splitGraphQlBatch() {
+        AccessRequestTemplate template = selectedTemplate().orElse(null);
+        if (template == null) return;
+        if (dev.nquangit.corestra.access.template.GraphQlTemplates.split(template.baseRequest()).isEmpty()) {
+            Toast.warn(this, "'" + template.name() + "' is not a GraphQL batch (a JSON array of 2+ operations)");
+            return;
+        }
+        int added = controller.splitGraphQlBatch(template.id()).size();
+        refresh();
+        Toast.success(this, "Added " + added + " templates, one per operation (the batch is kept)");
+    }
+
+    /** Same root field under N aliases with other argument values: one request asking for many objects. */
+    private void showAliasVariants() {
+        AccessRequestTemplate template = selectedTemplate().orElse(null);
+        if (template == null) return;
+        StoredRequestTemplate request = template.baseRequest();
+        List<String> fields = dev.nquangit.corestra.access.template.GraphQlTemplates.fieldNames(request);
+        if (fields.isEmpty()) {
+            Toast.warn(this, "'" + template.name() + "' is not a single GraphQL operation (split a batch first)");
+            return;
+        }
+        JComboBox<String> field = new JComboBox<>(fields.toArray(String[]::new));
+        JComboBox<String> argument = new JComboBox<>();
+        Runnable fillArguments = () -> {
+            argument.removeAllItems();
+            dev.nquangit.corestra.access.template.GraphQlTemplates.arguments(request, field.getSelectedIndex()).forEach(argument::addItem);
+        };
+        field.addActionListener(event -> fillArguments.run());
+        fillArguments.run();
+        JComboBox<String> dataKey = new JComboBox<>();
+        dataKey.addItem("(type values below)");
+        controller.dataProfiles().stream().flatMap(profile -> profile.values().keySet().stream()).distinct().sorted()
+                .forEach(dataKey::addItem);
+        JTextArea values = new JTextArea(6, 30);
+        dataKey.addActionListener(event -> {
+            if (dataKey.getSelectedIndex() <= 0) return;
+            String key = (String) dataKey.getSelectedItem();
+            values.setText(String.join("\n", controller.dataProfiles().stream()
+                    .map(profile -> profile.values().get(key)).filter(v -> v != null && !v.isBlank()).distinct().toList()));
+        });
+        JPanel form = AccessUi.grid(1, "Root field", field, "Argument", argument, "Values from Data Profiles", dataKey);
+        JPanel page = new JPanel(new BorderLayout(0, 6));
+        page.setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 12));
+        page.add(Section.of("Alias variants", "Adds one template: the field stays first, then one aliased copy (v1, v2, …)"
+                + " per value (one per line below) with the argument set to it. Use ids of other users (IDOR) or many"
+                + " guesses in one request (rate-limit bypass). No HTTP request is sent.", form), BorderLayout.NORTH);
+        page.add(new JScrollPane(values), BorderLayout.CENTER);
+        AccessDrawers.action(this, "GraphQL Alias Variants", page, List.of(), "Add template", () -> {
+            List<String> list = values.getText().lines().map(String::strip).filter(line -> !line.isEmpty()).toList();
+            AccessRequestTemplate added = controller.addGraphQlAliasVariants(template.id(), field.getSelectedIndex(),
+                    argument.getSelectedItem() == null ? "" : (String) argument.getSelectedItem(), list);
+            return "Added \"" + added.name() + "\"";
+        }, this::refresh);
+    }
     private void createOwnerVsOthersRows() {
         AccessRequestTemplate template = selectedTemplate().orElse(null);
         if (template == null) {
