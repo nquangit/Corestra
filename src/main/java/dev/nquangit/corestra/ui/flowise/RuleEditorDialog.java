@@ -229,7 +229,7 @@ public final class RuleEditorDialog extends JDialog {
                                    Supplier<Optional<dev.nquangit.corestra.http.extract.RegexSelection>> selectionSource,
                                    Supplier<Optional<HttpResponse>> response, Consumer<ExtractRule> onSave, boolean page) {
         JTextField nameField = new JTextField(existing != null ? existing.name() : "New Extract Rule", 24);
-        JCheckBox enabledBox = new JCheckBox("Enabled", existing == null || existing.enabled());
+        JCheckBox enabledBox = new dev.nquangit.corestra.ui.component.SwitchBox("Enabled", existing == null || existing.enabled());
         SegmentedControl<ExtractRule.SourceSide> sourceSideCombo = new SegmentedControl<ExtractRule.SourceSide>()
                 .addSegment(ExtractRule.SourceSide.RESPONSE, "Response", "Extract from the response")
                 .addSegment(ExtractRule.SourceSide.REQUEST, "Request", "Extract from the request that was sent");
@@ -569,7 +569,7 @@ public final class RuleEditorDialog extends JDialog {
                                   AccessUiController accessController, Consumer<InjectRule> onSave, boolean page,
                                   Supplier<Optional<dev.nquangit.corestra.http.extract.RegexSelection>> selectionSource) {
         JTextField nameField = new JTextField(existing != null ? existing.name() : "New Inject Rule", 24);
-        JCheckBox enabledBox = new JCheckBox("Enabled", existing == null || existing.enabled());
+        JCheckBox enabledBox = new dev.nquangit.corestra.ui.component.SwitchBox("Enabled", existing == null || existing.enabled());
         JComboBox<InjectRule.Target> targetCombo = EnumLabels.combo(InjectRule.Target.editable());
         targetCombo.setName("injectTarget");
         JTextField selectorField = new JTextField(existing != null ? existing.targetSelector() : "", 24);

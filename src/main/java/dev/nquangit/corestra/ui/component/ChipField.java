@@ -73,6 +73,7 @@ public final class ChipField extends JPanel {
     private boolean splitOnWhitespace = true;
     private Supplier<List<String>> suggestions;
     private Function<String, String> validator;
+    private Function<String, String> labels = Function.identity();
     private JPopupMenu popup;
     private JList<String> suggestionList;
 
@@ -130,6 +131,18 @@ public final class ChipField extends JPanel {
         this.validator = validator;
         rebuild();
         return this;
+    }
+
+    /** Text shown on each chip (default: the value itself); values and listeners are unchanged. */
+    public ChipField labels(Function<String, String> labels) {
+        this.labels = Objects.requireNonNull(labels, "labels");
+        rebuild();
+        return this;
+    }
+
+    /** "PROXY" or "proxy" → "Proxy", for chips over upper-case tool names. */
+    public static String titleCase(String value) {
+        return value.isEmpty() ? value : value.substring(0, 1).toUpperCase(Locale.ROOT) + value.substring(1).toLowerCase(Locale.ROOT);
     }
 
     /** The current values (immutable). */
@@ -429,7 +442,7 @@ public final class ChipField extends JPanel {
         private final String error;
 
         Chip(String value, boolean on) {
-            super(value, on);
+            super(labels.apply(value), on);
             this.value = value;
             this.error = validator == null ? null : validator.apply(value);
             setContentAreaFilled(false);
@@ -440,7 +453,7 @@ public final class ChipField extends JPanel {
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             if (options != null) {
                 setToolTipText(Tooltips.text(error != null ? error : (on ? "On" : "Off") + " — click or Space to toggle"));
-                getAccessibleContext().setAccessibleName(value);
+                getAccessibleContext().setAccessibleName(getText());
                 addActionListener(e -> {
                     List<String> next = new ArrayList<>(values);
                     if (isSelected()) next.add(value);
@@ -496,7 +509,7 @@ public final class ChipField extends JPanel {
         @Override
         public Dimension getPreferredSize() {
             FontMetrics fm = getFontMetrics(chipFont());
-            return new Dimension(fm.stringWidth(value) + 18 + xWidth(), Math.max(22, fm.getHeight() + 6));
+            return new Dimension(fm.stringWidth(getText()) + 18 + xWidth(), Math.max(22, fm.getHeight() + 6));
         }
 
         @Override
@@ -528,7 +541,7 @@ public final class ChipField extends JPanel {
             FontMetrics fm = g2.getFontMetrics();
             int baseline = (getHeight() - fm.getHeight()) / 2 + fm.getAscent();
             g2.setColor(text);
-            g2.drawString(value, 9, baseline);
+            g2.drawString(getText(), 9, baseline);
             if (options == null) {
                 g2.setColor(KitColors.muted());
                 int cx = getWidth() - 12;

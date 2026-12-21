@@ -13,6 +13,7 @@ import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.RegexField;
 import dev.nquangit.corestra.ui.component.Section;
 import dev.nquangit.corestra.ui.component.StatusPill;
+import dev.nquangit.corestra.ui.component.SwitchBox;
 import dev.nquangit.corestra.ui.component.TableHeaderBar;
 import dev.nquangit.corestra.ui.component.Toast;
 import dev.nquangit.corestra.ui.component.UiPalette;
@@ -119,14 +120,14 @@ public final class WatchPanel extends JPanel implements AutoCloseable, dev.nquan
     private WatchDefinition current;
     private final JTabbedPane editorTabs = new JTabbedPane();
     private final JTextField nameField = new JTextField(24);
-    private final JCheckBox enabledBox = new JCheckBox("Enabled");
+    private final JCheckBox enabledBox = new SwitchBox("Enabled");
     private final ChipField methodsField = ChipField.free("Type a method, then Enter (none = any method)")
             .casing(ChipValues.Case.UPPER).suggestions(() -> List.of("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"));
     private final RegexField hostPatternField = new RegexField(24);
     private final RegexField pathPatternField = new RegexField(24);
     private final JTextField probeHostField = new JTextField(18);
     private final JTextField probePortField = new JTextField("443", 5);
-    private final JCheckBox probeHttpsBox = new JCheckBox("HTTPS", true);
+    private final JCheckBox probeHttpsBox = new SwitchBox("HTTPS", true);
     private final ChipField inheritHeadersField = ChipField.free("Type a header name, then Enter")
             .splitOnWhitespace(false).suggestions(() -> List.of("Cookie", "Authorization", "X-CSRF-Token", "X-XSRF-TOKEN", "X-Api-Key"));
     private final ProbeEditor probeEditor;
@@ -141,10 +142,10 @@ public final class WatchPanel extends JPanel implements AutoCloseable, dev.nquan
     private final JTable variablesTable = EnumLabels.install(EmptyHint.table(variablesModel, "Right-click to add a request variable"));
     private final JTable observationsTable = EnumLabels.install(EmptyHint.table(observationsModel, "Right-click to add an observation"));
     private final JTable expectationsTable = EnumLabels.install(EmptyHint.table(expectationsModel, "Right-click to add an expectation"));
-    private final JCheckBox headersBox = new JCheckBox("Response headers (X-Corestra-Watch*)");
-    private final JCheckBox envelopeBox = new JCheckBox("JSON envelope {\"corestraWatch\":…,\"response\":…}");
-    private final JCheckBox textBlockBox = new JCheckBox("Text block prepended to the body");
-    private final JCheckBox annotationsBox = new JCheckBox("Burp notes + highlight");
+    private final JCheckBox headersBox = new SwitchBox("Response headers (X-Corestra-Watch*)");
+    private final JCheckBox envelopeBox = new SwitchBox("JSON envelope {\"corestraWatch\":…,\"response\":…}");
+    private final JCheckBox textBlockBox = new SwitchBox("Text block prepended to the body");
+    private final JCheckBox annotationsBox = new SwitchBox("Burp notes + highlight");
     private final JSpinner probeTimeout = spinner(5_000, 500, 60_000, 100);
     private final JSpinner settleInterval = spinner(700, 100, 30_000, 100);
     private final JSpinner stableCount = spinner(2, 1, 10, 1);

@@ -105,7 +105,7 @@ final class WatchConsole extends JPanel implements AutoCloseable {
     private Function<String, String> laneLabel = key -> key;
 
     private final JComboBox<ContextChoice> context = new JComboBox<>();
-    private final JCheckBox manualRun = new JCheckBox("Run on manual sends");
+    private final JCheckBox manualRun = new dev.nquangit.corestra.ui.component.SwitchBox("Run on manual sends");
     private final JComboBox<Choice> probeAs = new JComboBox<>();
     private final JPanel manualControls = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
     private final StyledButton snapshotButton = StyledButton.neutral("Snapshot baseline");

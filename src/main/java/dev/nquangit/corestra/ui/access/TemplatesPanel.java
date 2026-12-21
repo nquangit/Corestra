@@ -73,7 +73,7 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
     private final JTabbedPane details = new JTabbedPane();
     private final JComboBox<AccessUi.Option> auth = new JComboBox<>();
     private final JComboBox<AccessUi.Option> data = new JComboBox<>();
-    private final JCheckBox compatibility = new JCheckBox("Compatibility");
+    private final JCheckBox compatibility = new dev.nquangit.corestra.ui.component.SwitchBox("Compatibility");
     private final KeyValueTablePanel env = new KeyValueTablePanel(java.util.Map.of(), "env.");
     private final KeyValueTablePanel scenario = new KeyValueTablePanel(java.util.Map.of(), "scenario.");
     private final KeyValueTablePanel legacy = new KeyValueTablePanel(java.util.Map.of(), "legacy.");
@@ -768,8 +768,8 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
         private final JTextField port = new JTextField("443", 5);
         private final RawMessageView raw;
         private final JComboBox<OperationType> operation = EnumLabels.combo(OperationType.values());
-        private final JCheckBox stateChanging = new JCheckBox("State changing");
-        private final JCheckBox consumable = new JCheckBox("Consumable");
+        private final JCheckBox stateChanging = new dev.nquangit.corestra.ui.component.SwitchBox("State changing");
+        private final JCheckBox consumable = new dev.nquangit.corestra.ui.component.SwitchBox("Consumable");
         private final JTextField description = new JTextField(20);
         private final String initialRaw;
         private final StoredRequestTemplate base; // keeps the captured HTTP version and body bytes

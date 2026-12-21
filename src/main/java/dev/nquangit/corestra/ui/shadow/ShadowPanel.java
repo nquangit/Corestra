@@ -15,6 +15,7 @@ import dev.nquangit.corestra.ui.component.ChooserPopup;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.SegmentedControl;
+import dev.nquangit.corestra.ui.component.StatusPill;
 import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.component.SwitchBox;
 import dev.nquangit.corestra.ui.component.Toast;
@@ -24,9 +25,11 @@ import dev.nquangit.corestra.ui.component.UnsavedChanges;
 import javax.swing.*;
 import javax.swing.table.AbstractTableModel;
 import javax.swing.table.DefaultTableCellRenderer;
+import javax.swing.table.TableCellRenderer;
 import java.awt.*;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -54,12 +57,15 @@ public final class ShadowPanel extends JPanel implements UnsavedChanges, AutoClo
     private static final String RESULTS = "results";
     private static final String SETTINGS = "settings";
     private static final int FIXED_COLUMNS = 4;
+    static final String FILTER_ALL = "all";
+    static final String FILTER_SAME = "same";
+    static final String FILTER_DIFFERENT = "different";
 
     private final ShadowStore store;
     private final ShadowEngine engine;
     private final Supplier<ShadowConfig> load;
     private final Consumer<ShadowConfig> save;
-    private final Supplier<Map<String, String>> actorNames;
+    private final Supplier<List<ShadowSettingsForm.Actor>> actors;
     private final Destinations destinations;
     private final ShadowSettingsForm settings;
     private final SwitchBox enabled = new SwitchBox("Shadow replay");
@@ -70,9 +76,12 @@ public final class ShadowPanel extends JPanel implements UnsavedChanges, AutoClo
     private final JPanel body = new JPanel(cards);
     private final JTextField hostFilter = new JTextField(16);
     private final JComboBox<String> actorFilter = new JComboBox<>();
-    private final JCheckBox onlySame = new JCheckBox("Only same as original");
+    private final SegmentedControl<String> resultFilter = new SegmentedControl<String>()
+            .addSegment(FILTER_ALL, "All", "All replay results")
+            .addSegment(FILTER_SAME, "Same as original", "The chosen actor, or any actor, matched the original")
+            .addSegment(FILTER_DIFFERENT, "Different", "The chosen actor, or any actor, differed or was not sent");
     private final Model model = new Model();
-    private final JTable table = EmptyHint.table(model, "No replays yet. Turn Shadow replay on, tick actors in Settings, "
+    private final JTable table = EmptyHint.table(model, "No replays yet. Turn Shadow replay on, switch actors on in Settings, "
             + "then browse the target through Burp's Proxy.");
     private final MessageView originalRequest;
     private final MessageView originalResponse;
@@ -89,15 +98,15 @@ public final class ShadowPanel extends JPanel implements UnsavedChanges, AutoClo
     private IntConsumer unseenListener = count -> { };
 
     public ShadowPanel(ShadowStore store, ShadowEngine engine, Supplier<ShadowConfig> load, Consumer<ShadowConfig> save,
-                       Supplier<Map<String, String>> actorNames, MontoyaApi api, Destinations destinations) {
+                       Supplier<List<ShadowSettingsForm.Actor>> actors, MontoyaApi api, Destinations destinations) {
         super(new BorderLayout());
         this.store = Objects.requireNonNull(store);
         this.engine = Objects.requireNonNull(engine);
         this.load = Objects.requireNonNull(load);
         this.save = Objects.requireNonNull(save);
-        this.actorNames = Objects.requireNonNull(actorNames);
+        this.actors = Objects.requireNonNull(actors);
         this.destinations = Objects.requireNonNull(destinations);
-        settings = new ShadowSettingsForm(load, this::saveSettings, actorNames);
+        settings = new ShadowSettingsForm(load, this::saveSettings, actors);
         originalRequest = MessageView.request(api);
         originalResponse = MessageView.response(api);
         actorRequest = MessageView.request(api);
@@ -156,14 +165,13 @@ public final class ShadowPanel extends JPanel implements UnsavedChanges, AutoClo
             @Override public void changedUpdate(javax.swing.event.DocumentEvent e) { refresh(); }
         });
         actorFilter.addActionListener(e -> { if (!fillingFilter) refresh(); });
-        onlySame.setToolTipText("Rows where the chosen actor (or any actor) got the same status and body as the original");
-        onlySame.addActionListener(e -> refresh());
+        resultFilter.addChangeListener(value -> refresh());
         JPanel filters = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
         filters.add(new JLabel("Host"));
         filters.add(hostFilter);
         filters.add(new JLabel("Actor"));
         filters.add(actorFilter);
-        filters.add(onlySame);
+        filters.add(resultFilter);
 
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.setAutoCreateRowSorter(false);
@@ -196,9 +204,11 @@ public final class ShadowPanel extends JPanel implements UnsavedChanges, AutoClo
         actorSide.add(actorBar, BorderLayout.NORTH);
         actorSide.add(tabs(actorRequest, actorResponse), BorderLayout.CENTER);
         JPanel originalSide = new JPanel(new BorderLayout());
-        JLabel originalTitle = new JLabel("Original");
-        originalTitle.setBorder(BorderFactory.createEmptyBorder(6, 6, 5, 6));
-        originalSide.add(originalTitle, BorderLayout.NORTH);
+        JPanel originalBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
+        originalBar.add(new JLabel("Original"));
+        Dimension originalBarSize = originalBar.getPreferredSize();
+        originalBar.setPreferredSize(new Dimension(originalBarSize.width, actorBar.getPreferredSize().height));
+        originalSide.add(originalBar, BorderLayout.NORTH);
         originalSide.add(tabs(originalRequest, originalResponse), BorderLayout.CENTER);
         JSplitPane sideBySide = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, originalSide, actorSide);
         sideBySide.setResizeWeight(0.5);
@@ -252,7 +262,8 @@ public final class ShadowPanel extends JPanel implements UnsavedChanges, AutoClo
     /** Rebuilds columns (actors of the settings), rows (filters) and the actor filter; keeps the selected row. */
     void refresh() {
         ShadowConfig config = load.get();
-        Map<String, String> names = actorNames.get();
+        Map<String, String> names = new LinkedHashMap<>();
+        actors.get().forEach(actor -> names.put(actor.id(), actor.name()));
         if (!config.actors().equals(columnActors)) {
             columnActors = config.actors();
             Object picked = actorFilter.getSelectedItem();
@@ -272,8 +283,8 @@ public final class ShadowPanel extends JPanel implements UnsavedChanges, AutoClo
         for (ShadowStore.Row row : store.rows().reversed()) { // newest first
             if (!host.isEmpty() && !row.host().toLowerCase(Locale.ROOT).contains(host)) continue;
             if (actor != null && !row.results().containsKey(actor)) continue;
-            if (onlySame.isSelected() && row.results().values().stream().noneMatch(result ->
-                    (actor == null || result.actorId().equals(actor)) && result.marker() == ShadowStore.Marker.SAME)) continue;
+            if (!FILTER_ALL.equals(resultFilter.getSelected()) && row.results().values().stream().noneMatch(result ->
+                    (actor == null || result.actorId().equals(actor)) && matchesFilter(result.marker()))) continue;
             shown.add(row);
         }
         model.rows(shown);
@@ -288,6 +299,11 @@ public final class ShadowPanel extends JPanel implements UnsavedChanges, AutoClo
         if (isShowing()) markSeen();
         unseenListener.accept(unseen());
         showDetail();
+    }
+
+    private boolean matchesFilter(ShadowStore.Marker marker) {
+        return FILTER_SAME.equals(resultFilter.getSelected()) ? marker == ShadowStore.Marker.SAME
+                : marker != ShadowStore.Marker.SAME && marker != ShadowStore.Marker.PENDING;
     }
 
     private void refreshStats() {
@@ -427,23 +443,31 @@ public final class ShadowPanel extends JPanel implements UnsavedChanges, AutoClo
     }
 
     /** Actor cells: marker symbol, status and length, coloured by marker (no verdict). */
-    private static final class MarkerRenderer extends DefaultTableCellRenderer {
+    private static final class MarkerRenderer implements TableCellRenderer {
+        private final DefaultTableCellRenderer normal = new DefaultTableCellRenderer();
+        private final StatusPill pill = new StatusPill("", UiPalette.Tone.MUTED);
+
         @Override
         public Component getTableCellRendererComponent(JTable table, Object value, boolean selected, boolean focus, int row, int column) {
-            String text = value instanceof ShadowStore.Result result ? text(result) : String.valueOf(value);
-            super.getTableCellRendererComponent(table, text, selected, focus, row, column);
-            setToolTipText(value instanceof ShadowStore.Result result ? result.actorName() + ": " + result.marker()
-                    + (result.error() == null ? "" : " (" + result.error() + ")") : null);
-            if (!selected && value instanceof ShadowStore.Result result) setForeground(tone(result.marker()).foreground());
-            else if (!selected) setForeground(table.getForeground());
-            return this;
+            if (!(value instanceof ShadowStore.Result result)) {
+                return normal.getTableCellRendererComponent(table, value, selected, focus, row, column);
+            }
+            pill.setFont(table.getFont());
+            pill.setOpaque(true);
+            pill.setBackground(selected ? table.getSelectionBackground() : table.getBackground());
+            pill.setText(text(result));
+            pill.setTone(tone(result.marker()));
+            pill.setToolTipText(dev.nquangit.corestra.ui.component.Tooltips.text(result.actorName() + ": "
+                    + result.marker() + (result.error() == null ? "" : " (" + result.error() + ")")));
+            return pill;
         }
 
+        /** Marker symbol, then the actor's status and length (what the user compares); the tooltip names the marker. */
         private static String text(ShadowStore.Result result) {
             ShadowStore.Message message = result.message();
             return switch (result.marker()) {
-                case PENDING -> "…";
-                case FAILED -> "! " + (result.error() == null ? "not sent" : result.error());
+                case PENDING -> "… Pending";
+                case FAILED -> "! Not sent";
                 default -> result.marker().symbol() + " " + message.status() + " · " + message.length();
             };
         }

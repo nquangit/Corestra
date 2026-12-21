@@ -26,6 +26,7 @@ import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.Section;
 import dev.nquangit.corestra.ui.component.SegmentedControl;
 import dev.nquangit.corestra.ui.component.StyledButton;
+import dev.nquangit.corestra.ui.component.SwitchBox;
 import dev.nquangit.corestra.ui.component.UiPalette;
 import dev.nquangit.corestra.ui.component.WrapLayout;
 import dev.nquangit.corestra.ui.component.WrappedText;
@@ -37,9 +38,7 @@ import java.awt.*;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -64,7 +63,7 @@ public final class GlobalRetryPanel extends JPanel implements dev.nquangit.cores
     private boolean updating;
 
     // Top bar
-    private final JCheckBox masterEnabled = new JCheckBox("Enable global retry");
+    private final JCheckBox masterEnabled = new SwitchBox("Enable global retry");
     private final JLabel status = new JLabel(" ");
 
     // Profiles
@@ -75,9 +74,9 @@ public final class GlobalRetryPanel extends JPanel implements dev.nquangit.cores
 
     // Profile form
     private final JTextField profileName = new JTextField(24);
-    private final JCheckBox profileEnabled = new JCheckBox("Profile enabled");
-    private final Map<String, JCheckBox> tools = new LinkedHashMap<>();
-    private final JCheckBox scopeOnly = new JCheckBox("Only requests in Burp's target scope");
+    private final JCheckBox profileEnabled = new SwitchBox("Profile enabled");
+    final ChipField tools = ChipField.toggle(RetryProfile.SUPPORTED_TOOLS).casing(ChipValues.Case.UPPER).labels(ChipField::titleCase);
+    private final JCheckBox scopeOnly = new SwitchBox("Only requests in Burp's target scope");
     private final RegexField hostPattern = new RegexField(28);
     private final RegexField pathPattern = new RegexField(28);
     private final ChipField methods = ChipField.toggle(List.of("GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"))
@@ -86,9 +85,9 @@ public final class GlobalRetryPanel extends JPanel implements dev.nquangit.cores
     private final JSpinner baseDelay = new JSpinner(new SpinnerNumberModel(1_000L, 0L, RetryProfile.MAX_DELAY_MILLIS, 100L));
     private final JSpinner maxDelay = new JSpinner(new SpinnerNumberModel(30_000L, 0L, RetryProfile.MAX_DELAY_MILLIS, 1_000L));
     private final JSpinner multiplier = new JSpinner(new SpinnerNumberModel(2.0, 1.0, 10.0, 0.5));
-    private final JCheckBox retryAfter = new JCheckBox("Honor Retry-After header (when the rule has no fixed delay)");
+    private final JCheckBox retryAfter = new SwitchBox("Honor Retry-After header (when the rule has no fixed delay)");
     private final JSpinner budget = new JSpinner(new SpinnerNumberModel(60, 1, (int) (RetryProfile.MAX_DELAY_MILLIS / 1000), 5));
-    private final JCheckBox cooldown = new JCheckBox("Host cooldown: hold other requests to a host while it is being retried");
+    private final JCheckBox cooldown = new SwitchBox("Host cooldown: hold other requests to a host while it is being retried");
 
     // Rules
     private final RuleTableModel ruleTableModel = new RuleTableModel();
@@ -96,13 +95,13 @@ public final class GlobalRetryPanel extends JPanel implements dev.nquangit.cores
 
     // Rule form
     private final JTextField ruleName = new JTextField(24);
-    private final JCheckBox ruleEnabled = new JCheckBox("Rule enabled");
+    private final JCheckBox ruleEnabled = new SwitchBox("Rule enabled");
     private final SegmentedControl<RetryRule.Action> ruleAction = new SegmentedControl<RetryRule.Action>()
             .addSegment(RetryRule.Action.RETRY, "Retry", "Wait, then resend the request")
             .addSegment(RetryRule.Action.STOP, "Stop", "Deliver the response as-is and stop evaluating rules");
-    private final JCheckBox ownDelay = new JCheckBox("Fixed delay");
+    private final JCheckBox ownDelay = new SwitchBox("Fixed delay");
     private final JSpinner ruleDelay = new JSpinner(new SpinnerNumberModel(1_000L, 0L, RetryProfile.MAX_DELAY_MILLIS, 100L));
-    private final JCheckBox ownMaxRetries = new JCheckBox("Max retries");
+    private final JCheckBox ownMaxRetries = new SwitchBox("Max retries");
     private final JSpinner ruleMaxRetries = new JSpinner(new SpinnerNumberModel(3, 1, RetryProfile.MAX_RETRIES, 1));
     private final JComboBox<RetryRule.Highlight> ruleHighlight = EnumLabels.combo(RetryRule.Highlight.values());
     private final ConditionGroups<ConditionDraft> conditionGroups = new ConditionGroups<>(
@@ -131,14 +130,8 @@ public final class GlobalRetryPanel extends JPanel implements dev.nquangit.cores
     public GlobalRetryPanel(ProjectSettingsRepository repository) {
         super(new BorderLayout(0, 6));
         this.repository = Objects.requireNonNull(repository, "repository");
-        for (String tool : RetryProfile.SUPPORTED_TOOLS) {
-            JCheckBox box = new JCheckBox(tool);
-            if (tool.equals("SCANNER")) {
-                box.setToolTipText(Tooltips.text("Retry waits add to the measured response time and can cause false positives"
-                        + " in time-based checks (e.g. blind SQLi)."));
-            }
-            tools.put(tool, box);
-        }
+        tools.setToolTipText(Tooltips.text("SCANNER: retry waits add to the measured response time and can cause false positives"
+                + " in time-based checks (e.g. blind SQLi)."));
         setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
         add(topBar(), BorderLayout.NORTH);
         JPanel editor = new JPanel(new BorderLayout(0, 4));
@@ -287,8 +280,6 @@ public final class GlobalRetryPanel extends JPanel implements dev.nquangit.cores
     }
 
     private JPanel scopeTab() {
-        JPanel toolRow = new JPanel(new WrapLayout(FlowLayout.LEFT, 6, 0));
-        tools.values().forEach(toolRow::add);
         hostPattern.setToolTipText("Regex, full match against the host. Blank = any host.");
         hostPattern.setMode(RegexEval.Mode.MATCHES);
         hostPattern.setSamples(() -> List.of(testHost.getText()));
@@ -299,7 +290,7 @@ public final class GlobalRetryPanel extends JPanel implements dev.nquangit.cores
         budget.setToolTipText("The Burp tool's thread waits meanwhile; unloading the extension releases it.");
         Form coverage = new Form();
         coverage.row("Name:", inline(profileName, profileEnabled));
-        coverage.row("Tools:", toolRow);
+        coverage.row("Tools:", tools);
         coverage.span(scopeOnly);
         coverage.row("Host regex:", hostPattern);
         coverage.row("Path regex:", pathPattern);
@@ -513,7 +504,7 @@ public final class GlobalRetryPanel extends JPanel implements dev.nquangit.cores
             if (profile != null) {
                 profileName.setText(profile.name());
                 profileEnabled.setSelected(profile.enabled());
-                tools.forEach((tool, box) -> box.setSelected(profile.toolTypes().contains(tool)));
+                tools.setValues(profile.toolTypes());
                 scopeOnly.setSelected(profile.burpScopeOnly());
                 hostPattern.setText(profile.hostPattern());
                 pathPattern.setText(profile.pathPattern());
@@ -613,7 +604,7 @@ public final class GlobalRetryPanel extends JPanel implements dev.nquangit.cores
         if (profileIndex < 0 || profileIndex >= profiles.size()) return null;
         RetryProfile current = profiles.get(profileIndex);
         return new RetryProfile(current.id(), profileName.getText(), profileEnabled.isSelected(),
-                tools.entrySet().stream().filter(entry -> entry.getValue().isSelected()).map(Map.Entry::getKey).toList(),
+                tools.getValues(),
                 scopeOnly.isSelected(), hostPattern.getText(), pathPattern.getText(), methods.getValues(),
                 profileRules, ((Number) maxRetries.getValue()).intValue(), ((Number) baseDelay.getValue()).longValue(),
                 ((Number) maxDelay.getValue()).longValue(), ((Number) multiplier.getValue()).doubleValue(),
@@ -745,7 +736,7 @@ public final class GlobalRetryPanel extends JPanel implements dev.nquangit.cores
                 maxRetries, baseDelay, maxDelay, multiplier, retryAfter, budget, cooldown)) {
             component.setEnabled(enabled);
         }
-        tools.values().forEach(box -> box.setEnabled(enabled));
+        tools.setEnabled(enabled);
     }
 
     private static void setEnabledDeep(Container container, boolean enabled) {

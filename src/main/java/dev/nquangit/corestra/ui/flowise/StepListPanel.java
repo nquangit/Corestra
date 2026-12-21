@@ -744,7 +744,7 @@ public final class StepListPanel extends JPanel {
     }
 
     private JCheckBox enableBox(FlowStep step) {
-        JCheckBox enableBox = new JCheckBox();
+        JCheckBox enableBox = new dev.nquangit.corestra.ui.component.SwitchBox();
         enableBox.setSelected(step.enabled());
         enableBox.setOpaque(false);
         enableBox.setFocusPainted(false);

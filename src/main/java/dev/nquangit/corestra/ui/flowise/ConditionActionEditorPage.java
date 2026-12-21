@@ -64,7 +64,7 @@ final class ConditionActionEditorPage extends JPanel {
     final String ruleId;
     private final String id;
     private final JTextField name = new JTextField(8);
-    private final JCheckBox enabled = new JCheckBox("Enabled");
+    private final JCheckBox enabled = new dev.nquangit.corestra.ui.component.SwitchBox("Enabled");
     private final SegmentedControl<ConditionMatchPolicy> matchPolicy = new SegmentedControl<ConditionMatchPolicy>()
             .addSegment(ConditionMatchPolicy.ALL, "All", "Every enabled condition must match (AND)")
             .addSegment(ConditionMatchPolicy.ANY, "Any", "At least one enabled condition matches (OR)");

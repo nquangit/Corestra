@@ -43,6 +43,28 @@ class FlowWorkspacePopOutTest {
         ObjectFactoryLocator.FACTORY = previous;
     }
 
+    @Test void flowSettingsShowsTheFlowViewOnAnEmptyFlow() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var persistence = FlowisePerformanceTest.persistence();
+            var controller = new FlowWorkspaceController(
+                    new FlowRepository(persistence, new FlowSerializer(), new PersistenceMigrationService()));
+            FlowDefinition empty = new FlowDefinition("E", "E", "", true, List.of(),
+                    dev.nquangit.corestra.flow.FlowRuleSet.empty(), dev.nquangit.corestra.flow.AggregationPlan.disabled(),
+                    dev.nquangit.corestra.flow.FlowTriggerConfig.none());
+            controller.addFlow(empty);
+            controller.setActiveFlow(empty);
+            var workspace = new FlowWorkspacePanel(controller, FlowisePerformanceTest.api(persistence), null, new FlowExecutionLog());
+            Component view = field(workspace, "viewRegion");
+            assertFalse(view.isVisible(), "empty flow: the capture card is shown");
+
+            controller.showFlowSettings(true);
+            assertTrue(view.isVisible(), "Flow settings opens over the flow view");
+
+            controller.showFlowSettings(false);
+            assertFalse(view.isVisible(), "closed: back to the capture card");
+        });
+    }
+
     @Test void popOutMovesTheTabsToOneWindowAndDocksThemBack() throws Exception {
         List<PopOutWindow> windows = new ArrayList<>();
         CollapsibleTabs[] split0 = new CollapsibleTabs[1];

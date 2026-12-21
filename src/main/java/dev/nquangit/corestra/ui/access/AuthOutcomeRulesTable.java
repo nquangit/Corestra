@@ -199,7 +199,7 @@ public final class AuthOutcomeRulesTable extends JPanel {
     private final class RowEditor extends JPanel {
         private final Consumer<Row> edited;
         private Row row;
-        private final JCheckBox on = new JCheckBox();
+        private final JCheckBox on = new dev.nquangit.corestra.ui.component.SwitchBox();
         private final JComboBox<AuthRuleType> type = EnumLabels.combo(AuthOutcomeRows.TYPES);
         private final JTextField selector = new JTextField(14);
         private final JComboBox<StepConditionOperator> operator = EnumLabels.combo(StepConditionOperator.values());

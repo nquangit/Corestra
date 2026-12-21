@@ -539,10 +539,10 @@ public final class CorestraBootstrap {
         // Burp user preferences (not project data): off by default, shared by every project.
         String updatePref = dev.nquangit.corestra.update.UpdateChecker.ENABLED_PREFERENCE;
         boolean checkUpdates = Boolean.TRUE.equals(api.persistence().preferences().getBoolean(updatePref));
-        javax.swing.JCheckBox updateToggle = new javax.swing.JCheckBox(
+        javax.swing.JCheckBox updateToggle = new dev.nquangit.corestra.ui.component.SwitchBox(
                 "Check for Corestra updates on startup (one request to github.com)", checkUpdates);
         updateToggle.addActionListener(e -> api.persistence().preferences().setBoolean(updatePref, updateToggle.isSelected()));
-        javax.swing.JCheckBox freshCodesToggle = new javax.swing.JCheckBox(
+        javax.swing.JCheckBox freshCodesToggle = new dev.nquangit.corestra.ui.component.SwitchBox(
                 "TOTP: wait for a fresh code instead of resending one already used (servers reject reused codes)",
                 freshCodes);
         freshCodesToggle.addActionListener(e -> {
@@ -561,7 +561,7 @@ public final class CorestraBootstrap {
         javax.swing.JPanel totpOffsetRow = new javax.swing.JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 4, 0));
         totpOffsetRow.add(new javax.swing.JLabel("TOTP clock offset (seconds added to system time; 0 = use system time):"));
         totpOffsetRow.add(totpOffsetSpinner);
-        javax.swing.JCheckBox jwtExpiryToggle = new javax.swing.JCheckBox(
+        javax.swing.JCheckBox jwtExpiryToggle = new dev.nquangit.corestra.ui.component.SwitchBox(
                 "Re-authenticate shortly before an extracted JWT expires (exp claim; never later than the configured TTL)",
                 jwtExpiry);
         jwtExpiryToggle.addActionListener(e -> {
@@ -569,7 +569,7 @@ public final class CorestraBootstrap {
             api.persistence().preferences().setBoolean(jwtExpiryPref, selected);
             dev.nquangit.corestra.http.transform.JwtExpiry.setEnabled(selected);
         });
-        javax.swing.JCheckBox debugHeadersToggle = new javax.swing.JCheckBox(
+        javax.swing.JCheckBox debugHeadersToggle = new dev.nquangit.corestra.ui.component.SwitchBox(
                 "Debug: add X-Corestra-Session headers to live responses (profile used, bind, rules, re-login)",
                 debugHeaders);
         debugHeadersToggle.addActionListener(e -> {
@@ -736,9 +736,9 @@ public final class CorestraBootstrap {
                 new dev.nquangit.corestra.shadow.ShadowDecider.Deduper(), Clock.systemUTC()));
         var shadowPanel = new dev.nquangit.corestra.ui.shadow.ShadowPanel(shadowStore, shadowEngine, shadowConfig,
                 config -> settingsRepo.save(settingsRepo.load().withShadow(config)), () -> {
-                    java.util.Map<String, String> names = new java.util.LinkedHashMap<>();
-                    accessRepository.authProfiles().forEach(profile -> names.put(profile.id(), profile.name()));
-                    return names;
+                    return accessRepository.authProfiles().stream().map(profile ->
+                            new dev.nquangit.corestra.ui.shadow.ShadowSettingsForm.Actor(profile.id(), profile.name(),
+                                    profile.role(), profile.enabled(), profile.anonymous())).toList();
                 }, api, new dev.nquangit.corestra.ui.shadow.ShadowPanel.Destinations() {
                     @Override
                     public void repeater(dev.nquangit.corestra.shadow.ShadowStore.Row row, byte[] request, String tabName) {

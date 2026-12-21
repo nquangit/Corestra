@@ -143,10 +143,10 @@ public final class SessionHandlerPanel extends JPanel {
     };
     private volatile java.util.function.Consumer<String> authProfileOpener;
     private final JTextField nameField = new JTextField();
-    private final JCheckBox enabledCheck = new JCheckBox("Enabled");
+    private final JCheckBox enabledCheck = new dev.nquangit.corestra.ui.component.SwitchBox("Enabled");
     /** Editor tabs, or the read-only card of an Auth Provider's Anonymous Session profile. */
     private final JPanel editorCards = new JPanel(new java.awt.CardLayout());
-    final JCheckBox anonymousEnabled = new JCheckBox("Enabled");
+    final JCheckBox anonymousEnabled = new dev.nquangit.corestra.ui.component.SwitchBox("Enabled");
     private final WrappedText anonymousText = new WrappedText("", 620);
     private final JComboBox<AuthSourceMode> authSourceCombo = EnumLabels.combo(AuthSourceMode.values());
     private final JComboBox<AuthProfileOption> linkedAuthProfileCombo = new JComboBox<>();
@@ -161,9 +161,9 @@ public final class SessionHandlerPanel extends JPanel {
     private final WrappedText linkedReloginHint = new WrappedText("");
     private final JButton openProviderButton = StyledButton.neutral("Open Auth Provider →");
     private final JComboBox<SessionScopeMode> scopeModeCombo = EnumLabels.combo(SessionScopeMode.values());
-    private final JCheckBox schedulerEnabledCheck = new JCheckBox("Scheduled re-auth");
+    private final JCheckBox schedulerEnabledCheck = new dev.nquangit.corestra.ui.component.SwitchBox("Scheduled re-auth");
     private final JSpinner schedulerIntervalSpinner = new JSpinner(new SpinnerNumberModel(300L, 1L, Long.MAX_VALUE, 30L));
-    private final JCheckBox schedulerStartupCheck = new JCheckBox("Run at startup");
+    private final JCheckBox schedulerStartupCheck = new dev.nquangit.corestra.ui.component.SwitchBox("Run at startup");
     private final JLabel nextRunLabel = new JLabel(" ");
     private Supplier<SessionSchedulerSnapshot> schedulerSnapshot = () -> null;
     private Consumer<String> providerOpener;
@@ -335,6 +335,16 @@ public final class SessionHandlerPanel extends JPanel {
                 .remove("Delete profile", this::deleteSelectedProfile)
                 .clearAll("session profiles", this::deleteAllProfiles)
                 .install();
+        dev.nquangit.corestra.ui.component.EnabledToggle.install(profileList, "Session profile", () -> true, "",
+                index -> index < 0 || index >= profileListModel.getSize() ? java.util.Optional.empty()
+                        : java.util.Optional.of(toggleRow(profileListModel.getElementAt(index))),
+                (index, point) -> {
+                    java.awt.Rectangle cell = profileList.getCellBounds(index, index);
+                    int fh = dev.nquangit.corestra.ui.component.ActorAvatar.geometryFontHeight(profileList);
+                    return dev.nquangit.corestra.ui.component.ActorAvatar.switchHit(
+                            ProfileCellRenderer.switchBounds(cell.width, profileList.getVisibleRect().width, cell.height, fh), fh, point);
+                },
+                profileList::repaint);
 
         JPanel side = new JPanel(new BorderLayout(0, 4));
         side.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 4));
@@ -1130,6 +1140,16 @@ public final class SessionHandlerPanel extends JPanel {
                 actor == null || actor.role().isBlank() ? profile.name() : actor.role(), diameter);
     }
 
+    /** List switch row: off asks first; the saved profile comes back through the profile event (syncSavedElsewhere). */
+    private dev.nquangit.corestra.ui.component.EnabledToggle.Row toggleRow(SessionProfile shown) {
+        SessionProfile current = sessionManager.profiles().stream().filter(p -> p.id().equals(shown.id())).findFirst()
+                .orElse(shown);
+        return dev.nquangit.corestra.ui.component.EnabledToggle.row(current.name(), current.enabled(),
+                () -> List.of("Live requests in its scope go out without this session",
+                        "Scheduled re-authentication for it stops"),
+                value -> sessionManager.saveProfile(current.withEnabled(value)));
+    }
+
     final class ProfileCellRenderer extends JComponent implements ListCellRenderer<SessionProfile>,
             dev.nquangit.corestra.ui.component.PaintedHints.Source {
         enum State { ON, ON_VIA_BIND, OFF }
@@ -1142,6 +1162,8 @@ public final class SessionHandlerPanel extends JPanel {
         private String statusText = "";
         private UiPalette.Tone statusTone = UiPalette.Tone.MUTED;
         private State state = State.ON;
+        private boolean switchOn = true;
+        private boolean listEnabled = true;
         private Color nameColor = UiPalette.text();
         private Color chipForeground = UiPalette.muted();
         private Color chipBackground = UiPalette.Tone.MUTED.background();
@@ -1156,6 +1178,8 @@ public final class SessionHandlerPanel extends JPanel {
                 SessionProfile profile, int index, boolean isSelected, boolean cellHasFocus) {
             nameText = profile == null ? "" : profile.name();
             String target = profile == null ? "" : sessionManager.boundTarget(profile.id()).map(SessionProfile::name).orElse("");
+            switchOn = profile == null || profile.enabled();
+            listEnabled = list.isEnabled();
             state = profile == null || profile.enabled() ? State.ON
                     : sessionManager.effectivelyEnabled(profile) ? State.ON_VIA_BIND : State.OFF;
             if (!target.isEmpty()) {
@@ -1217,11 +1241,17 @@ public final class SessionHandlerPanel extends JPanel {
             return state;
         }
 
+        /** The painted switch at the right edge of the visible part of a cell; paint and hit test both use it. */
+        static java.awt.Rectangle switchBounds(int cellWidth, int visibleWidth, int cellHeight, int fontHeight) {
+            int width = visibleWidth > 0 ? Math.min(cellWidth, visibleWidth) : cellWidth;
+            return dev.nquangit.corestra.ui.component.ActorAvatar.switchBounds(width, cellHeight, fontHeight);
+        }
+
         @Override
         public Dimension getPreferredSize() {
             java.awt.FontMetrics name = getFontMetrics(getFont());
             int diameter = Math.round(name.getHeight() * 1.9f);
-            int width = name.getHeight() + diameter + name.stringWidth(nameText);
+            int width = name.getHeight() * 3 + diameter + name.stringWidth(nameText);
             if (!chipText.isEmpty()) width += name.getHeight() + getFontMetrics(chipFont).stringWidth(chipText);
             return new Dimension(width, Math.round(name.getHeight() * 2.5f));
         }
@@ -1239,7 +1269,10 @@ public final class SessionHandlerPanel extends JPanel {
                 int fh = baseMetrics.getHeight();
                 int pad = Math.max(4, fh / 3);
                 int gap = Math.max(5, fh / 3);
-                int limit = Math.min(getWidth(), visibleWidth) - pad;
+                java.awt.Rectangle toggle = switchBounds(getWidth(), visibleWidth == Integer.MAX_VALUE ? 0 : visibleWidth,
+                        getHeight(), fh);
+                dev.nquangit.corestra.ui.component.ActorAvatar.paintSwitch(g, switchOn, listEnabled, toggle);
+                int limit = toggle.x - gap;
                 int avatarX = pad;
                 int avatarY = (getHeight() - avatar.getIconHeight()) / 2;
                 avatar.paintIcon(this, g, avatarX, avatarY);
@@ -2441,7 +2474,8 @@ public final class SessionHandlerPanel extends JPanel {
             List<String> selected = splitTools(value);
             java.util.LinkedHashSet<String> options = new java.util.LinkedHashSet<>(List.of(COMMON_TOOL_TYPES));
             options.addAll(selected);
-            ChipField chips = ChipField.toggle(List.copyOf(options)).casing(dev.nquangit.corestra.ui.component.ChipValues.Case.UPPER);
+            ChipField chips = ChipField.toggle(List.copyOf(options)).casing(dev.nquangit.corestra.ui.component.ChipValues.Case.UPPER)
+                    .labels(ChipField::titleCase);
             chips.setValues(selected);
             JLabel hint = new JLabel(selected.isEmpty() ? "No tool picked = all tools" : " ");
             chips.addChangeListener(values -> {

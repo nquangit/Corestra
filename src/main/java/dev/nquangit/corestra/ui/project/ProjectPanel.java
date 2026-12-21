@@ -96,7 +96,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
     private final JLabel storageUsageLabel = new JLabel(" ");
     private final JRadioButton standardSendRadio = new JRadioButton("Standard");
     private final JRadioButton proxyPipelineRadio = new JRadioButton("Proxy Pipeline");
-    private final javax.swing.JCheckBox organizerLogBox = new javax.swing.JCheckBox(
+    private final javax.swing.JCheckBox organizerLogBox = new dev.nquangit.corestra.ui.component.SwitchBox(
             "Copy requests sent by Flowise and Manual Testing runs to Burp Organizer");
     // Per-host request throttle of Access runs, races and Manual Testing sends (0 = off).
     private final javax.swing.JSpinner throttleConcurrent = new javax.swing.JSpinner(

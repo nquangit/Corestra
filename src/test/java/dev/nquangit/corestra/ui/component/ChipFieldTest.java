@@ -14,6 +14,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ChipFieldTest {
     @Test
+    void labelsChangeOnlyTheChipText() {
+        ChipField field = ChipField.toggle(List.of("PROXY", "REPEATER")).labels(ChipField::titleCase);
+        field.setValues(List.of("PROXY"));
+        assertEquals("Proxy", ((AbstractButton) field.getComponent(0)).getText());
+        ((AbstractButton) field.getComponent(1)).doClick();
+        assertEquals(List.of("PROXY", "REPEATER"), field.getValues());
+    }
+
+    @Test
     void toggleChipsFollowOptionOrderAndNotifyOnClick() {
         ChipField field = ChipField.toggle(List.of("GET", "HEAD", "POST")).casing(ChipValues.Case.UPPER);
         List<List<String>> events = new ArrayList<>();

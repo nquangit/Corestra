@@ -58,7 +58,7 @@ public final class LiveTrafficPanel extends JPanel implements javax.swing.Scroll
             .addSegment(LiveResendPolicy.NotReady.DROP, "Drop", "The request is dropped; nothing reaches the target")
             .addSegment(LiveResendPolicy.NotReady.SEND, "Send anyway",
                     "The request goes out with whatever identity it carries (captured or stale), with a WARN in Log");
-    private final JCheckBox stripIdentity = new JCheckBox("Strip captured identity before injecting this user's session");
+    private final JCheckBox stripIdentity = new SwitchBox("Strip captured identity before injecting this user's session");
     private final JComponent stripSection;
     private final JPanel chipsHolder = new JPanel(new BorderLayout());
     private final JLabel methodsNote = muted(" ");
@@ -472,7 +472,7 @@ public final class LiveTrafficPanel extends JPanel implements javax.swing.Scroll
                 return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
             }
         };
-        final JCheckBox on = new JCheckBox();
+        final JCheckBox on = new SwitchBox();
         final JTextField text;
         final JComponent field;
         final JComboBox<Kind> kind = new JComboBox<>(Kind.values());
