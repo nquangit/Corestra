@@ -399,6 +399,17 @@ public final class AccessUiController {
         return flowUpdater != null;
     }
 
+    /** Whether whoami checks can be sent from here (a runner is wired). */
+    public boolean canCheckWhoami() {
+        return runner != null;
+    }
+
+    /** Logs {@code profileId} in when needed and sends {@code provider}'s whoami request as it. Call off the EDT. */
+    public dev.nquangit.corestra.access.runner.SingleAccessTestRunner.WhoamiResult checkWhoami(String profileId, AuthProvider provider) {
+        if (runner == null) throw new IllegalStateException("Whoami checks are not available in this UI context");
+        return runner.checkWhoami(profileId, provider, repository.snapshot(), Map.of());
+    }
+
     /** Installs how a new Flowise flow is added (bootstrap: the Flowise controller); null = templates unavailable. */
     public void setFlowAdder(Consumer<FlowDefinition> adder) {
         this.flowAdder = adder;
@@ -1491,7 +1502,7 @@ public final class AccessUiController {
                 Duplicates.copyName(p.name(), repository.authProviders().stream().map(AuthProvider::name).toList()),
                 p.description(), p.enabled(), p.loginFlowId(), p.refreshFlowId(), p.validateFlowId(),
                 p.injectionRules(), p.successRules(), p.failureRules(), p.fallbackPolicy(), p.targetRetryPolicy(),
-                p.stateTtlSeconds(), p.keepAlive(), p.liveExtractRules(), p.liveResend());
+                p.stateTtlSeconds(), p.keepAlive(), p.liveExtractRules(), p.liveResend(), p.whoami());
         repository.insertAuthProviderAfter(p.id(), copy);
         ensureAnonymousProfile(copy);
         return copy;

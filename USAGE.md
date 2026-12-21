@@ -460,6 +460,8 @@ Provider injection currently supports headers, individual cookies, and query par
 
 Use `403` as an auth failure signal only when the application truly uses it for expired authentication. If `403` means a correct authorization denial, adding it as an auth failure rule can cause an unnecessary refresh/login and retry. When the final target response (after the retry, or with `NO_RETRY`) still matches a failure rule, the row verdict is `REVIEW` "Actor session invalid": a dead session never counts as a correct deny. A manual actor that gets `401` on a DENY row is `REVIEW` too.
 
+
+**Whoami check (Check > Whoami).** An optional raw request (e.g. `GET /api/me HTTP/1.1` plus headers) and **Target** (`https://host[:port]`; empty = the full URL on the first line or the `Host` header). It is sent as the actor: this provider's injection and the actor's Auth State are applied, `{{auth.*}}` / `{{credentials.*}}` are rendered. **Whoami succeeded** cards work like success rules; with no card any 2xx passes. When set, the Access pre-run actor check sends it instead of the validate flow (logging in again once when it fails). **▶ Check now as** an Auth Profile saves the provider, logs that profile in when needed, sends the request and shows the status, the reason and the start of the body (also in the Log). Clear the request to remove the check.
 Do not store real production credentials in shared exports. Use sanitized export when sharing projects.
 
 ## 8. Authentication: Auth Profiles
@@ -726,7 +728,7 @@ Run a plan:
 5. Start the run.
 6. Use **Stop** if needed.
 
-Before the first row of a live plan (not a dry run), Corestra checks each actor of the selected rows once: it logs in when needed, then runs the provider's validate flow when there is one, logging in again once if validation fails. Anonymous and manual actors are not checked. An actor that still fails gets a warning toast and a log entry before any row runs, and its rows are recorded `SKIPPED` / `NOT_RUN` with the reason ("actor \"Bob\" failed the pre-run check (login failed: …)") instead of being sent with a dead session. These rows never trip stop-on-first-error.
+Before the first row of a live plan (not a dry run), Corestra checks each actor of the selected rows once: it logs in when needed, then sends the provider's **whoami** request when it has one (Auth Provider > Check > Whoami), else runs its validate flow, logging in again once if the check fails. Anonymous and manual actors are not checked. An actor that still fails gets a warning toast and a log entry before any row runs, and its rows are recorded `SKIPPED` / `NOT_RUN` with the reason ("actor \"Bob\" failed the pre-run check (login failed: …)") instead of being sent with a dead session. These rows never trip stop-on-first-error.
 
 Plan runs use a snapshot of configuration captured at start. Mid-run edits do not alter queued rows.
 

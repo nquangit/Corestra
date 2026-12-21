@@ -150,6 +150,8 @@ Failure rule: STATUS_CODE / 401
 
 Validate flow nhận auth state của profile. Nó có thể dùng Inject Rule trong chính flow với `auth.accessToken` hoặc `auth.sessionId`.
 
+**Whoami thay cho validate flow (Access pre-run check).** Auth Provider > **Check > Whoami**: nhập request thô (ví dụ `GET /api/me HTTP/1.1` + header) và **Target** (`https://host[:port]`; để trống thì lấy từ URL đầy đủ ở dòng đầu hoặc header `Host`). Request được gửi như actor: áp injection của provider và Auth State của actor, render `{{auth.*}}`/`{{credentials.*}}`. Card "Whoami succeeded" giống success rule; không có card nào thì mọi status 2xx là đạt. Khi provider có whoami, bước kiểm tra actor trước plan Access dùng nó (lỗi thì login lại một lần rồi gửi lại) thay vì validate flow. **▶ Check now as** (chọn Auth Profile) lưu provider, login khi cần, gửi whoami rồi hiện status, lý do và đoạn đầu body (cũng ghi vào Log). Xoá hết nội dung request = tắt whoami.
+
 ## 11. Anonymous actor
 
 Tạo manual profile `Anonymous`, không nhập headers/cookies/variables. Dùng profile này cho Matrix row cần xác nhận endpoint có chặn unauthenticated request.

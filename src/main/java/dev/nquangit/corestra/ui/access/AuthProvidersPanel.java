@@ -247,6 +247,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
             }
         }, form::setLocked);
         form.testLogin(controller, savedId, () -> drawer[0].saveIfChanged(form.header()));
+        form.checkWhoami(controller, savedId, () -> drawer[0].saveIfChanged(form.header()));
         EnabledToggle.confirmUntick(form.enabled, () -> savedId[0].isEmpty() || !stored[0].enabled() ? null
                 : EnabledToggle.disableMessage("Auth Provider", stored[0].name(), disableConsequences(controller, savedId[0])));
         int iconSize = Math.round(anchor.getFontMetrics(anchor.getFont()).getHeight() * 1.5f);
@@ -460,6 +461,13 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
         private final JPanel header = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         private final JComboBox<ProfileOption> testProfile = new JComboBox<>();
         private final JButton testLogin = StyledButton.success("▶ Test login as…");
+        private final JTextField whoamiTarget = new JTextField(28);
+        private final JTextArea whoamiRequest = new JTextArea(6, 60);
+        private final AuthOutcomeRulesTable whoamiRules;
+        private final JComboBox<ProfileOption> whoamiProfile = new JComboBox<>();
+        private final JButton checkNow = StyledButton.success("▶ Check now");
+        private final StatusPill whoamiPill = new StatusPill("not checked", UiPalette.Tone.MUTED);
+        private final JTextArea whoamiBody = new JTextArea(6, 60);
         private final JButton more = StyledButton.icon("⋯", "More");
         private final JButton normalize = StyledButton.neutral("Fix auth.* extractor names");
         private final List<JComponent> pages = new ArrayList<>();
@@ -517,6 +525,10 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
             keepAliveExpiredRules = new AuthOutcomeRulesTable("Session Expired", initial.keepAlive().expiredRules(), false)
                     .caption("Session expired when any card matches (checked first; permits re-authentication)");
             liveExtractRules = new LiveExtractRulesTable(initial.liveExtractRules());
+            whoamiRules = new AuthOutcomeRulesTable("Whoami succeeded", initial.whoami() == null ? List.of()
+                    : initial.whoami().successRules(), true).caption("Good when any card matches · no card = any 2xx status");
+            whoamiTarget.setText(WhoamiRequestText.target(initial.whoami() == null ? null : initial.whoami().request()));
+            whoamiRequest.setText(WhoamiRequestText.raw(initial.whoami() == null ? null : initial.whoami().request()));
             liveTraffic.load(initial.targetRetryPolicy() != AuthRetryPolicy.NO_RETRY, initial.liveResend());
             liveTraffic.setModeNote("Off sets Target retry to No retry, which Access Testing and Race runs also use.");
 
@@ -539,7 +551,103 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                     ((Number) stateTtlSeconds.getValue()).longValue(),
                     injectionRules.rules(),
                     successRules.successRules(),
-                    failureRules.failureRules(), keepAliveConfig(), liveExtractRules.rules(), liveTraffic.policy());
+                    failureRules.failureRules(), keepAliveConfig(), liveExtractRules.rules(), liveTraffic.policy(),
+                    whoamiCheck());
+        }
+
+        /** The whoami check the page describes, or null when its request is empty. */
+        private dev.nquangit.corestra.auth.AuthWhoami whoamiCheck() {
+            dev.nquangit.corestra.flow.StoredRequestTemplate request = WhoamiRequestText.parse(whoamiTarget.getText(), whoamiRequest.getText());
+            return request == null ? null : new dev.nquangit.corestra.auth.AuthWhoami(request, whoamiRules.successRules());
+        }
+
+        private JComponent buildWhoami() {
+            whoamiRequest.setFont(new java.awt.Font(java.awt.Font.MONOSPACED, java.awt.Font.PLAIN, whoamiRequest.getFont().getSize()));
+            whoamiRequest.setToolTipText(Tooltips.text("Raw request, e.g. GET /api/me HTTP/1.1 then headers. Sent as the actor: "
+                    + "this provider's injection and the actor's Auth State are applied; {{auth.*}} and {{credentials.*}} work. "
+                    + "Empty = no whoami (the Access actor check runs the validate flow)."));
+            whoamiTarget.setToolTipText("https://host[:port]; empty = the URL in the request line or the Host header");
+            whoamiRequest.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+                @Override public void insertUpdate(javax.swing.event.DocumentEvent e) { refreshBadges(); }
+                @Override public void removeUpdate(javax.swing.event.DocumentEvent e) { refreshBadges(); }
+                @Override public void changedUpdate(javax.swing.event.DocumentEvent e) { }
+            });
+            whoamiBody.setEditable(false);
+            whoamiBody.setLineWrap(true);
+            whoamiBody.setFont(whoamiRequest.getFont());
+            JPanel top = new JPanel(new BorderLayout(0, 6));
+            top.add(Section.stack(Section.of("Whoami request", "Proves an actor's session works. The Access pre-run actor "
+                    + "check sends it (instead of the validate flow) and logs in again once when it fails.",
+                    RecordDrawer.form("Target", whoamiTarget))), BorderLayout.NORTH);
+            JScrollPane requestScroll = new JScrollPane(whoamiRequest);
+            top.add(requestScroll, BorderLayout.CENTER);
+            JPanel check = new JPanel(new BorderLayout(0, 4));
+            JPanel checkRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+            checkRow.add(checkNow);
+            checkRow.add(new JLabel("as"));
+            checkRow.add(whoamiProfile);
+            checkRow.add(whoamiPill);
+            check.add(checkRow, BorderLayout.NORTH);
+            check.add(new JScrollPane(whoamiBody), BorderLayout.CENTER);
+            javax.swing.JSplitPane split = new javax.swing.JSplitPane(javax.swing.JSplitPane.VERTICAL_SPLIT,
+                    whoamiRules, check);
+            split.setResizeWeight(0.5);
+            split.setBorder(BorderFactory.createEmptyBorder());
+            JPanel page = new JPanel(new BorderLayout(0, 8));
+            page.add(top, BorderLayout.NORTH);
+            page.add(split, BorderLayout.CENTER);
+            return page;
+        }
+
+        /** Wires "▶ Check now": saves first, then logs the chosen Auth Profile in and sends the whoami request off the EDT. */
+        void checkWhoami(AccessUiController controller, String[] savedId, java.util.function.BooleanSupplier save) {
+            checkNow.addActionListener(event -> {
+                if (!(whoamiProfile.getSelectedItem() instanceof ProfileOption option)) return;
+                if (!controller.canCheckWhoami()) {
+                    Toast.warn(checkNow, "Whoami checks are not available here");
+                    return;
+                }
+                if (whoamiRequest.getText().isBlank()) {
+                    Toast.warn(checkNow, "Enter the whoami request first");
+                    return;
+                }
+                if (!save.getAsBoolean()) return;
+                AuthProvider provider = controller.authProvider(savedId[0]).orElse(null);
+                if (provider == null) return;
+                checkNow.setEnabled(false);
+                whoamiPill.setText("checking…");
+                whoamiPill.setTone(UiPalette.Tone.INFO);
+                new SwingWorker<dev.nquangit.corestra.access.runner.SingleAccessTestRunner.WhoamiResult, Void>() {
+                    @Override
+                    protected dev.nquangit.corestra.access.runner.SingleAccessTestRunner.WhoamiResult doInBackground() {
+                        return controller.checkWhoami(option.id(), provider);
+                    }
+
+                    @Override
+                    protected void done() {
+                        checkNow.setEnabled(!locked);
+                        dev.nquangit.corestra.access.runner.SingleAccessTestRunner.WhoamiResult result;
+                        try {
+                            result = get();
+                        } catch (InterruptedException exception) {
+                            Thread.currentThread().interrupt();
+                            return;
+                        } catch (java.util.concurrent.ExecutionException exception) {
+                            Throwable cause = exception.getCause() == null ? exception : exception.getCause();
+                            result = new dev.nquangit.corestra.access.runner.SingleAccessTestRunner.WhoamiResult(
+                                    false, 0, "check failed: " + cause.getMessage(), "");
+                        }
+                        whoamiPill.setText(ChooserPopup.clip(result.ok() ? "OK · " + result.reason() : result.reason(), 80));
+                        whoamiPill.setTone(result.ok() ? UiPalette.Tone.OK : UiPalette.Tone.BAD);
+                        whoamiBody.setText(result.bodySnippet());
+                        whoamiBody.setCaretPosition(0);
+                        CorestraLog.report(result.ok() ? CorestraLog.Level.INFO : CorestraLog.Level.WARN, CorestraLog.Area.AUTH,
+                                "Auth Provider", "Whoami as " + option.label() + " (" + provider.name() + "): "
+                                        + (result.ok() ? "OK, " : "failed, ") + result.reason(),
+                                CorestraLog.details("Body", result.bodySnippet()));
+                    }
+                }.execute();
+            });
         }
 
         List<Drawer.Section> sections() {
@@ -574,7 +682,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
             for (JComponent page : pages) setTreeEnabled(page, !value);
             enabled.setEnabled(!value);
             liveTraffic.setEditable(!value);
-            for (AuthOutcomeRulesTable rules : List.of(successRules, failureRules, keepAliveSuccessRules, keepAliveExpiredRules)) {
+            for (AuthOutcomeRulesTable rules : List.of(successRules, failureRules, keepAliveSuccessRules, keepAliveExpiredRules, whoamiRules)) {
                 rules.setEnabled(!value);
             }
             normalize.setEnabled(!value && flowUpdater != null);
@@ -648,6 +756,15 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                     : "No Auth Profile uses this provider yet (Auth Profiles tab → Provider)";
             testLogin.setToolTipText(Tooltips.text(tip));
             testProfile.setToolTipText(Tooltips.text(tip));
+            Object previousWhoami = whoamiProfile.getSelectedItem();
+            whoamiProfile.removeAllItems();
+            for (int i = 0; i < users.size(); i++) whoamiProfile.addItem(new ProfileOption(users.get(i).id(), labels.get(i)));
+            if (previousWhoami != null) whoamiProfile.setSelectedItem(previousWhoami);
+            checkNow.setEnabled(any && !locked);
+            whoamiProfile.setEnabled(any);
+            String whoamiTip = any ? "Save, log this Auth Profile in when needed, then send the whoami request as it"
+                    : "No Auth Profile uses this provider yet (Auth Profiles tab → Provider)";
+            checkNow.setToolTipText(Tooltips.text(whoamiTip));
         }
 
         private void buildHeader() {
@@ -717,6 +834,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
             JComponent relogin = page(null, liveScroll);
             JComponent liveExtract = page(null, liveExtractRules);
             JComponent contract = page(null, buildContract());
+            JComponent whoami = page(null, buildWhoami());
 
             sections = List.of(
                     new Drawer.Section("Setup", "General", null, general),
@@ -733,7 +851,8 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                         case RESEND -> "on";
                     }, relogin),
                     new Drawer.Section("Live traffic", "Live extract", () -> count(liveExtractRules.rules().size()), liveExtract),
-                    new Drawer.Section("Check", "Contract", () -> contractPill.getText().equals("contract OK") ? "OK"
+                    new Drawer.Section("Check", "Whoami", () -> whoamiRequest.getText().isBlank() ? null : "on", whoami),
+                    new Drawer.Section("Check", "Contract",() -> contractPill.getText().equals("contract OK") ? "OK"
                             : contractPill.getText(), contract));
             pages.clear();
             sections.forEach(section -> pages.add((JComponent) section.component()));
@@ -857,7 +976,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
             });
             stateTtlSeconds.addChangeListener(event -> refreshAnalysis());
             injectionRules.setChangeListener(this::refreshAnalysis);
-            for (AuthOutcomeRulesTable rules : List.of(successRules, failureRules, keepAliveSuccessRules, keepAliveExpiredRules)) {
+            for (AuthOutcomeRulesTable rules : List.of(successRules, failureRules, keepAliveSuccessRules, keepAliveExpiredRules, whoamiRules)) {
                 rules.addChangeListener(this::refreshBadges);
             }
             liveExtractRules.addChangeListener(this::refreshBadges);
