@@ -709,6 +709,8 @@ Run a plan:
 5. Start the run.
 6. Use **Stop** if needed.
 
+Before the first row of a live plan (not a dry run), Corestra checks each actor of the selected rows once: it logs in when needed, then runs the provider's validate flow when there is one, logging in again once if validation fails. Anonymous and manual actors are not checked. An actor that still fails gets a warning toast and a log entry before any row runs, and its rows are recorded `SKIPPED` / `NOT_RUN` with the reason ("actor \"Bob\" failed the pre-run check (login failed: …)") instead of being sent with a dead session. These rows never trip stop-on-first-error.
+
 Plan runs use a snapshot of configuration captured at start. Mid-run edits do not alter queued rows.
 
 ## 20. Race / Parallel Testing

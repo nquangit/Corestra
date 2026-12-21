@@ -13,6 +13,15 @@ public interface AccessPlanListener {
     }
 
     /**
+     * Called once on a live run, after the actors were checked and before any row starts. Rows of these actors are
+     * recorded as not run.
+     *
+     * @param unusableActors actor name → why it cannot be used; empty when every actor passed
+     */
+    default void onActorsChecked(java.util.Map<String, String> unusableActors) {
+    }
+
+    /**
      * Called before one row starts.
      *
      * @param testCaseId test case id

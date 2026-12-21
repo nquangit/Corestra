@@ -5,6 +5,7 @@ import dev.nquangit.corestra.auth.AuthProvider;
 import dev.nquangit.corestra.diagnostics.CorestraLog;
 import dev.nquangit.corestra.diagnostics.LogTrace;
 import dev.nquangit.corestra.auth.runtime.AuthEnsureResult;
+import dev.nquangit.corestra.auth.runtime.AuthFlowPurpose;
 import dev.nquangit.corestra.auth.runtime.AuthManager;
 import dev.nquangit.corestra.access.data.DataProfile;
 import dev.nquangit.corestra.access.evaluate.BasicResultEvaluator;
@@ -932,6 +933,69 @@ public final class SingleAccessTestRunner {
         }
         return RunnerSupport.endedAfterSetup(idGenerator, testCase, runStatus, verdict, reason, startedAt, warnings,
                 teardown.run(actor, scenario, RunStatus.FAILED, Verdict.ERROR));
+    }
+
+    /**
+     * Checks each actor of {@code rows} once before a plan: logs in when needed (the same ensure a row does), then
+     * runs the provider's validate flow when it has one, logging in again once when validation fails. Anonymous and
+     * manual actors are not checked, nor anything when this runner has no auth manager.
+     *
+     * @return actor id → why it cannot be used, in row order; empty when every checked actor is usable
+     */
+    public Map<String, String> unusableActors(
+            List<AccessTestCase> rows,
+            AccessWorkspace workspace,
+            Map<String, String> env,
+            RenderMode renderMode) {
+        Map<String, String> unusable = new java.util.LinkedHashMap<>();
+        if (authManager == null) {
+            return unusable;
+        }
+        RenderMode mode = Objects.requireNonNullElse(renderMode, RenderMode.STRICT);
+        Map<String, String> environmentByActor = new java.util.LinkedHashMap<>();
+        rows.forEach(row -> environmentByActor.putIfAbsent(row.target().targetAuthProfileId(), row.target().environmentId()));
+        environmentByActor.forEach((actorId, environmentId) -> {
+            AuthProfile actor = workspace.authProfiles().get(actorId);
+            if (actor != null && !actor.manualAuth()) {
+                actorProblem(actorId, environmentId, Objects.requireNonNullElse(env, Map.of()), mode)
+                        .ifPresent(problem -> unusable.put(actorId, problem));
+            }
+        });
+        return unusable;
+    }
+
+    private Optional<String> actorProblem(String actorId, String environmentId, Map<String, String> env, RenderMode mode) {
+        try {
+            AuthEnsureResult ensured = authManager.ensureAuth(actorId, environmentId, env, mode);
+            if (ensured.failed()) {
+                return Optional.of("login failed: " + ensured.reason());
+            }
+            if (authManager.runProblem(actorId, AuthFlowPurpose.VALIDATE).isPresent()
+                    || !authManager.run(actorId, AuthFlowPurpose.VALIDATE).failed()) {
+                return Optional.empty();
+            }
+            AuthEnsureResult relogin = authManager.forceAuth(actorId, environmentId, env, mode);
+            if (relogin.failed()) {
+                return Optional.of("validation failed and logging in again failed: " + relogin.reason());
+            }
+            AuthEnsureResult validated = authManager.run(actorId, AuthFlowPurpose.VALIDATE);
+            return validated.failed()
+                    ? Optional.of("validation failed even after a fresh login: " + validated.reason())
+                    : Optional.empty();
+        } catch (RuntimeException failure) {
+            return Optional.of("check failed: " + failure.getMessage());
+        }
+    }
+
+    /**
+     * A row left unsent: SKIPPED / NOT_RUN with the reason.
+     *
+     * @param testCase matrix row
+     * @param reason why it was not run
+     * @return run result with no request sent
+     */
+    public AccessRunResult notRun(AccessTestCase testCase, String reason) {
+        return notSent(testCase, RunStatus.SKIPPED, Verdict.NOT_RUN, reason, System.currentTimeMillis(), List.of());
     }
 
     private AccessRunResult notSent(AccessTestCase testCase, RunStatus runStatus, Verdict verdict, String reason,
