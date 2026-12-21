@@ -46,7 +46,7 @@ class FlowLogPanelTest {
             var all = find(panel[0], JCheckBox.class); all.doClick(); assertEquals(2, table[0].getRowCount());
             assertEquals("GET /child HTTP/1.1", table[0].getValueAt(0, 2)); table[0].setRowSelectionInterval(0, 0);
             var split = find(panel[0], JSplitPane.class); assertTrue(split.getBottomComponent().getHeight() > split.getTopComponent().getHeight());
-            find(panel[0], JComboBox.class).setSelectedIndex(1);
+            arrangement(panel[0]).setSelectedIndex(1);
             assertEquals(JSplitPane.VERTICAL_SPLIT, ((JSplitPane) split.getBottomComponent()).getOrientation());
             log.record(exchange("A", "step-A", "/new-parent"));
         });
@@ -64,6 +64,13 @@ class FlowLogPanelTest {
         return ExecutionResult.success(flow, flow, List.of(new StepExecutionRecord(step,
                 "GET " + path + " HTTP/1.1\r\nHost: api.test\r\n\r\n", "HTTP/1.1 200 OK\r\n\r\nbody", 200, true, "", 1, 2, Map.of())));
     }
+    /** The "Side by side / Stacked" combo (the lane filter is another JComboBox, found first). */
+    private static JComboBox<?> arrangement(Component root) {
+        if (root instanceof JComboBox<?> box && box.getItemCount() == 2 && "Stacked".equals(box.getItemAt(1))) return box;
+        if (root instanceof Container c) for (Component child : c.getComponents()) { var result = arrangement(child); if (result != null) return result; }
+        return null;
+    }
+
     private static <T> T find(Component root, Class<T> type) {
         if (type.isInstance(root)) return type.cast(root);
         if (root instanceof Container c) for (Component child : c.getComponents()) { T result = find(child, type); if (result != null) return result; }
