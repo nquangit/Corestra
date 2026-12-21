@@ -189,6 +189,13 @@ everything and registers tabs, context menus, the session-handling action and HT
   `X-Corestra-User`; sent by `ActorIsolatedHttpClient(MontoyaHttpClient(api, trafficOrigin))` (never proxy pipeline).
   `ShadowStore` (memory only: 1,000 rows / 64 MB, 256 KB per body) marks `=`/`≈`/`≠`/`!` via `ManualLaneMatrix.normalize`
   + Manual ignore rules. No verdict, no Burp issues; rail count = unseen rows. Guide `guides/SHADOW_REPLAY.md`.
+- **WebSocket as actors** (`websocket.ActorSockets`, `websocket.MontoyaSocketConnector`, drawer `ui.websocket.WebSocketActorsView`,
+  global): Burp menu "Open this WebSocket as actors…" on one HTTP upgrade request (`ActorSockets.isUpgrade`) and in WebSocket
+  history/editors (`CorestraContextMenuProvider.provideMenuItems(WebSocketContextMenuEvent)` → `upgradeRequest()`), wired in
+  bootstrap via `setWebSocketActors`. Per actor the bootstrap's shared `ShadowPreparer` renders the upgrade request, then
+  `api.websockets().createWebSocket(HttpRequest)` (whole request: custom headers OK); Send to all = text message to every open
+  socket; per-actor log (2,000 msgs, 64 K chars, binary as hex), memory only; drawer close = sockets closed. Montoya registers the
+  message handler after the socket exists (a message pushed in that instant can be missed). Log area `WEBSOCKET`.
 - `GlobalRetryHttpHandler` (**Global Retry** rail view, `ui.retry.GlobalRetryPanel`; ordered profiles (tab strip `ui.component.RecordTabs`, leftmost first; empty → `EmptyStateCard`; explicit Save) → rules → AND/OR condition groups in `ProjectSettings.retry`, `http.retry`) is registered first among live
   handlers: host cooldown before session injection; retryable responses are resent
   (Corestra-origin) and replaced before Session Handler / Auto Trigger see them.
@@ -323,6 +330,15 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
 ## Intelligence (`intel`)
 
 Deterministic, explainable heuristics only — no LLM, never sends traffic, reads captured data.
+- GraphQL (`http.graphql.GraphQl`, shared): `parse(contentType, body)` / `parseRequest(method, target, contentType, body)` →
+  `GraphQlOperation` (type, name, root fields + alias + span, variable names, variables, envelope, batch index); JSON object, batch
+  array, `application/graphql`, GET `?query=`, persisted queries; hand tokenizer, never throws (malformed = empty), 1 MiB cap. Label
+  `mutation UpdateUser` / `query a,b` / `operation Name` is what `SessionCriterionType.GRAPHQL_OPERATION` and
+  `MatchType.GRAPHQL_OPERATION` regexes see (empty = any GraphQL; the session criterion parses the body of every live request it
+  checks). `ManualRequestIdentity.stepLabel/describe` (Compare Step column, "GraphQL operation" identity fact); `OperationClassifier`
+  (any mutation ⇒ state-changing); `ObjectIdentifierDetector` walks string/GET variables. Access Templates right-click "Split GraphQL
+  batch…" / "GraphQL alias variants…" = `access.template.GraphQlTemplates` (placeholders protected, also unquoted) via
+  `AccessUiController.splitGraphQlBatch` / `addGraphQlAliasVariants` (inserted after the source). Guide `guides/GRAPHQL_WEBSOCKET.md`.
 - `http.inject.InjectionSuggestionService.suggest(flow, step, storedValues)` also matches stored
   `credentials.*`/`auth.*`/`data.*` keys (last segment = field name, or equal value); RuleSummaryPanel
   reads them on the EDT via `InjectionVariableCatalog.storedValues()`.

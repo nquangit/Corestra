@@ -250,6 +250,7 @@ Templates, Flow Targets, Evaluation Profiles, Matrix and Results tabs.
 - Rule clipboard/copy: `flow.rule.RuleClipboard` + `flow.rule.RuleCopy`, UI in `ui.flowise.RuleTransfer`. Read and
   write rule JSON only through `RuleClipboard` (never concatenate strings).
 - Shadow replay (`shadow`, `ui.shadow`): Autorize-style replay of live traffic as chosen Auth Profiles; handler registered last; see CLAUDE.md and `guides/SHADOW_REPLAY.md`.
+- GraphQL (`http.graphql`, shared parser; never throws) and WebSocket as actors (`websocket`, `ui.websocket`, reuses `ShadowPreparer`): see CLAUDE.md and `guides/GRAPHQL_WEBSOCKET.md`. A GraphQL session-scope criterion parses the body of every live request it checks; keep it next to a HOST/PATH condition.
 - UI kit, drawers, view rail (`ui.component.ViewRail`: Watch, Global Retry, Log, Sessions (`ui.session.SessionQuickPanel`: live-session pause switch `ProjectSettings.liveSessions`, per-profile enable/bind/auth/open) and per-tab views such as Flowise Target/If/Then/Trigger and Manual If/Then/Compare),
   palette, CollapsibleTabs, `EmptyStateCard` and Watch console: see the root UI paragraph and UI conventions in `CLAUDE.md`.
 - Watch (Board | Configure, multi-account watches): see the Watch bullets in `CLAUDE.md`. Keep one session path: account
