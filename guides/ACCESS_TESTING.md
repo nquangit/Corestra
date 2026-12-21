@@ -457,6 +457,7 @@ Các cấu hình đầy đủ và ví dụ có ở [ACCESS_ADVANCED.md](ACCESS_A
 | Các ô Setup Flow ID/Template ở Post-check không nhận tên hiển thị | Những ô này cần ID nội bộ; xem cách lấy ID trong hướng dẫn nâng cao |
 | Preview có env nhưng Matrix báo missing env | Env trong Preview chỉ dùng preview; Environment ID không tự cấp biến |
 | Run Selected vẫn chạy row disabled | Enabled lọc Start Plan, không chặn chạy riêng thủ công |
+| Burp bật "Authentication required", run hoặc re-login đứng yên | Response `401` kèm `WWW-Authenticate: Basic`/`NTLM`/`Negotiate` làm Burp hỏi credential và luồng gửi chờ tới khi đóng hộp thoại; bỏ tick **Burp > Settings > Network > HTTP > Platform authentication > Prompt for credentials on platform authentication failure** (hoặc chọn không hỏi lại cho host đó) trước khi test dưới actor khác |
 
 UI hiện chưa có Edit/Refresh snapshot trong Templates/Flow Targets, chưa có picker cho mọi ô ID nâng cao, chưa có chế độ tự đổi actor giữa từng step trong cùng Flow Target. Những trường hợp này có cách thiết lập riêng trong hai hướng dẫn chuyên sâu; không cần nhân bản login flow cho mỗi user.
 

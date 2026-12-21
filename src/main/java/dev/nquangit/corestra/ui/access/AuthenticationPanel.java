@@ -64,6 +64,11 @@ public final class AuthenticationPanel extends JPanel {
         updateLockState();
     }
 
+    /** Auth state may have changed outside the editors (a live login, an expire): Auth Profiles reloads; any thread. */
+    public void authStateChanged() {
+        profilesPanel.authStateChanged();
+    }
+
     /** Adds the Session Handler as the third sub-tab (it is not an Authentication record list: no lock, no "+"). */
     public void addSessionHandler(java.awt.Component sessionHandler) {
         tabs.addTab("Session Handler", sessionHandler);

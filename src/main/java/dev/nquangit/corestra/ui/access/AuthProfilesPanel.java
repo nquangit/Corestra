@@ -32,6 +32,7 @@ import javax.swing.JList;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JTextField;
+import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import java.awt.BorderLayout;
 import java.awt.Component;
@@ -544,7 +545,33 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
 
     // Rows show relative expiry ("12 min left"): repaint while shown. Stopped in removeNotify, like
     // AuthenticationPanel's timer, so an unloaded extension is not kept alive.
-    private final javax.swing.Timer relativeTime = new javax.swing.Timer(30_000, event -> repaintRows());
+    // It also catches state written elsewhere (live logins, Access runs) that sent no event.
+    private final javax.swing.Timer relativeTime = new javax.swing.Timer(30_000, event -> {
+        reloadIfChanged();
+        repaintRows();
+    });
+    private final javax.swing.Timer stateCheck = new javax.swing.Timer(250, event -> {
+        if (isShowing()) reloadIfChanged();
+    });
+    /** Profiles as last listed (state included). */
+    private List<AuthProfile> shownProfiles = List.of();
+
+    /** Auth state may have changed outside this panel (a live login, an expire); any thread. Reloads soon, while shown. */
+    public void authStateChanged() {
+        SwingUtilities.invokeLater(() -> {
+            stateCheck.setRepeats(false);
+            stateCheck.restart();
+        });
+    }
+
+    /** Rebuilds the rows when a stored profile differs from the one listed. */
+    void reloadIfChanged() {
+        if (!controller.authProfiles().equals(shownProfiles)) refresh();
+    }
+
+    List<AuthProfile> shownProfiles() {
+        return shownProfiles;
+    }
 
     private void repaintRows() {
         list.repaint();
@@ -560,6 +587,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
     @Override
     public void removeNotify() {
         relativeTime.stop();
+        stateCheck.stop();
         super.removeNotify();
     }
 
@@ -571,9 +599,11 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
 
     private void refresh() {
         String selected = selectedProfile().map(AuthProfile::id).orElse("");
-        assignAvatarColours(controller.authProfiles());
+        List<AuthProfile> profiles = controller.authProfiles();
+        shownProfiles = profiles;
+        assignAvatarColours(profiles);
         listModel.clear();
-        List<Object> rows = ProfileRows.rows(controller.authProviders(), controller.authProfiles(), collapsed);
+        List<Object> rows = ProfileRows.rows(controller.authProviders(), profiles, collapsed);
         rows.forEach(listModel::addElement);
         cards.rebuild(rows);
         // Cards only when there is a profile to show: the row view carries the empty-state hint.

@@ -377,7 +377,7 @@ Each replay logs the actor in when its state is missing or stale (as Access runs
 
 **Results**: one row per original request, newest first: method, URL, original status · length, then one column per actor: `=` same status and equal body after the ignore rules, `≈` same status class but another body, `≠` another status class, `!` not sent (the reason is in the tooltip and the detail line), `…` waiting. There is no automatic verdict and no Burp issue: an `=` for a user who should not see the data is what you check. Filters: host, actor, **Only same as original**. Selecting a row shows the original and the chosen actor's request/response side by side in Burp editors. Right-click: **Send to Repeater…** (original or any actor's request), **Send to Manual Testing…**, **Remove**, **Clear all**. The header shows queued, running, replayed and dropped counts and **Pause/Resume** (paused replays wait in the queue). The rail count is the number of rows added since you last looked.
 
-Memory only: at most 1,000 rows and 64 MB, oldest removed first; bodies are stored up to 256 KB each (the length column still shows the full size). Nothing is saved with the project; the settings are saved with project settings. A project import never switches Shadow on: imported settings land switched off, and the preview warns when they replay methods beyond GET/HEAD/OPTIONS or tools other than Proxy. See [Shadow replay](guides/SHADOW_REPLAY.md).
+If Burp's "Authentication required" prompt appears while replaying (a `401` asking for Basic/NTLM credentials), see [Troubleshooting](#24-troubleshooting): the replay waits until it is closed. Memory only: at most 1,000 rows and 64 MB, oldest removed first; bodies are stored up to 256 KB each (the length column still shows the full size). Nothing is saved with the project; the settings are saved with project settings. A project import never switches Shadow on: imported settings land switched off, and the preview warns when they replay methods beyond GET/HEAD/OPTIONS or tools other than Proxy. See [Shadow replay](guides/SHADOW_REPLAY.md).
 
 ### Open a WebSocket as actors
 
@@ -860,6 +860,11 @@ The **Danger Zone** displays **Current Corestra data**: UTF-8 bytes of the curre
 **Recovered data** (Danger Zone) lists saved data Corestra could not read and moved aside, for example a document written by a newer Corestra with a value this version does not know (fields this version does not know are skipped with a warning in the Log and no longer cause this). Each kind keeps its newest copies (the latest plus 5 older). Right-click a row: **Restore…** opens the same import preview for that section (Keep / Merge / Replace), **Export to file…** saves the text, **Delete** removes the copy. Kinds without a section (Manual Testing lanes, marks, Auth Profile state checkpoints) can be exported or deleted only.
 
 ## 24. Troubleshooting
+
+Burp shows "Authentication required" and a Shadow replay, Access run or re-login probe stalls:
+
+- A request Corestra sends that gets a `401` with `WWW-Authenticate: Basic`/`NTLM`/`Negotiate` makes Burp ask for platform credentials, and the sending thread waits until the prompt is closed (Shadow shows "running N" that never drops). This is typical when replaying as Anonymous or as a logged-out actor.
+- Before replaying as other actors, untick **Burp > Settings > Network > HTTP > Platform authentication > Prompt for credentials on platform authentication failure**, or tell the prompt not to ask again for that host. Montoya offers no per-request option to suppress the prompt.
 
 No flows appear in Auth Provider dropdowns:
 
