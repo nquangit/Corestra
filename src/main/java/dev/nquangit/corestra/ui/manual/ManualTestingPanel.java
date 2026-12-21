@@ -848,7 +848,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         try {
             if (!request.isModified() && Objects.equals(target.getText(), ManualRequestCodec.origin(step.requestTemplate()))) return true;
             var edited = request.getRequest(); if (edited == null) throw new IllegalArgumentException("No valid request in the editor");
-            var template = ManualRequestCodec.parse(target.getText(), edited.toString());
+            var template = ManualRequestCodec.parse(target.getText(), edited.toString(), step.requestTemplate());
             var updated = step.withRequestTemplate(template);
             // Set first: the refresh that updateSteps triggers must not rewrite the editor (caret, undo history).
             displayedTemplate = template;

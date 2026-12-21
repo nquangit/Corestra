@@ -77,7 +77,7 @@ public final class FlowExportSanitizer {
             path = removeReplacement(path);
             body = removeReplacement(body);
         }
-        return new StoredRequestTemplate(
+        return request.with(
                 request.method(),
                 request.scheme(),
                 request.host(),

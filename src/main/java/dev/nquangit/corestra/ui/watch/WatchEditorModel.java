@@ -179,7 +179,7 @@ public final class WatchEditorModel {
         }
         String hostPart = host.contains(":") && !host.startsWith("[") ? "[" + host + "]" : host;
         try {
-            return ManualRequestCodec.parse(scheme + "://" + hostPart + ":" + port, raw);
+            return ManualRequestCodec.parse(scheme + "://" + hostPart + ":" + port, raw, previous);
         } catch (IllegalArgumentException exception) {
             String message = exception.getMessage() == null ? "invalid target or request" : exception.getMessage();
             throw new IllegalArgumentException("Probe: " + message, exception);
