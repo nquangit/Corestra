@@ -360,6 +360,19 @@ The Burp tool receives the final response; history still shows the original requ
 
 Limits: requests that get no response at all (timeouts, dropped connections) cannot be retried. Scanner is excluded by default because retry waits add to measured response time and can cause false positives in time-based checks. Retrying non-idempotent methods on `5xx` can repeat a side effect — restrict methods or use a separate profile. See [Global retry](guides/GLOBAL_RETRY.md).
 
+### Shadow replay (replay live traffic as other actors)
+
+The **Shadow** view (icon rail, two-person icon) replays requests you make through Burp as other actors and lines up the responses, like Autorize but with Corestra's Auth Profiles. It is **off** by default.
+
+1. **Settings**: tick the actors to replay as (Auth Profiles; an Auth Provider's Anonymous profile sends the request with the auth removed), the tools (default **Proxy** only), the scope (**Burp's target scope** or a host list, `*.example.com` also matches `example.com`), the methods (default GET, HEAD, OPTIONS; ticking POST/PUT/PATCH/DELETE asks first, because every captured request of that method is sent again once per actor), skip rules (extensions and response content types of static assets), compare ignore rules (Manual Testing Compare format, built-ins always apply) and the throttle: the same method + path template + body is replayed once per window (ids in the path and query values do not count), queue size (a full queue drops new requests and counts them), concurrency and a delay between two sends to one host. **Save** (Ctrl+S); unsaved edits show **Not saved**.
+2. Turn the **Shadow replay** switch on and browse.
+
+Each replay logs the actor in when its state is missing or stale (as Access runs do), removes the captured identity (the provider's header/cookie/query names, the actor's own state names and well-known ones such as `Authorization`, `X-Api-Key`, session cookies), applies the actor's auth (provider rules, manual headers/cookies, AWS SigV4 last) and removes `X-Corestra-User`. Replays go straight to Burp (never through Proxy Pipeline), as Corestra traffic: Session Handler, Auto Trigger, Watch and Shadow itself never process them; Logger lists them as Extensions traffic. Live traffic is never changed or delayed.
+
+**Results**: one row per original request, newest first: method, URL, original status · length, then one column per actor: `=` same status and equal body after the ignore rules, `≈` same status class but another body, `≠` another status class, `!` not sent (the reason is in the tooltip and the detail line), `…` waiting. There is no automatic verdict and no Burp issue: an `=` for a user who should not see the data is what you check. Filters: host, actor, **Only same as original**. Selecting a row shows the original and the chosen actor's request/response side by side in Burp editors. Right-click: **Send to Repeater…** (original or any actor's request), **Send to Manual Testing…**, **Remove**, **Clear all**. The header shows queued, running, replayed and dropped counts and **Pause/Resume** (paused replays wait in the queue). The rail count is the number of rows added since you last looked.
+
+Memory only: at most 1,000 rows and 64 MB, oldest removed first; bodies are stored up to 256 KB each (the length column still shows the full size). Nothing is saved with the project; the settings are saved with project settings. See [Shadow replay](guides/SHADOW_REPLAY.md).
+
 ### Log
 
 The **Log** view (bottom of the icon rail, Ctrl+Alt+N) is Corestra's single runtime log. Nothing goes to Burp's Extensions output any more.

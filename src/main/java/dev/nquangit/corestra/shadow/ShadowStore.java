@@ -71,7 +71,8 @@ public final class ShadowStore {
     public record Result(String actorId, String actorName, Marker marker, Message message, String error) { }
 
     /** One original request and its replays, by actor id in column order. */
-    public record Row(long id, long time, String method, String url, String host, Message original, Map<String, Result> results) {
+    public record Row(long id, long time, String method, String url, boolean secure, String host, int port, Message original,
+                      Map<String, Result> results) {
         public Row {
             results = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(results));
         }
@@ -79,7 +80,7 @@ public final class ShadowStore {
         Row with(Result result) {
             LinkedHashMap<String, Result> next = new LinkedHashMap<>(results);
             next.put(result.actorId(), result);
-            return new Row(id, time, method, url, host, original, next);
+            return new Row(id, time, method, url, secure, host, port, original, next);
         }
 
         long size() {
@@ -97,7 +98,7 @@ public final class ShadowStore {
         }
         Row row;
         synchronized (this) {
-            row = new Row(nextId++, time, request.method(), request.url(), request.host(),
+            row = new Row(nextId++, time, request.method(), request.url(), request.secure(), request.host(), request.port(),
                     Message.of(request.raw(), originalResponse), pending);
             rows.put(row.id(), row);
             bytes += row.size();
@@ -164,10 +165,15 @@ public final class ShadowStore {
      * status class → SAME_STATUS; otherwise DIFFERENT. Reuses Manual Testing Compare's normalisation.
      */
     public static Marker compare(byte[] original, byte[] replay, ManualIgnoreRules rules) {
-        var a = ManualLaneMatrix.normalize(original, rules);
-        var b = ManualLaneMatrix.normalize(replay, rules);
-        if (a.status() == b.status() && a.bodyKey().equals(b.bodyKey())) return Marker.SAME;
-        return a.status() / 100 == b.status() / 100 ? Marker.SAME_STATUS : Marker.DIFFERENT;
+        int a = status(original);
+        int b = status(replay);
+        try {
+            if (a == b && ManualLaneMatrix.normalize(original, rules).bodyKey().equals(ManualLaneMatrix.normalize(replay, rules).bodyKey())) {
+                return Marker.SAME;
+            }
+        } catch (RuntimeException unreadable) { // compare by status only
+        }
+        return a / 100 == b / 100 ? Marker.SAME_STATUS : Marker.DIFFERENT;
     }
 
     static byte[] capped(byte[] raw) {

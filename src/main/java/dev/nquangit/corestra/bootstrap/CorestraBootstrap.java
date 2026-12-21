@@ -656,8 +656,55 @@ public final class CorestraBootstrap {
         registry.registerCloseable(repeaterWatchHttpHandler);
         api.http().registerHttpHandler(repeaterWatchHttpHandler);
 
+        // Shadow replay: registered after every other live handler, so it reads the final exchange and only queues it.
+        // Replays go straight to Burp (never the proxy pipeline) through the actor-isolated client, marked as Corestra
+        // traffic: no Session Handler, Auto Trigger, Watch or Shadow pass over them.
+        var shadowStore = new dev.nquangit.corestra.shadow.ShadowStore();
+        java.util.function.Supplier<dev.nquangit.corestra.shadow.ShadowConfig> shadowConfig = () -> settingsRepo.load().shadow();
+        var shadowEngine = new dev.nquangit.corestra.shadow.ShadowEngine(shadowConfig,
+                new dev.nquangit.corestra.shadow.ShadowPreparer(accessRepository, id -> authManager.ensureAuth(id, "",
+                        java.util.Map.of(), dev.nquangit.corestra.variable.RenderMode.STRICT), injectionService,
+                        new AuthInjectionRuleRenderer()),
+                dev.nquangit.corestra.shadow.ShadowHttpHandler.sender(
+                        new ActorIsolatedHttpClient(new MontoyaHttpClient(api, trafficOrigin))),
+                shadowStore, id -> accessRepository.authProfile(id).map(dev.nquangit.corestra.auth.AuthProfile::name).orElse(null),
+                Clock.systemUTC(), Thread::sleep);
+        registry.registerCloseable(shadowEngine);
+        api.http().registerHttpHandler(new dev.nquangit.corestra.shadow.ShadowHttpHandler(shadowConfig,
+                url -> api.scope().isInScope(url), trafficOrigin, shadowEngine,
+                new dev.nquangit.corestra.shadow.ShadowDecider.Deduper(), Clock.systemUTC()));
+        var shadowPanel = new dev.nquangit.corestra.ui.shadow.ShadowPanel(shadowStore, shadowEngine, shadowConfig,
+                config -> settingsRepo.save(settingsRepo.load().withShadow(config)), () -> {
+                    java.util.Map<String, String> names = new java.util.LinkedHashMap<>();
+                    accessRepository.authProfiles().forEach(profile -> names.put(profile.id(), profile.name()));
+                    return names;
+                }, api, new dev.nquangit.corestra.ui.shadow.ShadowPanel.Destinations() {
+                    @Override
+                    public void repeater(dev.nquangit.corestra.shadow.ShadowStore.Row row, byte[] request, String tabName) {
+                        api.repeater().sendToRepeater(shadowRequest(row, request), tabName);
+                    }
+
+                    @Override
+                    public void manualTesting(dev.nquangit.corestra.shadow.ShadowStore.Row row, java.awt.Component anchor) {
+                        flowSender.choose(flowSender.manual(), List.of(burp.api.montoya.http.message.HttpRequestResponse
+                                .httpRequestResponse(shadowRequest(row, row.original().request()),
+                                        burp.api.montoya.http.message.responses.HttpResponse.httpResponse(
+                                                burp.api.montoya.core.ByteArray.byteArray(row.original().response())))), anchor);
+                    }
+                });
+        registry.registerCloseable(shadowPanel);
+        rootPanel.installShadow(shadowPanel, api);
+
         registry.registerCloseable(prompts);
         return registry;
+    }
+
+    /** A stored Shadow request as a Burp request to its row's service. */
+    private static burp.api.montoya.http.message.requests.HttpRequest shadowRequest(
+            dev.nquangit.corestra.shadow.ShadowStore.Row row, byte[] raw) {
+        return burp.api.montoya.http.message.requests.HttpRequest.httpRequest(
+                burp.api.montoya.http.HttpService.httpService(row.host(), row.port(), row.secure()),
+                burp.api.montoya.core.ByteArray.byteArray(raw));
     }
 
     /** The stored Log record level; missing or invalid values fall back to the default (INFO). */

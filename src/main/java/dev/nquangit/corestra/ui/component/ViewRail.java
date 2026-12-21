@@ -72,7 +72,7 @@ public final class ViewRail extends JPanel {
     }
 
     /** Painted icons (no font glyphs: Burp's fonts lack most symbols). {@link #DRAWER} = a hidden drawer. */
-    public enum Icon { COMPARE, BRANCH, EYE, PULSE, LOG, RETRY, DRAWER, TARGET, TRIGGER, SESSION, SEARCH, CHECKLIST }
+    public enum Icon { COMPARE, BRANCH, EYE, PULSE, LOG, RETRY, DRAWER, TARGET, TRIGGER, SESSION, SEARCH, CHECKLIST, SHADOW }
 
     /** A search button at the very top that runs {@code open} (the command palette); its tooltip names {@code key}. */
     public void setPaletteAction(Runnable open, HotkeyAction key) {
@@ -411,6 +411,10 @@ public final class ViewRail extends JPanel {
                 }
                 case SEARCH -> { // magnifier
                     g2.drawOval(1, 1, 10, 10); g2.drawLine(10, 10, 15, 15);
+                }
+                case SHADOW -> { // a person with an offset outline behind it (a replay as someone else)
+                    g2.drawOval(1, 1, 6, 6); g2.drawArc(-1, 8, 10, 12, 0, 180);
+                    g2.fillOval(8, 3, 6, 6); g2.fillArc(6, 10, 10, 12, 0, 180);
                 }
                 case CHECKLIST -> { // ticked lines
                     g2.drawPolyline(new int[] {1, 3, 6}, new int[] {3, 5, 1}, 3); g2.drawLine(9, 3, 15, 3);
