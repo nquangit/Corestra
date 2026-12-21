@@ -42,7 +42,7 @@ public final class BaselineVerdictReconciler {
                     || (result.runStatus() != RunStatus.COMPLETED && result.runStatus() != RunStatus.FAILED)) {
                 continue;
             }
-            Baseline baseline = baselines.computeIfAbsent(key(row), ignored -> new Baseline());
+            Baseline baseline = baselines.computeIfAbsent(baselineKey(row), ignored -> new Baseline());
             baseline.rows++;
             if (result.runStatus() == RunStatus.COMPLETED && result.verdict() == Verdict.OK) {
                 baseline.succeeded = true;
@@ -57,7 +57,7 @@ public final class BaselineVerdictReconciler {
             if (result == null || row.expected() != ExpectedResult.DENY || result.verdict() != Verdict.OK) {
                 continue;
             }
-            Baseline baseline = baselines.get(key(row));
+            Baseline baseline = baselines.get(baselineKey(row));
             if (baseline == null || baseline.succeeded) {
                 continue;
             }
@@ -79,7 +79,8 @@ public final class BaselineVerdictReconciler {
         return adjusted;
     }
 
-    private static String key(AccessTestCase row) {
+    /** Target (template or flow target) and data profile: rows with the same key share one ALLOW baseline. */
+    public static String baselineKey(AccessTestCase row) {
         String target = switch (row.targetType()) {
             case REQUEST_TEMPLATE -> "template:" + row.templateId();
             case FLOW_TARGET -> "flow-target:" + row.flowTargetId();

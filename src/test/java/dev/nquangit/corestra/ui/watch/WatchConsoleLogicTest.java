@@ -1,6 +1,6 @@
 package dev.nquangit.corestra.ui.watch;
 
-import dev.nquangit.corestra.manual.ManualPairDiff;
+import dev.nquangit.corestra.http.diff.ResponseDiff;
 import dev.nquangit.corestra.watch.WatchObservation;
 import dev.nquangit.corestra.watch.WatchResult;
 import dev.nquangit.corestra.watch.WatchSnapshot;
@@ -134,13 +134,13 @@ class WatchConsoleLogicTest {
 
     @Test
     void jsonDiffReportsChangedAddedRemovedByPath() {
-        ManualPairDiff.Result diff = WatchBodyDiff.json("{\"balance\":1250.00,\"pending\":0,\"gone\":1}",
+        ResponseDiff.Result diff = WatchBodyDiff.json("{\"balance\":1250.00,\"pending\":0,\"gone\":1}",
                 "{\"balance\":1150.00,\"pending\":0,\"new\":true}");
         assertTrue(diff.json());
-        List<ManualPairDiff.Field> changes = WatchBodyDiff.changes(diff);
-        assertEquals(List.of("$.balance", "$.gone", "$.new"), changes.stream().map(ManualPairDiff.Field::path).toList());
-        assertEquals(List.of(ManualPairDiff.Change.CHANGED, ManualPairDiff.Change.REMOVED, ManualPairDiff.Change.ADDED),
-                changes.stream().map(ManualPairDiff.Field::change).toList());
+        List<ResponseDiff.Field> changes = WatchBodyDiff.changes(diff);
+        assertEquals(List.of("$.balance", "$.gone", "$.new"), changes.stream().map(ResponseDiff.Field::path).toList());
+        assertEquals(List.of(ResponseDiff.Change.CHANGED, ResponseDiff.Change.REMOVED, ResponseDiff.Change.ADDED),
+                changes.stream().map(ResponseDiff.Field::change).toList());
         assertFalse(WatchBodyDiff.json("<html>", "{}").json());
     }
 
