@@ -139,7 +139,7 @@ public final class FlowRuleAnalysisAction {
         text.append(result.extractRules()).append(" extract rule").append(result.extractRules() == 1 ? "" : "s")
                 .append(" + ").append(result.injectRules()).append(" inject rule")
                 .append(result.injectRules() == 1 ? "" : "s")
-                .append(" applied — review them in Extract/Inject Rules.");
+                .append(" applied — review them in the Rules tab.");
         if (result.skipped() > 0) {
             text.append("\n").append(result.skipped())
                     .append(" suggestion(s) skipped because they conflict with existing rules;")

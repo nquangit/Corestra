@@ -226,7 +226,7 @@ class InMemoryAccessRepositoryTest {
     }
 
     @Test
-    void savingNewResultForSameTestCaseOverwritesPriorArtifactsAndDraft() {
+    void rerunningARowKeepsEarlierRunsAndTheSavedDraft() {
         InMemoryAccessRepository repository = new InMemoryAccessRepository();
         AccessTestResult firstResult = result("result-1", "case-1");
         AccessEvidence firstEvidence = evidence(firstResult);
@@ -238,14 +238,48 @@ class InMemoryAccessRepositoryTest {
         repository.saveEvidence(firstEvidence);
         repository.saveReportDraft(firstDraft);
         repository.saveResult(secondResult);
-
-        assertEquals(List.of(secondResult), repository.results());
-        assertTrue(repository.evidence().isEmpty());
-        assertTrue(repository.reportDraft("case-1").isEmpty());
-
         repository.saveEvidence(secondEvidence);
 
-        assertEquals(List.of(secondEvidence), repository.evidence());
+        assertEquals(List.of(secondResult), repository.results());
+        assertEquals(List.of(secondResult, firstResult), repository.resultHistory("case-1"));
+        assertEquals(firstEvidence, repository.evidenceByResultId(firstResult.id()).orElseThrow());
+        assertEquals(firstDraft, repository.reportDraft("case-1").orElseThrow());
+    }
+
+    @Test
+    void historyKeepsTheLastRunsPerRowAndTheRunADraftWasWrittenFor() {
+        InMemoryAccessRepository repository = new InMemoryAccessRepository();
+        repository.saveResult(result("result-0", "case-1"));
+        repository.saveEvidence(evidence(result("result-0", "case-1")));
+        repository.saveReportDraft(new SavedFindingDraft("case-1", "result-0", "kept", 1000L));
+        repository.saveResult(result("other-1", "case-2"));
+        for (int run = 1; run <= InMemoryAccessRepository.RESULT_HISTORY + 2; run++) {
+            repository.saveResult(result("result-" + run, "case-1"));
+            repository.saveEvidence(evidence(result("result-" + run, "case-1")));
+        }
+
+        List<AccessTestResult> history = repository.resultHistory("case-1");
+        assertEquals(InMemoryAccessRepository.RESULT_HISTORY + 1, history.size());
+        assertEquals("result-" + (InMemoryAccessRepository.RESULT_HISTORY + 2), history.getFirst().id());
+        assertEquals("result-0", history.getLast().id()); // the draft's run stays
+        assertTrue(repository.result("result-1").isEmpty());
+        assertTrue(repository.evidenceByResultId("result-1").isEmpty());
+        assertEquals(List.of("other-1", "result-" + (InMemoryAccessRepository.RESULT_HISTORY + 2)),
+                repository.results().stream().map(AccessTestResult::id).toList());
+    }
+
+    @Test
+    void deletingAnOlderRunKeepsTheDraftOfAnotherRun() {
+        InMemoryAccessRepository repository = new InMemoryAccessRepository();
+        repository.saveResult(result("result-1", "case-1"));
+        repository.saveResult(result("result-2", "case-1"));
+        repository.saveReportDraft(new SavedFindingDraft("case-1", "result-2", "draft", 1000L));
+
+        repository.deleteResult("result-1");
+        assertTrue(repository.reportDraft("case-1").isPresent());
+
+        repository.deleteResult("result-2");
+        assertTrue(repository.reportDraft("case-1").isEmpty());
     }
 
     @Test

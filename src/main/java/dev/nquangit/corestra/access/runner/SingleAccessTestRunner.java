@@ -753,11 +753,12 @@ public final class SingleAccessTestRunner {
             TeardownSteps.Once teardownOnce) {
         long finishedAt = Math.max(System.currentTimeMillis(), startedAt);
         EvaluationProfile profile = evaluationProfile(testCase, workspace).orElse(null);
-        EvaluationResult evaluation = RunnerSupport.sessionChecked(evaluator.evaluate(
+        EvaluationResult evaluation = RunnerSupport.sessionChecked(PostCheckAssertions.rowChecked(evaluator.evaluate(
                 testCase.expected(),
                 sent.response().statusCode(),
                 sent.rawResponse(),
-                profile), targetSender.deadSession(authProfile, providerFor(authProfile, workspace), testCase.expected(), sent));
+                profile), testCase, sent.response().statusCode(), sent.rawResponse()),
+                targetSender.deadSession(authProfile, providerFor(authProfile, workspace), testCase.expected(), sent));
         PostCheckRunSummary postChecks = postCheckRunner.run(
                 testCase,
                 workspace,

@@ -345,7 +345,7 @@ public final class RuleHighlighter {
                             true, "SigV4 adds " + header));
                 }
             }
-            default -> failure = rule.target().name();
+            default -> failure = dev.nquangit.corestra.ui.component.EnumLabels.label(rule.target());
         }
         if (found.isEmpty()) {
             return List.of(new Span(-1, -1, Kind.NO_MATCH, rule.id(), rule.name(), variable, value,

@@ -178,7 +178,7 @@ public final class IdentityScrubber {
         if (!changed) {
             return request;
         }
-        return new StoredRequestTemplate(
+        return request.with(
                 request.method(),
                 request.scheme(),
                 request.host(),
