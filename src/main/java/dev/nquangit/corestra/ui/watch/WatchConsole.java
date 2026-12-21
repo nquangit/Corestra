@@ -90,6 +90,7 @@ final class WatchConsole extends JPanel implements AutoCloseable {
     private final WatchResultHistory history;
     private final Supplier<WatchDefinition> definition;
     private final Runnable historyChanged;
+    private Consumer<String> pollingListener = note -> { };
     private final Consumer<WatchObservation> addObservation;
     private final MontoyaApi api;
     private final Map<String, WatchResultHistory.Entry> baselines = new HashMap<>();
@@ -243,6 +244,9 @@ final class WatchConsole extends JPanel implements AutoCloseable {
     void checkNow() {
         if (checkButton.isEnabled()) captureNow(WatchResultHistory.Kind.CHECK);
     }
+
+    /** Told "polling '<watch>' every …" when polling starts and null when it stops (rail alert: polls keep sending unseen). EDT. */
+    void setPollingListener(Consumer<String> listener) { pollingListener = listener == null ? note -> { } : listener; }
 
     /** Board ⟳: polling interval of the shown watch (0 = off). */
     long autoRefreshMillis() {
@@ -663,6 +667,7 @@ final class WatchConsole extends JPanel implements AutoCloseable {
         pollFailureLogged = null;
         poller.start(millis, () -> pollOnce(watchId, name));
         CorestraLog.info(CorestraLog.Area.WATCH, name, "Polling every " + label(millis), "");
+        pollingListener.accept("polling '" + name + "' every " + label(millis));
         updateStatus();
     }
 
@@ -698,6 +703,7 @@ final class WatchConsole extends JPanel implements AutoCloseable {
     private void stopPolling() {
         if (poller.running() && watch != null) CorestraLog.info(CorestraLog.Area.WATCH, watch.name(), "Polling stopped", "");
         poller.stop();
+        pollingListener.accept(null);
         if (!Long.valueOf(0L).equals(poll.getSelected())) {
             adjusting = true;
             try {
