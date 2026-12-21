@@ -176,7 +176,7 @@ public final class ShadowSettingsForm extends JPanel {
     boolean saveChanges() {
         ShadowConfig next = edited();
         if (actorChecks.values().stream().filter(JCheckBox::isSelected).count() > ShadowConfig.MAX_ACTORS) {
-            MessageDialogs.showMessageDialog(this, "Tick at most " + ShadowConfig.MAX_ACTORS + " actors.", "Shadow",
+            MessageDialogs.showMessageDialog(this, "Switch on at most " + ShadowConfig.MAX_ACTORS + " actors.", "Shadow",
                     JOptionPane.WARNING_MESSAGE);
             return false;
         }

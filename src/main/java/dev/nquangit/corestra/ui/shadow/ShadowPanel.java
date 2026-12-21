@@ -235,7 +235,7 @@ public final class ShadowPanel extends JPanel implements UnsavedChanges, AutoClo
         ShadowConfig current = load.get();
         if (on && current.actors().isEmpty()) {
             enabled.setSelected(false);
-            Toast.warn(this, "Tick at least one actor in Settings first");
+            Toast.warn(this, "Switch at least one actor on in Settings first");
             mode.setSelected(SETTINGS);
             return;
         }

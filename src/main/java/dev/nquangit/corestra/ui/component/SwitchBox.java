@@ -56,6 +56,12 @@ public class SwitchBox extends JCheckBox {
         return getPreferredSize();
     }
 
+    /** The check box UI's maximum is its own (narrower) preferred size: BoxLayout rows would cut the label. */
+    @Override
+    public Dimension getMaximumSize() {
+        return isMaximumSizeSet() ? super.getMaximumSize() : getPreferredSize();
+    }
+
     @Override
     protected void paintComponent(Graphics graphics) {
         Graphics2D g = (Graphics2D) graphics.create();
