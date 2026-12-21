@@ -48,7 +48,13 @@ class MultiAccountWatchTest {
             calls.add(actorId);
             return byActor.get(actorId).poll();
         }
+
+        @Override
+        public ProbeSession probeSession(String actorId) {
+            return routes.get(actorId);
+        }
     };
+    private final Map<String, WatchProbeClient.ProbeSession> routes = new HashMap<>();
     private final DefaultWatchEngine engine = new DefaultWatchEngine(client, () -> 1_000L, millis -> { });
 
     {
@@ -76,6 +82,23 @@ class MultiAccountWatchTest {
 
     private static WatchExpectation expect(Type type, String expression, AppliesTo appliesTo) {
         return new WatchExpectation("e-" + type, true, "balance", type, expression, "", "", appliesTo);
+    }
+
+    @Test
+    void accountsBoundToOneSessionAreRefusedAndABoundAccountIsNamed() {
+        routes.put("a", new WatchProbeClient.ProbeSession("s-a", "alice-session", null));
+        routes.put("b", new WatchProbeClient.ProbeSession("s-a", "alice-session", "bob-session"));
+        routes.put("c", new WatchProbeClient.ProbeSession("s-x", "shared", "carol-session"));
+        script("c", balance(100), balance(100));
+        WatchDefinition watch = watch(List.of("a", "b", "c"));
+
+        WatchSnapshot before = engine.capture(watch, Map.of(), List.of(), null);
+        assertEquals(List.of("c"), calls, "alice and bob resolve to one session: neither is probed");
+        assertTrue(before.actors().get(0).snapshot().errors().getFirst().contains("alice, bob use the same session 'alice-session'"),
+                before.actors().get(0).snapshot().errors().toString());
+
+        WatchResult result = engine.complete(watch, Map.of(), List.of(), before, List.of());
+        assertTrue(result.notes().contains("carol probed with session 'shared' ('carol-session' is bound to it)"), result.notes().toString());
     }
 
     @Test

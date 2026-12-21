@@ -7,7 +7,7 @@ import javax.swing.JTextArea;
 import java.awt.BorderLayout;
 import java.awt.Font;
 
-/** Short in-product checklist and auth injection recipes; full examples live in guides/*.md. */
+/** Short in-product checklist and auth injection recipes; full examples live on the wiki (jar users have no guides/). */
 final class AccessGuidePanel extends JPanel {
     AccessGuidePanel() {
         super(new BorderLayout());
@@ -29,7 +29,9 @@ final class AccessGuidePanel extends JPanel {
                 Manual actor  Fixed headers/cookies in the Auth Profile, provider Manual (no login flows run).
 
                 Add 401/403 failure rules when target auth retry is on; they also drive live re-login.
-                Full examples: guides/ACCESS_TESTING.md and guides/AUTH_RECIPES.md
+                Full examples (wiki, also via the command palette: Help):
+                https://github.com/nquangit/Corestra/wiki/Access-Testing-Overview
+                https://github.com/nquangit/Corestra/wiki/Auth-Recipes
                 """.strip());
         area.setFont(new Font(Font.MONOSPACED, Font.PLAIN, area.getFont().getSize()));
         area.setEditable(false);

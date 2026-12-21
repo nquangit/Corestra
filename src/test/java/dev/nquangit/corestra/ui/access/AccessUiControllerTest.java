@@ -1151,6 +1151,28 @@ class AccessUiControllerTest {
     }
 
     @Test
+    void runSelectedRowKeepsEditsMadeWhileItRan() {
+        InMemoryAccessRepository repository = new InMemoryAccessRepository();
+        CountingHttpClient httpClient = new CountingHttpClient();
+        AccessUiController controller = controller(repository, httpClient);
+        AuthProfile authProfile = new AuthProfileFormModel("Owner", "admin", true, Map.of("accessToken", "t"),
+                Map.of(), Map.of()).toAuthProfile("auth-1");
+        AccessRequestTemplate template = template("template-1", "/accounts", List.of(), "", Set.of());
+        repository.saveAuthProfile(authProfile);
+        repository.saveTemplate(template);
+        AccessTestCase testCase = controller.saveTestCase("", new MatrixRowFormModel(
+                "Before edit", template.id(), authProfile.id(), "", "", ExpectedResult.DENY, true));
+        httpClient.onSend = () -> controller.saveTestCase(testCase.id(), new MatrixRowFormModel(
+                "Edited while running", template.id(), authProfile.id(), "", "", ExpectedResult.DENY, true));
+
+        controller.runTestCase(testCase.id(), Map.of(), Map.of(), Map.of(), RenderMode.STRICT);
+
+        AccessTestCase saved = repository.testCase(testCase.id()).orElseThrow();
+        assertEquals("Edited while running", saved.name());
+        assertEquals(RunStatus.COMPLETED, saved.status());
+    }
+
+    @Test
     void singleRowDryRunSavesResultEvidenceWithoutSendingHttp() {
         InMemoryAccessRepository repository = new InMemoryAccessRepository();
         CountingHttpClient httpClient = new CountingHttpClient();
@@ -1628,10 +1650,12 @@ class AccessUiControllerTest {
 
     private static final class CountingHttpClient implements HttpClient {
         private int count;
+        private Runnable onSend = () -> { };
 
         @Override
         public HttpResponse send(HttpRequest request) {
             count++;
+            onSend.run();
             return response();
         }
 

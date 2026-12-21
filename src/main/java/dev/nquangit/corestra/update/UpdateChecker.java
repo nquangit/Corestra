@@ -38,9 +38,18 @@ public final class UpdateChecker {
         }
     }
 
-    /** Starts the single background check; {@code onUpdate} runs on the worker thread only when a newer release exists. */
+    /** A local build ({@code dev} or a {@code -SNAPSHOT} version): never offered a release. */
+    public static boolean isDevBuild(String version) {
+        return version == null || version.equals("dev") || version.toUpperCase(java.util.Locale.ROOT).contains("SNAPSHOT");
+    }
+
+    /**
+     * Starts the single background check; {@code onUpdate} runs on the worker thread only when a newer release exists.
+     * Dev/SNAPSHOT builds are skipped (no request): their version is not a release, so every release looked newer.
+     */
     public static void checkAsync(Consumer<Update> onUpdate, Consumer<String> onError) {
         String current = currentVersion();
+        if (isDevBuild(current)) return;
         Thread worker = new Thread(() -> {
             try {
                 // HEAD on the web page, not api.github.com: the API allows only 60 unauthenticated calls/hour per IP

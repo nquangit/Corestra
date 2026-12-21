@@ -4,11 +4,11 @@ import javax.swing.JLabel;
 import java.awt.Font;
 
 /** A label that stays bold: derived on read, so Burp resetting fonts on a theme change keeps it bold. */
-class BoldLabel extends JLabel {
+public class BoldLabel extends JLabel {
     private Font source;
     private Font bold;
 
-    BoldLabel(String text) {
+    public BoldLabel(String text) {
         super(text);
     }
 

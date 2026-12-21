@@ -2,6 +2,8 @@ package dev.nquangit.corestra.flow;
 
 import com.fasterxml.jackson.annotation.JsonAutoDetect;
 import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.util.ArrayList;
@@ -10,6 +12,10 @@ import java.util.Objects;
 
 /**
  * Stores a transport-neutral HTTP request template for a flow step.
+ *
+ * <p>{@code httpVersion} and {@code bodyBase64} are written only when they carry something: a version other than
+ * HTTP/1.1, and the captured body bytes when they are not plain UTF-8 text (binary, multipart uploads). The raw bytes are
+ * sent while the rendered body still equals {@link #body()}; a rule that edits the body sends the edited text.</p>
  */
 @JsonAutoDetect(fieldVisibility = JsonAutoDetect.Visibility.ANY)
 public final class StoredRequestTemplate {
@@ -20,6 +26,8 @@ public final class StoredRequestTemplate {
     private final String pathAndQuery;
     private final List<String> headerLines;
     private final String body;
+    @JsonInclude(JsonInclude.Include.NON_NULL) private final String httpVersion;
+    @JsonInclude(JsonInclude.Include.NON_NULL) private final String bodyBase64;
 
     /**
      * Creates a stored request template.
@@ -32,15 +40,29 @@ public final class StoredRequestTemplate {
      * @param headerLines the raw header lines in wire order
      * @param body the request body as text
      */
+    public StoredRequestTemplate(String method, String scheme, String host, int port, String pathAndQuery,
+                                 List<String> headerLines, String body) {
+        this(method, scheme, host, port, pathAndQuery, headerLines, body, null, (String) null);
+    }
+
+    /** A template that keeps the captured HTTP version (null = HTTP/1.1) and body bytes (null = {@code body} as text). */
+    public StoredRequestTemplate(String method, String scheme, String host, int port, String pathAndQuery,
+                                 List<String> headerLines, String body, String httpVersion, byte[] rawBody) {
+        this(method, scheme, host, port, pathAndQuery, headerLines, body, httpVersion,
+                rawBody == null ? null : java.util.Base64.getEncoder().encodeToString(rawBody));
+    }
+
     @JsonCreator
-    public StoredRequestTemplate(
+    StoredRequestTemplate(
             @JsonProperty("method") String method,
             @JsonProperty("scheme") String scheme,
             @JsonProperty("host") String host,
             @JsonProperty("port") int port,
             @JsonProperty("pathAndQuery") String pathAndQuery,
             @JsonProperty("headerLines") List<String> headerLines,
-            @JsonProperty("body") String body) {
+            @JsonProperty("body") String body,
+            @JsonProperty("httpVersion") String httpVersion,
+            @JsonProperty("bodyBase64") String bodyBase64) {
         this.method = normalizeRequiredText(method, "method");
         this.scheme = normalizeRequiredText(scheme, "scheme");
         this.host = normalizeRequiredText(host, "host");
@@ -51,6 +73,33 @@ public final class StoredRequestTemplate {
         this.pathAndQuery = normalizeRequiredText(pathAndQuery, "pathAndQuery");
         this.headerLines = normalizeHeaders(headerLines);
         this.body = body == null ? "" : body;
+        String version = httpVersion == null ? "" : httpVersion.strip().toUpperCase(java.util.Locale.ROOT);
+        this.httpVersion = version.isEmpty() || version.equals(DEFAULT_HTTP_VERSION) ? null : version;
+        this.bodyBase64 = bodyBase64 == null || bodyBase64.isBlank() ? null : bodyBase64;
+    }
+
+    private static final String DEFAULT_HTTP_VERSION = "HTTP/1.1";
+
+    /** A copy with these parts; the HTTP version is kept, the raw body bytes only while {@code body} is unchanged. */
+    public StoredRequestTemplate with(String method, String scheme, String host, int port, String pathAndQuery,
+                                      List<String> headerLines, String body) {
+        return new StoredRequestTemplate(method, scheme, host, port, pathAndQuery, headerLines, body, httpVersion,
+                Objects.equals(body == null ? "" : body, this.body) ? bodyBase64 : null);
+    }
+
+    /** The HTTP version of the request line ({@code HTTP/1.1} unless captured otherwise, e.g. {@code HTTP/2}). */
+    public String httpVersion() {
+        return httpVersion == null ? DEFAULT_HTTP_VERSION : httpVersion;
+    }
+
+    /** The captured body bytes when they are not plain text, else null (send {@link #body()}). */
+    @JsonIgnore
+    public byte[] rawBody() {
+        try {
+            return bodyBase64 == null ? null : java.util.Base64.getDecoder().decode(bodyBase64);
+        } catch (IllegalArgumentException corrupt) {
+            return null; // a hand-edited document: fall back to the text body
+        }
     }
 
     /**
@@ -143,7 +192,9 @@ public final class StoredRequestTemplate {
                 && Objects.equals(host, that.host)
                 && Objects.equals(pathAndQuery, that.pathAndQuery)
                 && Objects.equals(headerLines, that.headerLines)
-                && Objects.equals(body, that.body);
+                && Objects.equals(body, that.body)
+                && Objects.equals(httpVersion, that.httpVersion)
+                && Objects.equals(bodyBase64, that.bodyBase64);
     }
 
     /**
@@ -153,7 +204,7 @@ public final class StoredRequestTemplate {
      */
     @Override
     public int hashCode() {
-        return Objects.hash(method, scheme, host, port, pathAndQuery, headerLines, body);
+        return Objects.hash(method, scheme, host, port, pathAndQuery, headerLines, body, httpVersion, bodyBase64);
     }
 
     /**

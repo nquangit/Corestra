@@ -2,8 +2,6 @@ package dev.nquangit.corestra.access.evaluate;
 
 import dev.nquangit.corestra.http.json.JsonPathSelector;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.json.JsonMapper;
 import dev.nquangit.corestra.access.matrix.ExpectedResult;
 import dev.nquangit.corestra.access.result.Verdict;
 
@@ -21,7 +19,7 @@ import java.util.regex.PatternSyntaxException;
  * Minimal ALLOW/DENY response evaluator for manual single access tests.
  */
 public final class BasicResultEvaluator {
-    private final ObjectMapper objectMapper = JsonMapper.builder().build();
+    private static final String NOT_JSON = "Response body is not JSON (even without an XSSI or JSONP wrapper)";
 
     /**
      * Evaluates a response status code against an expected access result.
@@ -66,8 +64,10 @@ public final class BasicResultEvaluator {
             return evaluate(expected, statusCode);
         }
         ExpectedResult normalizedExpected = Objects.requireNonNullElse(expected, ExpectedResult.REVIEW);
-        ResponseSnapshot snapshot = ResponseSnapshot.from(statusCode, rawResponse);
+        ResponseView snapshot = ResponseView.of(statusCode, rawResponse);
         List<String> warnings = new ArrayList<>();
+        // A body JSON rules cannot read must not pass as "JSON value absent" (XSSI, HTML error page, binary).
+        boolean unreadable = snapshot.notJson() && usesJson(profile, normalizedExpected);
         boolean denyMatched = matchesAny(profile.denyIndicators(), snapshot, warnings);
         boolean allowMatched = matchesAny(profile.allowIndicators(), snapshot, warnings);
 
@@ -75,6 +75,10 @@ public final class BasicResultEvaluator {
             if (denyMatched) {
                 return new EvaluationResult(Verdict.SUSPICIOUS,
                         "Expected masked response but deny indicator matched", warnings);
+            }
+            if (unreadable) {
+                return new EvaluationResult(Verdict.REVIEW, NOT_JSON + "; sensitive-field rules could not be checked",
+                        warnings);
             }
             Optional<String> leak = sensitiveLeak(profile, snapshot, warnings);
             if (leak.isPresent()) {
@@ -98,13 +102,16 @@ public final class BasicResultEvaluator {
                     : new EvaluationResult(Verdict.SUSPICIOUS, "Allow indicator matched evaluation profile", warnings);
         }
 
+        if (unreadable) {
+            return new EvaluationResult(Verdict.REVIEW, NOT_JSON + "; JSON indicators could not be checked", warnings);
+        }
         EvaluationResult fallback = evaluate(normalizedExpected, statusCode);
         return new EvaluationResult(fallback.verdict(), fallback.reason(), warnings(warnings, fallback.warnings()));
     }
 
     private boolean matchesAny(
             List<ResponseIndicator> indicators,
-            ResponseSnapshot snapshot,
+            ResponseView snapshot,
             List<String> warnings) {
         for (ResponseIndicator indicator : indicators) {
             if (indicator.enabled() && matches(indicator, snapshot, warnings)) {
@@ -114,7 +121,7 @@ public final class BasicResultEvaluator {
         return false;
     }
 
-    private boolean matches(ResponseIndicator indicator, ResponseSnapshot snapshot, List<String> warnings) {
+    private boolean matches(ResponseIndicator indicator, ResponseView snapshot, List<String> warnings) {
         return switch (indicator.type()) {
             case STATUS_CODE_IN -> matchesStatus(indicator, snapshot.statusCode(), warnings);
             case BODY_CONTAINS -> snapshot.body().contains(indicator.expectedValue());
@@ -126,7 +133,14 @@ public final class BasicResultEvaluator {
             case JSON_PATH_EQUALS -> jsonValues(snapshot, indicator.selector()).stream()
                     .anyMatch(node -> jsonComparableValue(node).equals(indicator.expectedValue()));
             case JSON_PATH_EXISTS -> !jsonValues(snapshot, indicator.selector()).isEmpty();
-            case JSON_PATH_NOT_EXISTS -> jsonValues(snapshot, indicator.selector()).isEmpty();
+            // Unknown (not matched) when the body is not JSON, so an HTML or XSSI body never reads as "absent".
+            case JSON_PATH_NOT_EXISTS -> !snapshot.notJson() && jsonValues(snapshot, indicator.selector()).isEmpty();
+            case BODY_MATCHES_REGEX -> finds(snapshot.body(), indicator, warnings);
+            case HEADER_VALUE_MATCHES_REGEX -> snapshot.header(indicator.selector())
+                    .map(value -> finds(value, indicator, warnings))
+                    .orElse(false);
+            case JSON_PATH_MATCHES_REGEX -> jsonValues(snapshot, indicator.selector()).stream()
+                    .anyMatch(node -> finds(jsonComparableValue(node), indicator, warnings));
         };
     }
 
@@ -167,7 +181,7 @@ public final class BasicResultEvaluator {
 
     private Optional<String> sensitiveLeak(
             EvaluationProfile profile,
-            ResponseSnapshot snapshot,
+            ResponseView snapshot,
             List<String> warnings) {
         for (SensitiveFieldRule rule : profile.sensitiveFieldRules()) {
             if (!rule.enabled()) {
@@ -205,11 +219,24 @@ public final class BasicResultEvaluator {
         return false;
     }
 
-    private List<JsonNode> jsonValues(ResponseSnapshot snapshot, String path) {
-        if (path == null || path.isBlank()) {
-            return List.of();
+    private List<JsonNode> jsonValues(ResponseView snapshot, String path) {
+        return snapshot.jsonValues(path);
+    }
+
+    private static boolean finds(String text, ResponseIndicator indicator, List<String> warnings) {
+        Optional<Boolean> found = ResponseView.finds(text, indicator.expectedValue());
+        if (found.isEmpty()) {
+            warnings.add("Invalid or too slow regex in indicator " + indicator.name() + ": " + indicator.expectedValue());
         }
-        return JsonPathSelector.select(snapshot.jsonBody(objectMapper).orElse(null), path);
+        return found.orElse(false);
+    }
+
+    private static boolean usesJson(EvaluationProfile profile, ExpectedResult expected) {
+        boolean jsonIndicator = java.util.stream.Stream.concat(profile.denyIndicators().stream(),
+                        profile.allowIndicators().stream())
+                .anyMatch(indicator -> indicator.enabled() && indicator.type().name().startsWith("JSON_PATH"));
+        return jsonIndicator || expected == ExpectedResult.MASKED
+                && profile.sensitiveFieldRules().stream().anyMatch(SensitiveFieldRule::enabled);
     }
 
     private String jsonComparableValue(JsonNode node) {
@@ -259,62 +286,4 @@ public final class BasicResultEvaluator {
         return List.copyOf(warnings);
     }
 
-    private static final class ResponseSnapshot {
-        private final int statusCode;
-        private final Map<String, String> headers;
-        private final String body;
-        private JsonNode parsedJson;
-        private boolean jsonParsed;
-
-        private ResponseSnapshot(int statusCode, Map<String, String> headers, String body) {
-            this.statusCode = statusCode;
-            this.headers = headers;
-            this.body = body;
-        }
-
-        private static ResponseSnapshot from(int statusCode, String rawResponse) {
-            String raw = Objects.requireNonNullElse(rawResponse, "");
-            String[] sections = raw.split("\\r?\\n\\r?\\n", 2);
-            String head = sections.length > 0 ? sections[0] : "";
-            String body = sections.length > 1 ? sections[1] : "";
-            LinkedHashMap<String, String> headers = new LinkedHashMap<>();
-            String[] lines = head.split("\\r?\\n");
-            for (int index = 1; index < lines.length; index++) {
-                String line = lines[index];
-                int colon = line.indexOf(':');
-                if (colon > 0) {
-                    headers.put(line.substring(0, colon).strip().toLowerCase(Locale.ROOT),
-                            line.substring(colon + 1).strip());
-                }
-            }
-            return new ResponseSnapshot(statusCode, Map.copyOf(headers), body);
-        }
-
-        private int statusCode() {
-            return statusCode;
-        }
-
-        private String body() {
-            return body;
-        }
-
-        private Optional<String> header(String name) {
-            if (name == null || name.isBlank()) {
-                return Optional.empty();
-            }
-            return Optional.ofNullable(headers.get(name.strip().toLowerCase(Locale.ROOT)));
-        }
-
-        private Optional<JsonNode> jsonBody(ObjectMapper objectMapper) {
-            if (!jsonParsed) {
-                jsonParsed = true;
-                try {
-                    parsedJson = objectMapper.readTree(body);
-                } catch (RuntimeException | java.io.IOException ignored) {
-                    parsedJson = null;
-                }
-            }
-            return Optional.ofNullable(parsedJson);
-        }
-    }
 }
