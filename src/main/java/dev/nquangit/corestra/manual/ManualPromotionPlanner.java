@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.manual;
 
+import dev.nquangit.corestra.flow.ManualRequestTemplate;
 import dev.nquangit.corestra.access.flow.FlowInjectionOverride;
 import dev.nquangit.corestra.access.flow.FlowInjectionOverrideTarget;
 import dev.nquangit.corestra.access.matrix.ExpectedResult;

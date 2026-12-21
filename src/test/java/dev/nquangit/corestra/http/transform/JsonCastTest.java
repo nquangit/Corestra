@@ -7,7 +7,7 @@ import dev.nquangit.corestra.variable.VariableResolver;
 import dev.nquangit.corestra.flow.rule.InjectRule.WriteStrategy;
 import dev.nquangit.corestra.flow.rule.InjectValueTemplate;
 import dev.nquangit.corestra.http.inject.JsonBodyInjector;
-import dev.nquangit.corestra.manual.ManualRequestTemplate;
+import dev.nquangit.corestra.flow.ManualRequestTemplate;
 import dev.nquangit.corestra.session.RequestTemplateRenderer;
 import org.junit.jupiter.api.Test;
 

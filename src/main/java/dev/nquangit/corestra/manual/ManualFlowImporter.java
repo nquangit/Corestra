@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.manual;
 
+import dev.nquangit.corestra.flow.ManualRequestTemplate;
 import dev.nquangit.corestra.flow.*;
 import dev.nquangit.corestra.flow.control.*;
 import dev.nquangit.corestra.flow.rule.InjectRule;
