@@ -284,7 +284,7 @@ public final class ProfileRowRenderer extends JComponent implements ListCellRend
         g.drawString(name, textX, nameBaseline);
         hints.clipped(profile.name(), name, textX, nameBaseline, boldMetrics);
         int chipX = textX + boldMetrics.stringWidth(name) + Math.max(4, fh / 4);
-        if (!profile.role().isBlank() && chipX < textRight) paintChip(g, profile.role(), chipX, nameBaseline, textRight - chipX, small);
+        if (!profile.anonymous() && !profile.role().isBlank() && chipX < textRight) paintChip(g, profile.role(), chipX, nameBaseline, textRight - chipX, small);
 
         g.setFont(small);
         FontMetrics smallMetrics = g.getFontMetrics();
@@ -381,7 +381,7 @@ public final class ProfileRowRenderer extends JComponent implements ListCellRend
         g.setFont(font);
         FontMetrics metrics = g.getFontMetrics();
         String shown = ProviderCardRenderer.fit(text, metrics, Math.max(0, room - metrics.getHeight()));
-        if (shown.isEmpty()) return 0;
+        if (shown.isEmpty() || !shown.equals(text) && shown.length() < 4) return 0; // "a…" says nothing
         int pad = Math.max(4, metrics.getHeight() / 3);
         int width = Math.min(room, metrics.stringWidth(shown) + pad * 2);
         int height = metrics.getHeight();

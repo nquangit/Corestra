@@ -400,7 +400,7 @@ public final class RuleSummaryPanel extends JPanel {
         if (row.header()) return "Rules from ⚙ Flow settings that also run for this step; edit them there";
         String text = row.rule() instanceof ExtractRule extract ? RuleRowText.tooltip(extract)
                 : row.rule() instanceof InjectRule inject ? RuleRowText.tooltip(inject) : "";
-        if (row.shared() && !row.enabled()) text += "\nSkipped for this step: tick the check box to apply it here";
+        if (row.shared() && !row.enabled()) text += "\nSkipped for this step: switch it on to apply it here";
         else if (row.overridden()) text += "\nOverridden: a rule of this step writes the same target";
         else if (row.shared()) text += "\nFrom ⚙ Flow settings (double-click to open them; untick to skip it on this step)";
         if (!row.shared() && row.pill() != null) text += "\nLast run: " + row.pill();

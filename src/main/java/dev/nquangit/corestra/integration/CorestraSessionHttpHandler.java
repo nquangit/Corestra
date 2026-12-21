@@ -269,7 +269,7 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                         return RequestToBeSentAction.spoof(decision.response);
                     }
                     debug("Skipped: no session profile matches", () -> CorestraLog.details("Request", describe(requestToBeSent),
-                            "Tool", context.toolTypeName() + " (a profile applies only to the sources ticked under Scope > Requests from)"));
+                            "Tool", context.toolTypeName() + " (a profile applies only to the sources picked under Scope > Requests from)"));
                     noteDebug(requestToBeSent.messageId(), ResponseDebugHeaders.Note.none(context.toolTypeName()));
                     decision.why = "no session profile matches this " + requestToBeSent.toolSource().toolType().toolName()
                             + " request";

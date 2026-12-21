@@ -8,7 +8,6 @@ import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Graphics;
 import java.awt.GridBagConstraints;
-import java.awt.GridBagLayout;
 import java.awt.Insets;
 
 /**
@@ -57,7 +56,7 @@ public final class Section {
 
     /** Stacks components top to bottom at full width; extra height stays below the last one. */
     public static JComponent stack(JComponent... parts) {
-        JPanel stack = new JPanel(new GridBagLayout());
+        JPanel stack = new JPanel(new ShrinkingGridBagLayout()); // narrow: keep heights, never drop to minimum sizes
         stack.setOpaque(false);
         GridBagConstraints c = new GridBagConstraints();
         c.gridx = 0;

@@ -98,7 +98,6 @@ import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.GridLayout;
 import java.awt.GridBagConstraints;
-import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
@@ -717,7 +716,7 @@ public final class SessionHandlerPanel extends JPanel {
 
     /** Label/field grid: labels without colons; buttons and spinners keep their size. */
     private static JPanel form(Object... labelsAndFields) {
-        JPanel form = new JPanel(new GridBagLayout());
+        JPanel form = new JPanel(new dev.nquangit.corestra.ui.component.ShrinkingGridBagLayout());
         form.setOpaque(false);
         GridBagConstraints c = new GridBagConstraints();
         c.insets = new Insets(3, 0, 3, 8);

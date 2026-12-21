@@ -110,7 +110,7 @@ final class WatchBoard extends JPanel implements Scrollable {
         if (rows.isEmpty()) { // watches exist (else the view shows its empty card) but none is enabled
             removeAll();
             views.clear();
-            add(muted("No enabled watch: tick Enabled in Configure › General and Save."));
+            add(muted("No enabled watch: switch Enabled on in Configure › General and Save."));
             revalidate();
             repaint();
             return;
