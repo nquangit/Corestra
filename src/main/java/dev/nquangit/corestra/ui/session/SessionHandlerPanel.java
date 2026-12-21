@@ -2474,7 +2474,8 @@ public final class SessionHandlerPanel extends JPanel {
             List<String> selected = splitTools(value);
             java.util.LinkedHashSet<String> options = new java.util.LinkedHashSet<>(List.of(COMMON_TOOL_TYPES));
             options.addAll(selected);
-            ChipField chips = ChipField.toggle(List.copyOf(options)).casing(dev.nquangit.corestra.ui.component.ChipValues.Case.UPPER);
+            ChipField chips = ChipField.toggle(List.copyOf(options)).casing(dev.nquangit.corestra.ui.component.ChipValues.Case.UPPER)
+                    .labels(ChipField::titleCase);
             chips.setValues(selected);
             JLabel hint = new JLabel(selected.isEmpty() ? "No tool picked = all tools" : " ");
             chips.addChangeListener(values -> {

@@ -75,7 +75,7 @@ public final class GlobalRetryPanel extends JPanel implements dev.nquangit.cores
     // Profile form
     private final JTextField profileName = new JTextField(24);
     private final JCheckBox profileEnabled = new SwitchBox("Profile enabled");
-    final ChipField tools = ChipField.toggle(RetryProfile.SUPPORTED_TOOLS).casing(ChipValues.Case.UPPER);
+    final ChipField tools = ChipField.toggle(RetryProfile.SUPPORTED_TOOLS).casing(ChipValues.Case.UPPER).labels(ChipField::titleCase);
     private final JCheckBox scopeOnly = new SwitchBox("Only requests in Burp's target scope");
     private final RegexField hostPattern = new RegexField(28);
     private final RegexField pathPattern = new RegexField(28);

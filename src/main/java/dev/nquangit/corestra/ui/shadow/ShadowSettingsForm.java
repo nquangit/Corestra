@@ -95,7 +95,7 @@ public final class ShadowSettingsForm extends JPanel {
         row = add(form, row, "Compare", ignoreRow, "Same as original = same status and equal body after these rules "
                 + "(Manual Testing Compare format).");
         row = add(form, row, "Dedupe", flow(List.of(new JLabel("Same request once per"), dedupe, new JLabel("s"))), null);
-        row = add(form, row, "Queue", flow(List.of(queue, new JLabel("·"), concurrency, new JLabel("at once ·"), hostDelay,
+        row = add(form, row, "Queue", flow(List.of(queue, new JLabel("waiting at most ·"), concurrency, new JLabel("at once ·"), hostDelay,
                 new JLabel("ms between sends to a host"))), "A full queue drops new requests and counts them.");
         GridBagConstraints filler = new GridBagConstraints();
         filler.gridy = row;

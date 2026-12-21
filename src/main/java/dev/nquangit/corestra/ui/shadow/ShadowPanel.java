@@ -81,7 +81,7 @@ public final class ShadowPanel extends JPanel implements UnsavedChanges, AutoClo
             .addSegment(FILTER_SAME, "Same as original", "The chosen actor, or any actor, matched the original")
             .addSegment(FILTER_DIFFERENT, "Different", "The chosen actor, or any actor, differed or was not sent");
     private final Model model = new Model();
-    private final JTable table = EmptyHint.table(model, "No replays yet. Turn Shadow replay on, tick actors in Settings, "
+    private final JTable table = EmptyHint.table(model, "No replays yet. Turn Shadow replay on, switch actors on in Settings, "
             + "then browse the target through Burp's Proxy.");
     private final MessageView originalRequest;
     private final MessageView originalResponse;

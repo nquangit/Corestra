@@ -32,7 +32,7 @@ final class SessionSelectionSettingsDialog extends JDialog {
         mode.setSelectedItem(current.scope().mode());
         JTextField stripHeader = new JTextField(current.stripHeader(), 22);
         JSpinner timeout = new JSpinner(new SpinnerNumberModel(current.timeoutSeconds(), 1, 3600, 1));
-        ChipField tools = ChipField.toggle(SessionSelectionConfig.SUPPORTED_TOOLS).casing(ChipValues.Case.UPPER);
+        ChipField tools = ChipField.toggle(SessionSelectionConfig.SUPPORTED_TOOLS).casing(ChipValues.Case.UPPER).labels(ChipField::titleCase);
         tools.setValues(current.toolTypes());
         model.load(current.scope());
         table.getColumnModel().getColumn(0).setCellEditor(new DefaultCellEditor(EnumLabels.combo(SessionCriterionType.values())));
