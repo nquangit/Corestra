@@ -183,7 +183,7 @@ final class AuthProviderRequestApplier {
         if (outcome.skipped()) {
             return request;
         }
-        return new StoredRequestTemplate(
+        return request.with(
                 request.method(),
                 request.scheme(),
                 request.host(),
@@ -244,7 +244,7 @@ final class AuthProviderRequestApplier {
     }
 
     private StoredRequestTemplate copyWithHeaders(StoredRequestTemplate request, List<String> headers) {
-        return new StoredRequestTemplate(
+        return request.with(
                 request.method(),
                 request.scheme(),
                 request.host(),

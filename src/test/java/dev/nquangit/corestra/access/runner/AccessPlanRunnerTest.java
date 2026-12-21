@@ -8,6 +8,8 @@ import dev.nquangit.corestra.access.result.AccessTestResult;
 import dev.nquangit.corestra.auth.AuthFallbackPolicy;
 import dev.nquangit.corestra.auth.AuthProfile;
 import dev.nquangit.corestra.auth.AuthProvider;
+import dev.nquangit.corestra.auth.AuthRuleType;
+import dev.nquangit.corestra.auth.AuthSuccessRule;
 import dev.nquangit.corestra.auth.AuthRetryPolicy;
 import dev.nquangit.corestra.auth.AuthState;
 import dev.nquangit.corestra.auth.runtime.AuthFlowPurpose;
@@ -364,6 +366,53 @@ class AccessPlanRunnerTest {
         AccessTestResult notRun = repository.resultHistory("case-2").getFirst();
         assertEquals(Verdict.NOT_RUN, notRun.verdict());
         assertTrue(notRun.reason().contains("validation"), notRun.reason());
+    }
+
+    @Test
+    void whoamiReplacesTheValidateFlowAndAFailedOneLogsInAgainOnce() {
+        QueueHttpClient client = new QueueHttpClient(401, 200, 403);
+        InMemoryAccessRepository repository = repository();
+        repository.saveAuthProvider(provider("validate-flow").withWhoami(whoami(List.of())));
+        repository.saveAuthProfile(providerActor());
+        repository.saveTestCase(testCase("case-2", true, ExpectedResult.DENY, SetupConfig.none(), "data-1", "auth-2"));
+        List<String> runs = new ArrayList<>();
+        AuthManager authManager = authManager(repository, (flowId, profile, provider, env, purpose, mode) -> {
+            runs.add(purpose.name());
+            return AuthFlowRunResult.executed(true, "login ok", 200, Map.of("accessToken", "t-" + runs.size()),
+                    "HTTP/1.1 200\r\n\r\n", List.of());
+        });
+
+        runner(repository, client, authManager).run(AccessPlanRunConfig.defaults(), null);
+
+        assertEquals(List.of("LOGIN", "LOGIN"), runs, "no validate flow: whoami, log in again, whoami");
+        assertTrue(client.request(0).contains("GET /me") && client.request(0).contains("Bearer t-1"), client.request(0));
+        assertTrue(client.request(1).contains("Bearer t-2"), client.request(1));
+        assertEquals(3, client.count(), "the row runs once whoami passes");
+    }
+
+    @Test
+    void actorWhoseWhoamiRuleNeverMatchesIsNotRun() {
+        QueueHttpClient client = new QueueHttpClient(200, 200);
+        InMemoryAccessRepository repository = repository();
+        repository.saveAuthProvider(provider("").withWhoami(whoami(List.of(new AuthSuccessRule("r", "Body has bob",
+                true, AuthRuleType.BODY_CONTAINS, "\"user\":\"bob\"", "")))));
+        repository.saveAuthProfile(providerActor());
+        repository.saveTestCase(testCase("case-2", true, ExpectedResult.DENY, SetupConfig.none(), "data-1", "auth-2"));
+        AuthManager authManager = authManager(repository, (flowId, profile, provider, env, purpose, mode) ->
+                AuthFlowRunResult.executed(true, "login ok", 200, Map.of("accessToken", "t"), "HTTP/1.1 200\r\n\r\n", List.of()));
+
+        runner(repository, client, authManager).run(AccessPlanRunConfig.defaults(), null);
+
+        assertEquals(2, client.count());
+        AccessTestResult notRun = repository.resultHistory("case-2").getFirst();
+        assertEquals(Verdict.NOT_RUN, notRun.verdict());
+        assertTrue(notRun.reason().contains("whoami failed even after a fresh login")
+                && notRun.reason().contains("no whoami success rule matched"), notRun.reason());
+    }
+
+    private static dev.nquangit.corestra.auth.AuthWhoami whoami(List<AuthSuccessRule> rules) {
+        return new dev.nquangit.corestra.auth.AuthWhoami(new StoredRequestTemplate("GET", "https", "example.test", 443,
+                "/me", List.of("Authorization: Bearer {{auth.accessToken}}"), ""), rules);
     }
 
     @Test

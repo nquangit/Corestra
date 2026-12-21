@@ -113,6 +113,9 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
             .addSegment(Boolean.TRUE, "Dry run", "Render target, setup and post-check requests without sending HTTP")
             .addSegment(Boolean.FALSE, "Live", "Send the requests");
     private final JLabel progressLabel = new JLabel("Idle");
+    /** "throttled: N waiting" while a run waits for the per-host request throttle. */
+    private final JLabel throttleLabel = new JLabel();
+    private final javax.swing.Timer throttleTimer = new javax.swing.Timer(500, event -> showThrottle());
     private String lastSummaryText = "";
     private boolean running;
     private SwingWorker<AccessPlanSummary, Void> planWorker;
@@ -227,6 +230,7 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
         panel.add(stopButton);
         panel.add(copySummaryButton);
         panel.add(progressLabel);
+        panel.add(throttleLabel);
         return panel;
     }
 
@@ -309,15 +313,19 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
             Toast.error(this, "Plan preview failed: " + exception.getMessage());
             return;
         }
-        if (!confirmPlanStart(config, preview)) {
+        PlanConfirmationPanel confirmed = confirmPlanStart(config, preview);
+        if (confirmed == null) {
             return;
         }
+        AccessPlanRunConfig runConfig = confirmed.throttle() == null ? config : new AccessPlanRunConfig(config.renderMode(),
+                config.env(), config.scenario(), config.legacy(), config.stopOnFirstError(), config.includeDisabledRows(),
+                config.dryRun(), confirmed.throttle());
         setRunningState(true);
         progressLabel.setText("Starting...");
         planWorker = new SwingWorker<>() {
             @Override
             protected AccessPlanSummary doInBackground() {
-                return controller.runPlan(config, listener());
+                return controller.runPlan(runConfig, listener());
             }
 
             @Override
@@ -355,16 +363,16 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
         return text.toString();
     }
 
-    private boolean confirmPlanStart(AccessPlanRunConfig config, AccessPlanPreview preview) {
+    private PlanConfirmationPanel confirmPlanStart(AccessPlanRunConfig config, AccessPlanPreview preview) {
         PlanConfirmationPanel panel = new PlanConfirmationPanel(preview, config.dryRun(),
-                AccessUi.namesById(controller));
+                AccessUi.namesById(controller), controller.projectThrottle());
         int result = MessageDialogs.showConfirmDialog(
                 this,
                 panel,
                 config.dryRun() ? "Confirm Dry Run" : "Confirm Access Plan",
                 JOptionPane.OK_CANCEL_OPTION,
                 JOptionPane.WARNING_MESSAGE);
-        return result == JOptionPane.OK_OPTION;
+        return result == JOptionPane.OK_OPTION ? panel : null;
     }
 
     private void copySummary() {
@@ -444,8 +452,17 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
         };
     }
 
+    private void showThrottle() {
+        String status = running ? controller.throttleStatus() : "";
+        throttleLabel.setForeground(Tone.WARN.foreground()); // per update: follows theme changes
+        throttleLabel.setText(status);
+        throttleLabel.setVisible(!status.isEmpty());
+    }
+
     private void setRunningState(boolean running) {
         this.running = running;
+        if (running) throttleTimer.start(); else throttleTimer.stop();
+        showThrottle();
         generateButton.setEnabled(!running);
         runSelectedButton.setEnabled(!running);
         startPlanButton.setEnabled(!running);
@@ -737,8 +754,39 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
     }
 
     private static final class PlanConfirmationPanel extends JPanel {
-        PlanConfirmationPanel(AccessPlanPreview preview, boolean dryRun, Map<String, String> names) {
+        private final JCheckBox throttleOverride = new JCheckBox("Throttle this run differently");
+        private final javax.swing.JSpinner concurrent;
+        private final javax.swing.JSpinner delay;
+
+        /** The run's throttle when overridden, else null (project setting). */
+        dev.nquangit.corestra.http.ThrottleLimits throttle() {
+            return !throttleOverride.isSelected() ? null : new dev.nquangit.corestra.http.ThrottleLimits(
+                    ((Number) concurrent.getValue()).intValue(), ((Number) delay.getValue()).longValue());
+        }
+
+        PlanConfirmationPanel(AccessPlanPreview preview, boolean dryRun, Map<String, String> names,
+                              dev.nquangit.corestra.http.ThrottleLimits project) {
             super(new BorderLayout(8, 8));
+            concurrent = new javax.swing.JSpinner(new javax.swing.SpinnerNumberModel(project.maxConcurrent(), 0,
+                    dev.nquangit.corestra.http.ThrottleLimits.MAX_CONCURRENT, 1));
+            delay = new javax.swing.JSpinner(new javax.swing.SpinnerNumberModel((int) project.minDelayMillis(), 0,
+                    (int) dev.nquangit.corestra.http.ThrottleLimits.MAX_DELAY_MILLIS, 50));
+            concurrent.setEnabled(false);
+            delay.setEnabled(false);
+            throttleOverride.setToolTipText("Project throttle: " + project.describe() + " (Project > Sending & evidence)");
+            throttleOverride.addActionListener(e -> {
+                concurrent.setEnabled(throttleOverride.isSelected());
+                delay.setEnabled(throttleOverride.isSelected());
+            });
+            if (!dryRun) {
+                JPanel throttleRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+                throttleRow.add(throttleOverride);
+                throttleRow.add(new JLabel("Max concurrent per host"));
+                throttleRow.add(concurrent);
+                throttleRow.add(new JLabel("Delay (ms)"));
+                throttleRow.add(delay);
+                add(throttleRow, BorderLayout.SOUTH);
+            }
             JTextArea summary = new JTextArea(summary(preview.summary(), preview.hasErrors(), dryRun), 7, 60);
             summary.setEditable(false);
             summary.setLineWrap(true);

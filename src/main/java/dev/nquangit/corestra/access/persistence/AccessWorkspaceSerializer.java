@@ -256,7 +256,10 @@ public final class AccessWorkspaceSerializer {
                                 .map(rule -> transformAuthSuccessRule(rule, excludeSecrets)).toList(),
                         provider.keepAlive().expiredRules().stream()
                                 .map(rule -> transformAuthFailureRule(rule, excludeSecrets)).toList()),
-                provider.liveExtractRules(), provider.liveResend());
+                provider.liveExtractRules(), provider.liveResend(), provider.whoami() == null ? null
+                : new dev.nquangit.corestra.auth.AuthWhoami(flowExportSanitizer.sanitizeRequest(provider.whoami().request(),
+                        excludeSecrets), provider.whoami().successRules().stream()
+                        .map(rule -> transformAuthSuccessRule(rule, excludeSecrets)).toList()));
     }
 
     private AuthInjectionRule transformAuthInjectionRule(AuthInjectionRule rule, boolean excludeSecrets) {
