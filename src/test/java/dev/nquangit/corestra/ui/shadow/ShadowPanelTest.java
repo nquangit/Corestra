@@ -87,7 +87,7 @@ class ShadowPanelTest {
     @SuppressWarnings("unchecked")
     private static <T extends Component> T find(Container root, String text, Class<T> type) {
         for (Component child : root.getComponents()) {
-            if (type.isInstance(child) && child instanceof javax.swing.AbstractButton button && text.equals(button.getText())) {
+            if (type.isInstance(child) && child instanceof javax.swing.AbstractButton button && (text.equals(button.getText()) || text.equals(button.getName()))) {
                 return (T) child;
             }
             if (child instanceof Container container) {
