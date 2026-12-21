@@ -69,7 +69,11 @@ Corestra is shown, opens top-centre). Access Testing is a left stepper (`ui.acce
   Flowise/Manual/Access sends unaffected; INFO on toggle, DEBUG per skipped request; rail `setAlert` while paused. One row per profile
   (`SessionManager.profiles()` order): avatar (`SessionHandlerPanel.avatarOf`, shared with the list), name, state pill (`SessionQuickPanel.status`), provider/Standalone +
   `lastAuthChange`, ⇄ bind combo (`ui.session.SessionBinds`, shared with Session Handler's strip), ▶ Auth ▾ (`SessionActionMenu`, SwingWorker),
-  Open (`SessionHandlerPanel.selectProfile`), enabled switch at the right edge (`SwitchBox`, `EnabledToggle.toggle`). Rebuilds on profile events (coalesced) and every 30 s while showing.
+  Open (`SessionHandlerPanel.selectProfile`), enabled switch at the right edge (`SwitchBox`, `EnabledToggle.toggle`). Rebuilds on profile events (coalesced) and every 30 s while showing
+  (5 s while a login fails). Login health (`session.SessionHealth`, runtime only, `SessionManager.health/retryNow`, event
+  `HEALTH_CHANGED`): failed on-demand/live/scheduled logins, a resent request that still matches a failure rule
+  (`checkResentResponse`) or ≥5 re-logins/min back off 30 s doubling to 5 min, paused after 5 in a row; pill
+  `healthStatus` + "Retry now"; rail note via `setAlertListener` (bootstrap; replaces `setPausedListener`).
 - **Log** view (`ui.log.LogPanel`, rail) shows `diagnostics.CorestraLog`, the only runtime log — **never use `api.logging()`**
   (only exception: the "Corestra <version> loaded" line bootstrap writes to Burp's Extensions output). Levels ERROR/WARN/INFO/DEBUG; record level = Burp preference
   `corestra.log.level` (default INFO). Static helpers `CorestraLog.error/warn/info(area, source, message, details)`,
@@ -199,6 +203,11 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
   no match); every non-required caller logs them at WARN (never drop `diagnostics()` silently).
 - Transports report the request actually sent via `integration.TransportOptions.recordSent` (Montoya: the request Corestra handed to Burp, never `reqRes.request()`, which carries rewrites by extensions loaded below Corestra, e.g. body encryption);
   `StepExecutor` records/extracts from it (`capturingSent`), so the Flow Log includes unbound session injection.
+- Capture (`CaptureRequestIntoFlowAction.toTemplate`): refuses a request without a target host (no `example.com` fallback);
+  stores `StoredRequestTemplate.httpVersion` (written only when not HTTP/1.1) and `bodyBase64` (only when the body is not
+  plain UTF-8 text); `StepExecutor` puts the version on the request line and sends the raw bytes while the rendered body
+  equals `body()`. Rebuild templates with `template.with(...)` to keep both. Multi-request capture
+  (`FlowSender.collect`) sorts by `timingData().timeRequestSent()` when every entry has it.
 - Host: capture keeps a Host line only when it differs from the service authority (virtual host); every request builder
   adds `Host: authority` only when the template has none; proxy pipeline sends the request's own Host.
 - User regexes on live paths (Auto Trigger criteria, `RegexExtractor`, regex inject rules) go through `http.Regexes`:

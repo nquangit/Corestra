@@ -201,4 +201,28 @@ class WatchPanelTest {
             p.close();
         });
     }
+
+    @Test
+    void unsavedEditsKeepTheDrawerAndPollingRaisesARailNote() throws Exception {
+        WatchRepository repository = new WatchRepository();
+        repository.save(List.of(WatchConfigFixtures.fullWatch("w1")));
+        AtomicReference<WatchPanel> panel = new AtomicReference<>();
+        var engine = (dev.nquangit.corestra.watch.WatchEngine) java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),
+                new Class<?>[] {dev.nquangit.corestra.watch.WatchEngine.class}, (proxy, method, args) -> null);
+        List<String> notes = new java.util.ArrayList<>();
+        onEdt(() -> panel.set(new WatchPanel(repository, null, null, engine)));
+        onEdt(() -> {
+            WatchPanel p = panel.get();
+            assertTrue(p.selectWatch("w1"));
+            assertFalse(p.hasUnsavedChanges());
+            p.nameField().setText("Renamed");
+            assertTrue(p.hasUnsavedChanges(), "the drawer stashes instead of dropping the edit");
+            p.setPollingListener(notes::add);
+            p.console().setAutoRefresh(30_000);
+            p.console().setAutoRefresh(0);
+            p.close();
+        });
+        assertTrue(notes.contains("polling 'Transfer w1' every 30 s"), notes.toString());
+        assertEquals(null, notes.getLast(), "cleared when polling stops");
+    }
 }
