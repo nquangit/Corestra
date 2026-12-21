@@ -470,8 +470,7 @@ final class TotpCredentialsPanel extends JPanel {
         AccessTables.commit(table);
         tableModel.addRow(new Object[]{"", "", ""});
         int row = table.convertRowIndexToView(tableModel.getRowCount() - 1);
-        table.setRowSelectionInterval(row, row);
-        table.editCellAt(row, KEY);
+        AccessTables.editNew(table, row, KEY);
     }
 
     private void removeSelectedRow() {

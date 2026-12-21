@@ -110,8 +110,10 @@ final class AuthProfileFormModel {
                 role,
                 providerId,
                 credentials,
+                // Saving never acquires a session: only hand-entered state values count as a state change.
                 new AuthState(variables, headers, cookies, expiresAtEpochMillis,
-                        lastUpdatedAtEpochMillis == 0L ? System.currentTimeMillis() : lastUpdatedAtEpochMillis),
+                        lastUpdatedAtEpochMillis == 0L && !(variables.isEmpty() && headers.isEmpty() && cookies.isEmpty())
+                                ? System.currentTimeMillis() : lastUpdatedAtEpochMillis),
                 enabled,
                 totpReuse);
     }
