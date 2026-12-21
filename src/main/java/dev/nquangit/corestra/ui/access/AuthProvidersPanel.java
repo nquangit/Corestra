@@ -104,6 +104,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
         RowActions actions = RowActions.on(list)
                 .add("Add provider", whenEditable(() -> openEditor(null)))
                 .add("Create from flow…", whenEditable(this::createFromFlow))
+                .add("New provider from template…", whenEditable(this::createFromTemplate))
                 .edit(whenEditable(() -> selectedProvider().ifPresent(this::openEditor)))
                 .item("Duplicate", whenEditable(() -> selectedProvider().ifPresent(this::duplicate))).group(MenuGroup.CREATE)
                 .remove("Delete", whenEditable(() -> selectedProvider().ifPresent(this::deleteProvider)))
@@ -121,7 +122,8 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
         tabActions = TabActions.of(actions.headerBar("Auth Providers"));
         add(EmptyHint.wrap(list, "No auth providers yet. A provider holds the shared login, refresh and injection.",
                 EmptyHint.action("+ Add provider", whenEditable(() -> openEditor(null))),
-                EmptyHint.action("Create from flow…", whenEditable(this::createFromFlow))), BorderLayout.CENTER);
+                EmptyHint.action("Create from flow…", whenEditable(this::createFromFlow)),
+                EmptyHint.action("From template…", whenEditable(this::createFromTemplate))), BorderLayout.CENTER);
         refresh();
     }
 
@@ -173,6 +175,31 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
             return;
         }
         ChooserPopup.show(list, "Create Auth Provider from flow", "The flow becomes the login flow", options);
+    }
+
+    private void createFromTemplate() {
+        if (!controller.canAddFlows()) {
+            Toast.info(list, "Templates need Flowise, which is not available here.");
+            return;
+        }
+        AuthProviderTemplateDialog.show(list, controller.urlFetcher()).ifPresent(result -> {
+            AuthProvider saved = saveTemplate(controller, result);
+            refresh();
+            select(saved.id());
+            openEditor(saved);
+        });
+    }
+
+    /** Adds the template's flows to Flowise, then saves its provider (a new id); logs what was created. */
+    static AuthProvider saveTemplate(AccessUiController controller, dev.nquangit.corestra.auth.template.OAuthTemplates.Result result) {
+        result.flows().forEach(controller::addFlow);
+        AuthProvider saved = controller.saveAuthProvider("", AuthProviderFormModel.from(result.provider()));
+        dev.nquangit.corestra.diagnostics.CorestraLog.info(dev.nquangit.corestra.diagnostics.CorestraLog.Area.AUTH,
+                "Auth Providers", "Created Auth Provider '" + saved.name() + "' from a template with "
+                        + result.flows().size() + " Flowise flow(s)", dev.nquangit.corestra.diagnostics.CorestraLog.details(
+                        "Flows", String.join(", ", result.flows().stream().map(FlowDefinition::name).toList()),
+                        "Description", saved.description()));
+        return saved;
     }
 
     private void duplicate(AuthProvider provider) {
