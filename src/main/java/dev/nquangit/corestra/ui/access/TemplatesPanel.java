@@ -712,11 +712,13 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
         private final JCheckBox consumable = new JCheckBox("Consumable");
         private final JTextField description = new JTextField(20);
         private final String initialRaw;
+        private final StoredRequestTemplate base; // keeps the captured HTTP version and body bytes
 
         ManualTemplatePanel(AccessRequestTemplate existing, MontoyaApi api) {
             super(new BorderLayout(0, 6));
             setBorder(BorderFactory.createEmptyBorder(0, 12, 8, 12));
             raw = RawMessageView.request(api, true);
+            base = existing == null ? null : existing.baseRequest();
             String method = "GET";
             String path = "/";
             List<String> headers = List.of();
@@ -776,14 +778,15 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
             } catch (NumberFormatException exception) {
                 throw new IllegalArgumentException("Port must be a number");
             }
-            return new StoredRequestTemplate(
+            return base == null ? new StoredRequestTemplate(
                     parts.method(),
                     scheme.getText(),
                     host.getText(),
                     portNumber,
                     parts.pathAndQuery(),
                     parts.headerLines(),
-                    parts.body());
+                    parts.body()) : base.with(parts.method(), scheme.getText(), host.getText(), portNumber,
+                    parts.pathAndQuery(), parts.headerLines(), parts.body());
         }
 
         OperationMetadata metadata() {
