@@ -345,6 +345,7 @@ public final class ManualSwapDialog extends JPanel {
         for (String lane : a.equals(b) ? List.of(a) : List.of(a, b)) {
             Side side = side(lane);
             if (!side.rendering && (side.baseline == null || (!side.edited() && !model.decision(Action.CONTINUE).equals(side.draft)))) side.render();
+            else side.showStatus();
         }
     }
 
@@ -439,6 +440,9 @@ public final class ManualSwapDialog extends JPanel {
             }.execute();
         }
 
+        /** The variables or sessions changed since this request was rendered (a hand edit is not re-rendered by itself). */
+        boolean stale() { return draft != null && !model.decision(Action.CONTINUE).equals(draft); }
+
         void showStatus() {
             String time = renderedAt == 0 ? "" : LocalTime.ofInstant(java.time.Instant.ofEpochMilli(renderedAt), java.time.ZoneId.systemDefault())
                     .format(DateTimeFormatter.ofPattern("HH:mm:ss"));
@@ -447,6 +451,7 @@ public final class ManualSwapDialog extends JPanel {
             status.setText(rendering ? "Rendering…"
                     : error != null ? "Not rendered: " + error
                     : baseline == null ? "Not rendered yet"
+                    : edited && stale() ? "● Edited · session/variables changed since this edit — ↺ Re-render?"
                     : edited ? "● Edited, sent as shown · rendered " + time
                             + (System.currentTimeMillis() - renderedAt > STALE_MILLIS ? " · TOTP codes / nonces may be stale" : "")
                     : "Rendered " + time + " · prepared again when sent");
@@ -497,6 +502,7 @@ public final class ManualSwapDialog extends JPanel {
         sessions.setText(swapped.isEmpty() ? " " : swapped.toString());
         grid.revalidate(); grid.repaint();
         if (renderer != null) showRequests(); // pair or session changes refresh the Request tab while it is shown
+        sides.values().forEach(Side::showStatus);
     }
 
     List<String> rows() { return model.rows(onlyUsed.isSelected(), includeAuth.isSelected()); }
@@ -581,7 +587,7 @@ public final class ManualSwapDialog extends JPanel {
         Runnable paint = () -> { area.setBackground(model.changed(lane, key) ? CHANGED : normal); undo.setEnabled(model.dirty()); };
         paint.run();
         area.getDocument().addDocumentListener(new DocumentListener() {
-            private void edited() { model.edit(lane, key, area.getText()); paint.run(); area.revalidate(); }
+            private void edited() { model.edit(lane, key, area.getText()); paint.run(); area.revalidate(); sides.values().forEach(Side::showStatus); }
             @Override public void insertUpdate(DocumentEvent e) { edited(); }
             @Override public void removeUpdate(DocumentEvent e) { edited(); }
             @Override public void changedUpdate(DocumentEvent e) { }
