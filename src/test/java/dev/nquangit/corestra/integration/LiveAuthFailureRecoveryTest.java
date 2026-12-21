@@ -387,6 +387,34 @@ class LiveAuthFailureRecoveryTest {
     }
 
     private final List<String> spoofed = new CopyOnWriteArrayList<>();
+    private AuthManager authManager;
+    private volatile java.util.concurrent.CountDownLatch loginGate;
+    private final java.util.concurrent.CountDownLatch loginStarted = new java.util.concurrent.CountDownLatch(1);
+
+    @Test
+    void sessionHandlerWritesToTheActorWaitForALoginOfAnotherFeature() throws Exception {
+        linkedHandler(AuthRetryPolicy.LOGIN_AND_RETRY_ONCE);
+        loginGate = new java.util.concurrent.CountDownLatch(1);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            // An Access Testing run logs Alice in: it holds only AuthManager's actor lock.
+            var login = pool.submit(() -> authManager.forceAuth("alice", "", Map.of(), dev.nquangit.corestra.variable.RenderMode.STRICT));
+            assertTrue(loginStarted.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            var expire = pool.submit(() -> manager.run(SessionProfile.GENERAL_ID, dev.nquangit.corestra.session.SessionAction.EXPIRE_NOW));
+            Thread.sleep(200);
+            assertFalse(expire.isDone(), "the expiry waits for the login instead of writing the old state over it");
+
+            loginGate.countDown();
+            login.get(5, java.util.concurrent.TimeUnit.SECONDS);
+            expire.get(5, java.util.concurrent.TimeUnit.SECONDS);
+        } finally {
+            loginGate.countDown();
+            pool.shutdownNow();
+        }
+        AuthState state = accessRepository.authProfile("alice").orElseThrow().state();
+        assertEquals("new", state.variables().get("token"), "the login's token survives");
+        assertEquals(now.get(), state.expiresAtEpochMillis(), "and the expiry was applied on top of it");
+    }
 
     @Test
     void sessionThatIsNotReadyGetsACorestraResponseInsteadOfTheStaleIdentity() {
@@ -652,8 +680,14 @@ class LiveAuthFailureRecoveryTest {
                 SessionScope.custom(List.of()), "alice", SessionAuthConfig.defaults(),
                 new SessionSchedulerConfig(false, 60, false),
                 new SessionState(Map.of(), 1_000, 10_000_000, 1_000), List.of(), List.of()));
-        AuthManager authManager = new AuthManager(accessRepository, (flowId, actor, p, env, purpose, mode) -> {
+        authManager = new AuthManager(accessRepository, (flowId, actor, p, env, purpose, mode) -> {
             loginRuns.incrementAndGet();
+            java.util.concurrent.CountDownLatch gate = loginGate;
+            if (gate != null) {
+                loginStarted.countDown();
+                try { gate.await(5, java.util.concurrent.TimeUnit.SECONDS); }
+                catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+            }
             return loginFails.get()
                     ? AuthFlowRunResult.executed(false, "bad credentials", 401, Map.of(), "", List.of())
                     : AuthFlowRunResult.executed(true, "ok", 200, Map.of("token", "new"), "", List.of());
