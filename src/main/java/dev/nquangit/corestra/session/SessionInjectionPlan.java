@@ -11,16 +11,23 @@ import java.util.List;
  * @param authenticationGeneration in-memory generation of the authentication state
  * @param rules fully rendered request injection rules
  * @param authenticationRevision linked actor/provider identity and authentication attempt epoch
+ * @param notReady why the session cannot be used as it should (login failing or paused, a value missing); blank = ready
  */
 public record SessionInjectionPlan(
         String profileId,
         long authenticationGeneration,
         List<InjectRule> rules,
-        String authenticationRevision) {
+        String authenticationRevision,
+        String notReady) {
 
     /** Creates an injection plan without an explicit linked-actor revision. */
     public SessionInjectionPlan(String profileId, long generation, List<InjectRule> rules) {
-        this(profileId, generation, rules, "");
+        this(profileId, generation, rules, "", "");
+    }
+
+    /** Creates a ready injection plan. */
+    public SessionInjectionPlan(String profileId, long generation, List<InjectRule> rules, String authenticationRevision) {
+        this(profileId, generation, rules, authenticationRevision, "");
     }
 
     /** Creates a validated immutable injection plan. */
@@ -29,5 +36,11 @@ public record SessionInjectionPlan(
         profileId = profileId == null ? "" : profileId;
         authenticationGeneration = Math.max(0L, authenticationGeneration);
         rules = List.copyOf(rules == null ? List.of() : rules);
+        notReady = notReady == null ? "" : notReady.strip();
+    }
+
+    /** Whether the session can be used as configured. */
+    public boolean ready() {
+        return notReady.isEmpty();
     }
 }

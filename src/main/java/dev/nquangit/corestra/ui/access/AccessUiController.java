@@ -338,6 +338,16 @@ public final class AccessUiController {
     }
 
     /**
+     * Returns the kept runs of one matrix row, newest first.
+     *
+     * @param testCaseId matrix row id
+     * @return kept results, newest first
+     */
+    public List<AccessTestResult> resultHistory(String testCaseId) {
+        return repository.resultHistory(testCaseId);
+    }
+
+    /**
      * Returns the latest saved plan summary.
      *
      * @return latest plan summary, or empty
@@ -642,6 +652,12 @@ public final class AccessUiController {
         AuthProfile current = repository.authProfile(normalizedId)
                 .orElseThrow(() -> new IllegalArgumentException("Auth profile not found: " + id));
         if (current.anonymous()) return current; // keeps no state
+        SessionActions actions = sessionActions;
+        if (actions != null) {
+            // Through Session Handler: actor lock, new generation, change event (a direct write skipped all three).
+            var result = actions.run(normalizedId, dev.nquangit.corestra.session.SessionAction.CLEAR);
+            if (result.succeeded()) return repository.authProfile(normalizedId).orElse(current);
+        }
         AuthProfile cleared = new AuthProfile(
                 current.id(), current.name(), current.role(), current.providerId(), current.credentials(),
                 dev.nquangit.corestra.auth.AuthState.empty(), current.enabled(), current.totpReuse());
@@ -1731,7 +1747,9 @@ public final class AccessUiController {
                 : runner.run(original, snapshot, safeEnv, safeScenario, safeLegacy, safeMode);
         repository.saveResult(runResult.result());
         runResult.evidence().ifPresent(repository::saveEvidence);
-        repository.saveTestCase(copyWithStatus(original, runResult.result().runStatus(), runResult.result().finishedAtEpochMillis()));
+        // Re-read: the row may have been edited (or deleted) while it ran; only its status is ours to set.
+        repository.testCase(testCaseId).ifPresent(current -> repository.saveTestCase(copyWithStatus(
+                current, runResult.result().runStatus(), runResult.result().finishedAtEpochMillis())));
         return runResult.result();
     }
 

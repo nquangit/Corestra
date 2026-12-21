@@ -5,7 +5,11 @@ import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.flow.execution.FlowExecutionLog;
 import dev.nquangit.corestra.ui.access.AccessUiController;
+import dev.nquangit.corestra.actions.HotkeyAction;
+import dev.nquangit.corestra.actions.Hotkeys;
 import dev.nquangit.corestra.ui.component.CollapsibleTabs;
+import dev.nquangit.corestra.ui.component.EmptyStateCard;
+import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.component.PopOutWindow;
 import dev.nquangit.corestra.ui.component.StableSidebarSplitPane;
 import dev.nquangit.corestra.ui.component.ViewRail;
@@ -104,13 +108,24 @@ public final class FlowWorkspacePanel extends JPanel {
         FlowSettingsPanel settings = new FlowSettingsPanel(controller, accessController);
         settings.showFlowSwitches();
         viewRegion = FlowSettingsPanel.withStepDetail(controller, editorLog, settings);
-        mainSplit = new StableSidebarSplitPane(leftColumn, viewRegion, LEFT_COLUMN_WIDTH);
+        AddStepActions addStep = new AddStepActions(controller, api);
+        // An empty flow shows how to capture requests instead of empty editors.
+        java.awt.CardLayout rightCards = new java.awt.CardLayout();
+        JPanel right = new JPanel(rightCards);
+        right.add(viewRegion, "flow");
+        right.add(emptyFlowCard(addStep), "empty");
+        Runnable showCard = () -> {
+            FlowDefinition active = controller.activeFlow();
+            rightCards.show(right, active != null && active.steps().isEmpty() ? "empty" : "flow");
+        };
+        controller.addFlowChangeListener(showCard);
+        showCard.run();
+        mainSplit = new StableSidebarSplitPane(leftColumn, right, LEFT_COLUMN_WIDTH);
         mainSplit.setMaxSidebarRatio(MAX_LEFT_RATIO);
         mainSplit.setName("flowRequestListSplit");
         leftColumn.bindToggleKey(this);
         reqResp.highlight().bindToggleKey(this);
 
-        AddStepActions addStep = new AddStepActions(controller, api);
         stepList.setAddAction("Paste raw request…", () -> addStep.pasteRaw(this));
         stepList.addAddAction("From Proxy history…", () -> addStep.fromProxyHistory(this));
         stepList.setConditionHintAction(step -> { if (rail != null) rail.show(IF_THEN_VIEW); });
@@ -118,6 +133,21 @@ public final class FlowWorkspacePanel extends JPanel {
         add(mainSplit, BorderLayout.CENTER); // first child: tests and callers read the split at index 0
         add(new FlowToolbar(controller, accessController, mainSplit.collapseButton(),
                 new RequestSendModeControl(controller), editorLog.viewSwitch(), stepList::setExecutionStatuses), BorderLayout.NORTH);
+    }
+
+    private JPanel emptyFlowCard(AddStepActions addStep) {
+        StyledButton paste = StyledButton.primary("Paste raw request…");
+        paste.addActionListener(e -> addStep.pasteRaw(this));
+        StyledButton history = StyledButton.neutral("From Proxy history…");
+        history.addActionListener(e -> addStep.fromProxyHistory(this));
+        String keys = Hotkeys.hint(HotkeyAction.ADD_TO_FLOW).replace(" · ", "");
+        JPanel card = EmptyStateCard.create("This flow has no steps yet",
+                "Capture the requests of the flow in Burp: select them in Proxy history, Logger or Repeater, right-click › "
+                        + "Extensions › Corestra › Add to Corestra Flow" + (keys.isEmpty() ? "" : " (" + keys + ")")
+                        + ". Steps keep the order the requests were sent; Corestra then suggests the extract and inject rules "
+                        + "that pass values from one step to the next.", paste, history);
+        card.setName("flowiseEmptyFlow");
+        return card;
     }
 
     /**

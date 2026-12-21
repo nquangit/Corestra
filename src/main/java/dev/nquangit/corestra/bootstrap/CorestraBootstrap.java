@@ -125,6 +125,11 @@ public final class CorestraBootstrap {
         int totpOffset = storedTotpOffset == null ? 0 : Math.max(-dev.nquangit.corestra.http.transform.Totp.MAX_CLOCK_OFFSET_SECONDS,
                 Math.min(dev.nquangit.corestra.http.transform.Totp.MAX_CLOCK_OFFSET_SECONDS, storedTotpOffset));
         dev.nquangit.corestra.http.transform.Totp.setClockOffsetSeconds(totpOffset);
+        String clipboardClearPref = dev.nquangit.corestra.actions.CredentialCopyAction.CLEAR_PREFERENCE;
+        Integer storedClipboardClear = api.persistence().preferences().getInteger(clipboardClearPref);
+        int clipboardClear = Math.clamp(storedClipboardClear == null ? dev.nquangit.corestra.actions.CredentialCopyAction.DEFAULT_CLEAR_SECONDS
+                : storedClipboardClear, 0, dev.nquangit.corestra.actions.CredentialCopyAction.MAX_CLEAR_SECONDS);
+        dev.nquangit.corestra.actions.CredentialCopyAction.setClearAfterSeconds(clipboardClear);
         String jwtExpiryPref = "corestra.jwt.expiryPlanning";
         Boolean storedJwtExpiry = api.persistence().preferences().getBoolean(jwtExpiryPref);
         boolean jwtExpiry = storedJwtExpiry == null || storedJwtExpiry;
@@ -216,9 +221,14 @@ public final class CorestraBootstrap {
         ProjectMetadataRepository metadataRepo = new ProjectMetadataRepository(api.persistence());
         ProjectSerializer projectSerializer = new ProjectSerializer(serializer);
         AccessWorkspaceProjectRepository accessProjectRepository = new AccessWorkspaceProjectRepository(api.persistence());
+        // Plans and races save many times: write the Access document once per burst, off the repository lock.
+        // Registered here so unload closes (= writes what is pending) after everything that might still save.
+        var accessSaves = new dev.nquangit.corestra.access.persistence.DebouncedAccessPersistence(
+                accessProjectRepository::save, 1_000L);
+        registry.registerCloseable(accessSaves);
         InMemoryAccessRepository accessRepository = new InMemoryAccessRepository(
                 accessProjectRepository.load(),
-                accessProjectRepository::save);
+                accessSaves);
         dev.nquangit.corestra.http.transform.TotpReplayGuard.setPolicy(secret -> {
             TotpReuse selected = TotpReuse.PROJECT_DEFAULT;
             for (var profile : accessRepository.authProfiles()) {
@@ -262,7 +272,9 @@ public final class CorestraBootstrap {
                 authManager,
                 new dev.nquangit.corestra.access.id.UuidAccessIdGenerator(),
                 authClock);
-        RedactionService redactionService = new RedactionService();
+        // Evidence redaction also hides the header/cookie/query names the project's Auth Providers inject.
+        RedactionService redactionService = new RedactionService(dev.nquangit.corestra.access.security.DefaultSensitiveKeyMatcher.forEvidence(
+                new dev.nquangit.corestra.access.security.ProviderInjectedNames(accessRepository::authProviders)), null);
         StoredRequestHttpRequestAdapter requestAdapter = new StoredRequestHttpRequestAdapter();
         TeardownFlowRunner teardownFlowRunner = new TeardownFlowRunner(
                 flowRepository::loadAll,
@@ -309,6 +321,9 @@ public final class CorestraBootstrap {
                 java.util.concurrent.Executors.newFixedThreadPool(
                         dev.nquangit.corestra.access.race.RaceRunConfig.MAX_CONCURRENCY));
         registry.registerCloseable(raceRunner);
+        // Same-host races go out as one parallel batch (single packet on HTTP/2), marked as Corestra traffic.
+        raceRunner.useBatchSender(new dev.nquangit.corestra.access.race.MontoyaRaceBatchSender(
+                api::http, trafficOrigin, () -> settingsRepo.load().sendMode()));
         AccessUiController accessUiController = new AccessUiController(
                 accessRepository,
                 new dev.nquangit.corestra.access.id.UuidAccessIdGenerator(),
@@ -454,6 +469,7 @@ public final class CorestraBootstrap {
         watchPanel.setContextSources(watchProbeContexts, manualWatch, manualPanel::watchLaneLabel);
         projectPanel.configureWatches(watchRepository);
         rootPanel.installWatch(watchPanel, api);
+        watchPanel.setPollingListener(note -> rootPanel.viewRail().setAlert("Watch", note));
         rootPanel.installGlobalRetry(new dev.nquangit.corestra.ui.retry.GlobalRetryPanel(settingsRepo), api);
         var logPanel = new dev.nquangit.corestra.ui.log.LogPanel(errorLog,
                 level -> api.persistence().preferences().setString(logLevelPref, level.name()));
@@ -467,11 +483,15 @@ public final class CorestraBootstrap {
         });
         registry.registerCloseable(sessionsPanel);
         rootPanel.installSessions(sessionsPanel, api);
+        // The rail dot also names sessions whose automatic login is failing or paused, not only paused live handling.
+        sessionsPanel.setAlertListener(note -> rootPanel.viewRail().setAlert("Sessions", note));
         // Command palette (Ctrl+Alt+K inside the Corestra tab): providers read the current flows/profiles on open.
         var commandPalette = new dev.nquangit.corestra.ui.palette.CommandRegistry();
         dev.nquangit.corestra.ui.palette.PaletteCommands.install(commandPalette, rootPanel, controller, manualController,
                 manualPanel, sessionManager, accessUiController, projectPanel);
         rootPanel.installCommandPalette(commandPalette);
+        dev.nquangit.corestra.ui.onboarding.Onboarding.install(rootPanel, commandPalette, controller, accessUiController,
+                sessionManager, api);
         flowisePanel.setManualTestingAction(flow -> {
             try { manualPanel.copyFrom(flow); rootPanel.showManualTesting(); }
             catch (RuntimeException exception) {
@@ -516,6 +536,16 @@ public final class CorestraBootstrap {
         javax.swing.JPanel totpOffsetRow = new javax.swing.JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 4, 0));
         totpOffsetRow.add(new javax.swing.JLabel("TOTP clock offset (seconds added to system time; 0 = use system time):"));
         totpOffsetRow.add(totpOffsetSpinner);
+        javax.swing.JSpinner clipboardClearSpinner = new javax.swing.JSpinner(new javax.swing.SpinnerNumberModel(clipboardClear, 0,
+                dev.nquangit.corestra.actions.CredentialCopyAction.MAX_CLEAR_SECONDS, 5));
+        clipboardClearSpinner.addChangeListener(e -> {
+            int seconds = (Integer) clipboardClearSpinner.getValue();
+            api.persistence().preferences().setInteger(clipboardClearPref, seconds);
+            dev.nquangit.corestra.actions.CredentialCopyAction.setClearAfterSeconds(seconds);
+        });
+        javax.swing.JPanel clipboardClearRow = new javax.swing.JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 4, 0));
+        clipboardClearRow.add(new javax.swing.JLabel("Clear a copied credential / TOTP code from the clipboard after (seconds; 0 = never):"));
+        clipboardClearRow.add(clipboardClearSpinner);
         javax.swing.JCheckBox jwtExpiryToggle = new javax.swing.JCheckBox(
                 "Re-authenticate shortly before an extracted JWT expires (exp claim; never later than the configured TTL)",
                 jwtExpiry);
@@ -561,6 +591,9 @@ public final class CorestraBootstrap {
         totpOffsetRow.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
         totpOffsetRow.setMaximumSize(totpOffsetRow.getPreferredSize());
         extensionSettings.add(totpOffsetRow);
+        clipboardClearRow.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
+        clipboardClearRow.setMaximumSize(clipboardClearRow.getPreferredSize());
+        extensionSettings.add(clipboardClearRow);
         jwtExpiryToggle.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
         extensionSettings.add(jwtExpiryToggle);
         debugHeadersToggle.setAlignmentX(java.awt.Component.LEFT_ALIGNMENT);
@@ -612,6 +645,10 @@ public final class CorestraBootstrap {
         // Corestra-origin sends are skipped by this handler and Auto Trigger, so there is no loop.
         sessionHttpHandler.setRetrySender(new MontoyaHttpClient(api, trafficOrigin));
         sessionHttpHandler.setLivePaused(liveSessionsPaused);
+        // Without an Auto Trigger that inherits the session, requests skip the per-request capture test.
+        sessionHttpHandler.setInheritingTriggers(() -> controller.flows().stream().filter(FlowDefinition::enabled)
+                .flatMap(flow -> flow.steps().stream()).filter(FlowStep::enabled).map(FlowStep::triggerRule)
+                .anyMatch(rule -> rule.enabled() && rule.inheritSession()));
         registry.registerCloseable(sessionHttpHandler);
         api.http().registerHttpHandler(sessionHttpHandler);
 
@@ -663,6 +700,8 @@ public final class CorestraBootstrap {
             dev.nquangit.corestra.flow.execution.FlowDefinitionResolver flows) {
         return result -> {
             if (result.success() || InteractionAbortedException.isAborted(result.failureMessage())) return;
+            if (result.stepRecords().stream().anyMatch(record ->
+                    record.failureType() == dev.nquangit.corestra.flow.execution.ExecutionFailureType.RENDERED)) return; // Render, not a failure
             var failed = result.stepRecords().stream().filter(record -> !record.success()).reduce((a, b) -> b).orElse(null);
             String step = null;
             Integer status = null;

@@ -69,7 +69,13 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 @ResourceLock("MontoyaObjectFactory")
 class LiveAuthFailureRecoveryTest {
-    private static final Clock CLOCK = Clock.fixed(Instant.ofEpochMilli(61_000), ZoneOffset.UTC);
+    private final java.util.concurrent.atomic.AtomicLong now = new java.util.concurrent.atomic.AtomicLong(61_000);
+    private final Clock CLOCK = new Clock() {
+        @Override public java.time.ZoneId getZone() { return ZoneOffset.UTC; }
+        @Override public Clock withZone(java.time.ZoneId zone) { return this; }
+        @Override public Instant instant() { return Instant.ofEpochMilli(now.get()); }
+    };
+    private int resendStatus = 200;
     private MontoyaObjectFactory previousFactory;
     private SessionProfileRepository repository;
     private InMemoryAccessRepository accessRepository;
@@ -90,6 +96,7 @@ class LiveAuthFailureRecoveryTest {
             });
             case "responseResult" -> proxy(ResponseReceivedAction.class,
                     (q, n, b) -> n.getName().equals("response") ? a[0] : null);
+            case "httpResponse" -> { spoofed.add((String) a[0]); yield plainResponse(503, List.of(), (String) a[0]); }
             default -> throw new UnsupportedOperationException(m.getName());
         });
         repository = new SessionProfileRepository();
@@ -301,6 +308,262 @@ class LiveAuthFailureRecoveryTest {
     }
 
     @Test
+    void failedLoginOnDemandBacksOffWithAGrowingWait() {
+        CorestraSessionHttpHandler handler = linkedHandler(AuthRetryPolicy.LOGIN_AND_RETRY_ONCE, AuthState.empty());
+        loginFails.set(true);
+
+        handler.handleHttpRequestToBeSent(request(1, List.of()));
+        handler.handleHttpRequestToBeSent(request(2, List.of()));
+        assertEquals(1, loginRuns.get(), "the second request waits for the backoff");
+        var status = manager.health(SessionProfile.GENERAL_ID).orElseThrow();
+        assertEquals("Login failing · retry in 30 s", status.label(now.get()));
+        assertEquals(1, entries(CorestraLog.Level.WARN, "Login on demand failed for 'General'").size(), log.snapshot().toString());
+
+        now.addAndGet(30_000);
+        handler.handleHttpRequestToBeSent(request(3, List.of()));
+        assertEquals(2, loginRuns.get());
+        now.addAndGet(30_000);
+        handler.handleHttpRequestToBeSent(request(4, List.of()));
+        assertEquals(2, loginRuns.get(), "the second wait is 60 s");
+        now.addAndGet(30_000);
+        handler.handleHttpRequestToBeSent(request(5, List.of()));
+        assertEquals(3, loginRuns.get());
+
+        loginFails.set(false);
+        now.addAndGet(120_000);
+        handler.handleHttpRequestToBeSent(request(6, List.of()));
+        assertEquals(4, loginRuns.get());
+        assertTrue(manager.health(SessionProfile.GENERAL_ID).isEmpty(), "a login that worked clears the backoff");
+    }
+
+    @Test
+    void profilePausesAfterFiveFailedLoginsUntilRetryNow() {
+        CorestraSessionHttpHandler handler = linkedHandler(AuthRetryPolicy.LOGIN_AND_RETRY_ONCE, AuthState.empty());
+        loginFails.set(true);
+        for (int i = 1; i <= 8; i++) {
+            handler.handleHttpRequestToBeSent(request(i, List.of()));
+            now.addAndGet(300_000);
+        }
+
+        assertEquals(5, loginRuns.get(), "no automatic login once paused");
+        var status = manager.health(SessionProfile.GENERAL_ID).orElseThrow();
+        assertTrue(status.paused());
+        assertEquals("Paused after 5 failed logins", status.label(now.get()));
+        assertEquals(1, entries(CorestraLog.Level.WARN, "paused after 5 failed logins").size(), log.snapshot().toString());
+
+        loginFails.set(false);
+        assertTrue(manager.retryNow(SessionProfile.GENERAL_ID).succeeded());
+        assertEquals(6, loginRuns.get());
+        assertTrue(manager.health(SessionProfile.GENERAL_ID).isEmpty());
+    }
+
+    @Test
+    void reloginThatDoesNotHelpBacksOff() {
+        CorestraSessionHttpHandler handler = linkedHandler(AuthRetryPolicy.LOGIN_AND_RETRY_ONCE);
+        resendStatus = 401; // e.g. a failure rule that matches a normal "denied"
+
+        HttpRequest first = handler.handleHttpRequestToBeSent(request(1, List.of())).request();
+        handler.handleHttpResponseReceived(response(1, first, 401, "denied"));
+        HttpRequest second = handler.handleHttpRequestToBeSent(request(2, List.of())).request();
+        handler.handleHttpResponseReceived(response(2, second, 401, "denied"));
+
+        assertEquals(1, loginRuns.get(), "a useless re-login must not repeat on every response");
+        assertEquals(1, resent.size());
+        assertEquals(1, entries(CorestraLog.Level.WARN, "Re-login did not help").size(), log.snapshot().toString());
+        assertEquals(1, entries(CorestraLog.Level.INFO, "Re-login skipped").size(), log.snapshot().toString());
+    }
+
+    @Test
+    void tooManyReloginsWithinAMinuteBackOff() {
+        CorestraSessionHttpHandler handler = linkedHandler(AuthRetryPolicy.LOGIN_AND_RETRY_ONCE);
+        for (int i = 1; i <= 8; i++) { // POST: never resent, so only the rate tells a loop
+            HttpRequest sent = handler.handleHttpRequestToBeSent(request(i, List.of(), "POST", "/api")).request();
+            handler.handleHttpResponseReceived(response(i, sent, 401, "denied"));
+            now.addAndGet(1_000);
+        }
+
+        assertEquals(dev.nquangit.corestra.session.SessionHealth.MAX_RELOGINS_PER_WINDOW, loginRuns.get());
+        assertEquals(1, entries(CorestraLog.Level.WARN, "re-logins within a minute").size(), log.snapshot().toString());
+    }
+
+    private final List<String> spoofed = new CopyOnWriteArrayList<>();
+    private AuthManager authManager;
+    private volatile java.util.concurrent.CountDownLatch loginGate;
+    private final java.util.concurrent.CountDownLatch loginStarted = new java.util.concurrent.CountDownLatch(1);
+
+    @Test
+    void sessionHandlerWritesToTheActorWaitForALoginOfAnotherFeature() throws Exception {
+        linkedHandler(AuthRetryPolicy.LOGIN_AND_RETRY_ONCE);
+        loginGate = new java.util.concurrent.CountDownLatch(1);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            // An Access Testing run logs Alice in: it holds only AuthManager's actor lock.
+            var login = pool.submit(() -> authManager.forceAuth("alice", "", Map.of(), dev.nquangit.corestra.variable.RenderMode.STRICT));
+            assertTrue(loginStarted.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            var expire = pool.submit(() -> manager.run(SessionProfile.GENERAL_ID, dev.nquangit.corestra.session.SessionAction.EXPIRE_NOW));
+            Thread.sleep(200);
+            assertFalse(expire.isDone(), "the expiry waits for the login instead of writing the old state over it");
+
+            loginGate.countDown();
+            login.get(5, java.util.concurrent.TimeUnit.SECONDS);
+            expire.get(5, java.util.concurrent.TimeUnit.SECONDS);
+        } finally {
+            loginGate.countDown();
+            pool.shutdownNow();
+        }
+        AuthState state = accessRepository.authProfile("alice").orElseThrow().state();
+        assertEquals("new", state.variables().get("token"), "the login's token survives");
+        assertEquals(now.get(), state.expiresAtEpochMillis(), "and the expiry was applied on top of it");
+    }
+
+    @Test
+    void sessionThatIsNotReadyGetsACorestraResponseInsteadOfTheStaleIdentity() {
+        CorestraSessionHttpHandler handler = linkedHandler(AuthRetryPolicy.LOGIN_AND_RETRY_ONCE, AuthState.empty());
+        loginFails.set(true);
+
+        RequestToBeSentAction action = handler.handleHttpRequestToBeSent(request(1, List.of(header("Cookie", "token=captured"))));
+
+        assertEquals(burp.api.montoya.http.handler.RequestAction.SPOOF_RESPONSE, action.action());
+        assertEquals(1, spoofed.size());
+        assertTrue(spoofed.getFirst().startsWith("HTTP/1.1 503 "), spoofed.getFirst());
+        assertTrue(spoofed.getFirst().contains("Corestra: session 'General' not ready (login failed: "), spoofed.getFirst());
+        assertEquals(1, entries(CorestraLog.Level.WARN, "Request stopped (Corestra response): session 'General' not ready").size(),
+                log.snapshot().toString());
+        now.addAndGet(1_000);
+        assertEquals(burp.api.montoya.http.handler.RequestAction.SPOOF_RESPONSE,
+                handler.handleHttpRequestToBeSent(request(2, List.of())).action(), "still stopped while backing off");
+        assertEquals(1, loginRuns.get());
+    }
+
+    @Test
+    void notReadyBehaviourIsAProviderOption() {
+        CorestraSessionHttpHandler handler = linkedHandler(AuthRetryPolicy.LOGIN_AND_RETRY_ONCE, AuthState.empty());
+        loginFails.set(true);
+        AuthProvider provider = accessRepository.authProvider("provider").orElseThrow();
+        accessRepository.saveAuthProvider(provider.withLiveResend(provider.liveResend()
+                .withNotReady(dev.nquangit.corestra.auth.LiveResendPolicy.NotReady.DROP)));
+        assertEquals(burp.api.montoya.http.handler.RequestAction.DROP,
+                handler.handleHttpRequestToBeSent(request(1, List.of())).action());
+
+        accessRepository.saveAuthProvider(provider.withLiveResend(provider.liveResend()
+                .withNotReady(dev.nquangit.corestra.auth.LiveResendPolicy.NotReady.SEND)));
+        RequestToBeSentAction sent = handler.handleHttpRequestToBeSent(request(2, List.of(header("Cookie", "token=captured"))));
+        assertEquals(burp.api.montoya.http.handler.RequestAction.CONTINUE, sent.action());
+        assertEquals("token=captured", sent.request().headerValue("Cookie"), "Send anyway keeps the request as it is");
+        assertEquals(1, entries(CorestraLog.Level.WARN, "Request sent anyway: session 'General' not ready").size());
+    }
+
+    @Test
+    void readySessionKeepsSendingWhileUselessReloginsBackOff() {
+        CorestraSessionHttpHandler handler = linkedHandler(AuthRetryPolicy.LOGIN_AND_RETRY_ONCE);
+        resendStatus = 401;
+        HttpRequest first = handler.handleHttpRequestToBeSent(request(1, List.of())).request();
+        handler.handleHttpResponseReceived(response(1, first, 401, "denied"));
+
+        RequestToBeSentAction next = handler.handleHttpRequestToBeSent(request(2, List.of()));
+        assertEquals(burp.api.montoya.http.handler.RequestAction.CONTINUE, next.action(), "the token is still valid by its expiry");
+        assertEquals("token=new", next.request().headerValue("Cookie"));
+    }
+
+    @Test
+    void actorHeaderNamingADisabledProfileIsNeverSentAsGeneral() {
+        CorestraSessionHttpHandler handler = linkedHandler(AuthRetryPolicy.LOGIN_AND_RETRY_ONCE);
+        accessRepository.saveAuthProfile(new AuthProfile("bob", "Bob", "USER", "provider", Map.of(),
+                new AuthState(Map.of("token", "bob"), Map.of(), Map.of(), 10_000_000, 1_000), true));
+        SessionProfile bob = manager.createLinkedProfile("bob", "Bob").orElseThrow();
+
+        RequestToBeSentAction action = handler.handleHttpRequestToBeSent(request(1, List.of(header(SessionManager.ACTOR_HEADER, "Bob"))));
+
+        assertEquals(burp.api.montoya.http.handler.RequestAction.SPOOF_RESPONSE, action.action());
+        assertTrue(spoofed.getFirst().contains("no session for X-Corestra-User: Bob (session 'Bob' is off"), spoofed.getFirst());
+        assertEquals(Map.of(bob.id(), "Bob"), manager.requestedWhileOff());
+        assertEquals(1, entries(CorestraLog.Level.WARN, "Request stopped: X-Corestra-User: Bob").size(), log.snapshot().toString());
+
+        RequestToBeSentAction typo = handler.handleHttpRequestToBeSent(request(2, List.of(header(SessionManager.ACTOR_HEADER, "Bbo"))));
+        assertEquals(burp.api.montoya.http.handler.RequestAction.SPOOF_RESPONSE, typo.action());
+        assertTrue(spoofed.getLast().contains("no Session profile matches X-Corestra-User: Bbo"), spoofed.getLast());
+
+        manager.saveProfile(bob.withEnabled(true));
+        assertTrue(manager.requestedWhileOff().isEmpty());
+        HttpRequest asBob = handler.handleHttpRequestToBeSent(request(3, List.of(header(SessionManager.ACTOR_HEADER, "Bob")))).request();
+        assertEquals("token=bob", asBob.headerValue("Cookie"));
+        assertFalse(asBob.hasHeader(SessionManager.ACTOR_HEADER));
+    }
+
+    @Test
+    void stripCapturedIdentityRemovesTheCapturedUsersCookies() {
+        CorestraSessionHttpHandler handler = linkedHandler(AuthRetryPolicy.LOGIN_AND_RETRY_ONCE);
+        List<HttpHeader> captured = List.of(header("Cookie", "PHPSESSID=alice; theme=dark; token=alice"));
+        assertEquals("PHPSESSID=alice; theme=dark; token=old",
+                handler.handleHttpRequestToBeSent(request(1, captured)).request().headerValue("Cookie"), "off by default");
+
+        AuthProvider provider = accessRepository.authProvider("provider").orElseThrow();
+        accessRepository.saveAuthProvider(provider.withLiveResend(provider.liveResend().withStripCapturedIdentity(true)));
+        assertEquals("theme=dark; token=old",
+                handler.handleHttpRequestToBeSent(request(2, captured)).request().headerValue("Cookie"));
+    }
+
+    @Test
+    void providerRulesSessionHandlerCannotApplyAreWarnedOnce() {
+        CorestraSessionHttpHandler handler = linkedHandler(AuthRetryPolicy.LOGIN_AND_RETRY_ONCE);
+        AuthProvider provider = accessRepository.authProvider("provider").orElseThrow();
+        List<AuthInjectionRule> rules = new ArrayList<>(provider.injectionRules());
+        rules.add(new AuthInjectionRule("csrf", "CSRF in body", true, AuthInjectionLocation.BODY_JSON, "csrf",
+                "{{auth.token}}", AuthInjectionMode.OVERRIDE));
+        accessRepository.saveAuthProvider(new AuthProvider(provider.id(), provider.name(), "", true, "login", "", "", rules,
+                List.of(), provider.failureRules(), AuthFallbackPolicy.LOGIN_ONLY, AuthRetryPolicy.LOGIN_AND_RETRY_ONCE, 3_600L));
+
+        handler.handleHttpRequestToBeSent(request(1, List.of()));
+        handler.handleHttpRequestToBeSent(request(2, List.of()));
+
+        assertEquals(1, entries(CorestraLog.Level.WARN, "rule 'CSRF in body' (BODY_JSON) is not applied by Session Handler").size(),
+                log.snapshot().toString());
+    }
+
+    @Test
+    void everyCopyOfTheActorHeaderIsRemoved() {
+        HttpRequest twice = firstOnlyRemoval(List.of(header(SessionManager.ACTOR_HEADER, "Bob"), header("Accept", "*/*"),
+                header(SessionManager.ACTOR_HEADER, "Bob")));
+        HttpRequest stripped = CorestraSessionHttpHandler.stripActorHeader(twice);
+        assertFalse(stripped.hasHeader(SessionManager.ACTOR_HEADER));
+        assertTrue(stripped.hasHeader("Accept"));
+    }
+
+    /** A request whose withRemovedHeader removes only the first copy, like Burp's. */
+    private static HttpRequest firstOnlyRemoval(List<HttpHeader> headers) {
+        return proxy(HttpRequest.class, (p, m, a) -> switch (m.getName()) {
+            case "hasHeader" -> headers.stream().anyMatch(h -> h.name().equalsIgnoreCase((String) a[0]));
+            case "withRemovedHeader" -> {
+                List<HttpHeader> rest = new ArrayList<>(headers);
+                for (int i = 0; i < rest.size(); i++) {
+                    if (rest.get(i).name().equalsIgnoreCase((String) a[0])) { rest.remove(i); break; }
+                }
+                yield firstOnlyRemoval(rest);
+            }
+            default -> throw new UnsupportedOperationException(m.getName());
+        });
+    }
+
+    @Test
+    void notReadyResponseIsAPlainTextServiceUnavailable() {
+        String text = CorestraSessionHttpHandler.notReadyText("session 'Alice' not ready", "login failed:\r\nbad");
+        assertTrue(text.startsWith("HTTP/1.1 503 Service Unavailable\r\n"), text);
+        assertTrue(text.contains("\r\nX-Corestra-Blocked: session 'Alice' not ready (login failed: bad)\r\n"), text);
+        String body = text.substring(text.indexOf("\r\n\r\n") + 4);
+        assertTrue(text.contains("Content-Length: " + body.getBytes(java.nio.charset.StandardCharsets.UTF_8).length + "\r\n"));
+    }
+
+    @Test
+    void liveTrafficOptionsRoundTripAndDefaultToBlockWithoutStripping() throws Exception {
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        var old = mapper.readValue("{\"methods\":[\"GET\"],\"ignorePathRegex\":\"x\"}", dev.nquangit.corestra.auth.LiveResendPolicy.class);
+        assertEquals(dev.nquangit.corestra.auth.LiveResendPolicy.NotReady.BLOCK, old.notReady());
+        assertFalse(old.stripCapturedIdentity());
+        var edited = old.withNotReady(dev.nquangit.corestra.auth.LiveResendPolicy.NotReady.SEND).withStripCapturedIdentity(true);
+        assertEquals(edited, mapper.readValue(mapper.writeValueAsString(edited), dev.nquangit.corestra.auth.LiveResendPolicy.class));
+    }
+
+    @Test
     void standaloneProfileUsesItsOwnFailureRules() {
         SessionManager manager = standaloneManager(AuthRetryPolicy.LOGIN_AND_RETRY_ONCE);
         CorestraSessionHttpHandler handler = handler(manager);
@@ -400,6 +663,10 @@ class LiveAuthFailureRecoveryTest {
     // ── fixtures ────────────────────────────────────────────────────────────
 
     private CorestraSessionHttpHandler linkedHandler(AuthRetryPolicy policy) {
+        return linkedHandler(policy, new AuthState(Map.of("token", "old"), Map.of(), Map.of(), 10_000_000, 1_000));
+    }
+
+    private CorestraSessionHttpHandler linkedHandler(AuthRetryPolicy policy, AuthState aliceState) {
         AuthProvider provider = new AuthProvider("provider", "Login", "", true, "login", "", "",
                 List.of(new AuthInjectionRule("token", "token", true, AuthInjectionLocation.COOKIE, "token",
                         "{{auth.token}}", AuthInjectionMode.OVERRIDE)),
@@ -408,13 +675,19 @@ class LiveAuthFailureRecoveryTest {
                 AuthFallbackPolicy.LOGIN_ONLY, policy, 3_600L);
         accessRepository.saveAuthProvider(provider);
         accessRepository.saveAuthProfile(new AuthProfile("alice", "Alice", "USER", provider.id(), Map.of(),
-                new AuthState(Map.of("token", "old"), Map.of(), Map.of(), 10_000_000, 1_000), true));
+                aliceState, true));
         repository.saveProfile(new SessionProfile(SessionProfile.GENERAL_ID, "General", true, true,
                 SessionScope.custom(List.of()), "alice", SessionAuthConfig.defaults(),
                 new SessionSchedulerConfig(false, 60, false),
                 new SessionState(Map.of(), 1_000, 10_000_000, 1_000), List.of(), List.of()));
-        AuthManager authManager = new AuthManager(accessRepository, (flowId, actor, p, env, purpose, mode) -> {
+        authManager = new AuthManager(accessRepository, (flowId, actor, p, env, purpose, mode) -> {
             loginRuns.incrementAndGet();
+            java.util.concurrent.CountDownLatch gate = loginGate;
+            if (gate != null) {
+                loginStarted.countDown();
+                try { gate.await(5, java.util.concurrent.TimeUnit.SECONDS); }
+                catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+            }
             return loginFails.get()
                     ? AuthFlowRunResult.executed(false, "bad credentials", 401, Map.of(), "", List.of())
                     : AuthFlowRunResult.executed(true, "ok", 200, Map.of("token", "new"), "", List.of());
@@ -437,7 +710,7 @@ class LiveAuthFailureRecoveryTest {
         handler.setDiagnostics(diagnostics::add);
         handler.setRetrySender(request -> {
             resent.add(request);
-            return plainResponse(200, List.of(), "retried");
+            return plainResponse(resendStatus, List.of(), "retried");
         });
         return handler;
     }

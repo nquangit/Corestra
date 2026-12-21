@@ -1,5 +1,7 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import dev.nquangit.corestra.ui.component.StyledButton;
+
 import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
@@ -269,8 +271,8 @@ public final class RuleEditorDialog extends JDialog {
         JLabel regexSourceLabel = new JLabel("Regex input:");
         JLabel regexGroupLabel = new JLabel("Capture group:");
         JLabel regexHelpLabel = new JLabel("Java regex; first match. Group 0 = full match.");
-        JButton testRegexButton = new JButton("Test regex");
-        JButton suggestRegexButton = new JButton("Suggest from editor selection");
+        JButton testRegexButton = StyledButton.neutral("Test regex");
+        JButton suggestRegexButton = StyledButton.neutral("Suggest from editor selection");
         boolean selectedAtOpen = selectionSource.get().isPresent();
         suggestRegexButton.setEnabled(page || selectedAtOpen);
         suggestRegexButton.setToolTipText(Tooltips.text(page || selectedAtOpen
@@ -419,8 +421,8 @@ public final class RuleEditorDialog extends JDialog {
 
         liveTest.addActionListener(event -> { if (testRegexButton.isEnabled() && testRegexButton.isShowing()) testRegexButton.doClick(); });
 
-        JButton okButton = new JButton("OK");
-        JButton cancelButton = new JButton("Cancel");
+        JButton okButton = StyledButton.primary("OK");
+        JButton cancelButton = StyledButton.neutral("Cancel");
 
         testRegexButton.addActionListener(event -> {
             try {
@@ -506,7 +508,7 @@ public final class RuleEditorDialog extends JDialog {
                     || type == ExtractRule.ExtractorType.JSON_PATH
                     || type == ExtractRule.ExtractorType.REGEX;
             if (needsSelector && selector.isEmpty()) {
-                errorLabel.setText("Selector required for " + type + ".");
+                errorLabel.setText("Selector required for " + EnumLabels.label(type) + ".");
                 return;
             }
 
@@ -598,7 +600,7 @@ public final class RuleEditorDialog extends JDialog {
         selectExistingVariable(sourceKeyCombo, existing == null ? "" : existing.valueSourceKey());
         JTextField staticValueField = new JTextField(existing != null ? existing.staticValue() : "", 24);
         staticValueField.setName("injectInlineValue");
-        JButton insertVariableButton = new JButton("Insert selected variable");
+        JButton insertVariableButton = StyledButton.neutral("Insert selected variable");
         String templateHelp = "Example: Bearer {{auth.refreshToken}} — placeholders use runtime values.";
         insertVariableButton.addActionListener(event -> {
             String key = selectedVariableKey(sourceKeyCombo);
@@ -635,7 +637,7 @@ public final class RuleEditorDialog extends JDialog {
                 : "Choose a known key or type a custom key. The flow stores the key, not a profile."));
         JLabel previewTitle = new JLabel("Preview:");
         WrappedText previewLabel = new WrappedText(" ", 420);
-        JButton saveToProfileButton = new JButton("Save value to profile…");
+        JButton saveToProfileButton = StyledButton.neutral("Save value to profile…");
         saveToProfileButton.setToolTipText(
                 "Save a credentials.* value to Authentication or a data.* value to Access Testing after confirmation");
         saveToProfileButton.setEnabled(false);
@@ -788,8 +790,8 @@ public final class RuleEditorDialog extends JDialog {
             else if (!injectSample.isShowing()) injectTimer.stop();
         });
 
-        JButton okButton = new JButton("OK");
-        JButton cancelButton = new JButton("Cancel");
+        JButton okButton = StyledButton.primary("OK");
+        JButton cancelButton = StyledButton.neutral("Cancel");
 
         Runnable updateVariablePreview = () -> {
             Object selected = sourceKeyCombo.getEditor().getItem();
@@ -849,7 +851,7 @@ public final class RuleEditorDialog extends JDialog {
             }
 
             if (target.usesTargetSelector() && selector.isEmpty()) {
-                errorLabel.setText("Selector required for " + target + ".");
+                errorLabel.setText("Selector required for " + EnumLabels.label(target) + ".");
                 return;
             }
             if (target == InjectRule.Target.REQUEST_REMOVE_HEADER) {

@@ -9,6 +9,7 @@ import burp.api.montoya.http.handler.RequestToBeSentAction;
 import burp.api.montoya.http.handler.ResponseReceivedAction;
 import burp.api.montoya.http.message.requests.HttpRequest;
 import burp.api.montoya.http.message.responses.HttpResponse;
+import dev.nquangit.corestra.auth.LiveResendPolicy;
 import dev.nquangit.corestra.session.LiveAuthRecovery;
 import dev.nquangit.corestra.diagnostics.CorestraLog;
 import dev.nquangit.corestra.diagnostics.LogTrace;
@@ -171,6 +172,15 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                 SessionProfileSelection selection = inheritedByTrigger
                         ? sessionManager.selectProfile(context) : sessionManager.selectLiveProfile(context);
                 if (selection.profile().isEmpty()) {
+                    Optional<String> actorProblem = sessionManager.unmatchedActorProblem(context);
+                    if (actorProblem.isPresent()) { // asked for a user Corestra cannot send as: never send another one
+                        String actor = SessionManager.actorHeader(context).orElse("");
+                        log(CorestraLog.Level.WARN, "Request stopped: " + SessionManager.ACTOR_HEADER + ": " + actor
+                                + " — " + actorProblem.get(), () -> CorestraLog.details("Request", describe(requestToBeSent),
+                                "Message", requestToBeSent.messageId()));
+                        return RequestToBeSentAction.spoof(notReadyResponse("no session for " + SessionManager.ACTOR_HEADER
+                                + ": " + actor, actorProblem.get()));
+                    }
                     debug("Skipped: no session profile matches", () -> CorestraLog.details("Request", describe(requestToBeSent),
                             "Tool", context.toolTypeName() + " (a profile applies only to the sources ticked under Scope > Requests from)"));
                     noteDebug(requestToBeSent.messageId(), ResponseDebugHeaders.Note.none(context.toolTypeName()));
@@ -178,6 +188,10 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                 }
                 selectedId = selection.profile().orElseThrow().id();
                 plan = sessionManager.prepareInjectionRules(selection.profile().orElseThrow(), context);
+                if (!plan.ready()) {
+                    RequestToBeSentAction stopped = notReady(plan, requestToBeSent);
+                    if (stopped != null) return stopped;
+                }
             }
             List<InjectRule> rules = plan.rules();
             MutableHttpRequest mutable = new MutableHttpRequest(
@@ -224,6 +238,42 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
             try { return RequestToBeSentAction.continueWith(withoutActorHeader(requestToBeSent)); }
             catch (RuntimeException stillFailing) { return RequestToBeSentAction.continueWith(requestToBeSent); }
         }
+    }
+
+    /**
+     * A request whose session is not ready: by the profile's live policy, a Corestra error response (default), a drop,
+     * or null to send it anyway (WARN). Never sends the captured or stale identity unless the user chose to.
+     */
+    private RequestToBeSentAction notReady(SessionInjectionPlan plan, HttpRequestToBeSent request) {
+        String name = profileName(plan.profileId());
+        LiveResendPolicy.NotReady action = sessionManager.liveResendPolicy(plan.profileId())
+                .map(live -> live.policy().notReady()).orElse(LiveResendPolicy.NotReady.BLOCK);
+        String verb = switch (action) {
+            case BLOCK -> "Request stopped (Corestra response)";
+            case DROP -> "Request dropped";
+            case SEND -> "Request sent anyway";
+        };
+        log(CorestraLog.Level.WARN, verb + ": session '" + name + "' not ready (" + plan.notReady() + ")",
+                () -> CorestraLog.details("Request", describe(request), "Message", request.messageId(),
+                        "When not ready", action, "Change it", "Live traffic > When the session is not ready"));
+        return switch (action) {
+            case BLOCK -> RequestToBeSentAction.spoof(notReadyResponse("session '" + name + "' not ready", plan.notReady()));
+            case DROP -> RequestToBeSentAction.drop();
+            case SEND -> null;
+        };
+    }
+
+    /** The response Burp shows for a stopped request: "Corestra: session 'Alice' not ready (login failed: …)". */
+    static String notReadyText(String what, String reason) {
+        String body = "Corestra: " + what + " (" + reason + ")\n"
+                + "The request was not sent. Sessions view (rail) shows the session; Log has the details.\n";
+        return "HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/plain; charset=utf-8\r\n"
+                + "X-Corestra-Blocked: " + (what + " (" + reason + ")").replaceAll("[\\r\\n]+", " ") + "\r\n"
+                + "Content-Length: " + body.getBytes(java.nio.charset.StandardCharsets.UTF_8).length + "\r\n\r\n" + body;
+    }
+
+    private static HttpResponse notReadyResponse(String what, String reason) {
+        return HttpResponse.httpResponse(notReadyText(what, reason));
     }
 
     /** WARN (never blocks) when a session goes into a request its live resend policy treats as logout-like. */
@@ -309,7 +359,15 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
     }
 
     private static HttpRequest withoutActorHeader(HttpRequest request) {
-        return request.hasHeader(SessionManager.ACTOR_HEADER) ? request.withRemovedHeader(SessionManager.ACTOR_HEADER) : request;
+        return stripActorHeader(request);
+    }
+
+    /** {@code request} without any copy of {@value SessionManager#ACTOR_HEADER} (Burp removes one copy per call). */
+    public static HttpRequest stripActorHeader(HttpRequest request) {
+        for (int i = 0; i < 64 && request != null && request.hasHeader(SessionManager.ACTOR_HEADER); i++) {
+            request = request.withRemovedHeader(SessionManager.ACTOR_HEADER);
+        }
+        return request;
     }
 
     /** Rules that did not apply would otherwise leave the request going out with no session and no reason. */
@@ -400,9 +458,13 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                 return ResponseReceivedAction.continueWith(responseReceived);
             }
 
-            List<ExtractRule> binaryRules = sessionManager.liveExtractionRules(marker.profileId(), marker.toolTypeName())
-                    .stream().filter(rule -> rule.extractorType() == ExtractRule.ExtractorType.BODY_RAW).toList();
-            HttpMessageSnapshot liveResponse = responseSnapshot(responseReceived, binaryRules);
+            List<ExtractRule> liveRules = sessionManager.liveExtractionRules(marker.profileId(), marker.toolTypeName());
+            List<ExtractRule> binaryRules = liveRules.stream()
+                    .filter(rule -> rule.extractorType() == ExtractRule.ExtractorType.BODY_RAW).toList();
+            // Built only when a failure rule or an extraction rule reads it: most responses need neither.
+            HttpMessageSnapshot[] snapshot = new HttpMessageSnapshot[1];
+            java.util.function.Supplier<HttpMessageSnapshot> liveResponse = () -> snapshot[0] != null ? snapshot[0]
+                    : (snapshot[0] = responseSnapshot(responseReceived, binaryRules));
             SessionTrafficContext context = requestContext(initiating, marker.toolTypeName());
 
             // User-configured "session lost" conditions take precedence: a failure page must not be
@@ -412,10 +474,11 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
             // SessionManager logs the match, the policy decision and the re-login; resending is logged here.
             LiveAuthRecovery recovery = sessionManager.recoverFromLiveFailure(marker.profileId(),
                     marker.authenticationGeneration(), responseReceived.statusCode(),
-                    liveResponse.regexInput(ExtractRule.RegexSource.FULL_MESSAGE), live);
+                    () -> liveResponse.get().regexInput(ExtractRule.RegexSource.FULL_MESSAGE), live);
             if (recovery.detected()) {
                 if (recovery.resend() && !closed) {
-                    Optional<HttpResponse> retried = resendWithCurrentSession(marker, initiating, context, binaryRules, live);
+                    Optional<HttpResponse> retried = resendWithCurrentSession(marker, initiating, context, binaryRules, live,
+                            recovery.outcome() == LiveAuthRecovery.Outcome.REAUTHENTICATED);
                     if (retried.isPresent()) {
                         noteRelogin(responseReceived.messageId(), "session lost, re-login, resent");
                         return ResponseReceivedAction.continueWith(retried.get());
@@ -424,13 +487,14 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                 noteRelogin(responseReceived.messageId(), "session lost, not resent");
                 return ResponseReceivedAction.continueWith(responseReceived);
             }
+            if (liveRules.isEmpty()) return ResponseReceivedAction.continueWith(responseReceived);
             Map<String, String> before = CorestraLog.isEnabled(CorestraLog.Level.DEBUG) ? stateValues(marker.profileId()) : null;
             sessionManager.applyExtractionRulesIfCurrent(
                     marker.profileId(),
                     marker.authenticationGeneration(),
                     context,
                     requestSnapshot(initiating, binaryRules),
-                    liveResponse);
+                    liveResponse.get());
             if (before != null) {
                 debug("Live extraction checked", () -> {
                     Map<String, String> after = stateValues(marker.profileId());
@@ -459,7 +523,7 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
      */
     private Optional<HttpResponse> resendWithCurrentSession(SessionRequestMarker marker, HttpRequest initiating,
                                                             SessionTrafficContext context, List<ExtractRule> binaryRules,
-                                                            LiveAuthRecovery.Request live) {
+                                                            LiveAuthRecovery.Request live, boolean judgesRelogin) {
         HttpClient sender = retrySender;
         if (sender == null) {
             log(CorestraLog.Level.INFO, "Not resent: no resend transport is available", () -> CorestraLog.details("Request", live.describe()));
@@ -489,8 +553,13 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                     () -> CorestraLog.details("Request", live.describe(), "Message", live.messageId(),
                             "Profile", profile.get().name(), "Generation", plan.authenticationGeneration(),
                             "Status", response.statusCode()));
+            HttpMessageSnapshot retriedSnapshot = HttpMessageSnapshots.response(response, binaryRules);
+            if (judgesRelogin) { // the request that triggered the re-login tells whether it helped
+                sessionManager.checkResentResponse(plan.profileId(), response.statusCode(),
+                        retriedSnapshot.regexInput(ExtractRule.RegexSource.FULL_MESSAGE), live);
+            }
             sessionManager.applyExtractionRulesIfCurrent(plan.profileId(), plan.authenticationGeneration(), context,
-                    requestSnapshot(retry, binaryRules), HttpMessageSnapshots.response(response, binaryRules));
+                    requestSnapshot(retry, binaryRules), retriedSnapshot);
             return Optional.of(response);
         } catch (RuntimeException failure) {
             log(CorestraLog.Level.WARN, "Resend after re-login failed; the original response was delivered",
@@ -558,16 +627,33 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
         return version == null || version.isBlank() ? "HTTP/1.1" : version;
     }
 
-    private synchronized void rememberGeneration(int messageId, SessionInjectionPlan plan,
-                                                 SessionTrafficContext context, HttpRequest prepared) {
-        if (!closed && !plan.profileId().isBlank()) {
-            boolean capture = captureSession.test(context);
-            if (!capture) {
-                var actual = SessionTrafficContexts.fromRequest(prepared, context.toolTypeName());
-                capture = captureSession.test(new SessionTrafficContext(actual.toolTypeName(), actual.burpInScope(),
-                        actual.method(), actual.host(), actual.path(), SessionRequestSession.matchHeaders(context.headers(), actual.headers()),
-                        actual.body(), actual.scheme(), actual.port()));
-            }
+    /**
+     * Cheap check whether any enabled Auto Trigger inherits the session; while false, requests skip the capture test
+     * (which re-reads the prepared request). Default: always check.
+     */
+    public void setInheritingTriggers(java.util.function.BooleanSupplier exist) {
+        this.inheritingTriggers = Objects.requireNonNull(exist, "exist");
+    }
+
+    private volatile java.util.function.BooleanSupplier inheritingTriggers = () -> true;
+
+    private void rememberGeneration(int messageId, SessionInjectionPlan plan,
+                                    SessionTrafficContext context, HttpRequest prepared) {
+        if (closed || plan.profileId().isBlank()) return;
+        // Computed outside the lock: Burp sends many requests in parallel and every one of them passes here.
+        boolean capture = inheritingTriggers.getAsBoolean() && captureSession.test(context);
+        if (!capture && inheritingTriggers.getAsBoolean()) {
+            var actual = SessionTrafficContexts.fromRequest(prepared, context.toolTypeName());
+            capture = captureSession.test(new SessionTrafficContext(actual.toolTypeName(), actual.burpInScope(),
+                    actual.method(), actual.host(), actual.path(), SessionRequestSession.matchHeaders(context.headers(), actual.headers()),
+                    actual.body(), actual.scheme(), actual.port()));
+        }
+        storeMarker(messageId, plan, context, capture);
+    }
+
+    private synchronized void storeMarker(int messageId, SessionInjectionPlan plan, SessionTrafficContext context,
+                                          boolean capture) {
+        if (!closed) {
             pruneExpired();
             requestMarkers.put(messageId, new SessionRequestMarker(
                     plan.profileId(), plan.authenticationGeneration(), context.toolTypeName(), clock.millis(),

@@ -45,6 +45,28 @@ class MatrixGeneratorTest {
     }
 
     @Test
+    void ownerVsOthersKeepsActorsOfAnotherRoleAsDenyRowsToReview() {
+        MatrixGenerationRequest request = new MatrixGenerationRequest(
+                MatrixGenerationStrategy.OWNER_VS_OTHERS,
+                Set.of("template-1"),
+                Set.of("data-1"),
+                ExpectedResult.ALLOW,
+                ExpectedResult.REVIEW,
+                false);
+        AccessWorkspace workspace = workspace(List.of()).toBuilder()
+                .authProfile(AuthProfile.manual("auth-auditor", "Auditor", "auditor"))
+                .build();
+
+        MatrixGenerationResult result = generator().generate(request, workspace);
+
+        assertEquals(5, result.rows().size());
+        assertExpected(result, "auth-auditor", ExpectedResult.DENY);
+        assertTrue(result.generatedRows().stream()
+                .filter(row -> "auth-auditor".equals(row.row().target().targetAuthProfileId()))
+                .allMatch(row -> row.confidence() == GenerationConfidence.REVIEW_REQUIRED));
+    }
+
+    @Test
     void anonymousAccessUsesSelectedTemplateAndDataOnly() {
         MatrixGenerator generator = generator();
         MatrixGenerationRequest request = new MatrixGenerationRequest(

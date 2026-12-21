@@ -18,6 +18,15 @@ class UpdateCheckerTest {
     }
 
     @Test
+    void devAndSnapshotBuildsAreNeverOfferedAnUpdate() {
+        assertTrue(UpdateChecker.isDevBuild("0.1.0-SNAPSHOT"));
+        assertTrue(UpdateChecker.isDevBuild("0.46.0-snapshot"));
+        assertTrue(UpdateChecker.isDevBuild("dev"));
+        assertTrue(UpdateChecker.isDevBuild(null));
+        assertFalse(UpdateChecker.isDevBuild("0.45.2"));
+    }
+
+    @Test
     void unparseableVersionsNeverPrompt() {
         assertFalse(UpdateChecker.isNewer("", "0.1.0"));
         assertFalse(UpdateChecker.isNewer("v1.0.0", "dev"));

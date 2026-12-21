@@ -464,6 +464,93 @@ class RaceRunnerTest {
         List<Boolean> teardowns() { return teardowns; }
     }
 
+    /** Records each batch; answers 200 to every request unless told it is unavailable. */
+    private static final class FakeBatchSender implements RaceBatchSender {
+        private final List<Integer> batches = Collections.synchronizedList(new ArrayList<>());
+        private final String unavailable;
+
+        FakeBatchSender(String unavailable) {
+            this.unavailable = unavailable;
+        }
+
+        @Override
+        public Optional<String> unavailableReason() {
+            return Optional.ofNullable(unavailable);
+        }
+
+        @Override
+        public List<HttpResponse> sendAll(List<HttpRequest> requests) {
+            batches.add(requests.size());
+            return requests.stream().map(request -> response((short) 200, "{\"ok\":true}")).toList();
+        }
+    }
+
+    @Test
+    void sameHostRaceGoesOutAsOneBatchPerIteration() {
+        InMemoryAccessRepository repository = repository(template("/coupon", Set.of()), testCase(List.of()));
+        CountingHttpClient httpClient = new CountingHttpClient(200);
+        FakeBatchSender batch = new FakeBatchSender(null);
+        try (Harness harness = harness(repository, httpClient, batch)) {
+            RaceRunResult result = harness.runner.run(config(3, 2), Map.of(), Map.of(), RenderMode.STRICT);
+
+            assertEquals(RaceRunStatus.COMPLETED, result.status());
+            assertEquals(List.of(3, 3), batch.batches);
+            assertEquals(0, httpClient.count());
+            assertEquals(6, result.twoXxCount());
+            assertEquals(6, repository.evidenceByResultId(result.resultId()).orElseThrow().flowStepEvidence().size());
+            assertTrue(result.warnings().stream().anyMatch(warning -> warning.contains("single packet")));
+        }
+    }
+
+    @Test
+    void threadModeKeepsTheStartGate() {
+        InMemoryAccessRepository repository = repository(template("/coupon", Set.of()), testCase(List.of()));
+        CountingHttpClient httpClient = new CountingHttpClient(200);
+        FakeBatchSender batch = new FakeBatchSender(null);
+        try (Harness harness = harness(repository, httpClient, batch)) {
+            harness.runner.run(config(2, 1).withSendMode(RaceSendMode.THREADS), Map.of(), Map.of(), RenderMode.STRICT);
+
+            assertEquals(List.of(), batch.batches);
+            assertEquals(2, httpClient.count());
+        }
+    }
+
+    @Test
+    void unavailableBatchSendFallsBackToThreadsAndSaysWhy() {
+        InMemoryAccessRepository repository = repository(template("/coupon", Set.of()), testCase(List.of()));
+        CountingHttpClient httpClient = new CountingHttpClient(200);
+        try (Harness harness = harness(repository, httpClient, new FakeBatchSender("send mode is Proxy pipeline"))) {
+            RaceRunResult result = harness.runner.run(config(2, 1), Map.of(), Map.of(), RenderMode.STRICT);
+
+            assertEquals(2, httpClient.count());
+            assertTrue(result.warnings().stream().anyMatch(warning -> warning.contains("Proxy pipeline")));
+        }
+    }
+
+    @Test
+    void requestsToDifferentHostsCannotShareOnePacket() {
+        StoredRequestTemplate a = new StoredRequestTemplate("GET", "https", "a.test", 443, "/", List.of(), "");
+        StoredRequestTemplate b = new StoredRequestTemplate("GET", "https", "b.test", 443, "/", List.of(), "");
+
+        assertTrue(RaceRunner.sameTarget(List.of(a, a)));
+        assertFalse(RaceRunner.sameTarget(List.of(a, b)));
+    }
+
+    private static Harness harness(InMemoryAccessRepository repository, HttpClient httpClient, RaceBatchSender batch) {
+        TemplateRenderer templateRenderer = new TemplateRenderer(new VariableResolver(key -> Optional.empty()));
+        FakeRequestAdapter adapter = new FakeRequestAdapter();
+        AccessTargetRequestPreparer preparer = new AccessTargetRequestPreparer(
+                new AccessRequestTemplateRenderer(templateRenderer), new AccessScopedVariableStoreFactory(),
+                new ManualAuthApplier(templateRenderer), adapter);
+        AtomicInteger ids = new AtomicInteger();
+        ExecutorService executor = Executors.newFixedThreadPool(RaceRunConfig.MAX_CONCURRENCY);
+        RaceRunner runner = new RaceRunner(repository, preparer, adapter, httpClient, new BasicResultEvaluator(),
+                new RedactionService(), prefix -> prefix + "-" + ids.incrementAndGet(), (RaceRunner.AfterBatchHooks) null, null,
+                (RaceRunner.ScenarioPreparer) null, CLOCK, executor);
+        runner.useBatchSender(batch);
+        return new Harness(runner, executor);
+    }
+
     private static Harness harness(
             InMemoryAccessRepository repository,
             HttpClient httpClient,

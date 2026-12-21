@@ -11,5 +11,11 @@ public enum IndicatorType {
     HEADER_VALUE_CONTAINS,
     JSON_PATH_EQUALS,
     JSON_PATH_EXISTS,
-    JSON_PATH_NOT_EXISTS
+    JSON_PATH_NOT_EXISTS,
+    /** Body contains a match of the regex in the expected value. */
+    BODY_MATCHES_REGEX,
+    /** The header named by the selector has a value matching the regex in the expected value. */
+    HEADER_VALUE_MATCHES_REGEX,
+    /** A value the JSON selector matches has a match of the regex in the expected value. */
+    JSON_PATH_MATCHES_REGEX
 }

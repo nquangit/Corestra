@@ -26,6 +26,9 @@ class FailedRunErrorLogTest {
         listener.accept(ExecutionResult.failure("id", "Login", List.of(),
                 InteractionAbortedException.FAILURE_PREFIX + "user cancelled"));
         listener.accept(ExecutionResult.failure("id", "Login", List.of(), "Step 'Get token' failed: 500"));
+        listener.accept(ExecutionResult.failure("id", "Login", List.of(new StepExecutionRecord("s", "GET / HTTP/1.1", "", 0, false,
+                "rendered", 1L, 2L, Map.of(), ExecutionFailureType.RENDERED)), List.of(), "Step 'Get token' failed: rendered",
+                ExecutionContext.start("r", "id", Map.of(), 1L)));
 
         assertEquals(1, log.snapshot().size());
         CorestraLog.Entry entry = log.snapshot().get(0);
