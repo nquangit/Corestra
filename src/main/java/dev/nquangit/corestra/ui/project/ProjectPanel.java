@@ -12,6 +12,8 @@ import dev.nquangit.corestra.persistence.HttpSendMode;
 import dev.nquangit.corestra.persistence.ProjectMetadata;
 import dev.nquangit.corestra.persistence.ProjectDataMaintenanceService;
 import dev.nquangit.corestra.persistence.ProjectMetadataRepository;
+import dev.nquangit.corestra.persistence.ProjectImportService;
+import dev.nquangit.corestra.persistence.ProjectSection;
 import dev.nquangit.corestra.persistence.ProjectSerializer;
 import dev.nquangit.corestra.persistence.ProjectSettings;
 import dev.nquangit.corestra.persistence.ProjectSettingsRepository;
@@ -21,7 +23,6 @@ import dev.nquangit.corestra.ui.component.FormDialogs;
 import dev.nquangit.corestra.ui.component.Section;
 import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.flowise.FlowWorkspaceController;
-import dev.nquangit.corestra.watch.WatchDefinition;
 import dev.nquangit.corestra.watch.WatchRepository;
 
 import javax.swing.BorderFactory;
@@ -56,12 +57,10 @@ import java.nio.file.Files;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
@@ -104,7 +103,12 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
             new ExportMode[]{ExportMode.FULL_EXPORT, ExportMode.SANITIZED_EXPORT, ExportMode.EXCLUDE_SECRETS});
     private boolean refreshingSettingsControls;
     private List<FlowDefinition> countedFlows;
-    private javax.swing.SwingWorker<ProjectDataMaintenanceService.StorageUsage, Void> usageWorker;
+    private javax.swing.SwingWorker<StoredState, Void> usageWorker;
+
+    /** What the Danger Zone and Import / Export pages show from storage. */
+    private record StoredState(ProjectDataMaintenanceService.StorageUsage usage,
+                               List<ProjectDataMaintenanceService.RecoveredDocument> recovered,
+                               java.util.Optional<ProjectImportService.UndoPoint> undo) { }
     private boolean closed;
     private boolean usageRefreshPending;
 
@@ -193,6 +197,8 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
         this.accessRefreshCallback = Objects.requireNonNull(accessRefreshCallback, "accessRefreshCallback");
         this.dataMaintenanceService = Objects.requireNonNull(dataMaintenanceService, "dataMaintenanceService");
         this.beforeProjectDataClear = Objects.requireNonNull(beforeProjectDataClear, "beforeProjectDataClear");
+        this.importService = new ProjectImportService(projectSerializer);
+        this.undoStore = dataMaintenanceService.importUndo();
 
         this.schedulerJobsPanel = schedulerService == null ? null
                 : new SchedulerJobsPanel(schedulerService::snapshot, controller::flows);
@@ -365,9 +371,16 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
         JPanel flows = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         flows.add(importFlowsBtn);
         flows.add(exportFlowsBtn);
+        undoImportBtn.addActionListener(e -> undoImport());
+        JPanel undo = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        undo.add(undoImportBtn);
+        undo.add(undoImportLabel);
+        styleSecondary(undoImportLabel);
+        undoImportBtn.setEnabled(false);
         JPanel section = new JPanel(new GridLayout(0, 1, 0, 4));
         section.add(project);
         section.add(flows);
+        section.add(undo);
         return section;
     }
 
@@ -428,7 +441,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
         return section;
     }
 
-    private JPanel buildDangerZone() {
+    private JComponent buildDangerZone() {
         StyledButton cleanButton = StyledButton.danger("Clean Burp Project Data");
         cleanButton.setToolTipText(Tooltips.text("Permanently deletes Corestra flows, Authentication and Access Testing data/evidence,"
                 + " Session Handler profiles/state, watches, metadata and settings from this Burp project."));
@@ -442,7 +455,89 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
         JPanel section = new JPanel(new BorderLayout(0, 8));
         section.add(storageUsageLabel, BorderLayout.NORTH);
         section.add(buttons, BorderLayout.CENTER);
-        return section;
+        return Section.stack(
+                Section.of("Project data", "Size of Corestra data in this Burp project, and deleting all of it.", section),
+                Section.of("Recovered data", "Saved data Corestra could not read (for example written by a newer version)"
+                        + " was moved aside instead of being lost. Restore puts it back through the import preview.",
+                        buildRecoveredSection()));
+    }
+
+    private final javax.swing.table.DefaultTableModel recoveredModel =
+            new javax.swing.table.DefaultTableModel(new Object[]{"Moved aside", "What", "Size"}, 0) {
+                @Override public boolean isCellEditable(int row, int column) { return false; }
+            };
+    private final javax.swing.JTable recoveredTable = new javax.swing.JTable(recoveredModel);
+    private List<ProjectDataMaintenanceService.RecoveredDocument> recoveredRows = List.of();
+
+    private JComponent buildRecoveredSection() {
+        recoveredTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        recoveredTable.setPreferredScrollableViewportSize(new java.awt.Dimension(620, 120));
+        recoveredTable.getColumnModel().getColumn(0).setPreferredWidth(140);
+        recoveredTable.getColumnModel().getColumn(1).setPreferredWidth(360);
+        recoveredTable.getColumnModel().getColumn(2).setPreferredWidth(90);
+        dev.nquangit.corestra.ui.component.RowActions.on(recoveredTable)
+                .edit("Restore…", () -> selectedRecovered().ifPresent(this::restoreRecovered))
+                .item("Export to file…", () -> selectedRecovered().ifPresent(this::exportRecovered))
+                .remove(() -> selectedRecovered().ifPresent(this::deleteRecovered))
+                .install();
+        recoveredTable.addHierarchyListener(event -> {
+            if ((event.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0 && recoveredTable.isShowing()) {
+                refreshRecovered();
+            }
+        });
+        return dev.nquangit.corestra.ui.component.EmptyHint.wrap(recoveredTable,
+                "Nothing was moved aside. Right-click a row to restore, export or delete it.");
+    }
+
+    /** Recovered documents and the undo point are read with the storage size, off the EDT (the snapshot can be large). */
+    private void refreshRecovered() {
+        refreshProjectDataUsage();
+    }
+
+    private void showRecovered(List<ProjectDataMaintenanceService.RecoveredDocument> documents) {
+        recoveredRows = documents;
+        recoveredModel.setRowCount(0);
+        for (var document : recoveredRows) {
+            recoveredModel.addRow(new Object[]{document.atMillis() < 0 ? "Earlier" : DATE_FORMAT.format(new Date(document.atMillis())),
+                    document.what() + (document.section() == null ? " (export only)" : ""),
+                    ProjectDataMaintenanceService.formatBytes(document.bytes())});
+        }
+    }
+
+    private java.util.Optional<ProjectDataMaintenanceService.RecoveredDocument> selectedRecovered() {
+        int row = recoveredTable.getSelectedRow();
+        return row < 0 || row >= recoveredRows.size() ? java.util.Optional.empty()
+                : java.util.Optional.of(recoveredRows.get(recoveredTable.convertRowIndexToModel(row)));
+    }
+
+    private void restoreRecovered(ProjectDataMaintenanceService.RecoveredDocument document) {
+        if (document.section() == null) {
+            MessageDialogs.showMessageDialog(this, document.what() + " cannot be restored here. Export it to a file to keep it.",
+                    "Restore", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        String text = dataMaintenanceService.recoveredText(document);
+        if (text == null) { refreshRecovered(); return; }
+        previewAndApply("Restore " + document.what(), "the copy of " + document.what() + " moved aside"
+                + (document.atMillis() < 0 ? "" : " on " + DATE_FORMAT.format(new Date(document.atMillis()))),
+                projectSerializer.readStoredSection(document.section(), text));
+    }
+
+    private void exportRecovered(ProjectDataMaintenanceService.RecoveredDocument document) {
+        String text = dataMaintenanceService.recoveredText(document);
+        if (text == null) { refreshRecovered(); return; }
+        JFileChooser chooser = jsonChooser(JFileChooser.SAVE_DIALOG);
+        chooser.setSelectedFile(new File(document.what().replaceAll("[^a-zA-Z0-9._-]", "-") + "-recovered.json"));
+        if (chooser.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) return;
+        writeFile(chooser.getSelectedFile(), text, "Recovered " + document.what() + " exported.");
+    }
+
+    private void deleteRecovered(ProjectDataMaintenanceService.RecoveredDocument document) {
+        if (MessageDialogs.showConfirmDialog(this, "Delete this copy of " + document.what() + "? It cannot be recovered.",
+                "Delete recovered data", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.OK_OPTION) return;
+        dataMaintenanceService.deleteRecovered(document);
+        refreshRecovered();
+        refreshProjectDataUsage();
     }
 
     private void styleSecondary(JLabel lbl) {
@@ -580,13 +675,17 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
         }
         usageRefreshPending = false;
         usageWorker = new javax.swing.SwingWorker<>() {
-            @Override protected ProjectDataMaintenanceService.StorageUsage doInBackground() {
-                return dataMaintenanceService.storageUsage();
+            @Override protected StoredState doInBackground() {
+                return new StoredState(dataMaintenanceService.storageUsage(), dataMaintenanceService.recovered(),
+                        importService.lastImport(undoStore));
             }
             @Override protected void done() {
                 if (closed) return;
                 try {
-                    var usage = get();
+                    StoredState state = get();
+                    showRecovered(state.recovered());
+                    showUndo(state.undo());
+                    var usage = state.usage();
                     storageUsageLabel.setText("Current Corestra data: "
                             + ProjectDataMaintenanceService.formatBytes(usage.serializedStringBytes())
                             + (usage.complete() ? "" : " (partial)")
@@ -637,6 +736,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
             currentMeta = ProjectMetadata.createNew();
             currentSettings = ProjectSettings.defaults();
             refreshAll();
+            refreshRecovered();
             accessRefreshCallback.run();
             MessageDialogs.showMessageDialog(this,
                     "Corestra project data was removed. UI preferences outside project data were preserved.",
@@ -676,18 +776,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
         }
 
         currentSettings = settingsRepo.load();
-        ProjectDocument doc = new ProjectDocument(
-                1,
-                currentMeta,
-                currentSettings,
-                controller.flows(),
-                accessRepository.snapshotDocument().workspace(),
-                accessRepository.snapshotDocument().evidence(),
-                accessRepository.snapshotDocument().latestSummary().orElse(null),
-                accessRepository.snapshotDocument().reportDrafts(),
-                sessionRepository.loadProfiles());
-        if (manualController != null) doc = doc.withManualFlows(manualController.flows());
-        if (watchRepository != null) doc = doc.withWatches(watchRepository.load());
+        ProjectDocument doc = currentDocument();
         String json;
         try {
             json = projectSerializer.serializeProject(doc, exportMode);
@@ -705,67 +794,137 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
         writeFile(chooser.getSelectedFile(), json, exportSuccessMessage(exportMode));
     }
 
-    // ── Import project ────────────────────────────────────────────────────────
+    // ── Import ────────────────────────────────────────────────────────────────
+
+    private final ProjectImportService importService;
+    private final ProjectImportService.UndoStore undoStore;
+    private final StyledButton undoImportBtn = StyledButton.neutral("Undo last import");
+    private final JLabel undoImportLabel = new JLabel(" ");
+
+    /** Project data as it is now, every section. */
+    private ProjectDocument currentDocument() {
+        AccessWorkspaceDocument access = accessRepository.snapshotDocument();
+        ProjectDocument doc = new ProjectDocument(1, currentMeta, settingsRepo.load(), controller.flows(),
+                access.workspace(), access.evidence(), access.latestSummary().orElse(null), access.reportDrafts(),
+                sessionRepository.loadProfiles());
+        if (manualController != null) doc = doc.withManualFlows(manualController.flows());
+        if (watchRepository != null) doc = doc.withWatches(watchRepository.load());
+        return doc;
+    }
+
+    /** Writes import results to the live repositories, section by section. */
+    private final ProjectImportService.Workspace workspace = new ProjectImportService.Workspace() {
+        @Override public ProjectDocument current() {
+            return currentDocument();
+        }
+
+        @Override public void write(ProjectDocument document, Set<ProjectSection> sections) {
+            for (ProjectSection section : sections) {
+                switch (section) {
+                    case SETTINGS -> settingsRepo.save(document.settings());
+                    case FLOWS -> controller.replaceAll(document.flows());
+                    case MANUAL_FLOWS -> { if (manualController != null) manualController.replaceAll(document.manualFlows()); }
+                    case ACCESS -> accessRepository.replaceWith(document.accessDocument());
+                    case SESSIONS -> sessionRepository.saveProfiles(document.sessionProfiles());
+                    case WATCHES -> { if (watchRepository != null) watchRepository.save(document.watches()); }
+                }
+            }
+        }
+    };
 
     private void importProject() {
-        try { manualIdleCheck.run(); } catch (RuntimeException exception) { showError(exception.getMessage()); return; }
+        importFile("Import Project");
+    }
+
+    /** A flow-only file, or a project file (its other sections can be kept). */
+    private void importFlows() {
+        importFile("Import Flow(s)");
+    }
+
+    private void importFile(String title) {
+        if (!idle()) return;
         JFileChooser chooser = jsonChooser(JFileChooser.OPEN_DIALOG);
         if (chooser.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return;
-
         String json = readFile(chooser.getSelectedFile());
         if (json == null) return;
-
-        ProjectDocument doc;
+        ProjectSerializer.ParsedProject parsed;
         try {
-            doc = projectSerializer.deserializeProject(json);
+            parsed = projectSerializer.readProject(json);
         } catch (IllegalArgumentException e) {
-            showError("Invalid project file: " + e.getMessage());
+            showError("Invalid file: " + e.getMessage());
             return;
         }
+        if (parsed.present().isEmpty()) {
+            showError("The file holds no Corestra data.");
+            return;
+        }
+        previewAndApply(title, chooser.getSelectedFile().getName(), parsed);
+    }
 
-        ProjectMetadata m = doc.metadata();
-        String info = "Importing project \"" + m.name() + "\" by \"" + m.owner()
-                + "\" — " + doc.flows().size() + " flow(s), "
-                + doc.accessWorkspace().authProviders().size() + " auth provider(s), "
-                + doc.accessWorkspace().authProfiles().size() + " auth profile(s), "
-                + doc.accessWorkspace().dataProfiles().size() + " data profile(s), "
-                + doc.accessWorkspace().templates().size() + " access template(s), "
-                + doc.accessWorkspace().evaluationProfiles().size() + " evaluation profile(s), "
-                + doc.accessWorkspace().testCases().size() + " matrix row(s), "
-                + doc.accessWorkspace().results().size() + " latest result(s), "
-                + doc.accessEvidence().size() + " evidence item(s), "
-                + doc.accessReportDrafts().size() + " saved report draft(s), "
-                + doc.manualFlows().size() + " manual draft(s), "
-                + doc.sessionProfiles().size() + " session profile(s), "
-                + doc.watches().size() + " watch(es), "
-                + "send mode " + EnumLabels.label(doc.settings().sendMode()) + ".\n\n"
-                + "Runtime scenarios are not stored in project files.\n\n"
-                + "How should existing flows be handled?";
-        int choice = MessageDialogs.showOptionDialog(this, info, "Import Project",
-                JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null,
-                new Object[]{"Merge", "Replace All", "Cancel"}, "Merge");
+    /** Shows the import preview for {@code parsed}; on OK, snapshots the sections it changes and writes them. */
+    private void previewAndApply(String title, String origin, ProjectSerializer.ParsedProject parsed) {
+        ProjectDocument local = currentDocument();
+        ImportPreviewPanel preview = new ImportPreviewPanel(origin, parsed,
+                modes -> importService.plan(parsed, local, modes));
+        if (!FormDialogs.showForm(this, preview, title, "import.preview")) return;
+        ProjectImportService.Plan plan = preview.plan();
+        if (plan == null) {
+            showError("Nothing was imported: the preview could not compute this import.");
+            return;
+        }
+        if (plan.changed().isEmpty() || !idle()) return;
+        try {
+            importService.apply(plan, workspace, undoStore);
+        } catch (RuntimeException failed) {
+            showError(failed.getMessage());
+        } finally {
+            afterImportWrite();
+        }
+    }
 
-        if (choice == 2 || choice == JOptionPane.CLOSED_OPTION) return;
-        currentSettings = doc.settings();
-        settingsRepo.save(currentSettings);
+    private void undoImport() {
+        var point = importService.lastImport(undoStore);
+        if (point.isEmpty() || !idle()) {
+            refreshRecovered();
+            return;
+        }
+        String sections = String.join(", ", point.get().sections().stream().map(ProjectSection::label).toList());
+        if (MessageDialogs.showConfirmDialog(this, "Put back " + sections + " as they were before the import of "
+                        + DATE_FORMAT.format(new Date(point.get().atMillis())) + "? Changes made since then in those sections are lost.",
+                "Undo last import", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.OK_OPTION) return;
+        try {
+            importService.undo(workspace, undoStore);
+        } catch (RuntimeException failed) {
+            showError(failed.getMessage());
+        } finally {
+            afterImportWrite();
+        }
+    }
+
+    /** Import and Undo refuse while an Access plan or a Manual Testing send runs. */
+    private boolean idle() {
+        try {
+            manualIdleCheck.run();
+            return true;
+        } catch (RuntimeException busy) {
+            showError(busy.getMessage());
+            return false;
+        }
+    }
+
+    private void afterImportWrite() {
+        currentSettings = settingsRepo.load();
         refreshSettingsControls();
         touchProject();
-        applyImportedFlows(doc.flows(), choice == 1);
-        if (manualController != null) {
-            Map<String, FlowDefinition> merged = new java.util.LinkedHashMap<>();
-            if (choice != 1) manualController.flows().forEach(f -> merged.put(f.id(), f));
-            doc.manualFlows().forEach(f -> merged.put(f.id(), f));
-            manualController.replaceAll(new ArrayList<>(merged.values()));
-        }
-        accessRepository.replaceWith(doc.accessDocument());
-        sessionRepository.saveProfiles(doc.sessionProfiles());
-        if (watchRepository != null) {
-            Map<String, WatchDefinition> mergedWatches = new java.util.LinkedHashMap<>();
-            if (choice != 1) watchRepository.load().forEach(w -> mergedWatches.put(w.id(), w));
-            doc.watches().forEach(w -> mergedWatches.put(w.id(), w));
-            watchRepository.save(new ArrayList<>(mergedWatches.values()));
-        }
+        refreshStats();
+        refreshRecovered();
         accessRefreshCallback.run();
+    }
+
+    private void showUndo(java.util.Optional<ProjectImportService.UndoPoint> point) {
+        undoImportBtn.setEnabled(point.isPresent());
+        undoImportLabel.setText(point.map(p -> "Import of " + DATE_FORMAT.format(new Date(p.atMillis())) + ": "
+                + String.join(", ", p.sections().stream().map(ProjectSection::label).toList())).orElse("No import to undo"));
     }
 
     // ── Export flows ──────────────────────────────────────────────────────────
@@ -796,56 +955,6 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
 
         writeFile(chooser.getSelectedFile(), json, selected.size() + " flow(s) exported. "
                 + exportSuccessMessage(exportMode).replace("Project exported successfully. ", ""));
-    }
-
-    // ── Import flows ──────────────────────────────────────────────────────────
-
-    private void importFlows() {
-        JFileChooser chooser = jsonChooser(JFileChooser.OPEN_DIALOG);
-        if (chooser.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return;
-
-        String json = readFile(chooser.getSelectedFile());
-        if (json == null) return;
-
-        List<FlowDefinition> flows;
-        try {
-            flows = projectSerializer.deserializeFlows(json);
-        } catch (IllegalArgumentException e) {
-            showError("Invalid file: " + e.getMessage());
-            return;
-        }
-
-        String info = "Found " + flows.size() + " flow(s). How should existing flows be handled?";
-        int choice = MessageDialogs.showOptionDialog(this, info, "Import Flow(s)",
-                JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null,
-                new Object[]{"Merge", "Replace All", "Cancel"}, "Merge");
-
-        if (choice == 2 || choice == JOptionPane.CLOSED_OPTION) return;
-        applyImportedFlows(flows, choice == 1);
-    }
-
-    // ── Shared import logic ───────────────────────────────────────────────────
-
-    private void applyImportedFlows(List<FlowDefinition> imported, boolean replaceAll) {
-        if (replaceAll) {
-            List<FlowDefinition> current = new ArrayList<>(controller.flows());
-            for (FlowDefinition f : current) controller.removeFlow(f);
-        } else {
-            Set<String> existingIds = controller.flows().stream()
-                    .map(FlowDefinition::id).collect(Collectors.toCollection(HashSet::new));
-            List<FlowDefinition> resolved = new ArrayList<>();
-            for (FlowDefinition f : imported) {
-                if (existingIds.contains(f.id())) {
-                    f = new FlowDefinition(UUID.randomUUID().toString(), f.name(), f.description(),
-                            f.enabled(), f.steps(), f.rules(), f.aggregation(), f.triggerConfig());
-                }
-                resolved.add(f);
-            }
-            imported = resolved;
-        }
-        for (FlowDefinition f : imported) controller.addFlow(f);
-        if (!imported.isEmpty()) controller.setActiveFlow(imported.get(0));
-        refreshStats();
     }
 
     // ── Multi-select dialog ───────────────────────────────────────────────────

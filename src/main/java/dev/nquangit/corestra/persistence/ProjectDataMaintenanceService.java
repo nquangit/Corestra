@@ -103,6 +103,67 @@ public final class ProjectDataMaintenanceService {
         delete(extensionData::childObjectKeys, extensionData::deleteChildObject);
     }
 
+    /** Project key of the snapshot taken before the last import. */
+    public static final String IMPORT_UNDO_KEY = "corestra.import.undo";
+    private static final String QUARANTINE = ".quarantine";
+
+    /** The snapshot taken before the last import, kept in project data so Undo survives a restart. */
+    public ProjectImportService.UndoStore importUndo() {
+        return new ProjectImportService.UndoStore() {
+            @Override public String load() { return extensionData.getString(IMPORT_UNDO_KEY); }
+            @Override public void save(String snapshot) { extensionData.setString(IMPORT_UNDO_KEY, snapshot); }
+            @Override public void clear() { extensionData.deleteString(IMPORT_UNDO_KEY); }
+        };
+    }
+
+    /**
+     * A document Corestra moved aside because it could not read it.
+     *
+     * @param atMillis when it was moved aside, or -1 when unknown
+     * @param section the project section it can be restored into, or null when it can only be exported or deleted
+     */
+    public record RecoveredDocument(String key, String what, long atMillis, long bytes, ProjectSection section) { }
+
+    /** Every quarantined document of this project, newest first. */
+    public List<RecoveredDocument> recovered() {
+        List<RecoveredDocument> found = new ArrayList<>();
+        for (String key : keys(extensionData::stringKeys)) {
+            String base;
+            long at;
+            if (key.endsWith(QUARANTINE)) {
+                base = key.substring(0, key.length() - QUARANTINE.length());
+                at = Quarantine.parseMillis(extensionData.getString(key + Quarantine.AT_SUFFIX), -1);
+            } else {
+                int marker = key.lastIndexOf(QUARANTINE + ".");
+                if (marker < 0) continue;
+                at = Quarantine.parseMillis(key.substring(marker + QUARANTINE.length() + 1), -1);
+                if (at < 0) continue;
+                base = key.substring(0, marker);
+            }
+            String text = extensionData.getString(key);
+            if (text == null) continue;
+            ProjectSection section = null;
+            for (ProjectSection candidate : ProjectSection.values()) if (candidate.storageKey().equals(base)) section = candidate;
+            String what = section != null ? section.label()
+                    : base.equals(dev.nquangit.corestra.config.CorestraSettingsKeys.ACCESS_AUTH_PROFILES_CHECKPOINT)
+                    ? "Auth Profile state checkpoint" : base.startsWith("corestra.") ? base.substring("corestra.".length()) : base;
+            found.add(new RecoveredDocument(key, what, at, utf8Size(text), section));
+        }
+        found.sort(java.util.Comparator.comparingLong(RecoveredDocument::atMillis).reversed());
+        return found;
+    }
+
+    /** The stored text of a recovered document, or null when it is gone. */
+    public String recoveredText(RecoveredDocument document) {
+        return extensionData.getString(document.key());
+    }
+
+    /** Deletes a recovered document. */
+    public void deleteRecovered(RecoveredDocument document) {
+        extensionData.deleteString(document.key());
+        if (document.key().endsWith(QUARANTINE)) extensionData.deleteString(document.key() + Quarantine.AT_SUFFIX);
+    }
+
     /** Formats bytes for a compact UI label. */
     public static String formatBytes(long bytes) {
         long safe = Math.max(0L, bytes);
