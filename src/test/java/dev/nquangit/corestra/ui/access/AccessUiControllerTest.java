@@ -923,6 +923,57 @@ class AccessUiControllerTest {
     }
 
     @Test
+    void testingACapturedRequestAsOtherActorsBuildsOwnerVsOthersRowsAndReusesTheTemplate() {
+        InMemoryAccessRepository repository = new InMemoryAccessRepository();
+        AccessUiController controller = controller(repository);
+        repository.saveAuthProfile(AuthProfile.manual("auth-owner", "Owner", "user"));
+        repository.saveAuthProfile(AuthProfile.manual("auth-peer", "Peer", "user"));
+        repository.saveAuthProfile(AuthProfile.manual("auth-other", "Other", "user"));
+        StoredRequestTemplate captured = new StoredRequestTemplate("GET", "https", "app.test", 443, "/api/orders/4821",
+                List.of("X-Corestra-User: owner", "Accept: */*"), "");
+
+        assertEquals("auth-owner", controller.capturingActor(captured).orElseThrow().id());
+        AccessUiController.ActorTestPlan plan = controller.prepareActorTest(captured, "", "auth-owner", List.of("auth-peer"));
+
+        assertEquals("/api/orders/{{data.orderId}}", plan.template().baseRequest().pathAndQuery());
+        assertTrue(plan.template().enabled());
+        assertFalse(plan.template().baseRequest().headerLines().stream().anyMatch(h -> h.startsWith("X-Corestra-User")));
+        assertEquals("auth-owner", plan.data().ownerAuthProfileId());
+        assertEquals(Map.of("orderId", "4821"), plan.data().values());
+        assertEquals(List.of("auth-owner", "auth-peer"),
+                plan.rows().stream().map(row -> row.target().targetAuthProfileId()).toList());
+        assertEquals(ExpectedResult.ALLOW, plan.rows().get(0).expected());
+        assertEquals(ExpectedResult.DENY, plan.rows().get(1).expected());
+
+        AccessUiController.ActorTestPlan again = controller.prepareActorTest(captured, "", "auth-owner", List.of("auth-peer"));
+
+        assertEquals(plan.template().id(), again.template().id());
+        assertTrue(again.notes().getFirst().startsWith("Reused template"), again.notes().toString());
+        assertEquals(plan.rows().stream().map(AccessTestCase::id).toList(),
+                again.rows().stream().map(AccessTestCase::id).toList());
+        assertEquals(1, controller.templates().size());
+        assertThrows(IllegalArgumentException.class,
+                () -> controller.prepareActorTest(captured, "", "missing", List.of("auth-peer")));
+    }
+
+    @Test
+    void aRequestWithoutObjectIdsStillGetsAnOwnerDataProfile() {
+        InMemoryAccessRepository repository = new InMemoryAccessRepository();
+        AccessUiController controller = controller(repository);
+        repository.saveAuthProfile(AuthProfile.manual("auth-owner", "Owner", "user"));
+        repository.saveAuthProfile(AuthProfile.manual("auth-peer", "Peer", "user"));
+        StoredRequestTemplate captured = new StoredRequestTemplate("GET", "https", "app.test", 443, "/api/me",
+                List.of(), "");
+
+        AccessUiController.ActorTestPlan plan = controller.prepareActorTest(captured, "", "auth-owner", List.of("auth-peer"));
+
+        assertEquals("/api/me", plan.template().baseRequest().pathAndQuery());
+        assertEquals("auth-owner", plan.data().ownerAuthProfileId());
+        assertEquals(2, plan.rows().size());
+        assertTrue(controller.capturingActor(captured).isEmpty());
+    }
+
+    @Test
     void aRowRendersAsAnotherActorWithThatActorsAuthAndTheRowsData() {
         InMemoryAccessRepository repository = new InMemoryAccessRepository();
         AccessUiController controller = controller(repository);

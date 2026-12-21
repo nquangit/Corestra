@@ -504,7 +504,7 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
                 .map(AccessTestResult::testCaseId).findFirst().orElse("");
     }
 
-    private void select(String id) {
+    void select(String id) {
         if (id == null || id.isBlank()) {
             return;
         }

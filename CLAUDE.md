@@ -156,7 +156,10 @@ everything and registers tabs, context menus, the session-handling action and HT
   Organizer Inbox (no collection API) with Notes `[Corestra <Area> #flowKey] flow · step · run`; `flowKey` = 8 hex of
   SHA-256("corestra:"+area+":"+flowId). Access results: `OrganizerLog.copy` (explicit, ignores the switch) from
   `ui.access.ResultBurpActions` (Results menu: Send to Repeater as… via `AccessUiController.renderRowAs`, Add to Organizer,
-  Create Burp issue… = `siteMap().add(AuditIssue)`, Suspicious/Review, Pro only); texts in `access.report.AccessBurpExport`. Modes `flow.OrganizerLogMode` (FULL/NO_RESPONSE_BODY/OFF): `FlowRuleSet.organizerLog`
+  Create Burp issue… = `siteMap().add(AuditIssue)`, Suspicious/Review, Pro only); texts in `access.report.AccessBurpExport`.
+  "Test this request as other actors…" (Burp menu + palette): `ui.access.ActorTestShortcut` → `AccessUiController.prepareActorTest`
+  (template reuse by source hash, `parameterizeTemplate` for the owner, OWNER_VS_OTHERS rows) → `runTestCase` per row → drawer
+  `ActorTestResultsView`; owner from `X-Corestra-User` (`capturingActor`) else asked; `AccessTestingPanel.showResult`. Modes `flow.OrganizerLogMode` (FULL/NO_RESPONSE_BODY/OFF): `FlowRuleSet.organizerLog`
   (absent = FULL) < `FlowStep.organizerLog` (null = flow's). Project switch `ProjectSettings.organizerLog` (absent = on; project-scoped).
 - `SessionManager` is late-bound through an `AtomicReference` to break the engine ↔ session cycle.
 - Layering: shared packages (`http`, `flow`, `variable`, `auth`, `session`) never import feature packages (`access`,

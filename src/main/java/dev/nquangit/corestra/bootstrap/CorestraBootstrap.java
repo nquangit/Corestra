@@ -429,6 +429,11 @@ public final class CorestraBootstrap {
                 flowisePanel, projectPanel, authenticationPanel, sessionHandlerPanel, accessTestingPanel, api);
 
         registry.registerCloseable(rootPanel::closeDrawers); // no drawer (or its timers, forms) outlives unload
+        // "Test this request as other actors…" (Burp context menu, palette): rows, runs and a results drawer in Access.
+        var actorTests = new dev.nquangit.corestra.ui.access.ActorTestShortcut(accessUiController, accessTestingPanel, () -> {
+            dev.nquangit.corestra.ui.access.ActorTestShortcut.bringToFront(rootPanel);
+            rootPanel.showTab("Access Testing");
+        });
         rootPanel.installManualTesting(manualPanel, api);
 
         // Watch: before/after state probes around Repeater requests, configured in its own tab.
@@ -483,6 +488,12 @@ public final class CorestraBootstrap {
         var commandPalette = new dev.nquangit.corestra.ui.palette.CommandRegistry();
         dev.nquangit.corestra.ui.palette.PaletteCommands.install(commandPalette, rootPanel, controller, manualController,
                 manualPanel, sessionManager, accessUiController, projectPanel);
+        commandPalette.register(() -> List.of(new dev.nquangit.corestra.ui.palette.CommandRegistry.Command(
+                dev.nquangit.corestra.ui.palette.CommandRegistry.ACTIONS, "Test a template as other actors…",
+                accessUiController.templates().isEmpty() ? "No Access templates yet" : "Access Testing", null,
+                accessUiController.templates().stream().map(template -> new dev.nquangit.corestra.ui.palette.CommandRegistry.Command(
+                        dev.nquangit.corestra.ui.palette.CommandRegistry.ACTIONS, template.name(), "Access template",
+                        () -> actorTests.testTemplate(template.id(), rootPanel))).toList())));
         rootPanel.installCommandPalette(commandPalette);
         dev.nquangit.corestra.ui.onboarding.Onboarding.install(rootPanel, commandPalette, controller, accessUiController,
                 sessionManager, api);
@@ -595,10 +606,11 @@ public final class CorestraBootstrap {
                         () -> rootPanel.showUpdateNotice(update.current(), update.latest(), update.url()));
             }, errorLog.sink(CorestraLog.Area.EXTENSION, CorestraLog.Level.WARN));
         }
-        api.userInterface().registerContextMenuItemsProvider(
-                new CorestraContextMenuProvider(controller, accessUiController, flowSender, hotkeys::current,
-                        sessionHeaders, sessionManager::profiles, sessionManager::linkedAuthProfiles,
-                        sessionManager::requestTemplateValues));
+        CorestraContextMenuProvider contextMenu = new CorestraContextMenuProvider(controller, accessUiController, flowSender,
+                hotkeys::current, sessionHeaders, sessionManager::profiles, sessionManager::linkedAuthProfiles,
+                sessionManager::requestTemplateValues);
+        contextMenu.setActorTests(actorTests);
+        api.userInterface().registerContextMenuItemsProvider(contextMenu);
 
         // Session-handling integration: run opted-in prerequisite flows before Burp's request.
         RunFlowAction runFlowAction = new RunFlowAction(flowEngine);
