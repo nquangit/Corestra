@@ -303,7 +303,7 @@ public final class InjectionService {
         boolean interactive = rule.valueSourceType() == InjectRule.ValueSourceType.INTERACTIVE;
         Pattern pattern;
         try {
-            pattern = Pattern.compile(rule.targetSelector());
+            pattern = dev.nquangit.corestra.http.Regexes.compile(rule.targetSelector(), 0);
         } catch (java.util.regex.PatternSyntaxException invalid) {
             if (interactive) throw new InteractionAbortedException("Invalid regex for rule '" + rule.name() + "'");
             if (mandatory) throw new IllegalArgumentException("Rule '" + rule.name()
@@ -312,6 +312,19 @@ public final class InjectionService {
                     + "': " + invalid.getMessage());
             return null;
         }
+        CharSequence bounded = dev.nquangit.corestra.http.Regexes.bounded(text);
+        try {
+            return regexReplace(rule, pattern, bounded, value, mandatory, interactive, scope, diagnostics);
+        } catch (dev.nquangit.corestra.http.Regexes.Timeout timeout) {
+            if (interactive) throw new InteractionAbortedException("Regex timed out for rule '" + rule.name() + "'");
+            if (mandatory) throw new IllegalArgumentException("Rule '" + rule.name() + "': " + timeout.getMessage());
+            diagnostics.add("Rule '" + rule.name() + "': skipped — " + timeout.getMessage());
+            return null;
+        }
+    }
+
+    private String regexReplace(InjectRule rule, Pattern pattern, CharSequence text, String value, boolean mandatory,
+                                boolean interactive, String scope, List<String> diagnostics) {
         if (mandatory && !pattern.matcher(text).find()) {
             if (interactive) throw new InteractionAbortedException("Regex did not match for rule '" + rule.name() + "'");
             throw new IllegalArgumentException("Rule '" + rule.name() + "': regex did not match " + scope);
