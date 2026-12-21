@@ -60,7 +60,9 @@ final class FlowToolbar extends JPanel {
     final JButton runFlow = StyledButton.primary("▶ Run flow");
     final JButton runStep = StyledButton.success("▶ Run step");
     final JButton runFromHere = StyledButton.neutral("Run from here");
+    final JButton render = StyledButton.neutral("Render");
     final JButton stop = StyledButton.danger("■ Stop");
+    final javax.swing.JCheckBox strict = new javax.swing.JCheckBox("Strict");
     final JButton context = StyledButton.neutral("Context: none ▾");
     final StyledButton status = StyledButton.ghost("");
     private final java.util.function.BiConsumer<String, Map<String, ManualRunProgress.Status>> progressSink;
@@ -89,9 +91,12 @@ final class FlowToolbar extends JPanel {
         runFlow.setName(FlowWorkspaceController.RUN_FLOW_BUTTON);
         setBorder(BorderFactory.createEmptyBorder(3, 4, 4, 6));
 
-        runFlow.setToolTipText("Execute the active flow from the first to the last enabled step");
         runStep.setToolTipText("Execute only the selected step (for debugging)");
         runFromHere.setToolTipText("Execute from the selected step to the end, reusing values extracted by the last run");
+        render.setToolTipText("Show the exact request Run step would send (target rule, session, SigV4), without sending it");
+        strict.setToolTipText("Strict inputs: refuse to start when a referenced variable has no value, and stop at the first "
+                + "inject rule that cannot be applied, instead of sending the request without it");
+        strict.setOpaque(false);
         stop.setToolTipText("Stop the running flow; no further step is sent after the request in flight");
         context.setToolTipText("Auth/Data Profile and custom variables for runs started here");
         context.setVisible(accessController != null);
@@ -102,11 +107,12 @@ final class FlowToolbar extends JPanel {
         runStep.addActionListener(e -> runStep());
         runFromHere.addActionListener(e -> runFromHere());
         stop.addActionListener(e -> stopRun());
+        render.addActionListener(e -> renderStep());
         context.addActionListener(e -> contextMenu().show(context, 0, context.getHeight()));
 
         JPanel left = row();
         if (collapse != null) { left.add(collapse); left.add(Box.createHorizontalStrut(6)); }
-        for (JComponent c : new JComponent[]{runFlow, runStep, runFromHere, stop, context}) {
+        for (JComponent c : new JComponent[]{runFlow, runStep, runFromHere, render, stop, strict, context}) {
             left.add(c); left.add(Box.createHorizontalStrut(4));
         }
         left.add(Box.createHorizontalStrut(4));
@@ -156,10 +162,12 @@ final class FlowToolbar extends JPanel {
         if (engine == null || step == null) return;
         Map<String, String> variables = initialVariables(active, step);
         if (variables == null) return;
+        // Like Run from here: the values the last run of this flow ended with (extracted tokens, CSRF, ids).
+        Map<String, String> carried = carryOver(controller.lastExecutionResult(), active.id(), variables);
         RunFlowAction action = action(engine);
         int index = active.steps().indexOf(step);
         ManualRunProgress progress = new ManualRunProgress(active, index, index, true);
-        execute(sink -> action.runSingleStep(active, step, variables, sink), progress, "Running step…");
+        execute(sink -> action.runSingleStep(active, step, carried, sink), progress, "Running step…");
     }
 
     private void runFromHere() {
@@ -176,8 +184,49 @@ final class FlowToolbar extends JPanel {
         execute(sink -> action.run(tail, carried, sink), progress, "Running from " + ChooserLabel.of(step.name()) + "…");
     }
 
-    private static RunFlowAction action(FlowEngine engine) {
-        return new RunFlowAction(engine, Map.of(OrganizerLog.AREA, OrganizerLog.FLOWISE));
+    private RunFlowAction action(FlowEngine engine) {
+        Map<String, String> metadata = new LinkedHashMap<>(Map.of(OrganizerLog.AREA, OrganizerLog.FLOWISE));
+        if (strict.isSelected()) metadata.put(dev.nquangit.corestra.flow.execution.FlowInputValidator.REQUIRE_INPUTS, "true");
+        return new RunFlowAction(engine, metadata);
+    }
+
+    /** Renders the selected step as Run step would send it (session, target rule, SigV4), off the EDT, and shows it. */
+    private void renderStep() {
+        FlowEngine engine = controller.flowEngine();
+        FlowDefinition active = controller.activeFlow();
+        FlowStep step = selectedStepOf(active);
+        if (engine == null || step == null) return;
+        Map<String, String> variables = initialVariables(active, step);
+        if (variables == null) return;
+        Map<String, String> carried = carryOver(controller.lastExecutionResult(), active.id(), variables);
+        RunFlowAction action = new RunFlowAction(engine, Map.of(OrganizerLog.AREA, OrganizerLog.FLOWISE,
+                dev.nquangit.corestra.flow.execution.StepExecutor.RENDER_ONLY_STEP, step.id()));
+        render.setEnabled(false);
+        new SwingWorker<ExecutionResult, Void>() {
+            @Override protected ExecutionResult doInBackground() { return action.runSingleStep(active, step, carried); }
+            @Override protected void done() {
+                render.setEnabled(true);
+                try {
+                    StepExecutionRecord record = get().stepRecords().stream().reduce((a, b) -> b).orElse(null);
+                    if (record == null || record.renderedRequest().isEmpty()) {
+                        String reason = record == null ? get().failureMessage() : record.errorMessage();
+                        MessageDialogs.showMessageDialog(FlowToolbar.this, "Could not render this step: " + reason,
+                                "Render step", JOptionPane.WARNING_MESSAGE);
+                        return;
+                    }
+                    JTextArea text = new JTextArea(record.renderedRequest(), 24, 90);
+                    text.setEditable(false);
+                    text.setFont(new java.awt.Font(java.awt.Font.MONOSPACED, java.awt.Font.PLAIN, text.getFont().getSize()));
+                    text.setCaretPosition(0);
+                    MessageDialogs.showMessageDialog(FlowToolbar.this, new JScrollPane(text),
+                            "Render · " + ChooserLabel.of(step.name()) + " (not sent)", JOptionPane.PLAIN_MESSAGE);
+                } catch (Exception failure) {
+                    Throwable cause = failure.getCause() == null ? failure : failure.getCause();
+                    MessageDialogs.showMessageDialog(FlowToolbar.this, "Could not render this step: " + cause.getMessage(),
+                            "Render step", JOptionPane.WARNING_MESSAGE);
+                }
+            }
+        }.execute();
     }
 
     private FlowStep selectedStepOf(FlowDefinition flow) {
@@ -315,9 +364,13 @@ final class FlowToolbar extends JPanel {
         boolean busy = running != null;
         boolean canRun = !busy && controller.flowEngine() != null && controller.activeFlow() != null;
         boolean hasStep = selectedStepOf(controller.activeFlow()) != null;
-        runFlow.setEnabled(canRun);
+        boolean hasEnabledStep = canRun && controller.activeFlow().steps().stream().anyMatch(FlowStep::enabled);
+        runFlow.setEnabled(hasEnabledStep);
+        runFlow.setToolTipText(canRun && !hasEnabledStep ? "This flow has no enabled step to run"
+                : "Execute the active flow from the first to the last enabled step");
         runStep.setEnabled(canRun && hasStep);
-        runFromHere.setEnabled(canRun && hasStep);
+        runFromHere.setEnabled(hasEnabledStep && hasStep);
+        render.setEnabled(canRun && hasStep);
         stop.setEnabled(busy && !stopRequested);
     }
 
@@ -332,7 +385,7 @@ final class FlowToolbar extends JPanel {
             validateOwnership(auth, data);
             Map<String, String> variables = FlowRunContext.variables(
                     auth, data, FlowRunContext.parseCustomVariables(customVariablesText));
-            List<String> missing = FlowRunContext.missingScopedVariables(flow, onlyStep, variables);
+            List<String> missing = FlowRunContext.missingVariables(flow, onlyStep, variables, strict.isSelected());
             if (!missing.isEmpty()) {
                 MessageDialogs.showMessageDialog(this, "Run Context cannot resolve: " + String.join(", ", missing)
                                 + "\nSelect the required profile or provide the key under Custom variables.",
