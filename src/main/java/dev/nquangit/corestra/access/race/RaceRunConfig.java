@@ -14,6 +14,8 @@ public final class RaceRunConfig {
     public static final long DEFAULT_PREPARATION_TIMEOUT_MILLIS = 10_000L;
     /** Default deadline for workers to finish after the start gate opens. */
     public static final long DEFAULT_COMPLETION_TIMEOUT_MILLIS = 60_000L;
+    /** {@link #maxSuccesses()} value meaning "no success limit". */
+    public static final int NO_SUCCESS_LIMIT = -1;
 
     private final String testCaseId;
     private final int concurrency;
@@ -29,6 +31,8 @@ public final class RaceRunConfig {
     private final boolean runPostChecksAfterBatch;
     private final boolean runTeardownAfterBatch;
     private final boolean stopOnFirstError;
+    private final int maxSuccesses;
+    private final RaceSendMode sendMode;
 
     /**
      * Creates a race run configuration.
@@ -100,6 +104,33 @@ public final class RaceRunConfig {
             boolean runTeardownAfterBatch,
             boolean stopOnFirstError,
             long completionTimeoutMillis) {
+        this(testCaseId, concurrency, iterations, synchronizeStart, preGateDelayMillis, betweenIterationDelayMillis,
+                preparationTimeoutMillis, scenarioMode, authMode, dryRun, runPostChecksAfterBatch,
+                runTeardownAfterBatch, stopOnFirstError, completionTimeoutMillis, NO_SUCCESS_LIMIT, RaceSendMode.SINGLE_PACKET);
+    }
+
+    private RaceRunConfig(
+            String testCaseId,
+            int concurrency,
+            int iterations,
+            boolean synchronizeStart,
+            long preGateDelayMillis,
+            long betweenIterationDelayMillis,
+            long preparationTimeoutMillis,
+            RaceScenarioMode scenarioMode,
+            RaceAuthMode authMode,
+            boolean dryRun,
+            boolean runPostChecksAfterBatch,
+            boolean runTeardownAfterBatch,
+            boolean stopOnFirstError,
+            long completionTimeoutMillis,
+            int maxSuccesses,
+            RaceSendMode sendMode) {
+        this.sendMode = Objects.requireNonNullElse(sendMode, RaceSendMode.SINGLE_PACKET);
+        if (maxSuccesses < NO_SUCCESS_LIMIT) {
+            throw new IllegalArgumentException("maxSuccesses must not be negative");
+        }
+        this.maxSuccesses = maxSuccesses;
         this.testCaseId = normalizeRequiredText(testCaseId, "testCaseId");
         this.concurrency = validateBounded(concurrency, "concurrency", MAX_CONCURRENCY);
         this.iterations = validateBounded(iterations, "iterations", MAX_ITERATIONS);
@@ -224,7 +255,44 @@ public final class RaceRunConfig {
         return new RaceRunConfig(testCaseId, concurrency, iterations, synchronizeStart,
                 preGateDelayMillis, betweenIterationDelayMillis, preparationTimeoutMillis,
                 scenarioMode, authMode, value, runPostChecksAfterBatch, runTeardownAfterBatch,
-                stopOnFirstError, completionTimeoutMillis);
+                stopOnFirstError, completionTimeoutMillis, maxSuccesses, sendMode);
+    }
+
+    /**
+     * Returns a copy with a success limit: the race is suspicious when more than {@code value} requests
+     * get a 2xx response (e.g. 1 for a one-time coupon). {@link #NO_SUCCESS_LIMIT} turns the check off.
+     *
+     * @param value highest allowed number of 2xx responses across all workers and iterations
+     * @return updated config
+     */
+    public RaceRunConfig withMaxSuccesses(int value) {
+        return new RaceRunConfig(testCaseId, concurrency, iterations, synchronizeStart,
+                preGateDelayMillis, betweenIterationDelayMillis, preparationTimeoutMillis,
+                scenarioMode, authMode, dryRun, runPostChecksAfterBatch, runTeardownAfterBatch,
+                stopOnFirstError, completionTimeoutMillis, value, sendMode);
+    }
+
+    /**
+     * Returns a copy with another send mode.
+     *
+     * @param value how workers are put on the wire
+     * @return updated config
+     */
+    public RaceRunConfig withSendMode(RaceSendMode value) {
+        return new RaceRunConfig(testCaseId, concurrency, iterations, synchronizeStart,
+                preGateDelayMillis, betweenIterationDelayMillis, preparationTimeoutMillis,
+                scenarioMode, authMode, dryRun, runPostChecksAfterBatch, runTeardownAfterBatch,
+                stopOnFirstError, completionTimeoutMillis, maxSuccesses, value);
+    }
+
+    /** @return how workers are put on the wire (default {@link RaceSendMode#SINGLE_PACKET}) */
+    public RaceSendMode sendMode() {
+        return sendMode;
+    }
+
+    /** @return highest allowed number of 2xx responses, or {@link #NO_SUCCESS_LIMIT} */
+    public int maxSuccesses() {
+        return maxSuccesses;
     }
 
     private static int validateBounded(int value, String fieldName, int max) {

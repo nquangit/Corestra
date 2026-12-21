@@ -80,10 +80,24 @@ public final class DefaultWatchEngine implements WatchEngine {
         // One probe per account, sequentially; a failing account becomes that account's errors, never the others'.
         List<WatchSnapshot.Actor> parts = new ArrayList<>();
         Set<String> names = new HashSet<>();
+        Map<String, List<String>> bySession = new java.util.LinkedHashMap<>();
+        Map<String, WatchProbeClient.ProbeSession> routes = new java.util.HashMap<>();
+        for (String actorId : definition.actors()) {
+            WatchProbeClient.ProbeSession route = route(actorId);
+            if (route == null) continue;
+            routes.put(actorId, route);
+            bySession.computeIfAbsent(route.profileId(), id -> new ArrayList<>()).add(actorId);
+        }
         for (String actorId : definition.actors()) {
             String name = actorName(actorId);
             for (int n = 2; !names.add(name); n++) name = actorName(actorId) + " (" + n + ")";
-            WatchSnapshot snapshot = captureOne(definition, variables, List.of(), actorId);
+            WatchProbeClient.ProbeSession route = routes.get(actorId);
+            List<String> sharing = route == null ? List.of() : bySession.get(route.profileId());
+            // Two accounts on one session (a bind) would probe the same state twice and pass as two accounts.
+            WatchSnapshot snapshot = sharing.size() > 1
+                    ? WatchSnapshot.failed(clock.getAsLong(), 0, "Not probed: " + String.join(", ", sharing.stream().map(this::actorName).toList())
+                            + " use the same session '" + route.profileName() + "'; unbind it or keep one of these accounts")
+                    : captureOne(definition, variables, List.of(), actorId);
             String shown = name;
             CorestraLog.debug(CorestraLog.Area.WATCH, definition.name(), "Probed as " + shown, () -> CorestraLog.details(
                     "Status", snapshot.probeStatusCode(), "Values", snapshot.values().size(),
@@ -91,6 +105,28 @@ public final class DefaultWatchEngine implements WatchEngine {
             parts.add(new WatchSnapshot.Actor(actorId, name, actorId.equals(triggeringActorId), snapshot));
         }
         return WatchSnapshot.ofActors(parts);
+    }
+
+    private WatchProbeClient.ProbeSession route(String actorId) {
+        try {
+            return client.probeSession(actorId);
+        } catch (RuntimeException unavailable) {
+            return null;
+        }
+    }
+
+    /** One note per account whose probe goes through another Session profile (a session bind). */
+    private List<String> withBindNotes(WatchDefinition definition, List<String> notes) {
+        List<String> all = new ArrayList<>(notes == null ? List.of() : notes);
+        if (definition == null) return all;
+        for (String actorId : definition.actors()) {
+            WatchProbeClient.ProbeSession route = route(actorId);
+            if (route != null && route.boundFrom() != null) {
+                all.add(actorName(actorId) + " probed with session '" + route.profileName() + "' ('" + route.boundFrom()
+                        + "' is bound to it)");
+            }
+        }
+        return all;
     }
 
     private String actorName(String actorId) {
@@ -138,7 +174,7 @@ public final class DefaultWatchEngine implements WatchEngine {
     @Override
     public WatchResult complete(WatchDefinition definition, Map<String, String> variables, List<String> inheritedHeaders,
                                 WatchSnapshot before, List<String> extraNotes) {
-        List<String> notes = new ArrayList<>(extraNotes == null ? List.of() : extraNotes);
+        List<String> notes = withBindNotes(definition, extraNotes);
         String triggering = before == null ? null : before.triggeringActorId();
         WatchSnapshot first = capture(definition, variables, inheritedHeaders, triggering);
         WatchTiming timing = definition == null ? WatchTiming.defaults() : definition.timing();
@@ -186,6 +222,6 @@ public final class DefaultWatchEngine implements WatchEngine {
     public WatchResult evaluate(WatchDefinition definition, Map<String, String> variables, WatchSnapshot before,
                                 WatchSnapshot after, boolean settled, long settleMillis, List<String> notes) {
         WatchDefinition safe = definition == null ? WatchDefinition.empty("", "Watch") : definition;
-        return evaluator.evaluate(safe, variables, before, after, settled, settleMillis, notes);
+        return evaluator.evaluate(safe, variables, before, after, settled, settleMillis, withBindNotes(definition, notes));
     }
 }

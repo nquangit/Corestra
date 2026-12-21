@@ -99,6 +99,46 @@ class LogPanelTest {
     }
 
     @Test
+    void whileHiddenATickOnlyCountsUnseenAndTheTableCatchesUpWhenShown() throws Exception {
+        CorestraLog log = sampleLog();
+        AtomicLong unseen = new AtomicLong(-1);
+        SwingUtilities.invokeAndWait(() -> {
+            LogPanel panel = new LogPanel(log, level -> { }, ZoneOffset.UTC);
+            try {
+                panel.setUnseenListener(unseen::set);
+                assertEquals(4, panel.table().getRowCount());
+                log.add(Area.WATCH, "", "probe failed");
+                panel.tick(); // not showing (headless): no rebuild
+                assertEquals(4, panel.table().getRowCount(), "hidden: table not rebuilt");
+                assertEquals(4, unseen.get(), "the rail count still follows");
+                panel.tick(false);
+                assertEquals(4, panel.table().getRowCount());
+                panel.tick(true);
+                assertEquals(5, panel.table().getRowCount(), "shown: rebuilt once");
+            } finally {
+                panel.close();
+            }
+        });
+    }
+
+    @Test
+    void searchMatchesAnyCaseAndFollowsNewEntries() throws Exception {
+        CorestraLog log = sampleLog();
+        SwingUtilities.invokeAndWait(() -> {
+            LogPanel panel = new LogPanel(log, level -> { }, ZoneOffset.UTC);
+            try {
+                panel.search().setText("RE-AUTH");
+                assertEquals(1, panel.table().getRowCount());
+                log.log(Level.WARN, Area.AUTH, "bob", "Re-Auth retried", "", "");
+                panel.refresh();
+                assertEquals(2, panel.table().getRowCount(), "cached text never hides a new entry");
+            } finally {
+                panel.close();
+            }
+        });
+    }
+
+    @Test
     void recordLevelIsAppliedAndSaved() throws Exception {
         CorestraLog log = new CorestraLog();
         List<Level> saved = new ArrayList<>();

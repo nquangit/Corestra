@@ -58,6 +58,15 @@ class AccessUiControllerRaceTest {
         assertEquals(2, config.concurrency());
         assertEquals(1, config.iterations());
         assertEquals(2, config.totalTargetRequests());
+        assertEquals(RaceRunConfig.NO_SUCCESS_LIMIT, config.maxSuccesses());
+        assertEquals(dev.nquangit.corestra.access.race.RaceSendMode.SINGLE_PACKET, config.sendMode());
+    }
+
+    @Test
+    void oneTimeUseTargetDefaultsToAtMostOneSuccess() {
+        RaceRunConfig config = new MatrixPanel.RaceOptionsPanel(testCase(), true).toConfig("case-1");
+
+        assertEquals(1, config.maxSuccesses());
     }
 
     @Test

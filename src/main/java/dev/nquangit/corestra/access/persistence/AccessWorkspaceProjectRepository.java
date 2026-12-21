@@ -43,7 +43,7 @@ public final class AccessWorkspaceProjectRepository {
     public AccessWorkspaceProjectRepository(Persistence persistence, AccessWorkspaceSerializer serializer) {
         this.extensionData = Objects.requireNonNull(persistence, "persistence").extensionData();
         this.serializer = Objects.requireNonNull(serializer, "serializer");
-        this.objectMapper = new ObjectMapper();
+        this.objectMapper = dev.nquangit.corestra.persistence.StoredJson.mapper("Access Testing workspace");
     }
 
     /**

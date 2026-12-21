@@ -91,10 +91,62 @@ class IdentityScrubberTest {
     }
 
     @Test
+    void removesFormBodyIdentityPairsWithoutRewritingTheOthers() {
+        IdentityScrubber custom = new IdentityScrubber(
+                java.util.Set.of(), java.util.Set.of("tenant_token"), java.util.Set.of());
+        String body = "keep=%2f+X&access%5Ftoken=secret&&tenant_token=gone&flag"
+                + "&api_key={{auth.key}}&tail=x%26y";
+
+        StoredRequestTemplate scrubbed = custom.scrub(request("/",
+                List.of("Content-Type: application/x-www-form-urlencoded; charset=UTF-8"), body));
+
+        assertEquals("keep=%2f+X&&flag&api_key={{auth.key}}&tail=x%26y", scrubbed.body());
+    }
+
+    @Test
+    void removesJsonIdentityFieldsAtTheTopLevelAndInGraphqlVariables() {
+        String body = " \n {\"ACCESS_TOKEN\":\"captured\",\"keep\":1,\"variables\":"
+                + "{\"id_token\":\"captured\",\"name\":\"alice\"},\"nested\":{\"token\":\"keep\"}}";
+
+        var scrubbed = scrubber.scrub("POST /graphql HTTP/1.1", List.of(), body);
+
+        assertEquals("{\"keep\":1,\"variables\":{\"name\":\"alice\"},\"nested\":{\"token\":\"keep\"}}",
+                scrubbed.body());
+    }
+
+    @Test
+    void keepsJsonIdentityFieldsWhoseValuesContainPlaceholders() {
+        String body = "{\"access_token\":\"{{auth.access}}\",\"variables\":"
+                + "{\"token\":\"pre-{{auth.token}}-post\",\"refresh_token\":\"captured\"}}";
+
+        var scrubbed = scrubber.scrub("POST /graphql HTTP/1.1", List.of("Content-Type: application/graphql+json"), body);
+
+        assertEquals("{\"access_token\":\"{{auth.access}}\",\"variables\":"
+                + "{\"token\":\"pre-{{auth.token}}-post\"}}", scrubbed.body());
+    }
+
+    @Test
+    void leavesJsonLookingBodyAloneForAnUnrelatedContentType() {
+        String body = "{\"access_token\":\"captured\"}";
+
+        var scrubbed = scrubber.scrub("POST / HTTP/1.1", List.of("Content-Type: text/plain"), body);
+
+        assertEquals(body, scrubbed.body());
+        assertFalse(scrubbed.changed());
+    }
+
+    @Test
     void returnsSameInstanceWhenNothingToScrub() {
-        StoredRequestTemplate original = request("/a?q=1", List.of("Accept: */*"), "");
+        StoredRequestTemplate original = request("/a?q=1",
+                List.of("Accept: */*", "Content-Type: application/json"), "{\"name\":\"alice\"}");
 
         assertSame(original, scrubber.scrub(original));
+    }
+
+    @Test
+    void descriptionListsBodyFields() {
+        assertTrue(scrubber.describe().stream().anyMatch(line -> line.startsWith("Body fields: ")
+                && line.contains("access_token") && line.contains("refresh_token")));
     }
 
     @Test

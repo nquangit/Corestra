@@ -17,7 +17,13 @@ import dev.nquangit.corestra.access.postcheck.PostCheckAssertionType;
 import dev.nquangit.corestra.access.postcheck.PostCheckAuthBinding;
 import dev.nquangit.corestra.access.postcheck.PostCheckRequest;
 import dev.nquangit.corestra.access.repository.InMemoryAccessRepository;
+import dev.nquangit.corestra.access.result.AccessEvidence;
+import dev.nquangit.corestra.access.result.AccessTestResult;
 import dev.nquangit.corestra.access.result.Verdict;
+import dev.nquangit.corestra.access.runner.AccessRunResult;
+import dev.nquangit.corestra.access.scenario.ScenarioManager;
+import dev.nquangit.corestra.access.scenario.ScenarioPreparationResult;
+import dev.nquangit.corestra.access.teardown.TeardownConfig;
 import dev.nquangit.corestra.access.runner.AccessTargetRequestPreparer;
 import dev.nquangit.corestra.access.runner.ManualAuthApplier;
 import dev.nquangit.corestra.access.runner.SingleAccessTestRunner;
@@ -114,6 +120,89 @@ class RaceRunnerTest {
             assertTrue(result.workerResults().stream().allMatch(worker -> worker.releasedAtEpochMillis() > 0L));
             assertEquals(1, repository.results().size());
             assertEquals(1, repository.evidence().size());
+        }
+    }
+
+    @Test
+    void raceSavesOneAggregateResultWithEveryWorkerAsEvidence() {
+        InMemoryAccessRepository repository = repository(template("/accounts/{{data.accountId}}",
+                Set.of(new ScopedVariableRef(VariableScope.DATA, "accountId"))), testCase(List.of()));
+        try (Harness harness = harness(repository, new CountingHttpClient(200), false)) {
+            RaceRunResult result = harness.runner.run(config(3, 2), Map.of(), Map.of(), RenderMode.STRICT);
+
+            assertEquals(1, repository.results().size());
+            AccessTestResult saved = repository.results().getFirst();
+            assertEquals(saved.id(), result.resultId());
+            assertTrue(result.workerResults().stream().allMatch(worker -> worker.resultId().equals(saved.id())));
+            AccessEvidence evidence = repository.evidenceByResultId(saved.id()).orElseThrow();
+            assertEquals(6, evidence.flowStepEvidence().size());
+            assertTrue(evidence.flowStepEvidence().stream().allMatch(step -> step.responseStatusCode() == 200
+                    && step.responseRaw().contains("\"ok\":true")));
+            assertEquals(Verdict.OK, saved.verdict());
+            assertEquals(Verdict.OK, result.verdict());
+        }
+    }
+
+    @Test
+    void atMostOneSuccessFlagsRaceWhenEveryWorkerSucceeds() {
+        InMemoryAccessRepository repository = repository(template("/coupon", Set.of()), testCase(List.of()));
+        try (Harness harness = harness(repository, new CountingHttpClient(200), false)) {
+            RaceRunResult result = harness.runner.run(config(3, 1).withMaxSuccesses(1),
+                    Map.of(), Map.of(), RenderMode.STRICT);
+
+            AccessTestResult saved = repository.results().getFirst();
+            assertEquals(Verdict.SUSPICIOUS, saved.verdict());
+            assertEquals(Verdict.SUSPICIOUS, result.verdict());
+            assertTrue(saved.reason().contains("3 of 3"), saved.reason());
+        }
+    }
+
+    @Test
+    void atMostOneSuccessPassesWhenOnlyOneWorkerSucceeds() {
+        InMemoryAccessRepository repository = repository(template("/coupon", Set.of()), testCase(List.of()));
+        try (Harness harness = harness(repository, new FirstSucceedsHttpClient(), false)) {
+            RaceRunResult result = harness.runner.run(config(3, 1).withMaxSuccesses(1),
+                    Map.of(), Map.of(), RenderMode.STRICT);
+
+            assertEquals(Verdict.OK, result.verdict());
+            assertEquals(Verdict.OK, repository.results().getFirst().verdict());
+        }
+    }
+
+    @Test
+    void freshScenarioPerWorkerTearsDownEveryCreatedScenario() {
+        InMemoryAccessRepository repository = repository(template("/coupon", Set.of()), setupRow());
+        RecordingHooks hooks = new RecordingHooks();
+        CountingHttpClient httpClient = new CountingHttpClient(200);
+        try (Harness harness = harness(repository, httpClient, new NumberedScenarios(99), hooks)) {
+            RaceRunResult result = harness.runner.run(new RaceRunConfig("case-1", 2, 1, true, 0L, 0L, 10_000L,
+                    RaceScenarioMode.FRESH_SCENARIO_PER_WORKER, RaceAuthMode.ENSURE_AUTH_BEFORE_GATE,
+                    false, true, true, false), Map.of(), Map.of(), RenderMode.STRICT);
+
+            assertEquals(RaceRunStatus.COMPLETED, result.status());
+            assertEquals(List.of("s1", "s2"), hooks.scenarios());
+            assertEquals(List.of(false, false), hooks.postChecks()); // the row has no post-checks
+            assertEquals(List.of(true, true), hooks.teardowns());
+            assertEquals(1, repository.results().size());
+            assertEquals(2, repository.evidenceByResultId(result.resultId()).orElseThrow().teardownEvidence().size());
+        }
+    }
+
+    @Test
+    void failedScenarioPreparationStillTearsDownScenariosAlreadyCreated() {
+        InMemoryAccessRepository repository = repository(template("/coupon", Set.of()), setupRow());
+        RecordingHooks hooks = new RecordingHooks();
+        CountingHttpClient httpClient = new CountingHttpClient(200);
+        try (Harness harness = harness(repository, httpClient, new NumberedScenarios(1), hooks)) {
+            RaceRunResult result = harness.runner.run(new RaceRunConfig("case-1", 2, 1, true, 0L, 0L, 10_000L,
+                    RaceScenarioMode.FRESH_SCENARIO_PER_ITERATION, RaceAuthMode.ENSURE_AUTH_BEFORE_GATE,
+                    false, true, true, false), Map.of(), Map.of(), RenderMode.STRICT);
+
+            assertEquals(RaceRunStatus.INVALID, result.status());
+            assertEquals(0, httpClient.count());
+            assertEquals(List.of("s1"), hooks.scenarios());
+            assertEquals(List.of(false), hooks.postChecks());
+            assertEquals(List.of(true), hooks.teardowns());
         }
     }
 
@@ -277,7 +366,10 @@ class RaceRunnerTest {
 
             assertEquals(RaceRunStatus.COMPLETED, result.status());
             assertEquals(3, httpClient.count());
-            assertTrue(repository.evidence().stream().anyMatch(evidence -> !evidence.postCheckEvidence().isEmpty()));
+            assertEquals(1, repository.results().size());
+            AccessEvidence evidence = repository.evidenceByResultId(result.resultId()).orElseThrow();
+            assertEquals(1, evidence.postCheckEvidence().size());
+            assertEquals(2, evidence.flowStepEvidence().size());
         }
     }
 
@@ -308,6 +400,173 @@ class RaceRunnerTest {
             assertTrue(result.warnings().stream().anyMatch(warning -> warning.contains("state-changing")));
             assertEquals(0, httpClient.count());
         }
+    }
+
+    private static RaceRunConfig config(int concurrency, int iterations) {
+        return new RaceRunConfig("case-1", concurrency, iterations, true, 0L, 0L, 10_000L,
+                RaceScenarioMode.REUSE_SINGLE_SCENARIO, RaceAuthMode.ENSURE_AUTH_BEFORE_GATE,
+                false, false, false, false);
+    }
+
+    private static AccessTestCase setupRow() {
+        return new AccessTestCase("case-1", "Race row", "template-1", "flow-1", "step-1",
+                new SetupConfig(dev.nquangit.corestra.access.matrix.SetupMode.RUN_PREFIX, "flow-setup", "target-step", "",
+                        dev.nquangit.corestra.access.matrix.SetupAuthBinding.DATA_OWNER,
+                        dev.nquangit.corestra.access.matrix.ScenarioPolicy.FRESH_PER_TEST),
+                new TargetBinding("auth-1", "data-1", "", ""), ExpectedResult.ALLOW, "", List.of(), List.of(),
+                TeardownConfig.runFlow("flow-teardown"), true, RunStatus.PENDING, 0L);
+    }
+
+    /** Hands out scenarios s1, s2, ... and fails once {@code limit} were created. */
+    private static final class NumberedScenarios implements RaceRunner.ScenarioPreparer {
+        private final int limit;
+        private final AtomicInteger created = new AtomicInteger();
+
+        NumberedScenarios(int limit) {
+            this.limit = limit;
+        }
+
+        @Override
+        public ScenarioPreparationResult prepare(AccessTestCase testCase, AccessWorkspace workspace,
+                                                 Map<String, String> env, Map<String, String> legacy, RenderMode mode) {
+            if (created.get() >= limit) return ScenarioPreparationResult.failed("setup failed", List.of());
+            String name = "s" + created.incrementAndGet();
+            return ScenarioPreparationResult.success(Optional.of(new ScenarioInstance(name, name, "data-1",
+                    Map.of("name", new ScenarioVariable("name", name, 1000L, 0L, true, false, "flow-setup", "s", "data-1")),
+                    dev.nquangit.corestra.access.matrix.ScenarioPolicy.FRESH_PER_TEST, 1000L, false, "flow-setup", "s")),
+                    "", List.of());
+        }
+    }
+
+    private static final class RecordingHooks implements RaceRunner.AfterBatchHooks {
+        private final List<String> scenarios = new ArrayList<>();
+        private final List<Boolean> postChecks = new ArrayList<>();
+        private final List<Boolean> teardowns = new ArrayList<>();
+
+        @Override
+        public AccessRunResult run(AccessTestCase testCase, AccessWorkspace workspace, AuthProfile authProfile,
+                                   DataProfile dataProfile, Map<String, String> env, Map<String, String> scenario,
+                                   Map<String, String> legacy, RenderMode mode, boolean runPostChecks,
+                                   boolean runTeardown, RunStatus batchStatus, Verdict batchVerdict) {
+            scenarios.add(scenario.get("name"));
+            postChecks.add(runPostChecks);
+            teardowns.add(runTeardown);
+            AccessTestResult result = new AccessTestResult("hook-" + scenarios.size(), testCase.id(), RunStatus.COMPLETED,
+                    Verdict.OK, "Teardown done", 1000L, 1000L, "", "", List.of());
+            AccessEvidence evidence = new AccessEvidence(testCase.id(), result.id(), "", "", "", "", List.of(),
+                    List.of(new dev.nquangit.corestra.access.teardown.TeardownEvidence("flow-teardown", "Teardown",
+                            true, "", List.of(), 1000L)), 1000L);
+            return new AccessRunResult(result, Optional.of(evidence), true);
+        }
+
+        List<String> scenarios() { return scenarios; }
+        List<Boolean> postChecks() { return postChecks; }
+        List<Boolean> teardowns() { return teardowns; }
+    }
+
+    /** Records each batch; answers 200 to every request unless told it is unavailable. */
+    private static final class FakeBatchSender implements RaceBatchSender {
+        private final List<Integer> batches = Collections.synchronizedList(new ArrayList<>());
+        private final String unavailable;
+
+        FakeBatchSender(String unavailable) {
+            this.unavailable = unavailable;
+        }
+
+        @Override
+        public Optional<String> unavailableReason() {
+            return Optional.ofNullable(unavailable);
+        }
+
+        @Override
+        public List<HttpResponse> sendAll(List<HttpRequest> requests) {
+            batches.add(requests.size());
+            return requests.stream().map(request -> response((short) 200, "{\"ok\":true}")).toList();
+        }
+    }
+
+    @Test
+    void sameHostRaceGoesOutAsOneBatchPerIteration() {
+        InMemoryAccessRepository repository = repository(template("/coupon", Set.of()), testCase(List.of()));
+        CountingHttpClient httpClient = new CountingHttpClient(200);
+        FakeBatchSender batch = new FakeBatchSender(null);
+        try (Harness harness = harness(repository, httpClient, batch)) {
+            RaceRunResult result = harness.runner.run(config(3, 2), Map.of(), Map.of(), RenderMode.STRICT);
+
+            assertEquals(RaceRunStatus.COMPLETED, result.status());
+            assertEquals(List.of(3, 3), batch.batches);
+            assertEquals(0, httpClient.count());
+            assertEquals(6, result.twoXxCount());
+            assertEquals(6, repository.evidenceByResultId(result.resultId()).orElseThrow().flowStepEvidence().size());
+            assertTrue(result.warnings().stream().anyMatch(warning -> warning.contains("single packet")));
+        }
+    }
+
+    @Test
+    void threadModeKeepsTheStartGate() {
+        InMemoryAccessRepository repository = repository(template("/coupon", Set.of()), testCase(List.of()));
+        CountingHttpClient httpClient = new CountingHttpClient(200);
+        FakeBatchSender batch = new FakeBatchSender(null);
+        try (Harness harness = harness(repository, httpClient, batch)) {
+            harness.runner.run(config(2, 1).withSendMode(RaceSendMode.THREADS), Map.of(), Map.of(), RenderMode.STRICT);
+
+            assertEquals(List.of(), batch.batches);
+            assertEquals(2, httpClient.count());
+        }
+    }
+
+    @Test
+    void unavailableBatchSendFallsBackToThreadsAndSaysWhy() {
+        InMemoryAccessRepository repository = repository(template("/coupon", Set.of()), testCase(List.of()));
+        CountingHttpClient httpClient = new CountingHttpClient(200);
+        try (Harness harness = harness(repository, httpClient, new FakeBatchSender("send mode is Proxy pipeline"))) {
+            RaceRunResult result = harness.runner.run(config(2, 1), Map.of(), Map.of(), RenderMode.STRICT);
+
+            assertEquals(2, httpClient.count());
+            assertTrue(result.warnings().stream().anyMatch(warning -> warning.contains("Proxy pipeline")));
+        }
+    }
+
+    @Test
+    void requestsToDifferentHostsCannotShareOnePacket() {
+        StoredRequestTemplate a = new StoredRequestTemplate("GET", "https", "a.test", 443, "/", List.of(), "");
+        StoredRequestTemplate b = new StoredRequestTemplate("GET", "https", "b.test", 443, "/", List.of(), "");
+
+        assertTrue(RaceRunner.sameTarget(List.of(a, a)));
+        assertFalse(RaceRunner.sameTarget(List.of(a, b)));
+    }
+
+    private static Harness harness(InMemoryAccessRepository repository, HttpClient httpClient, RaceBatchSender batch) {
+        TemplateRenderer templateRenderer = new TemplateRenderer(new VariableResolver(key -> Optional.empty()));
+        FakeRequestAdapter adapter = new FakeRequestAdapter();
+        AccessTargetRequestPreparer preparer = new AccessTargetRequestPreparer(
+                new AccessRequestTemplateRenderer(templateRenderer), new AccessScopedVariableStoreFactory(),
+                new ManualAuthApplier(templateRenderer), adapter);
+        AtomicInteger ids = new AtomicInteger();
+        ExecutorService executor = Executors.newFixedThreadPool(RaceRunConfig.MAX_CONCURRENCY);
+        RaceRunner runner = new RaceRunner(repository, preparer, adapter, httpClient, new BasicResultEvaluator(),
+                new RedactionService(), prefix -> prefix + "-" + ids.incrementAndGet(), (RaceRunner.AfterBatchHooks) null, null,
+                (RaceRunner.ScenarioPreparer) null, CLOCK, executor);
+        runner.useBatchSender(batch);
+        return new Harness(runner, executor);
+    }
+
+    private static Harness harness(
+            InMemoryAccessRepository repository,
+            HttpClient httpClient,
+            RaceRunner.ScenarioPreparer scenarios,
+            RaceRunner.AfterBatchHooks hooks) {
+        TemplateRenderer templateRenderer = new TemplateRenderer(new VariableResolver(key -> Optional.empty()));
+        FakeRequestAdapter adapter = new FakeRequestAdapter();
+        AccessTargetRequestPreparer preparer = new AccessTargetRequestPreparer(
+                new AccessRequestTemplateRenderer(templateRenderer), new AccessScopedVariableStoreFactory(),
+                new ManualAuthApplier(templateRenderer), adapter);
+        AtomicInteger ids = new AtomicInteger();
+        ExecutorService executor = Executors.newFixedThreadPool(RaceRunConfig.MAX_CONCURRENCY);
+        RaceRunner runner = new RaceRunner(repository, preparer, adapter, httpClient, new BasicResultEvaluator(),
+                new RedactionService(), prefix -> prefix + "-" + ids.incrementAndGet(), hooks, null, scenarios,
+                CLOCK, executor);
+        return new Harness(runner, executor);
     }
 
     private static Harness harness(
@@ -347,7 +606,7 @@ class RaceRunnerTest {
                 idGenerator,
                 singleRunner,
                 null,
-                null,
+                (ScenarioManager) null,
                 CLOCK,
                 executor);
         return new Harness(runner, executor);
@@ -443,6 +702,17 @@ class RaceRunnerTest {
 
         private String request(int index) {
             return requests.get(index);
+        }
+    }
+
+    /** The first request redeems the coupon; every later one is refused. */
+    private static final class FirstSucceedsHttpClient implements HttpClient {
+        private final AtomicInteger count = new AtomicInteger();
+
+        @Override
+        public HttpResponse send(HttpRequest request) {
+            return count.incrementAndGet() == 1 ? response((short) 200, "{\"ok\":true}")
+                    : response((short) 409, "{\"error\":\"already redeemed\"}");
         }
     }
 

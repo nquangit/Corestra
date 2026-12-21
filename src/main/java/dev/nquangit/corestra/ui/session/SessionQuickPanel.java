@@ -5,6 +5,7 @@ import dev.nquangit.corestra.persistence.ProjectSettingsRepository;
 import dev.nquangit.corestra.session.AuthChangeCause;
 import dev.nquangit.corestra.session.SessionAction;
 import dev.nquangit.corestra.session.SessionAuthenticationResult;
+import dev.nquangit.corestra.session.SessionHealth;
 import dev.nquangit.corestra.session.SessionManager;
 import dev.nquangit.corestra.session.SessionProfile;
 import dev.nquangit.corestra.session.SessionProfileChangeEvent;
@@ -73,6 +74,7 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
     private final Timer refreshSoon = new Timer(250, event -> refreshIfIdle());
     private final Timer clock = new Timer(30_000, event -> refreshIfIdle());
     private Consumer<Boolean> pausedListener = paused -> { };
+    private Consumer<String> alertListener;
 
     /**
      * @param openProfile selects the root Session Handler tab and the profile with this id
@@ -103,7 +105,29 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
     /** Called with {@code true} while live handling is paused (and once now), e.g. to mark the rail icon. */
     public void setPausedListener(Consumer<Boolean> listener) {
         pausedListener = Objects.requireNonNull(listener, "listener");
-        listener.accept(!settings.load().liveSessions());
+        if (alertListener == null) listener.accept(!settings.load().liveSessions());
+    }
+
+    /**
+     * Called with the rail note (live handling paused, sessions failing to log in) or null without one, on every refresh
+     * and once now. Replaces {@link #setPausedListener}.
+     */
+    public void setAlertListener(Consumer<String> listener) {
+        alertListener = Objects.requireNonNull(listener, "listener");
+        refresh();
+    }
+
+    /** The rail note: paused live handling first, then sessions whose automatic login fails; null when all is well. */
+    static String alertNote(boolean live, int failing, int paused) {
+        if (!live) return "live session handling paused";
+        if (paused > 0) return paused + (paused == 1 ? " session paused" : " sessions paused") + " after failed logins";
+        if (failing > 0) return failing + (failing == 1 ? " session" : " sessions") + " failing to log in";
+        return null;
+    }
+
+    /** The pill of a profile whose automatic login fails: retry countdown, or paused. */
+    static Status healthStatus(SessionHealth.Status health, long now) {
+        return new Status(health.label(now), health.paused() ? UiPalette.Tone.BAD : UiPalette.Tone.WARN);
     }
 
     @Override
@@ -154,10 +178,17 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
         liveSwitch.setSelected(live);
         liveNote.setText(live ? "on" : "paused: live traffic passes through untouched");
         liveNote.setForeground(live ? UiPalette.muted() : UiPalette.Tone.WARN.foreground());
-        pausedListener.accept(!live);
         rows.removeAll();
         rowsById.clear();
         List<SessionProfile> profiles = sessions.profiles();
+        List<SessionHealth.Status> failing = profiles.stream().filter(sessions::effectivelyEnabled)
+                .flatMap(profile -> sessions.health(profile.id()).stream()).toList();
+        if (alertListener != null) {
+            alertListener.accept(alertNote(live, failing.size(), (int) failing.stream().filter(SessionHealth.Status::paused).count()));
+        } else {
+            pausedListener.accept(!live);
+        }
+        clock.setDelay(failing.isEmpty() ? 30_000 : 5_000); // keeps "retry in 27 s" close to true
         if (profiles.isEmpty()) {
             JButton open = StyledButton.primary("Open Session Handler");
             open.addActionListener(event -> openProfile.accept(""));
@@ -228,6 +259,7 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
         final StatusPill pill;
         final JComboBox<SessionBinds.Choice> bind = new JComboBox<>();
         private boolean updating;
+        private JButton retry;
 
         Row(SessionProfile profile, long now) {
             super(new BorderLayout(6, 0));
@@ -246,10 +278,14 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
             avatarLabel.setVerticalAlignment(JLabel.TOP);
             add(avatarLabel, BorderLayout.WEST);
 
+            Optional<SessionHealth.Status> health = sessions.effectivelyEnabled(profile)
+                    ? sessions.health(profile.id()) : Optional.empty();
             Status status = sessions.anonymousManaged(profile) && sessions.effectivelyEnabled(profile)
                     ? new Status("anonymous · removes auth", UiPalette.Tone.INFO)
-                    : status(profile, sessions.effectivelyEnabled(profile), sessions.stateSnapshot(profile.id()), now);
+                    : health.map(h -> healthStatus(h, now))
+                    .orElseGet(() -> status(profile, sessions.effectivelyEnabled(profile), sessions.stateSnapshot(profile.id()), now));
             pill = new StatusPill(status.text(), status.tone());
+            health.ifPresent(h -> pill.setToolTipText(Tooltips.text("Last problem: " + h.lastProblem())));
             name.setText(profile.name()); // pill and ⇄ combo already show "no user" and the bind
             name.setFont(name.getFont().deriveFont(Font.BOLD));
             if (!profile.enabled()) name.setForeground(UiPalette.muted());
@@ -272,6 +308,12 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
             JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
             actions.setOpaque(false);
             addBind(actions);
+            if (health.isPresent()) {
+                retry = StyledButton.danger("Retry now");
+                retry.setToolTipText("Clear the backoff and log in now");
+                retry.addActionListener(event -> retryNow());
+                actions.add(retry);
+            }
             JButton auth = StyledButton.neutral("▶ Auth ▾");
             auth.setToolTipText("Run one auth action now (Run Auth Now ▾ in Session Handler)");
             auth.addActionListener(event -> SessionActionMenu.popup(sessions.actionProblems(profile.id()), this::run)
@@ -351,6 +393,32 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
                     () -> List.of("Live requests in its scope go out without this session",
                             "Scheduled re-authentication for it stops"),
                     value -> sessions.saveProfile(current.withEnabled(value))), SessionQuickPanel.this::refresh);
+        }
+
+        private void retryNow() {
+            retry.setEnabled(false);
+            pill.setText("Login running…");
+            pill.setTone(UiPalette.Tone.INFO);
+            new SwingWorker<SessionAuthenticationResult, Void>() {
+                @Override protected SessionAuthenticationResult doInBackground() {
+                    return sessions.retryNow(profile.id());
+                }
+
+                @Override protected void done() {
+                    try {
+                        SessionAuthenticationResult result = get();
+                        String text = profile.name() + ": " + SessionActionMenu.describe(SessionAction.AUTO, result);
+                        if (result.outcome() == SessionAuthenticationResult.Outcome.FAILED) Toast.error(SessionQuickPanel.this, text);
+                        else Toast.success(SessionQuickPanel.this, text);
+                    } catch (Exception exception) {
+                        if (exception instanceof InterruptedException) Thread.currentThread().interrupt();
+                        Throwable cause = exception.getCause() == null ? exception : exception.getCause();
+                        CorestraLog.warn(CorestraLog.Area.SESSION, "Sessions", "Retry now failed", CorestraLog.describe(cause));
+                        Toast.error(SessionQuickPanel.this, "Retry now failed: " + cause.getMessage());
+                    }
+                    refresh();
+                }
+            }.execute();
         }
 
         private void run(SessionAction action) {

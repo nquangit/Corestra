@@ -27,6 +27,8 @@ import java.util.function.Consumer;
  * Thread-safe in-memory repository for access-testing workspace objects.
  */
 public final class InMemoryAccessRepository implements AuthStore {
+    /** Runs kept per matrix row (newest first in {@link #resultHistory}); older runs and their evidence are dropped. */
+    public static final int RESULT_HISTORY = 5;
     private final LinkedHashMap<String, AuthProvider> authProviders = new LinkedHashMap<>();
     private final LinkedHashMap<String, AuthProfile> authProfiles = new LinkedHashMap<>();
     private final LinkedHashMap<String, DataProfile> dataProfiles = new LinkedHashMap<>();
@@ -346,12 +348,33 @@ public final class InMemoryAccessRepository implements AuthStore {
     }
 
     /**
-     * Returns access test results in insertion order.
+     * Returns the latest result of each matrix row, the most recently run row last.
      *
-     * @return immutable list copy of results
+     * @return immutable list copy of the latest results
      */
     public synchronized List<AccessTestResult> results() {
-        return List.copyOf(results.values());
+        LinkedHashMap<String, AccessTestResult> latest = new LinkedHashMap<>();
+        for (AccessTestResult result : results.values()) {
+            latest.remove(result.testCaseId());
+            latest.put(result.testCaseId(), result);
+        }
+        return List.copyOf(latest.values());
+    }
+
+    /**
+     * Returns the kept runs of one matrix row, newest first (at most {@link #RESULT_HISTORY}, plus the run a
+     * saved finding draft was written for).
+     *
+     * @param testCaseId matrix row id
+     * @return immutable list of results, newest first
+     */
+    public synchronized List<AccessTestResult> resultHistory(String testCaseId) {
+        String id = normalizeId(testCaseId);
+        java.util.ArrayList<AccessTestResult> history = new java.util.ArrayList<>();
+        results.values().forEach(result -> {
+            if (result.testCaseId().equals(id)) history.addFirst(result);
+        });
+        return List.copyOf(history);
     }
 
     /**
@@ -371,9 +394,26 @@ public final class InMemoryAccessRepository implements AuthStore {
      */
     public synchronized void saveResult(AccessTestResult result) {
         Objects.requireNonNull(result, "result");
-        removeRunArtifactsForTestCase(result.testCaseId());
         results.put(result.id(), result);
+        pruneHistory(result.testCaseId());
         persistProjectState();
+    }
+
+    /** Drops the oldest runs of a row beyond {@link #RESULT_HISTORY}, keeping the run its finding draft was written for. */
+    private void pruneHistory(String testCaseId) {
+        SavedFindingDraft draft = reportDrafts.get(testCaseId);
+        String pinned = draft == null ? "" : draft.resultId();
+        long kept = results.values().stream()
+                .filter(result -> result.testCaseId().equals(testCaseId) && !result.id().equals(pinned)).count();
+        var iterator = results.entrySet().iterator();
+        while (kept > RESULT_HISTORY && iterator.hasNext()) {
+            AccessTestResult oldest = iterator.next().getValue();
+            if (oldest.testCaseId().equals(testCaseId) && !oldest.id().equals(pinned)) {
+                iterator.remove();
+                evidenceByResultId.remove(oldest.id());
+                kept--;
+            }
+        }
     }
 
     /**
@@ -388,7 +428,8 @@ public final class InMemoryAccessRepository implements AuthStore {
         evidenceByResultId.remove(normalizedId);
         boolean removed = results.remove(normalizedId) != null;
         if (removed) {
-            if (result != null) {
+            SavedFindingDraft draft = result == null ? null : reportDrafts.get(result.testCaseId());
+            if (draft != null && draft.resultId().equals(normalizedId)) {
                 reportDrafts.remove(result.testCaseId());
             }
             persistProjectState();

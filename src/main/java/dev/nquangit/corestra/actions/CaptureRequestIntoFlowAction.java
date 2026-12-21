@@ -137,11 +137,12 @@ public final class CaptureRequestIntoFlowAction {
             }
         }
 
-        // Use a placeholder host when the service is unknown (e.g. pasted raw requests).
-        if (host.isEmpty()) {
-            host = "example.com";
+        if (host == null || host.isBlank()) {
+            throw new IllegalArgumentException("This request has no target host, so Corestra cannot replay it. "
+                    + "Send it from Proxy, Repeater or Logger, or use Add step › Paste raw request.");
         }
 
+        byte[] body = request.body() == null ? new byte[0] : request.body().getBytes();
         return new StoredRequestTemplate(
                 request.method(),
                 scheme,
@@ -149,7 +150,23 @@ public final class CaptureRequestIntoFlowAction {
                 port,
                 pathAndQuery,
                 headers,
-                request.bodyToString());
+                request.bodyToString(),
+                request.httpVersion(),
+                isText(body) ? null : body);
+    }
+
+    /** Plain UTF-8 text without NUL bytes: the text body replays these bytes exactly, so no raw copy is kept. */
+    static boolean isText(byte[] body) {
+        for (byte b : body) if (b == 0) return false;
+        try {
+            java.nio.charset.StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                    .decode(java.nio.ByteBuffer.wrap(body));
+            return true;
+        } catch (java.nio.charset.CharacterCodingException binary) {
+            return false;
+        }
     }
 
     /** "METHOD /path" label for a captured request; also the default new-flow name. */

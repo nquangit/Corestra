@@ -2,7 +2,7 @@
 
 View **Global Retry** (thanh icon bên phải, Ctrl+Alt+G) áp dụng cho **live traffic của Burp** (Proxy, Repeater, Intruder, Scanner). Với mỗi response, Corestra quyết định: **retry** (chờ rồi gửi lại), **stop** (giữ nguyên và đánh dấu), hoặc không làm gì. Công cụ Burp nhận **response cuối cùng**.
 
-Mặc định tính năng **tắt**. Tick **Enable global retry** rồi nhấn **Save**. **Revert** bỏ thay đổi chưa lưu, **Load defaults** nạp cấu hình mặc định vào form (cần Save để giữ).
+Mặc định tính năng **tắt**. Tick **Enable global retry** rồi nhấn **Save** (hoặc Ctrl+S). Khi form còn thay đổi chưa lưu, view hiện pill **Not saved**; Esc hay click ra ngoài chỉ ẩn view, phần đang sửa vẫn giữ. **Revert** bỏ thay đổi chưa lưu, **Load defaults** nạp cấu hình mặc định vào form (cần Save để giữ).
 
 ## 1. Ba tầng cấu hình
 
