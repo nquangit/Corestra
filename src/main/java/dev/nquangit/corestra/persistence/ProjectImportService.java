@@ -203,7 +203,13 @@ public final class ProjectImportService {
         }
         ProjectSerializer.ParsedProject saved = serializer.readProject(root.path("project"));
         Set<ProjectSection> sections = sections(root.path("sections"));
-        sections.removeAll(saved.errors().keySet());
+        EnumSet<ProjectSection> unreadable = EnumSet.noneOf(ProjectSection.class);
+        for (ProjectSection section : sections) if (saved.errors().containsKey(section)) unreadable.add(section);
+        if (!unreadable.isEmpty()) {
+            // Restoring only part of the snapshot and then forgetting it would lose the rest for good: keep it.
+            throw new IllegalStateException("Undo refused: the saved copy of " + labels(unreadable)
+                    + " cannot be read, so nothing was changed and the snapshot is kept.");
+        }
         ProjectDocument before = workspace.current();
         try {
             workspace.write(saved.document(), sections);
@@ -315,7 +321,7 @@ public final class ProjectImportService {
             case SESSIONS -> withField(local, file, mode, "profiles", counter);
             case ACCESS -> mergeAccess(local, file, mode, counter);
             case SETTINGS -> mode == Mode.REPLACE ? counter.take(file) : mergeSettings(local, file, counter);
-            case EXTRAS -> mergeKeyed(local, file, mode, counter);
+            case EXTRAS -> mode == Mode.MERGE ? mergeExtras(local, file, counter) : mergeKeyed(local, file, mode, counter);
         };
     }
 
@@ -365,6 +371,46 @@ public final class ProjectImportService {
             out.set("retry", retry);
         }
         return out;
+    }
+
+    /**
+     * Merge of the extra documents: each document's list merges item by item (by id, else by equal content), so a
+     * local retest baseline or ignore rule is never dropped because the file has the same document.
+     */
+    private JsonNode mergeExtras(JsonNode local, JsonNode file, Counter counter) {
+        ObjectNode out = local instanceof ObjectNode object ? object.deepCopy() : JsonNodeFactory.instance.objectNode();
+        if (file == null || !file.isObject()) return out;
+        file.properties().forEach(entry -> {
+            JsonNode mine = out.get(entry.getKey());
+            JsonNode theirs = entry.getValue();
+            if (mine != null && mine.isArray() && theirs.isArray()) {
+                Map<String, JsonNode> items = new LinkedHashMap<>();
+                mine.forEach(item -> items.put(itemKey(item), item));
+                for (JsonNode item : theirs) {
+                    JsonNode existing = items.get(itemKey(item));
+                    if (item.equals(existing)) counter.unchanged++;
+                    else { if (existing == null) counter.added++; else counter.updated++; counter.take(item); }
+                    items.put(itemKey(item), item);
+                }
+                ArrayNode merged = JsonNodeFactory.instance.arrayNode();
+                items.values().forEach(merged::add);
+                out.set(entry.getKey(), merged);
+            } else if (mine == null) {
+                counter.added += theirs.isArray() ? theirs.size() : 1;
+                out.set(entry.getKey(), counter.take(theirs));
+            } else if (mine.equals(theirs)) {
+                counter.unchanged++;
+            } else {
+                counter.updated++;
+                out.set(entry.getKey(), counter.take(theirs));
+            }
+        });
+        return out;
+    }
+
+    private static String itemKey(JsonNode item) {
+        String key = keyOf(item);
+        return key != null ? key : "=" + item;
     }
 
     /** Merges a list or id-keyed map by item key. */

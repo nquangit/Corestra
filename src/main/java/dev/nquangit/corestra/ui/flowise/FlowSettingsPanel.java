@@ -440,9 +440,13 @@ public final class FlowSettingsPanel extends JPanel {
             dev.nquangit.corestra.ui.component.HotkeyBinder.bind(this, WHEN_ANCESTOR_OF_FOCUSED_COMPONENT,
                     dev.nquangit.corestra.actions.HotkeyAction.RULE_EDITOR_SAVE, "corestra.sharedRuleSave");
             getActionMap().put("corestra.sharedRuleSave", pageAction(this::save));
-            // Another flow while editing: ask first; Keep editing keeps this flow selected.
-            controller.addSelectionVeto((flow, step) -> page == null || flow != null && flow.id().equals(page.session.flowId())
-                    || confirmLeave());
+            // Another flow while editing: ask first; Keep editing keeps this flow selected. When the edited flow is
+            // gone (removed, or replaced by an import/undo) the edit cannot be saved anywhere: close it, never block.
+            controller.addSelectionVeto((flow, step) -> {
+                if (page == null || flow != null && flow.id().equals(page.session.flowId())) return true;
+                if (editedFlow() == null) { close(); return true; }
+                return confirmLeave();
+            });
         }
 
         private javax.swing.Action pageAction(Runnable action) {
@@ -479,11 +483,22 @@ public final class FlowSettingsPanel extends JPanel {
             try { save(); } finally { saveAsNewPending = false; }
         }
 
-        /** The form's onSave: replaces the rule by id in the flow as it is now, or appends a new one. */
+        /** The flow the open page edits, as it is now (by id: import/undo may change the active flow unasked), or null. */
+        private FlowDefinition editedFlow() {
+            RuleEditorPage current = page;
+            if (current == null) return null;
+            return controller.flows().stream().filter(f -> f.id().equals(current.session.flowId())).findFirst().orElse(null);
+        }
+
+        /** The form's onSave: replaces the rule by id in the edited flow as it is now, or appends a new one. */
         private void commit(Object saved) {
             RuleEditorPage current = page;
-            FlowDefinition flow = controller.activeFlow();
-            if (current == null || flow == null) return;
+            if (current == null) return;
+            FlowDefinition flow = editedFlow();
+            if (flow == null) {
+                current.showProblem("The flow of this rule was deleted while you were editing it.", null);
+                return;
+            }
             RuleEditSession session = current.session;
             FlowRuleSet now = flow.rules();
             List<ExtractRule> extract = new ArrayList<>(now.sharedExtractRules());
@@ -499,7 +514,8 @@ public final class FlowSettingsPanel extends JPanel {
                 else inject = replace(inject, session.ruleId(), rule, InjectRule::id);
             }
             close();
-            saveRules(extract, inject);
+            controller.updateFlow(new FlowDefinition(flow.id(), flow.name(), flow.description(), flow.enabled(), flow.steps(),
+                    now.withSharedRules(extract, inject), flow.aggregation(), flow.triggerConfig()));
         }
 
         private void gone(RuleEditorPage current) {

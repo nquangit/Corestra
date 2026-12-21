@@ -104,6 +104,36 @@ class FlowSettingsInlineRuleEditorTest {
         });
     }
 
+
+    @Test void anImportThatDropsTheEditedFlowNeverWritesTheRuleIntoTheFlowNowActive() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            panel.extractTable.setRowSelectionInterval(0, 0);
+            panel.editExtract();
+            nameField().setText("Order id");
+            // Import/undo replace the flow list without asking: A is gone and B becomes active.
+            controller.replaceAll(List.of(controller.flows().get(1)));
+            assertEquals("B", controller.activeFlow().name());
+            panel.rulesHost.save();
+            assertTrue(panel.rulesHost.page().problemText().contains("deleted"), panel.rulesHost.page().problemText());
+            assertTrue(controller.activeFlow().rules().sharedExtractRules().isEmpty(), "B is untouched");
+        });
+    }
+
+    @Test void afterTheFlowIsRemovedTheEditorNeverBlocksSelection() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            panel.extractTable.setRowSelectionInterval(0, 0);
+            panel.editExtract();
+            nameField().setText("Lost");
+            panel.rulesHost.setLeaveAsker(() -> RuleEditSession.Leave.SAVE);
+            controller.removeFlow(controller.activeFlow());
+            panel.rulesHost.save();
+            assertTrue(panel.rulesHost.page().problemText().contains("deleted"), panel.rulesHost.page().problemText());
+            controller.addFlow(FlowisePerformanceTest.flow("C"));
+            assertTrue(controller.setActiveFlow(controller.flows().getLast()), "selection is not refused");
+            assertNull(panel.rulesHost.page());
+        });
+    }
+
     private JTextField nameField() {
         return (JTextField) find(panel.rulesHost.page(), c -> c instanceof JTextField field && field.isEditable());
     }
