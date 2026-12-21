@@ -1,12 +1,10 @@
 package dev.nquangit.corestra.persistence;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.fasterxml.jackson.databind.json.JsonMapper;
 import dev.nquangit.corestra.access.persistence.AccessWorkspaceConfiguration;
 import dev.nquangit.corestra.access.persistence.AccessWorkspaceDocument;
 import dev.nquangit.corestra.access.persistence.AccessWorkspaceSerializer;
@@ -60,9 +58,7 @@ public final class ProjectSerializer {
         this.flowSerializer = Objects.requireNonNull(flowSerializer, "flowSerializer");
         this.accessWorkspaceSerializer = Objects.requireNonNull(accessWorkspaceSerializer, "accessWorkspaceSerializer");
         this.flowExportSanitizer = new FlowExportSanitizer(new RedactionService());
-        this.objectMapper = JsonMapper.builder()
-                .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
-                .build();
+        this.objectMapper = StoredJson.mapper("Project file");
     }
 
     /**

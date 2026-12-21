@@ -90,7 +90,7 @@ import java.util.function.Predicate;
  * <p>All record rebuilding lives in {@link WatchEditorModel}; validation in
  * {@link WatchDefinitionValidator}. Probe tests run off the EDT.</p>
  */
-public final class WatchPanel extends JPanel implements AutoCloseable {
+public final class WatchPanel extends JPanel implements AutoCloseable, dev.nquangit.corestra.ui.component.UnsavedChanges {
     private final WatchRepository repository;
     private final Function<WatchDefinition, WatchProbeContexts.ProbeTest> probeTester;
     private final Runnable repositoryListener = () -> SwingUtilities.invokeLater(this::reloadList);
@@ -880,6 +880,17 @@ public final class WatchPanel extends JPanel implements AutoCloseable {
     /** The editor's watch: widget values over {@code current}, accounts included. */
     private WatchDefinition build(boolean commit) {
         return WatchEditorModel.apply(current, readState(commit)).withActors(actorDraft);
+    }
+
+    /** Unsaved Configure edits: the drawer stashes instead of closing (and losing them). */
+    @Override
+    public boolean hasUnsavedChanges() {
+        return isDirty();
+    }
+
+    /** Told a note while the console polls ("polling 'x' every 5 s") and null when it stops. EDT. */
+    public void setPollingListener(java.util.function.Consumer<String> listener) {
+        console.setPollingListener(listener);
     }
 
     private boolean isDirty() {

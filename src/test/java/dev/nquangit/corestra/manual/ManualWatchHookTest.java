@@ -148,6 +148,33 @@ class ManualWatchHookTest {
         assertEquals("run-9", results.getFirst().laneKey(), "default lane key is the run id");
     }
 
+    @Test void parallelLanesNeverOverlapWatchedSends() throws Exception {
+        hook.setEnabled(true);
+        var inSend = new java.util.concurrent.CountDownLatch(1);
+        Thread first = new Thread(() -> hook.around("a", transfer("a"), () -> {
+            events.add("SEND a"); inSend.countDown();
+            try { Thread.sleep(300); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+            return ManualTestMessages.response("{}");
+        }));
+        first.start();
+        assertTrue(inSend.await(5, java.util.concurrent.TimeUnit.SECONDS));
+        send("b", transfer("b"));
+        first.join(5_000);
+        assertEquals(List.of("BEFORE", "SEND a", "AFTER", "BEFORE", "SEND", "AFTER"), events,
+                "the second lane's BEFORE waits for the first lane's AFTER, so each delta is that lane's own");
+    }
+
+    @Test void theLanesAuthProfileIsTheTriggeringAccount() {
+        hook = new ManualWatchHook(() -> List.of(definition().withActors(List.of("auth-alice", "auth-bob"))), engine, new ExtractionService());
+        hook.setEnabled(true);
+        hook.setTriggering((watch, lines, messageId) -> "auth-alice");
+        hook.setAccountResolver(runId -> runId.equals("bob-run") ? "auth-bob" : "auth-carol");
+        send("bob-run", transfer("c"));
+        assertEquals("auth-bob", engine.account, "the lane's Auth Profile, not header detection");
+        send("carol-run", transfer("c"));
+        assertEquals("auth-alice", engine.account, "an account the watch does not probe falls back to detection");
+    }
+
     private burp.api.montoya.http.message.responses.HttpResponse send(String runId, HttpRequest request) {
         return hook.around(runId, request, () -> { events.add("SEND"); return ManualTestMessages.response("{}"); });
     }
@@ -170,6 +197,12 @@ class ManualWatchHookTest {
         volatile boolean failCapture, failComplete;
         volatile Map<String, String> variables;
         volatile List<String> inherited;
+        volatile String account;
+
+        @Override public WatchSnapshot capture(WatchDefinition definition, Map<String, String> vars, List<String> headers, String triggering) {
+            account = triggering;
+            return capture(definition, vars, headers);
+        }
 
         @Override public WatchSnapshot capture(WatchDefinition definition, Map<String, String> vars, List<String> headers) {
             variables = Map.copyOf(vars); inherited = List.copyOf(headers);

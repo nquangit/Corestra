@@ -415,7 +415,8 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                     liveResponse.regexInput(ExtractRule.RegexSource.FULL_MESSAGE), live);
             if (recovery.detected()) {
                 if (recovery.resend() && !closed) {
-                    Optional<HttpResponse> retried = resendWithCurrentSession(marker, initiating, context, binaryRules, live);
+                    Optional<HttpResponse> retried = resendWithCurrentSession(marker, initiating, context, binaryRules, live,
+                            recovery.outcome() == LiveAuthRecovery.Outcome.REAUTHENTICATED);
                     if (retried.isPresent()) {
                         noteRelogin(responseReceived.messageId(), "session lost, re-login, resent");
                         return ResponseReceivedAction.continueWith(retried.get());
@@ -459,7 +460,7 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
      */
     private Optional<HttpResponse> resendWithCurrentSession(SessionRequestMarker marker, HttpRequest initiating,
                                                             SessionTrafficContext context, List<ExtractRule> binaryRules,
-                                                            LiveAuthRecovery.Request live) {
+                                                            LiveAuthRecovery.Request live, boolean judgesRelogin) {
         HttpClient sender = retrySender;
         if (sender == null) {
             log(CorestraLog.Level.INFO, "Not resent: no resend transport is available", () -> CorestraLog.details("Request", live.describe()));
@@ -489,8 +490,13 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                     () -> CorestraLog.details("Request", live.describe(), "Message", live.messageId(),
                             "Profile", profile.get().name(), "Generation", plan.authenticationGeneration(),
                             "Status", response.statusCode()));
+            HttpMessageSnapshot retriedSnapshot = HttpMessageSnapshots.response(response, binaryRules);
+            if (judgesRelogin) { // the request that triggered the re-login tells whether it helped
+                sessionManager.checkResentResponse(plan.profileId(), response.statusCode(),
+                        retriedSnapshot.regexInput(ExtractRule.RegexSource.FULL_MESSAGE), live);
+            }
             sessionManager.applyExtractionRulesIfCurrent(plan.profileId(), plan.authenticationGeneration(), context,
-                    requestSnapshot(retry, binaryRules), HttpMessageSnapshots.response(response, binaryRules));
+                    requestSnapshot(retry, binaryRules), retriedSnapshot);
             return Optional.of(response);
         } catch (RuntimeException failure) {
             log(CorestraLog.Level.WARN, "Resend after re-login failed; the original response was delivered",

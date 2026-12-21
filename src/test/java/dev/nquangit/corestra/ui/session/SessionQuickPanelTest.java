@@ -92,6 +92,38 @@ class SessionQuickPanelTest {
     }
 
     @Test
+    void failingLoginsShowInThePillAndTheRailNote() {
+        var waiting = new dev.nquangit.corestra.session.SessionHealth.Status(2, 1_027_000L, false, "bad credentials");
+        assertEquals(new SessionQuickPanel.Status("Login failing · retry in 27 s", UiPalette.Tone.WARN),
+                SessionQuickPanel.healthStatus(waiting, 1_000_000L));
+        assertEquals("Login failing · retries on next request", SessionQuickPanel.healthStatus(waiting, 1_027_000L).text());
+        var paused = new dev.nquangit.corestra.session.SessionHealth.Status(5, 0L, true, "bad credentials");
+        assertEquals(new SessionQuickPanel.Status("Paused after 5 failed logins", UiPalette.Tone.BAD),
+                SessionQuickPanel.healthStatus(paused, 1_000_000L));
+
+        assertNull(SessionQuickPanel.alertNote(true, 0, 0));
+        assertEquals("live session handling paused", SessionQuickPanel.alertNote(false, 2, 1));
+        assertEquals("1 session paused after failed logins", SessionQuickPanel.alertNote(true, 2, 1));
+        assertEquals("2 sessions failing to log in", SessionQuickPanel.alertNote(true, 2, 0));
+    }
+
+    @Test
+    void alertListenerReplacesThePausedListener() throws Exception {
+        ProjectSettingsRepository settings = new ProjectSettingsRepository();
+        SessionQuickPanel panel = panel(manager(repository()), settings, new ArrayList<>());
+        List<String> notes = new ArrayList<>();
+        List<Boolean> paused = new ArrayList<>();
+        onEdt(() -> {
+            panel.setAlertListener(notes::add);
+            panel.setPausedListener(paused::add);
+        });
+        onEdt(() -> panel.liveSwitch().doClick());
+
+        assertEquals("live session handling paused", notes.getLast());
+        assertTrue(paused.isEmpty());
+    }
+
+    @Test
     void detailNamesTheSourceAndTheLastChange() {
         assertEquals("Standalone", SessionQuickPanel.detail("", false, Optional.empty()));
         assertEquals("Okta", SessionQuickPanel.detail("Okta", true, Optional.empty()));
