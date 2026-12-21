@@ -708,6 +708,9 @@ public final class CorestraBootstrap {
                 new AuthInjectionRuleRenderer());
         // "Open this WebSocket as actors…": the upgrade request rendered per actor like a Shadow replay, sockets via Burp.
         var webSocketConnector = new dev.nquangit.corestra.websocket.MontoyaSocketConnector(api);
+        // Sockets still open at unload (a drawer left open, a Connect in flight) are closed with the extension.
+        java.util.Set<dev.nquangit.corestra.websocket.ActorSockets> liveSockets = java.util.concurrent.ConcurrentHashMap.newKeySet();
+        registry.registerCloseable(() -> liveSockets.forEach(dev.nquangit.corestra.websocket.ActorSockets::close));
         contextMenu.setWebSocketActors((upgrade, anchor) -> javax.swing.SwingUtilities.invokeLater(() -> {
             var sockets = new dev.nquangit.corestra.websocket.ActorSockets(actorPreparer, webSocketConnector,
                     id -> accessRepository.authProfile(id).map(dev.nquangit.corestra.auth.AuthProfile::name).orElse(null),
@@ -716,7 +719,9 @@ public final class CorestraBootstrap {
             var request = dev.nquangit.corestra.shadow.ShadowRequest.parse(service.secure(), service.host(), service.port(),
                     upgrade.toByteArray().getBytes());
             dev.nquangit.corestra.ui.access.ActorTestShortcut.bringToFront(rootPanel);
-            dev.nquangit.corestra.ui.websocket.WebSocketActorsView.open(rootPanel, sockets, request, accessRepository::authProfiles);
+            liveSockets.add(sockets);
+            dev.nquangit.corestra.ui.websocket.WebSocketActorsView.open(rootPanel, sockets, request, accessRepository::authProfiles,
+                    () -> liveSockets.remove(sockets));
         }));
         var shadowEngine = new dev.nquangit.corestra.shadow.ShadowEngine(shadowConfig, actorPreparer,
                 dev.nquangit.corestra.shadow.ShadowHttpHandler.sender(

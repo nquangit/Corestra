@@ -27,6 +27,10 @@ public final class GraphQl {
     private static final ObjectMapper MAPPER = new ObjectMapper();
     /** shortcut: documents above 1 MiB are not read (live-traffic criteria run this), raise if real APIs need it. */
     static final int MAX_DOCUMENT = 1 << 20;
+    /** Tokens read per document; more is refused (bounds the work per live request). */
+    static final int MAX_TOKENS = 50_000;
+    /** Nesting of inline fragments / fragment spreads followed; deeper is refused (no stack overflow on proxy threads). */
+    static final int MAX_DEPTH = 64;
 
     private GraphQl() { }
 
@@ -34,7 +38,7 @@ public final class GraphQl {
     public static List<GraphQlOperation> parse(String contentType, String body) {
         try {
             return parseBody(contentType, body);
-        } catch (RuntimeException ignored) {
+        } catch (RuntimeException | StackOverflowError ignored) {
             return List.of();
         }
     }
@@ -44,7 +48,7 @@ public final class GraphQl {
         if (body != null && !body.isBlank()) return parse(contentType, body);
         try {
             return fromQueryString(target);
-        } catch (RuntimeException ignored) {
+        } catch (RuntimeException | StackOverflowError ignored) {
             return List.of();
         }
     }
@@ -165,7 +169,11 @@ public final class GraphQl {
         }
         if (selected == null) return Optional.empty();
         List<GraphQlOperation.Field> fields = new ArrayList<>();
-        parser.resolve(selected.selections, fields, new HashSet<>(), false);
+        try {
+            parser.resolve(selected.selections, fields, new HashSet<>(), 0);
+        } catch (ParseError tooDeep) {
+            return Optional.empty();
+        }
         String name = operationName.isEmpty() ? selected.name : operationName;
         return Optional.of(new GraphQlOperation(index, selected.type, name, fields, selected.variables, variables, query,
                 envelope, batched));
@@ -211,7 +219,7 @@ public final class GraphQl {
                 Token token = peek();
                 if (token.is("{")) {
                     Operation op = new Operation();
-                    op.selections = selectionSet();
+                    op.selections = selectionSet(0);
                     operations.add(op);
                 } else if (token.is("query") || token.is("mutation") || token.is("subscription")) {
                     operations.add(operation());
@@ -221,7 +229,7 @@ public final class GraphQl {
                     if (!next().is("on")) throw new ParseError("fragment without 'on'");
                     name();
                     directives();
-                    fragments.put(name, selectionSet());
+                    fragments.put(name, selectionSet(0));
                 } else {
                     throw new ParseError("not an executable definition: " + token.text());
                 }
@@ -243,12 +251,13 @@ public final class GraphQl {
                 }
             }
             directives();
-            op.selections = selectionSet();
+            op.selections = selectionSet(0);
             return op;
         }
 
         /** A root selection set: fields and spreads of this level; nested sets are skipped. */
-        private List<Selection> selectionSet() throws ParseError {
+        private List<Selection> selectionSet(int depth) throws ParseError {
+            if (depth > MAX_DEPTH) throw new ParseError("nested too deep");
             if (!next().is("{")) throw new ParseError("expected {");
             List<Selection> out = new ArrayList<>();
             while (!peek().is("}")) {
@@ -259,10 +268,10 @@ public final class GraphQl {
                         pos++;
                         name();
                         directives();
-                        out.addAll(selectionSet());
+                        out.addAll(selectionSet(depth + 1));
                     } else if (after.is("@") || after.is("{")) {
                         directives();
-                        out.addAll(selectionSet());
+                        out.addAll(selectionSet(depth + 1));
                     } else {
                         out.add(new Selection(null, name()));
                         directives();
@@ -288,14 +297,15 @@ public final class GraphQl {
             return out;
         }
 
-        void resolve(List<Selection> selections, List<GraphQlOperation.Field> out, Set<String> seen, boolean fromFragment) {
+        void resolve(List<Selection> selections, List<GraphQlOperation.Field> out, Set<String> seen, int depth) throws ParseError {
+            if (depth > MAX_DEPTH) throw new ParseError("fragment spreads nested too deep");
             for (Selection selection : selections) {
                 if (selection.field() != null) {
                     GraphQlOperation.Field f = selection.field();
-                    out.add(fromFragment ? new GraphQlOperation.Field(f.name(), f.alias(), -1, -1) : f);
+                    out.add(depth > 0 ? new GraphQlOperation.Field(f.name(), f.alias(), -1, -1) : f);
                 } else if (seen.add(selection.spread())) {
                     List<Selection> fragment = fragments.get(selection.spread());
-                    if (fragment != null) resolve(fragment, out, seen, true);
+                    if (fragment != null) resolve(fragment, out, seen, depth + 1);
                 }
             }
         }
@@ -354,6 +364,7 @@ public final class GraphQl {
             List<Token> out = new ArrayList<>();
             int i = 0, n = s.length();
             while (i < n) {
+                if (out.size() >= MAX_TOKENS) throw new ParseError("too many tokens");
                 char c = s.charAt(i);
                 if (c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == ',' || c == '\uFEFF') {
                     i++;
