@@ -80,7 +80,7 @@ Corestra is shown, opens top-centre; also the search button at the top of the ra
   (`checkResentResponse`) or ≥5 re-logins/min back off 30 s doubling to 5 min, paused after 5 in a row; pill
   `healthStatus` + "Retry now"; rail note via `setAlertListener` (installed by `CorestraRootPanel.installSessions`).
   "Why this session" page (`SessionQuickPanel.addDecisionsView` → `ui.session.SessionDecisionsPanel`, switch Sessions | Why this session):
-  `integration.SessionDecisions` ring buffer (200, runtime only) filled by `CorestraSessionHttpHandler` (`setDecisions`; one
+  `integration.SessionDecisions` (200 entries, runtime only, messages kept as byte copies ≤64 KB each, ≤8 MB total; `update` = O(1) lookup by messageId) filled by `CorestraSessionHttpHandler` (`setDecisions`; one
   `Pending` per request: why via `SessionScope.matchReason`, outcome, rules, problems, spoofed 503; response side adds
   relogin note + final response); Corestra-origin/closed requests are not recorded.
   "Use for live traffic…" (`ui.session.LiveTrafficDialog`, wired in bootstrap to Auth Profile menu + drawer via
@@ -95,7 +95,7 @@ Corestra is shown, opens top-centre; also the search button at the top of the ra
   `LiveResendPolicy.stripCapturedIdentity` (provider) prepends `AuthInjectionRuleRenderer.stripCapturedIdentityRule`.
   `CorestraSessionHttpHandler.stripActorHeader` removes every copy of it and of `X-PwnFox-Color` (also `RoutingHttpClient`).
   PwnFox: `SessionSelectionConfig.pwnFoxColours` (colour → Auth Profile id, `ui.session.PwnFoxColoursDialog`); the live handler
-  runs `SessionManager.withPwnFoxActor(context)` = mapped colour adds `X-Corestra-User: <name>` (explicit header wins), unmapped = WARN once.
+  runs `SessionManager.pwnFox(context)` → `PwnFoxChoice` (NONE | USE = the colour's linked Session profile by id, `linkedProfileOf` | OUT_OF_SCOPE = host neither in Burp target scope nor matching the profile's non-header conditions (`SessionScope.matchesIgnoringHeaders`): no session, DEBUG | STOP = 503); explicit header wins, unmapped = WARN once. A request naming an actor (header or colour) is served only by that actor's profile (`servesActor`: name, `X-Corestra-User` criterion, or linked Auth Profile name). Session prep that throws on such a request applies the not-ready policy (default 503) instead of sending the captured identity.
   Hot path: `SessionProfileRepository.updateState` skips equal states; live extraction drops unchanged values; the
   Anonymous marker keeps its first time; `rememberGeneration` tests captures outside the lock and only while
   `setInheritingTriggers` says an inheriting Auto Trigger exists; the response snapshot is built lazily. Linked actor

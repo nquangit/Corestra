@@ -1,6 +1,7 @@
 package dev.nquangit.corestra.ui.session;
 
 import burp.api.montoya.MontoyaApi;
+import burp.api.montoya.core.ByteArray;
 import burp.api.montoya.http.message.requests.HttpRequest;
 import burp.api.montoya.http.message.responses.HttpResponse;
 import burp.api.montoya.ui.editor.EditorOptions;
@@ -138,11 +139,12 @@ public final class SessionDecisionsPanel extends JPanel implements AutoCloseable
         details.setText(decision == null ? "Select a request." : describe(decision));
         details.setCaretPosition(0);
         if (requestEditor != null) {
-            requestEditor.setRequest(decision == null || decision.sent() == null ? HttpRequest.httpRequest("") : decision.sent());
+            requestEditor.setRequest(decision == null || decision.sent() == null ? HttpRequest.httpRequest("")
+                    : HttpRequest.httpRequest(ByteArray.byteArray(decision.sent())));
         }
         if (responseEditor != null) {
             responseEditor.setResponse(decision == null || decision.response() == null
-                    ? HttpResponse.httpResponse("") : decision.response());
+                    ? HttpResponse.httpResponse("") : HttpResponse.httpResponse(ByteArray.byteArray(decision.response())));
         }
     }
 
