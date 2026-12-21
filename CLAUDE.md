@@ -332,7 +332,7 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
 Deterministic, explainable heuristics only — no LLM, never sends traffic, reads captured data.
 - GraphQL (`http.graphql.GraphQl`, shared): `parse(contentType, body)` / `parseRequest(method, target, contentType, body)` →
   `GraphQlOperation` (type, name, root fields + alias + span, variable names, variables, envelope, batch index); JSON object, batch
-  array, `application/graphql`, GET `?query=`, persisted queries; hand tokenizer, never throws (malformed = empty), 1 MiB cap. Label
+  array, `application/graphql`, GET `?query=`, persisted queries; hand tokenizer, never throws (malformed = empty; StackOverflowError caught as a backstop), caps 1 MiB / 50,000 tokens / nesting 64 (inline fragments, spread chains). Label
   `mutation UpdateUser` / `query a,b` / `operation Name` is what `SessionCriterionType.GRAPHQL_OPERATION` and
   `MatchType.GRAPHQL_OPERATION` regexes see (empty = any GraphQL; the session criterion parses the body of every live request it
   checks). `ManualRequestIdentity.stepLabel/describe` (Compare Step column, "GraphQL operation" identity fact); `OperationClassifier`
