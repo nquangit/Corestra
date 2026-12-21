@@ -2027,6 +2027,27 @@ public final class AccessUiController {
     }
 
     /**
+     * Applies {@link dev.nquangit.corestra.access.runner.BaselineVerdictReconciler} to rows run one by one (outside a
+     * plan), as the plan runner does after its batch: a DENY row marked OK whose ALLOW baseline failed in the same
+     * batch becomes REVIEW. Adjusted results replace the saved ones.
+     *
+     * @param resultsByRowId results of this batch by row id, in run order
+     * @return the adjusted results by row id (rows needing no change are absent)
+     */
+    public Map<String, AccessTestResult> reconcileBaselines(Map<String, AccessTestResult> resultsByRowId) {
+        List<AccessTestCase> rows = resultsByRowId.keySet().stream()
+                .map(repository::testCase).flatMap(Optional::stream).toList();
+        Map<String, AccessTestResult> adjusted = new dev.nquangit.corestra.access.runner.BaselineVerdictReconciler()
+                .reconcile(rows, resultsByRowId);
+        adjusted.values().forEach(result -> {
+            Optional<AccessEvidence> evidence = repository.evidenceByResultId(result.id());
+            repository.saveResult(result);
+            evidence.ifPresent(repository::saveEvidence);
+        });
+        return adjusted;
+    }
+
+    /**
      * Returns the evidence of a row's newest kept run that has a response.
      *
      * @param testCaseId row id

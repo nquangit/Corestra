@@ -73,9 +73,17 @@ final class ActorTestResultsView extends JPanel {
         showNotes();
     }
 
+    /** Shows a row's result; a second call for the same row (baseline reconciliation) replaces the first. */
     void update(AccessTestCase row, AccessTestResult result) {
+        boolean replaced = false;
         for (int index = 0; index < model.getRowCount(); index++) {
             if (!row.id().equals(model.getValueAt(index, ROW_ID))) continue;
+            if (!String.valueOf(model.getValueAt(index, RESULT_ID)).isEmpty()) {
+                replaced = true;
+                Object before = model.getValueAt(index, VERDICT);
+                if (before == Verdict.SUSPICIOUS) suspicious--;
+                if (before == Verdict.REVIEW) review--;
+            }
             String response = controller.evidenceByResultId(result.id()).map(AccessEvidence::responseRaw).orElse("");
             model.setValueAt(statusCode(response), index, 3);
             model.setValueAt(bodyLength(response), index, 4);
@@ -83,7 +91,7 @@ final class ActorTestResultsView extends JPanel {
             model.setValueAt(result.reason(), index, 6);
             model.setValueAt(result.id(), index, RESULT_ID);
         }
-        done++;
+        if (!replaced) done++;
         if (result.verdict() == Verdict.SUSPICIOUS) suspicious++;
         if (result.verdict() == Verdict.REVIEW) review++;
     }

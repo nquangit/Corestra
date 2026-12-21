@@ -80,7 +80,7 @@ Corestra is shown, opens top-centre; also the search button at the top of the ra
   (`checkResentResponse`) or ≥5 re-logins/min back off 30 s doubling to 5 min, paused after 5 in a row; pill
   `healthStatus` + "Retry now"; rail note via `setAlertListener` (installed by `CorestraRootPanel.installSessions`).
   "Why this session" page (`SessionQuickPanel.addDecisionsView` → `ui.session.SessionDecisionsPanel`, switch Sessions | Why this session):
-  `integration.SessionDecisions` ring buffer (200, runtime only) filled by `CorestraSessionHttpHandler` (`setDecisions`; one
+  `integration.SessionDecisions` (200 entries, runtime only, messages kept as byte copies ≤64 KB each, ≤8 MB total; `update` = O(1) lookup by messageId) filled by `CorestraSessionHttpHandler` (`setDecisions`; one
   `Pending` per request: why via `SessionScope.matchReason`, outcome, rules, problems, spoofed 503; response side adds
   relogin note + final response); Corestra-origin/closed requests are not recorded.
   "Use for live traffic…" (`ui.session.LiveTrafficDialog`, wired in bootstrap to Auth Profile menu + drawer via
@@ -95,7 +95,7 @@ Corestra is shown, opens top-centre; also the search button at the top of the ra
   `LiveResendPolicy.stripCapturedIdentity` (provider) prepends `AuthInjectionRuleRenderer.stripCapturedIdentityRule`.
   `CorestraSessionHttpHandler.stripActorHeader` removes every copy of it and of `X-PwnFox-Color` (also `RoutingHttpClient`).
   PwnFox: `SessionSelectionConfig.pwnFoxColours` (colour → Auth Profile id, `ui.session.PwnFoxColoursDialog`); the live handler
-  runs `SessionManager.withPwnFoxActor(context)` = mapped colour adds `X-Corestra-User: <name>` (explicit header wins), unmapped = WARN once.
+  runs `SessionManager.pwnFox(context)` → `PwnFoxChoice` (NONE | USE = the colour's linked Session profile by id, `linkedProfileOf` | OUT_OF_SCOPE = host neither in Burp target scope nor matching the profile's non-header conditions (`SessionScope.matchesIgnoringHeaders`): no session, DEBUG | STOP = 503); explicit header wins, unmapped = WARN once. A request naming an actor (header or colour) is served only by that actor's profile (`servesActor`: name, `X-Corestra-User` criterion, or linked Auth Profile name). Session prep that throws on such a request applies the not-ready policy (default 503) instead of sending the captured identity.
   Hot path: `SessionProfileRepository.updateState` skips equal states; live extraction drops unchanged values; the
   Anonymous marker keeps its first time; `rememberGeneration` tests captures outside the lock and only while
   `setInheritingTriggers` says an inheriting Auto Trigger exists; the response snapshot is built lazily. Linked actor
@@ -193,7 +193,7 @@ everything and registers tabs, context menus, the session-handling action and HT
   global): Burp menu "Open this WebSocket as actors…" on one HTTP upgrade request (`ActorSockets.isUpgrade`) and in WebSocket
   history/editors (`CorestraContextMenuProvider.provideMenuItems(WebSocketContextMenuEvent)` → `upgradeRequest()`), wired in
   bootstrap via `setWebSocketActors`. Per actor the bootstrap's shared `ShadowPreparer` renders the upgrade request, then
-  `api.websockets().createWebSocket(HttpRequest)` (whole request: custom headers OK); Send to all = text message to every open
+  `api.websockets().createWebSocket(HttpRequest)` (whole request: custom headers OK) inside `CorestraTrafficOrigin.send` (Burp runs the upgrade through the HTTP handlers, so it must be Corestra-origin); close = `ExtensionWebSocket.close()`; Send to all = text message to every open
   socket; per-actor log (2,000 msgs, 64 K chars, binary as hex), memory only; drawer close = sockets closed. Montoya registers the
   message handler after the socket exists (a message pushed in that instant can be missed). Log area `WEBSOCKET`.
 - `GlobalRetryHttpHandler` (**Global Retry** rail view, `ui.retry.GlobalRetryPanel`; ordered profiles (tab strip `ui.component.RecordTabs`, leftmost first; empty → `EmptyStateCard`; explicit Save) → rules → AND/OR condition groups in `ProjectSettings.retry`, `http.retry`) is registered first among live
@@ -332,7 +332,7 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
 Deterministic, explainable heuristics only — no LLM, never sends traffic, reads captured data.
 - GraphQL (`http.graphql.GraphQl`, shared): `parse(contentType, body)` / `parseRequest(method, target, contentType, body)` →
   `GraphQlOperation` (type, name, root fields + alias + span, variable names, variables, envelope, batch index); JSON object, batch
-  array, `application/graphql`, GET `?query=`, persisted queries; hand tokenizer, never throws (malformed = empty), 1 MiB cap. Label
+  array, `application/graphql`, GET `?query=`, persisted queries; hand tokenizer, never throws (malformed = empty; StackOverflowError caught as a backstop), caps 1 MiB / 50,000 tokens / nesting 64 (inline fragments, spread chains). Label
   `mutation UpdateUser` / `query a,b` / `operation Name` is what `SessionCriterionType.GRAPHQL_OPERATION` and
   `MatchType.GRAPHQL_OPERATION` regexes see (empty = any GraphQL; the session criterion parses the body of every live request it
   checks). `ManualRequestIdentity.stepLabel/describe` (Compare Step column, "GraphQL operation" identity fact); `OperationClassifier`
@@ -368,7 +368,7 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   `AccessUiController.retestEntry/retestEntries`; `RetestBaseline` saved append-only by `RetestBaselineStore` (key
   `corestra.access.retest.baselines`, `StoredJson` + `Quarantine`); `RetestComparison.compare` lists FIXED/REGRESSED (verdict
   rank OK < Review < Suspicious) / CHANGED (status class, owner summary, unranked verdicts). UI `ui.access.RetestActions`
-  (Results "Retest ▾", drawer of moved rows; finding draft "Retest this finding" appends `outcomeMarkdown` and saves the draft).
+  (Results "Retest ▾", drawer of moved rows; finding draft "Retest this finding" reruns the owner row first, appends `outcomeMarkdown` and saves the draft). Rows run one by one outside a plan (Retest, "Test as other actors") go through `AccessUiController.reconcileBaselines` like `AccessPlanRunner`.
 - JWT expiry planning: `http.transform.JwtExpiry` (static toggle, pref `corestra.jwt.expiryPlanning`, default on) — `refreshAt(extractedValues, now)`
   reads `exp`/`iat` of JWTs in values an enabled injection rule references (`referencedValues`); `combine` only shortens `SessionState`/`AuthState` expiresAt (standalone auth in SessionManager,
   `AuthManager.updateAuthState`, skipped when provider expiry is 0 = auth every target); tokens due < 10 s are ignored (login-loop guard).

@@ -10,10 +10,12 @@ import burp.api.montoya.websocket.extension.ExtensionWebSocket;
 import burp.api.montoya.websocket.extension.ExtensionWebSocketCreation;
 import burp.api.montoya.websocket.extension.ExtensionWebSocketCreationStatus;
 import burp.api.montoya.websocket.extension.ExtensionWebSocketMessageHandler;
+import dev.nquangit.corestra.integration.CorestraTrafficOrigin;
 import dev.nquangit.corestra.shadow.ShadowRequest;
 
 import java.util.Locale;
 import java.util.Objects;
+import java.util.function.Function;
 
 /**
  * Opens extension WebSockets through Burp ({@code api.websockets().createWebSocket(HttpRequest)}): the whole upgrade request
@@ -21,17 +23,26 @@ import java.util.Objects;
  * socket exists, so a message the server pushes in that instant can be missed.
  */
 public final class MontoyaSocketConnector implements ActorSockets.Connector {
-    private final MontoyaApi api;
+    private final Function<HttpRequest, ExtensionWebSocketCreation> creator;
+    private final CorestraTrafficOrigin origin;
 
-    public MontoyaSocketConnector(MontoyaApi api) {
-        this.api = Objects.requireNonNull(api);
+    /** @param origin marks the upgrade as Corestra traffic, so Session Handler, Auto Trigger, Shadow and Global Retry skip it */
+    public MontoyaSocketConnector(MontoyaApi api, CorestraTrafficOrigin origin) {
+        this(Objects.requireNonNull(api).websockets()::createWebSocket, origin);
+    }
+
+    MontoyaSocketConnector(Function<HttpRequest, ExtensionWebSocketCreation> creator, CorestraTrafficOrigin origin) {
+        this.creator = Objects.requireNonNull(creator);
+        this.origin = Objects.requireNonNull(origin);
     }
 
     @Override
     public ActorSockets.Connection open(ShadowRequest upgrade, ActorSockets.Listener listener) {
         HttpRequest request = HttpRequest.httpRequest(HttpService.httpService(upgrade.host(), upgrade.port(), upgrade.secure()),
                 ByteArray.byteArray(upgrade.raw()));
-        ExtensionWebSocketCreation creation = api.websockets().createWebSocket(request);
+        // Burp passes the upgrade through the extensions' HTTP handlers while createWebSocket runs: the origin marker
+        // (stripped by CorestraTrafficOrigin before it leaves) makes every Corestra live handler leave it alone.
+        ExtensionWebSocketCreation creation = origin.send(request, creator);
         if (creation.status() != ExtensionWebSocketCreationStatus.SUCCESS || creation.webSocket().isEmpty()) {
             String response = creation.upgradeResponse()
                     .map(r -> " (server answered " + r.statusCode() + " " + r.reasonPhrase() + ")").orElse("");

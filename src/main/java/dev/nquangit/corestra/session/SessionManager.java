@@ -643,6 +643,8 @@ public final class SessionManager {
 
     private SessionProfileSelection select(SessionTrafficContext context, boolean live) {
         Objects.requireNonNull(context, "context");
+        // A request naming a user is served only by that user's profile, never by another one whose scope also matches.
+        Optional<String> named = actorHeader(context);
         List<SessionProfile> profiles = repository.loadProfiles();
         SessionProfile general = null;
         List<SessionProfile> matches = new ArrayList<>();
@@ -652,7 +654,7 @@ public final class SessionManager {
                 general = profile;
                 continue;
             }
-            if (profile.matches(context)) {
+            if (profile.matches(context) && (named.isEmpty() || servesActor(profile, named.get()))) {
                 matches.add(profile);
             }
         }
@@ -670,8 +672,7 @@ public final class SessionManager {
             }
             return SessionProfileSelection.of(matches.getFirst(), warnings);
         }
-        Optional<String> actor = actorHeader(context);
-        if (actor.isPresent()) {
+        if (named.isPresent()) {
             // The request asked for a user: never send it as General's user instead.
             return SessionProfileSelection.none();
         }
@@ -699,36 +700,95 @@ public final class SessionManager {
         pwnFoxColours = Objects.requireNonNull(colours, "colours");
     }
 
+    /** What a request's PwnFox colour decides (see {@link #pwnFox}). */
+    public enum PwnFoxKind {
+        /** No colour, an unmapped one, or an explicit {@value #ACTOR_HEADER}: the normal selection runs. */
+        NONE,
+        /** Send with {@link PwnFoxChoice#profile()}, chosen by id. */
+        USE,
+        /** Mapped, but the host is outside Burp's target scope and the profile's own conditions: no session. */
+        OUT_OF_SCOPE,
+        /** Mapped, but its session cannot be used (none linked, off, tool not taken): stop the request. */
+        STOP
+    }
+
     /**
-     * {@code context} as Session Handler sees it: the {@value #PWNFOX_HEADER} line removed and, for a colour mapped to an
-     * Auth Profile, {@value #ACTOR_HEADER} naming that user (unless the request already names one). An unmapped colour
-     * is warned once and changes nothing else. The same instance when the request has no PwnFox colour.
+     * @param context the request as Session Handler sees it: without the {@value #PWNFOX_HEADER} line
+     * @param problem why a {@link PwnFoxKind#STOP} request cannot be sent as its user
      */
-    public SessionTrafficContext withPwnFoxActor(SessionTrafficContext context) {
+    public record PwnFoxChoice(PwnFoxKind kind, String colour, SessionProfile profile, String problem,
+                               SessionTrafficContext context) { }
+
+    /**
+     * A live request's PwnFox colour: a colour mapped to an Auth Profile selects that Auth Profile's linked Session
+     * profile by id, but only when the request is in Burp's target scope or matches that profile's own non-header
+     * conditions (a container sends its colour to every host, third parties included). An explicit
+     * {@value #ACTOR_HEADER} wins; an unmapped colour is warned once. The context never keeps the colour line.
+     */
+    public PwnFoxChoice pwnFox(SessionTrafficContext raw) {
         String prefix = PWNFOX_HEADER.toLowerCase(java.util.Locale.ROOT) + ":";
         String colour = null;
         List<String> headers = new ArrayList<>();
-        for (String line : context.headers()) {
+        for (String line : raw.headers()) {
             if (line.toLowerCase(java.util.Locale.ROOT).startsWith(prefix)) {
                 if (colour == null) colour = line.substring(prefix.length()).strip().toLowerCase(java.util.Locale.ROOT);
             } else {
                 headers.add(line);
             }
         }
-        if (colour == null) return context;
+        if (colour == null) return new PwnFoxChoice(PwnFoxKind.NONE, null, null, "", raw);
+        SessionTrafficContext context = new SessionTrafficContext(raw.toolTypeName(), raw.burpInScope(), raw.method(),
+                raw.host(), raw.path(), headers, raw.body(), raw.scheme(), raw.port());
+        if (actorHeader(context).isPresent()) return new PwnFoxChoice(PwnFoxKind.NONE, colour, null, "", context);
         Map<String, String> colours = pwnFoxColours.get();
-        String actor = accessRepository == null ? null : Optional.ofNullable(colours.get(colour))
-                .flatMap(accessRepository::authProfile).map(AuthProfile::name).orElse(null);
+        AuthProfile actor = accessRepository == null ? null
+                : Optional.ofNullable(colours.get(colour)).flatMap(accessRepository::authProfile).orElse(null);
         if (actor == null) {
             if (!colours.isEmpty() && warnedPwnFoxColours.add(colour)) {
                 log(CorestraLog.Level.WARN, "PwnFox", "PwnFox colour '" + colour + "' is not mapped to an Auth Profile;"
                         + " its requests use the normal session scope", () -> "Map it in Session Handler > PwnFox colours.");
             }
-        } else if (actorHeader(context).isEmpty()) {
-            headers.add(ACTOR_HEADER + ": " + actorHeaderValue(actor));
+            return new PwnFoxChoice(PwnFoxKind.NONE, colour, null, "", context);
         }
-        return new SessionTrafficContext(context.toolTypeName(), context.burpInScope(), context.method(), context.host(),
-                context.path(), headers, context.body(), context.scheme(), context.port());
+        SessionProfile profile = linkedProfileOf(actor.id()).orElse(null);
+        if (profile == null) {
+            return new PwnFoxChoice(PwnFoxKind.STOP, colour, null, "no Session profile is linked to '" + actor.name()
+                    + "' (Auth Profiles > Use for live traffic…)", context);
+        }
+        if (!context.burpInScope() && !profile.scope().matchesIgnoringHeaders(context)) {
+            String host = context.host();
+            log(CorestraLog.Level.DEBUG, profile.name(), "PwnFox " + colour + " not mapped: " + host
+                    + " is outside Burp's target scope and the session's own conditions", () -> "");
+            return new PwnFoxChoice(PwnFoxKind.OUT_OF_SCOPE, colour, profile, "", context);
+        }
+        if (!effectivelyEnabled(profile)) {
+            if (requestedWhileOff.put(profile.id(), actor.name()) == null) notifyHealth(profile.id());
+            return new PwnFoxChoice(PwnFoxKind.STOP, colour, profile, "session '" + profile.name()
+                    + "' is off (enable it in the Sessions view)", context);
+        }
+        if (!profile.scope().tools().allows(context.toolTypeName())) {
+            return new PwnFoxChoice(PwnFoxKind.STOP, colour, profile, "session '" + profile.name() + "' does not take "
+                    + context.toolTypeName() + " requests (Session Handler > Scope > Requests from)", context);
+        }
+        return new PwnFoxChoice(PwnFoxKind.USE, colour, profile, "", context);
+    }
+
+    /**
+     * Whether {@code profile} is the session of the user a request names in {@value #ACTOR_HEADER}: the value is its
+     * name or its linked Auth Profile's (as {@link #actorHeaderValue}), or its own scope tests that header.
+     */
+    private boolean servesActor(SessionProfile profile, String value) {
+        String named = value.strip();
+        if (actorHeaderValue(profile.name()).equals(named)) return true;
+        SessionScope scope = profile.scope();
+        java.util.function.Predicate<SessionScopeCriterion> actorCriterion = c -> c.type() == SessionCriterionType.HEADER
+                && c.selector().equalsIgnoreCase(ACTOR_HEADER);
+        if (scope.mode() == SessionScopeMode.CUSTOM && (scope.criteria().stream().anyMatch(actorCriterion)
+                || (!scope.rules().isEmpty() && scope.rules().stream().allMatch(r -> r.criteria().stream().anyMatch(actorCriterion))))) {
+            return true;
+        }
+        return profile.usesLinkedAuthProfile() && accessRepository != null && accessRepository
+                .authProfile(profile.linkedAuthProfileId()).map(a -> actorHeaderValue(a.name()).equals(named)).orElse(false);
     }
 
     /**
@@ -739,7 +799,7 @@ public final class SessionManager {
         String value = actorHeader(context).orElse(null);
         if (value == null) return Optional.empty();
         for (SessionProfile profile : repository.loadProfiles()) {
-            if (profile.isGeneral() || !profile.withEnabled(true).matches(context)) continue;
+            if (profile.isGeneral() || !profile.withEnabled(true).matches(context) || !servesActor(profile, value)) continue;
             if (!effectivelyEnabled(profile)) {
                 if (requestedWhileOff.put(profile.id(), value) == null) notifyHealth(profile.id());
                 return Optional.of("session '" + profile.name() + "' is off (enable it in the Sessions view)");

@@ -17,6 +17,29 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AccessTablesTest {
     @Test
+    void editNewStartsEditingTheKeyCellAndFocusesItsEditor() throws Exception {
+        int[] focusRequests = {0};
+        JTextField editor = new JTextField() {
+            @Override public boolean requestFocusInWindow() {
+                focusRequests[0]++;
+                return super.requestFocusInWindow();
+            }
+        };
+        JTable table = new JTable(new javax.swing.table.DefaultTableModel(new Object[][]{{"a", "1"}, {"", ""}},
+                new Object[]{"Key", "Value"}));
+        table.setDefaultEditor(Object.class, new javax.swing.DefaultCellEditor(editor));
+
+        SwingUtilities.invokeAndWait(() -> AccessTables.editNew(table, 1, 0));
+        SwingUtilities.invokeAndWait(() -> { });
+
+        assertTrue(table.isEditing());
+        assertEquals(1, table.getEditingRow());
+        assertEquals(0, table.getEditingColumn());
+        assertEquals(1, table.getSelectedRow());
+        assertEquals(2, focusRequests[0], "focus now and again after the popup that ran the action closes");
+    }
+
+    @Test
     void keyValueValuesIncludeTheCellBeingTyped() throws Exception {
         KeyValueTablePanel panel = new KeyValueTablePanel(Map.of("user", "alice"), "credentials.");
         JTable table = table(panel);

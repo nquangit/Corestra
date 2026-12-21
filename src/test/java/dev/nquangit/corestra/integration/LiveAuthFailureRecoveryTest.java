@@ -533,7 +533,7 @@ class LiveAuthFailureRecoveryTest {
         assertEquals("Proxy", first.tool());
         assertEquals("GET /api", first.request());
         assertEquals("session lost, re-login, resent", first.relogin());
-        assertEquals(200, first.response().statusCode());
+        assertEquals(200, first.status());
     }
 
     @Test
@@ -551,6 +551,22 @@ class LiveAuthFailureRecoveryTest {
         assertFalse(probe.sent().hasHeader(SessionManager.ACTOR_HEADER));
         assertEquals(204, probe.response().statusCode());
         assertEquals(1, resent.size(), "sent once through the Corestra-origin transport");
+    }
+
+    @Test
+    void aFailureOnARequestNamingAUserStopsItInsteadOfSendingTheCapturedIdentity() {
+        CorestraSessionHttpHandler handler = linkedHandler(AuthRetryPolicy.LOGIN_AND_RETRY_ONCE);
+        accessRepository.saveAuthProfile(new AuthProfile("bob", "Bob", "USER", "provider", Map.of(),
+                new AuthState(Map.of("token", "bob"), Map.of(), Map.of(), 10_000_000, 1_000), true));
+        manager.saveProfile(manager.createLinkedProfile("bob", "Bob").orElseThrow().withEnabled(true));
+
+        RequestToBeSentAction named = handler.handleHttpRequestToBeSent(
+                request(1, List.of(header(SessionManager.ACTOR_HEADER, "Bob")), "GET", "/api", true));
+        assertEquals(burp.api.montoya.http.handler.RequestAction.SPOOF_RESPONSE, named.action());
+        assertTrue(spoofed.getLast().contains("session could not be applied"), spoofed.getLast());
+
+        RequestToBeSentAction anonymous = handler.handleHttpRequestToBeSent(request(2, List.of(), "GET", "/api", true));
+        assertEquals(burp.api.montoya.http.handler.RequestAction.CONTINUE, anonymous.action(), "no user named: sent as before");
     }
 
     @Test

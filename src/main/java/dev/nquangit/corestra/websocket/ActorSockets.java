@@ -144,6 +144,8 @@ public final class ActorSockets implements AutoCloseable {
     private final Clock clock;
     private final List<Runnable> listeners = new CopyOnWriteArrayList<>();
     private volatile List<Lane> lanes = List.of();
+    /** Bumped by every {@link #close()}; a connect run stops when it changes. */
+    private final java.util.concurrent.atomic.AtomicInteger generation = new java.util.concurrent.atomic.AtomicInteger();
 
     /**
      * @param preparer  renders the upgrade request as an actor ({@code ShadowPreparer})
@@ -178,17 +180,27 @@ public final class ActorSockets implements AutoCloseable {
     /** Closes the current sockets, then opens one per actor in order. Blocks (logins, upgrades): call off the EDT. */
     public void connect(ShadowRequest upgrade, List<String> actorIds) {
         close();
+        int run = generation.get();
         List<Lane> fresh = new ArrayList<>();
         for (String id : actorIds) fresh.add(new Lane(id, Objects.requireNonNullElse(names.apply(id), id)));
         lanes = List.copyOf(fresh);
         changed();
         for (Lane lane : fresh) {
+            if (generation.get() != run) { // closed meanwhile (drawer closed, unload): open nothing more
+                lane.state = State.CLOSED;
+                continue;
+            }
             try {
                 ShadowRequest prepared = preparer.prepare(lane.actorId, upgrade);
                 lane.detail = new String(prepared.raw(), java.nio.charset.StandardCharsets.ISO_8859_1);
                 lane.connection = connector.open(prepared, lane);
-                lane.state = State.OPEN;
-                CorestraLog.info(CorestraLog.Area.WEBSOCKET, lane.name, "Opened WebSocket " + upgrade.url() + " as " + lane.name, null);
+                if (generation.get() != run) {
+                    lane.shut(); // close() ran while this upgrade was in flight: nobody owns the socket any more
+                    lane.state = State.CLOSED;
+                } else if (lane.state == State.CONNECTING) { // the server may already have closed it
+                    lane.state = State.OPEN;
+                    CorestraLog.info(CorestraLog.Area.WEBSOCKET, lane.name, "Opened WebSocket " + upgrade.url() + " as " + lane.name, null);
+                }
             } catch (RuntimeException failure) {
                 lane.state = State.FAILED;
                 lane.detail = Objects.requireNonNullElse(failure.getMessage(), failure.getClass().getSimpleName());
@@ -197,6 +209,7 @@ public final class ActorSockets implements AutoCloseable {
             }
             changed();
         }
+        changed();
     }
 
     /** Sends {@code text} to every open socket; returns how many got it. */
@@ -208,6 +221,7 @@ public final class ActorSockets implements AutoCloseable {
 
     @Override
     public void close() {
+        generation.incrementAndGet();
         for (Lane lane : lanes) lane.shut();
         changed();
     }

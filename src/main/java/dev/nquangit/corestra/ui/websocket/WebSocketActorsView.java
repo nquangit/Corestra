@@ -93,11 +93,15 @@ public final class WebSocketActorsView extends JPanel {
         refresh();
     }
 
-    /** Opens the view in a drawer that stays across tabs; closing it closes the sockets. */
-    public static Drawer.Handle open(Component anchor, ActorSockets sockets, ShadowRequest upgrade, Supplier<List<AuthProfile>> profiles) {
+    /** Opens the view in a drawer that stays across tabs; closing it closes the sockets, then runs {@code onClosed}. */
+    public static Drawer.Handle open(Component anchor, ActorSockets sockets, ShadowRequest upgrade, Supplier<List<AuthProfile>> profiles,
+                                     Runnable onClosed) {
         WebSocketActorsView view = new WebSocketActorsView(sockets, upgrade, profiles);
         return Drawer.open(anchor, new Drawer.Spec("WebSocket as actors · " + upgrade.path()).body(view)
-                .key("websocket.actors").global(true).width(0.7, 560, 1400).onClosed(sockets::close)
+                .key("websocket.actors").global(true).width(0.7, 560, 1400).onClosed(() -> {
+                    sockets.close();
+                    onClosed.run();
+                })
                 .footerText("Closing this drawer closes the sockets"));
     }
 

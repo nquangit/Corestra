@@ -127,7 +127,7 @@ token từ traffic Proxy) không bao giờ bị chặn. Session còn hạn vẫn
 
 `X-Corestra-User` trỏ tới user không có profile bật thì **không** rơi về General: request nhận 503 của Corestra
 (`no session for X-Corestra-User: Bob (session 'Bob' is off …)`) và một WARN ghi giá trị header; nếu profile đó đang
-tắt, view **Sessions** hiện nút **Enable**. Mọi bản sao của header đều bị gỡ trước khi gửi.
+tắt, view **Sessions** hiện nút **Enable**. Mọi bản sao của header đều bị gỡ trước khi gửi. Request ghi tên một user chỉ được phục vụ bởi profile của chính user đó, kể cả khi scope của profile khác (vd. Burp target scope) cũng khớp. Nếu chuẩn bị session cho request đó bị lỗi, chính sách "chưa sẵn sàng" được áp dụng (mặc định 503) thay vì gửi kèm identity đã capture.
 
 **Strip captured identity** (Auth Provider → Live traffic, mặc định tắt): trước khi inject session của user liên kết,
 gỡ cookie/header/query của identity lúc capture (tên mà rule của provider đặt và tên session thông dụng như
