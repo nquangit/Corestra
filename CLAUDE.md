@@ -534,7 +534,16 @@ at `<key>.quarantine` moves to `<key>.quarantine.<epoch millis>` first, newest `
 moved); stored/imported documents are read with `persistence.StoredJson.mapper(what)` (fields from a newer jar are skipped
 with a WARN, unknown enum values still fail; the project send mode alone reads an unknown value as Standard);
 preferences in `preferences()`; `lastResponseRaw` is Base64. Project import/export
-(`ProjectSerializer`) must keep secret sanitization (`FlowExportSanitizer`). New enum values are
+(`ProjectSerializer`) must keep secret sanitization (`FlowExportSanitizer`; safe modes also run
+`FlowExportSanitizer.redactTransformKeys` over the whole tree: hmac keys in `transformChain`/`transforms` and `{{x|hmac:…}}`
+pipes; `serializeFlows(flows, mode)` for Export Flow(s); files record `exportMode`). Import = `ProjectSerializer.readProject`
+(per-`ProjectSection` errors, never defaults) → `persistence.ProjectImportService.plan` (Keep/Merge/Replace per section on
+canonical FULL trees; items match by id/map key, `name` for transform groups, `resultId` for evidence; `<redacted>`/sanitized-empty
+values keep the local value; a colliding flow with other content becomes a copy and one id map rewrites every equal text in the
+file) → `apply` (snapshot to `ProjectDataMaintenanceService.importUndo()` = key `corestra.import.undo`, writes back on failure)
+/ `undo`. UI: `ui.project.ImportPreviewPanel`; the panel's `Workspace` writes repositories; bootstrap's idle check refuses
+while an Access plan or Manual send runs. Danger Zone "Recovered data" = `ProjectDataMaintenanceService.recovered()`
+(Restore → `readStoredSection` → same preview). New enum values are
 appended so existing documents keep loading; add round-trip tests for schema changes. Malformed
 stored documents are quarantined — don't overwrite valid user data with defaults.
 

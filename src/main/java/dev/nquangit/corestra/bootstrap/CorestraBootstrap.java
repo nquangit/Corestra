@@ -409,7 +409,12 @@ public final class CorestraBootstrap {
                     sessionManager.clearAllProfiles();
                     manualPanel.clearWorkspace();
                 }, sessionSchedulerService);
-        projectPanel.configureManualWorkspace(manualController, manualPanel::assertIdle);
+        projectPanel.configureManualWorkspace(manualController, () -> {
+            if (accessUiController.isPlanRunning()) {
+                throw new IllegalStateException("Stop the active Access Testing plan before importing project data");
+            }
+            manualPanel.assertIdle();
+        });
         registry.registerCloseable(projectPanel);
         CorestraRootPanel rootPanel = new CorestraRootPanel(
                 flowisePanel, projectPanel, authenticationPanel, sessionHandlerPanel, accessTestingPanel, api);

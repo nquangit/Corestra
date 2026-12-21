@@ -184,16 +184,16 @@ public final class FlowExportSanitizer {
      */
     public static void redactTransformKeys(JsonNode node, boolean excludeSecrets) {
         if (node instanceof ObjectNode object) {
-            for (var field : object.properties()) {
-                JsonNode value = field.getValue();
-                if (TRANSFORM_LISTS.contains(field.getKey()) && value instanceof ArrayNode list) {
+            for (String name : ProjectImportService.fieldNames(object)) {
+                JsonNode value = object.get(name);
+                if (TRANSFORM_LISTS.contains(name) && value instanceof ArrayNode list) {
                     for (int i = 0; i < list.size(); i++) {
                         if (list.get(i).isTextual()) {
                             list.set(i, TextNode.valueOf(keyless(ValueTransformService.safeSpecification(list.get(i).textValue()), excludeSecrets)));
                         }
                     }
                 } else if (value.isTextual()) {
-                    field.setValue(TextNode.valueOf(redactPipes(value.textValue(), excludeSecrets)));
+                    object.set(name, TextNode.valueOf(redactPipes(value.textValue(), excludeSecrets)));
                 } else {
                     redactTransformKeys(value, excludeSecrets);
                 }

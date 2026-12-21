@@ -79,10 +79,16 @@ public final class ProjectSerializer {
      * @return serialized project JSON
      */
     public String serializeProject(ProjectDocument doc, ExportMode exportMode) {
+        return writeJson(toTree(doc, exportMode));
+    }
+
+    /** The project file of {@code doc} as a JSON tree; {@code exportMode} is recorded so import knows a sanitized file. */
+    public ObjectNode toTree(ProjectDocument doc, ExportMode exportMode) {
         Objects.requireNonNull(doc, "doc");
         Objects.requireNonNull(exportMode, "exportMode");
         ObjectNode root = objectMapper.createObjectNode();
         root.put("schemaVersion", CURRENT_SCHEMA_VERSION);
+        root.put("exportMode", exportMode.name());
         root.set("metadata", objectMapper.valueToTree(doc.metadata()));
         root.set("settings", objectMapper.valueToTree(doc.settings()));
         root.set("flows", flowSerializer.objectMapper().valueToTree(flowsForMode(doc.flows(), exportMode)));
@@ -95,7 +101,131 @@ public final class ProjectSerializer {
         if (exportMode != ExportMode.FULL_EXPORT) {
             FlowExportSanitizer.redactTransformKeys(root, exportMode == ExportMode.EXCLUDE_SECRETS);
         }
-        return writeJson(root);
+        return root;
+    }
+
+    /**
+     * A project (or flow-only) file read section by section. A section the file holds but that cannot be read is empty
+     * in {@code document} and named in {@code errors}, so import can skip it instead of falling back to defaults.
+     *
+     * @param sanitized whether the file was exported with secrets redacted or removed
+     */
+    public record ParsedProject(ProjectDocument document, java.util.Set<ProjectSection> present,
+                                Map<ProjectSection, String> errors, boolean sanitized) {
+        /** Sections that can be imported: in the file and readable. */
+        public java.util.Set<ProjectSection> importable() {
+            java.util.EnumSet<ProjectSection> usable = java.util.EnumSet.noneOf(ProjectSection.class);
+            usable.addAll(present);
+            usable.removeAll(errors.keySet());
+            return usable;
+        }
+    }
+
+    /** Reads a project or flow-only file section by section (see {@link ParsedProject}). */
+    public ParsedProject readProject(String json) {
+        if (json == null || json.isBlank()) throw new IllegalArgumentException("The file is empty");
+        return readProject(readJson(json));
+    }
+
+    /** Reads a project file tree section by section; only a missing/unsupported schema version is fatal. */
+    public ParsedProject readProject(JsonNode root) {
+        if (root == null || !root.isObject()) throw new IllegalArgumentException("The file is not a Corestra project");
+        validateSchemaVersion(root);
+        ProjectMetadata metadata = ProjectMetadata.createNew();
+        JsonNode metaNode = root.get("metadata");
+        if (metaNode != null && metaNode.isObject()) {
+            try {
+                metadata = objectMapper.treeToValue(metaNode, ProjectMetadata.class);
+            } catch (JsonProcessingException | IllegalArgumentException ignored) {
+                // Only names the file in the preview; the import never writes metadata.
+            }
+        }
+        java.util.EnumSet<ProjectSection> present = java.util.EnumSet.noneOf(ProjectSection.class);
+        Map<ProjectSection, String> errors = new java.util.EnumMap<>(ProjectSection.class);
+        ProjectSettings settings = ProjectSettings.defaults();
+        List<FlowDefinition> flows = List.of();
+        List<FlowDefinition> manualFlows = List.of();
+        AccessWorkspaceDocument access = AccessWorkspaceDocument.empty();
+        List<SessionProfile> sessions = List.of();
+        List<WatchDefinition> watches = List.of();
+        for (ProjectSection section : ProjectSection.values()) {
+            JsonNode node = root.get(section.field());
+            if (node == null || node.isNull()) continue;
+            present.add(section);
+            try {
+                switch (section) {
+                    case SETTINGS -> settings = readSettings(node);
+                    case FLOWS -> flows = readFlowArray(node, "flows");
+                    case MANUAL_FLOWS -> manualFlows = readFlowArray(node, "manualFlows");
+                    case ACCESS -> access = AccessWorkspaceConfiguration.projectState(accessWorkspaceSerializer.deserialize(node));
+                    case SESSIONS -> sessions = readSessions(node);
+                    case WATCHES -> watches = deserializeWatches(node);
+                }
+            } catch (IllegalArgumentException | JsonProcessingException exception) {
+                errors.put(section, firstLine(exception.getMessage()));
+            }
+        }
+        JsonNode mode = root.get("exportMode");
+        boolean sanitized = mode != null && mode.isTextual()
+                ? !ExportMode.FULL_EXPORT.name().equals(mode.textValue())
+                : root.toString().contains("<redacted>");
+        ProjectDocument document = new ProjectDocument(CURRENT_SCHEMA_VERSION, metadata, settings, flows,
+                access.workspace(), access.evidence(), access.latestSummary().orElse(null), access.reportDrafts(), sessions)
+                .withManualFlows(manualFlows).withWatches(watches);
+        return new ParsedProject(document, java.util.Set.copyOf(present), Map.copyOf(errors), sanitized);
+    }
+
+    /**
+     * Reads a document as Corestra stores it under {@code section}'s project key (e.g. a quarantined copy), as a
+     * project file holding only that section, so it can go through the import preview.
+     */
+    public ParsedProject readStoredSection(ProjectSection section, String stored) {
+        JsonNode node;
+        try {
+            node = section == ProjectSection.FLOWS || section == ProjectSection.MANUAL_FLOWS
+                    ? readJson(new PersistenceMigrationService().migrateToCurrent(stored, flowSerializer)).path("flows")
+                    : readJson(stored);
+            if (section == ProjectSection.WATCHES) node = node.path("watches");
+        } catch (RuntimeException unreadable) {
+            return new ParsedProject(new ProjectDocument(CURRENT_SCHEMA_VERSION, ProjectMetadata.createNew(), List.of()),
+                    java.util.Set.of(section), Map.of(section, firstLine(unreadable.getMessage())), false);
+        }
+        ObjectNode root = objectMapper.createObjectNode();
+        root.put("schemaVersion", CURRENT_SCHEMA_VERSION);
+        root.put("exportMode", ExportMode.FULL_EXPORT.name());
+        root.set(section.field(), node.isMissingNode() ? objectMapper.nullNode() : node);
+        ParsedProject parsed = readProject(root);
+        if (!parsed.present().contains(section)) {
+            return new ParsedProject(parsed.document(), java.util.Set.of(section),
+                    Map.of(section, "The saved copy holds no " + section.label()), false);
+        }
+        return parsed;
+    }
+
+    private List<FlowDefinition> readFlowArray(JsonNode node, String field) {
+        if (!node.isArray()) throw new IllegalArgumentException(field + " must be an array");
+        List<FlowDefinition> flows = deserializeFlowsNode(node);
+        if (flows.stream().map(FlowDefinition::id).distinct().count() != flows.size()) {
+            throw new IllegalArgumentException("Two flows share one id");
+        }
+        return flows;
+    }
+
+    private ProjectSettings readSettings(JsonNode node) throws JsonProcessingException {
+        if (!node.isObject()) throw new IllegalArgumentException("settings must be an object");
+        return objectMapper.treeToValue(node, ProjectSettings.class);
+    }
+
+    private List<SessionProfile> readSessions(JsonNode node) throws JsonProcessingException {
+        if (!node.isObject()) throw new IllegalArgumentException("sessions must be an object");
+        return objectMapper.treeToValue(node, SessionProfilesDocument.class).profiles();
+    }
+
+    private static String firstLine(String message) {
+        String text = message == null || message.isBlank() ? "Unreadable" : message.strip();
+        int newline = text.indexOf('\n');
+        if (newline > 0) text = text.substring(0, newline);
+        return text.length() > 300 ? text.substring(0, 300) + "…" : text;
     }
 
     /**
