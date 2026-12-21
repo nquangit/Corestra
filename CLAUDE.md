@@ -62,7 +62,12 @@ temporary rail item, one per stash of the selected tab (`OverlayHost.addDrawerLi
 Narrow forms use `ui.component.ShrinkingGridBagLayout` (keeps preferred sizes and shrinks the weighted columns; plain GridBag drops every cell to its
 minimum size once a row is too wide, which squeezed the rule editor's transforms box to a line); rule editor rows cap combo widths at 170 px. The root is wrapped in `ui.component.OverlayHost`
 (drawers) and installs the command palette (`ui.palette`, `HotkeyAction.COMMAND_PALETTE` Ctrl+Alt+K, window-wide while
-Corestra is shown, opens top-centre). Access Testing is a left stepper (`ui.access.AccessSteps`), not sub-tabs.
+Corestra is shown, opens top-centre; also the search button at the top of the rail, `ViewRail.setPaletteAction`). Access Testing is a left stepper (`ui.access.AccessSteps`), not sub-tabs.
+- **Getting started** (`ui.onboarding`, global rail view, checklist icon; palette command "Getting started"): `GettingStarted.recipes(Progress)`
+  = three recipes (capture a flow; live re-login; access matrix), each step ticked from project state (`Onboarding.progress`,
+  never stored; anonymous profiles are not actors) and a Go button (`Onboarding.navigate`: `root.showTab`, Access stepper row via
+  `CommandPalette.selectRow`). Opens by itself the first time Corestra is shown on an empty project. "Help: …" palette commands
+  open the wiki (`HelpPages.TOPICS`, desktop browser off the EDT, else the link is copied); in-product text links the wiki, never `guides/*.md`.
 - **Sessions** view (`ui.session.SessionQuickPanel`, rail, key icon): quick switches only (Session Handler stays the editor). Top switch
   "Live session handling" = `ProjectSettings.liveSessions` (absent = on): off pauses `CorestraSessionHttpHandler` (request and response:
   injection, live extraction, re-login/resend) and `CorestraSessionHandlingAction` via `setLivePaused(BooleanSupplier)` (wired in bootstrap);

@@ -182,6 +182,13 @@ public final class CorestraRootPanel extends JPanel {
         panel.setPausedListener(paused -> rail.setAlert("Sessions", paused ? "live session handling paused" : null));
     }
 
+    /** Installs the "Getting started" checklist as a global view on the rail (no hotkey; the palette opens it). */
+    public void installGettingStarted(String name, JPanel panel, MontoyaApi api) {
+        rail.addView(name, ViewRail.Icon.CHECKLIST, "Getting started: three recipes, each step jumps to where it is done",
+                Objects.requireNonNull(panel));
+        ThemeCoordinator.applyTheme(panel, api); UiPolish.apply(panel);
+    }
+
     private void installGlobalView(String name, ViewRail.Icon icon, String title, JPanel panel, HotkeyAction key, MontoyaApi api) {
         Objects.requireNonNull(panel);
         rail.addView(name, icon, title, panel);
@@ -245,6 +252,8 @@ public final class CorestraRootPanel extends JPanel {
         });
         dev.nquangit.corestra.ui.component.HotkeyBinder.bind(this, WHEN_IN_FOCUSED_WINDOW,
                 dev.nquangit.corestra.actions.HotkeyAction.COMMAND_PALETTE, "corestraCommandPalette");
+        rail.setPaletteAction(() -> dev.nquangit.corestra.ui.palette.CommandPalette.show(this, registry),
+                dev.nquangit.corestra.actions.HotkeyAction.COMMAND_PALETTE);
     }
 
     /** Navigates to the explicitly installed manual workspace. */
