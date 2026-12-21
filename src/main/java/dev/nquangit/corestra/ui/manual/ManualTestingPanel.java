@@ -170,7 +170,12 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     }
 
     /** Resolves manual runs to their lane for the shared Watch hook; results are shown in the global Watch view. */
-    public void installWatch(dev.nquangit.corestra.manual.ManualWatchHook hook) { hook.setLaneResolver(this::watchLaneKey); }
+    public void installWatch(dev.nquangit.corestra.manual.ManualWatchHook hook) {
+        hook.setLaneResolver(this::watchLaneKey);
+        hook.setAccountResolver(runAccounts::get); // multi-account watches: the lane's Auth Profile sent it
+    }
+    /** Run id → Auth Profile id of its lane (only lanes with one); read on the send thread. */
+    private final Map<String, String> runAccounts = new ConcurrentHashMap<>();
     private final Map<String, String> watchRunNames = new LinkedHashMap<>();
     /** Display name of a Watch lane key: its lane name, else "Run N" (stable per key). EDT. */
     public String watchLaneLabel(String key) {
@@ -871,8 +876,10 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         for (var lane : chosen) { var p = new ManualRunProgress(flow, first, last, singleStep); progress.put(lane.id(), p); progressByLane.put(new LaneKey(flow.id(), lane.id()), p); }
         // Forget runs the (bounded) Flow Log no longer holds; only one manual run is active at a time.
         var logged = log.snapshot().stream().map(FlowExecutionLog.Entry::runId).collect(java.util.stream.Collectors.toSet());
-        runLanes.keySet().retainAll(logged);
+        runLanes.keySet().retainAll(logged); runAccounts.keySet().retainAll(logged);
         for (var input : inputs) runLanes.put(input.runId(), new LaneKey(flow.id(), input.laneId()));
+        for (int i = 0; i < chosen.size(); i++)
+            if (!chosen.get(i).authProfileId().isEmpty()) runAccounts.put(inputs.get(i).runId(), chosen.get(i).authProfileId());
         var order = runMode.getSelectedIndex() == 1 ?ManualLaneRunner.Order.PARALLEL : ManualLaneRunner.Order.ONE_AFTER_ANOTHER;
         cancelled.set(false); setRunning(true); showProgress();
         status(renderStep == null ? "Running ‘" + flow.name() + "’…" : "Running earlier requests, then rendering the selected one (not sent)…");

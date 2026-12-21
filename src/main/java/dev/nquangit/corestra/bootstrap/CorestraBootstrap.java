@@ -447,6 +447,7 @@ public final class CorestraBootstrap {
         watchPanel.setContextSources(watchProbeContexts, manualWatch, manualPanel::watchLaneLabel);
         projectPanel.configureWatches(watchRepository);
         rootPanel.installWatch(watchPanel, api);
+        watchPanel.setPollingListener(note -> rootPanel.viewRail().setAlert("Watch", note));
         rootPanel.installGlobalRetry(new dev.nquangit.corestra.ui.retry.GlobalRetryPanel(settingsRepo), api);
         var logPanel = new dev.nquangit.corestra.ui.log.LogPanel(errorLog,
                 level -> api.persistence().preferences().setString(logLevelPref, level.name()));
