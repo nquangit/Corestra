@@ -1,10 +1,11 @@
 package dev.nquangit.corestra.intel.access;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.nquangit.corestra.access.template.OperationMetadata;
 import dev.nquangit.corestra.access.template.OperationType;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
+import dev.nquangit.corestra.http.graphql.GraphQl;
+import dev.nquangit.corestra.http.graphql.GraphQlOperation;
+import dev.nquangit.corestra.intel.RawHttpMessages;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -33,8 +34,6 @@ public final class OperationClassifier {
             "coupon", "voucher", "promo", "promotion", "gift", "giftcard", "like", "withdrawal", "payment",
             "reward", "otp", "verification", "invite", "invitation", "bonus", "points");
 
-    private final ObjectMapper json = new ObjectMapper();
-
     /**
      * Classifies a request.
      *
@@ -47,14 +46,16 @@ public final class OperationClassifier {
         List<String> pathWords = pathWords(request.pathAndQuery());
         List<String> reasons = new ArrayList<>();
 
-        Boolean graphQlMutation = graphQlMutation(request);
+        List<GraphQlOperation> operations = GraphQl.parseRequest(method, request.pathAndQuery(),
+                RawHttpMessages.header(request.headerLines(), "Content-Type").orElse(""), request.body());
+        Boolean graphQlMutation = graphQlMutation(request, method, operations);
         if (graphQlMutation != null) {
             if (!graphQlMutation) {
-                reasons.add("GraphQL query (no mutation)");
+                reasons.add("GraphQL " + GraphQl.label(operations) + " (no mutation)");
                 return new OperationSuggestion(
                         new OperationMetadata(OperationType.READ_ONLY, false, false, "GraphQL query"), reasons);
             }
-            reasons.add("GraphQL mutation");
+            reasons.add(operations.isEmpty() ? "GraphQL endpoint (unreadable body)" : "GraphQL " + GraphQl.label(operations));
         }
 
         boolean safeMethod = SAFE_METHODS.contains(method) && graphQlMutation == null;
@@ -91,22 +92,14 @@ public final class OperationClassifier {
                         "Inferred: " + (method.isEmpty() ? "state-changing" : method)), reasons);
     }
 
-    private Boolean graphQlMutation(StoredRequestTemplate request) {
+    /** True = a mutation (or an unreadable body on a GraphQL path), false = queries/subscriptions only, null = not GraphQL. */
+    private static Boolean graphQlMutation(StoredRequestTemplate request, String method, List<GraphQlOperation> operations) {
+        if (!operations.isEmpty()) {
+            // A persisted query sent without text has no type: GET is a read, anything else may write.
+            return operations.stream().anyMatch(op -> op.type().equals("mutation") || op.type().isEmpty() && !method.equals("GET"));
+        }
         String path = Objects.requireNonNullElse(request.pathAndQuery(), "").toLowerCase(Locale.ROOT);
-        String body = Objects.requireNonNullElse(request.body(), "").strip();
-        if (!path.contains("graphql") && !body.startsWith("{\"query\"") && !body.startsWith("{\"operationName\"")) {
-            return null;
-        }
-        try {
-            JsonNode root = json.readTree(body);
-            JsonNode query = root == null ? null : root.get("query");
-            if (query == null || !query.isTextual()) {
-                return path.contains("graphql") ? Boolean.TRUE : null;
-            }
-            return query.asText().stripLeading().toLowerCase(Locale.ROOT).startsWith("mutation");
-        } catch (Exception exception) {
-            return path.contains("graphql") ? Boolean.TRUE : null;
-        }
+        return path.contains("graphql") ? Boolean.TRUE : null;
     }
 
     private static List<String> pathWords(String pathAndQuery) {

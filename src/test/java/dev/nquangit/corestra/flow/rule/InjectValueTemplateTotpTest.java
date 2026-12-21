@@ -1,7 +1,7 @@
 package dev.nquangit.corestra.flow.rule;
 
 import dev.nquangit.corestra.http.transform.Totp;
-import dev.nquangit.corestra.manual.ManualRequestTemplate;
+import dev.nquangit.corestra.flow.ManualRequestTemplate;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;

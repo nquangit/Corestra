@@ -258,6 +258,7 @@ final class SessionScopeEditorPanel extends JPanel {
             case HEADER -> "HEADER: header name + value regex, e.g. X-User / ^Alice$ (header must exist)";
             case BODY -> "BODY: request body text, e.g. operation=read";
             case JSON_PATH -> "JSON_PATH: JSONPath in Selector + value regex, e.g. $.user.role / ^admin$ (path must exist)";
+            case GRAPHQL_OPERATION -> "GraphQL operation: regex over \"type name\", e.g. ^mutation UpdateUser$ (empty = any GraphQL request)";
         });
     }
 
