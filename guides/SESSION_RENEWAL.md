@@ -116,7 +116,26 @@ liên tiếp, profile **tạm dừng** login tự động: view **Sessions** hi�
 `Paused after 5 failed logins` (rê chuột để xem lỗi cuối), nút **Retry now** xoá backoff và login ngay,
 icon rail có chấm cảnh báo. Login thủ công thành công, Clear state, Expire now, sửa state hay lưu profile
 cũng xoá backoff. Trạng thái này chỉ ở runtime. Live extract cập nhật giá trị nhưng không kéo dài thời
-hạn: login khi cần vẫn chạy khi TTL của lần login hết. Mọi bước (rule khớp, re-login, auth
+hạn: login khi cần vẫn chạy khi TTL của lần login hết.
+
+**Khi session chưa sẵn sàng** (Live traffic của Auth Provider hoặc profile standalone): profile có login mà
+login khi cần thất bại, đang backoff/tạm dừng và session đã hết hạn, hoặc injection rule thiếu giá trị. Mặc định
+**Corestra response**: Burp nhận `HTTP/1.1 503` với `Corestra: session 'Alice' not ready (…)` và header
+`X-Corestra-Blocked`, không gì tới target, nên identity cũ/đã capture không bao giờ bị gửi đi. **Drop** bỏ request;
+**Send anyway** gửi nguyên trạng (hành vi cũ) kèm WARN. Profile không có login (chỉ inject/extract, vd. General lấy
+token từ traffic Proxy) không bao giờ bị chặn. Session còn hạn vẫn được dùng trong lúc re-login đang backoff.
+
+`X-Corestra-User` trỏ tới user không có profile bật thì **không** rơi về General: request nhận 503 của Corestra
+(`no session for X-Corestra-User: Bob (session 'Bob' is off …)`) và một WARN ghi giá trị header; nếu profile đó đang
+tắt, view **Sessions** hiện nút **Enable**. Mọi bản sao của header đều bị gỡ trước khi gửi.
+
+**Strip captured identity** (Auth Provider → Live traffic, mặc định tắt): trước khi inject session của user liên kết,
+gỡ cookie/header/query của identity lúc capture (tên mà rule của provider đặt và tên session thông dụng như
+`PHPSESSID`, `token`, `Authorization`), nên request capture bằng Alice gửi với Bob không còn mang cookie của Alice.
+Rule của provider inject vào Body JSON, Body form hay Path chỉ chạy trong Access Testing; Session Handler ghi một WARN
+cho mỗi rule như vậy.
+
+Mọi bước (rule khớp, re-login, auth
 flow, gửi lại hay lý do không gửi) ghi vào **Log** dưới trace `L-<message id>` của request. Trang lỗi không bao giờ được dùng làm nguồn cho extraction rule.
 
 Với form có context như mục trên (302 về trang login vì hidden field cũ), chỉ bật gửi lại khi
