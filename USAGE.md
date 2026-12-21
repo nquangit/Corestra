@@ -707,6 +707,12 @@ Race runs can send multiple target requests with configurable concurrency. Use d
 
 Each race batch has a worker-completion deadline. Workers that do not finish before the deadline are cancelled and reported as failed, so a stalled HTTP request cannot block the race coordinator indefinitely.
 
+A race is saved as **one result** in Results: the aggregate verdict, a reason with the 2xx count, and one evidence part per worker ("Worker 3 · iteration 1", request and response) under **Race workers**, followed by the post-check and teardown evidence of the after-batch hooks.
+
+**At most N successful (2xx) request(s)** (race dialog; ticked with N = 1 when the template is marked consumable) decides the aggregate verdict: more 2xx responses than N is **Suspicious** ("possible race condition"), whatever each response's own verdict says, so ten redemptions of a one-time coupon on an ALLOW row no longer show OK. Within the limit the race is OK (Error when a worker got no response). Without a limit the race takes the worst worker verdict (Suspicious, then Error, Review, OK).
+
+Teardown runs for **every scenario the race set up**: with the fresh scenario modes each worker's scenario is torn down (post-checks run once, with the first scenario), and scenarios already set up are torn down when a later setup or an iteration fails.
+
 ## 21. Results and Evidence
 
 The Results panel shows:
