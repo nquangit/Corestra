@@ -66,4 +66,40 @@ class ProjectExtrasExportTest {
         assertEquals(m.valueToTree(read).get("shadow"), m.valueToTree(back).get("shadow"));
         assertNotNull(m.valueToTree(back).get("throttle"));
     }
+
+    @Test void mergeKeepsLocalItemsInsideEachDocument() {
+        var local = doc(Map.of(RetestBaselineStore.STORAGE_KEY, "[{\"id\":\"b1\"},{\"id\":\"b2\"},{\"id\":\"b3\"}]",
+                OwnerDiff.STORAGE_KEY, "[{\"where\":\"HEADER\",\"pattern\":\"Date\"}]"), ProjectSettings.defaults());
+        var file = serializer.readProject(serializer.serializeProject(doc(Map.of(
+                RetestBaselineStore.STORAGE_KEY, "[{\"id\":\"b3\"},{\"id\":\"b9\"}]",
+                OwnerDiff.STORAGE_KEY, "[{\"where\":\"HEADER\",\"pattern\":\"Date\"},{\"where\":\"HEADER\",\"pattern\":\"X-Req\"}]"),
+                ProjectSettings.defaults())));
+        var plan = new ProjectImportService(serializer).plan(file, local, Map.of(ProjectSection.EXTRAS, ProjectImportService.Mode.MERGE));
+
+        assertEquals("[{\"id\":\"b1\"},{\"id\":\"b2\"},{\"id\":\"b3\"},{\"id\":\"b9\"}]",
+                plan.merged().extras().get(RetestBaselineStore.STORAGE_KEY));
+        assertEquals("[{\"where\":\"HEADER\",\"pattern\":\"Date\"},{\"where\":\"HEADER\",\"pattern\":\"X-Req\"}]",
+                plan.merged().extras().get(OwnerDiff.STORAGE_KEY));
+        assertEquals("2 new · 2 unchanged", plan.results().get(ProjectSection.EXTRAS).summary());
+    }
+
+    @Test void undoRefusesAndKeepsTheSnapshotWhenASavedSectionCannotBeRead() {
+        Map<String, String> holder = new java.util.HashMap<>();
+        ProjectImportService.UndoStore undo = new ProjectImportService.UndoStore() {
+            @Override public String load() { return holder.get("u"); }
+            @Override public void save(String snapshot) { holder.put("u", snapshot); }
+            @Override public void clear() { holder.remove("u"); }
+        };
+        holder.put("u", "{\"at\":1,\"sections\":[\"EXTRAS\",\"WATCHES\"],\"project\":{\"schemaVersion\":1,"
+                + "\"extras\":{},\"watches\":\"not a list\"}}");
+        java.util.List<java.util.Set<ProjectSection>> writes = new java.util.ArrayList<>();
+        ProjectImportService.Workspace workspace = new ProjectImportService.Workspace() {
+            @Override public ProjectDocument current() { return doc(Map.of(), ProjectSettings.defaults()); }
+            @Override public void write(ProjectDocument document, java.util.Set<ProjectSection> sections) { writes.add(sections); }
+        };
+        var failure = assertThrows(IllegalStateException.class, () -> new ProjectImportService(serializer).undo(workspace, undo));
+        assertTrue(failure.getMessage().contains(ProjectSection.WATCHES.label()), failure.getMessage());
+        assertTrue(writes.isEmpty(), "nothing is written");
+        assertNotNull(holder.get("u"), "the snapshot is kept");
+    }
 }

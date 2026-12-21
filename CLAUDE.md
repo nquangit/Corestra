@@ -642,7 +642,7 @@ preferences in `preferences()`; `lastResponseRaw` is Base64. Access document wri
 than `AccessWorkspaceProjectRepository.STORED_TEXT_CAP` (256 K chars) are cut with a marker in the stored JSON only. Project import/export
 (`ProjectSerializer`) must keep secret sanitization (`FlowExportSanitizer`); no new secrecy/masking features (user decision
 2026-12-21). Import = `ProjectSerializer.readProject`
-(per-`ProjectSection` errors, never defaults; section `EXTRAS` = the documents under `ProjectSection.EXTRA_KEYS` — owner-diff and Manual compare ignore rules, retest baselines — a file can write no other key) → `persistence.ProjectImportService.plan` (Keep/Merge/Replace per section on
+(per-`ProjectSection` errors, never defaults; section `EXTRAS` = the documents under `ProjectSection.EXTRA_KEYS` — owner-diff and Manual compare ignore rules, retest baselines — a file can write no other key; Merge merges inside each document by id, else equal content; undo refuses, keeping the snapshot, when a saved section cannot be read) → `persistence.ProjectImportService.plan` (Keep/Merge/Replace per section on
 canonical FULL trees; items match by id/map key, `name` for transform groups, `resultId` for evidence; values are written as the
 file has them, `<redacted>` placeholders are only counted for a preview warning; a colliding flow with other content becomes a copy and one id map rewrites every equal text in the
 file) → `apply` (snapshot to `ProjectDataMaintenanceService.importUndo()` = key `corestra.import.undo`, writes back on failure)
