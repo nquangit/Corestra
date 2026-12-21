@@ -2,7 +2,7 @@ package dev.nquangit.corestra.ui.access;
 
 import dev.nquangit.corestra.auth.AuthProfile;
 import dev.nquangit.corestra.auth.AuthProvider;
-import dev.nquangit.corestra.ui.component.UniqueLabels;
+import dev.nquangit.corestra.util.UniqueLabels;
 
 import javax.swing.DefaultListSelectionModel;
 import javax.swing.ListModel;

@@ -27,6 +27,8 @@ public final class TotpReplayGuard {
     private static long wakeGeneration;
     /** Set while a render-only step is prepared: its codes are never sent, so they reserve nothing and never wait. */
     private static final ThreadLocal<Boolean> PREVIEW = ThreadLocal.withInitial(() -> false);
+    /** Windows a send path reserved before taking a lock (secret → send time); {@link #sendTime} returns them as is. */
+    private static final ThreadLocal<java.util.Map<String, Long>> RESERVED = new ThreadLocal<>();
 
     private TotpReplayGuard() { }
 
@@ -72,6 +74,17 @@ public final class TotpReplayGuard {
         finally { PREVIEW.set(previous); }
     }
 
+    /**
+     * Runs {@code action} on this thread with windows already reserved by {@link #sendTime} (secret → send time), e.g.
+     * before a profile lock: renders inside it use those times and neither wait nor reserve again.
+     */
+    public static <T> T withReserved(java.util.Map<String, Long> reserved, java.util.function.Supplier<T> action) {
+        java.util.Map<String, Long> previous = RESERVED.get();
+        RESERVED.set(reserved);
+        try { return action.get(); }
+        finally { RESERVED.set(previous); }
+    }
+
     /** Wakes every current waiter so it sends with the code valid at wake time. */
     public static void sendNow() {
         long nowMillis = System.currentTimeMillis();
@@ -106,6 +119,9 @@ public final class TotpReplayGuard {
      * Invalid secrets pass through so {@link Totp#code(String, long)} keeps its established error.
      */
     public static long sendTime(String secretOrUri, long nowMillis) {
+        java.util.Map<String, Long> reserved = RESERVED.get();
+        Long reservedAt = reserved == null ? null : reserved.get(secretOrUri);
+        if (reservedAt != null) return reservedAt;
         if (!guarded(secretOrUri)) return nowMillis;
         Parsed parsed = parsed(secretOrUri);
         if (parsed == null) return nowMillis;
