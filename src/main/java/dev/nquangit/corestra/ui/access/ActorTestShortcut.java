@@ -161,6 +161,7 @@ public final class ActorTestShortcut {
                         CorestraLog.info(CorestraLog.Area.ACCESS, TITLE, "Testing " + plan.template().name() + " as "
                                 + plan.rows().size() + " actor(s)", String.join("\n", plan.notes()));
                         publish(() -> view.addPlan(plan));
+                        Map<String, AccessTestResult> ran = new java.util.LinkedHashMap<>();
                         for (AccessTestCase row : plan.rows()) {
                             AccessTestResult result;
                             try {
@@ -169,8 +170,13 @@ public final class ActorTestShortcut {
                                 publish(() -> view.problem(row.name() + ": " + failure.getMessage()));
                                 continue;
                             }
+                            ran.put(row.id(), result);
                             publish(() -> view.update(row, result));
                         }
+                        // As a plan run does: a denial only counts while the owner baseline got through.
+                        controller.reconcileBaselines(ran).forEach((rowId, adjusted) -> plan.rows().stream()
+                                .filter(row -> row.id().equals(rowId)).findFirst()
+                                .ifPresent(row -> publish(() -> view.update(row, adjusted))));
                     }
                 }
                 return null;

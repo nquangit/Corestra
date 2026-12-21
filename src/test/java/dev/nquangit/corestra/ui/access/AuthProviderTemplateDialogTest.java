@@ -40,6 +40,30 @@ class AuthProviderTemplateDialogTest {
     }
 
     @Test
+    void sessionLostIs401OnlyUnless403IsTicked() {
+        AuthProviderTemplateDialog dialog = new AuthProviderTemplateDialog(null);
+        dialog.tokenUrl.setText("https://idp/token");
+        assertEquals(List.of("401"), dialog.generate().provider().failureRules().stream()
+                .map(rule -> rule.expression()).toList());
+        dialog.sessionLostOn403.setSelected(true);
+        assertEquals(List.of("401", "403"), dialog.generate().provider().failureRules().stream()
+                .map(rule -> rule.expression()).toList());
+    }
+
+    @Test
+    void discoveredEndpointsOnAnotherHostShowAWarning() {
+        AuthProviderTemplateDialog dialog = new AuthProviderTemplateDialog(null);
+        dialog.applyDiscovered("https://idp.example/.well-known/openid-configuration",
+                new dev.nquangit.corestra.auth.template.OidcDiscovery.Endpoints("", "https://idp.example/token", ""));
+        assertEquals(" ", dialog.error.getText());
+        dialog.applyDiscovered("https://idp.example/.well-known/openid-configuration",
+                new dev.nquangit.corestra.auth.template.OidcDiscovery.Endpoints("", "https://evil.test/token",
+                        "https://idp.example/auth"));
+        assertEquals("https://evil.test/token", dialog.tokenUrl.getText());
+        assertTrue(dialog.error.getText().contains("evil.test") && dialog.error.getText().contains("idp.example"));
+    }
+
+    @Test
     void saveTemplateAddsFlowsBeforeSavingTheProviderThatReferencesThem() {
         InMemoryAccessRepository repository = new InMemoryAccessRepository();
         AtomicInteger ids = new AtomicInteger();

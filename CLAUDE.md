@@ -193,7 +193,7 @@ everything and registers tabs, context menus, the session-handling action and HT
   global): Burp menu "Open this WebSocket as actors…" on one HTTP upgrade request (`ActorSockets.isUpgrade`) and in WebSocket
   history/editors (`CorestraContextMenuProvider.provideMenuItems(WebSocketContextMenuEvent)` → `upgradeRequest()`), wired in
   bootstrap via `setWebSocketActors`. Per actor the bootstrap's shared `ShadowPreparer` renders the upgrade request, then
-  `api.websockets().createWebSocket(HttpRequest)` (whole request: custom headers OK); Send to all = text message to every open
+  `api.websockets().createWebSocket(HttpRequest)` (whole request: custom headers OK) inside `CorestraTrafficOrigin.send` (Burp runs the upgrade through the HTTP handlers, so it must be Corestra-origin); close = `ExtensionWebSocket.close()`; Send to all = text message to every open
   socket; per-actor log (2,000 msgs, 64 K chars, binary as hex), memory only; drawer close = sockets closed. Montoya registers the
   message handler after the socket exists (a message pushed in that instant can be missed). Log area `WEBSOCKET`.
 - `GlobalRetryHttpHandler` (**Global Retry** rail view, `ui.retry.GlobalRetryPanel`; ordered profiles (tab strip `ui.component.RecordTabs`, leftmost first; empty → `EmptyStateCard`; explicit Save) → rules → AND/OR condition groups in `ProjectSettings.retry`, `http.retry`) is registered first among live
@@ -332,7 +332,7 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
 Deterministic, explainable heuristics only — no LLM, never sends traffic, reads captured data.
 - GraphQL (`http.graphql.GraphQl`, shared): `parse(contentType, body)` / `parseRequest(method, target, contentType, body)` →
   `GraphQlOperation` (type, name, root fields + alias + span, variable names, variables, envelope, batch index); JSON object, batch
-  array, `application/graphql`, GET `?query=`, persisted queries; hand tokenizer, never throws (malformed = empty), 1 MiB cap. Label
+  array, `application/graphql`, GET `?query=`, persisted queries; hand tokenizer, never throws (malformed = empty; StackOverflowError caught as a backstop), caps 1 MiB / 50,000 tokens / nesting 64 (inline fragments, spread chains). Label
   `mutation UpdateUser` / `query a,b` / `operation Name` is what `SessionCriterionType.GRAPHQL_OPERATION` and
   `MatchType.GRAPHQL_OPERATION` regexes see (empty = any GraphQL; the session criterion parses the body of every live request it
   checks). `ManualRequestIdentity.stepLabel/describe` (Compare Step column, "GraphQL operation" identity fact); `OperationClassifier`
@@ -368,7 +368,7 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   `AccessUiController.retestEntry/retestEntries`; `RetestBaseline` saved append-only by `RetestBaselineStore` (key
   `corestra.access.retest.baselines`, `StoredJson` + `Quarantine`); `RetestComparison.compare` lists FIXED/REGRESSED (verdict
   rank OK < Review < Suspicious) / CHANGED (status class, owner summary, unranked verdicts). UI `ui.access.RetestActions`
-  (Results "Retest ▾", drawer of moved rows; finding draft "Retest this finding" appends `outcomeMarkdown` and saves the draft).
+  (Results "Retest ▾", drawer of moved rows; finding draft "Retest this finding" reruns the owner row first, appends `outcomeMarkdown` and saves the draft). Rows run one by one outside a plan (Retest, "Test as other actors") go through `AccessUiController.reconcileBaselines` like `AccessPlanRunner`.
 - JWT expiry planning: `http.transform.JwtExpiry` (static toggle, pref `corestra.jwt.expiryPlanning`, default on) — `refreshAt(extractedValues, now)`
   reads `exp`/`iat` of JWTs in values an enabled injection rule references (`referencedValues`); `combine` only shortens `SessionState`/`AuthState` expiresAt (standalone auth in SessionManager,
   `AuthManager.updateAuthState`, skipped when provider expiry is 0 = auth every target); tokens due < 10 s are ignored (login-loop guard).
@@ -383,7 +383,10 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
 - Auth Provider templates: `auth.template.OAuthTemplates` (client credentials, password, rotating refresh token, auth code
   + PKCE cookie/paste) generate a provider + Flowise flows (token request = inject rules, provider values = flow default
   variables overridden by same-named credentials); UI `AuthProviderTemplateDialog` (+ menu), discovery `OidcDiscovery` via
-  `AccessUiController.setUrlFetcher`. Interactive prompts render `{{…}}` (`InjectionService.renderedPrompt`).
+  `AccessUiController.setUrlFetcher` (cross-host endpoints → `OidcDiscovery.crossHostWarning`). Interactive prompts render
+  `{{…}}` (`InjectionService.renderedPrompt`). "Session lost" defaults are 401 only (templates opt into 403,
+  `AuthFailureRule.defaultSessionLost`, rule editor presets); `TargetSender.deadSession` ignores a 403 matched only by
+  STATUS_CODE rules on DENY/READ_ONLY rows.
 - Whoami (`auth.AuthWhoami` on `AuthProvider.whoami`, absent = none; request + success rules, no rule = 2xx): the Access
   pre-run actor check (`SingleAccessTestRunner.unusableActors`) sends it instead of the validate flow (relogin once);
   `SingleAccessTestRunner.whoami/checkWhoami` + drawer section Check > Whoami ("▶ Check now as", `AccessUiController.checkWhoami`,
@@ -639,7 +642,7 @@ preferences in `preferences()`; `lastResponseRaw` is Base64. Access document wri
 than `AccessWorkspaceProjectRepository.STORED_TEXT_CAP` (256 K chars) are cut with a marker in the stored JSON only. Project import/export
 (`ProjectSerializer`) must keep secret sanitization (`FlowExportSanitizer`); no new secrecy/masking features (user decision
 2026-12-21). Import = `ProjectSerializer.readProject`
-(per-`ProjectSection` errors, never defaults; section `EXTRAS` = the documents under `ProjectSection.EXTRA_KEYS` — owner-diff and Manual compare ignore rules, retest baselines — a file can write no other key) → `persistence.ProjectImportService.plan` (Keep/Merge/Replace per section on
+(per-`ProjectSection` errors, never defaults; section `EXTRAS` = the documents under `ProjectSection.EXTRA_KEYS` — owner-diff and Manual compare ignore rules, retest baselines — a file can write no other key; Merge merges inside each document by id, else equal content; undo refuses, keeping the snapshot, when a saved section cannot be read) → `persistence.ProjectImportService.plan` (Keep/Merge/Replace per section on
 canonical FULL trees; items match by id/map key, `name` for transform groups, `resultId` for evidence; values are written as the
 file has them, `<redacted>` placeholders are only counted for a preview warning; a colliding flow with other content becomes a copy and one id map rewrites every equal text in the
 file) → `apply` (snapshot to `ProjectDataMaintenanceService.importUndo()` = key `corestra.import.undo`, writes back on failure)

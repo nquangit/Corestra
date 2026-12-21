@@ -92,6 +92,41 @@ class ActorSocketsTest {
     }
 
     @Test
+    void closingWhileConnectingClosesSocketsThatOpenAfterwards() {
+        List<String> opened = new ArrayList<>();
+        AtomicInteger closes = new AtomicInteger();
+        ActorSockets[] holder = new ActorSockets[1];
+        holder[0] = new ActorSockets((actorId, original) -> original, (request, listener) -> {
+            opened.add("x");
+            holder[0].close(); // the drawer closes while this upgrade is in flight
+            return new ActorSockets.Connection() {
+                @Override public void send(String text) { }
+                @Override public void close() { closes.incrementAndGet(); }
+            };
+        }, id -> id, Clock.systemUTC());
+        holder[0].connect(UPGRADE, List.of("alice", "bob"));
+        assertEquals(1, opened.size(), "no further actor is opened after close");
+        assertEquals(1, closes.get(), "the socket that opened after close is closed");
+        assertTrue(holder[0].lanes().stream().allMatch(lane -> lane.state() == ActorSockets.State.CLOSED),
+                holder[0].lanes().stream().map(l -> l.state().toString()).toList().toString());
+        assertEquals(0, holder[0].send("x"));
+    }
+
+    @Test
+    void socketClosedDuringOpenStaysClosed() {
+        ActorSockets sockets = new ActorSockets((actorId, original) -> original, (request, listener) -> {
+            listener.closed(); // server hangs up before open() returns
+            return new ActorSockets.Connection() {
+                @Override public void send(String text) { throw new AssertionError("closed socket used"); }
+                @Override public void close() { }
+            };
+        }, id -> id, Clock.systemUTC());
+        sockets.connect(UPGRADE, List.of("alice"));
+        assertEquals(ActorSockets.State.CLOSED, sockets.lanes().getFirst().state());
+        assertEquals(0, sockets.send("x"));
+    }
+
+    @Test
     void recognisesUpgradeRequests() {
         assertTrue(ActorSockets.isUpgrade(UPGRADE.headers()));
         assertTrue(ActorSockets.isUpgrade(List.of("upgrade:  WebSocket")));

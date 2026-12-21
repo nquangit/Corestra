@@ -68,9 +68,9 @@ class LiveTrafficSetupTest {
     }
 
     @Test
-    void defaultSessionLostRulesAre401And403() {
+    void defaultSessionLostRuleIs401Only() {
         List<AuthFailureRule> rules = AuthFailureRule.defaultSessionLost();
-        assertEquals(List.of("401", "403"), rules.stream().map(AuthFailureRule::expression).toList());
+        assertEquals(List.of("401"), rules.stream().map(AuthFailureRule::expression).toList(), "403 is opt-in");
         assertTrue(rules.stream().allMatch(rule -> rule.enabled() && rule.type() == AuthRuleType.STATUS_CODE));
         assertEquals(rules, LinkedSessionAuthTest.provider().withFailureRules(rules).failureRules());
     }

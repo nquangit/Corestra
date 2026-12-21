@@ -37,6 +37,26 @@ class RetestActionsTest {
     }
 
     @Test
+    void rowsRunOneByOneAreReconciledAgainstTheirOwnerBaseline() {
+        InMemoryAccessRepository repository = new InMemoryAccessRepository();
+        repository.saveTestCase(row("owner", ExpectedResult.ALLOW));
+        repository.saveTestCase(row("attacker", ExpectedResult.DENY));
+        save(repository, "owner", Verdict.SUSPICIOUS, "HTTP/1.1 404 Not Found\r\n\r\n");
+        save(repository, "attacker", Verdict.OK, "HTTP/1.1 403 Forbidden\r\n\r\n");
+        AccessUiController controller = new AccessUiController(repository);
+        java.util.Map<String, AccessTestResult> batch = new java.util.LinkedHashMap<>();
+        batch.put("owner", repository.results().stream().filter(r -> r.testCaseId().equals("owner")).findFirst().orElseThrow());
+        batch.put("attacker", repository.results().stream().filter(r -> r.testCaseId().equals("attacker")).findFirst().orElseThrow());
+
+        java.util.Map<String, AccessTestResult> adjusted = controller.reconcileBaselines(batch);
+
+        assertEquals(java.util.Set.of("attacker"), adjusted.keySet());
+        AccessTestResult saved = controller.resultHistory("attacker").getFirst();
+        assertEquals(Verdict.REVIEW, saved.verdict(), "a denial does not count while the owner baseline failed");
+        assertEquals("HTTP/1.1 403 Forbidden\r\n\r\n", controller.evidenceByResultId(saved.id()).orElseThrow().responseRaw());
+    }
+
+    @Test
     void summaryCountsOutcomesAndSkippedRows() {
         RetestEntry before = new RetestEntry("a", "a", "r1", Verdict.SUSPICIOUS, 200, "");
         RetestBaseline baseline = new RetestBaseline("b", "Before", 1L,

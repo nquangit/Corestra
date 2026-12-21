@@ -85,7 +85,7 @@ final class AuthOutcomeRows {
         return new Row(cells, id, original, cells);
     }
 
-    /** A new row (status 200 for success, status in 401,403 for failure) with a fresh id. */
+    /** A new row (status 200 for success, status 401 for failure) with a fresh id. */
     static Row blank(boolean success) {
         return new Row(new Cells(true, 0, AuthRuleType.STATUS_CODE, "", defaultOperator(AuthRuleType.STATUS_CODE, success),
                 defaultValue(AuthRuleType.STATUS_CODE, success), false, false, AuthRuleScope.ANY),
@@ -179,7 +179,7 @@ final class AuthOutcomeRows {
 
     static String defaultValue(AuthRuleType type, boolean success) {
         return switch (type) {
-            case STATUS_CODE -> success ? "200" : "401,403";
+            case STATUS_CODE -> success ? "200" : "401";
             case BODY_LENGTH -> "0";
             default -> "";
         };
