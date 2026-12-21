@@ -31,14 +31,20 @@ public final class RegexExtractor {
 
         Pattern compiled;
         try {
-            compiled = Pattern.compile(pattern);
+            compiled = dev.nquangit.corestra.http.Regexes.compile(pattern, 0);
         } catch (PatternSyntaxException e) {
             return ExtractionResult.failure(targetVariable,
                     "Invalid regex pattern: " + e.getMessage());
         }
 
-        Matcher matcher = compiled.matcher(input);
-        if (!matcher.find()) {
+        Matcher matcher = compiled.matcher(dev.nquangit.corestra.http.Regexes.bounded(input));
+        boolean found;
+        try {
+            found = matcher.find();
+        } catch (dev.nquangit.corestra.http.Regexes.Timeout timeout) {
+            return ExtractionResult.failure(targetVariable, "Pattern '" + pattern + "' " + timeout.getMessage());
+        }
+        if (!found) {
             return ExtractionResult.failure(targetVariable,
                     "Pattern '" + pattern + "' did not match");
         }
