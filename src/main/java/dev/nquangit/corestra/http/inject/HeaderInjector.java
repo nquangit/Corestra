@@ -38,6 +38,9 @@ public final class HeaderInjector {
         Objects.requireNonNull(headerName, "headerName");
         Objects.requireNonNull(value, "value");
         Objects.requireNonNull(strategy, "strategy");
+        if (hasLineBreak(headerName) || hasLineBreak(value)) {
+            throw new IllegalArgumentException("Header name and value must not contain line breaks");
+        }
 
         String normalizedName = headerName.strip();
         String newLine = normalizedName + ": " + value;
@@ -77,6 +80,10 @@ public final class HeaderInjector {
             result.add(newLine);
         }
         return result;
+    }
+
+    private static boolean hasLineBreak(String value) {
+        return value.indexOf('\r') >= 0 || value.indexOf('\n') >= 0;
     }
 
     /**
