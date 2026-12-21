@@ -707,7 +707,7 @@ public final class CorestraBootstrap {
                 java.util.Map.of(), dev.nquangit.corestra.variable.RenderMode.STRICT), injectionService,
                 new AuthInjectionRuleRenderer());
         // "Open this WebSocket as actors…": the upgrade request rendered per actor like a Shadow replay, sockets via Burp.
-        var webSocketConnector = new dev.nquangit.corestra.websocket.MontoyaSocketConnector(api);
+        var webSocketConnector = new dev.nquangit.corestra.websocket.MontoyaSocketConnector(api, trafficOrigin);
         // Sockets still open at unload (a drawer left open, a Connect in flight) are closed with the extension.
         java.util.Set<dev.nquangit.corestra.websocket.ActorSockets> liveSockets = java.util.concurrent.ConcurrentHashMap.newKeySet();
         registry.registerCloseable(() -> liveSockets.forEach(dev.nquangit.corestra.websocket.ActorSockets::close));
