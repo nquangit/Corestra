@@ -74,6 +74,7 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
     private final Consumer<SessionProfileChangeEvent> listener = event -> scheduleRefresh();
     private final Timer refreshSoon = new Timer(250, event -> refreshIfIdle());
     private final Timer clock = new Timer(30_000, event -> refreshIfIdle());
+    private JScrollPane scroll;
     private Consumer<String> alertListener;
     private JPanel liveBar;
     private dev.nquangit.corestra.ui.component.SegmentedControl<String> pages;
@@ -91,11 +92,17 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
         refreshSoon.setRepeats(false);
         add(buildLiveBar(), BorderLayout.NORTH);
         rows.setLayout(new BoxLayout(rows, BoxLayout.Y_AXIS));
-        JPanel top = new JPanel(new BorderLayout()); // rows stay at the top instead of stretching
+        // Rows stay at the top instead of stretching, and always fit the width: long texts shrink, never the switch.
+        JPanel top = new dev.nquangit.corestra.ui.component.WidthTrackingPanel(new BorderLayout());
         top.add(rows, BorderLayout.NORTH);
         JScrollPane scroll = new JScrollPane(top);
         scroll.setBorder(BorderFactory.createEmptyBorder());
         scroll.getVerticalScrollBar().setUnitIncrement(16);
+        scroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        scroll.getViewport().addComponentListener(new java.awt.event.ComponentAdapter() {
+            @Override public void componentResized(java.awt.event.ComponentEvent event) { fitRows(); }
+        });
+        this.scroll = scroll;
         add(scroll, BorderLayout.CENTER);
         sessions.addProfileChangeListener(listener);
         // "12 min left" only needs a tick while someone can see it.
@@ -171,7 +178,7 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
                 + "Testing sends are not affected. Saved with the project."));
         liveSwitch.addActionListener(event -> setLive(liveSwitch.isSelected()));
         liveNote.setForeground(UiPalette.muted());
-        JPanel bar = liveBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        JPanel bar = liveBar = new JPanel(new dev.nquangit.corestra.ui.component.WrapLayout(FlowLayout.LEFT, 8, 4));
         bar.add(liveSwitch);
         bar.add(liveNote);
         bar.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, UiPalette.hairline()));
@@ -229,8 +236,14 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
                 rows.add(row);
             }
         }
+        fitRows();
         rows.revalidate();
         rows.repaint();
+    }
+
+    private void fitRows() {
+        int width = scroll == null ? 0 : scroll.getViewport().getWidth();
+        if (width > 0) rowsById.values().forEach(row -> row.fit(width));
     }
 
     /** "Enable Bob's session?": live requests named a profile that is off; Corestra answered them instead of sending. */
@@ -308,6 +321,10 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
         return rowsById.get(profileId).pill;
     }
 
+    JLabel detailLabel(String profileId) {
+        return rowsById.get(profileId).detail;
+    }
+
     JCheckBox liveSwitch() {
         return liveSwitch;
     }
@@ -329,12 +346,21 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
 
     /** One profile. */
     private final class Row extends JPanel {
+        /** Room the avatar, name, pill and detail keep before the actions move below them. */
+        private static final int TEXT_WIDTH = 340;
+        private static final int BIND_WIDTH = 220;
         final SessionProfile profile;
         final JCheckBox enabled = new dev.nquangit.corestra.ui.component.SwitchBox();
         final JLabel name = new JLabel();
         final StatusPill pill;
         final JComboBox<SessionBinds.Choice> bind = new JComboBox<>();
+        /** Bind, Auth, Open…: beside the text, or on their own line below it when the view is narrow. */
+        private final JPanel actions = line();
+        /** What stays at the right edge at every width: Retry now and the switch. */
+        private final JPanel edge = line();
+        private final JLabel detail;
         private boolean updating;
+        private boolean narrow;
         private JButton retry;
 
         Row(SessionProfile profile, long now) {
@@ -362,33 +388,33 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
                     .orElseGet(() -> status(profile, sessions.effectivelyEnabled(profile), sessions.stateSnapshot(profile.id()), now));
             pill = new StatusPill(status.text(), status.tone());
             health.ifPresent(h -> pill.setToolTipText(Tooltips.text("Last problem: " + h.lastProblem())));
+            pill.setMinimumSize(pill.getPreferredSize());
             name.setText(profile.name()); // pill and ⇄ combo already show "no user" and the bind
             name.setFont(name.getFont().deriveFont(Font.BOLD));
             if (!profile.enabled()) name.setForeground(UiPalette.muted());
-            JPanel first = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-            first.setOpaque(false);
+            name.setMinimumSize(new Dimension(0, name.getPreferredSize().height)); // a long name gives way to the pill
+            name.setToolTipText(Tooltips.text(profile.name()));
+            JPanel first = line();
             first.add(name);
             first.add(pill);
             String detailText = detail(sessions.linkedAuthProviderName(profile.linkedAuthProfileId()), profile.linkedMode(),
                     sessions.lastAuthChange(profile.id()));
-            JLabel second = new JLabel(ChooserPopup.clip(detailText, 90));
+            JLabel second = detail = new JLabel(ChooserPopup.clip(detailText, 90)); // the label cuts it further to fit
             second.setToolTipText(Tooltips.text(detailText));
             second.setForeground(UiPalette.muted());
-            second.setBorder(BorderFactory.createEmptyBorder(2, 6, 0, 0));
+            second.setBorder(BorderFactory.createEmptyBorder(2, 0, 0, 0));
             JPanel text = new JPanel(new BorderLayout());
             text.setOpaque(false);
             text.add(first, BorderLayout.NORTH);
             text.add(second, BorderLayout.CENTER);
             add(text, BorderLayout.CENTER);
 
-            JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
-            actions.setOpaque(false);
             addBind(actions);
             if (health.isPresent()) {
                 retry = StyledButton.danger("Retry now");
                 retry.setToolTipText("Clear the backoff and log in now");
                 retry.addActionListener(event -> retryNow());
-                actions.add(retry);
+                edge.add(retry);
             }
             JButton auth = StyledButton.neutral("▶ Auth ▾");
             auth.setToolTipText("Run one auth action now (Run Auth Now ▾ in Session Handler)");
@@ -405,8 +431,36 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
                 live.addActionListener(event -> liveTraffic.accept(live, profile.linkedAuthProfileId()));
                 actions.add(live);
             }
-            actions.add(enabled); // the switch sits at the right edge, as on the Authentication cards
-            add(actions, BorderLayout.EAST);
+            edge.add(enabled); // the switch sits at the right edge, as on the Authentication cards
+            JPanel right = new JPanel(new BorderLayout(4, 0));
+            right.setOpaque(false);
+            right.add(actions, BorderLayout.CENTER);
+            right.add(edge, BorderLayout.EAST);
+            add(right, BorderLayout.EAST);
+        }
+
+        /** Children in one line that shrink to their minimum sizes instead of running over the edge. */
+        private static JPanel line() {
+            JPanel line = new JPanel() {
+                @Override
+                public Component add(Component child) {
+                    if (getComponentCount() > 0) super.add(javax.swing.Box.createHorizontalStrut(4));
+                    return super.add(child);
+                }
+            };
+            line.setLayout(new BoxLayout(line, BoxLayout.X_AXIS));
+            line.setOpaque(false);
+            return line;
+        }
+
+        /** Moves the actions below the text when {@code width} leaves the text less than {@link #TEXT_WIDTH}. */
+        void fit(int width) {
+            boolean below = width - actions.getPreferredSize().width - edge.getPreferredSize().width < TEXT_WIDTH;
+            if (below == narrow) return;
+            narrow = below;
+            if (below) add(actions, BorderLayout.SOUTH);
+            else ((JPanel) edge.getParent()).add(actions, BorderLayout.CENTER);
+            revalidate();
         }
 
         @Override
@@ -422,6 +476,7 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
                 JLabel used = new JLabel("⇄ used by " + ChooserPopup.clip(String.join(", ", users), 30));
                 used.setToolTipText(Tooltips.text(String.join(", ", users) + " send their requests with this session. "
                         + "Release them in Session Handler or from their own row."));
+                used.setMinimumSize(new Dimension(0, used.getPreferredSize().height));
                 actions.add(used);
                 return;
             }
@@ -449,6 +504,10 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
             bind.addActionListener(event -> pickBind());
             JLabel arrow = new JLabel("⇄");
             arrow.setForeground(target.isEmpty() ? UiPalette.muted() : UiPalette.Tone.WARN.foreground());
+            Dimension size = bind.getPreferredSize();
+            bind.setPreferredSize(new Dimension(Math.min(size.width, BIND_WIDTH), size.height)); // long names must not widen the row
+            bind.setMaximumSize(bind.getPreferredSize());
+            bind.setMinimumSize(new Dimension(60, size.height));
             actions.add(arrow);
             actions.add(bind);
             if (!target.isEmpty()) {
