@@ -453,6 +453,8 @@ public final class RuleEditorDialog extends JDialog {
             }
         });
 
+        // A theme switch rebuilds the text area without its highlights.
+        dev.nquangit.corestra.ui.component.ThemeChanges.onChange(live, () -> { if (live.isShowing()) liveTest.restart(); });
         liveTest.addActionListener(event -> { if (testRegexButton.isEnabled() && live.isShowing()) testRegexButton.doClick(); });
 
         JButton okButton = StyledButton.primary("OK");
@@ -869,7 +871,8 @@ public final class RuleEditorDialog extends JDialog {
                         isVariable ? selectedVariableKey(sourceKeyCombo) : "", isVariable ? "" : staticValueField.getText(),
                         strategyCombo.getSelected(), transformLines(transformsArea.getText()), null, null);
             } catch (IllegalArgumentException invalid) {
-                injectStatus.setText("Incomplete rule: " + invalid.getMessage());
+                injectStatus.setText(selectorField.isVisible() && selectorField.getText().isBlank()
+                        ? "Enter the target's name or path to preview the rule." : "Incomplete rule: " + invalid.getMessage());
                 resultLine.show(injectStatus.getText(), UiPalette.Tone.MUTED);
                 return;
             }
@@ -898,6 +901,7 @@ public final class RuleEditorDialog extends JDialog {
             }.execute();
         });
         Runnable schedulePreview = () -> { if (live.isShowing()) injectTimer.restart(); };
+        dev.nquangit.corestra.ui.component.ThemeChanges.onChange(live, schedulePreview);
         targetCombo.addActionListener(event -> schedulePreview.run());
         sourceTypeCombo.addChangeListener(value -> schedulePreview.run());
         strategyCombo.addChangeListener(value -> schedulePreview.run());

@@ -23,6 +23,28 @@ class ChipFieldTest {
     }
 
     @Test
+    void chipsThatWrapPastTheirHeightAskForASecondLayout() throws Exception {
+        ChipField chips = ChipField.toggle(List.of("Proxy", "Repeater", "Scanner", "Intruder", "Extensions"));
+        new javax.swing.JPanel(null).add(chips);
+        int row = chips.getPreferredSize().height;
+        List<Component> laidOutAgain = new ArrayList<>();
+        SwingUtilities.invokeAndWait(() -> {
+            javax.swing.RepaintManager before = javax.swing.RepaintManager.currentManager(chips);
+            javax.swing.RepaintManager.setCurrentManager(new javax.swing.RepaintManager() {
+                @Override public void addInvalidComponent(javax.swing.JComponent component) { laidOutAgain.add(component); }
+            });
+            chips.setBounds(0, 0, 2000, row);
+            SwingUtilities.invokeLater(() -> {
+                assertFalse(laidOutAgain.contains(chips), "one row fits");
+                chips.setBounds(0, 0, 120, row);
+                SwingUtilities.invokeLater(() -> javax.swing.RepaintManager.setCurrentManager(before));
+            });
+        });
+        for (int i = 0; i < 3; i++) SwingUtilities.invokeAndWait(() -> { });
+        assertTrue(laidOutAgain.contains(chips), "the chips need more rows at this width");
+    }
+
+    @Test
     void toggleChipsFollowOptionOrderAndNotifyOnClick() {
         ChipField field = ChipField.toggle(List.of("GET", "HEAD", "POST")).casing(ChipValues.Case.UPPER);
         List<List<String>> events = new ArrayList<>();

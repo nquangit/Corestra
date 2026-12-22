@@ -300,6 +300,7 @@ public final class ViewRail extends JPanel {
         Drawer.Live live = item.live();
         if (live != null) host.forceClose(live);
         item.elsewhere = Objects.requireNonNull(focus, "focus");
+        host.refreshIfStale(item.view); // off screen during a theme switch, as a drawer's content is
         relayout();
         return item.view;
     }

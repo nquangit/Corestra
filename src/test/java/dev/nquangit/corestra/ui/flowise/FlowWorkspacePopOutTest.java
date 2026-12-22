@@ -135,7 +135,10 @@ class FlowWorkspacePopOutTest {
             rail.show(FlowWorkspacePanel.TARGET_VIEW);
             assertTrue(rail.shown(FlowWorkspacePanel.TARGET_VIEW));
 
+            workspace.triggerView.putClientProperty("corestra.drawer.lookAndFeel", new Object()); // as if last shown before a theme switch
             workspace.popOut();
+            assertSame(javax.swing.UIManager.getLookAndFeel(), workspace.triggerView.getClientProperty("corestra.drawer.lookAndFeel"),
+                    "rebuilt under the current theme before the window shows it");
             assertEquals(List.of("Rules", "If/Then", "Trigger", "Target"), titles(tabs));
             assertFalse(host.holdsDrawers(), "its drawer closed: a view is in one place");
             rail.toggle(FlowWorkspacePanel.TRIGGER_VIEW);

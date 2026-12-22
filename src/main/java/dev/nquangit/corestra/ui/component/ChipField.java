@@ -222,6 +222,14 @@ public final class ChipField extends JPanel {
                 height + in.top + in.bottom + layout.getVgap() * 2);
     }
 
+    /** The height follows the width, which is known only now: a row too many for this height asks for a second layout. */
+    @Override
+    public void setBounds(int x, int y, int width, int height) {
+        boolean resized = width != getWidth();
+        super.setBounds(x, y, width, height);
+        if (resized && width > 0 && getPreferredSize().height > height) javax.swing.SwingUtilities.invokeLater(this::revalidate);
+    }
+
     @Override
     protected void paintComponent(Graphics g) {
         if (isOpaque()) {
