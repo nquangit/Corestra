@@ -490,7 +490,7 @@ public final class RuleEditorDialog extends JDialog {
                             resultLine.show(result.isSuccess() ? result.value().isEmpty() ? "(empty value)" : result.value() : result.failureReason(),
                                     result.isSuccess() ? UiPalette.Tone.OK : UiPalette.Tone.BAD);
                             if (result.isSuccess()) highlight(sampleArea, result.value());
-                        } catch (Exception failed) { 
+                        } catch (Exception failed) {
                             testResultLabel.setText("Could not preview extraction: " + failed.getClass().getSimpleName());
                             resultLine.show(testResultLabel.getText(), UiPalette.Tone.BAD);
                         }
