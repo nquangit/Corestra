@@ -329,7 +329,7 @@ public final class ProjectImportService {
             case WATCHES -> mergeKeyed(local, file, mode, counter);
             case SESSIONS -> withField(local, file, mode, "profiles", counter);
             case ACCESS -> mergeAccess(local, file, mode, counter);
-            case SETTINGS -> mode == Mode.REPLACE ? shadowOff(counter.take(file), counter) : mergeSettings(local, file, counter);
+            case SETTINGS -> mode == Mode.REPLACE ? proxyVariablesOff(shadowOff(counter.take(file), counter), counter) : mergeSettings(local, file, counter);
             case EXTRAS -> mode == Mode.MERGE ? mergeExtras(local, file, counter) : mergeKeyed(local, file, mode, counter);
         };
     }
@@ -392,6 +392,15 @@ public final class ProjectImportService {
         });
         if (!tools.isEmpty()) counter.notes.add("Warning: Shadow replay in the file replays traffic from "
                 + String.join(", ", tools) + ".");
+        return out;
+    }
+
+    /** A file never lets Proxy traffic read profile values: the user switches that on. */
+    private static JsonNode proxyVariablesOff(JsonNode settings, Counter counter) {
+        if (settings == null || !settings.path("profileVariables").path("proxy").asBoolean()) return settings;
+        ObjectNode out = ((ObjectNode) settings).deepCopy();
+        ((ObjectNode) out.get("profileVariables")).put("proxy", false);
+        counter.notes.add("Profile variables are on for Proxy traffic in the file; that is imported switched off.");
         return out;
     }
 

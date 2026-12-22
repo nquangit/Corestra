@@ -468,8 +468,13 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
         }
         RequestMutationResult mutated;
         try {
-            mutated = injectionService.applyRequired(matchedStep.injectRules(),
-                    PkceValues.overlay(ctx.variables(), ctx.runId()), mutable);
+            // The user wrote these rules, so {{profile.*}} works here whatever the live-traffic switches say.
+            Map<String, String> known = ctx.variables();
+            String stepName = matchedStep.name();
+            known = dev.nquangit.corestra.http.transform.ProfileValues.require(FlowInputValidator.profileKeys(matchedStep, false), known,
+                    note -> dev.nquangit.corestra.diagnostics.CorestraLog.warn(
+                            dev.nquangit.corestra.diagnostics.CorestraLog.Area.AUTO_TRIGGER, stepName, note, ""));
+            mutated = injectionService.applyRequired(matchedStep.injectRules(), PkceValues.overlay(known, ctx.runId()), mutable);
         } catch (IllegalArgumentException invalid) {
             throw new TriggerInputException("Target injection failed: " + invalid.getMessage()
                     + "; " + targetShape(req, body));

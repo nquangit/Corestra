@@ -108,6 +108,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
     private final JComboBox<ExportMode> accessExportModeCombo = EnumLabels.combo(
             new ExportMode[]{ExportMode.FULL_EXPORT, ExportMode.SANITIZED_EXPORT, ExportMode.EXCLUDE_SECRETS});
     private boolean refreshingSettingsControls;
+    private ProfileVariablesPage profileVariablesPage;
     private List<FlowDefinition> countedFlows;
     private javax.swing.SwingWorker<StoredState, Void> usageWorker;
 
@@ -256,6 +257,11 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
                         + " Races keep only the concurrency limit. 0 = no limit.", buildThrottleSection()));
         sidebar.addPage(PROJECT_GROUP, "Sending & evidence", "How Corestra sends requests, and what it copies to Burp Organizer",
                 sending, false);
+        sidebar.addPage(PROJECT_GROUP, ProfileVariablesPage.NAME, "Read a named profile's values in any request with {{profile.<name>.<key>}}",
+                profileVariablesPage = new ProfileVariablesPage(settingsRepo, () -> {
+                    currentSettings = settingsRepo.load();
+                    touchProject();
+                }), false);
         sidebar.addPage(PROJECT_GROUP, "Import / Export", "Move projects and flows between Burp projects", buildTransferSection(), false);
         sidebar.addPage(PROJECT_GROUP, "Transform groups", "Named transform chains reused in any rule with group:NAME",
                 buildTransformGroupsSection(), true);
@@ -664,6 +670,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
             standardSendRadio.setSelected(currentSettings.sendMode() == HttpSendMode.STANDARD);
             proxyPipelineRadio.setSelected(currentSettings.sendMode() == HttpSendMode.PROXY_PIPELINE);
             organizerLogBox.setSelected(currentSettings.organizerLog());
+            profileVariablesPage.reload();
             throttleConcurrent.setValue(currentSettings.throttle().maxConcurrent());
             throttleDelay.setValue((int) currentSettings.throttle().minDelayMillis());
             proxyHostField.setText(currentSettings.proxyHost());

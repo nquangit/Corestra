@@ -366,6 +366,12 @@ The Burp tool receives the final response; history still shows the original requ
 
 Limits: requests that get no response at all (timeouts, dropped connections) cannot be retried. Scanner is excluded by default because retry waits add to measured response time and can cause false positives in time-based checks. Retrying non-idempotent methods on `5xx` can repeat a side effect — restrict methods or use a separate profile. See [Global retry](guides/GLOBAL_RETRY.md).
 
+### Profile variables: read any profile in any request
+
+`{{profile.<name>.<key>}}` reads the stored value of the profile with that name, whatever session the request uses, so one request can mix several users: `{{profile.alice.auth.token}}`, `{{profile.alice.credentials.password}}`, `{{totp:profile.alice.credentials.otp}}` (Auth Profile), `{{profile.alice-card.data.cardId}}` (Data Profile "Alice card"), `{{profile.api.session.token}}` (standalone Session profile). Names are lower case with `-` for every other character. It never logs in and never writes; an expired session's value is sent with a WARN in the Log. A missing value, a disabled profile or two profiles with the same name stop the send: the step fails in Flowise and Manual Testing, live requests get a Corestra `503`.
+
+Flowise and Manual Testing always fill them. **Project > Profile variables** controls live traffic: Repeater and Intruder are on, **Proxy is off** and, when on, limited to Burp's target scope or a host list, because any page or app using the proxy can write a placeholder into its own request. The **Sessions** view has a quick switch and tells you when Proxy left a placeholder unfilled. Percent-encoded placeholders in URLs and forms work too. Proxy history shows the request as received; Logger shows what was sent. Access Testing and Auth Provider login flows do not support them. In Repeater, **Ctrl+Alt+V > Any profile** lists them. See [Transforms](guides/TRANSFORMS.md).
+
 ### Shadow replay (replay live traffic as other actors)
 
 The **Shadow** view (icon rail, two-person icon) replays requests you make through Burp as other actors and lines up the responses, like Autorize but with Corestra's Auth Profiles. It is **off** by default.

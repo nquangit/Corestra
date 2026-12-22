@@ -59,6 +59,7 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
     private CorestraTrafficOrigin origin;
     private volatile java.util.function.BooleanSupplier livePaused = () -> false;
     private volatile SessionDecisions decisions;
+    private volatile ProfileVariableFill profileVariables;
 
     /**
      * Creates a Session Handler HTTP integration.
@@ -147,6 +148,13 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
         HttpResponse response;
         /** The request names a user (actor header or mapped PwnFox colour): failures never send it as anyone else. */
         boolean namesActor;
+        /** What goes out before a session changes it: the original, with {@code {{profile.*}}} filled once that ran. */
+        HttpRequest request;
+    }
+
+    /** Fills {@code {{profile.*}}} in live requests before the session's own rules; null = never. */
+    public void setProfileVariables(ProfileVariableFill fill) {
+        this.profileVariables = fill;
     }
 
     /** Where "Why this session" entries go; null = not recorded. */
@@ -192,6 +200,7 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
 
     private RequestToBeSentAction handleRequest(HttpRequestToBeSent requestToBeSent, Pending decision) {
         boolean choosingSession = false;
+        decision.request = requestToBeSent;
         try {
             takeGeneration(requestToBeSent.messageId());
             if (requestToBeSent.hasHeader(CorestraSessionHandlingAction.INTERACTION_ABORT_HEADER)) {
@@ -225,6 +234,21 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                 decision.why = "requests from other extensions are not handled here";
                 return RequestToBeSentAction.continueWith(withoutActorHeader(requestToBeSent));
             }
+            // Before the session's rules: their signature must cover the filled values, and what they inject is not filled.
+            ProfileVariableFill fill = profileVariables;
+            if (fill != null) {
+                ProfileVariableFill.Result filled = fill.fill(requestToBeSent, context, clock.millis());
+                if (filled.problem() != null) {
+                    log(CorestraLog.Level.WARN, "Request stopped: profile variables — " + filled.problem(),
+                            () -> CorestraLog.details("Request", describe(requestToBeSent), "Message", requestToBeSent.messageId()));
+                    decision.why = "the request names a profile's values";
+                    decision.outcome = "stopped: Corestra 503 (" + filled.problem() + ")";
+                    decision.response = notReadyResponse("profile variables could not be filled", filled.problem());
+                    return RequestToBeSentAction.spoof(decision.response);
+                }
+                filled.warnings().forEach(note -> log(CorestraLog.Level.WARN, note, () -> describe(requestToBeSent)));
+                decision.request = filled.request();
+            }
             // An Auto Trigger rule that inherits the session keeps its legacy path: any matching profile, whatever its sources.
             boolean inheritedByTrigger = extension && captureSession.test(context);
             SessionSelectionConfig choiceConfig = sessionSelector == null ? null : sessionSelector.configuration();
@@ -240,7 +264,7 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                 if (pwnFox.kind() == SessionManager.PwnFoxKind.OUT_OF_SCOPE) {
                     decision.why = "PwnFox " + pwnFox.colour() + ": " + context.host() + " is outside Burp's target scope and '"
                             + pwnFox.profile().name() + "' conditions";
-                    return RequestToBeSentAction.continueWith(withoutActorHeader(requestToBeSent));
+                    return RequestToBeSentAction.continueWith(withoutActorHeader(decision.request));
                 }
                 if (pwnFox.kind() == SessionManager.PwnFoxKind.STOP) {
                     decision.why = "PwnFox " + pwnFox.colour();
@@ -273,7 +297,7 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                     noteDebug(requestToBeSent.messageId(), ResponseDebugHeaders.Note.none(context.toolTypeName()));
                     decision.why = "no session profile matches this " + requestToBeSent.toolSource().toolType().toolName()
                             + " request";
-                    return RequestToBeSentAction.continueWith(withoutActorHeader(requestToBeSent));
+                    return RequestToBeSentAction.continueWith(withoutActorHeader(decision.request));
                 }
                 selectedId = selection.profile().orElseThrow().id();
                 plan = sessionManager.prepareInjectionRules(selection.profile().orElseThrow(), context);
@@ -289,16 +313,16 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
             decision.selectedId = selectedId;
             List<InjectRule> rules = plan.rules();
             MutableHttpRequest mutable = new MutableHttpRequest(
-                    requestToBeSent.method() + " " + requestPath(requestToBeSent) + " "
-                            + requestVersion(requestToBeSent),
-                    selectionHeaders(requestToBeSent, choosingSession && !rules.isEmpty() ? choiceConfig.stripHeader() : ""),
-                    requestToBeSent.bodyToString());
+                    decision.request.method() + " " + requestPath(decision.request) + " "
+                            + requestVersion(decision.request),
+                    selectionHeaders(decision.request, choosingSession && !rules.isEmpty() ? choiceConfig.stripHeader() : ""),
+                    decision.request.bodyToString());
             // Repeater request templates: {{auth.*}}, {{credentials.*}}, {{session.*}}, {{totp:...}} written in the
             // request resolve from the session chosen for this send, before its injection rules run.
             MutableHttpRequest templated = renderTemplates(mutable, plan.profileId());
             if (rules.isEmpty() && templated == mutable) {
                 noteDebug(requestToBeSent.messageId(), debugNote(plan, selectedId, choosingSession, context, 0, List.of(), false));
-                HttpRequest stripped = withoutActorHeader(requestToBeSent);
+                HttpRequest stripped = withoutActorHeader(decision.request);
                 rememberGeneration(requestToBeSent.messageId(), plan, context, stripped);
                 debugApplied("Session selected; nothing to inject", plan, requestToBeSent);
                 if (decision.outcome == null) decision.outcome = "sent with session (nothing to inject)";
@@ -314,7 +338,7 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
             decision.skipped = mutated.problems();
             noteDebug(requestToBeSent.messageId(), debugNote(plan, selectedId, choosingSession, context,
                     rules.size() - mutated.problems().size(), mutated.problems(), templated != mutable));
-            HttpRequest modified = HttpRequestMutationAdapter.apply(requestToBeSent, mutated);
+            HttpRequest modified = HttpRequestMutationAdapter.apply(decision.request, mutated);
             if (choosingSession && closed) throw new InteractionAbortedException("Extension unloaded while preparing the selected session");
             rememberGeneration(requestToBeSent.messageId(), plan, context, modified);
             warnIfLogoutLike(plan.profileId(), requestToBeSent);
@@ -353,9 +377,9 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                 log(CorestraLog.Level.ERROR, "Request sent without session: " + describe(requestToBeSent),
                         () -> CorestraLog.details("Message", requestToBeSent.messageId(), "Error", CorestraLog.describe(failure)));
             } catch (RuntimeException ignored) { /* The request is still sent. */ }
-            try { return RequestToBeSentAction.continueWith(withoutActorHeader(requestToBeSent)); }
+            try { return RequestToBeSentAction.continueWith(withoutActorHeader(decision.request)); }
             catch (RuntimeException stillFailing) { // the actor headers could not be removed: never send them on
-                return decision.namesActor ? RequestToBeSentAction.drop() : RequestToBeSentAction.continueWith(requestToBeSent);
+                return decision.namesActor ? RequestToBeSentAction.drop() : RequestToBeSentAction.continueWith(decision.request);
             }
         }
     }

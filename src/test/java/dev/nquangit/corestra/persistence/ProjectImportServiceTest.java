@@ -79,6 +79,19 @@ class ProjectImportServiceTest {
     }
 
     @Test
+    void importedProfileVariablesLandOffForProxy() {
+        ProfileVariableConfig on = new ProfileVariableConfig(true, false, true, ProfileVariableConfig.Scope.HOSTS, List.of("api.test"));
+        ProjectDocument other = new ProjectDocument(1, ProjectMetadata.createNew(), ProjectSettings.defaults().withProfileVariables(on),
+                List.of(), AccessWorkspace.empty(), List.of(), null, Map.of(), List.of());
+        var parsed = serializer.readProject(serializer.serializeProject(other, ExportMode.FULL_EXPORT));
+
+        var plan = service.plan(parsed, local(), Map.of(ProjectSection.SETTINGS, Mode.REPLACE));
+
+        assertEquals(on.withProxy(false), plan.merged().settings().profileVariables());
+        assertTrue(String.join(" ", plan.results().get(ProjectSection.SETTINGS).warnings()).contains("Profile variables"));
+    }
+
+    @Test
     void replaceDropsLocalOnlyItems() {
         ProjectDocument local = local();
         ProjectDocument other = new ProjectDocument(1, ProjectMetadata.createNew(), ProjectSettings.defaults(), List.of(),

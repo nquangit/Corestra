@@ -4,6 +4,7 @@ import burp.api.montoya.core.ByteArray;
 import burp.api.montoya.core.Range;
 import burp.api.montoya.http.message.requests.HttpRequest;
 import burp.api.montoya.ui.contextmenu.MessageEditorHttpRequestResponse;
+import dev.nquangit.corestra.http.transform.ProfileValues;
 import dev.nquangit.corestra.http.transform.Totp;
 import dev.nquangit.corestra.integration.SessionTrafficContexts;
 import dev.nquangit.corestra.session.RequestTemplateRenderer;
@@ -47,7 +48,7 @@ public final class InsertVariableAction {
         /** Subtitle telling the user which session will resolve the placeholders. */
         public String subtitle() {
             return matched != null ? "Session: " + matched.displayName() + " (resolved when sent)"
-                    : "No session matches this request yet: select one (session header) before sending";
+                    : "No session matches this request yet: select one (session header) before sending, or read any profile";
         }
     }
 
@@ -68,6 +69,27 @@ public final class InsertVariableAction {
 
     /** Label of the drill-down row holding {@link #RUNTIME}. */
     static final String RUNTIME_GROUP = "Runtime values";
+
+    /** Label of the drill-down row holding {@link #profileVariables}. */
+    static final String PROFILES_GROUP = "Any profile";
+
+    /** {@code {{profile.*}}} placeholders by profile name; they need no session. */
+    static Map<String, List<Variable>> profileVariables(long epochMillis) {
+        Map<String, List<Variable>> groups = new LinkedHashMap<>();
+        for (ProfileValues.Profile profile : ProfileValues.all()) {
+            Map<String, String> values = new LinkedHashMap<>();
+            profile.values().forEach((key, value) -> values.put(profile.keyOf(key), value));
+            if (!values.isEmpty()) {
+                groups.computeIfAbsent(profile.name(), name -> new ArrayList<>()).addAll(variables(values, epochMillis));
+            }
+        }
+        return groups;
+    }
+
+    /** {@code auth.token} of {@code {{profile.alice.auth.token}}}: a long profile name would push the key out of view. */
+    static String shortName(Variable profileVariable) {
+        return profileVariable.placeholder().replaceFirst("^\\{\\{(totp:)?profile\\.[^.]+\\.", "$1").replace("}}", "");
+    }
 
     /** Generated per send; the same placeholder twice in one request gets one value. */
     static final List<Variable> RUNTIME = List.of(
@@ -189,11 +211,12 @@ public final class InsertVariableAction {
                               MessageEditorHttpRequestResponse editor) {
         Target target = target(editor, anchor);
         Offer offer = offer(profiles, editor.requestResponse().request(), values, System.currentTimeMillis());
-        if (offer.variables().isEmpty()) {
+        List<ChooserPopup.Option> options = options(offer, v -> insert(target, v.placeholder(), anchor));
+        if (options.isEmpty()) {
             Toast.show(anchor, NONE);
             return;
         }
-        ChooserPopup.show(anchor, TITLE, offer.subtitle(), options(offer, v -> insert(target, v.placeholder(), anchor)));
+        ChooserPopup.show(anchor, TITLE, offer.subtitle(), options);
     }
 
     /** Session variables first; the generated {@code {{runtime.*}}} templates folded into one drill-down row. */
@@ -206,6 +229,13 @@ public final class InsertVariableAction {
         }
         if (!runtime.isEmpty()) {
             options.add(ChooserPopup.Option.folder(RUNTIME_GROUP + " (" + runtime.size() + ")", "uuid, timestamp, random…", runtime));
+        }
+        List<ChooserPopup.Option> profiles = new ArrayList<>();
+        profileVariables(System.currentTimeMillis()).forEach((name, variables) -> profiles.add(ChooserPopup.Option.folder(
+                name, variables.size() + " values", variables.stream().map(v -> new ChooserPopup.Option(shortName(v),
+                        v.detail(), false, false, () -> onPick.accept(v))).toList())));
+        if (!profiles.isEmpty()) {
+            options.add(ChooserPopup.Option.folder(PROFILES_GROUP, "a named profile, whatever the session", profiles));
         }
         return options;
     }

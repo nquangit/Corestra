@@ -197,6 +197,7 @@ public final class CorestraBootstrap {
         ServiceRegistry registry = new ServiceRegistry(api, flowRepository, flowEngine);
         registry.registerCloseable(() -> CorestraLog.install(null));
         registry.registerCloseable(TransformGroups::reset);
+        registry.registerCloseable(dev.nquangit.corestra.http.transform.ProfileValues::reset);
         registry.registerCloseable(dev.nquangit.corestra.ui.component.PopOutWindow::disposeAll);
         registry.registerCloseable(dev.nquangit.corestra.http.transform.TotpReplayGuard::reset);
         registry.registerCloseable(() -> dev.nquangit.corestra.http.transform.Totp.setClockOffsetSeconds(0));
@@ -255,6 +256,10 @@ public final class CorestraBootstrap {
                 accessRepository,
                 authManager,
                 new AuthInjectionRuleRenderer());
+        // {{profile.<name>.<key>}}: Flowise and Manual Testing always, live traffic by Project > Profile variables.
+        dev.nquangit.corestra.http.transform.ProfileValues.install(() -> dev.nquangit.corestra.integration.ProfileVariableSource.of(
+                accessRepository.authProfiles(), accessRepository.dataProfiles(), sessionManager.profiles()));
+        flowEngine.setProfileVariables(true);
         sessionManagerRef.set(sessionManager);  // close the loop — SessionAwareHttpClient can now resolve the manager
         SessionProfile.installBindingNotes(sessionManager::bindingNote);
         registry.registerCloseable(() -> SessionProfile.installBindingNotes(null));
@@ -413,6 +418,7 @@ public final class CorestraBootstrap {
                 id -> manualRepository.loadAll().stream().filter(f -> f.id().equals(id)).findFirst();
         FlowEngine manualEngine = new FlowEngine(extractionService, injectionService, manualTransport,
                 manualLookup, new ThreadSleeper());
+        manualEngine.setProfileVariables(true);
         manualEngine.setLogArea(CorestraLog.Area.MANUAL_TESTING);
         FlowExecutionLog manualLog = new FlowExecutionLog(); manualEngine.addExecutionListener(manualLog::record);
         manualEngine.addExecutionListener(failedRuns(errorLog, CorestraLog.Area.MANUAL_TESTING, manualLookup));
@@ -662,6 +668,13 @@ public final class CorestraBootstrap {
         sessionHttpHandler.setRetrySender(new MontoyaHttpClient(api, trafficOrigin));
         sessionHttpHandler.setLivePaused(liveSessionsPaused);
         sessionHttpHandler.setDecisions(sessionDecisions);
+        var profileVariables = new dev.nquangit.corestra.integration.ProfileVariableFill(() -> settingsRepo.load().profileVariables());
+        sessionHttpHandler.setProfileVariables(profileVariables);
+        sessionsPanel.setProfileVariables(profileVariables, () -> {
+            if (rootPanel.viewRail().shown("Sessions")) rootPanel.viewRail().toggle("Sessions");
+            rootPanel.showTab("Project");
+            projectPanel.showPage("Profile variables");
+        });
         // "Use for live traffic…" (Auth Profile menu/drawer, Sessions view rows): enable, scope, default 401/403, test send.
         var liveTrafficDialog = new dev.nquangit.corestra.ui.session.LiveTrafficDialog(sessionManager,
                 accessUiController::authProvider, accessUiController::addDefaultFailureRules,

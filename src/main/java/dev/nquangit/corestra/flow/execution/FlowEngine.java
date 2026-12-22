@@ -131,6 +131,11 @@ public final class FlowEngine {
         this.conditionEvaluator = Objects.requireNonNull(conditionEvaluator, "conditionEvaluator");
     }
 
+    /** Lets steps read {@code {{profile.*}}} (Flowise and Manual Testing; never login flows or Access Testing). */
+    public void setProfileVariables(boolean enabled) {
+        stepExecutor.setProfileVariables(enabled);
+    }
+
     /**
      * Executes the supplied flow definition using the provided execution context.
      *

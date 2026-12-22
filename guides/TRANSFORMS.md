@@ -160,6 +160,36 @@ Sinh ra đúng lúc gửi request. Dùng được trong Inject template của Fl
 
 Cùng một placeholder lặp lại trong một request nhận cùng một giá trị (UUID ở header và body khớp nhau). Cần giá trị khác nhau thì thêm nhãn: `{{runtime.uuid.a}}`, `{{runtime.uuid.b}}`. Ví dụ email không trùng cho setup flow: `user+{{runtime.randomAlnum.6}}@example.test`. Trong Repeater, **Ctrl+Alt+V** liệt kê sẵn các giá trị này.
 
+### Biến của một profile cụ thể `{{profile.*}}`
+
+`{{profile.<tên>.<key>}}` đọc thẳng giá trị đang lưu của profile có tên đó, dù request đang dùng session nào (hoặc không dùng session nào). Một request có thể lấy giá trị của nhiều user cùng lúc.
+
+| Viết | Đọc từ |
+| --- | --- |
+| `{{profile.alice.auth.token}}`, `{{profile.alice.auth.header.X-Csrf}}`, `{{profile.alice.auth.cookie.sid}}` | state của Auth Profile "Alice" |
+| `{{profile.alice.credentials.password}}`, `{{totp:profile.alice.credentials.otp}}` | credentials của Auth Profile "Alice" |
+| `{{profile.alice-card.data.cardId}}` | Data Profile "Alice card" |
+| `{{profile.api.session.token}}` | Session Profile standalone "api" |
+
+- **Tên**: viết thường, bỏ dấu, mọi ký tự khác chữ và số thành `-` (`Alice (VIP)` → `alice-vip`). Đổi tên profile thì phải sửa placeholder. Hai profile cùng loại trùng tên thì báo lỗi, Corestra không tự chọn.
+- **Chỉ đọc**: không tự đăng nhập và không ghi ngược. Session đã hết hạn vẫn được dùng, kèm một dòng WARN trong **Log**.
+- **Thiếu giá trị thì không gửi**: Flowise và Manual Testing dừng step; Repeater, Intruder và Proxy nhận response `503` của Corestra ghi rõ lý do.
+- Pipe transform dùng như bình thường: `{{profile.alice.auth.token|urlEncode}}`.
+- **Ctrl+Alt+V** trong Repeater > **Any profile** liệt kê sẵn; ô chọn biến của Inject Rule có nhóm *Profile (any session)*.
+
+Nơi áp dụng (**Project > Profile variables**, lưu theo project):
+
+| Nơi | Mặc định |
+| --- | --- |
+| Flowise (Inject Rule, Target Rule), Manual Testing, Inject Rule của Auto Trigger | Luôn bật |
+| Repeater, Intruder | Bật; không cần session nào khớp |
+| Proxy | **Tắt**. Khi bật, chỉ điền cho host trong Burp target scope hoặc trong danh sách host bạn nhập |
+| Access Testing, flow đăng nhập của Auth Provider | Không hỗ trợ; step dừng và báo lỗi |
+
+Proxy dành cho app, script hoặc tool gửi qua Burp. Mọi trang web hay app đi qua proxy đều có thể tự viết placeholder để xin giá trị, nên hãy giữ danh sách host thật hẹp. Placeholder bị mã hoá thành `%7B%7B…%7D%7D` trong URL hoặc form vẫn được nhận ra và giá trị được mã hoá phần trăm khi điền. Proxy history hiển thị request gốc với placeholder; xem request thật đã gửi ở **Logger**.
+
+View **Sessions** trên rail có công tắc nhanh **Profile variables in Proxy**, và báo khi Proxy vừa gặp một placeholder mà không điền. Tắt **Live session handling** cũng dừng điền trong Repeater, Intruder và Proxy. Import project (Replace) luôn đưa phần Proxy về tắt.
+
 ### Pipe transform ngay trong placeholder
 
 Viết transform ngay trong placeholder bằng dấu `|`, áp dụng theo thứ tự sau khi lấy giá trị. Dùng được ở mọi nơi có placeholder: request Repeater gửi qua session, Manual Testing, Inject template của Flowise và template Access Testing.

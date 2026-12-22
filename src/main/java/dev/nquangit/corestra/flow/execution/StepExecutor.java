@@ -21,6 +21,7 @@ import dev.nquangit.corestra.interaction.InteractionAbortedException;
 import dev.nquangit.corestra.http.inject.InjectionService.MutableHttpRequest;
 import dev.nquangit.corestra.http.inject.RequestMutationResult;
 import dev.nquangit.corestra.http.transform.PkceValues;
+import dev.nquangit.corestra.http.transform.ProfileValues;
 import dev.nquangit.corestra.integration.HttpClient;
 import dev.nquangit.corestra.integration.HttpTransportException;
 
@@ -72,6 +73,12 @@ public class StepExecutor {
     private final ExtractionService extractionService;
     private static final dev.nquangit.corestra.http.transform.DynamicValues RUNTIME_VALUES = new dev.nquangit.corestra.http.transform.DynamicValues();
     private final InjectionService injectionService;
+    private volatile boolean profileVariables;
+
+    /** Lets this executor's steps read {@code {{profile.*}}}; off, a step that uses one fails before sending. */
+    void setProfileVariables(boolean enabled) {
+        profileVariables = enabled;
+    }
 
     /**
      * Creates a {@code StepExecutor}.
@@ -113,9 +120,26 @@ public class StepExecutor {
             return injectionFailure(step, startedAt, new dev.nquangit.corestra.interaction.InteractionAbortedException("Manual run cancelled").getMessage());
         boolean exact = step.id().equals(context.metadata().get(REQUEST_OVERRIDE_STEP));
         boolean requireInputs = !exact && "true".equals(context.metadata().get(FlowInputValidator.REQUIRE_INPUTS));
-        // One runtime overlay per send: the Manual template and the inject rules see the same {{runtime.*}} values.
-        Map<String, String> variables = RUNTIME_VALUES.overlay(PkceValues.overlay(context.variables(), context.runId()));
         if (exact) step = step.withInjectRules(step.injectRules().stream().filter(r -> r.target() == InjectRule.Target.REQUEST_AWS_SIGV4).toList());
+        // {{profile.*}} never goes out unresolved, strict run or not: a half-filled request would use the wrong user.
+        Map<String, String> stored = context.variables();
+        List<String> profileKeys = FlowInputValidator.profileKeys(step, !exact && "true".equals(context.metadata().get(ManualRequestTemplate.ENABLED)))
+                .stream().filter(key -> !context.variables().containsKey(key)).toList();
+        if (!profileKeys.isEmpty()) {
+            if (!profileVariables) {
+                return injectionFailure(step, startedAt, "'" + profileKeys.getFirst()
+                        + "': profile variables are not available in login flows and Access Testing");
+            }
+            String stepName = step.name();
+            try {
+                stored = ProfileValues.require(profileKeys, stored, note -> dev.nquangit.corestra.diagnostics.CorestraLog.warn(
+                        dev.nquangit.corestra.diagnostics.CorestraLog.Area.FLOWISE, stepName, note, ""));
+            } catch (IllegalArgumentException missing) {
+                return injectionFailure(step, startedAt, missing.getMessage());
+            }
+        }
+        // One runtime overlay per send: the Manual template and the inject rules see the same {{runtime.*}} values.
+        Map<String, String> variables = RUNTIME_VALUES.overlay(PkceValues.overlay(stored, context.runId()));
         if (requireInputs) {
             List<String> missing = FlowInputValidator.missingStepVariables(step, context.variables());
             if (!missing.isEmpty()) {

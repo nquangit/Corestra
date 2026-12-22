@@ -120,7 +120,7 @@ final class RuleRowText {
 
     private static boolean external(String key) {
         if (key.contains(":")) return true; // {{totp:…}} and other computed placeholders
-        for (String scope : List.of("credentials.", "auth.", "data.", "env.", "scenario.", "session.", "runtime.", "legacy."))
+        for (String scope : List.of("credentials.", "auth.", "data.", "env.", "scenario.", "session.", "runtime.", "legacy.", "profile."))
             if (key.startsWith(scope)) return true;
         return false;
     }

@@ -310,6 +310,14 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
 - `{{runtime.*}}` (`http.transform.DynamicValues`: uuid, timestamp, epoch, isoTime, nonce, randomAlnum[.N],
   randomHex.N, randomDigits.N, randomInt.MIN.MAX; extra segment = label) resolve via `DynamicValues.overlay`, one
   overlay per send (InjectionService, ManualRequestTemplate, session RequestTemplateRenderer); never "missing" vars.
+- `{{profile.<slug>.<key>}}` (`http.transform.ProfileValues`: `slug`, `keysIn`, `require`, `over(vars)`; source installed by bootstrap from
+  `integration.ProfileVariableSource`: Auth Profile `auth.*`/`credentials.*`, Data Profile `data.*`, standalone Session profile `session.*`) reads a named
+  profile whatever the session. Read-only, no login; missing/disabled/duplicate name = the send stops (expired = WARN). Never in `referencedVariableKeys`:
+  `FlowInputValidator.profileKeys` lists them and `StepExecutor` checks before sending, only on engines with `FlowEngine.setProfileVariables(true)`
+  (Flowise, Manual; not `accessFlowEngine`). Live traffic: `integration.ProfileVariableFill`, called by `CorestraSessionHttpHandler` before the session's
+  rules, also without a matching profile (values from it in `decision.request`); `ProjectSettings.profileVariables` = `ProfileVariableConfig` (Repeater,
+  Intruder on; Proxy off and always limited to Burp scope or a host list; Replace import turns Proxy off); `%7B%7B…%7D%7D` in paths and forms via
+  `RequestTemplateRenderer.renderEncodedProfiles`; problem = 503. UI: Project > Profile variables (`ProfileVariablesPage`), Sessions view quick switch + "Proxy saw …" note.
 - Pipe transforms `{{key | t1 | t2:arg}}` (`http.transform.PlaceholderPipe`: parse with `\|` escape, args keep spaces;
   apply via `ValueTransformService`, errors name the key only) in all four renderers: session `RequestTemplateRenderer`
   (failure → unresolved), `InjectValueTemplate` (rename keeps the pipe suffix), `ManualRequestTemplate`, Access
