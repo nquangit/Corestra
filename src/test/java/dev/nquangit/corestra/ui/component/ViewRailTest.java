@@ -195,17 +195,19 @@ class ViewRailTest {
     }
 
     @Test
-    void aClickOnABareIconKeepsNamesInUntilThePointerLeaves() {
-        rail.addView("Log", ViewRail.Icon.LOG, "Log", new JLabel());
-        rail.setLabels(ViewRail.Labels.HOVER);
-        rail.hoverTick(true);
-        rail.click(item("Log"));
-        assertTrue(rail.shown("Log"));
-        ticks(rail, true, 20);
-        assertFalse(rail.overlaying(), "would cover the view just opened");
-        rail.hoverTick(false);
-        ticks(rail, true, 5);
-        assertTrue(rail.overlaying());
+    void aClickOnABareIconKeepsNamesInUntilThePointerLeaves() throws Exception {
+        javax.swing.SwingUtilities.invokeAndWait(() -> { // on the EDT: the real timer cannot tick in between
+            rail.addView("Log", ViewRail.Icon.LOG, "Log", new JLabel());
+            rail.setLabels(ViewRail.Labels.HOVER);
+            rail.click(item("Log")); // the first the rail hears of the pointer (it came in with a button down)
+            assertTrue(rail.watchingPointer(), "else it misses the pointer leaving and ignores the next visit");
+            assertTrue(rail.shown("Log"));
+            ticks(rail, true, 20);
+            assertFalse(rail.overlaying(), "would cover the view just opened");
+            rail.hoverTick(false);
+            ticks(rail, true, 5);
+            assertTrue(rail.overlaying());
+        });
     }
 
     @Test
