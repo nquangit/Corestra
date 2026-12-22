@@ -196,6 +196,7 @@ class RuleEditorDialogTest {
             for (javax.swing.JPanel page : List.of(
                     RuleEditorDialog.buildInjectForm(null, step, null, null, rule -> { }, true),
                     RuleEditorDialog.buildExtractForm(step, null, java.util.Optional::empty, java.util.Optional::empty, rule -> { }, true))) {
+                RuleEditorDialog.more(page, true); // transforms are folded under "More"
                 page.setSize(420, 1200);
                 for (int pass = 0; pass < 3; pass++) layoutTree(page);
                 javax.swing.JTextArea transforms = transformsArea(page);
@@ -213,6 +214,15 @@ class RuleEditorDialogTest {
                 }
             }
         });
+    }
+
+    @Test
+    void theResultLineStartsNearTheChangeOfALongBodyLine() {
+        String head = "POST / HTTP/1.1\r\nX-A: 1\r\n\r\n", start = "{\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\":1,\"user\":\"";
+        assertEquals("…\":1,\"user\":\"{{u}}\"}",
+                RuleEditorDialog.firstChange(head + start + "{{u}}\"}", head + start + "alice\"}"));
+        assertEquals("X-A: 2", RuleEditorDialog.firstChange(head.replace("1\r\n\r", "2\r\n\r"), head));
+        assertEquals("", RuleEditorDialog.firstChange(head, head));
     }
 
     private static void layoutTree(java.awt.Component component) {

@@ -21,7 +21,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The inline rule editor page of the Flowise Rules tab: header "← Rules · Extract rule" with Cancel and Save, a
+ * The inline rule editor page of the Flowise Rules tab: header "← Rules · Extract rule" with the Enabled switch and Save, a
  * problem strip (step or rule deleted meanwhile, with "Save as new rule"), then the {@link RuleEditorDialog} form
  * built in page mode. Non-modal: the request/response editors stay usable while it is open.
  */
@@ -40,7 +40,7 @@ final class RuleEditorPage extends JPanel {
         this.form = form;
         setName("ruleEditorPage");
         StyledButton back = StyledButton.ghost("← Rules");
-        back.setToolTipText("Back to the rule list (asks first when there are unsaved changes)");
+        back.setToolTipText("Back to the rule list, Esc (asks first when there are unsaved changes)");
         back.addActionListener(event -> onCancel.run());
         JLabel title = new JLabel("· " + (session.extract() ? "Extract" : "Inject") + " rule");
         title.setFont(title.getFont().deriveFont(Font.BOLD));
@@ -48,14 +48,12 @@ final class RuleEditorPage extends JPanel {
         left.setOpaque(false);
         left.add(back);
         left.add(title);
-        StyledButton cancel = StyledButton.neutral("Cancel");
-        cancel.addActionListener(event -> onCancel.run());
         StyledButton save = StyledButton.primary("Save");
         save.setName("ruleEditorSave");
         save.addActionListener(event -> onSave.run());
         JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
         right.setOpaque(false);
-        right.add(cancel);
+        if (form.getClientProperty(RuleEditorDialog.ENABLED_BOX) instanceof Component enabled) right.add(enabled);
         right.add(save);
         JPanel header = new JPanel(new BorderLayout());
         header.setBorder(BorderFactory.createEmptyBorder(4, 2, 0, 6));
@@ -77,12 +75,12 @@ final class RuleEditorPage extends JPanel {
 
         add(top, BorderLayout.NORTH);
         add(form, BorderLayout.CENTER);
-        baseline = state(form);
+        baseline = state(this); // with the Enabled switch in the header
     }
 
     /** Whether any field differs from when the page opened. */
     boolean dirty() {
-        return !state(form).equals(baseline);
+        return !state(this).equals(baseline);
     }
 
     /** Validates the form and, when valid, hands the rule to the form's {@code onSave}. */
@@ -104,11 +102,11 @@ final class RuleEditorPage extends JPanel {
         return problemStrip.isVisible() ? problem.getText() : "";
     }
 
-    /** Puts the caret in the first text field (the rule name) so Esc and the save key work at once. */
+    /** Puts the caret in the first text field on screen (the selector) so Esc and the save key work at once. */
     void focusFirstField() {
         JTextComponent first = firstField(form);
         if (first != null) first.requestFocusInWindow();
-        // The live test's message area moves the caret on load and drags the scroll down; start at the name field.
+        // The live test's message area moves the caret on load and drags the scroll down; start at the top.
         javax.swing.SwingUtilities.invokeLater(() -> {
             if (first != null && javax.swing.SwingUtilities.getAncestorOfClass(javax.swing.JScrollPane.class, first)
                     instanceof javax.swing.JScrollPane scroll) {
@@ -118,6 +116,7 @@ final class RuleEditorPage extends JPanel {
     }
 
     private static JTextComponent firstField(Component component) {
+        if (!component.isVisible()) return null; // the unused selector card, folded options
         if (component instanceof JTextComponent text && text.isEditable()) return text;
         if (component instanceof Container container) {
             for (Component child : container.getComponents()) {
@@ -128,8 +127,9 @@ final class RuleEditorPage extends JPanel {
         return null;
     }
 
-    /** Stops the live preview workers of the form. */
+    /** Stops the live preview workers of the form and gives the steps back the room "More" took. */
     void close() {
+        RuleEditorDialog.more(form, false);
         if (form.getClientProperty("cancelExtractionPreview") instanceof Runnable cancel) cancel.run();
     }
 

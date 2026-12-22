@@ -15,6 +15,8 @@ import dev.nquangit.corestra.ui.component.PopOutWindow;
 import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.component.UiPalette;
 import dev.nquangit.corestra.ui.component.UiPolish;
+import dev.nquangit.corestra.ui.component.UnsavedChanges;
+import dev.nquangit.corestra.ui.component.ViewRail;
 
 import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
@@ -64,6 +66,8 @@ public final class StepDetailColumn extends JPanel {
     private final IconButton popOutButton = new IconButton(IconButton.Glyph.POP_OUT, POP_OUT_TIP, null, this::togglePopOut);
     private PopOutWindow popOut; // created on first use; disposed when this column leaves the UI or on unload
     private JPanel poppedColumn; // steps + "Details are in a separate window" bar, while popped out
+    private ViewRail rail; // its views of the selected step join the tabs while they are popped out
+    private List<String> railViews = List.of();
     private JComponent hotkeyScope; // the panel whose hotkeys (Ctrl+S, Ctrl+Alt+D, …) also work inside the detail window
     private final JPanel stepSelector = new JPanel(new BorderLayout(2, 0));
     private final StyledButton stepPicker = StyledButton.ghost("");
@@ -135,6 +139,34 @@ public final class StepDetailColumn extends JPanel {
         HotkeyBinder.bind(scope, JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT, HotkeyAction.TOGGLE_DETAILS, TOGGLE_DETAILS);
     }
 
+    /** Views of {@code rail} about the selected step: tabs of the detail window while it is open, rail views otherwise. */
+    public void setRailViews(ViewRail rail, String... names) {
+        this.rail = Objects.requireNonNull(rail, "rail");
+        railViews = List.of(names);
+    }
+
+    private void borrowRailViews() {
+        for (String view : railViews) {
+            JComponent content = rail.lend(view, () -> {
+                int index = tabs.indexOfTab(rail.label(view));
+                if (index >= 0) showDetailTab(index);
+            });
+            if (content != null) tabs.addTab(rail.label(view), content);
+        }
+    }
+
+    /** Back to the rail; an unsaved edit opens in its drawer, so it is not forgotten behind an icon. */
+    private void returnRailViews() {
+        for (String view : railViews.reversed()) {
+            int index = tabs.indexOfTab(rail.label(view));
+            if (index < 0) continue;
+            Component content = tabs.getComponentAt(index);
+            tabs.removeTabAt(index);
+            rail.giveBack(view);
+            if (content instanceof UnsavedChanges changes && changes.hasUnsavedChanges() && isShowing()) rail.show(view);
+        }
+    }
+
     /** Leaving the UI for good (not a re-add, which happens at once) closes the detail window. */
     @Override public void removeNotify() {
         super.removeNotify();
@@ -164,6 +196,7 @@ public final class StepDetailColumn extends JPanel {
             return;
         }
         if (popOut == null) popOut = windows.get();
+        borrowRailViews();
         Component detail = split.getBottomComponent(); // the tabs with their strip buttons
         JPanel content = new JPanel(new BorderLayout());
         content.setName(name + "PoppedDetail");
@@ -203,6 +236,7 @@ public final class StepDetailColumn extends JPanel {
     private void dock(Component detail) {
         int divider = split.normalDividerLocation();
         CollapsibleTabs.Mode mode = split.mode();
+        returnRailViews();
         remove(poppedColumn);
         poppedColumn = null;
         split.setTopComponent(steps);
@@ -313,8 +347,13 @@ public final class StepDetailColumn extends JPanel {
         previous.setEnabled(index > 0);
         next.setEnabled(index >= 0 && index < count - 1);
         if (stepSelector.isVisible() != listHidden) {
+            int divider = split.getDividerLocation();
             stepSelector.setVisible(listHidden);
             stepSelector.revalidate();
+            if (split.mode() == CollapsibleTabs.Mode.NORMAL && split.getHeight() > 0) {
+                validate(); // the split takes the selector's line first: its resize would shift the restored divider
+                split.setDividerLocation(divider);
+            }
         }
     }
 

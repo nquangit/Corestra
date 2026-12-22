@@ -290,6 +290,32 @@ public final class ViewRail extends JPanel {
         return item.view;
     }
 
+    /**
+     * Hands a view to a caller that shows it in its own window: its drawer closes (the view keeps its state, also an
+     * unsaved edit) and until {@link #giveBack} its icon runs {@code focus} instead of opening a drawer.
+     */
+    public JComponent lend(String name, Runnable focus) {
+        Item item = items.get(name);
+        if (item == null) return null;
+        Drawer.Live live = item.live();
+        if (live != null) host.forceClose(live);
+        item.elsewhere = Objects.requireNonNull(focus, "focus");
+        relayout();
+        return item.view;
+    }
+
+    /** Ends {@link #lend}: the icon opens the view's drawer again. */
+    public void giveBack(String name) {
+        Item item = items.get(name);
+        if (item != null) item.elsewhere = null;
+    }
+
+    /** The name shown for a view ({@link #setLabel}). */
+    public String label(String name) {
+        Item item = items.get(name);
+        return item == null ? name : item.label;
+    }
+
     /** Opens the view, or hides it when it is on screen (the rail click). Unknown names are ignored. */
     public void toggle(String name) {
         Item item = items.get(name);
@@ -355,6 +381,10 @@ public final class ViewRail extends JPanel {
 
     /** Hidden → open (or bring back); on screen → hide: stashed when it has unsaved edits, otherwise closed. */
     private void toggle(Item item) {
+        if (item.elsewhere != null) {
+            item.elsewhere.run();
+            return;
+        }
         Drawer.Live live = item.live();
         if (live != null && shown(item)) {
             host.dismiss(live);
@@ -546,6 +576,8 @@ public final class ViewRail extends JPanel {
         Drawer.Live stash;
         /** For the palette button: what a click runs. */
         Runnable action;
+        /** Set while the view is lent to another window: brings that window to front. */
+        Runnable elsewhere;
 
         Item(String name, Icon icon, String title, JComponent view, Component tab, Component region) {
             this.tab = tab;
@@ -603,7 +635,7 @@ public final class ViewRail extends JPanel {
         public String getToolTipText() {
             if (action != null) return Tooltips.text(title + (hotkey == null ? "" : Hotkeys.hint(hotkey)));
             if (name == null) return Tooltips.text("Bring back " + title + Hotkeys.hint(HotkeyAction.DRAWER_STASH));
-            String state = !open() ? "" : isStashed() ? " — unsaved edits, click to bring back" : " — click to hide";
+            String state = elsewhere != null ? " — in the detail window" : !open() ? "" : isStashed() ? " — unsaved edits, click to bring back" : " — click to hide";
             String note = (alert == null ? "" : " — " + alert) + (news && !newsNote.isEmpty() ? " — " + newsNote : "");
             return Tooltips.text(title + note + (hotkey == null ? "" : Hotkeys.hint(hotkey)) + state);
         }

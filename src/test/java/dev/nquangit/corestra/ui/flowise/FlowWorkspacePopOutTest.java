@@ -114,6 +114,49 @@ class FlowWorkspacePopOutTest {
         assertEquals(CollapsibleTabs.Mode.MAXIMIZED, split0[0].mode());
     }
 
+    @Test void theWindowAlsoHoldsTheRailViewsOfTheStep() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var persistence = FlowisePerformanceTest.persistence();
+            var controller = new FlowWorkspaceController(
+                    new FlowRepository(persistence, new FlowSerializer(), new PersistenceMigrationService()));
+            FlowDefinition flow = FlowisePerformanceTest.flow("A");
+            controller.addFlow(flow);
+            controller.setActiveFlow(flow);
+            controller.setSelectedStep(flow.steps().getFirst());
+            var workspace = new FlowWorkspacePanel(controller, FlowisePerformanceTest.api(persistence), null, new FlowExecutionLog());
+            workspace.popOutFactory = PopOutTestWindows::headless;
+            JTabbedPane root = new JTabbedPane();
+            root.addTab("Flowise", workspace);
+            var host = new dev.nquangit.corestra.ui.component.OverlayHost(root);
+            host.setTabs(root);
+            var rail = new dev.nquangit.corestra.ui.component.ViewRail(host, root);
+            workspace.setViewRail(rail, workspace);
+            JTabbedPane tabs = field(workspace, "detailTabs");
+            rail.show(FlowWorkspacePanel.TARGET_VIEW);
+            assertTrue(rail.shown(FlowWorkspacePanel.TARGET_VIEW));
+
+            workspace.popOut();
+            assertEquals(List.of("Rules", "If/Then", "Trigger", "Target"), titles(tabs));
+            assertFalse(host.holdsDrawers(), "its drawer closed: a view is in one place");
+            rail.toggle(FlowWorkspacePanel.TRIGGER_VIEW);
+            assertSame(workspace.triggerView, tabs.getSelectedComponent(), "the rail icon goes to the window's tab");
+            assertFalse(host.holdsDrawers());
+
+            workspace.popOut(); // already out: no second set of tabs
+            assertEquals(4, tabs.getTabCount());
+            StepDetailColumn column = field(workspace, "leftColumn");
+            column.dispose();
+            assertEquals(List.of("Rules"), titles(tabs));
+            assertEquals(0, tabs.getSelectedIndex());
+            rail.show(FlowWorkspacePanel.TRIGGER_VIEW);
+            assertTrue(rail.shown(FlowWorkspacePanel.TRIGGER_VIEW), "docked: a drawer again");
+        });
+    }
+
+    private static List<String> titles(JTabbedPane tabs) {
+        return java.util.stream.IntStream.range(0, tabs.getTabCount()).mapToObj(tabs::getTitleAt).toList();
+    }
+
     @Test void titleNamesFlowAndStep() {
         FlowDefinition flow = FlowisePerformanceTest.flow("A");
         assertEquals("Corestra · A › Step 1: Request", FlowWorkspacePanel.popOutTitle(flow, flow.steps().getFirst()));
