@@ -53,6 +53,12 @@ final class KitColors {
 
     static Color railGlyph() { return UiTheme.pick(new Color(0x45484D), new Color(0xCFD1D4)); }
 
+    /** Title of a group of views: quieter than the views' names. */
+    static Color railHeading() { return UiTheme.blend(UiPalette.text(), rail(), 0.35f); }
+
+    /** Line that starts a group of views. */
+    static Color railRule() { return UiTheme.blend(UiPalette.text(), rail(), 0.72f); }
+
     /** Tile of the view on screen (glyph in {@link UiPalette#onAccent()}). */
     static Color railSelected() { return UiPalette.accent(); }
 

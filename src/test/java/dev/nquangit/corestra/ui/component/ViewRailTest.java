@@ -170,6 +170,23 @@ class ViewRailTest {
     }
 
     @Test
+    void groupsStartWithATitleAndALineWhichNeverMoveTheIcons() {
+        rail.arrange("Diagnostics", "Log");
+        rail.addView("Log", ViewRail.Icon.LOG, "Log", new JLabel());
+        rail.setLabels(ViewRail.Labels.NEVER);
+        root();
+        int row = item("Log").getY();
+        rail.setLabels(ViewRail.Labels.ALWAYS);
+        root();
+        assertEquals(row, item("Log").getY());
+        assertFalse(rail.nameFont().isBold() || rail.headingFont().isBold(), "only the view on screen stands out");
+        var named = picture(rail);
+        int ruled = 0;
+        for (int y = 0; y < row; y++) if (named.getRGB(rail.getWidth() - 12, y) == KitColors.railRule().getRGB()) ruled++;
+        assertEquals(1, ruled, "the line runs from the title to the right edge");
+    }
+
+    @Test
     void theOpenRailFitsTheNameOfAWaitingDrawer() {
         rail.addView("Log", ViewRail.Icon.LOG, "Log", new JLabel());
         rail.setLabels(ViewRail.Labels.ALWAYS);
@@ -180,7 +197,7 @@ class ViewRailTest {
         String title = "Flow settings · Checkout with login";
         Drawer.Handle settings = Drawer.open(anchor, new Drawer.Spec(title).body(new JLabel()).key("t.flow").dirty(() -> true));
         settings.stash();
-        int text = rail.getFontMetrics(rail.getFont()).stringWidth(title);
+        int text = rail.getFontMetrics(rail.nameFont()).stringWidth(title);
         assertTrue(rail.getPreferredSize().width >= ViewRail.WIDTH + text + 12, "which flow is waiting must be readable");
         tabs.setSelectedComponent(second);
         assertEquals(before, rail.getPreferredSize().width, "not waiting on this tab");
