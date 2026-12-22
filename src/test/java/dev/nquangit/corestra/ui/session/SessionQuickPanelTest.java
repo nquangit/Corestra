@@ -76,6 +76,54 @@ class SessionQuickPanelTest {
     }
 
     @Test
+    void longTextsNeverPushTheControlsOutOfAnyWidth() throws Exception {
+        SessionProfileRepository repository = repository();
+        repository.saveProfile(repository.profile("alice").orElseThrow().withEnabled(true).withConfig(
+                "Alice with a really long profile name used on the production tenant",
+                SessionScope.burpTargetScope(), SessionAuthConfig.defaults(), SessionSchedulerConfig.disabled(), List.of(), List.of()));
+        SessionQuickPanel panel = panel(manager(repository), new ProjectSettingsRepository(), new ArrayList<>());
+        onEdt(() -> panel.setLiveTrafficAction((component, id) -> { }));
+        for (int width : new int[] {420, 600, 970, 1400}) {
+            onEdt(() -> {
+                panel.setSize(width, 500);
+                layoutTree(panel);
+                layoutTree(panel); // the resize may move the actions below the text
+            });
+            onEdt(() -> {
+                panel.detailLabel("alice").setText("Login ".repeat(60));
+                layoutTree(panel);
+                for (javax.swing.JComponent part : List.of(panel.enabledBox("alice"), panel.bindCombo("alice"),
+                        panel.pill("alice"), panel.detailLabel("alice"))) {
+                    var bounds = SwingUtilities.convertRectangle(part.getParent(), part.getBounds(), panel);
+                    assertTrue(bounds.width > 0 && bounds.x >= 0 && bounds.x + bounds.width <= width,
+                            width + ": " + part.getClass().getSimpleName() + " at " + bounds);
+                    assertEquals(new java.awt.Rectangle(part.getSize()), part.getVisibleRect(), width + ": cut off " + bounds);
+                }
+                assertEquals(panel.enabledBox("alice").getPreferredSize().width, panel.enabledBox("alice").getWidth());
+            });
+        }
+    }
+
+    private static void layoutTree(java.awt.Container container) {
+        invalidateTree(container);
+        doLayoutTree(container);
+    }
+
+    private static void invalidateTree(java.awt.Component component) {
+        if (component instanceof java.awt.Container nested) {
+            for (java.awt.Component child : nested.getComponents()) invalidateTree(child);
+        }
+        component.invalidate();
+    }
+
+    private static void doLayoutTree(java.awt.Container container) {
+        container.doLayout();
+        for (java.awt.Component child : container.getComponents()) {
+            if (child instanceof java.awt.Container nested) doLayoutTree(nested);
+        }
+    }
+
+    @Test
     void statusPillReadsTheState() {
         SessionProfile alice = repository().profile("alice").orElseThrow();
         long now = 1_000_000L;
