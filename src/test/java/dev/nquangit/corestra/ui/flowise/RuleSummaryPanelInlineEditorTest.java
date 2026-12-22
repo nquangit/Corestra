@@ -75,6 +75,42 @@ class RuleSummaryPanelInlineEditorTest {
     }
 
     @Test
+    void rarelyUsedFieldsAreFoldedUntilAskedForOrInvalid() throws Exception {
+        setUp(RuleEditSession.Leave.KEEP);
+        SwingUtilities.invokeAndWait(() -> {
+            panel.selectRows(true, 0, 0);
+            panel.editSelectedExtractRule();
+            JButton more = (JButton) find(panel.editorPage(), c -> "ruleMore".equals(c.getName()));
+            assertTrue(more.getText().contains("Token"), "the fold says what it holds: " + more.getText());
+            assertFalse(shownInPage(nameField()));
+            nameField().setText(" ");
+            panel.saveEditor();
+            assertTrue(shownInPage(nameField()), "the field to fix is unfolded");
+            more.doClick();
+            assertFalse(shownInPage(nameField()));
+        });
+    }
+
+    @Test
+    void theEnabledSwitchInTheHeaderCountsAsAChangeAndIsSaved() throws Exception {
+        setUp(RuleEditSession.Leave.KEEP);
+        SwingUtilities.invokeAndWait(() -> {
+            panel.selectRows(true, 0, 0);
+            panel.editSelectedExtractRule();
+            assertFalse(panel.editorPage().dirty());
+            ((javax.swing.JCheckBox) find(panel.editorPage(), c -> c instanceof javax.swing.JCheckBox)).doClick();
+            assertTrue(panel.editorPage().dirty());
+            panel.saveEditor();
+            assertFalse(controller.activeFlow().steps().getFirst().extractRules().getFirst().enabled());
+        });
+    }
+
+    private boolean shownInPage(Component component) {
+        for (Component c = component; c != panel.editorPage(); c = c.getParent()) if (!c.isVisible()) return false;
+        return true;
+    }
+
+    @Test
     void deletedRuleKeepsTheFormOpenAndOffersSaveAsNew() throws Exception {
         setUp(RuleEditSession.Leave.KEEP);
         SwingUtilities.invokeAndWait(() -> {
@@ -181,7 +217,7 @@ class RuleSummaryPanelInlineEditorTest {
     }
 
     private JTextField nameField() {
-        return (JTextField) find(panel.editorPage(), c -> c instanceof JTextField field && field.isEditable());
+        return (JTextField) find(panel.editorPage(), c -> "ruleName".equals(c.getName()));
     }
 
     private JTextField fieldAfterLabel(String label) {

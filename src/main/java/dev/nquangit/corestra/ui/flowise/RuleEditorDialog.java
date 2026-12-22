@@ -23,6 +23,7 @@ import dev.nquangit.corestra.http.extract.RegexSuggestionService;
 import dev.nquangit.corestra.http.transform.ValueTransformService;
 import dev.nquangit.corestra.ui.access.AccessUiController;
 import dev.nquangit.corestra.ui.component.AwsSigV4Form;
+import dev.nquangit.corestra.ui.component.CollapsibleTabs;
 import dev.nquangit.corestra.ui.component.JsonPathCompletion;
 import dev.nquangit.corestra.ui.component.RegexField;
 import dev.nquangit.corestra.ui.component.SegmentedControl;
@@ -51,6 +52,7 @@ import javax.swing.JTextField;
 import javax.swing.SwingWorker;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
+import javax.swing.text.JTextComponent;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.FlowLayout;
@@ -229,6 +231,8 @@ public final class RuleEditorDialog extends JDialog {
                                    Supplier<Optional<dev.nquangit.corestra.http.extract.RegexSelection>> selectionSource,
                                    Supplier<Optional<HttpResponse>> response, Consumer<ExtractRule> onSave, boolean page) {
         JTextField nameField = new JTextField(existing != null ? existing.name() : "New Extract Rule", 24);
+        nameField.setName("ruleName");
+        ResultLine resultLine = new ResultLine();
         JCheckBox enabledBox = new dev.nquangit.corestra.ui.component.SwitchBox("Enabled", existing == null || existing.enabled());
         SegmentedControl<ExtractRule.SourceSide> sourceSideCombo = new SegmentedControl<ExtractRule.SourceSide>()
                 .addSegment(ExtractRule.SourceSide.RESPONSE, "Response", "Extract from the response")
@@ -283,15 +287,16 @@ public final class RuleEditorDialog extends JDialog {
         testResultLabel.setEditable(false); testResultLabel.setLineWrap(true); testResultLabel.setWrapStyleWord(true);
         JTextArea sampleArea = sampleArea("extractSample");
         JLabel sampleTitle = new JLabel("Last response");
+        JComponent live = page ? resultLine : testResultLabel; // the live test runs while this is on screen
         AtomicInteger previewVersion = new AtomicInteger();
         AtomicReference<SwingWorker<ExtractionResult, Void>> previewWorker = new AtomicReference<>();
         // Live test: edits re-run the preview after a short pause, but only while the dialog is on screen.
         javax.swing.Timer liveTest = new javax.swing.Timer(450, null);
         liveTest.setRepeats(false);
         Runnable invalidatePreview = () -> {
-            previewVersion.incrementAndGet(); testResultLabel.setText("");
+            previewVersion.incrementAndGet(); testResultLabel.setText(""); resultLine.show("", UiPalette.Tone.MUTED);
             sampleArea.getHighlighter().removeAllHighlights();
-            if (testResultLabel.isShowing()) liveTest.restart();
+            if (live.isShowing()) liveTest.restart();
         };
         JLabel errorLabel = new JLabel(" ");
         errorLabel.setName("extractRuleError");
@@ -362,7 +367,7 @@ public final class RuleEditorDialog extends JDialog {
         }, () -> extractorTypeCombo.getSelectedItem() == ExtractRule.ExtractorType.JSON_PATH
                 ? JsonPathCompletion.Dialect.EXTRACT : null);
 
-        JPanel form = buildGridForm(new Object[][]{
+        JPanel form = page ? null : buildGridForm(new Object[][]{
                 {"Name:", inline(nameField, enabledBox)},
                 {"From:", inline(sourceSideCombo)},
                 {"Type:", inline(extractorTypeCombo)},
@@ -381,8 +386,37 @@ public final class RuleEditorDialog extends JDialog {
 
         JPanel wrapper = new JPanel(new BorderLayout());
         wrapper.setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 12));
-        JPanel testHeader = inline(sampleTitle, testRegexButton, suggestRegexButton);
-        wrapper.add(columns(form, livePane(testHeader, testResultLabel, sampleArea), page), BorderLayout.CENTER);
+        if (page) {
+            suggestRegexButton.setText("Regex from selection");
+            collapseBlank(errorLabel);
+            wrapper.putClientProperty(ENABLED_BOX, enabledBox);
+            JPanel basics = buildGridForm(new Object[][]{
+                    {"From:", inline(sourceSideCombo, extractorTypeCombo)},
+                    {"Selector:", selectorCard},
+                    {regexSourceLabel, inline(regexSourceCombo, regexGroupLabel, regexGroupSpinner)},
+                    {"Save to:", variableField},
+                    {"Result:", resultLine.with(suggestRegexButton)},
+                    {"", errorLabel}
+            });
+            JPanel more = buildGridForm(new Object[][]{
+                    {"Name:", nameField},
+                    {"", jsonHelp},
+                    {jsonModeLabel, jsonMode},
+                    {"", regexHelpLabel},
+                    {"Transforms:", new JScrollPane(transformsArea)},
+                    {"", ValueTransformHelp.controls(transformsArea)}
+            });
+            Runnable summary = compactPage(wrapper, basics, more,
+                    livePane(inline(sampleTitle, testRegexButton), testResultLabel, sampleArea),
+                    () -> moreSummary(nameField, transformsArea, jsonMode.isEnabled() && jsonMode.getSelectedItem() != ExtractRule.JsonResultMode.SINGLE
+                            ? EnumLabels.label((ExtractRule.JsonResultMode) jsonMode.getSelectedItem()) : ""));
+            for (JTextComponent field : List.of(nameField, transformsArea, selectorField)) field.getDocument().addDocumentListener(onDocumentChange(summary));
+            jsonMode.addActionListener(event -> summary.run());
+            extractorTypeCombo.addActionListener(event -> summary.run());
+        } else {
+            wrapper.add(twoColumns(form, livePane(inline(sampleTitle, testRegexButton, suggestRegexButton), testResultLabel, sampleArea)),
+                    BorderLayout.CENTER);
+        }
         wrapper.putClientProperty("cancelExtractionPreview", (Runnable) () -> {
             liveTest.stop();
             previewVersion.incrementAndGet();
@@ -411,15 +445,15 @@ public final class RuleEditorDialog extends JDialog {
                 }
             }.execute();
         };
-        sourceSideCombo.addChangeListener(value -> { invalidatePreview.run(); if (sampleArea.isShowing()) loadSample.run(); });
-        sampleArea.addHierarchyListener(event -> {
-            if ((event.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0 && sampleArea.isShowing()) {
+        sourceSideCombo.addChangeListener(value -> { invalidatePreview.run(); if (live.isShowing()) loadSample.run(); });
+        live.addHierarchyListener(event -> {
+            if ((event.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0 && live.isShowing()) {
                 loadSample.run();
                 liveTest.restart();
             }
         });
 
-        liveTest.addActionListener(event -> { if (testRegexButton.isEnabled() && testRegexButton.isShowing()) testRegexButton.doClick(); });
+        liveTest.addActionListener(event -> { if (testRegexButton.isEnabled() && live.isShowing()) testRegexButton.doClick(); });
 
         JButton okButton = StyledButton.primary("OK");
         JButton cancelButton = StyledButton.neutral("Cancel");
@@ -453,8 +487,13 @@ public final class RuleEditorDialog extends JDialog {
                                     ? "Extracted (" + result.value().length() + " chars):\n" + result.value()
                                     : "Extraction failed: " + result.failureReason());
                             testResultLabel.setCaretPosition(0);
+                            resultLine.show(result.isSuccess() ? result.value().isEmpty() ? "(empty value)" : result.value() : result.failureReason(),
+                                    result.isSuccess() ? UiPalette.Tone.OK : UiPalette.Tone.BAD);
                             if (result.isSuccess()) highlight(sampleArea, result.value());
-                        } catch (Exception failed) { testResultLabel.setText("Could not preview extraction: " + failed.getClass().getSimpleName()); }
+                        } catch (Exception failed) {
+                            testResultLabel.setText("Could not preview extraction: " + failed.getClass().getSimpleName());
+                            resultLine.show(testResultLabel.getText(), UiPalette.Tone.BAD);
+                        }
                     }
                 };
                 previewWorker.set(worker); worker.execute();
@@ -462,6 +501,7 @@ public final class RuleEditorDialog extends JDialog {
                 testResultLabel.setText(selectorField.getText().isBlank()
                         ? "Enter a selector to test it on the stored message."
                         : "Not testable yet: " + exception.getMessage());
+                resultLine.show(testResultLabel.getText(), UiPalette.Tone.MUTED);
             }
         });
 
@@ -469,6 +509,7 @@ public final class RuleEditorDialog extends JDialog {
             Optional<dev.nquangit.corestra.http.extract.RegexSelection> selection = selectionSource.get();
             if (selection.isEmpty()) {
                 testResultLabel.setText("Select a value in the request or response editor first.");
+                resultLine.show(testResultLabel.getText(), UiPalette.Tone.WARN);
                 return;
             }
             dev.nquangit.corestra.http.extract.RegexSelection selected = selection.get();
@@ -476,6 +517,7 @@ public final class RuleEditorDialog extends JDialog {
                     selected.snapshot(), selected.source(), selected.start(), selected.end());
             if (!result.success()) {
                 testResultLabel.setText("Suggestion failed: " + result.failureReason());
+                resultLine.show(testResultLabel.getText(), UiPalette.Tone.BAD);
                 return;
             }
             RegexSuggestionService.Suggestion suggestion = result.suggestion();
@@ -495,6 +537,7 @@ public final class RuleEditorDialog extends JDialog {
 
             if (name.isEmpty()) {
                 errorLabel.setText("Name must not be empty.");
+                openMore(wrapper);
                 return;
             }
             if (variable.isEmpty()) {
@@ -514,7 +557,7 @@ public final class RuleEditorDialog extends JDialog {
 
             List<String> transforms = transformLines(transformsArea.getText());
             Optional<String> sendTimeOnly = ValueTransformService.sendTimeOnlyError(transforms);
-            if (sendTimeOnly.isPresent()) { errorLabel.setText(sendTimeOnly.get()); return; }
+            if (sendTimeOnly.isPresent()) { errorLabel.setText(sendTimeOnly.get()); openMore(wrapper); return; }
             if (type == ExtractRule.ExtractorType.JSON_PATH) {
                 Optional<String> syntaxError = JsonBodyExtractor.validateSelector(selector);
                 if (syntaxError.isPresent()) { errorLabel.setText(syntaxError.get()); return; }
@@ -525,6 +568,7 @@ public final class RuleEditorDialog extends JDialog {
                     : transformService.validateTextChain(transforms);
             if (typeError.isPresent()) {
                 errorLabel.setText(typeError.orElseThrow());
+                openMore(wrapper);
                 return;
             }
 
@@ -569,6 +613,8 @@ public final class RuleEditorDialog extends JDialog {
                                   AccessUiController accessController, Consumer<InjectRule> onSave, boolean page,
                                   Supplier<Optional<dev.nquangit.corestra.http.extract.RegexSelection>> selectionSource) {
         JTextField nameField = new JTextField(existing != null ? existing.name() : "New Inject Rule", 24);
+        nameField.setName("ruleName");
+        ResultLine resultLine = new ResultLine();
         JCheckBox enabledBox = new dev.nquangit.corestra.ui.component.SwitchBox("Enabled", existing == null || existing.enabled());
         JComboBox<InjectRule.Target> targetCombo = EnumLabels.combo(InjectRule.Target.editable());
         targetCombo.setName("injectTarget");
@@ -729,7 +775,7 @@ public final class RuleEditorDialog extends JDialog {
             targetCombo.setSelectedItem(suggestion.target());
             selectorField.setText(suggestion.regex());
         });
-        JPanel form = buildGridForm(new Object[][]{
+        JPanel form = page ? null : buildGridForm(new Object[][]{
                 {"Name:", inline(nameField, enabledBox)},
                 {"Target:", inline(targetCombo, selectorLabel, selectorField)},
                 {suggestSpacer, suggestRow},
@@ -762,6 +808,7 @@ public final class RuleEditorDialog extends JDialog {
             transformControls.setVisible(!noValue);
             sigV4Form.setVisible(isAwsSigV4);
             suggestRow.setVisible(selectionSource != null && !noValue);
+            suggestRegexButton.setVisible(selectionSource != null && !noValue);
             updateSourceFields.run();
         };
         targetCombo.addActionListener(event -> updateTargetFields.run());
@@ -773,13 +820,45 @@ public final class RuleEditorDialog extends JDialog {
         JTextArea injectStatus = new JTextArea("", 3, 36);
         injectStatus.setName("injectPreviewStatus");
         injectStatus.setEditable(false); injectStatus.setLineWrap(true); injectStatus.setWrapStyleWord(true);
-        wrapper.add(columns(form, livePane(new JLabel("Stored request after this rule"), injectStatus, injectSample), page),
-                BorderLayout.CENTER);
+        JComponent live = page ? resultLine : injectSample; // the preview runs while this is on screen
+        JComponent preview = livePane(new JLabel("Stored request after this rule"), injectStatus, injectSample);
+        if (page) {
+            collapseBlank(errorLabel);
+            collapseBlank(suggestStatus);
+            wrapper.putClientProperty(ENABLED_BOX, enabledBox);
+            JPanel basics = buildGridForm(new Object[][]{
+                    {"Target:", inline(targetCombo, selectorField)},
+                    {valueSourceLabel, valueSourceRow},
+                    {sourceKeyLabel, sourceKeyCombo},
+                    {promptLabel, promptField},
+                    {interactiveOptionsSpacer, interactiveOptions},
+                    {staticValueLabel, staticValueRow},
+                    {sigV4Spacer, sigV4Form},
+                    {"Result:", resultLine.with(suggestRegexButton)},
+                    {suggestSpacer, suggestStatus},
+                    {"", errorLabel}
+            });
+            JPanel more = buildGridForm(new Object[][]{
+                    {"Name:", nameField},
+                    {writeLabel, writeRow},
+                    {previewTitle, previewRow},
+                    {transformsLabel, transformsScroll},
+                    {transformControlsSpacer, transformControls}
+            });
+            Runnable summary = compactPage(wrapper, basics, more, preview, () -> !strategyCombo.isVisible() ? nameField.getText().strip()
+                    : moreSummary(nameField, transformsArea, strategyCombo.getSelected() == InjectRule.WriteStrategy.OVERWRITE
+                            ? "" : EnumLabels.label(strategyCombo.getSelected())));
+            for (JTextComponent field : List.of(nameField, transformsArea)) field.getDocument().addDocumentListener(onDocumentChange(summary));
+            strategyCombo.addChangeListener(value -> summary.run());
+            targetCombo.addActionListener(event -> summary.run());
+        } else {
+            wrapper.add(twoColumns(form, preview), BorderLayout.CENTER);
+        }
         AtomicInteger injectVersion = new AtomicInteger();
         javax.swing.Timer injectTimer = new javax.swing.Timer(450, null);
         injectTimer.setRepeats(false);
         injectTimer.addActionListener(event -> {
-            if (step == null || !injectSample.isShowing()) return;
+            if (step == null || !live.isShowing()) return;
             InjectRule candidate;
             try {
                 InjectRule.Target target = (InjectRule.Target) targetCombo.getSelectedItem();
@@ -791,6 +870,7 @@ public final class RuleEditorDialog extends JDialog {
                         strategyCombo.getSelected(), transformLines(transformsArea.getText()), null, null);
             } catch (IllegalArgumentException invalid) {
                 injectStatus.setText("Incomplete rule: " + invalid.getMessage());
+                resultLine.show(injectStatus.getText(), UiPalette.Tone.MUTED);
                 return;
             }
             int version = injectVersion.incrementAndGet();
@@ -805,22 +885,28 @@ public final class RuleEditorDialog extends JDialog {
                         injectSample.setText(preview.request());
                         injectSample.setCaretPosition(0);
                         markChangedLines(injectSample, requestText(step));
+                        String changed = firstChange(preview.request(), clip(requestText(step)));
+                        boolean applied = !preview.status().startsWith("Not applied");
+                        resultLine.show(applied && !changed.isEmpty() ? changed : applied && candidate != null
+                                        && preview.status().startsWith("Changed") ? "No visible change on the stored request" : preview.status(),
+                                !applied ? UiPalette.Tone.BAD : changed.isEmpty() ? UiPalette.Tone.MUTED : UiPalette.Tone.OK);
                     } catch (Exception failed) {
                         injectStatus.setText("Could not preview: " + failed.getClass().getSimpleName());
+                        resultLine.show(injectStatus.getText(), UiPalette.Tone.BAD);
                     }
                 }
             }.execute();
         });
-        Runnable schedulePreview = () -> { if (injectSample.isShowing()) injectTimer.restart(); };
+        Runnable schedulePreview = () -> { if (live.isShowing()) injectTimer.restart(); };
         targetCombo.addActionListener(event -> schedulePreview.run());
         sourceTypeCombo.addChangeListener(value -> schedulePreview.run());
         strategyCombo.addChangeListener(value -> schedulePreview.run());
         sourceKeyCombo.addActionListener(event -> schedulePreview.run());
         for (javax.swing.text.JTextComponent field : List.of(selectorField, staticValueField, transformsArea))
             field.getDocument().addDocumentListener(onDocumentChange(schedulePreview));
-        injectSample.addHierarchyListener(event -> {
-            if ((event.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0 && injectSample.isShowing()) injectTimer.restart();
-            else if (!injectSample.isShowing()) injectTimer.stop();
+        live.addHierarchyListener(event -> {
+            if ((event.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0 && live.isShowing()) injectTimer.restart();
+            else if (!live.isShowing()) injectTimer.stop();
         });
 
         JButton okButton = StyledButton.primary("OK");
@@ -860,6 +946,7 @@ public final class RuleEditorDialog extends JDialog {
             String name = nameField.getText().strip();
             if (name.isEmpty()) {
                 errorLabel.setText("Name must not be empty.");
+                openMore(wrapper);
                 return;
             }
 
@@ -930,6 +1017,7 @@ public final class RuleEditorDialog extends JDialog {
                                         false, (Integer) timeoutSpinner.getValue()) : null);
             } catch (IllegalArgumentException exception) {
                 errorLabel.setText(exception.getMessage());
+                openMore(wrapper);
                 return;
             }
             onSave.accept(saved);
@@ -941,6 +1029,10 @@ public final class RuleEditorDialog extends JDialog {
 
     /** Client property of a page form: the hidden OK button that validates and calls {@code onSave}. */
     static final String SAVE_BUTTON = "corestra.ruleForm.save";
+    /** Client property of a page form: the Enabled switch, shown in the page header. */
+    static final String ENABLED_BOX = "corestra.ruleForm.enabled";
+    /** Client property of a page form: a {@code Consumer<Boolean>} that opens or folds "More". */
+    static final String MORE = "corestra.ruleForm.more";
 
     private static JPanel withButtons(JPanel wrapper, JButton okButton, JButton cancelButton, boolean page) {
         if (page) {
@@ -1194,19 +1286,109 @@ public final class RuleEditorDialog extends JDialog {
         return area;
     }
 
-    /** {@link #twoColumns} for the dialog; the inline page (~450 px wide) stacks the live test below the form. */
-    private static JComponent columns(JComponent form, JComponent live, boolean page) {
-        if (!page) return twoColumns(form, live);
-        JPanel stack = new TrackingWidthPanel();
-        stack.add(form, BorderLayout.NORTH);
+    /** One line with the live result, clipped; the whole text is in its tooltip and under "More". */
+    private static final class ResultLine extends JLabel {
+        private UiPalette.Tone tone = UiPalette.Tone.MUTED;
+
+        ResultLine() {
+            super(" ");
+            setName("ruleResult");
+            dev.nquangit.corestra.ui.component.ThemeChanges.foreground(this, () -> tone.foreground());
+        }
+
+        void show(String text, UiPalette.Tone tone) {
+            this.tone = tone;
+            String line = clip(Objects.requireNonNullElse(text, "")).replaceAll("\\s+", " ").strip();
+            setText(line.isEmpty() ? " " : line);
+            setToolTipText(line.isEmpty() ? null : Tooltips.text(text));
+            setForeground(tone.foreground());
+        }
+
+        /** The line with {@code action} at its right; a long result never widens the row. */
+        JPanel with(JComponent action) {
+            JPanel row = new JPanel(new BorderLayout(6, 0)) {
+                @Override public java.awt.Dimension getPreferredSize() {
+                    return new java.awt.Dimension(200, super.getPreferredSize().height);
+                }
+            };
+            row.add(this, BorderLayout.CENTER);
+            row.add(action, BorderLayout.EAST);
+            return row;
+        }
+    }
+
+    /** Hides {@code label} while it has no text, so it takes no line in a compact page. */
+    private static void collapseBlank(JLabel label) {
+        label.addPropertyChangeListener("text", event -> label.setVisible(!label.getText().isBlank()));
+        label.setVisible(!label.getText().isBlank());
+    }
+
+    /** What "More" holds while it is folded, so a hidden option is never a surprise: "Name · Append · 2 transforms". */
+    private static String moreSummary(JTextField name, JTextArea transforms, String option) {
+        int count = transformLines(transforms.getText()).size();
+        return java.util.stream.Stream.of(name.getText().strip(), option, count == 0 ? "" : count + (count == 1 ? " transform" : " transforms"))
+                .filter(part -> !part.isEmpty()).collect(java.util.stream.Collectors.joining(" · "));
+    }
+
+    private static void openMore(JComponent wrapper) {
+        if (wrapper.getClientProperty(MORE) instanceof Consumer<?>) more(wrapper, true);
+    }
+
+    @SuppressWarnings("unchecked")
+    static void more(JComponent wrapper, boolean open) {
+        if (wrapper.getClientProperty(MORE) instanceof Consumer<?> toggle) ((Consumer<Boolean>) toggle).accept(open);
+    }
+
+    /**
+     * The inline page: {@code basics} always in view, the rest folded under "More". Opening it gives the page the whole
+     * column (the steps shrink to their one-line selector) and folding it gives the steps their place back. Returns
+     * what refreshes the summary next to "More".
+     */
+    private static Runnable compactPage(JPanel wrapper, JComponent basics, JComponent more, JComponent live, Supplier<String> summary) {
+        StyledButton toggle = StyledButton.ghost("");
+        toggle.setName("ruleMore");
+        toggle.setHorizontalAlignment(javax.swing.SwingConstants.LEFT);
+        toggle.setMinimumSize(new java.awt.Dimension(0, 0));
+        JPanel folded = new JPanel(new BorderLayout());
+        folded.add(more, BorderLayout.NORTH);
         live.setBorder(BorderFactory.createEmptyBorder(6, 0, 0, 0)); // livePane's left gap is for the dialog's split
-        live.setPreferredSize(new java.awt.Dimension(0, 360));
-        stack.add(live, BorderLayout.CENTER);
+        live.setPreferredSize(new java.awt.Dimension(0, 320));
+        folded.add(live, BorderLayout.CENTER);
+        folded.setVisible(false);
+        Runnable refresh = () -> toggle.setText((folded.isVisible() ? "▾ More" : "▸ More")
+                + (summary.get().isEmpty() ? "" : "  ·  " + dev.nquangit.corestra.ui.component.ChooserPopup.clip(summary.get(), 48)));
+        AtomicReference<CollapsibleTabs> stretched = new AtomicReference<>();
+        Consumer<Boolean> open = show -> {
+            if (folded.isVisible() == show) return;
+            folded.setVisible(show);
+            refresh.run();
+            wrapper.revalidate();
+            CollapsibleTabs column = (CollapsibleTabs) javax.swing.SwingUtilities.getAncestorOfClass(CollapsibleTabs.class, wrapper);
+            if (show && column != null && column.mode() == CollapsibleTabs.Mode.NORMAL) {
+                column.setMode(CollapsibleTabs.Mode.MAXIMIZED);
+                stretched.set(column);
+            } else if (!show) {
+                CollapsibleTabs mine = stretched.getAndSet(null);
+                if (mine != null && mine.mode() == CollapsibleTabs.Mode.MAXIMIZED) mine.setMode(CollapsibleTabs.Mode.NORMAL);
+            }
+        };
+        toggle.addActionListener(event -> open.accept(!folded.isVisible()));
+        refresh.run();
+        wrapper.putClientProperty(MORE, open);
+        JPanel top = new JPanel(new BorderLayout());
+        basics.setBorder(BorderFactory.createEmptyBorder());
+        top.add(basics, BorderLayout.CENTER);
+        top.add(toggle, BorderLayout.SOUTH);
+        JPanel stack = new TrackingWidthPanel();
+        stack.add(top, BorderLayout.NORTH);
+        stack.add(folded, BorderLayout.CENTER);
         JScrollPane scroll = new JScrollPane(stack);
         scroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
         scroll.setBorder(BorderFactory.createEmptyBorder());
         scroll.getVerticalScrollBar().setUnitIncrement(16);
-        return scroll;
+        wrapper.setBorder(BorderFactory.createEmptyBorder(4, 12, 4, 8));
+        wrapper.add(scroll, BorderLayout.CENTER);
+        return refresh;
     }
 
     /** Form on the left, live results on the right; the right pane has a fixed size so the dialog never jumps. */
@@ -1306,6 +1488,26 @@ public final class RuleEditorDialog extends JDialog {
         } catch (RuntimeException failed) {
             return new InjectPreview("Not applied: " + Objects.requireNonNullElse(failed.getMessage(), failed.getClass().getSimpleName()), original);
         }
+    }
+
+    /**
+     * The first line of {@code text} that {@code original} does not have, cut to start just before the difference (a
+     * JSON body is often one long line); else the first line it lost, as "Removed: …"; "" when nothing changed.
+     */
+    static String firstChange(String text, String original) {
+        List<String> before = original.lines().toList();
+        String line = text.lines().filter(l -> !l.isEmpty() && !before.contains(l)).findFirst().orElse("");
+        if (line.isEmpty()) {
+            List<String> after = text.lines().toList();
+            return before.stream().filter(l -> !l.isEmpty() && !after.contains(l)).findFirst().map(l -> "Removed: " + l).orElse("");
+        }
+        int same = 0; // longest start shared with an original line
+        for (String old : before) {
+            int at = 0;
+            while (at < Math.min(old.length(), line.length()) && old.charAt(at) == line.charAt(at)) at++;
+            same = Math.max(same, at);
+        }
+        return same <= 24 ? line : "…" + line.substring(same - 12);
     }
 
     private static void markChangedLines(JTextArea area, String original) {

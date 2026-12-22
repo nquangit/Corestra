@@ -258,15 +258,16 @@ Templates, Flow Targets, Evaluation Profiles, Matrix and Results tabs.
   come only from `WatchResultHistory` (`WatchBoardModel` is pure and unit-tested); the board never sends traffic itself.
   `WatchResult`/`WatchSnapshot` keep their single-account constructors; multi-account parts live in `actors()`.
 - Flowise and Manual Testing detail pop-out (`ui.flowise.StepDetailColumn` + `ui.component.PopOutWindow`, one reused JFrame per workspace, real tabs reparented, bounds pref
-  `corestra.detailWindow.bounds` clamped to connected screens): see the Flowise layout bullet in `CLAUDE.md`.
+  `corestra.detailWindow.bounds` clamped to connected screens; the window also holds the step's rail views, `ViewRail.lend`/`giveBack`): see the Flowise layout bullet in `CLAUDE.md`.
 - Flowise Highlight view (`ui.flowise.highlight`): `RuleHighlighter` locates rules with the runtime's own code (never a
   second matcher); `HighlightText` (pretty JSON + phantom lines, exact offsets) and `HighlightPalette` are pure and
   unit-tested; `HighlightPane` owns the switch, worker and cache. Flowise only (Manual Testing has its own editors).
 - Flowise rule editing is an inline page, not a dialog: `RuleSummaryPanel.useInlineEditor()` swaps the Rules tab to
-  `ui.flowise.RuleEditorPage` (← Rules · Extract/Inject rule, Cancel, Save) around `RuleEditorDialog.build*Form(..., page=true)`
-  (one column; hidden OK button `SAVE_BUTTON`, same validation, errors inline; Suggest reads the editor selection on click).
+  `ui.flowise.RuleEditorPage` (← Rules · Extract/Inject rule, Enabled switch, Save) around `RuleEditorDialog.build*Form(..., page=true)`
+  (one column, `compactPage`: the everyday fields and a one-line `ruleResult`, the rest (name, write strategy, transforms, full live test) folded under
+  "▸ More · name · N transforms", which maximizes the column while open; an error on a folded field opens it; hidden OK button `SAVE_BUTTON`, same validation, errors inline; Suggest reads the editor selection on click).
   Saves re-resolve flow/step/rule by id (`RuleEditSession`; deleted → inline problem + "Save as new rule"). Unsaved changes
-  (`RuleEditorPage.state` snapshot) ask Save / Discard / Keep editing on Cancel/Esc, another step/flow (Keep re-selects it)
+  (`RuleEditorPage.state` snapshot) ask Save / Discard / Keep editing on ← Rules/Esc, another step/flow (Keep re-selects it)
   or another detail tab; `HotkeyAction.RULE_EDITOR_SAVE` (Ctrl+S). Manual Testing uses the same page (`useInlineEditor`, detail-tab veto). Flow settings shared rules: `FlowSettingsPanel.RulesHost` (same page and questions, flow-change veto) implements `UnsavedChanges`, so the drawer stashes, shows "Not saved" and saves on Ctrl+S. `RuleSummaryPanel`'s dialog path (without `useInlineEditor`) has no production caller left.
 - Form dialogs go through `ui.component.FormDialogs.showForm`; inline-editable tables must commit
   on focus loss and on OK. Layouts must work in a ~1280x720 Burp window (`WrapLayout` toolbars,

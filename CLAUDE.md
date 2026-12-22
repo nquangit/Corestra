@@ -469,7 +469,7 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   only when valid; state line "Saved · …"/error; live preview). Flow settings Target page = rule table + the same inline form
   for the selected rule; "Steps using '…'" (excluded steps) opens inline under the rule on Shared rules and Target pages.
   Pop out (⧉ strip button, `CollapsibleTabs.addStripButton`): `ui.component.PopOutWindow` = one independent JFrame per
-  workspace (not owned by Burp's frame), the real detail tabs are reparented into it (never copied; ⧉/Focus/Ctrl+Alt+D
+  workspace (not owned by Burp's frame), the real detail tabs are reparented into it, plus the step's rail views lent by `ViewRail.lend`/`giveBack` (`StepDetailColumn.setRailViews`: Flowise If/Then · Trigger · Target, Manual If/Then; their rail icons focus the window's tab meanwhile; a view with unsaved edits reopens in its drawer on dock) (never copied; ⧉/Focus/Ctrl+Alt+D
   bring it to front); title "Corestra · flow › Step n: name"; the column shows the steps + "Bring back · Focus" bar; X/Esc/
   Bring back dock with tab, divider and mode kept. Bounds in pref `corestra.detailWindow.bounds`, `PopOutWindow.place`
   clamps to connected screens (gone screen → centred on Burp's). Disposed on removal and unload (`disposeAll`).
@@ -625,10 +625,11 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   only). Inject over Extract below 620 px. Flow settings rules follow under "⚙ From flow settings" (italic, `flow` pill,
   struck through + `overridden`). Every field is in a multi-line tooltip (`ui.component.MultiLineToolTip`); no detail strip.
 - Flowise rule editing is an inline page, not a dialog: `RuleSummaryPanel.useInlineEditor()` swaps the Rules tab to
-  `ui.flowise.RuleEditorPage` (← Rules · Extract/Inject rule, Cancel, Save) around `RuleEditorDialog.build*Form(..., page=true)`
-  (one column; hidden OK button `SAVE_BUTTON`, same validation, errors inline; Suggest reads the editor selection on click).
+  `ui.flowise.RuleEditorPage` (← Rules · Extract/Inject rule, Enabled switch, Save) around `RuleEditorDialog.build*Form(..., page=true)`
+  (one column, `compactPage`: the everyday fields and a one-line `ruleResult`, the rest (name, write strategy, transforms, full live test) folded under
+  "▸ More · name · N transforms", which maximizes the column while open; an error on a folded field opens it; hidden OK button `SAVE_BUTTON`, same validation, errors inline; Suggest reads the editor selection on click).
   Saves re-resolve flow/step/rule by id (`RuleEditSession`; deleted → inline problem + "Save as new rule"). Unsaved changes
-  (`RuleEditorPage.state` snapshot) ask Save / Discard / Keep editing on Cancel/Esc, another step/flow (Keep re-selects it)
+  (`RuleEditorPage.state` snapshot) ask Save / Discard / Keep editing on ← Rules/Esc, another step/flow (Keep re-selects it)
   or another detail tab; `HotkeyAction.RULE_EDITOR_SAVE` (Ctrl+S). Manual Testing uses the same page (`useInlineEditor`, detail-tab veto). Flow settings shared rules: `FlowSettingsPanel.RulesHost` (same page and questions, flow-change veto) implements `UnsavedChanges`, so the drawer stashes, shows "Not saved" and saves on Ctrl+S. `RuleSummaryPanel`'s dialog path (without `useInlineEditor`) has no production caller left.
 - No HTML in Swing text (`<html>` labels render badly in Burp); use `WrappedText` for multi-line guidance.
 - Use Burp-native editors, `StyledButton.primary/success/danger/neutral`, `UiTheme.pick(light, dark)`.

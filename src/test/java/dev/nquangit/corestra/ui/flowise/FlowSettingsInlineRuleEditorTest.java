@@ -162,7 +162,7 @@ class FlowSettingsInlineRuleEditorTest {
     }
 
     private JTextField nameField() {
-        return (JTextField) find(panel.rulesHost.page(), c -> c instanceof JTextField field && field.isEditable());
+        return (JTextField) find(panel.rulesHost.page(), c -> "ruleName".equals(c.getName()));
     }
 
     private static Component find(Component root, Predicate<Component> match) {

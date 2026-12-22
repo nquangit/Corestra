@@ -65,7 +65,8 @@ mở thành panel đè lên bên phải tab thay vì dialog (hiện đủ độ 
 - **⤢** phóng to vùng tab (danh sách step thành bộ chọn `Step n/N · tên ▾ ◀ ▶`); **▾** thu gọn
   (Ctrl+Alt+D); double-click tên tab cũng phóng to. Chế độ và divider được nhớ theo từng flow.
 - Nút **«** thu cả cột thành dải hẹp.
-- **⧉ Pop out**: đưa các tab chi tiết sang một cửa sổ riêng (mỗi workspace một cửa sổ, tiêu đề
+- **⧉ Pop out**: đưa các tab chi tiết cùng các view của step trên thanh icon (Flowise: Rules · If/Then ·
+  Trigger · Target; Manual Testing: Variables · Rules · If/Then) sang một cửa sổ riêng (mỗi workspace một cửa sổ, tiêu đề
   `Corestra · flow › Step n: tên`), tiện khi có màn hình thứ hai. Cửa sổ đi theo step đang chọn; cột
   trái còn danh sách step và thanh **Bring back · Focus**. Đóng cửa sổ (X, Esc) hoặc **Bring back**
   là gắn lại đúng tab/divider/chế độ cũ. Vị trí cửa sổ được nhớ; màn hình cũ không còn thì cửa sổ
@@ -90,10 +91,11 @@ mở thành panel đè lên bên phải tab thay vì dialog (hiện đủ độ 
   endpoint, số rule và ghi chú; chuột phải **Clear note** xoá ghi chú.
 - Tab **Rules**: **Inject** ở trên **Extract**, mỗi rule một câu kèm pill kết quả lần chạy gần nhất
   (giá trị, `no match`, `missing x`); rule chung nằm dưới **⚙ From flow settings**. Hover xem đủ mọi
-  trường. Add / double-click / Enter mở **trang sửa rule ngay trong tab** (**← Rules**, **Cancel**,
-  **Save** hoặc Ctrl+S). Rời trang khi còn thay đổi chưa lưu (Cancel, Esc, đổi step/flow/tab) sẽ hỏi
+  trường. Add / double-click / Enter mở **trang sửa rule ngay trong tab** (**← Rules**, **Enabled**,
+  **Save** hoặc Ctrl+S). Trang hiện các ô hay dùng và một dòng **Result**; tên, cách ghi, transform và live
+  test đầy đủ nằm trong **▸ More** (mở ra thì trang chiếm cả cột). Rời trang khi còn thay đổi chưa lưu (← Rules, Esc, đổi step/flow/tab) sẽ hỏi
   **Save / Discard / Keep editing**; rule/step đã bị xoá thì có **Save as new rule**. Manual Testing
-  và Flow settings vẫn dùng dialog.
+  và Flow settings dùng cùng trang này.
 - View **If/Then** (thanh icon, badge = số rule đang bật): mỗi rule điều kiện/hành động là một câu, kèm `fired ×N` của lần chạy gần nhất.
 - View **Target** (thanh icon, badge 1 khi có target rule áp cho step): pill + một dòng mô tả nơi gửi;
   tick **Override the target for this step** để sửa rule riêng của step ngay trong view (tự lưu), xem
