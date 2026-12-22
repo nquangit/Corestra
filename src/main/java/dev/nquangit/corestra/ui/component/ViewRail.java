@@ -53,7 +53,7 @@ public final class ViewRail extends JPanel {
     /** Width of the rail in pixels. */
     public static final int WIDTH = 36;
     /** Height of a section's heading; the same gap holds a line while names are hidden, so rows keep their place. */
-    private static final int HEADING = 18;
+    private static final int HEADING = 22;
     private static final int MAX_WAITING_NAME = 240;
     /** Hover: how long the pointer rests on the rail before it opens, and stays away before it closes. */
     private static final int TICK_MS = 50, OPEN_TICKS = 5, CLOSE_TICKS = 6;
@@ -472,22 +472,32 @@ public final class ViewRail extends JPanel {
      * drawer's title: it ends with the record's name, the part that tells two of them apart.
      */
     private int labelledWidth() {
-        java.awt.FontMetrics names = getFontMetrics(getFont()), titles = getFontMetrics(headingFont());
+        java.awt.FontMetrics names = getFontMetrics(nameFont()), titles = getFontMetrics(headingFont());
         int widest = names.stringWidth(labelsItem.label);
         for (Item item : items.values()) widest = Math.max(widest, names.stringWidth(item.label));
         for (Drawer.Live live : waiting()) {
             widest = Math.max(widest, Math.min(MAX_WAITING_NAME, names.stringWidth(live.spec.title())));
         }
-        for (Map.Entry<String, List<String>> section : sections) widest = Math.max(widest, titles.stringWidth(section.getKey()));
+        for (Map.Entry<String, List<String>> section : sections) widest = Math.max(widest, titles.stringWidth(headingText(section.getKey())));
         for (Item item : items.values()) {
             int tab = item.tab == null ? -1 : tabs.indexOfComponent(item.tab);
-            if (tab >= 0) widest = Math.max(widest, titles.stringWidth(tabs.getTitleAt(tab)));
+            if (tab >= 0) widest = Math.max(widest, titles.stringWidth(headingText(tabs.getTitleAt(tab))));
         }
         return WIDTH + widest + 22;
     }
 
-    private java.awt.Font headingFont() {
-        return getFont().deriveFont(java.awt.Font.BOLD, Math.max(9f, getFont().getSize2D() - 2f));
+    /** As the category titles in a drawer's list: small capitals, then a line. */
+    private static String headingText(String heading) {
+        return heading.toUpperCase(java.util.Locale.ROOT);
+    }
+
+    java.awt.Font nameFont() {
+        java.awt.Font label = javax.swing.UIManager.getFont("Label.font");
+        return (label == null ? getFont() : label).deriveFont(java.awt.Font.PLAIN);
+    }
+
+    java.awt.Font headingFont() {
+        return nameFont().deriveFont(Math.max(9f, nameFont().getSize2D() - 2f));
     }
 
     @Override
@@ -505,15 +515,16 @@ public final class ViewRail extends JPanel {
         g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
         g2.setFont(headingFont());
         java.awt.FontMetrics fm = g2.getFontMetrics();
-        g2.setColor(UiPalette.muted());
         for (Map.Entry<Integer, String> heading : headings) {
-            int y = heading.getKey();
-            if (labelled()) {
-                g2.drawString(heading.getValue(), getWidth() - 8 - fm.stringWidth(heading.getValue()),
-                        y + (HEADING - fm.getHeight()) / 2 + fm.getAscent() + 1);
-            } else {
-                g2.fillRect(10, y + HEADING / 2, getWidth() - 19, 1);
+            int left = 10, middle = heading.getKey() + HEADING / 2;
+            if (labelled()) { // title on the left, away from the names on the right
+                String title = headingText(heading.getValue());
+                g2.setColor(KitColors.railHeading());
+                g2.drawString(title, left, middle + fm.getAscent() / 2 - 1);
+                left += fm.stringWidth(title) + 8;
             }
+            g2.setColor(KitColors.railRule());
+            g2.fillRect(left, middle, getWidth() - 9 - left, 1);
         }
         g2.dispose();
     }
@@ -615,12 +626,12 @@ public final class ViewRail extends JPanel {
                 g2.drawRoundRect(left, 2, getWidth() - 4 - left, h - 5, 7, 7);
             }
             if (names > 0) {
-                java.awt.FontMetrics fm = getFontMetrics(getFont());
+                java.awt.FontMetrics fm = getFontMetrics(nameFont());
                 java.awt.Rectangle text = new java.awt.Rectangle();
                 String shown = SwingUtilities.layoutCompoundLabel(this, fm, label, null, CENTER, RIGHT, CENTER, RIGHT,
                         new java.awt.Rectangle(8, 0, names - 12, h), new java.awt.Rectangle(), text, 0);
-                g2.setFont(getFont());
-                g2.setColor(selected ? UiPalette.onAccent() : UiPalette.text());
+                g2.setFont(nameFont());
+                g2.setColor(selected ? UiPalette.onAccent() : hover ? UiPalette.text() : KitColors.railGlyph());
                 javax.swing.plaf.basic.BasicGraphicsUtils.drawString(this, g2, shown, text.x, text.y + fm.getAscent());
                 g2.translate(names, 0); // icon and badges draw in their own box
             }
