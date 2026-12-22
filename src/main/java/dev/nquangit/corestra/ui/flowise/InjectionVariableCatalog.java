@@ -6,6 +6,7 @@ import dev.nquangit.corestra.access.security.RedactionService;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.flow.rule.ExtractRule;
+import dev.nquangit.corestra.http.transform.ProfileValues;
 import dev.nquangit.corestra.ui.access.AccessUiController;
 
 import java.util.LinkedHashMap;
@@ -51,6 +52,12 @@ final class InjectionVariableCatalog {
                 profile.values().forEach((key, value) -> add(options,
                         new VariableOption("data." + key, "Data", profile.name(), value,
                                 REDACTION.isSensitiveKey(key))));
+            }
+        }
+        if (flow != null && currentStep != null) {
+            for (ProfileValues.Profile profile : ProfileValues.all()) {
+                profile.values().forEach((key, value) -> add(options,
+                        new VariableOption(profile.keyOf(key), "Profile (any session)", profile.name(), value, true)));
             }
         }
         return List.copyOf(options.values());

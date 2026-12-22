@@ -76,6 +76,25 @@ class SessionQuickPanelTest {
     }
 
     @Test
+    void proxyVariableSwitchSavesAndTheNoticeTurnsItOn() throws Exception {
+        ProjectSettingsRepository settings = new ProjectSettingsRepository();
+        SessionQuickPanel panel = panel(manager(repository()), settings, new ArrayList<>());
+        var fill = new dev.nquangit.corestra.integration.ProfileVariableFill(() -> settings.load().profileVariables());
+        onEdt(() -> panel.setProfileVariables(fill, () -> { }));
+        assertFalse(panel.variableSwitch.isSelected());
+        assertEquals("off", panel.variableNote.getText());
+        assertFalse(panel.unfilledBar.isVisible());
+
+        onEdt(() -> panel.unfilledOn.doClick());
+        assertTrue(settings.load().profileVariables().proxy());
+        assertTrue(panel.variableSwitch.isSelected());
+        assertEquals("on for Burp target scope", panel.variableNote.getText());
+
+        onEdt(() -> panel.variableSwitch.doClick());
+        assertFalse(settings.load().profileVariables().proxy());
+    }
+
+    @Test
     void longTextsNeverPushTheControlsOutOfAnyWidth() throws Exception {
         SessionProfileRepository repository = repository();
         repository.saveProfile(repository.profile("alice").orElseThrow().withEnabled(true).withConfig(

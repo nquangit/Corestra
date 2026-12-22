@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 import dev.nquangit.corestra.http.transform.DynamicValues;
 import dev.nquangit.corestra.http.transform.PkceValues;
+import dev.nquangit.corestra.http.transform.ProfileValues;
 
 /**
  * Describes how a flow step should write a value into a request before execution.
@@ -233,15 +234,30 @@ public final class InjectRule {
         return staticValue;
     }
 
+    /** The {@code profile.*} keys this rule reads (value, transform arguments, prompt); not in {@link #referencedVariableKeys}. */
+    @JsonIgnore
+    public java.util.Set<String> profileVariableKeys() {
+        java.util.Set<String> keys = new java.util.LinkedHashSet<>();
+        if (valueSourceType == ValueSourceType.VARIABLE && ProfileValues.isProfileKey(valueSourceKey)) keys.add(valueSourceKey);
+        if (valueSourceType == ValueSourceType.TEMPLATE) keys.addAll(ProfileValues.keysIn(staticValue));
+        if (valueSourceType == ValueSourceType.INTERACTIVE && interactiveInput != null) {
+            keys.addAll(ProfileValues.keysIn(interactiveInput.prompt()));
+        }
+        transformChain.forEach(transform -> keys.addAll(ProfileValues.keysIn(transform)));
+        return keys;
+    }
+
     /** Returns all variable keys required by this rule, without resolving their values. */
     @JsonIgnore
     public List<String> referencedVariableKeys() {
         return switch (valueSourceType) {
             case VARIABLE -> DynamicValues.isRuntimeKey(valueSourceKey) || PkceValues.isPkceKey(valueSourceKey)
+                    || ProfileValues.isProfileKey(valueSourceKey)
                     ? List.of() : List.of(valueSourceKey);
             case STATIC, INTERACTIVE -> List.of();
             case TEMPLATE -> InjectValueTemplate.variableKeys(staticValue).stream()
-                    .filter(key -> !DynamicValues.isRuntimeKey(key) && !PkceValues.isPkceKey(key)).toList();
+                    .filter(key -> !DynamicValues.isRuntimeKey(key) && !PkceValues.isPkceKey(key)
+                            && !ProfileValues.isProfileKey(key)).toList();
         };
     }
 

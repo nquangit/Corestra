@@ -1,6 +1,8 @@
 package dev.nquangit.corestra.ui.session;
 
 import dev.nquangit.corestra.diagnostics.CorestraLog;
+import dev.nquangit.corestra.integration.ProfileVariableFill;
+import dev.nquangit.corestra.persistence.ProfileVariableConfig;
 import dev.nquangit.corestra.persistence.ProjectSettingsRepository;
 import dev.nquangit.corestra.session.AuthChangeCause;
 import dev.nquangit.corestra.session.SessionAction;
@@ -74,6 +76,13 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
     private final Consumer<SessionProfileChangeEvent> listener = event -> scheduleRefresh();
     private final Timer refreshSoon = new Timer(250, event -> refreshIfIdle());
     private final Timer clock = new Timer(30_000, event -> refreshIfIdle());
+    final JCheckBox variableSwitch = new dev.nquangit.corestra.ui.component.SwitchBox("Profile variables in Proxy");
+    final JLabel variableNote = new JLabel();
+    private final JButton variableSettings = StyledButton.ghost("Settings…");
+    final JPanel unfilledBar = new JPanel(new BorderLayout(8, 0));
+    final JLabel unfilledText = new JLabel();
+    final JButton unfilledOn = StyledButton.neutral("Turn on");
+    private ProfileVariableFill variableFill;
     private JScrollPane scroll;
     private Consumer<String> alertListener;
     private JPanel liveBar;
@@ -90,7 +99,10 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
         this.settings = Objects.requireNonNull(settings, "settings");
         this.openProfile = Objects.requireNonNull(openProfile, "openProfile");
         refreshSoon.setRepeats(false);
-        add(buildLiveBar(), BorderLayout.NORTH);
+        JPanel bars = new JPanel(new BorderLayout());
+        bars.add(buildLiveBar(), BorderLayout.NORTH);
+        bars.add(buildVariableBar(), BorderLayout.CENTER);
+        add(bars, BorderLayout.NORTH);
         rows.setLayout(new BoxLayout(rows, BoxLayout.Y_AXIS));
         // Rows stay at the top instead of stretching, and always fit the width: long texts shrink, never the switch.
         JPanel top = new dev.nquangit.corestra.ui.component.WidthTrackingPanel(new BorderLayout());
@@ -182,7 +194,82 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
         bar.add(liveSwitch);
         bar.add(liveNote);
         bar.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, UiPalette.hairline()));
+        // The wrapped height depends on the width: ask again once the width is known, or an empty line stays below.
+        bar.addComponentListener(new java.awt.event.ComponentAdapter() {
+            private int width;
+            @Override public void componentResized(java.awt.event.ComponentEvent event) {
+                if (width == bar.getWidth()) return;
+                width = bar.getWidth();
+                bar.revalidate();
+            }
+        });
         return bar;
+    }
+
+    /** "Profile variables in Proxy": the quick switch of Project > Profile variables. */
+    private JComponent buildVariableBar() {
+        variableSwitch.setToolTipText(Tooltips.text("Fills {{profile.<name>.<key>}} in Proxy requests to the allowed hosts. "
+                + "Repeater, Intruder, Flowise and Manual Testing do not need this switch."));
+        variableSwitch.addActionListener(event -> setProxyVariables(variableSwitch.isSelected()));
+        variableNote.setForeground(UiPalette.muted());
+        variableNote.setMinimumSize(new Dimension(0, 0));
+        variableSettings.setVisible(false);
+        JPanel line = new JPanel(new BorderLayout(8, 0));
+        line.setBorder(BorderFactory.createEmptyBorder(2, 8, 2, 6));
+        line.add(variableSwitch, BorderLayout.WEST);
+        line.add(variableNote, BorderLayout.CENTER);
+        line.add(variableSettings, BorderLayout.EAST);
+        unfilledText.setMinimumSize(new Dimension(0, 0));
+        unfilledOn.addActionListener(event -> setProxyVariables(true));
+        unfilledBar.setBackground(UiPalette.Tone.INFO.background());
+        unfilledBar.setBorder(BorderFactory.createEmptyBorder(4, 8, 4, 6));
+        unfilledBar.add(unfilledText, BorderLayout.CENTER);
+        JPanel turnOn = new JPanel(new java.awt.GridBagLayout()); // keeps the button's own height
+        turnOn.setOpaque(false);
+        turnOn.add(unfilledOn);
+        unfilledBar.add(turnOn, BorderLayout.EAST);
+        unfilledBar.setVisible(false);
+        JPanel bar = new JPanel(new BorderLayout());
+        bar.add(line, BorderLayout.NORTH);
+        bar.add(unfilledBar, BorderLayout.CENTER);
+        bar.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, UiPalette.hairline()));
+        return bar;
+    }
+
+    /** Connects the Proxy notice ("Proxy saw {{profile.…}} …") and the "Settings…" link of the variable switch. */
+    public void setProfileVariables(ProfileVariableFill fill, Runnable openSettings) {
+        variableFill = Objects.requireNonNull(fill, "fill");
+        for (var old : variableSettings.getActionListeners()) variableSettings.removeActionListener(old);
+        variableSettings.addActionListener(event -> openSettings.run());
+        variableSettings.setVisible(true);
+        fill.setUnfilledListener(this::scheduleRefresh);
+        refresh();
+    }
+
+    private void setProxyVariables(boolean on) {
+        ProfileVariableConfig config = settings.load().profileVariables();
+        if (config.proxy() != on) {
+            settings.save(settings.load().withProfileVariables(config.withProxy(on)));
+            CorestraLog.info(CorestraLog.Area.SESSION, "Sessions", on ? "Profile variables in Proxy switched on for "
+                    + config.scopeText() : "Profile variables in Proxy switched off", "");
+        }
+        refresh();
+    }
+
+    private void refreshVariables(boolean live) {
+        ProfileVariableConfig config = settings.load().profileVariables();
+        variableSwitch.setSelected(config.proxy());
+        String state = !config.proxy() ? "off" : !live ? "paused with live session handling" : "on for " + config.scopeText();
+        variableNote.setText(state);
+        variableNote.setToolTipText(Tooltips.text(state));
+        ProfileVariableFill.Unfilled unfilled = variableFill == null || !live ? null : variableFill.lastUnfilled();
+        unfilledBar.setVisible(unfilled != null);
+        if (unfilled == null) return;
+        String text = "Proxy saw " + unfilled.placeholder() + " to " + unfilled.host() + " and left it as is"
+                + (config.proxy() ? ": the host is not in " + config.scopeText() : "");
+        unfilledText.setText(text);
+        unfilledText.setToolTipText(Tooltips.text(text));
+        unfilledOn.setVisible(!config.proxy());
     }
 
     private void setLive(boolean on) {
@@ -212,6 +299,7 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
         liveSwitch.setSelected(live);
         liveNote.setText(live ? "on" : "paused: live traffic passes through untouched");
         liveNote.setForeground(live ? UiPalette.muted() : UiPalette.Tone.WARN.foreground());
+        refreshVariables(live);
         rows.removeAll();
         rowsById.clear();
         List<SessionProfile> profiles = sessions.profiles();

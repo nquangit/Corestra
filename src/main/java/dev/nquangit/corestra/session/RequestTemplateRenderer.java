@@ -6,6 +6,9 @@ import dev.nquangit.corestra.http.transform.Totp;
 import dev.nquangit.corestra.http.transform.TotpReplayGuard;
 import dev.nquangit.corestra.http.transform.ValueTransformService;
 
+import java.net.URLDecoder;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -20,6 +23,11 @@ public final class RequestTemplateRenderer {
 
     private static final Pattern PLACEHOLDER = Pattern.compile(
             "\\{\\{\\s*(totp:)?((?:auth|session|credentials|data|runtime)\\.[A-Za-z0-9_.-]+)\\s*(\\|[^{}]*)?\\}\\}");
+    /** Named profiles, filled from {@link dev.nquangit.corestra.http.transform.ProfileValues} whatever the session. */
+    private static final Pattern PROFILE = Pattern.compile("\\{\\{\\s*(totp:)?(profile\\.[^\\s|{}]+)\\s*(\\|[^{}]*)?\\}\\}");
+    /** The same, as a browser or form writes it: {@code %7B%7Bprofile.alice.auth.token%7D%7D}. */
+    private static final Pattern ENCODED_PROFILE = Pattern.compile(
+            "(?i)%7B%7B((?:[a-z0-9_.*+-]|%(?!7[BD])[0-9a-f]{2})+)%7D%7D");
     private static final ValueTransformService TRANSFORMS = new ValueTransformService();
 
     private RequestTemplateRenderer() { }
@@ -36,10 +44,49 @@ public final class RequestTemplateRenderer {
 
     /** Renders owned placeholders using the supplied values and time. */
     public static Rendered render(String text, Map<String, String> values, long epochMillis) {
+        return render(PLACEHOLDER, text, values, epochMillis);
+    }
+
+    /** Renders {@code {{profile.*}}} placeholders only. */
+    public static Rendered renderProfiles(String text, Map<String, String> values, long epochMillis) {
+        return render(PROFILE, text, values, epochMillis);
+    }
+
+    /** Renders percent-encoded {@code {{profile.*}}} placeholders of a URL or form body; values go in percent-encoded. */
+    public static Rendered renderEncodedProfiles(String text, Map<String, String> values, long epochMillis) {
+        String source = text == null ? "" : text;
+        Set<String> unresolved = new LinkedHashSet<>();
+        boolean[] changed = {false};
+        String output = ENCODED_PROFILE.matcher(source).replaceAll(match -> {
+            String placeholder = URLDecoder.decode(match.group(), StandardCharsets.UTF_8);
+            if (!PROFILE.matcher(placeholder).matches()) return Matcher.quoteReplacement(match.group());
+            Rendered rendered = render(PROFILE, placeholder, values, epochMillis);
+            unresolved.addAll(rendered.unresolved());
+            if (!rendered.changed()) return Matcher.quoteReplacement(match.group());
+            changed[0] = true;
+            return Matcher.quoteReplacement(URLEncoder.encode(rendered.text(), StandardCharsets.UTF_8).replace("+", "%20"));
+        });
+        return new Rendered(output, List.copyOf(unresolved), changed[0]);
+    }
+
+    /** The first {@code {{profile.*}}} placeholder, plain or percent-encoded (shown decoded), or null. */
+    public static String firstProfilePlaceholder(String text) {
+        if (text == null || !text.contains("profile.")) return null;
+        Matcher plain = PROFILE.matcher(text);
+        if (plain.find()) return plain.group();
+        Matcher encoded = ENCODED_PROFILE.matcher(text);
+        while (encoded.find()) {
+            String placeholder = URLDecoder.decode(encoded.group(), StandardCharsets.UTF_8);
+            if (PROFILE.matcher(placeholder).matches()) return placeholder;
+        }
+        return null;
+    }
+
+    private static Rendered render(Pattern placeholders, String text, Map<String, String> values, long epochMillis) {
         String source = text == null ? "" : text;
         Map<String, String> variables = values == null ? Map.of() : values;
         Set<String> unresolved = new LinkedHashSet<>();
-        Matcher matcher = PLACEHOLDER.matcher(source);
+        Matcher matcher = placeholders.matcher(source);
         StringBuilder output = new StringBuilder();
         boolean changed = false;
         int last = 0;

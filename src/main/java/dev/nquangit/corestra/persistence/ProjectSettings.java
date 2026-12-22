@@ -46,6 +46,8 @@ public final class ProjectSettings {
     private final dev.nquangit.corestra.http.ThrottleLimits throttle;
     /** Shadow replay settings (absent = {@link ShadowConfig#defaults()}, off). */
     private final ShadowConfig shadow;
+    /** Which live traffic gets {@code {{profile.*}}} filled (absent = Repeater and Intruder, not Proxy). */
+    private final ProfileVariableConfig profileVariables;
 
     /**
      * Creates project settings.
@@ -58,7 +60,7 @@ public final class ProjectSettings {
      */
     public ProjectSettings(HttpSendMode sendMode, String proxyHost, int proxyPort,
                            SessionSelectionConfig sessionSelection, RetryConfig retry) {
-        this(sendMode, proxyHost, proxyPort, sessionSelection, retry, List.of(), List.of(), List.of(), true, true, null, null, null);
+        this(sendMode, proxyHost, proxyPort, sessionSelection, retry, List.of(), List.of(), List.of(), true, true, null, null, null, null);
     }
 
     /**
@@ -79,9 +81,10 @@ public final class ProjectSettings {
             @JsonProperty("liveSessions") Boolean liveSessions,
             @JsonProperty("throttle") dev.nquangit.corestra.http.ThrottleLimits throttle,
             @JsonProperty("globalRetry") LegacyGlobalRetryPolicy legacyRetry,
-            @JsonProperty("shadow") ShadowConfig shadow) {
+            @JsonProperty("shadow") ShadowConfig shadow,
+            @JsonProperty("profileVariables") ProfileVariableConfig profileVariables) {
         return new ProjectSettings(sendModeOf(sendMode), proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups,
-                manualFlowGroups, organizerLog == null || organizerLog, liveSessions == null || liveSessions, throttle, legacyRetry, shadow);
+                manualFlowGroups, organizerLog == null || organizerLog, liveSessions == null || liveSessions, throttle, legacyRetry, shadow, profileVariables);
     }
 
     /** The project's default route; one saved by a newer Corestra reads as Standard (a step override never does). */
@@ -105,7 +108,9 @@ public final class ProjectSettings {
                             boolean liveSessions,
                             dev.nquangit.corestra.http.ThrottleLimits throttle,
                             LegacyGlobalRetryPolicy legacyRetry,
-                            ShadowConfig shadow) {
+                            ShadowConfig shadow,
+                            ProfileVariableConfig profileVariables) {
+        this.profileVariables = profileVariables == null ? ProfileVariableConfig.defaults() : profileVariables;
         this.organizerLog = organizerLog;
         this.liveSessions = liveSessions;
         this.throttle = throttle == null ? dev.nquangit.corestra.http.ThrottleLimits.NONE : throttle;
@@ -136,7 +141,7 @@ public final class ProjectSettings {
 
     /** Returns a copy with updated interactive selection conditions. */
     public ProjectSettings withSessionSelection(SessionSelectionConfig config) {
-        return new ProjectSettings(sendMode, proxyHost, proxyPort, config, retry, transformGroups, flowGroups, manualFlowGroups, organizerLog, liveSessions, throttle, null, shadow);
+        return new ProjectSettings(sendMode, proxyHost, proxyPort, config, retry, transformGroups, flowGroups, manualFlowGroups, organizerLog, liveSessions, throttle, null, shadow, profileVariables);
     }
 
     /** Returns the project-wide live-traffic retry profiles. */
@@ -144,7 +149,7 @@ public final class ProjectSettings {
 
     /** Returns a copy with updated live-traffic retry profiles. */
     public ProjectSettings withRetry(RetryConfig config) {
-        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, config, transformGroups, flowGroups, manualFlowGroups, organizerLog, liveSessions, throttle, null, shadow);
+        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, config, transformGroups, flowGroups, manualFlowGroups, organizerLog, liveSessions, throttle, null, shadow, profileVariables);
     }
 
     /** Returns project-scoped reusable transform groups. */
@@ -152,7 +157,7 @@ public final class ProjectSettings {
 
     /** Returns a copy with replacement project-scoped transform groups. */
     public ProjectSettings withTransformGroups(List<TransformGroup> groups) {
-        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, groups, flowGroups, manualFlowGroups, organizerLog, liveSessions, throttle, null, shadow);
+        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, groups, flowGroups, manualFlowGroups, organizerLog, liveSessions, throttle, null, shadow, profileVariables);
     }
 
     /** Returns the Flowise flow groups. */
@@ -160,7 +165,7 @@ public final class ProjectSettings {
 
     /** Returns a copy with replacement Flowise flow groups. */
     public ProjectSettings withFlowGroups(List<FlowGroup> groups) {
-        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, groups, manualFlowGroups, organizerLog, liveSessions, throttle, null, shadow);
+        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, groups, manualFlowGroups, organizerLog, liveSessions, throttle, null, shadow, profileVariables);
     }
 
     /** Returns the Manual Testing flow groups. */
@@ -168,7 +173,7 @@ public final class ProjectSettings {
 
     /** Returns a copy with replacement Manual Testing flow groups. */
     public ProjectSettings withManualFlowGroups(List<FlowGroup> groups) {
-        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups, groups, organizerLog, liveSessions, throttle, null, shadow);
+        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups, groups, organizerLog, liveSessions, throttle, null, shadow, profileVariables);
     }
 
     /** Returns whether Flowise and Manual Testing runs copy their sent requests to Burp Organizer. */
@@ -176,7 +181,7 @@ public final class ProjectSettings {
 
     /** Returns a copy with Organizer evidence logging switched on or off. */
     public ProjectSettings withOrganizerLog(boolean enabled) {
-        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups, manualFlowGroups, enabled, liveSessions, throttle, null, shadow);
+        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups, manualFlowGroups, enabled, liveSessions, throttle, null, shadow, profileVariables);
     }
 
     /** Returns whether Session Handler acts on live Burp traffic (false = paused). */
@@ -184,7 +189,7 @@ public final class ProjectSettings {
 
     /** Returns a copy with live session handling resumed ({@code true}) or paused. */
     public ProjectSettings withLiveSessions(boolean enabled) {
-        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups, manualFlowGroups, organizerLog, enabled, throttle, null, shadow);
+        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups, manualFlowGroups, organizerLog, enabled, throttle, null, shadow, profileVariables);
     }
 
     /** Returns the per-host request limits of Access runs, races and Manual Testing sends. */
@@ -192,7 +197,7 @@ public final class ProjectSettings {
 
     /** Returns a copy with these per-host request limits (null = none). */
     public ProjectSettings withThrottle(dev.nquangit.corestra.http.ThrottleLimits limits) {
-        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups, manualFlowGroups, organizerLog, liveSessions, limits, null, shadow);
+        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups, manualFlowGroups, organizerLog, liveSessions, limits, null, shadow, profileVariables);
     }
 
     /** Returns the Shadow replay settings. */
@@ -200,7 +205,15 @@ public final class ProjectSettings {
 
     /** Returns a copy with replacement Shadow replay settings. */
     public ProjectSettings withShadow(ShadowConfig config) {
-        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups, manualFlowGroups, organizerLog, liveSessions, throttle, null, config);
+        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups, manualFlowGroups, organizerLog, liveSessions, throttle, null, config, profileVariables);
+    }
+
+    /** Returns which live traffic gets {@code {{profile.*}}} placeholders filled. */
+    public ProfileVariableConfig profileVariables() { return profileVariables; }
+
+    /** Returns a copy with replacement profile variable settings. */
+    public ProjectSettings withProfileVariables(ProfileVariableConfig config) {
+        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups, manualFlowGroups, organizerLog, liveSessions, throttle, null, shadow, config);
     }
 
     /**
@@ -246,7 +259,7 @@ public final class ProjectSettings {
      * @return updated settings
      */
     public ProjectSettings withSendMode(HttpSendMode sendMode) {
-        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups, manualFlowGroups, organizerLog, liveSessions, throttle, null, shadow);
+        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups, manualFlowGroups, organizerLog, liveSessions, throttle, null, shadow, profileVariables);
     }
 
     /**
@@ -256,7 +269,7 @@ public final class ProjectSettings {
      * @return updated settings
      */
     public ProjectSettings withProxyHost(String proxyHost) {
-        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups, manualFlowGroups, organizerLog, liveSessions, throttle, null, shadow);
+        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups, manualFlowGroups, organizerLog, liveSessions, throttle, null, shadow, profileVariables);
     }
 
     /**
@@ -266,7 +279,7 @@ public final class ProjectSettings {
      * @return updated settings
      */
     public ProjectSettings withProxyPort(int proxyPort) {
-        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups, manualFlowGroups, organizerLog, liveSessions, throttle, null, shadow);
+        return new ProjectSettings(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups, manualFlowGroups, organizerLog, liveSessions, throttle, null, shadow, profileVariables);
     }
 
     @Override
@@ -288,12 +301,13 @@ public final class ProjectSettings {
                 && organizerLog == that.organizerLog
                 && liveSessions == that.liveSessions
                 && Objects.equals(throttle, that.throttle)
-                && Objects.equals(shadow, that.shadow);
+                && Objects.equals(shadow, that.shadow)
+                && Objects.equals(profileVariables, that.profileVariables);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups, manualFlowGroups, organizerLog, liveSessions, throttle, shadow);
+        return Objects.hash(sendMode, proxyHost, proxyPort, sessionSelection, retry, transformGroups, flowGroups, manualFlowGroups, organizerLog, liveSessions, throttle, shadow, profileVariables);
     }
 
     @Override

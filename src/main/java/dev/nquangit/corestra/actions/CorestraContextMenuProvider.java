@@ -234,7 +234,8 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
         InsertVariableAction.Offer offer = InsertVariableAction.offer(sessionProfiles.get(),
                 editor.requestResponse().request(), templateValues, System.currentTimeMillis());
         String title = InsertVariableAction.TITLE + CorestraHotkeys.suffix(hotkey);
-        if (offer.variables().isEmpty()) {
+        var profiles = InsertVariableAction.profileVariables(System.currentTimeMillis());
+        if (offer.variables().isEmpty() && profiles.isEmpty()) {
             JMenuItem none = new JMenuItem(title + "  (none yet)");
             none.setEnabled(false);
             none.setToolTipText(Tooltips.text(InsertVariableAction.NONE));
@@ -248,16 +249,26 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
         menu.addSeparator();
         JMenu runtime = new JMenu(InsertVariableAction.RUNTIME_GROUP);
         for (InsertVariableAction.Variable variable : offer.variables()) {
-            JMenuItem item = new JMenuItem(variable.placeholder() + "  —  "
-                    + dev.nquangit.corestra.ui.component.ChooserPopup.clip(variable.detail(), 60));
-            item.addActionListener(e -> InsertVariableAction.insert(target, variable.placeholder(), anchor));
-            (InsertVariableAction.RUNTIME.contains(variable) ? runtime : menu).add(item);
+            (InsertVariableAction.RUNTIME.contains(variable) ? runtime : menu).add(variableItem(variable.placeholder(), variable, target, anchor));
         }
-        if (runtime.getItemCount() > 0) {
-            menu.addSeparator();
-            menu.add(runtime);
-        }
+        JMenu anyProfile = new JMenu(InsertVariableAction.PROFILES_GROUP);
+        profiles.forEach((name, variables) -> {
+            JMenu profile = new JMenu(dev.nquangit.corestra.ui.component.ChooserPopup.clip(name, 60));
+            variables.forEach(variable -> profile.add(variableItem(InsertVariableAction.shortName(variable), variable, target, anchor)));
+            anyProfile.add(profile);
+        });
+        if (runtime.getItemCount() > 0 || anyProfile.getItemCount() > 0) menu.addSeparator();
+        if (runtime.getItemCount() > 0) menu.add(runtime);
+        if (anyProfile.getItemCount() > 0) menu.add(anyProfile);
         return menu;
+    }
+
+    private static JMenuItem variableItem(String label, InsertVariableAction.Variable variable,
+                                          InsertVariableAction.Target target, Component anchor) {
+        JMenuItem item = new JMenuItem(label + "  —  "
+                + dev.nquangit.corestra.ui.component.ChooserPopup.clip(variable.detail(), 60));
+        item.addActionListener(e -> InsertVariableAction.insert(target, variable.placeholder(), anchor));
+        return item;
     }
 
     private JMenuItem totpMenu(Component anchor, String hotkey) {

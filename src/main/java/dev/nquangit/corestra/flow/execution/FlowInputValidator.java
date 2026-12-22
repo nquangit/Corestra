@@ -5,6 +5,7 @@ import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.flow.control.StepActionType;
 import dev.nquangit.corestra.flow.rule.ExtractRule;
 import dev.nquangit.corestra.flow.rule.InjectRule;
+import dev.nquangit.corestra.http.transform.ProfileValues;
 
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -90,7 +91,22 @@ public final class FlowInputValidator {
         for (InjectRule rule : step.injectRules()) {
             if (rule.enabled()) keys.addAll(rule.referencedVariableKeys());
         }
-        if (step.targetRule() != null && step.targetRule().enabled()) keys.addAll(step.targetRule().variableKeys());
+        if (step.targetRule() != null && step.targetRule().enabled()) step.targetRule().variableKeys().stream()
+                .filter(key -> !ProfileValues.isProfileKey(key)).forEach(keys::add);
+        return keys;
+    }
+
+    /** The {@code profile.*} keys the step's enabled rules read, plus those of its request when it is a Manual template. */
+    public static Set<String> profileKeys(FlowStep step, boolean manualTemplate) {
+        LinkedHashSet<String> keys = new LinkedHashSet<>();
+        step.injectRules().stream().filter(InjectRule::enabled).forEach(rule -> keys.addAll(rule.profileVariableKeys()));
+        if (manualTemplate) {
+            keys.addAll(ProfileValues.keysIn(step.requestTemplate().pathAndQuery()));
+            step.requestTemplate().headerLines().forEach(line -> keys.addAll(ProfileValues.keysIn(line)));
+            keys.addAll(ProfileValues.keysIn(step.requestTemplate().body()));
+        } else if (step.targetRule() != null && step.targetRule().enabled()) {
+            step.targetRule().variableKeys().stream().filter(ProfileValues::isProfileKey).forEach(keys::add);
+        }
         return keys;
     }
 }

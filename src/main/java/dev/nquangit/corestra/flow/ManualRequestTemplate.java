@@ -73,7 +73,7 @@ public final class ManualRequestTemplate {
 
     /**
      * Distinct variable keys the path, headers and body reference, in order: {@code {{key|transform}}} gives
-     * {@code key}, {@code {{totp:key}}} gives {@code key}; escaped, malformed, runtime and PKCE placeholders are skipped.
+     * {@code key}, {@code {{totp:key}}} gives {@code key}; escaped, malformed, runtime, PKCE and profile placeholders are skipped.
      */
     public static List<String> variableKeys(StoredRequestTemplate t) {
         LinkedHashSet<String> keys = new LinkedHashSet<>();
@@ -87,7 +87,8 @@ public final class ManualRequestTemplate {
                 String key = PlaceholderPipe.keyOf(text.substring(cursor + 2, end));
                 if (key.startsWith(InjectValueTemplate.TOTP_PREFIX)) key = key.substring(InjectValueTemplate.TOTP_PREFIX.length());
                 if (!key.isBlank() && key.chars().noneMatch(c -> Character.isWhitespace(c) || c == '{' || c == '}')
-                        && !DynamicValues.isRuntimeKey(key) && !dev.nquangit.corestra.http.transform.PkceValues.isPkceKey(key)) keys.add(key);
+                        && !DynamicValues.isRuntimeKey(key) && !dev.nquangit.corestra.http.transform.PkceValues.isPkceKey(key)
+                        && !dev.nquangit.corestra.http.transform.ProfileValues.isProfileKey(key)) keys.add(key);
                 cursor = end + 2;
             }
         }

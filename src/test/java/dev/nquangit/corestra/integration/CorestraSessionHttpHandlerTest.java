@@ -564,6 +564,51 @@ class CorestraSessionHttpHandlerTest {
         assertEquals(generated, sent.headerValue("X-Request"));
     }
 
+    @Test
+    void profileVariablesAreFilledWithOrWithoutASessionButNotWhilePaused() {
+        dev.nquangit.corestra.http.transform.ProfileValues.install(() -> List.of(
+                new dev.nquangit.corestra.http.transform.ProfileValues.Profile("Bob", java.util.Set.of("auth"), true, 0,
+                        Map.of("auth.token", "bob-token"))));
+        try {
+            handler.setProfileVariables(new ProfileVariableFill(dev.nquangit.corestra.persistence.ProfileVariableConfig::defaults));
+            List<HttpHeader> headers = List.of(header("X-Bob", "{{profile.bob.auth.token}}"), header("X-Own", "{{session.accessToken}}"));
+
+            HttpRequest both = handler.handleHttpRequestToBeSent(request(330, "/api", headers, ToolType.REPEATER)).request();
+            assertEquals("bob-token", both.headerValue("X-Bob"));
+            assertEquals("old", both.headerValue("X-Own"), "the request's own session still applies");
+
+            repository.saveProfile(repository.profile(SessionProfile.GENERAL_ID).orElseThrow().withEnabled(false));
+            HttpRequest none = handler.handleHttpRequestToBeSent(request(331, "/api", headers, ToolType.REPEATER)).request();
+            assertEquals("bob-token", none.headerValue("X-Bob"), "no session is needed");
+
+            handler.setLivePaused(() -> true);
+            HttpRequest paused = handler.handleHttpRequestToBeSent(request(332, "/api", headers, ToolType.REPEATER)).request();
+            assertEquals("{{profile.bob.auth.token}}", paused.headerValue("X-Bob"));
+        } finally {
+            dev.nquangit.corestra.http.transform.ProfileValues.reset();
+        }
+    }
+
+    @Test
+    void aMissingProfileValueIsAnsweredInsteadOfSent() {
+        var sentTexts = new ArrayList<String>();
+        MontoyaObjectFactory before = ObjectFactoryLocator.FACTORY;
+        ObjectFactoryLocator.FACTORY = proxy(MontoyaObjectFactory.class, (p, m, a) -> switch (m.getName()) {
+            case "httpResponse" -> { sentTexts.add(String.valueOf(a[0])); yield loginResponse("unused"); }
+            case "spoofResponse", "requestResult" -> proxy(RequestToBeSentAction.class, (q, n, b) ->
+                    n.getName().equals("action") ? burp.api.montoya.http.handler.RequestAction.SPOOF_RESPONSE : null);
+            default -> m.invoke(before, a);
+        });
+        handler.setProfileVariables(new ProfileVariableFill(dev.nquangit.corestra.persistence.ProfileVariableConfig::defaults));
+
+        var action = handler.handleHttpRequestToBeSent(request(333, "/api", List.of(
+                header("X-Bob", "{{profile.nobody.auth.token}}")), ToolType.REPEATER));
+
+        assertEquals(burp.api.montoya.http.handler.RequestAction.SPOOF_RESPONSE, action.action());
+        assertTrue(sentTexts.getFirst().startsWith("HTTP/1.1 503"), sentTexts.toString());
+        assertTrue(sentTexts.getFirst().contains("no profile named 'nobody'"), sentTexts.toString());
+    }
+
     private void configureSelection(dev.nquangit.corestra.session.SessionChoicePrompt prompt) {
         var config = new dev.nquangit.corestra.session.SessionSelectionConfig(true,
                 dev.nquangit.corestra.session.SessionSelectionConfig.disabled().scope(), List.of("PROXY"), 30, "X-User-Selection");

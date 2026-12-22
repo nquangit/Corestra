@@ -42,6 +42,23 @@ class InsertVariableActionTest {
     }
 
     @Test
+    @org.junit.jupiter.api.parallel.ResourceLock("ProfileValues")
+    void anyProfileIsOfferedWithoutASessionUnderShortNames() {
+        dev.nquangit.corestra.http.transform.ProfileValues.install(() -> List.of(
+                new dev.nquangit.corestra.http.transform.ProfileValues.Profile("Alice Smith", java.util.Set.of("credentials"), true, 0,
+                        Map.of("credentials.otp", URI))));
+        try {
+            var variable = InsertVariableAction.profileVariables(59_000).get("Alice Smith").getFirst();
+            assertEquals("{{totp:profile.alice-smith.credentials.otp}}", variable.placeholder());
+            assertEquals("totp:credentials.otp", InsertVariableAction.shortName(variable));
+            var options = InsertVariableAction.options(new InsertVariableAction.Offer(null, List.of()), v -> { });
+            assertEquals(List.of(InsertVariableAction.PROFILES_GROUP), options.stream().map(o -> o.label()).toList());
+        } finally {
+            dev.nquangit.corestra.http.transform.ProfileValues.reset();
+        }
+    }
+
+    @Test
     void previewShowsOnlyTheStartOfLongValues() {
         assertEquals("a\n b", InsertVariableAction.preview("session.x", "a\n b"));
         assertEquals("(empty)", InsertVariableAction.preview("session.x", ""));
