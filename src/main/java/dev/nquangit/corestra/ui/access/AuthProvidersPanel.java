@@ -445,7 +445,13 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
         private final JComboBox<AuthRetryPolicy> targetRetryPolicy = EnumLabels.combo(AuthRetryPolicy.values());
         private final JSpinner stateTtlSeconds = new JSpinner(new SpinnerNumberModel(
                 AuthProvider.DEFAULT_STATE_TTL_SECONDS, 0L, AuthProvider.MAX_STATE_TTL_SECONDS, 30L));
-        private final JTextArea contractSummary = new JTextArea(8, 60);
+        private boolean contractBroken;
+        private final JTextArea contractSummary = new JTextArea(8, 60) {
+            /** Read at paint time, so the red follows a theme switch. */
+            @Override public Color getForeground() {
+                return contractBroken ? UiPalette.Tone.BAD.foreground() : super.getForeground();
+            }
+        };
         private final StatusPill contractPill = new StatusPill("contract OK", UiPalette.Tone.OK);
         private final List<FlowDefinition> flows;
         private final Consumer<FlowDefinition> flowUpdater;
@@ -997,7 +1003,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
             try {
                 analysis = analysis();
             } catch (IllegalArgumentException exception) {
-                contractSummary.setForeground(errorColor());
+                contractBroken = true;
                 contractSummary.setText("ERROR: " + exception.getMessage());
                 contractPill.setText("invalid");
                 contractPill.setTone(UiPalette.Tone.BAD);
@@ -1006,9 +1012,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                 return;
             }
             injectionRules.setSuggestions(analysis.outputKeys(), analysis.suggestions());
-            contractSummary.setForeground(analysis.hasErrors()
-                    ? errorColor()
-                    : javax.swing.UIManager.getColor("TextArea.foreground"));
+            contractBroken = analysis.hasErrors();
             contractSummary.setText(formatAnalysis(analysis));
             contractSummary.setCaretPosition(0);
             Health health = health(analysis);
@@ -1018,10 +1022,6 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                     : analysis.issues().stream().map(AuthProviderFlowIssue::title).distinct()
                     .collect(java.util.stream.Collectors.joining("; "))));
             refreshBadges();
-        }
-
-        private Color errorColor() {
-            return UiPalette.Tone.BAD.foreground();
         }
 
         AuthProviderFlowAnalysis analysis() {

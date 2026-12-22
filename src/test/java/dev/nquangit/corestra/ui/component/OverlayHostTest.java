@@ -443,6 +443,28 @@ class OverlayHostTest {
         assertEquals(1, updates[0], "not again while the theme is unchanged");
     }
 
+    @Test
+    void aDrawerThatWaitedThroughAThemeSwitchGetsAFreshHeaderToo() throws Exception {
+        int[] updates = {0};
+        JLabel header = new JLabel("header") {
+            @Override public void updateUI() { super.updateUI(); updates[0]++; }
+        };
+        Drawer.Handle h = Drawer.open(anchor, new Drawer.Spec("Record").body(new JLabel()).header(header).key("t.record").dirty(() -> true));
+        settle();
+        updates[0] = 0;
+        Drawer.open(anchor, new Drawer.Spec("Other").body(new JLabel())).dispose(); // sets the record's drawer aside, off the window
+        host.restoreStashed();
+        settle();
+        assertEquals(0, updates[0], "same theme: left alone");
+        JComponent frame = (JComponent) javax.swing.SwingUtilities.getAncestorOfClass(Drawer.Panel.class, header);
+        Drawer.open(anchor, new Drawer.Spec("Other").body(new JLabel())).dispose();
+        frame.putClientProperty("corestra.drawer.lookAndFeel", new Object()); // as if the theme had switched while it waited
+        host.restoreStashed();
+        settle();
+        assertEquals(1, updates[0], "else dark titles on a dark drawer");
+        h.dispose();
+    }
+
     private static java.awt.event.MouseEvent press(Component source) {
         return new java.awt.event.MouseEvent(source, java.awt.event.MouseEvent.MOUSE_PRESSED, 0, 0, 1, 1, 1, false);
     }

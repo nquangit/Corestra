@@ -314,6 +314,7 @@ public final class OverlayHost extends JLayeredPane {
         parked.remove(live.spec.key());
         state.open(live, l -> true, this::detach);
         live.stashed = false;
+        refreshIfStale(live.panel); // off screen while it waited: the frame missed a theme switch as its contents did
         for (Component c : live.spec.contents()) refreshIfStale(c);
         themeApplier.accept(live.panel);
         add(scrim, PALETTE_LAYER, -1);
