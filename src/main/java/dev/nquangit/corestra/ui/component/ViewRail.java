@@ -169,7 +169,11 @@ public final class ViewRail extends JPanel {
     private void pointerEntered(MouseEvent e) {
         boolean dragging = (e.getModifiersEx() & (MouseEvent.BUTTON1_DOWN_MASK | MouseEvent.BUTTON2_DOWN_MASK
                 | MouseEvent.BUTTON3_DOWN_MASK)) != 0;
-        if (labels == Labels.HOVER && !dragging && !hoverTimer.isRunning()) {
+        if (!dragging) watchPointer();
+    }
+
+    private void watchPointer() {
+        if (labels == Labels.HOVER && !hoverTimer.isRunning()) {
             insideTicks = 0;
             hoverTimer.start();
         }
@@ -182,6 +186,11 @@ public final class ViewRail extends JPanel {
         java.awt.Point point = pointer.getLocation();
         SwingUtilities.convertPointFromScreen(point, this);
         return contains(point);
+    }
+
+    /** The rail is following the pointer, so it will notice it leaving. */
+    boolean watchingPointer() {
+        return hoverTimer.isRunning();
     }
 
     /** One step of the hover timer. */
@@ -551,6 +560,7 @@ public final class ViewRail extends JPanel {
 
         void click() {
             clickedClosed = !hoverOpen;
+            watchPointer(); // to clear it once the pointer leaves, also when it came in with a button down
             if (action != null) {
                 action.run();
             } else if (name == null) {
