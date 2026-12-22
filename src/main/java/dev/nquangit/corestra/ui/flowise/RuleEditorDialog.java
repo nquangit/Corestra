@@ -885,7 +885,7 @@ public final class RuleEditorDialog extends JDialog {
                         injectSample.setText(preview.request());
                         injectSample.setCaretPosition(0);
                         markChangedLines(injectSample, requestText(step));
-                        String changed = firstChange(preview.request(), requestText(step));
+                        String changed = firstChange(preview.request(), clip(requestText(step)));
                         boolean applied = !preview.status().startsWith("Not applied");
                         resultLine.show(applied && !changed.isEmpty() ? changed : applied && candidate != null
                                         && preview.status().startsWith("Changed") ? "No visible change on the stored request" : preview.status(),
@@ -1492,11 +1492,15 @@ public final class RuleEditorDialog extends JDialog {
 
     /**
      * The first line of {@code text} that {@code original} does not have, cut to start just before the difference (a
-     * JSON body is often one long line); "" when there is none.
+     * JSON body is often one long line); else the first line it lost, as "Removed: …"; "" when nothing changed.
      */
     static String firstChange(String text, String original) {
         List<String> before = original.lines().toList();
         String line = text.lines().filter(l -> !l.isEmpty() && !before.contains(l)).findFirst().orElse("");
+        if (line.isEmpty()) {
+            List<String> after = text.lines().toList();
+            return before.stream().filter(l -> !l.isEmpty() && !after.contains(l)).findFirst().map(l -> "Removed: " + l).orElse("");
+        }
         int same = 0; // longest start shared with an original line
         for (String old : before) {
             int at = 0;

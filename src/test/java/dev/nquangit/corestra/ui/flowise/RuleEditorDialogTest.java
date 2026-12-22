@@ -222,6 +222,7 @@ class RuleEditorDialogTest {
         assertEquals("…\":1,\"user\":\"{{u}}\"}",
                 RuleEditorDialog.firstChange(head + start + "{{u}}\"}", head + start + "alice\"}"));
         assertEquals("X-A: 2", RuleEditorDialog.firstChange(head.replace("1\r\n\r", "2\r\n\r"), head));
+        assertEquals("Removed: X-A: 1", RuleEditorDialog.firstChange("POST / HTTP/1.1\r\n\r\n", head));
         assertEquals("", RuleEditorDialog.firstChange(head, head));
     }
 
