@@ -631,7 +631,7 @@ public final class ViewRail extends JPanel {
                 String shown = SwingUtilities.layoutCompoundLabel(this, fm, label, null, CENTER, RIGHT, CENTER, RIGHT,
                         new java.awt.Rectangle(8, 0, names - 12, h), new java.awt.Rectangle(), text, 0);
                 g2.setFont(nameFont());
-                g2.setColor(selected ? UiPalette.onAccent() : hover ? UiPalette.text() : KitColors.railGlyph());
+                g2.setColor(selected ? UiPalette.onAccent() : hover ? UiPalette.text() : KitColors.railName());
                 javax.swing.plaf.basic.BasicGraphicsUtils.drawString(this, g2, shown, text.x, text.y + fm.getAscent());
                 g2.translate(names, 0); // icon and badges draw in their own box
             }

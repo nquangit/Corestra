@@ -169,6 +169,25 @@ class ViewRailTest {
         }
     }
 
+    private static boolean paints(java.awt.image.BufferedImage image, java.awt.Color color) {
+        for (int x = 0; x < image.getWidth(); x++) {
+            for (int y = 0; y < image.getHeight(); y++) if (image.getRGB(x, y) == color.getRGB()) return true;
+        }
+        return false;
+    }
+
+    @Test
+    void theIconIsOrangeAndTurnsWhiteOnItsOrangeTileWhileOpen() {
+        rail.addView("Log", ViewRail.Icon.LOG, "Log", new JLabel());
+        root();
+        assertTrue(paints(picture(item("Log")), KitColors.railGlyph()));
+        assertTrue(paints(picture(item("Log")), KitColors.railTile()), "the tile stays grey");
+        rail.click(item("Log"));
+        var open = picture(item("Log"));
+        assertTrue(paints(open, UiPalette.onAccent()) && paints(open, KitColors.railSelected()));
+        assertFalse(paints(open, KitColors.railGlyph()));
+    }
+
     @Test
     void groupsStartWithATitleAndALineWhichNeverMoveTheIcons() {
         rail.arrange("Diagnostics", "Log");

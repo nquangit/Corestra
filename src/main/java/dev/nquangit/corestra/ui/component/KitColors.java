@@ -51,7 +51,11 @@ final class KitColors {
 
     static Color railHover() { return UiTheme.blend(rail(), UiTheme.pick(Color.BLACK, Color.WHITE), UiTheme.isDark() ? 0.16f : 0.14f); }
 
-    static Color railGlyph() { return UiTheme.pick(new Color(0x45484D), new Color(0xCFD1D4)); }
+    /** Icon of a view that is not on screen: orange, darker than the accent on light so thin lines keep 3:1 on the tile. */
+    static Color railGlyph() { return UiTheme.pick(new Color(0xE04E1B), UiPalette.accent()); }
+
+    /** Name of a view at rest. */
+    static Color railName() { return UiTheme.pick(new Color(0x45484D), new Color(0xCFD1D4)); }
 
     /** Title of a group of views: quieter than the views' names. */
     static Color railHeading() { return UiTheme.blend(UiPalette.text(), rail(), 0.35f); }
