@@ -18,6 +18,7 @@ import dev.nquangit.corestra.ui.component.EnabledToggle;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.StatusPill;
 import dev.nquangit.corestra.ui.component.StyledButton;
+import dev.nquangit.corestra.ui.component.ThemeBorder;
 import dev.nquangit.corestra.ui.component.Toast;
 import dev.nquangit.corestra.ui.component.ActorAvatar;
 import dev.nquangit.corestra.ui.component.Tooltips;
@@ -193,7 +194,7 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
         JPanel bar = liveBar = new JPanel(new dev.nquangit.corestra.ui.component.WrapLayout(FlowLayout.LEFT, 8, 4));
         bar.add(liveSwitch);
         bar.add(liveNote);
-        bar.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, UiPalette.hairline()));
+        bar.setBorder(ThemeBorder.hairline(0, 0, 1, 0));
         // The wrapped height depends on the width: ask again once the width is known, or an empty line stays below.
         bar.addComponentListener(new java.awt.event.ComponentAdapter() {
             private int width;
@@ -232,7 +233,7 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
         JPanel bar = new JPanel(new BorderLayout());
         bar.add(line, BorderLayout.NORTH);
         bar.add(unfilledBar, BorderLayout.CENTER);
-        bar.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, UiPalette.hairline()));
+        bar.setBorder(ThemeBorder.hairline(0, 0, 1, 0));
         return bar;
     }
 
@@ -339,7 +340,7 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
         JPanel offer = new JPanel(new BorderLayout(6, 0));
         offer.setAlignmentX(Component.LEFT_ALIGNMENT);
         offer.setBackground(UiPalette.Tone.WARN.background());
-        offer.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, UiPalette.hairline()),
+        offer.setBorder(BorderFactory.createCompoundBorder(ThemeBorder.hairline(0, 0, 1, 0),
                 BorderFactory.createEmptyBorder(6, 8, 6, 6)));
         JLabel text = new JLabel(ChooserPopup.clip("Enable " + profile.name() + "'s session? Requests with "
                 + SessionManager.ACTOR_HEADER + ": " + headerValue + " are stopped while it is off.", 110));
@@ -454,7 +455,7 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
         Row(SessionProfile profile, long now) {
             super(new BorderLayout(6, 0));
             this.profile = profile;
-            setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, UiPalette.hairline()),
+            setBorder(BorderFactory.createCompoundBorder(ThemeBorder.hairline(0, 0, 1, 0),
                     BorderFactory.createEmptyBorder(6, 6, 6, 6)));
             setAlignmentX(Component.LEFT_ALIGNMENT);
 

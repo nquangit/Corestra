@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import dev.nquangit.corestra.ui.component.ThemeBorder;
 import dev.nquangit.corestra.ui.component.Tooltips;
 import burp.api.montoya.MontoyaApi;
 import dev.nquangit.corestra.actions.HotkeyAction;
@@ -256,7 +257,7 @@ public final class StepDetailColumn extends JPanel {
     private JPanel poppedBar() {
         JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 3));
         bar.setName(name + "DetailsPoppedOut");
-        bar.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, UiPalette.hairline()));
+        bar.setBorder(ThemeBorder.hairline(1, 0, 0, 0));
         JLabel text = new JLabel("Details are in a separate window ·");
         dev.nquangit.corestra.ui.component.ThemeChanges.foreground(text, () -> UiPalette.muted());
         StyledButton back = StyledButton.ghost("Bring back");
@@ -312,7 +313,7 @@ public final class StepDetailColumn extends JPanel {
     /** "◀ Step n/N · name ▾ ▶ ☰", shown only while the step list is hidden (detail tabs maximized). */
     private JPanel buildStepSelector() {
         stepSelector.setName(name + "StepSelector");
-        stepSelector.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, UiPalette.hairline()),
+        stepSelector.setBorder(BorderFactory.createCompoundBorder(ThemeBorder.hairline(0, 0, 1, 0),
                 BorderFactory.createEmptyBorder(2, 4, 2, 4)));
         stepPicker.setName(name + "StepPicker");
         stepPicker.setHorizontalAlignment(SwingConstants.LEFT);

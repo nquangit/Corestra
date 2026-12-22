@@ -15,6 +15,7 @@ import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.MenuGroup;
 import dev.nquangit.corestra.ui.component.SegmentedControl;
 import dev.nquangit.corestra.ui.component.StyledButton;
+import dev.nquangit.corestra.ui.component.ThemeBorder;
 import dev.nquangit.corestra.ui.component.ThemeChanges;
 import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.ui.component.UiPalette;
@@ -333,7 +334,6 @@ final class ConditionActionEditorPage extends JPanel {
             error.setOpaque(false);
             error.setVisible(false);
             ThemeChanges.foreground(error, () -> UiPalette.Tone.BAD.foreground());
-            ThemeChanges.onChange(this, this::paintState);
         }
 
         void showError(String message) {
@@ -349,7 +349,7 @@ final class ConditionActionEditorPage extends JPanel {
 
         void paintState() {
             setBorder(BorderFactory.createCompoundBorder(
-                    BorderFactory.createLineBorder(on ? UiPalette.line() : UiPalette.hairline()),
+                    new ThemeBorder(1, 1, 1, 1, on ? UiPalette::line : UiPalette::hairline),
                     BorderFactory.createEmptyBorder(3, 5, 3, 3)));
             for (Component child : getComponents()) {
                 if (child != more && child != error) child.setEnabled(on);

@@ -570,7 +570,7 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   → `ui.access.AuthProviderEditor.createFromFlow` (flow preselected as login flow; Access `TemplateRenderer` keeps a lone `}}` literal); the marker is stripped in `RoutingHttpClient` and
   `CorestraSessionHttpHandler` so it never reaches the target.
 - UI kit (`ui.component`, gallery `ComponentGalleryMain` / `UiKitDemoMain` in test sources): colours only via `UiPalette`
-  (accent, `Tone` OK/BAD/WARN/INFO/MUTED, surfaces) or `UiTheme.pick`; `StyledButton.primary` (filled orange, one per screen),
+  (accent, `Tone` OK/BAD/WARN/INFO/MUTED, surfaces) or `UiTheme.pick`; lines in borders via `ThemeBorder` (colour read per paint; `BorderFactory` matte/line borders keep the old theme's colour); `StyledButton.primary` (filled orange, one per screen),
   `neutral`/`success`/`danger` (bordered), `ghost`, `icon`; `Section`, `SegmentedControl`, `StatusPill`, `Toast` (stacked,
   bottom-right), `TableHeaderBar` (`RowActions.install().headerBar(title)`), `EnumLabels` (never show raw enum names),
   `ChipField`/`ChipValues`, `RegexField` (+ `RegexTester`), `ConditionGroups` (OR of AND cards; Global Retry, auth outcome rules).
