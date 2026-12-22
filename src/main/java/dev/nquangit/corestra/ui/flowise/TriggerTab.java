@@ -4,6 +4,7 @@ import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.ui.access.AccessUiController;
 import dev.nquangit.corestra.ui.component.StatusPill;
+import dev.nquangit.corestra.ui.component.ThemeBorder;
 import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.ui.component.UiPalette;
 
@@ -55,10 +56,8 @@ final class TriggerTab extends JPanel {
         JPanel header = new JPanel(new BorderLayout(0, 2));
         header.add(title, BorderLayout.NORTH);
         header.add(problems, BorderLayout.SOUTH);
-        Runnable headerBorder = () -> header.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(0, 0, 1, 0, UiPalette.hairline()), BorderFactory.createEmptyBorder(4, 8, 4, 8)));
-        headerBorder.run();
-        dev.nquangit.corestra.ui.component.ThemeChanges.onChange(header, headerBorder);
+        header.setBorder(BorderFactory.createCompoundBorder(
+                ThemeBorder.hairline(0, 0, 1, 0), BorderFactory.createEmptyBorder(4, 8, 4, 8)));
         add(header, BorderLayout.NORTH);
 
         form = new TriggerPanel(controller, access);

@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import dev.nquangit.corestra.ui.component.ThemeBorder;
 import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
@@ -178,11 +179,10 @@ public final class StepListPanel extends JPanel {
         addFooter.addActionListener(e -> addFooterPressed());
         addFooter.setVisible(false);
         JPanel footer = new JPanel(new BorderLayout());
-        Runnable footerBorder = () -> footer.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(1, 0, 0, 0, UiPalette.hairline()), BorderFactory.createEmptyBorder(2, 4, 2, 4)));
-        footerBorder.run();
+        footer.setBorder(BorderFactory.createCompoundBorder(
+                ThemeBorder.hairline(1, 0, 0, 0), BorderFactory.createEmptyBorder(2, 4, 2, 4)));
         // Rows bake theme colours when built: rebuild them after Burp switches light/dark.
-        dev.nquangit.corestra.ui.component.ThemeChanges.onChange(this, () -> { footerBorder.run(); rebuildRows(); });
+        dev.nquangit.corestra.ui.component.ThemeChanges.onChange(this, this::rebuildRows);
         footer.add(addFooter, BorderLayout.WEST);
         add(footer, BorderLayout.SOUTH);
         // Rows have their own listeners, so only presses on the empty area reach these components.
@@ -377,11 +377,10 @@ public final class StepListPanel extends JPanel {
         settingsRow.setVisible(active != null);
         if (active == null) return;
         boolean selected = controller.flowSettingsShown();
-        Color sep = UiPalette.hairline();
         boolean roomy = presentation == Presentation.FLOWISE;
         settingsRow.setBackground(selected ? UiPalette.selectionBackground() : listBg);
         settingsRow.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(0, selected ? 4 : 0, 2, 0, selected ? UiPalette.selectionBar() : sep),
+                new ThemeBorder(0, selected ? 4 : 0, 2, 0, selected ? UiPalette::selectionBar : UiPalette::hairline),
                 BorderFactory.createEmptyBorder(roomy ? 9 : 6, (roomy ? 10 : 8) - (selected ? 4 : 0), roomy ? 9 : 6, roomy ? 9 : 7)));
         int count = active.rules().activeCount();
         settingsBadge.setText(Integer.toString(count));
@@ -397,9 +396,6 @@ public final class StepListPanel extends JPanel {
         if (presentation == Presentation.FLOWISE) return buildLineRow(step, index, dark, listBg);
         boolean selected = step.id().equals(selectedStepId);
 
-        // ── Colours ──────────────────────────────────────────────────────────
-        Color sep = UiPalette.hairline();
-
         JPanel row = selectableRow(selected, new BorderLayout(8, 0));
 
         row.setBackground(listBg);
@@ -412,7 +408,7 @@ public final class StepListPanel extends JPanel {
         if (selected) row.setBackground(UiPalette.selectionBackground());
         row.setOpaque(true);
         row.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(0, 0, 1, 0, sep),
+                ThemeBorder.hairline(0, 0, 1, 0),
                 BorderFactory.createEmptyBorder(6, 8, 6, 7)));
         Font base = UIManager.getFont("Label.font");
         int height = Math.max(44, row.getFontMetrics(base == null ? row.getFont() : base).getHeight() * 2 + 12);
@@ -543,7 +539,7 @@ public final class StepListPanel extends JPanel {
         row.setBackground(selected ? UiPalette.selectionBackground() : progress == null ? listBg : tint(progress, listBg, false));
         if (progress != null) row.putClientProperty("executionState", progress.state());
         row.setOpaque(true);
-        row.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, UiPalette.hairline()),
+        row.setBorder(BorderFactory.createCompoundBorder(ThemeBorder.hairline(0, 0, 1, 0),
                 BorderFactory.createEmptyBorder(6, 8, 6, 7)));
         Font base = UIManager.getFont("Label.font");
 

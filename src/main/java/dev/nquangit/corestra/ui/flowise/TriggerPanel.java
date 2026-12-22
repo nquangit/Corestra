@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import dev.nquangit.corestra.ui.component.ThemeBorder;
 import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.flow.AggregationPlan;
 import dev.nquangit.corestra.flow.FlowDefinition;
@@ -389,10 +390,8 @@ public final class TriggerPanel extends JPanel {
         JPanel card = new JPanel(new BorderLayout(0, 6));
         card.setName("triggerCriterionEditor");
         card.setOpaque(false);
-        Runnable border = () -> card.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(UiPalette.hairline()), BorderFactory.createEmptyBorder(6, 8, 6, 8)));
-        border.run();
-        dev.nquangit.corestra.ui.component.ThemeChanges.onChange(card, border);
+        card.setBorder(BorderFactory.createCompoundBorder(
+                ThemeBorder.hairline(1, 1, 1, 1), BorderFactory.createEmptyBorder(6, 8, 6, 8)));
         card.add(new JLabel(existing == null ? "New match rule" : "Edit match rule " + (row + 1)), BorderLayout.NORTH);
         card.add(form.panel, BorderLayout.CENTER);
         StyledButton apply = StyledButton.primary("Apply");

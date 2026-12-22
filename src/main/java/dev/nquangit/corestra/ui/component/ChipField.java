@@ -400,7 +400,7 @@ public final class ChipField extends JPanel {
             });
             popup = new JPopupMenu();
             popup.setFocusable(false);
-            popup.setBorder(BorderFactory.createLineBorder(KitColors.line()));
+            popup.setBorder(new ThemeBorder(1, 1, 1, 1, UiPalette::line));
             JScrollPane scroll = new JScrollPane(suggestionList);
             scroll.setBorder(BorderFactory.createEmptyBorder());
             popup.add(scroll);

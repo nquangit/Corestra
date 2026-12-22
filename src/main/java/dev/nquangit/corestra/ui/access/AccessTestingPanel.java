@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.ThemeBorder;
 import dev.nquangit.corestra.ui.component.Tooltips;
 import burp.api.montoya.MontoyaApi;
 import dev.nquangit.corestra.access.validation.AccessValidationIssue;
@@ -125,7 +126,7 @@ public final class AccessTestingPanel extends JPanel {
             if (!event.getValueIsAdjusting()) showSelected();
         });
         JScrollPane stepScroll = new JScrollPane(steps);
-        stepScroll.setBorder(BorderFactory.createMatteBorder(0, 0, 0, 1, UiPalette.hairline()));
+        stepScroll.setBorder(ThemeBorder.hairline(0, 0, 0, 1));
         stepScroll.setPreferredSize(new Dimension(196, 10));
 
         lockTimer = new Timer(500, event -> tick());
@@ -182,7 +183,7 @@ public final class AccessTestingPanel extends JPanel {
         buttons.add(authentication);
         JPanel bar = new JPanel(new BorderLayout(8, 0));
         bar.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(0, 0, 1, 0, UiPalette.hairline()),
+                ThemeBorder.hairline(0, 0, 1, 0),
                 BorderFactory.createEmptyBorder(4, 10, 4, 4)));
         bar.add(title, BorderLayout.WEST);
         bar.add(buttons, BorderLayout.EAST);
