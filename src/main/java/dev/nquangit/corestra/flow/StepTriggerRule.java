@@ -58,6 +58,7 @@ public final class StepTriggerRule {
     private final TriggerInputBindings inputBindings;
     private final MatchMode matchMode;
     private final TriggerAggregation aggregation;
+    private final String sessionProviderId;
 
     /** Creates a trigger with optional execution-wide session inheritance and exact extra origins. */
     @JsonCreator
@@ -71,7 +72,9 @@ public final class StepTriggerRule {
             @JsonProperty("sessionOrigins") List<String> sessionOrigins,
             @JsonProperty("inputBindings") TriggerInputBindings inputBindings,
             @JsonProperty("matchMode") MatchMode matchMode,
-            @JsonProperty("aggregation") TriggerAggregation aggregation) {
+            @JsonProperty("aggregation") TriggerAggregation aggregation,
+            @JsonProperty("sessionProviderId") String sessionProviderId) {
+        this.sessionProviderId = sessionProviderId == null ? "" : sessionProviderId.strip();
         this.aggregation = Objects.requireNonNullElse(aggregation, TriggerAggregation.disabled());
         this.matchMode = Objects.requireNonNullElse(matchMode, MatchMode.ALL);
         this.inputBindings = Objects.requireNonNullElseGet(inputBindings, TriggerInputBindings::none);
@@ -85,6 +88,13 @@ public final class StepTriggerRule {
         this.scope = scope != null ? scope : ExecutionScope.MATCHED_STEP;
         String rawStopId = stopAtStepId == null ? "" : stopAtStepId.strip();
         this.stopAtStepId = (this.scope == ExecutionScope.STOP_AT_STEP) ? rawStopId : "";
+    }
+
+    /** Creates a trigger whose inherited session is the Session profile applied to the request. */
+    public StepTriggerRule(boolean enabled, List<String> tools, List<MatchCriterion> criteria, ExecutionScope scope,
+                           String stopAtStepId, boolean inheritSession, List<String> origins, TriggerInputBindings inputs,
+                           MatchMode matchMode, TriggerAggregation aggregation) {
+        this(enabled, tools, criteria, scope, stopAtStepId, inheritSession, origins, inputs, matchMode, aggregation, "");
     }
 
     /** Creates a trigger without live-response aggregation. */
@@ -117,6 +127,15 @@ public final class StepTriggerRule {
 
     /** Whether all executed steps must use the initiating request's session. */
     public boolean inheritSession() { return inheritSession; }
+
+    /**
+     * Auth Provider whose injection rules say where the triggering request carries its own session; blank = the
+     * session is the Session profile applied to that request. Only used while {@link #inheritSession()}.
+     */
+    public String sessionProviderId() { return sessionProviderId; }
+
+    /** Whether the run needs the Session profile the Session Handler applied to the triggering request. */
+    public boolean inheritsProfileSession() { return inheritSession && sessionProviderId.isEmpty(); }
 
     /** Additional exact origins explicitly allowed to receive the inherited authentication. */
     public List<String> sessionOrigins() { return sessionOrigins; }
@@ -178,13 +197,13 @@ public final class StepTriggerRule {
     /** Copy with another live-response aggregation; every other field is kept. */
     public StepTriggerRule withAggregation(TriggerAggregation value) {
         return new StepTriggerRule(enabled, allowedToolTypes, criteria, scope, stopAtStepId, inheritSession, sessionOrigins,
-                inputBindings, matchMode, value);
+                inputBindings, matchMode, value, sessionProviderId);
     }
 
     /** Copy with other match rules; every other field is kept. */
     public StepTriggerRule withCriteria(List<MatchCriterion> value) {
         return new StepTriggerRule(enabled, allowedToolTypes, value, scope, stopAtStepId, inheritSession, sessionOrigins,
-                inputBindings, matchMode, aggregation);
+                inputBindings, matchMode, aggregation, sessionProviderId);
     }
 
     // ── Matching ──────────────────────────────────────────────────────────────
@@ -255,12 +274,13 @@ public final class StepTriggerRule {
                 && scope == that.scope
                 && Objects.equals(stopAtStepId, that.stopAtStepId)
                 && matchMode == that.matchMode
-                && aggregation.equals(that.aggregation);
+                && aggregation.equals(that.aggregation)
+                && sessionProviderId.equals(that.sessionProviderId);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(enabled, allowedToolTypes, criteria, scope, stopAtStepId, inheritSession, sessionOrigins, inputBindings, matchMode, aggregation);
+        return Objects.hash(enabled, allowedToolTypes, criteria, scope, stopAtStepId, inheritSession, sessionOrigins, inputBindings, matchMode, aggregation, sessionProviderId);
     }
 
     @Override

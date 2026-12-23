@@ -627,9 +627,9 @@ public final class InMemoryAccessRepository implements AuthStore {
                 scenarios, evaluationProfiles);
     }
 
-    /** Returns only immutable profile inputs, without copying results or evidence for live traffic. */
+    /** Returns only immutable providers and profile inputs, without copying results or evidence for live traffic. */
     public synchronized AccessWorkspace profileSnapshot() {
-        return new AccessWorkspace(authProfiles, dataProfiles, Map.of(), Map.of(), Map.of());
+        return new AccessWorkspace(authProviders, authProfiles, dataProfiles, Map.of(), Map.of(), Map.of());
     }
 
     /**

@@ -199,6 +199,20 @@ class TriggerPanelTest {
             controller.setActiveFlow(saved); controller.setSelectedStep(saved.steps().getFirst());
             assertEquals("Alice", auth.getSelectedItem().toString());
             assertEquals("Account A", data.getSelectedItem().toString());
+            profiles.saveAuthProvider(new dev.nquangit.corestra.auth.AuthProvider("shop", "Shop", "", true, "", "", "", List.of(new dev.nquangit.corestra.auth.AuthInjectionRule("i", "User", true,
+                    dev.nquangit.corestra.auth.AuthInjectionLocation.HEADER, "X-User", "{{credentials.username}}", null)), List.of(), List.of(),
+                    dev.nquangit.corestra.auth.AuthFallbackPolicy.LOGIN_ONLY, dev.nquangit.corestra.auth.AuthRetryPolicy.NO_RETRY));
+            controller.setSelectedStep(controller.selectedStep());
+            assertFalse(panel.sessionSource.isEnabled());
+            findCheckbox(panel, "Use the session of the triggering request for the whole run").doClick();
+            assertTrue(controller.selectedStep().triggerRule().inheritsProfileSession());
+            panel.sessionSource.setSelectedIndex(1);
+            assertEquals("shop", controller.selectedStep().triggerRule().sessionProviderId());
+            assertTrue(panel.sessionSource.isEnabled());
+            auth.setSelectedIndex(0);
+            assertFalse(status.getText().contains("missing"), status.getText()); // the request gives credentials.username
+            auth.setSelectedIndex(1);
+            panel.sessionSource.setSelectedIndex(0);
             profiles.deleteAuthProfile("alice");
             controller.setSelectedStep(controller.selectedStep());
             assertEquals("[missing] alice", auth.getSelectedItem().toString());

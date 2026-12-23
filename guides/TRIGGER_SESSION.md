@@ -33,6 +33,21 @@ Origin gồm **scheme + host + port**. `https://api.example.test` tương đươ
 
 Tính năng tắt mặc định, kể cả với project/flow cũ. Cấu hình được lưu cùng trigger của request đó; không thêm một setting chung ở cấp flow.
 
+### Session from: lấy session ở đâu
+
+Khi bật switch ở bước 5, ô **Session from** chọn nguồn session:
+
+- **The Session profile applied to it** (mặc định): dùng profile mà Session Handler đã áp cho request. Không có profile thì request bị dừng.
+- **Own cookies/headers · (Auth Provider name)**: không cần Session Profile. Corestra dùng các injection rule đang bật của Auth Provider theo chiều ngược lại để biết session nằm ở đâu trong request, ví dụ rule Header `Authorization` = `Bearer {{auth.accessToken}}` thì đọc header `Authorization`. Giá trị được đọc **trước** bước đầu tiên rồi áp cho mọi bước, kể cả các bước trước.
+
+Với nguồn thứ hai:
+
+- Biến trong template được tính ngược từ giá trị thật (`auth.accessToken` và `accessToken` ở ví dụ trên) và dùng được trong inject rule của flow. Chúng được ưu tiên hơn giá trị của Auth Profile đã chọn ở trigger. Placeholder có transform (`{{x | t}}`) không tính ngược được nên không tạo biến; giá trị cả trường vẫn được dùng.
+- Request thiếu trường nào, hoặc giá trị không đúng dạng template, thì request bị dừng và Log ghi đủ tên các trường đó. Không có bước nào được gửi.
+- Chỉ đọc được rule Header, Cookie và Query. Rule Body, Path, AWS SigV4, hoặc có `totp:`/`runtime.*` làm request bị dừng. Rule có giá trị cố định được dùng nguyên văn.
+- Giới hạn origin giữ nguyên. Session không đổi trong suốt lần chạy, kể cả khi một bước login lại. Corestra không tự login lại cho nguồn này.
+- Cookie/header không có rule tương ứng vẫn giữ giá trị trong snapshot của từng bước.
+
 ## 3. Gửi request
 
 Trong Repeater, thêm:

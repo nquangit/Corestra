@@ -14,7 +14,7 @@ class TriggerInputBindingsPersistenceTest {
     @Test void optionalProfileReferencesRoundTripInAllExportModesWithoutCopyingSecrets() throws Exception {
         var binding = new TriggerInputBindings("actor", "data", List.of("inject-id"));
         var rule = new StepTriggerRule(true, List.of("SCANNER"), List.of(), StepTriggerRule.ExecutionScope.FULL_FLOW,
-                "", true, List.of("https://api.test"), binding);
+                "", true, List.of("https://api.test"), binding, StepTriggerRule.MatchMode.ALL, null, "provider");
         var step = new FlowStep("step", "Step", true, "", new StoredRequestTemplate("GET", "https", "api.test",
                 443, "/", List.of(), ""), List.of(), List.of(), List.of(), FlowStep.StepErrorStrategy.FAIL_FLOW).withTriggerRule(rule);
         var flow = new FlowDefinition("flow", "Flow", "", true, List.of(step), null, null, null);
@@ -30,6 +30,8 @@ class TriggerInputBindingsPersistenceTest {
         }
         ObjectNode json = (ObjectNode) new ObjectMapper().readTree(serializer.serialize(List.of(flow)));
         ((ObjectNode) json.path("flows").get(0).path("steps").get(0).path("triggerRule")).remove("inputBindings");
+        ((ObjectNode) json.path("flows").get(0).path("steps").get(0).path("triggerRule")).remove("sessionProviderId");
+        assertTrue(serializer.deserialize(json.toString()).getFirst().steps().getFirst().triggerRule().inheritsProfileSession());
         assertEquals(TriggerInputBindings.none(), serializer.deserialize(json.toString()).getFirst().steps().getFirst().triggerRule().inputBindings());
         assertNotEquals(rule, new StepTriggerRule(true, List.of("SCANNER"), List.of(), StepTriggerRule.ExecutionScope.FULL_FLOW,
                 "", true, List.of("https://api.test")));

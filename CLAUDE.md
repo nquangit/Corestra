@@ -180,6 +180,9 @@ everything and registers tabs, context menus, the session-handling action and HT
   (scoped session injection), `AutoTriggerHttpHandler` (per-step trigger rules; prerequisites →
   inject → send → **extract from live response before running downstream steps**).
   `CorestraTrafficOrigin` (per-send nonce + message IDs) stops Corestra reprocessing its own traffic.
+- Auto Trigger session source: `StepTriggerRule.sessionProviderId` (blank = the applied Session profile, `inheritsProfileSession()`); set = the
+  request's own session, read by `integration.RequestSessionCapture` (provider injection rules run backwards: values + `auth.*` variables, every
+  missing field in one `SessionBindingException`) and pinned by `SessionFlowBindingService.bindRequestSession` (rules with values in run metadata, no `SessionManager`).
 - **Shadow replay** (`shadow`, rail view `ui.shadow.ShadowPanel`, Autorize-style, off by default, settings `ProjectSettings.shadow`
   = `ShadowConfig`): `ShadowHttpHandler` is registered **last** among live handlers (notes chosen-tool message ids on the request
   side, skips Corestra-origin; response side → `ShadowDecider.skipReason` (tool, method, Burp scope or host list, static assets)

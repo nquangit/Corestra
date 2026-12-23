@@ -1,12 +1,15 @@
 package dev.nquangit.corestra.integration;
 
 import dev.nquangit.corestra.access.workspace.AccessWorkspace;
+import dev.nquangit.corestra.auth.AuthProvider;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowStep;
+import dev.nquangit.corestra.flow.StepTriggerRule;
 import dev.nquangit.corestra.flow.TriggerInputBindings;
 import dev.nquangit.corestra.flow.control.StepActionType;
 import dev.nquangit.corestra.flow.execution.FlowInputValidator;
 import dev.nquangit.corestra.flow.rule.ExtractRule;
+import dev.nquangit.corestra.session.SessionBindingException;
 
 import java.time.Clock;
 import java.util.ArrayList;
@@ -14,6 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Supplier;
 
 /** Resolves trigger-local profile inputs and analyzes ordered injection dependencies without sending HTTP. */
@@ -56,6 +60,19 @@ public final class TriggerInputService {
         return Map.copyOf(variables);
     }
 
+    /** The Auth Provider whose injection rules locate the session in the triggering request. */
+    AuthProvider sessionProvider(String providerId) {
+        AuthProvider provider = workspace.get().authProviders().get(providerId);
+        if (provider == null) throw new SessionBindingException("The Auth Provider that locates the request's session no longer exists");
+        return provider;
+    }
+
+    /** Variables a run of {@code rule} reads from the triggering request's own session; empty for a Session profile. */
+    public Set<String> requestSessionVariables(StepTriggerRule rule) {
+        return rule.inheritSession() && !rule.inheritsProfileSession()
+                ? RequestSessionCapture.variableNames(sessionProvider(rule.sessionProviderId())) : Set.of();
+    }
+
     /** Removes explicit target-only injections from a run-local flow copy, never from the saved flow. */
     public static FlowDefinition applyTargetExclusions(FlowDefinition flow, int matchedIndex, TriggerInputBindings bindings) {
         if (bindings.excludedTargetRuleIds().isEmpty()) return flow;
@@ -82,6 +99,12 @@ public final class TriggerInputService {
      */
     public static List<Input> analyze(FlowDefinition flow, int matchedIndex, int stopIndex,
                                       Map<String, String> variables) {
+        return analyze(flow, matchedIndex, stopIndex, variables, Set.of());
+    }
+
+    /** As above; {@code fromRequest} names the variables the triggering request's own session gives at run time. */
+    public static List<Input> analyze(FlowDefinition flow, int matchedIndex, int stopIndex,
+                                      Map<String, String> variables, Set<String> fromRequest) {
         LinkedHashMap<String, String> available = new LinkedHashMap<>();
         flow.rules().defaultVariables().forEach((key, value) -> {
             if (!value.isBlank()) available.put(key, "Flow settings default");
@@ -89,6 +112,7 @@ public final class TriggerInputService {
         variables.forEach((key, value) -> {
             if (!value.isBlank()) available.put(key, "Selected profile");
         });
+        fromRequest.forEach(key -> available.put(key, "Triggering request (runtime)"));
         List<Input> inputs = new ArrayList<>();
         FlowDefinition effective = dev.nquangit.corestra.flow.FlowStepEffective.materialize(flow);
         for (int i = 0; i <= stopIndex; i++) {

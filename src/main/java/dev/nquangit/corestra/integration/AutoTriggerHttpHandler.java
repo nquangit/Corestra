@@ -421,8 +421,14 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
         matchedStep = dev.nquangit.corestra.flow.FlowStepEffective.of(flow, steps.get(matchedIndex));
 
         // Phase 1: run prerequisite steps with stored templates.
-        Map<String, String> inputs = dev.nquangit.corestra.flow.FlowStepEffective.withDefaults(flow,
-                triggerInputs.resolve(rule.inputBindings()));
+        Map<String, String> profileInputs = new java.util.HashMap<>(triggerInputs.resolve(rule.inputBindings()));
+        RequestSessionCapture requestSession = null;
+        if (rule.inheritSession() && !rule.inheritsProfileSession()) {
+            requestSession = RequestSessionCapture.read(triggerInputs.sessionProvider(rule.sessionProviderId()),
+                    req.path(), allHeaders);
+            profileInputs.putAll(requestSession.variables()); // the live user's values win over the chosen profile's
+        }
+        Map<String, String> inputs = dev.nquangit.corestra.flow.FlowStepEffective.withDefaults(flow, profileInputs);
         TriggerInputService.requireInputs(flow, matchedIndex, stopIdx, inputs);
         ExecutionContext ctx = new ExecutionContext(UUID.randomUUID().toString(), flow.id(),
                 Map.of(dev.nquangit.corestra.flow.execution.FlowInputValidator.REQUIRE_INPUTS, "true",
@@ -430,9 +436,14 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
                 inputs, "", Map.of(), clock.millis(), 0L);
         if (rule.inheritSession()) {
             if (sessionBindings == null) throw new SessionBindingException("Session binding runtime is unavailable");
-            var source = initiatingSession.orElseThrow(() ->
-                    new SessionBindingException("No session was prepared for the triggering request"));
-            ctx = sessionBindings.bind(ctx, source, rule);
+            if (requestSession != null) {
+                ctx = sessionBindings.bindRequestSession(ctx, requestSession.rules(),
+                        SessionTrafficContexts.fromRequest(req, req.toolSource().toolType().name()), rule);
+            } else {
+                var source = initiatingSession.orElseThrow(() -> new SessionBindingException("No session was prepared for the"
+                        + " triggering request; to use its own cookies/headers, pick Own cookies/headers under As whom > Session from"));
+                ctx = sessionBindings.bind(ctx, source, rule);
+            }
             var binding = SessionExecutionBinding.read(ctx);
             binding.requireDestination(SessionTrafficContexts.fromRequest(req, binding.tool()));
             for (int index = 0; index <= stopIdx; index++) {

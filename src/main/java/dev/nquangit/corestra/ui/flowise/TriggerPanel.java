@@ -123,6 +123,8 @@ public final class TriggerPanel extends JPanel {
     private final JComboBox<ScopeStepEntry> scopeStepCombo = new JComboBox<>();
     private final JLabel scopeWarningLabel = new JLabel(" ");
     private final JCheckBox inheritSessionBox = new SwitchBox("Use the session of the triggering request for the whole run");
+    /** Where the session comes from: the applied Session profile, or the request itself read by a provider's rules. */
+    final JComboBox<SessionSource> sessionSource = new JComboBox<>();
     final ChipField sessionOrigins = ChipField.free("Exact origin, e.g. https://api.example.test:443, then Enter").splitOnWhitespace(true);
 
     public TriggerPanel(FlowWorkspaceController controller) {
@@ -340,11 +342,23 @@ public final class TriggerPanel extends JPanel {
 
     private JComponent asWhomBody() {
         inheritSessionBox.setOpaque(false);
-        inheritSessionBox.setToolTipText("Pins the initiating Session Profile and tool across all executed steps; session changes stop the run");
+        inheritSessionBox.setToolTipText("Pins the triggering request's session and tool across all executed steps; session changes stop the run");
         JPanel body = new JPanel(new BorderLayout(0, 4));
         body.setOpaque(false);
         body.add(inputPanel, BorderLayout.CENTER);
-        body.add(inheritSessionBox, BorderLayout.SOUTH);
+        sessionSource.setName("triggerSessionSource");
+        sessionSource.setPrototypeDisplayValue(new SessionSource("", "Own cookies/headers · a provider"));
+        sessionSource.setToolTipText("Own cookies/headers: read from the request where that Auth Provider's injection rules"
+                + " put them; the request is stopped when one is missing");
+        JPanel source = new JPanel(new BorderLayout(6, 0));
+        source.setOpaque(false);
+        source.add(new JLabel("Session from:"), BorderLayout.WEST);
+        source.add(sessionSource, BorderLayout.CENTER);
+        JPanel session = new JPanel(new BorderLayout(0, 4));
+        session.setOpaque(false);
+        session.add(inheritSessionBox, BorderLayout.NORTH);
+        session.add(source, BorderLayout.SOUTH);
+        body.add(session, BorderLayout.SOUTH);
         return body;
     }
 
@@ -353,7 +367,22 @@ public final class TriggerPanel extends JPanel {
     // ─────────────────────────────────────────────────────────────────────────
 
     private void wireListeners() {
-        inheritSessionBox.addActionListener(e -> { sessionOrigins.setEnabled(inheritSessionBox.isSelected()); saveTrigger(); });
+        inheritSessionBox.addActionListener(e -> {
+            sessionOrigins.setEnabled(inheritSessionBox.isSelected());
+            sessionSource.setEnabled(inheritSessionBox.isSelected());
+            saveTrigger();
+        });
+        sessionSource.addActionListener(e -> saveTrigger());
+        // Providers may have been added, renamed or deleted since this step was selected.
+        sessionSource.addPopupMenuListener(new javax.swing.event.PopupMenuListener() {
+            @Override public void popupMenuWillBecomeVisible(javax.swing.event.PopupMenuEvent e) {
+                boolean before = refreshing;
+                refreshing = true;
+                try { reloadSessionSources(selectedSessionSource()); } finally { refreshing = before; }
+            }
+            @Override public void popupMenuWillBecomeInvisible(javax.swing.event.PopupMenuEvent e) { }
+            @Override public void popupMenuCanceled(javax.swing.event.PopupMenuEvent e) { }
+        });
         sessionOrigins.addChangeListener(values -> saveTrigger());
         enabledBox.addActionListener(e -> saveTrigger());
         toolChips.addChangeListener(values -> saveTrigger());
@@ -656,6 +685,8 @@ public final class TriggerPanel extends JPanel {
                 inheritSessionBox.setSelected(false);
                 sessionOrigins.setValues(List.of());
                 sessionOrigins.setEnabled(false);
+                reloadSessionSources("");
+                sessionSource.setEnabled(false);
                 toolChips.setValues(List.of());
                 criteriaModel.setRowCount(0);
                 scope.setSelected(StepTriggerRule.ExecutionScope.MATCHED_STEP);
@@ -671,6 +702,8 @@ public final class TriggerPanel extends JPanel {
             inheritSessionBox.setSelected(rule.inheritSession());
             if (!sessionOrigins.getValues().equals(rule.sessionOrigins())) sessionOrigins.setValues(rule.sessionOrigins());
             sessionOrigins.setEnabled(rule.inheritSession());
+            reloadSessionSources(rule.sessionProviderId());
+            sessionSource.setEnabled(rule.inheritSession());
 
             List<String> allowed = rule.allowedToolTypes();
             List<String> chosen = new ArrayList<>();
@@ -710,6 +743,28 @@ public final class TriggerPanel extends JPanel {
         } finally {
             refreshing = false;
         }
+    }
+
+    /** Fills the session sources and selects {@code providerId} (a deleted provider stays listed as missing). */
+    private void reloadSessionSources(String providerId) {
+        sessionSource.removeAllItems();
+        sessionSource.addItem(new SessionSource("", "The Session profile applied to it"));
+        if (access != null) access.authProviders().forEach(provider -> sessionSource.addItem(
+                new SessionSource(provider.id(), "Own cookies/headers · " + provider.name())));
+        for (int i = 0; i < sessionSource.getItemCount(); i++) {
+            if (sessionSource.getItemAt(i).providerId().equals(providerId)) { sessionSource.setSelectedIndex(i); return; }
+        }
+        SessionSource missing = new SessionSource(providerId, "[missing] Auth Provider was deleted");
+        sessionSource.addItem(missing);
+        sessionSource.setSelectedItem(missing);
+    }
+
+    private String selectedSessionSource() {
+        return sessionSource.getSelectedItem() instanceof SessionSource source ? source.providerId() : "";
+    }
+
+    record SessionSource(String providerId, String label) {
+        @Override public String toString() { return label; }
     }
 
     private void refreshAggregation(FlowDefinition flow, FlowStep step) {
@@ -806,7 +861,7 @@ public final class TriggerPanel extends JPanel {
         String who = tools.isEmpty() ? "any Burp tool" : tools.stream().map(TriggerPanel::toolLabel).collect(Collectors.joining("/"));
         int stop = stopIndex(flow, step);
         String steps = stop <= 0 ? "step 1" : "steps 1–" + (stop + 1);
-        String as = rule.inheritSession() ? " with the triggering request's session"
+        String as = rule.inheritSession() ? rule.inheritsProfileSession() ? " with the triggering request's session" : " with the triggering request's own cookies/headers"
                 : actor == null || actor.isBlank() ? "" : " as " + actor;
         int count = rule.criteria().size();
         String match = count == 0 ? "any request"
@@ -837,7 +892,7 @@ public final class TriggerPanel extends JPanel {
         int stop = stopIndex(flow, step);
         lines.add(new String[]{"Runs", (stop <= 0 ? "step 1" : "steps 1–" + (stop + 1))
                 + (stop > matched ? ", this step on the live request" : " (this step on the live request)")});
-        lines.add(new String[]{"As", rule.inheritSession() ? "the triggering request's session"
+        lines.add(new String[]{"As", rule.inheritSession() ? rule.inheritsProfileSession() ? "the triggering request's session" : "the triggering request's own cookies/headers"
                 : actor == null || actor.isBlank() ? "no Auth Profile (values from earlier steps)" : actor});
         List<String> also = new ArrayList<>();
         if (rule.inheritSession() && !rule.sessionOrigins().isEmpty()) also.add("session shared with " + String.join(", ", rule.sessionOrigins()));
@@ -896,7 +951,8 @@ public final class TriggerPanel extends JPanel {
         try {
             updated = new StepTriggerRule(enabledBox.isSelected(), allowedTools, criteria, chosenScope,
                     stopAtStepId, inheritSessionBox.isSelected(), sessionOrigins.getValues(), inputPanel.bindings(),
-                    Objects.requireNonNullElse(matchMode.getSelected(), StepTriggerRule.MatchMode.ALL), current.aggregation());
+                    Objects.requireNonNullElse(matchMode.getSelected(), StepTriggerRule.MatchMode.ALL), current.aggregation(),
+                    selectedSessionSource());
         } catch (IllegalArgumentException exception) {
             MessageDialogs.showMessageDialog(this, exception.getMessage(), "Invalid session origin", JOptionPane.ERROR_MESSAGE);
             return;
