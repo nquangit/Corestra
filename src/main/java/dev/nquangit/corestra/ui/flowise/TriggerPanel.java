@@ -347,8 +347,8 @@ public final class TriggerPanel extends JPanel {
         body.setOpaque(false);
         body.add(inputPanel, BorderLayout.CENTER);
         sessionSource.setName("triggerSessionSource");
-        sessionSource.setPrototypeDisplayValue(new SessionSource("", "Its own cookies/headers (rules of a provider)"));
-        sessionSource.setToolTipText("Its own cookies/headers: read from the request where that Auth Provider's injection rules"
+        sessionSource.setPrototypeDisplayValue(new SessionSource("", "Own cookies/headers · a provider"));
+        sessionSource.setToolTipText("Own cookies/headers: read from the request where that Auth Provider's injection rules"
                 + " put them; the request is stopped when one is missing");
         JPanel source = new JPanel(new BorderLayout(6, 0));
         source.setOpaque(false);
@@ -750,7 +750,7 @@ public final class TriggerPanel extends JPanel {
         sessionSource.removeAllItems();
         sessionSource.addItem(new SessionSource("", "The Session profile applied to it"));
         if (access != null) access.authProviders().forEach(provider -> sessionSource.addItem(
-                new SessionSource(provider.id(), "Its own cookies/headers (rules of " + provider.name() + ")")));
+                new SessionSource(provider.id(), "Own cookies/headers · " + provider.name())));
         for (int i = 0; i < sessionSource.getItemCount(); i++) {
             if (sessionSource.getItemAt(i).providerId().equals(providerId)) { sessionSource.setSelectedIndex(i); return; }
         }

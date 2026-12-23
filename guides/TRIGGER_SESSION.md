@@ -38,7 +38,7 @@ Tính năng tắt mặc định, kể cả với project/flow cũ. Cấu hình �
 Khi bật switch ở bước 5, ô **Session from** chọn nguồn session:
 
 - **The Session profile applied to it** (mặc định): dùng profile mà Session Handler đã áp cho request. Không có profile thì request bị dừng.
-- **Its own cookies/headers (rules of <Auth Provider>)**: không cần Session Profile. Corestra dùng các injection rule đang bật của Auth Provider theo chiều ngược lại để biết session nằm ở đâu trong request, ví dụ rule Header `Authorization` = `Bearer {{auth.accessToken}}` thì đọc header `Authorization`. Giá trị được đọc **trước** bước đầu tiên rồi áp cho mọi bước, kể cả các bước trước.
+- **Own cookies/headers · <Auth Provider>**: không cần Session Profile. Corestra dùng các injection rule đang bật của Auth Provider theo chiều ngược lại để biết session nằm ở đâu trong request, ví dụ rule Header `Authorization` = `Bearer {{auth.accessToken}}` thì đọc header `Authorization`. Giá trị được đọc **trước** bước đầu tiên rồi áp cho mọi bước, kể cả các bước trước.
 
 Với nguồn thứ hai:
 

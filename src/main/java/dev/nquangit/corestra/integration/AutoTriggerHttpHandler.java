@@ -441,7 +441,7 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
                         SessionTrafficContexts.fromRequest(req, req.toolSource().toolType().name()), rule);
             } else {
                 var source = initiatingSession.orElseThrow(() -> new SessionBindingException("No session was prepared for the"
-                        + " triggering request; to use its own cookies/headers, pick that under As whom > Session from"));
+                        + " triggering request; to use its own cookies/headers, pick Own cookies/headers under As whom > Session from"));
                 ctx = sessionBindings.bind(ctx, source, rule);
             }
             var binding = SessionExecutionBinding.read(ctx);
