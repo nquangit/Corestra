@@ -39,6 +39,32 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class LinkedSessionAuthTest {
     @Test
+    void aValidActorBehindAnEmptySessionMarkerIsNotReportedAsALogin() {
+        Clock clock = Clock.fixed(Instant.ofEpochMilli(1_000), ZoneOffset.UTC);
+        InMemoryAccessRepository accessRepository = new InMemoryAccessRepository();
+        AuthProvider provider = provider();
+        accessRepository.saveAuthProvider(provider);
+        accessRepository.saveAuthProfile(new AuthProfile("alice", "Alice", "USER", provider.id(), Map.of(),
+                new AuthState(Map.of("accessToken", "imported"), Map.of(), Map.of(), 10_000, 500), true));
+        AuthManager authManager = new AuthManager(accessRepository,
+                (flowId, profile, p, env, purpose, mode) -> { throw new AssertionError("no login expected"); },
+                new AuthRuleEvaluator(), clock);
+        SessionProfileRepository sessionRepository = new SessionProfileRepository();
+        SessionProfile binding = new SessionProfile("proxy-user", "Proxy user", true, false,
+                SessionScope.custom(List.of()), "alice", SessionAuthConfig.defaults(),
+                SessionSchedulerConfig.disabled(), SessionState.empty(), List.of(), List.of());
+        sessionRepository.saveProfile(binding);
+        SessionManager manager = manager(sessionRepository, accessRepository, authManager, clock);
+        long before = manager.authenticationGeneration(binding.id());
+
+        SessionInjectionPlan plan = manager.prepareInjectionRules(binding, context());
+
+        assertEquals("", plan.notReady());
+        assertEquals(before, manager.authenticationGeneration(binding.id()));
+        assertTrue(manager.lastAuthChange(binding.id()).isEmpty());
+    }
+
+    @Test
     void sharedStateExpiryInvalidatesOldResponsesEvenWhenSessionMarkerStillLooksFresh() {
         Clock clock = Clock.fixed(Instant.ofEpochMilli(1_000), ZoneOffset.UTC);
         InMemoryAccessRepository accessRepository = new InMemoryAccessRepository();

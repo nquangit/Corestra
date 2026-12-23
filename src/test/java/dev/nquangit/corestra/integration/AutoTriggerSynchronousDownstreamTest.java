@@ -85,8 +85,13 @@ class AutoTriggerSynchronousDownstreamTest {
         log.setRecordLevel(dev.nquangit.corestra.diagnostics.CorestraLog.Level.DEBUG);
         dev.nquangit.corestra.diagnostics.CorestraLog.install(log);
         FlowDefinition base = flow(AggregationPlan.disabled(), StepTriggerRule.ExecutionScope.FULL_FLOW, "");
+        var steps = new java.util.ArrayList<>(base.steps());
+        steps.set(0, steps.getFirst().withInjectRules(List.of(new dev.nquangit.corestra.flow.rule.InjectRule("x", "X-Test", true,
+                dev.nquangit.corestra.flow.rule.InjectRule.Target.REQUEST_HEADER, "X-Test",
+                dev.nquangit.corestra.flow.rule.InjectRule.ValueSourceType.STATIC, "", "1",
+                dev.nquangit.corestra.flow.rule.InjectRule.WriteStrategy.OVERWRITE, List.of()))));
         // A unique flow name: CorestraLog is process-wide, so a run another test left behind may log here too.
-        handler = handler(new FlowDefinition(base.id(), "Trace flow", "", true, base.steps(), null, base.aggregation(), null),
+        handler = handler(new FlowDefinition(base.id(), "Trace flow", "", true, steps, null, base.aggregation(), null),
                 defaultClient());
         java.util.function.Supplier<java.util.List<dev.nquangit.corestra.diagnostics.CorestraLog.Entry>> mine = () ->
                 log.snapshot().stream().filter(entry -> entry.source().startsWith("Trace flow")).toList();
@@ -100,6 +105,8 @@ class AutoTriggerSynchronousDownstreamTest {
         assertEquals("Trace flow › s1", triggered.source());
         assertEquals("L-21", triggered.trace());
         assertTrue(triggered.details().contains("4 step(s) after the response"), triggered.details());
+        assertTrue(triggered.details().contains("X-Test"), triggered.details());
+        assertFalse(triggered.details().contains("injected "), "an applied rule is no warning: " + triggered.details());
         long deadline = System.currentTimeMillis() + 5_000;
         while (mine.get().stream().noneMatch(entry -> entry.message().startsWith("Downstream steps completed"))
                 && System.currentTimeMillis() < deadline) Thread.sleep(10);
