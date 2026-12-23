@@ -828,14 +828,15 @@ public final class RaceRunner implements AutoCloseable {
         DataProfile dataProfile = testCase.target().dataProfileId().isBlank()
                 ? null
                 : snapshot.dataProfiles().get(testCase.target().dataProfileId());
-        if (template == null || authProfile == null
+        String archived = snapshot.archivedReason(testCase.target().targetAuthProfileId());
+        if (template == null || authProfile == null || !archived.isEmpty()
                 || (!testCase.target().dataProfileId().isBlank() && dataProfile == null)) {
             AccessTestResult result = new AccessTestResult(
                     idGenerator.newId("result"),
                     testCase.id(),
                     RunStatus.INVALID,
                     Verdict.ERROR,
-                    "Race run could not resolve template, auth profile, or data profile.",
+                    !archived.isEmpty() ? "Not run: " + archived : "Race run could not resolve template, auth profile, or data profile.",
                     startedAt,
                     Math.max(clock.millis(), startedAt),
                     "",

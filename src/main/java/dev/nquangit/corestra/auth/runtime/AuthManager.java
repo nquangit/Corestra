@@ -82,6 +82,8 @@ public final class AuthManager {
             return AuthEnsureResult.failed(normalizedId, "Auth profile not found (deleted)",
                     Optional.empty(), List.of());
         }
+        String archived = accessRepository.archivedReason(initialProfile);
+        if (!archived.isEmpty()) return AuthEnsureResult.failed(normalizedId, archived, Optional.of(initialProfile), List.of());
         if (isManual(initialProfile)) {
             return AuthEnsureResult.success(normalizedId, AuthEnsureStatus.MANUAL,
                     "Manual auth profile", initialProfile, List.of());
@@ -164,7 +166,7 @@ public final class AuthManager {
         lock.lock();
         try {
             AuthProfile profile = accessRepository.authProfile(id).orElse(null);
-            if (profile == null || isManual(profile)) {
+            if (profile == null || isManual(profile) || !accessRepository.archivedReason(profile).isEmpty()) {
                 return forceAuth(id, environmentId, env, renderMode);
             }
             AuthProvider provider = accessRepository.authProvider(profile.providerId()).orElse(null);
@@ -391,7 +393,7 @@ public final class AuthManager {
                 return Optional.of("The state changed while you were editing it (login, refresh or live extract). Reloaded; edit again.");
             }
             accessRepository.saveAuthProfile(new AuthProfile(profile.id(), profile.name(), profile.role(),
-                    profile.providerId(), profile.credentials(), next, profile.enabled(), profile.totpReuse()));
+                    profile.providerId(), profile.credentials(), next, profile.enabled(), profile.totpReuse(), profile.archived()));
             return Optional.empty();
         } finally {
             lock.unlock();
@@ -415,7 +417,7 @@ public final class AuthManager {
             AuthState next = change.apply(profile.state());
             if (next == null || next.equals(profile.state())) return Optional.of(profile);
             AuthProfile updated = new AuthProfile(profile.id(), profile.name(), profile.role(), profile.providerId(),
-                    profile.credentials(), next, profile.enabled(), profile.totpReuse());
+                    profile.credentials(), next, profile.enabled(), profile.totpReuse(), profile.archived());
             accessRepository.saveAuthProfile(updated);
             return Optional.of(updated);
         } finally {
@@ -427,6 +429,8 @@ public final class AuthManager {
     public Optional<String> runProblem(String authProfileId, AuthFlowPurpose purpose) {
         AuthProfile profile = accessRepository.authProfile(authProfileId).orElse(null);
         if (profile == null) return Optional.of("Auth profile not found (deleted)");
+        String archived = accessRepository.archivedReason(profile);
+        if (!archived.isEmpty()) return Optional.of(archived);
         if (isManual(profile)) return Optional.of("Manual Auth Profile: it has no auth flows");
         AuthProvider provider = accessRepository.authProvider(profile.providerId()).orElse(null);
         if (provider == null) return Optional.of("Auth provider not found (deleted)");
@@ -464,6 +468,8 @@ public final class AuthManager {
                 return AuthEnsureResult.failed(normalizedId, "Auth profile not found (deleted)",
                         Optional.empty(), List.of());
             }
+            String archived = accessRepository.archivedReason(profile);
+            if (!archived.isEmpty()) return AuthEnsureResult.failed(normalizedId, archived, Optional.of(profile), List.of());
             if (isManual(profile)) {
                 return AuthEnsureResult.success(normalizedId, AuthEnsureStatus.MANUAL,
                         "Manual auth profile", profile, List.of());
@@ -557,6 +563,8 @@ public final class AuthManager {
             return AuthEnsureResult.failed(normalizedId, "Auth profile not found (deleted)",
                     Optional.empty(), List.of());
         }
+        String archived = accessRepository.archivedReason(initialProfile);
+        if (!archived.isEmpty()) return AuthEnsureResult.failed(normalizedId, archived, Optional.of(initialProfile), List.of());
         if (policy == AuthRetryPolicy.NO_RETRY) {
             return AuthEnsureResult.success(normalizedId, AuthEnsureStatus.SKIPPED,
                     "Target auth retry is disabled", initialProfile, List.of());
@@ -768,7 +776,9 @@ public final class AuthManager {
                 profile.credentials(),
                 updatedState,
                 profile.enabled(),
-                profile.totpReuse());
+                profile.totpReuse(),
+                // the user may archive it while its login runs
+                accessRepository.authProfile(profile.id()).map(AuthProfile::archived).orElse(profile.archived()));
     }
 
     private static final long SECONDS_LIMIT = 100_000_000_000L;

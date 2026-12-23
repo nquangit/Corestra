@@ -350,7 +350,7 @@ class AccessUiControllerTest {
         AccessUiController controller = controller(repository);
         controller.saveAuthProvider("", authProviderForm("Session Auth"));
 
-        List<AuthProviderOption> options = controller.authProviderOptions();
+        List<AuthProviderOption> options = controller.authProviderOptions("");
 
         assertEquals(AuthProfile.MANUAL_PROVIDER_ID, options.getFirst().id());
         assertEquals("provider-1", options.get(1).id());

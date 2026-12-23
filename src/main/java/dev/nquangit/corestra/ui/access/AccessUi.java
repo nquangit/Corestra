@@ -135,8 +135,8 @@ final class AccessUi {
                 names.putIfAbsent(step.id(), step.name());
             }
         }
-        controller.authProviders().forEach(item -> names.put(item.id(), item.name()));
-        controller.authProfiles().forEach(item -> names.put(item.id(), item.name()));
+        controller.authProviders().forEach(item -> names.put(item.id(), item.name() + (item.archived() ? " (archived)" : "")));
+        controller.authProfiles().forEach(item -> names.put(item.id(), controller.label(item)));
         controller.dataProfiles().forEach(item -> names.put(item.id(), item.name()));
         controller.evaluationProfiles().forEach(item -> names.put(item.id(), item.name()));
         controller.templates().forEach(item -> names.put(item.id(), item.name()));
@@ -188,12 +188,12 @@ final class AccessUi {
         return flow == null ? List.of() : options(flow.steps(), FlowStep::id, FlowStep::name);
     }
 
-    static List<Option> authProfileOptions(AccessUiController controller) {
-        return options(AuthProfile.anonymousLast(controller.authProfiles()), AuthProfile::id, AuthProfile::name);
-    }
-
-    static List<Option> authProviderOptions(AccessUiController controller) {
-        return options(controller.authProviders(), AuthProvider::id, AuthProvider::name);
+    /** Auth Profiles in use, plus the archived ones a form already refers to ({@code selected} ids). */
+    static List<Option> authProfileOptions(AccessUiController controller, String... selected) {
+        List<String> keep = java.util.Arrays.asList(selected);
+        return options(AuthProfile.anonymousLast(controller.authProfiles()).stream()
+                .filter(profile -> !controller.archived(profile) || keep.contains(profile.id())).toList(),
+                AuthProfile::id, controller::label);
     }
 
     static List<Option> dataProfileOptions(AccessUiController controller) {

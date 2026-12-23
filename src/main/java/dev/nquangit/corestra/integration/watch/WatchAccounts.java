@@ -50,6 +50,8 @@ public final class WatchAccounts implements MontoyaWatchProbeClient.AccountSessi
         String account = Objects.requireNonNullElse(names.apply(authProfileId), "(deleted profile)");
         SessionProfile profile = sessions.linkedProfile(authProfileId)
                 .orElseThrow(() -> new IllegalStateException("no Session profile is linked to '" + account + "'"));
+        String archived = sessions.archivedReason(profile);
+        if (!archived.isEmpty()) throw new IllegalStateException(archived);
         if (!profile.enabled()) {
             throw new IllegalStateException("Session profile '" + profile.name() + "' of '" + account
                     + "' is disabled; enable it in Session Handler");

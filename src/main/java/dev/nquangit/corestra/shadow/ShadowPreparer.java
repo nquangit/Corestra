@@ -46,6 +46,8 @@ public final class ShadowPreparer implements ShadowEngine.Preparer {
     @Override
     public ShadowRequest prepare(String actorId, ShadowRequest original) {
         AuthProfile profile = auth.authProfile(actorId).orElseThrow(() -> new IllegalStateException("Auth Profile was deleted"));
+        String archived = auth.archivedReason(profile);
+        if (!archived.isEmpty()) throw new IllegalStateException(archived);
         if (!profile.enabled()) throw new IllegalStateException("'" + profile.name() + "' is disabled");
         if (!profile.manualAuth()) {
             AuthEnsureResult ensured = ensure.apply(actorId);

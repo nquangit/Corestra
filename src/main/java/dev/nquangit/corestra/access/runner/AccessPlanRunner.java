@@ -95,11 +95,12 @@ public final class AccessPlanRunner {
                 return stopped;
             }
             index++;
+            String archived = snapshot.archivedReason(row.target().targetAuthProfileId());
             String actorProblem = unusableActors.get(row.target().targetAuthProfileId());
-            if (actorProblem != null) {
-                // Recorded like a run, but never trips stop-on-first-error: the actor check already reported it.
+            if (!archived.isEmpty() || actorProblem != null) {
+                // Recorded like a run, but never trips stop-on-first-error: the user knows (archived) or was told (check).
                 safeListener.onRowStarted(row.id(), index, selectedRows.size());
-                AccessRunResult result = singleRunner.notRun(row, "Not run: actor \""
+                AccessRunResult result = singleRunner.notRun(row, !archived.isEmpty() ? "Not run: " + archived : "Not run: actor \""
                         + actorName(snapshot, row.target().targetAuthProfileId()) + "\" failed the pre-run check ("
                         + actorProblem + ")");
                 saveResult(row, result);

@@ -175,10 +175,10 @@ public final class ProviderCardRenderer extends JComponent implements ListCellRe
             hints.add(innerX, top, iconSize, iconSize, kindHint(kind));
 
             Rectangle toggle = toggleBounds(getWidth(), getHeight(), fh);
-            ActorAvatar.paintSwitch(g, provider.enabled(), isEnabled(), toggle);
+            if (!provider.archived()) ActorAvatar.paintSwitch(g, provider.enabled(), isEnabled(), toggle);
             int textX = innerX + iconSize + Math.max(6, fh / 2);
             int textRight = toggle.x - Math.max(5, fh / 3);
-            Color text = provider.enabled() && isEnabled() ? UiPalette.text() : UiPalette.muted();
+            Color text = provider.enabled() && !provider.archived() && isEnabled() ? UiPalette.text() : UiPalette.muted();
             g.setFont(bold);
             g.setColor(text);
             FontMetrics boldMetrics = g.getFontMetrics();

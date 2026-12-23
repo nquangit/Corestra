@@ -280,10 +280,17 @@ public final class AccessUiController {
         return repository.authProviders();
     }
 
-    List<AuthProviderOption> authProviderOptions() {
+    /** Auth Providers a picker offers: without the archived ones. */
+    public List<AuthProvider> activeAuthProviders() {
+        return repository.authProviders().stream().filter(provider -> !provider.archived()).toList();
+    }
+
+    /** Provider choices of a profile form; an archived provider only when it is {@code currentId}. */
+    List<AuthProviderOption> authProviderOptions(String currentId) {
         java.util.ArrayList<AuthProviderOption> options = new java.util.ArrayList<>();
         options.add(AuthProviderOption.manual());
-        repository.authProviders().forEach(provider -> options.add(AuthProviderOption.from(provider)));
+        repository.authProviders().stream().filter(provider -> !provider.archived() || provider.id().equals(currentId))
+                .forEach(provider -> options.add(AuthProviderOption.from(provider)));
         return List.copyOf(options);
     }
 
@@ -294,6 +301,58 @@ public final class AccessUiController {
      */
     public List<AuthProfile> authProfiles() {
         return repository.authProfiles();
+    }
+
+    /** Auth Profiles a picker offers: without the archived ones (archived themselves or with their Auth Provider). */
+    public List<AuthProfile> activeAuthProfiles() {
+        return repository.authProfiles().stream().filter(profile -> !archived(profile)).toList();
+    }
+
+    /** {@link #activeAuthProfiles}, plus the archived {@code selectedId} a form already uses. */
+    public List<AuthProfile> activeAuthProfiles(String selectedId) {
+        return repository.authProfiles().stream().filter(profile -> !archived(profile) || profile.id().equals(selectedId)).toList();
+    }
+
+    /** Whether the profile, or its Auth Provider, is archived. */
+    public boolean archived(AuthProfile profile) {
+        return !repository.archivedReason(profile).isEmpty();
+    }
+
+    /** The profile's name, with "(archived)" when it is out of use. */
+    public String label(AuthProfile profile) {
+        return archived(profile) ? profile.name() + " (archived)" : profile.name();
+    }
+
+    private Runnable archiveListener = () -> { };
+
+    /** Sets the callback run after an Auth Provider or Auth Profile was archived or restored. */
+    public void setArchiveListener(Runnable listener) {
+        archiveListener = Objects.requireNonNull(listener, "listener");
+    }
+
+    /** Archives or restores an Auth Provider; its Auth Profiles follow without being changed. */
+    public void setAuthProviderArchived(String id, boolean archived) {
+        ensureEditable();
+        AuthProvider provider = repository.authProvider(id)
+                .orElseThrow(() -> new IllegalArgumentException("Auth provider not found: " + id));
+        repository.saveAuthProvider(provider.withArchived(archived));
+        archiveChanged("Auth Provider", provider.name(), archived);
+    }
+
+    /** Archives or restores one Auth Profile; its linked Session profile follows without being changed. */
+    public void setAuthProfileArchived(String id, boolean archived) {
+        ensureEditable();
+        AuthProfile profile = repository.authProfile(id)
+                .orElseThrow(() -> new IllegalArgumentException("Auth profile not found: " + id));
+        requireNotAnonymous(profile, "archived on its own");
+        repository.saveAuthProfile(profile.withArchived(archived));
+        archiveChanged("Auth Profile", profile.name(), archived);
+    }
+
+    private void archiveChanged(String kind, String name, boolean archived) {
+        dev.nquangit.corestra.diagnostics.CorestraLog.info(dev.nquangit.corestra.diagnostics.CorestraLog.Area.AUTH, kind,
+                (archived ? "Archived " : "Restored ") + kind + " '" + name + "'", null);
+        archiveListener.run();
     }
 
     /**
@@ -570,7 +629,8 @@ public final class AccessUiController {
         ensureEditable();
         Objects.requireNonNull(form, "form");
         String id = normalizeExistingOrNew(existingId, "provider");
-        AuthProvider provider = form.toAuthProvider(id);
+        AuthProvider provider = form.toAuthProvider(id)
+                .withArchived(repository.authProvider(id).map(AuthProvider::archived).orElse(false)); // not a form field
         repository.saveAuthProvider(provider);
         ensureAnonymousProfile(provider);
         return provider;
@@ -672,7 +732,8 @@ public final class AccessUiController {
         String id = normalizeExistingOrNew(existingId, "auth");
         Optional<AuthProfile> previous = repository.authProfile(id);
         previous.ifPresent(profile -> requireNotAnonymous(profile, "edited"));
-        AuthProfile profile = form.toAuthProfile(id);
+        AuthProfile profile = form.toAuthProfile(id)
+                .withArchived(previous.map(AuthProfile::archived).orElse(false)); // not a form field
         repository.saveAuthProfile(profile);
         if (previous.isEmpty()) notifyAuthProfileCreated(profile);
         else if (!previous.get().name().equals(profile.name())) {
@@ -738,7 +799,7 @@ public final class AccessUiController {
                         true)
                 : new AuthProfile(
                         current.id(), current.name(), current.role(), current.providerId(), credentials,
-                        current.state(), current.enabled(), current.totpReuse());
+                        current.state(), current.enabled(), current.totpReuse(), current.archived());
         repository.saveAuthProfile(saved);
         if (current == null) notifyAuthProfileCreated(saved);
         return saved;
@@ -762,7 +823,7 @@ public final class AccessUiController {
         }
         AuthProfile cleared = new AuthProfile(
                 current.id(), current.name(), current.role(), current.providerId(), current.credentials(),
-                dev.nquangit.corestra.auth.AuthState.empty(), current.enabled(), current.totpReuse());
+                dev.nquangit.corestra.auth.AuthState.empty(), current.enabled(), current.totpReuse(), current.archived());
         repository.saveAuthProfile(cleared);
         return cleared;
     }

@@ -422,6 +422,13 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   `http.inject.IdentityScrubber.config()`: provider header/query/cookie names + SigV4 headers, plus the default identity
   names). `IdentityScrubber` (was access `CapturedIdentityScrubber`) is shared: Access runs use
   `AuthInjectionRuleRenderer.identityScrubber(profile, provider)`; `Target.editable()` hides the generated target from editors.
+- Archive (Auth Provider / Auth Profile): `archived` is stored only on the item the user archived (`withArchived`, JSON only when true),
+  separate from `enabled`; everything below it is computed: `AuthStore`/`AccessWorkspace.archivedReason` (profile, else its provider, Anonymous
+  included), `SessionManager.archived/archivedReason`. Every copy of the two models must keep the flag (forms: `AccessUiController.save…`;
+  runtime state writes read the stored flag). Archived = no login/scheduler (also by hand), skipped in live matching, 503 when named by
+  header/PwnFox, Matrix rows SKIPPED. Lists: "Archived" group (`ProfileRows.ARCHIVED_KEY`: its key in the folded set means *open*), strip under
+  the provider cards; `listedProfiles()`/`profilesAnonymousLast()` leave them out. Pickers use `AccessUiController.activeAuthProfiles([selectedId])`/
+  `activeAuthProviders()`/`SessionManager.authProfilesInUse()` and `label(profile)` ("(archived)"), never `authProfiles()`.
 - On-demand actions: `session.SessionAction` (LOGIN/REFRESH/VALIDATE/KEEP_ALIVE run one flow, no fallback, via
   `AuthManager.run(id, AuthFlowPurpose)`; AUTO = `forceAuth` policy; EXPIRE_NOW; CLEAR) through `SessionManager.run` /
   `runForAuthProfile`; `actionProblems` gives each unavailable action's reason (standalone = login only). UI:

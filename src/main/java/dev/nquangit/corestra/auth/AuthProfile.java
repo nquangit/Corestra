@@ -31,6 +31,8 @@ public final class AuthProfile {
     private final AuthState state;
     private final boolean enabled;
     private final TotpReuse totpReuse;
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
+    private final boolean archived;
 
     /**
      * Creates an auth profile.
@@ -66,6 +68,12 @@ public final class AuthProfile {
      * @param enabled whether the profile is enabled
      * @param totpReuse TOTP code reuse policy, defaulting to the project setting
      */
+    public AuthProfile(String id, String name, String role, String providerId, Map<String, String> credentials,
+                       AuthState state, boolean enabled, TotpReuse totpReuse) {
+        this(id, name, role, providerId, credentials, state, enabled, totpReuse, false);
+    }
+
+    /** Creates an auth profile that may be archived: set aside by the user, everything kept (absent = in use). */
     @JsonCreator
     public AuthProfile(
             @JsonProperty("id") String id,
@@ -75,7 +83,8 @@ public final class AuthProfile {
             @JsonProperty("credentials") Map<String, String> credentials,
             @JsonProperty("state") AuthState state,
             @JsonProperty("enabled") boolean enabled,
-            @JsonProperty("totpReuse") TotpReuse totpReuse) {
+            @JsonProperty("totpReuse") TotpReuse totpReuse,
+            @JsonProperty("archived") boolean archived) {
         this.id = normalizeRequiredText(id, "id");
         this.name = normalizeRequiredText(name, "name");
         this.role = normalizeOptionalText(role);
@@ -84,6 +93,7 @@ public final class AuthProfile {
         this.state = state == null ? AuthState.empty() : state;
         this.enabled = enabled || anonymous(); // no on/off: it only acts on requests that name it or are bound to it
         this.totpReuse = totpReuse == null ? TotpReuse.PROJECT_DEFAULT : totpReuse;
+        this.archived = archived;
     }
 
     /**
@@ -206,7 +216,29 @@ public final class AuthProfile {
      * @return updated profile
      */
     public AuthProfile withTotpReuse(TotpReuse value) {
-        return new AuthProfile(id, name, role, providerId, credentials, state, enabled, value);
+        return new AuthProfile(id, name, role, providerId, credentials, state, enabled, value, archived);
+    }
+
+    /** Whether the user archived this profile itself; it is also out of use while its Auth Provider is ({@link #archivedReason}). */
+    public boolean archived() {
+        return archived;
+    }
+
+    /** Returns a copy with the archived flag set or cleared; Enabled, credentials and state are kept. */
+    public AuthProfile withArchived(boolean value) {
+        return value == archived ? this
+                : new AuthProfile(id, name, role, providerId, credentials, state, enabled, totpReuse, value);
+    }
+
+    /**
+     * Why this profile is out of use: it, or the Auth Provider it belongs to, is archived. Blank = in use.
+     *
+     * @param providers Auth Provider by id, null when there is none
+     */
+    public String archivedReason(java.util.function.Function<String, AuthProvider> providers) {
+        if (archived) return "Auth Profile '" + name + "' is archived";
+        AuthProvider provider = providers.apply(anonymous() ? anonymousOf() : providerId);
+        return provider != null && provider.archived() ? "Auth Provider '" + provider.name() + "' is archived" : "";
     }
 
     /**
@@ -224,6 +256,7 @@ public final class AuthProfile {
             return false;
         }
         return enabled == that.enabled
+                && archived == that.archived
                 && Objects.equals(id, that.id)
                 && Objects.equals(name, that.name)
                 && Objects.equals(role, that.role)
@@ -240,7 +273,7 @@ public final class AuthProfile {
      */
     @Override
     public int hashCode() {
-        return Objects.hash(id, name, role, providerId, credentials, state, enabled, totpReuse);
+        return Objects.hash(id, name, role, providerId, credentials, state, enabled, totpReuse, archived);
     }
 
     /**

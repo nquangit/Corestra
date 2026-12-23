@@ -64,7 +64,7 @@ Important terms:
 - **Scoped variable**: A placeholder such as `{{auth.accessToken}}`, `{{data.accountId}}`, or `{{scenario.confirmToken}}`.
 - **Access template**: A reusable target request template for access testing.
 - **Auth Provider**: A configuration that knows how to obtain, refresh, validate, and inject auth state.
-- **Auth Profile**: A specific actor identity, such as Alice, Bob or Admin. Every Auth Provider also has a built-in Anonymous profile (sends with the auth removed): always on, not listed, offered wherever you pick an actor.
+- **Auth Profile**: A specific actor identity, such as Alice, Bob or Admin. Every Auth Provider also has a built-in Anonymous profile (sends with the auth removed): always on, not listed, offered wherever you pick an actor. Right-click a provider or profile > **Archive** to set it aside without deleting it: a provider takes its profiles and their sessions along, nothing logs in, live traffic skips it (a request naming it gets a 503), matrix rows of it are skipped, and pickers leave it out. **Restore** it from **Archived (n)** at the end of the same list; every switch is as it was.
 - **Data Profile**: A business object or record owned by an actor, such as an account, card, wallet, order, or customer.
 - **Matrix row**: One access test case combining a target template, target actor, data object, setup, expected result, and optional post-checks or teardown.
 - **Scenario**: Runtime variables produced by setup flows and consumed by a target request.

@@ -1535,7 +1535,7 @@ public final class StepListPanel extends JPanel {
         if (active == null) {
             return;
         }
-        if (accessController.authProfiles().isEmpty()) {
+        if (accessController.activeAuthProfiles().isEmpty()) {
             MessageDialogs.showMessageDialog(this,
                     "Create at least one auth profile before adding a matrix target.",
                     "Add Matrix Target",
@@ -1646,7 +1646,7 @@ public final class StepListPanel extends JPanel {
 
         private MatrixTargetPanel(AccessUiController controller) {
             setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
-            for (AuthProfile profile : AuthProfile.anonymousLast(controller.authProfiles())) {
+            for (AuthProfile profile : AuthProfile.anonymousLast(controller.activeAuthProfiles())) {
                 auth.addItem(new ComboItem(profile.id(), profile.name()));
             }
             data.addItem(new ComboItem("", ""));

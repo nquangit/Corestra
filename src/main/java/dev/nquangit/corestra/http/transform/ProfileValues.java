@@ -152,7 +152,7 @@ public final class ProfileValues {
             } else if (named.size() > 1) {
                 problems.put(full, "'" + full + "': " + named.size() + " profiles are named '" + slug + "', rename one");
             } else if (!named.getFirst().enabled()) {
-                problems.put(full, "'" + full + "': profile '" + named.getFirst().name() + "' is disabled");
+                problems.put(full, "'" + full + "': profile '" + named.getFirst().name() + "' is disabled or archived");
             } else {
                 Profile profile = named.getFirst();
                 String value = profile.values().get(key);

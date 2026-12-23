@@ -319,6 +319,10 @@ public final class SingleAccessTestRunner {
         RenderMode mode = Objects.requireNonNullElse(renderMode, RenderMode.STRICT);
         long startedAt = System.currentTimeMillis();
 
+        String archived = workspace.archivedReason(testCase.target().targetAuthProfileId());
+        if (!archived.isEmpty()) {
+            return notSent(testCase, RunStatus.SKIPPED, Verdict.NOT_RUN, "Not run: " + archived, startedAt, List.of());
+        }
         if (testCase.targetType() == AccessTargetType.FLOW_TARGET) {
             return flowTargetRunner.run(testCase, workspace, env, scenario, legacy, mode, startedAt);
         }
@@ -958,7 +962,7 @@ public final class SingleAccessTestRunner {
         rows.forEach(row -> environmentByActor.putIfAbsent(row.target().targetAuthProfileId(), row.target().environmentId()));
         environmentByActor.forEach((actorId, environmentId) -> {
             AuthProfile actor = workspace.authProfiles().get(actorId);
-            if (actor != null && !actor.manualAuth()) {
+            if (actor != null && !actor.manualAuth() && workspace.archivedReason(actorId).isEmpty()) {
                 actorProblem(actor, RunnerSupport.providerFor(actor, workspace), environmentId,
                         Objects.requireNonNullElse(env, Map.of()), mode)
                         .ifPresent(problem -> unusable.put(actorId, problem));
@@ -1010,6 +1014,8 @@ public final class SingleAccessTestRunner {
     public WhoamiResult checkWhoami(String actorId, AuthProvider provider, AccessWorkspace workspace, Map<String, String> env) {
         AuthProfile actor = workspace.authProfiles().get(actorId);
         if (actor == null) return new WhoamiResult(false, 0, "the Auth Profile no longer exists", "");
+        String archived = workspace.archivedReason(actorId);
+        if (!archived.isEmpty()) return new WhoamiResult(false, 0, archived, "");
         if (authManager != null && !actor.manualAuth()) {
             AuthEnsureResult ensured = authManager.ensureAuth(actorId, "", Objects.requireNonNullElse(env, Map.of()), RenderMode.STRICT);
             if (ensured.failed()) return new WhoamiResult(false, 0, "login failed: " + ensured.reason(), "");

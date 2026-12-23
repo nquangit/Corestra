@@ -204,6 +204,7 @@ public final class SessionHandlerPanel extends JPanel {
     private final AtomicBoolean stateRefreshQueued = new AtomicBoolean();
     private boolean refreshing;
     private boolean saving;
+    private final WrappedText archivedNote = new WrappedText("");
     private String loadedProfileId = "";
     private volatile String queuedStateRefreshProfileId = "";
 
@@ -344,8 +345,11 @@ public final class SessionHandlerPanel extends JPanel {
         side.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 4));
         side.add(new JLabel("Session profiles"), BorderLayout.NORTH);
         side.add(new JScrollPane(profileList), BorderLayout.CENTER);
-        side.add(new WrappedText("Drag to reorder (Alt+↑/↓): the first enabled profile whose scope matches wins."
-                + " General stays on top as the fallback."), BorderLayout.SOUTH);
+        JPanel notes = new JPanel(new BorderLayout(0, 4));
+        notes.add(archivedNote, BorderLayout.NORTH);
+        notes.add(new WrappedText("Drag to reorder (Alt+↑/↓): the first enabled profile whose scope matches wins."
+                + " General stays on top as the fallback."), BorderLayout.CENTER);
+        side.add(notes, BorderLayout.SOUTH);
         return side;
     }
 
@@ -1448,6 +1452,10 @@ public final class SessionHandlerPanel extends JPanel {
             profileListModel.clear();
             int selectedIndex = 0;
             List<SessionProfile> profiles = sessionManager.listedProfiles();
+            int archived = sessionManager.hiddenByArchive();
+            archivedNote.setText(archived + (archived == 1 ? " session is" : " sessions are")
+                    + " hidden with archived Auth Profiles; restore them in Auth Profiles or Auth Providers.");
+            archivedNote.setVisible(archived > 0);
             for (int i = 0; i < profiles.size(); i++) {
                 SessionProfile profile = profiles.get(i);
                 profileListModel.addElement(profile);
@@ -1622,8 +1630,9 @@ public final class SessionHandlerPanel extends JPanel {
         java.util.Set<String> taken = sessionManager.profiles().stream()
                 .filter(p -> !p.id().equals(owner)).map(SessionProfile::linkedAuthProfileId)
                 .collect(java.util.stream.Collectors.toSet());
+        List<AuthProfile> inUse = sessionManager.authProfilesInUse();
         List<AuthProfile> profiles = sessionManager.linkedAuthProfiles().stream()
-                .filter(p -> !taken.contains(p.id()) || p.id().equals(selectedProfileId)).toList();
+                .filter(p -> inUse.contains(p) && !taken.contains(p.id()) || p.id().equals(selectedProfileId)).toList();
         List<String> labels = UniqueLabels.of(profiles.stream().map(profile -> profile.role() == null
                 || profile.role().isBlank() ? profile.name() : profile.name() + " — " + profile.role()).toList());
         for (int i = 0; i < profiles.size(); i++) {

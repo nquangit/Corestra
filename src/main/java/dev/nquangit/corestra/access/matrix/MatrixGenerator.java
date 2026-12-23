@@ -620,6 +620,7 @@ public final class MatrixGenerator {
         Set<String> selectedIds = request.authProfileIds();
         return workspace.authProfiles().values().stream()
                 .filter(AuthProfile::enabled)
+                .filter(authProfile -> workspace.archivedReason(authProfile.id()).isEmpty())
                 .filter(authProfile -> selectedIds.isEmpty() || selectedIds.contains(authProfile.id()))
                 .toList();
     }

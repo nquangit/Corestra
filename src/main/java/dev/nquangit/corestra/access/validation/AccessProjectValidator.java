@@ -105,6 +105,7 @@ public final class AccessProjectValidator {
             ValidationState state) {
         List<FlowDefinition> availableFlows = List.copyOf(Objects.requireNonNullElse(flows, List.of()));
         for (AuthProvider provider : workspace.authProviders().values()) {
+            if (provider.archived()) continue;
             authProviderFlowAnalyzer.analyze(provider, availableFlows).issues().stream()
                     .filter(issue -> !issue.title().endsWith("Flow is required"))
                     .filter(issue -> !issue.title().equals(AuthProviderFlowAnalyzer.LIVE_RESEND_RISK_TITLE)) // reported by validateAuthProviders
@@ -123,6 +124,17 @@ public final class AccessProjectValidator {
 
     private void validateAuthProfiles(AccessWorkspace workspace, ValidationState state) {
         for (AuthProfile profile : workspace.authProfiles().values()) {
+            String archived = workspace.archivedReason(profile.id());
+            if (!archived.isEmpty()) { // set aside on purpose: only its rows matter
+                if (enabledRowsUsingAuth(workspace, profile.id()) > 0) {
+                    state.add(AccessValidationSeverity.WARNING, AccessValidationCategory.AUTH_PROFILE,
+                            "Archived auth profile is referenced",
+                            archived + "; enabled matrix rows of '" + profile.name() + "' are skipped.",
+                            "AuthProfile", profile.id(),
+                            "Restore it in Authentication, or disable/update the affected matrix rows.");
+                }
+                continue;
+            }
             boolean manual = isManual(profile);
             if (!manual) {
                 AuthProvider provider = workspace.authProviders().get(profile.providerId());
@@ -161,6 +173,7 @@ public final class AccessProjectValidator {
 
     private void validateAuthProviders(AccessWorkspace workspace, ValidationState state) {
         for (AuthProvider provider : workspace.authProviders().values()) {
+            if (provider.archived()) continue;
             if (!provider.enabled() && workspace.authProfiles().values().stream()
                     .anyMatch(profile -> provider.id().equals(profile.providerId()))) {
                 state.add(AccessValidationSeverity.WARNING, AccessValidationCategory.AUTH_PROVIDER,

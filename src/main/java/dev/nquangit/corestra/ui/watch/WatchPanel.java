@@ -99,7 +99,10 @@ public final class WatchPanel extends JPanel implements AutoCloseable, dev.nquan
             JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.YES_OPTION;
 
     /** An Auth Profile a watch can probe as. */
-    public record Account(String id, String name) {
+    public record Account(String id, String name, boolean archived) {
+        public Account(String id, String name) {
+            this(id, name, false);
+        }
     }
 
     static final String BOARD = "Board", CONFIGURE = "Configure", EMPTY = "Empty";
@@ -508,7 +511,8 @@ public final class WatchPanel extends JPanel implements AutoCloseable, dev.nquan
         }
         if (all.isEmpty()) actorsPanel.add(new JLabel("No Auth Profiles yet (Authentication tab)."));
         for (Account account : all) {
-            JCheckBox box = new JCheckBox(account.name(), actorDraft.contains(account.id()));
+            if (account.archived() && !actorDraft.contains(account.id())) continue;
+            JCheckBox box = new JCheckBox(account.name() + (account.archived() ? " (archived)" : ""), actorDraft.contains(account.id()));
             box.setEnabled(current != null && (box.isSelected() || actorDraft.size() < WatchDefinition.MAX_ACTORS));
             box.addActionListener(e -> {
                 List<String> next = new ArrayList<>(actorDraft);

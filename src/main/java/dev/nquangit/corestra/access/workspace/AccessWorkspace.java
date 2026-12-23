@@ -275,6 +275,12 @@ public final class AccessWorkspace {
         return authProfiles;
     }
 
+    /** Why an auth profile is out of use (it or its Auth Provider is archived); blank = in use or unknown. */
+    public String archivedReason(String authProfileId) {
+        AuthProfile profile = authProfiles.get(authProfileId);
+        return profile == null ? "" : profile.archivedReason(authProviders::get);
+    }
+
     /**
      * Returns data profiles keyed by profile id.
      *

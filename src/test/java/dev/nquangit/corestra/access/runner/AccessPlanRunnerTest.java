@@ -118,6 +118,23 @@ class AccessPlanRunnerTest {
     }
 
     @Test
+    void rowsOfAnArchivedActorAreSkippedWithoutSendingOrStoppingThePlan() {
+        QueueHttpClient httpClient = new QueueHttpClient(403);
+        InMemoryAccessRepository repository = repository();
+        repository.saveAuthProvider(provider("").withArchived(true));
+        repository.saveAuthProfile(providerActor());
+        repository.saveTestCase(testCase("case-1", true, ExpectedResult.DENY, SetupConfig.none(), "data-1", "auth-2"));
+        repository.saveTestCase(testCase("case-2", true, ExpectedResult.DENY, SetupConfig.none()));
+
+        runner(repository, httpClient).run(AccessPlanRunConfig.defaults(), null);
+
+        assertEquals(1, httpClient.count(), "only the row of the actor in use is sent");
+        assertEquals(RunStatus.COMPLETED, repository.testCase("case-2").orElseThrow().status());
+        assertEquals(RunStatus.SKIPPED, repository.testCase("case-1").orElseThrow().status());
+        assertTrue(repository.results().stream().anyMatch(result -> result.toString().contains("is archived")));
+    }
+
+    @Test
     void skipsDisabledRowsByDefault() {
         QueueHttpClient httpClient = new QueueHttpClient(403);
         InMemoryAccessRepository repository = repository();

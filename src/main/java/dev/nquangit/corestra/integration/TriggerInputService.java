@@ -41,6 +41,8 @@ public final class TriggerInputService {
         if (!bindings.authProfileId().isEmpty() && !bindings.sameUserAsSession()) {
             var profile = snapshot.authProfiles().get(bindings.authProfileId());
             if (profile == null) throw new TriggerInputException("Auth Profile not found: " + bindings.authProfileId());
+            String archived = snapshot.archivedReason(profile.id());
+            if (!archived.isEmpty()) throw new TriggerInputException(archived);
             if (!profile.enabled()) throw new TriggerInputException("Auth Profile is disabled: " + profile.name());
             addCredentials(variables, profile);
             var state = profile.state();
@@ -61,7 +63,9 @@ public final class TriggerInputService {
      * is equal, and it knows at least one); blank when none or several do. Never guesses.
      */
     String userOf(String providerId, Map<String, String> captured) {
-        List<String> users = workspace.get().authProfiles().values().stream()
+        AccessWorkspace snapshot = workspace.get();
+        List<String> users = snapshot.authProfiles().values().stream()
+                .filter(profile -> snapshot.archivedReason(profile.id()).isEmpty())
                 .filter(profile -> profile.enabled() && profile.providerId().equals(providerId))
                 .filter(profile -> {
                     Map<String, String> known = knownValues(profile);
@@ -74,7 +78,9 @@ public final class TriggerInputService {
     /** Variables some enabled Auth Profile has: what "Same user as the session" can give, before the user is known. */
     public Set<String> sameUserVariables() {
         Set<String> names = new java.util.LinkedHashSet<>();
-        workspace.get().authProfiles().values().stream().filter(AuthProfile::enabled)
+        AccessWorkspace snapshot = workspace.get();
+        snapshot.authProfiles().values().stream().filter(AuthProfile::enabled)
+                .filter(profile -> snapshot.archivedReason(profile.id()).isEmpty())
                 .forEach(profile -> names.addAll(knownValues(profile).keySet()));
         return names;
     }
@@ -102,6 +108,7 @@ public final class TriggerInputService {
     AuthProvider sessionProvider(String providerId) {
         AuthProvider provider = workspace.get().authProviders().get(providerId);
         if (provider == null) throw new SessionBindingException("The Auth Provider that locates the request's session no longer exists");
+        if (provider.archived()) throw new SessionBindingException("Auth Provider '" + provider.name() + "' is archived");
         return provider;
     }
 

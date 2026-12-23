@@ -1369,7 +1369,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private String laneSummaryText(ManualLane lane) {
         var auths = access.authProfiles(); var datas = access.dataProfiles();
         String auth = lane.authProfileId().isEmpty() ? "none" : auths.stream().filter(a -> a.id().equals(lane.authProfileId()))
-                .findFirst().map(a -> a.name()).orElse("(missing)");
+                .findFirst().map(access::label).orElse("(missing)");
         String data = lane.dataProfileId().isEmpty() ? "none" : datas.stream().filter(d -> d.id().equals(lane.dataProfileId()))
                 .findFirst().map(d -> d.name()).orElse("(missing)");
         String session = lane.sessionMode() == ManualRunOptions.Mode.NONE ? "—" : sessionLabel(lane);
@@ -1378,7 +1378,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private String laneDescription(ManualLane lane) {
         var auths = access.authProfiles(); var datas = access.dataProfiles();
         String auth = lane.authProfileId().isEmpty() ? "none" : auths.stream().filter(a -> a.id().equals(lane.authProfileId())).findFirst()
-                .map(a -> a.name() + (a.enabled() ? "" : " (disabled)")).orElse("(missing)");
+                .map(a -> access.label(a) + (a.enabled() ? "" : " (disabled)")).orElse("(missing)");
         String data = lane.dataProfileId().isEmpty() ? "none" : datas.stream().filter(d -> d.id().equals(lane.dataProfileId())).findFirst()
                 .map(d -> d.name() + (d.enabled() ? "" : " (disabled)")).orElse("(missing)");
         String owner = crossOwner(lane);
@@ -1415,7 +1415,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     List<AuthProfile> addChoices() {
         var lanes = lanes(displayedFlow);
         var used = placeholder(displayedFlow) ? Set.<String>of() : lanes.stream().map(ManualLane::authProfileId).collect(java.util.stream.Collectors.toSet());
-        return AuthProfile.anonymousLast(access.authProfiles()).stream().filter(AuthProfile::enabled).filter(a -> !used.contains(a.id())).toList();
+        return AuthProfile.anonymousLast(access.activeAuthProfiles()).stream().filter(AuthProfile::enabled).filter(a -> !used.contains(a.id())).toList();
     }
     /** The flow still has only its default actor, never configured or run. */
     private boolean placeholder(String flowId) {
@@ -1620,8 +1620,8 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     }
     List<ProfileChoice> authChoices(String selectedId) {
         var auths = access.authProfiles();
-        return choices(selectedId, auths.stream().filter(AuthProfile::enabled).map(a -> Map.entry(a.id(), a.name())).toList(),
-                id -> auths.stream().filter(a -> a.id().equals(id)).findFirst().map(a -> a.name() + " (disabled)").orElse("(missing) deleted Auth Profile"));
+        return choices(selectedId, auths.stream().filter(a -> a.enabled() && !access.archived(a)).map(a -> Map.entry(a.id(), a.name())).toList(),
+                id -> auths.stream().filter(a -> a.id().equals(id)).findFirst().map(a -> access.archived(a) ? access.label(a) : a.name() + " (disabled)").orElse("(missing) deleted Auth Profile"));
     }
     List<ProfileChoice> dataChoices(String authId, String selectedId) {
         var datas = access.dataProfiles();
@@ -1672,8 +1672,8 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     /** The selected profiles' values of a lane; missing or disabled profiles fail loudly instead of loading nothing. */
     private Map<String, String> profileValues(ManualLane lane) {
         AuthProfile auth = null; DataProfile data = null;
-        if (!lane.authProfileId().isEmpty()) auth = access.authProfiles().stream().filter(p -> p.id().equals(lane.authProfileId()) && p.enabled()).findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("Selected Auth Profile is missing or disabled; its variables were not loaded"));
+        if (!lane.authProfileId().isEmpty()) auth = access.authProfiles().stream().filter(p -> p.id().equals(lane.authProfileId()) && p.enabled() && !access.archived(p)).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Selected Auth Profile is missing, disabled or archived; its variables were not loaded"));
         if (!lane.dataProfileId().isEmpty()) data = access.dataProfiles().stream().filter(p -> p.id().equals(lane.dataProfileId()) && p.enabled()).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Selected Data Profile is missing or disabled; its variables were not loaded"));
         return FlowRunContext.variables(auth, data, Map.of());

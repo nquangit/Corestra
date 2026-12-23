@@ -85,7 +85,7 @@ public final class ActorTestShortcut {
     }
 
     private void start(List<Target> targets, AuthProfile detectedOwner, Component anchor) {
-        List<AuthProfile> profiles = controller.authProfiles().stream().filter(AuthProfile::enabled).toList();
+        List<AuthProfile> profiles = controller.activeAuthProfiles().stream().filter(AuthProfile::enabled).toList();
         List<AuthProfile> owners = profiles.stream().filter(profile -> !profile.anonymous()).toList();
         if (owners.size() < 1 || profiles.size() < 2) {
             MessageDialogs.showMessageDialog(anchor, "Needs at least two enabled Auth Profiles (Authentication > Auth"
