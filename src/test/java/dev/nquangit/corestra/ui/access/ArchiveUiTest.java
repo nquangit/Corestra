@@ -74,6 +74,17 @@ class ArchiveUiTest {
     }
 
     @Test
+    void clearAllKeepsWhatWasSetAside() throws Exception {
+        controller.setAuthProviderArchived("web", true);
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            new AuthProfilesPanel(controller).deleteAllProfiles();
+            new AuthProvidersPanel(controller).deleteAllProviders();
+        });
+        assertEquals(List.of("web"), controller.authProviders().stream().map(AuthProvider::id).toList());
+        assertEquals(List.of("alice", "bob"), controller.authProfiles().stream().filter(p -> !p.anonymous()).map(AuthProfile::id).toList());
+    }
+
+    @Test
     void savingAFormKeepsTheArchivedFlagAndEveryChangeIsAnnounced() {
         AtomicInteger changes = new AtomicInteger();
         controller.setArchiveListener(changes::incrementAndGet);

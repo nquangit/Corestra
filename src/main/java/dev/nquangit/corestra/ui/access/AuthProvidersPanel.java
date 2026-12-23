@@ -357,8 +357,9 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
     }
 
     /** Clear all: deletes every provider like Delete does, skipping ones still in use. */
+    /** Clear all: the providers in use; archived ones were set aside to keep and may be folded out of sight. */
     void deleteAllProviders() {
-        BulkDelete.each(this, "Cannot delete Auth Provider", controller.authProviders(), AuthProvider::name,
+        BulkDelete.each(this, "Cannot delete Auth Provider", controller.activeAuthProviders(), AuthProvider::name,
                 provider -> controller.deleteAuthProvider(provider.id()));
         refresh();
     }

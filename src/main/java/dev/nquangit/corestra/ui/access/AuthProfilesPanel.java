@@ -144,9 +144,9 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
                 .hiddenWhen(() -> selectedProfile().filter(AuthProfile::archived).isEmpty())
                 .item("Clear auth state", whenEditable(() -> selectedProfile().ifPresent(this::clearState))).group(MenuGroup.DELETE)
                 .remove("Delete", whenEditable(() -> selectedProfile().ifPresent(this::deleteProfile)))
-                .clearAll("auth profiles", () -> controller.authProfiles().size(), whenEditable(this::deleteAllProfiles))
+                .clearAll("auth profiles", () -> clearable().size(), whenEditable(this::deleteAllProfiles))
                 .add("Collapse all groups", this::collapseAll).group(MenuGroup.EDIT)
-                .add("Expand all groups", this::expandAll).group(MenuGroup.EDIT).hiddenWhen(collapsed::isEmpty)
+                .add("Expand all groups", this::expandAll).group(MenuGroup.EDIT).hiddenWhen(() -> collapsed.stream().allMatch(ProfileRows.ARCHIVED_KEY::equals))
                 .add("Show as cards", this::toggleLayout).group(MenuGroup.EDIT)
                 .shownAs(() -> cardLayout ? "Show as rows" : "Show as cards")
                 .install();
@@ -228,7 +228,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
     }
 
     private void expandAll() {
-        collapsed.clear();
+        collapsed.retainAll(java.util.Set.of(ProfileRows.ARCHIVED_KEY)); // its key means open: leave it as it is
         saveCollapsed();
         refresh();
     }
@@ -466,10 +466,17 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
     }
 
     /** Clear all: deletes every profile like Delete does, skipping refused ones. */
+    /**
+     * What Clear all removes: Anonymous profiles belong to their Auth Provider, and archived ones were set aside to
+     * keep (and may be folded out of sight).
+     */
+    private List<AuthProfile> clearable() {
+        return controller.activeAuthProfiles().stream().filter(profile -> !profile.anonymous()).toList();
+    }
+
     void deleteAllProfiles() {
-        // Anonymous profiles belong to their Auth Provider: they stay until it is deleted.
         BulkDelete.each(this, "Cannot delete Auth Profile",
-                controller.authProfiles().stream().filter(profile -> !profile.anonymous()).toList(), AuthProfile::name,
+                clearable(), AuthProfile::name,
                 profile -> controller.deleteAuthProfile(profile.id()));
         refresh();
     }
