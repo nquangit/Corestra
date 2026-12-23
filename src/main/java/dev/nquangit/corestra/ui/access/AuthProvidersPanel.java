@@ -83,23 +83,18 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
     private final DefaultListModel<AuthProvider> listModel = new DefaultListModel<>();
     private final Map<String, ProviderCardRenderer.CardData> cardData = new HashMap<>();
     private final JList<AuthProvider> list;
+    private final DefaultListModel<AuthProvider> archivedModel = new DefaultListModel<>();
+    private final JList<AuthProvider> archivedList;
+    private final JButton archivedToggle = StyledButton.ghost("");
+    private final javax.swing.JScrollPane archivedCards;
+    private final JPanel archivedSection = new JPanel(new BorderLayout());
     private boolean editingEnabled = true;
 
     AuthProvidersPanel(AccessUiController controller) {
         super(new BorderLayout(0, 4));
         this.controller = controller;
-        list = new JList<>(listModel) {
-            @Override public String getToolTipText(MouseEvent event) {
-                return dev.nquangit.corestra.ui.component.PaintedHints.inList(this, event.getPoint());
-            }
-        };
-        list.setSelectionMode(javax.swing.ListSelectionModel.SINGLE_SELECTION);
-        list.setLayoutOrientation(JList.HORIZONTAL_WRAP);
-        list.setVisibleRowCount(-1);
-        updateCellSize();
-        list.addPropertyChangeListener("font", event -> updateCellSize());
-        list.setCellRenderer(new ProviderCardRenderer(provider -> cardData.get(provider.id())));
-        list.setToolTipText("");
+        list = cardList(listModel);
+        archivedList = cardList(archivedModel);
         installHover();
         RowActions actions = RowActions.on(list)
                 .add("Add provider", whenEditable(() -> openEditor(null)))
@@ -107,6 +102,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                 .add("New provider from template…", whenEditable(this::createFromTemplate))
                 .edit(whenEditable(() -> selectedProvider().ifPresent(this::openEditor)))
                 .item("Duplicate", whenEditable(() -> selectedProvider().ifPresent(this::duplicate))).group(MenuGroup.CREATE)
+                .item("Archive", whenEditable(() -> selectedProvider().ifPresent(provider -> setArchived(provider, true))))
                 .remove("Delete", whenEditable(() -> selectedProvider().ifPresent(this::deleteProvider)))
                 .clearAll("auth providers", whenEditable(this::deleteAllProviders))
                 .install();
@@ -124,10 +120,71 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                 EmptyHint.action("+ Add provider", whenEditable(() -> openEditor(null))),
                 EmptyHint.action("Create from flow…", whenEditable(this::createFromFlow)),
                 EmptyHint.action("From template…", whenEditable(this::createFromTemplate))), BorderLayout.CENTER);
+        RowActions.on(archivedList)
+                .edit(whenEditable(() -> selectedArchived().ifPresent(this::openEditor)))
+                .item("Restore", whenEditable(() -> selectedArchived().ifPresent(provider -> setArchived(provider, false))))
+                .remove("Delete", whenEditable(() -> selectedArchived().ifPresent(this::deleteProvider)))
+                .install();
+        archivedCards = new javax.swing.JScrollPane(archivedList) {
+            @Override public java.awt.Dimension getPreferredSize() { // a row and a half: shows there is more to scroll
+                return new java.awt.Dimension(10, archivedList.getFixedCellHeight() * (archivedModel.size() > 1 ? 3 : 2) / 2);
+            }
+        };
+        archivedCards.setBorder(BorderFactory.createEmptyBorder());
+        archivedCards.setVisible(false);
+        archivedToggle.setHorizontalAlignment(javax.swing.SwingConstants.LEADING);
+        archivedToggle.addActionListener(event -> {
+            archivedCards.setVisible(!archivedCards.isVisible());
+            updateArchivedSection();
+        });
+        archivedSection.add(archivedToggle, BorderLayout.NORTH);
+        archivedSection.add(archivedCards, BorderLayout.CENTER);
+        add(archivedSection, BorderLayout.SOUTH);
         refresh();
     }
 
-    private void updateCellSize() {
+    private JList<AuthProvider> cardList(DefaultListModel<AuthProvider> model) {
+        JList<AuthProvider> cards = new JList<>(model) {
+            @Override public String getToolTipText(MouseEvent event) {
+                return dev.nquangit.corestra.ui.component.PaintedHints.inList(this, event.getPoint());
+            }
+        };
+        cards.setSelectionMode(javax.swing.ListSelectionModel.SINGLE_SELECTION);
+        cards.setLayoutOrientation(JList.HORIZONTAL_WRAP);
+        cards.setVisibleRowCount(-1);
+        updateCellSize(cards);
+        cards.addPropertyChangeListener("font", event -> updateCellSize(cards));
+        cards.setCellRenderer(new ProviderCardRenderer(provider -> cardData.get(provider.id())));
+        cards.setToolTipText("");
+        return cards;
+    }
+
+    private void updateArchivedSection() {
+        archivedSection.setVisible(!archivedModel.isEmpty());
+        archivedToggle.setText((archivedCards.isVisible() ? "▾" : "▸") + " Archived (" + archivedModel.size() + ")");
+        revalidate();
+        repaint();
+    }
+
+    private java.util.Optional<AuthProvider> selectedArchived() {
+        return java.util.Optional.ofNullable(archivedList.getSelectedValue());
+    }
+
+    private void setArchived(AuthProvider provider, boolean archived) {
+        try {
+            controller.setAuthProviderArchived(provider.id(), archived);
+        } catch (IllegalArgumentException | IllegalStateException exception) {
+            MessageDialogs.showMessageDialog(this, exception.getMessage(), archived ? "Cannot archive Auth Provider"
+                    : "Cannot restore Auth Provider", JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+        refresh();
+        Toast.success(this, archived
+                ? "Archived '" + provider.name() + "' with its Auth Profiles and sessions. Restore it under Archived below."
+                : "Restored '" + provider.name() + "'. Profiles archived on their own stay archived.");
+    }
+
+    private static void updateCellSize(JList<?> list) {
         int fh = list.getFontMetrics(list.getFont()).getHeight();
         list.setFixedCellWidth(fh * 22);
         list.setFixedCellHeight(Math.round(fh * 8.5f));
@@ -228,7 +285,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
         RecordDrawer[] drawer = new RecordDrawer[1];
         drawer[0] = new RecordDrawer(controller, () -> {
             AuthProvider now = snapshot(form, savedId[0]);
-            return now == null || !now.equals(stored[0]);
+            return now == null || !now.withArchived(stored[0].archived()).equals(stored[0]);
         }, () -> {
             try {
                 AuthProviderFlowAnalysis analysis = form.analysis();
@@ -300,8 +357,9 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
     }
 
     /** Clear all: deletes every provider like Delete does, skipping ones still in use. */
+    /** Clear all: the providers in use; archived ones were set aside to keep and may be folded out of sight. */
     void deleteAllProviders() {
-        BulkDelete.each(this, "Cannot delete Auth Provider", controller.authProviders(), AuthProvider::name,
+        BulkDelete.each(this, "Cannot delete Auth Provider", controller.activeAuthProviders(), AuthProvider::name,
                 provider -> controller.deleteAuthProvider(provider.id()));
         refresh();
     }
@@ -323,12 +381,14 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
     void setEditingEnabled(boolean enabled) {
         editingEnabled = enabled;
         list.setEnabled(enabled); // greyed while locked; actions explain why they are ignored
+        archivedList.setEnabled(enabled);
     }
 
     private void refresh() {
         String selected = selectedProvider().map(AuthProvider::id).orElse("");
         list.putClientProperty(ProviderCardRenderer.HOVER_KEY, null);
         listModel.clear();
+        archivedModel.clear();
         cardData.clear();
         AuthProfilesPanel.assignAvatarColours(controller.authProfiles());
         List<FlowDefinition> flows = controller.flows();
@@ -347,9 +407,10 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                     flowLabel(flowLabels, provider.keepAlive().flowId()),
                     provider.injectionRules().size(), provider.successRules().size(), provider.failureRules().size(),
                     profiles.stream().filter(profile -> !profile.anonymous())
-                            .filter(profile -> provider.id().equals(profile.providerId())).toList()));
-            listModel.addElement(provider);
+                            .filter(profile -> provider.id().equals(profile.providerId()) && !profile.archived()).toList()));
+            (provider.archived() ? archivedModel : listModel).addElement(provider);
         }
+        updateArchivedSection();
         if (!selected.isEmpty()) select(selected);
     }
 

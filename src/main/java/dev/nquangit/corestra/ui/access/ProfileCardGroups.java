@@ -51,7 +51,7 @@ final class ProfileCardGroups extends JPanel implements Scrollable {
     }
 
     /** Rebuilds headings and card lists from {@link ProfileRows} rows, keeping the selected profile if still shown. */
-    void rebuild(List<Object> rows) {
+    void rebuild(List<Object> rows, java.util.Map<String, String> archivedNotes) {
         String selected = selected().map(AuthProfile::id).orElse("");
         removeAll();
         lists.clear();
@@ -66,6 +66,7 @@ final class ProfileCardGroups extends JPanel implements Scrollable {
             } else if (row instanceof AuthProfile profile) {
                 if (current == null) {
                     current = new CardList();
+                    current.putClientProperty(ProfileRowRenderer.ARCHIVED, archivedNotes);
                     lists.add(current);
                     add(current);
                 }

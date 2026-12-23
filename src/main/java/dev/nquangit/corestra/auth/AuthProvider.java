@@ -37,6 +37,8 @@ public final class AuthProvider {
     private final LiveResendPolicy liveResend;
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     private final AuthWhoami whoami;
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
+    private final boolean archived;
 
     /**
      * Creates an auth provider configuration.
@@ -142,6 +144,19 @@ public final class AuthProvider {
     }
 
     /** Creates a provider with an optional whoami check (null = none: the Access actor check uses the validate flow). */
+    public AuthProvider(
+            String id, String name, String description, boolean enabled,
+            String loginFlowId, String refreshFlowId, String validateFlowId,
+            List<AuthInjectionRule> injectionRules, List<AuthSuccessRule> successRules,
+            List<AuthFailureRule> failureRules, AuthFallbackPolicy fallbackPolicy,
+            AuthRetryPolicy targetRetryPolicy, Long stateTtlSeconds, AuthKeepAliveConfig keepAlive,
+            List<ExtractRule> liveExtractRules, LiveResendPolicy liveResend, AuthWhoami whoami) {
+        this(id, name, description, enabled, loginFlowId, refreshFlowId, validateFlowId, injectionRules,
+                successRules, failureRules, fallbackPolicy, targetRetryPolicy, stateTtlSeconds, keepAlive,
+                liveExtractRules, liveResend, whoami, false);
+    }
+
+    /** Creates a provider that may be archived: it and its Auth Profiles are set aside, everything kept (absent = in use). */
     @JsonCreator
     public AuthProvider(
             @JsonProperty("id") String id, @JsonProperty("name") String name,
@@ -157,7 +172,9 @@ public final class AuthProvider {
             @JsonProperty("keepAlive") AuthKeepAliveConfig keepAlive,
             @JsonProperty("liveExtractRules") List<ExtractRule> liveExtractRules,
             @JsonProperty("liveResend") LiveResendPolicy liveResend,
-            @JsonProperty("whoami") AuthWhoami whoami) {
+            @JsonProperty("whoami") AuthWhoami whoami,
+            @JsonProperty("archived") boolean archived) {
+        this.archived = archived;
         this.whoami = whoami;
         this.id = normalizeRequiredText(id, "id");
         this.name = normalizeRequiredText(name, "name");
@@ -308,7 +325,7 @@ public final class AuthProvider {
     public AuthProvider withLiveExtractRules(List<ExtractRule> rules) {
         return new AuthProvider(id, name, description, enabled, loginFlowId, refreshFlowId, validateFlowId,
                 injectionRules, successRules, failureRules, fallbackPolicy, targetRetryPolicy, stateTtlSeconds,
-                keepAlive, rules, liveResend, whoami);
+                keepAlive, rules, liveResend, whoami, archived);
     }
 
     /** Returns the whoami check, or null when the provider has none. */
@@ -320,14 +337,14 @@ public final class AuthProvider {
     public AuthProvider withWhoami(AuthWhoami check) {
         return new AuthProvider(id, name, description, enabled, loginFlowId, refreshFlowId, validateFlowId,
                 injectionRules, successRules, failureRules, fallbackPolicy, targetRetryPolicy, stateTtlSeconds,
-                keepAlive, liveExtractRules, liveResend, check);
+                keepAlive, liveExtractRules, liveResend, check, archived);
     }
 
     /** Returns a copy with other failure ("session lost") rules. */
     public AuthProvider withFailureRules(List<AuthFailureRule> rules) {
         return new AuthProvider(id, name, description, enabled, loginFlowId, refreshFlowId, validateFlowId,
                 injectionRules, successRules, rules, fallbackPolicy, targetRetryPolicy, stateTtlSeconds,
-                keepAlive, liveExtractRules, liveResend, whoami);
+                keepAlive, liveExtractRules, liveResend, whoami, archived);
     }
 
     /** Returns what the Session Handler may resend after a live re-login. */
@@ -339,7 +356,19 @@ public final class AuthProvider {
     public AuthProvider withLiveResend(LiveResendPolicy policy) {
         return new AuthProvider(id, name, description, enabled, loginFlowId, refreshFlowId, validateFlowId,
                 injectionRules, successRules, failureRules, fallbackPolicy, targetRetryPolicy, stateTtlSeconds,
-                keepAlive, liveExtractRules, policy, whoami);
+                keepAlive, liveExtractRules, policy, whoami, archived);
+    }
+
+    /** Whether the user archived this provider: it and its Auth Profiles are out of use and hidden. */
+    public boolean archived() {
+        return archived;
+    }
+
+    /** Returns a copy with the archived flag set or cleared; everything else is kept. */
+    public AuthProvider withArchived(boolean value) {
+        return value == archived ? this : new AuthProvider(id, name, description, enabled, loginFlowId, refreshFlowId,
+                validateFlowId, injectionRules, successRules, failureRules, fallbackPolicy, targetRetryPolicy,
+                stateTtlSeconds, keepAlive, liveExtractRules, liveResend, whoami, value);
     }
 
     /**
@@ -357,6 +386,7 @@ public final class AuthProvider {
             return false;
         }
         return enabled == that.enabled
+                && archived == that.archived
                 && stateTtlSeconds == that.stateTtlSeconds
                 && Objects.equals(id, that.id)
                 && Objects.equals(name, that.name)
@@ -383,7 +413,7 @@ public final class AuthProvider {
     @Override
     public int hashCode() {
         return Objects.hash(id, name, description, enabled, loginFlowId, refreshFlowId, validateFlowId,
-                injectionRules, successRules, failureRules, fallbackPolicy, targetRetryPolicy, stateTtlSeconds, keepAlive, liveExtractRules, liveResend, whoami);
+                injectionRules, successRules, failureRules, fallbackPolicy, targetRetryPolicy, stateTtlSeconds, keepAlive, liveExtractRules, liveResend, whoami, archived);
     }
 
     /**

@@ -25,7 +25,7 @@ class ProfileCardGroupsTest {
                     profile("a", "a"), profile("b", "b"),
                     new AuthProfile("c", "c", "", "gone", Map.of(), AuthState.empty(), true)), Set.of());
 
-            view.rebuild(rows);
+            view.rebuild(rows, java.util.Map.of());
 
             assertEquals(4, view.getComponentCount()); // Manual heading, its cards, Unknown heading, its cards
             assertEquals(2, installed.size());
@@ -35,9 +35,9 @@ class ProfileCardGroupsTest {
             assertEquals("c", view.selected().orElseThrow().id());
             assertEquals(-1, installed.get(0).getSelectedIndex()); // the other group's selection was cleared
 
-            view.rebuild(rows); // keeps the selected profile
+            view.rebuild(rows, java.util.Map.of()); // keeps the selected profile
             assertEquals("c", view.selected().orElseThrow().id());
-            view.rebuild(ProfileRows.rows(List.of(), List.of(profile("a", "a")), Set.of(ProfileRows.MANUAL_KEY)));
+            view.rebuild(ProfileRows.rows(List.of(), List.of(profile("a", "a")), Set.of(ProfileRows.MANUAL_KEY)), java.util.Map.of());
             assertFalse(view.select("a"));
         });
     }

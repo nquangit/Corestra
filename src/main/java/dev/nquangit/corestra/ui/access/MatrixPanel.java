@@ -1397,7 +1397,8 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                     ? new MatrixRowFormModel("New Access Test", firstTemplateId(controller), firstAuthId(controller),
                     "", "", ExpectedResult.REVIEW, true)
                     : model;
-            List<AccessUi.Option> authOptions = AccessUi.authProfileOptions(controller);
+            List<AccessUi.Option> authOptions = AccessUi.authProfileOptions(controller, initial.targetAuthProfileId(),
+                    initial.setupAuthProfileId(), initial.teardownAuthProfileId());
             List<AccessUi.Option> flowOptions = AccessUi.flowOptions(controller);
             name.setText(initial.name());
             targetType.setSelectedItem(initial.targetType());
@@ -1528,7 +1529,7 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
         }
 
         private static String firstAuthId(AccessUiController controller) {
-            List<AuthProfile> profiles = controller.authProfiles();
+            List<AuthProfile> profiles = controller.activeAuthProfiles();
             return profiles.isEmpty() ? "" : profiles.getFirst().id();
         }
     }
@@ -1602,7 +1603,8 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
             super(new BorderLayout(6, 6));
             setBorder(BorderFactory.createEmptyBorder(0, 12, 8, 12));
             templates = AccessUi.templateOptions(controller);
-            authProfiles = withBlank(AccessUi.authProfileOptions(controller));
+            authProfiles = withBlank(AccessUi.authProfileOptions(controller, initial == null ? new String[0]
+                    : initial.stream().map(PostCheckRequest::authProfileId).toArray(String[]::new)));
             dataProfiles = withBlank(AccessUi.dataProfileOptions(controller));
             scenarios = withBlank(AccessUi.scenarioOptions(controller));
             model = new DefaultTableModel(new Object[]{

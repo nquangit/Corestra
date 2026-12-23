@@ -35,6 +35,8 @@ public final class ProfileRowRenderer extends JComponent implements ListCellRend
         dev.nquangit.corestra.ui.component.PaintedHints.Source {
     /** List client property: Boolean.TRUE = card layout (HORIZONTAL_WRAP, fixed cell size). */
     static final String CARDS = "corestra.authProfiles.cards";
+    /** List client property: Map of archived profile id → pill text; those rows have no switch. */
+    static final String ARCHIVED = "corestra.authProfiles.archived";
     private static final DateTimeFormatter UPDATED = DateTimeFormatter.ofPattern("HH:mm")
             .withZone(ZoneId.systemDefault());
 
@@ -43,6 +45,7 @@ public final class ProfileRowRenderer extends JComponent implements ListCellRend
     private boolean cards;
     private boolean zebra;
     private boolean first;
+    private String archived; // pill text, null = in use
     private Color background;
 
     /** Creates an Auth Profile row renderer. */
@@ -59,6 +62,8 @@ public final class ProfileRowRenderer extends JComponent implements ListCellRend
         zebra = !cards && value instanceof AuthProfile && positionInGroup(list, index) % 2 == 1;
         first = index == 0 || list.getModel().getElementAt(index - 1) instanceof ProfileRows.Header; // no gap under a folded group
         background = list.getBackground();
+        archived = value instanceof AuthProfile profile && list.getClientProperty(ARCHIVED) instanceof Map<?, ?> notes
+                ? (String) notes.get(profile.id()) : null;
         setFont(list.getFont());
         setEnabled(list.isEnabled());
         return this;
@@ -240,17 +245,18 @@ public final class ProfileRowRenderer extends JComponent implements ListCellRend
         int x = margin + pad;
         int y = margin + pad;
         ActorAvatar avatar = ActorAvatar.person(profile.name(), profile.role().isBlank() ? profile.name() : profile.role(), avatarSize);
-        if (!profile.enabled() || !isEnabled()) avatar = avatar.dimmed();
+        boolean active = profile.enabled() && isEnabled() && archived == null;
+        if (!active) avatar = avatar.dimmed();
         avatar.paintIcon(this, g, x, y);
         Rectangle toggle = cardToggleBounds(getWidth(), getHeight(), fh);
-        ActorAvatar.paintSwitch(g, profile.enabled(), isEnabled(), toggle);
+        if (archived == null) ActorAvatar.paintSwitch(g, profile.enabled(), isEnabled(), toggle);
 
         int textX = x + avatarSize + Math.max(6, fh / 3);
         int textRight = toggle.x - Math.max(5, fh / 3);
         g.setFont(bold);
         FontMetrics boldMetrics = g.getFontMetrics();
         int nameBaseline = y + avatarSize / 2 - 1;
-        g.setColor(profile.enabled() && isEnabled() ? UiPalette.text() : UiPalette.muted());
+        g.setColor(active ? UiPalette.text() : UiPalette.muted());
         String name = ProviderCardRenderer.fit(profile.name(), boldMetrics, Math.max(0, textRight - textX));
         g.drawString(name, textX, nameBaseline);
         hints.clipped(profile.name(), name, textX, nameBaseline, boldMetrics);
@@ -266,8 +272,9 @@ public final class ProfileRowRenderer extends JComponent implements ListCellRend
         hints.clipped(credential, shownCredential, textX, nameBaseline + smallMetrics.getHeight(), smallMetrics);
 
         long now = System.currentTimeMillis();
-        AuthProfilesPanel.AuthStateLabel state = AuthProfilesPanel.authState(profile, now);
-        String pill = pillText(profile, state, now);
+        AuthProfilesPanel.AuthStateLabel state = archived != null
+                ? new AuthProfilesPanel.AuthStateLabel(archived, UiPalette.Tone.MUTED) : AuthProfilesPanel.authState(profile, now);
+        String pill = archived != null ? archived : pillText(profile, state, now);
         g.setFont(small.deriveFont(Font.BOLD));
         FontMetrics pillMetrics = g.getFontMetrics();
         int pillHeight = fh + 2;
@@ -296,16 +303,18 @@ public final class ProfileRowRenderer extends JComponent implements ListCellRend
         int avatarX = pad + Math.max(2, fh / 4);
         int avatarY = (getHeight() - avatarSize) / 2;
         ActorAvatar avatar = ActorAvatar.person(profile.name(), profile.role().isBlank() ? profile.name() : profile.role(), avatarSize);
-        if (!profile.enabled() || !isEnabled()) avatar = avatar.dimmed();
+        boolean active = profile.enabled() && isEnabled() && archived == null;
+        if (!active) avatar = avatar.dimmed();
         avatar.paintIcon(this, g, avatarX, avatarY);
         Rectangle toggle = ActorAvatar.switchBounds(getWidth(), getHeight(), fh);
-        ActorAvatar.paintSwitch(g, profile.enabled(), isEnabled(), toggle);
+        if (archived == null) ActorAvatar.paintSwitch(g, profile.enabled(), isEnabled(), toggle);
         long now = System.currentTimeMillis();
-        AuthProfilesPanel.AuthStateLabel state = AuthProfilesPanel.authState(profile, now);
-        String pill = pillText(profile, state, now);
+        AuthProfilesPanel.AuthStateLabel state = archived != null
+                ? new AuthProfilesPanel.AuthStateLabel(archived, UiPalette.Tone.MUTED) : AuthProfilesPanel.authState(profile, now);
+        String pill = archived != null ? archived : pillText(profile, state, now);
         g.setFont(smallBold);
         FontMetrics pillMetrics = g.getFontMetrics();
-        int pillWidth = Math.min(Math.round(fh * 10f), pillMetrics.stringWidth(pill) + fh + 8);
+        int pillWidth = Math.min(Math.round(fh * (archived == null ? 10f : 20f)), pillMetrics.stringWidth(pill) + fh + 8);
         int right = toggle.x - Math.max(5, fh / 3);
         int pillX = Math.max(0, right - pillWidth);
         StatusPill.paint(g, pill, state.tone(), pillX, Math.max(1, fh / 5), pillWidth, fh + 4, 1f);
@@ -315,7 +324,7 @@ public final class ProfileRowRenderer extends JComponent implements ListCellRend
         int textRight = pillX - Math.max(6, fh / 2);
         int firstBaseline = Math.max(fh, getHeight() / 2 - 1);
         g.setFont(bold);
-        g.setColor(profile.enabled() && isEnabled() ? UiPalette.text() : UiPalette.muted());
+        g.setColor(active ? UiPalette.text() : UiPalette.muted());
         FontMetrics boldMetrics = g.getFontMetrics();
         String name = ProviderCardRenderer.fit(profile.name(), boldMetrics, Math.max(0, textRight - textX));
         g.drawString(name, textX, firstBaseline);

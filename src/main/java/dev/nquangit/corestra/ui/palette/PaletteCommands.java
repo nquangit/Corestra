@@ -61,10 +61,10 @@ public final class PaletteCommands {
                 () -> select(root, "Session Handler", null, v -> v instanceof SessionProfile p && p.id().equals(profile.id())))).toList());
         registry.register(() -> {
             List<CommandRegistry.Command> out = new ArrayList<>();
-            for (AuthProvider provider : access.authProviders()) out.add(new CommandRegistry.Command(GO_TO,
+            for (AuthProvider provider : access.activeAuthProviders()) out.add(new CommandRegistry.Command(GO_TO,
                     "Authentication › " + provider.name(), "Auth Provider",
                     () -> select(root, "Authentication", "Auth Providers", named(provider.id(), provider.name()))));
-            for (AuthProfile profile : access.authProfiles()) if (!profile.anonymous()) out.add(new CommandRegistry.Command(GO_TO,
+            for (AuthProfile profile : access.activeAuthProfiles()) if (!profile.anonymous()) out.add(new CommandRegistry.Command(GO_TO,
                     "Authentication › " + profile.name(), "Auth Profile",
                     () -> select(root, "Authentication", "Auth Profiles", named(profile.id(), profile.name()))));
             return out;

@@ -32,7 +32,7 @@ final class InjectionVariableCatalog {
                     "S256 of pkce.verifier", "", false));
         }
         if (accessController != null) {
-            for (AuthProfile profile : accessController.authProfiles()) {
+            for (AuthProfile profile : accessController.activeAuthProfiles()) {
                 if (!profile.enabled()) {
                     continue;
                 }

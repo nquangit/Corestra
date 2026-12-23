@@ -32,6 +32,29 @@ session/sid/token/auth/jwt/remember; cookie CSRF/XSRF được giữ). Vẫn ch�
   không chọn sẵn chúng: muốn test Anonymous thì chọn thêm. Muốn bỏ auth khỏi traffic của profile khác thì **⇄ bind** profile đó sang Anonymous.
 - **Read-only**: không sửa, xoá riêng, nhân bản hay thêm credential; Clear all bỏ qua nó.
 
+### Archive: cất Auth Provider / Auth Profile không còn dùng
+
+Chuột phải một provider hoặc profile > **Archive** để cất đi mà không xoá. Credential, token, flow và mọi công tắc giữ
+nguyên. Archive đi theo cấp:
+
+- Archive **Auth Provider**: mọi Auth Profile của nó (cả Anonymous) và Session profile liên kết đều ẩn theo.
+- Archive **Auth Profile**: chỉ Session profile liên kết ẩn theo.
+- Session Handler không có Archive riêng; dưới danh sách có dòng cho biết bao nhiêu session đang ẩn.
+
+Mục **Archived (n)** ở cuối tab Auth Providers và Auth Profiles (gập sẵn) liệt kê chúng; chuột phải > **Restore** để đưa
+về, bật/tắt như trước khi cất. Profile ghi `with provider X` chỉ ẩn vì provider: Restore provider đó. Profile tự được
+archive vẫn nằm trong Archived khi provider được Restore.
+
+Khi đang archived:
+
+- Không login, refresh, keep-alive hay chạy lịch, kể cả bấm tay.
+- Traffic live bỏ qua session đó (profile khớp kế tiếp hoặc General được dùng). Request gọi đúng tên nó bằng
+  `X-Corestra-User` hoặc màu PwnFox đã gán thì bị chặn với 503 "is archived", không gửi bằng danh tính khác.
+- Các danh sách chọn actor không còn nó; chỗ đã chọn từ trước (Matrix row, lane, Watch, Shadow, màu PwnFox) giữ
+  nguyên và ghi `(archived)`. Matrix row bị bỏ qua (SKIPPED) khi chạy, chỗ khác báo lý do.
+
+Bản Corestra cũ hơn không biết cờ này: mở project bằng bản cũ thì các mục archived hiện lại và hoạt động bình thường.
+
 Khi chạy một Matrix row, Corestra lấy `Target Auth Profile` của row, khóa theo profile ID, bảo đảm auth state của profile đó, inject state vào target request rồi mới gửi request. Access Testing dùng transport cách ly actor nên Project Session Handler không ghi đè credential của actor đang chọn.
 
 ## 2. Chuẩn bị login flow trong Flowise

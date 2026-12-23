@@ -750,8 +750,10 @@ public final class TriggerPanel extends JPanel {
     private void reloadSessionSources(String providerId) {
         sessionSource.removeAllItems();
         sessionSource.addItem(new SessionSource("", "The Session profile applied to it"));
-        if (access != null) access.authProviders().forEach(provider -> sessionSource.addItem(
-                new SessionSource(provider.id(), "Own cookies/headers · " + provider.name())));
+        if (access != null) access.authProviders().stream()
+                .filter(provider -> !provider.archived() || provider.id().equals(providerId))
+                .forEach(provider -> sessionSource.addItem(new SessionSource(provider.id(), "Own cookies/headers · "
+                        + provider.name() + (provider.archived() ? " (archived)" : ""))));
         for (int i = 0; i < sessionSource.getItemCount(); i++) {
             if (sessionSource.getItemAt(i).providerId().equals(providerId)) { sessionSource.setSelectedIndex(i); return; }
         }

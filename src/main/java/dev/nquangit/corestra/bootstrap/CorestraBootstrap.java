@@ -258,7 +258,8 @@ public final class CorestraBootstrap {
                 new AuthInjectionRuleRenderer());
         // {{profile.<name>.<key>}}: Flowise and Manual Testing always, live traffic by Project > Profile variables.
         dev.nquangit.corestra.http.transform.ProfileValues.install(() -> dev.nquangit.corestra.integration.ProfileVariableSource.of(
-                accessRepository.authProfiles(), accessRepository.dataProfiles(), sessionManager.profiles()));
+                accessRepository.authProfiles(), accessRepository.dataProfiles(), sessionManager.profiles(),
+                profile -> !accessRepository.archivedReason(profile).isEmpty()));
         flowEngine.setProfileVariables(true);
         sessionManagerRef.set(sessionManager);  // close the loop — SessionAwareHttpClient can now resolve the manager
         SessionProfile.installBindingNotes(sessionManager::bindingNote);
@@ -394,6 +395,11 @@ public final class CorestraBootstrap {
         accessUiController.setLinkedSessionNames(authProfileId -> sessionManager.profiles().stream()
                 .filter(profile -> profile.enabled() && authProfileId.equals(profile.linkedAuthProfileId()))
                 .map(dev.nquangit.corestra.session.SessionProfile::displayName).toList());
+        // Archiving changes no Session profile: matching, lists and pickers read the flag through its Auth Profile.
+        accessUiController.setArchiveListener(() -> {
+            sessionManager.archiveChanged();
+            javax.swing.SwingUtilities.invokeLater(sessionHandlerPanel::refreshProfiles);
+        });
         // Deleting the actor removes its linked Session Handler profile(s) too.
         accessUiController.setAuthProfileDeletedListener(id -> {
             if (sessionManager.deleteLinkedProfiles(id) > 0) {
@@ -481,7 +487,7 @@ public final class CorestraBootstrap {
                 definition -> watchProbeContexts.test(watchEngine, definition), watchEngine);
         registry.registerCloseable(watchPanel);
         watchPanel.setAccounts(() -> dev.nquangit.corestra.auth.AuthProfile.anonymousLast(accessRepository.authProfiles()).stream()
-                .map(profile -> new WatchPanel.Account(profile.id(), profile.name())).toList());
+                .map(profile -> new WatchPanel.Account(profile.id(), profile.name(), accessUiController.archived(profile))).toList());
         // Manual Testing is built earlier; its transport late-binds the Watch hook (off until the user enables it).
         var manualWatch = new dev.nquangit.corestra.manual.ManualWatchHook(watchRepository::load, watchEngine, extractionService);
         manualWatch.setProbeContexts(watchProbeContexts);
@@ -598,7 +604,7 @@ public final class CorestraBootstrap {
                 () -> dev.nquangit.corestra.session.SessionHeaderChoices.from(
                         settingsRepo.load().sessionSelection(), sessionManager.profilesAnonymousLast());
         var hotkeys = new dev.nquangit.corestra.actions.CorestraHotkeyRegistrar(api.userInterface(), flowSender,
-                sessionHeaders, sessionManager::profiles, sessionManager::linkedAuthProfiles,
+                sessionHeaders, sessionManager::profilesAnonymousLast, sessionManager::authProfilesInUse,
                 sessionManager::requestTemplateValues, errorLog.sink(CorestraLog.Area.HOTKEYS));
         // One registry for Burp-wide and in-tab hotkeys; saving re-binds tab keys and re-registers Burp ones.
         dev.nquangit.corestra.actions.Hotkeys.install(
@@ -638,7 +644,7 @@ public final class CorestraBootstrap {
             }, errorLog.sink(CorestraLog.Area.EXTENSION, CorestraLog.Level.WARN));
         }
         CorestraContextMenuProvider contextMenu = new CorestraContextMenuProvider(controller, accessUiController, flowSender,
-                hotkeys::current, sessionHeaders, sessionManager::profiles, sessionManager::linkedAuthProfiles,
+                hotkeys::current, sessionHeaders, sessionManager::profilesAnonymousLast, sessionManager::authProfilesInUse,
                 sessionManager::requestTemplateValues);
         contextMenu.setActorTests(actorTests);
         api.userInterface().registerContextMenuItemsProvider(contextMenu);
@@ -740,7 +746,7 @@ public final class CorestraBootstrap {
                     upgrade.toByteArray().getBytes());
             dev.nquangit.corestra.ui.access.ActorTestShortcut.bringToFront(rootPanel);
             liveSockets.add(sockets);
-            dev.nquangit.corestra.ui.websocket.WebSocketActorsView.open(rootPanel, sockets, request, accessRepository::authProfiles,
+            dev.nquangit.corestra.ui.websocket.WebSocketActorsView.open(rootPanel, sockets, request, accessUiController::activeAuthProfiles,
                     () -> liveSockets.remove(sockets));
         }));
         var shadowEngine = new dev.nquangit.corestra.shadow.ShadowEngine(shadowConfig, actorPreparer,
@@ -754,8 +760,10 @@ public final class CorestraBootstrap {
                 new dev.nquangit.corestra.shadow.ShadowDecider.Deduper(), Clock.systemUTC()));
         var shadowPanel = new dev.nquangit.corestra.ui.shadow.ShadowPanel(shadowStore, shadowEngine, shadowConfig,
                 config -> settingsRepo.save(settingsRepo.load().withShadow(config)), () -> {
-                    return dev.nquangit.corestra.auth.AuthProfile.anonymousLast(accessRepository.authProfiles()).stream().map(profile ->
-                            new dev.nquangit.corestra.ui.shadow.ShadowSettingsForm.Actor(profile.id(), profile.name(),
+                    return dev.nquangit.corestra.auth.AuthProfile.anonymousLast(accessRepository.authProfiles()).stream()
+                            .filter(profile -> !accessUiController.archived(profile)
+                                    || shadowConfig.get().actors().contains(profile.id())).map(profile ->
+                            new dev.nquangit.corestra.ui.shadow.ShadowSettingsForm.Actor(profile.id(), accessUiController.label(profile),
                                     profile.role(), profile.enabled(), profile.anonymous())).toList();
                 }, api, new dev.nquangit.corestra.ui.shadow.ShadowPanel.Destinations() {
                     @Override

@@ -138,6 +138,11 @@ public final class SessionManager {
         return accessRepository == null ? List.of() : accessRepository.authProfiles();
     }
 
+    /** The shared Auth Profiles in use: without the archived ones (pickers). */
+    public List<AuthProfile> authProfilesInUse() {
+        return linkedAuthProfiles().stream().filter(actor -> accessRepository.archivedReason(actor).isEmpty()).toList();
+    }
+
     /** Returns the name of the Auth Provider behind a shared Auth Profile, or empty when unknown or manual. */
     public String linkedAuthProviderName(String authProfileId) {
         if (accessRepository == null || authProfileId == null || authProfileId.isBlank()) return "";
@@ -247,12 +252,13 @@ public final class SessionManager {
 
     /**
      * Note shown after a profile name: "→ Alice" for a bound source, else empty. A target gets no note;
-     * only its own bind strip lists the profiles that use it.
+     * only its own bind strip lists the profiles that use it. An archived profile gets "(archived)".
      */
     public String bindingNote(String profileId) {
         if (profileId == null) return "";
         String target = bindings.get(profileId);
-        return target == null ? "" : "→ " + repository.profile(target).map(SessionProfile::name).orElse("(missing)");
+        if (target != null) return "→ " + repository.profile(target).map(SessionProfile::name).orElse("(missing)");
+        return repository.profile(profileId).filter(this::archived).isPresent() ? "(archived)" : "";
     }
 
     /** The id a request for {@code profileId} actually uses. */
@@ -270,13 +276,32 @@ public final class SessionManager {
 
     /** Refuses an explicitly chosen profile that is off while bound (it must not keep sending as its target). */
     private void requireEnabledSource(String chosenId, String resolvedId, RuntimeException refusal) {
-        if (!chosenId.equals(resolvedId) && repository.profile(chosenId).map(p -> !p.enabled()).orElse(true)) throw refusal;
+        if (!chosenId.equals(resolvedId) && repository.profile(chosenId).map(p -> !p.enabled() || archived(p)).orElse(true)) throw refusal;
     }
 
-    /** A bind target counts as enabled while an enabled profile is bound to it (linked profiles start disabled). */
+    /**
+     * A bind target counts as enabled while an enabled profile is bound to it (linked profiles start disabled). An
+     * archived profile never does, neither as target nor as source.
+     */
     public boolean effectivelyEnabled(SessionProfile profile) {
-        return profile.enabled() || bindings.entrySet().stream().anyMatch(e -> e.getValue().equals(profile.id())
-                && repository.profile(e.getKey()).map(SessionProfile::enabled).orElse(false));
+        return !archived(profile) && (profile.enabled() || bindings.entrySet().stream().anyMatch(e -> e.getValue().equals(profile.id())
+                && repository.profile(e.getKey()).map(source -> source.enabled() && !archived(source)).orElse(false)));
+    }
+
+    /** Why a linked profile is out of use: its Auth Profile, or that one's Auth Provider, is archived. Blank = in use. */
+    public String archivedReason(SessionProfile profile) {
+        if (accessRepository == null || !profile.usesLinkedAuthProfile()) return "";
+        return accessRepository.authProfile(profile.linkedAuthProfileId()).map(accessRepository::archivedReason).orElse("");
+    }
+
+    public boolean archived(SessionProfile profile) {
+        return !archivedReason(profile).isEmpty();
+    }
+
+    /** An Auth Profile or Auth Provider was archived or restored: every view re-reads its linked profiles. */
+    public void archiveChanged() {
+        repository.loadProfiles().stream().filter(SessionProfile::usesLinkedAuthProfile).map(SessionProfile::id)
+                .forEach(this::notifyBinding);
     }
 
     /** Drops binds whose source or target was deleted or is no longer linked to an Auth Profile. */
@@ -444,14 +469,23 @@ public final class SessionManager {
         profiles().stream().filter(profile -> !profile.enabled() && anonymousManaged(profile)).forEach(this::saveProfile);
     }
 
-    /** The profiles the user manages: without the Anonymous ones. */
+    /** The profiles the user manages: without the Anonymous and the archived ones (General is always there). */
     public List<SessionProfile> listedProfiles() {
-        return profiles().stream().filter(profile -> !anonymousManaged(profile)).toList();
+        return profiles().stream().filter(profile -> !anonymousManaged(profile) && !hidden(profile)).toList();
     }
 
-    /** All profiles, the Anonymous ones last (pickers). */
+    private boolean hidden(SessionProfile profile) {
+        return !profile.isGeneral() && archived(profile);
+    }
+
+    /** How many profiles {@link #listedProfiles} leaves out because their Auth Profile or Auth Provider is archived. */
+    public int hiddenByArchive() {
+        return (int) profiles().stream().filter(profile -> !anonymousManaged(profile) && hidden(profile)).count();
+    }
+
+    /** All profiles in use, the Anonymous ones last (pickers). */
     public List<SessionProfile> profilesAnonymousLast() {
-        return profiles().stream().sorted(java.util.Comparator.comparing(this::anonymousManaged)).toList();
+        return profiles().stream().filter(profile -> !hidden(profile)).sorted(java.util.Comparator.comparing(this::anonymousManaged)).toList();
     }
 
     public Optional<SessionProfile> createLinkedProfile(String authProfileId, String authProfileName) {
@@ -472,6 +506,8 @@ public final class SessionManager {
         AuthProfile actor = accessRepository == null ? null : accessRepository.authProfile(authProfileId).orElse(null);
         if (actor == null) throw new IllegalArgumentException("Auth Profile not found");
         if (actor.anonymous()) throw new IllegalArgumentException("'" + actor.name() + "' is managed by its Auth Provider");
+        String archived = accessRepository.archivedReason(actor);
+        if (!archived.isEmpty()) throw new IllegalArgumentException(archived + RESTORE_HINT);
         SessionProfile profile = linkedProfileOf(actor.id())
                 .or(() -> createLinkedProfile(actor.id(), actor.name())).orElseThrow();
         SessionToolSources tools = profile.scope().tools();
@@ -676,7 +712,7 @@ public final class SessionManager {
                 general = profile;
                 continue;
             }
-            if (profile.matches(context) && (named.isEmpty() || servesActor(profile, named.get()))) {
+            if (profile.matches(context) && (named.isEmpty() || servesActor(profile, named.get())) && !archived(profile)) {
                 matches.add(profile);
             }
         }
@@ -698,7 +734,7 @@ public final class SessionManager {
             // The request asked for a user: never send it as General's user instead.
             return SessionProfileSelection.none();
         }
-        if (general != null && general.matches(context)) {
+        if (general != null && general.matches(context) && !archived(general)) {
             return SessionProfileSelection.of(general, List.of());
         }
         return SessionProfileSelection.none();
@@ -711,6 +747,8 @@ public final class SessionManager {
                 .filter(line -> line.toLowerCase(java.util.Locale.ROOT).startsWith(prefix))
                 .map(line -> line.substring(prefix.length()).strip()).findFirst();
     }
+
+    private static final String RESTORE_HINT = " (restore it in Authentication)";
 
     /** Header PwnFox adds to every request of a coloured container; never sent to the target. */
     public static final String PWNFOX_HEADER = "X-PwnFox-Color";
@@ -783,6 +821,8 @@ public final class SessionManager {
                     + " is outside Burp's target scope and the session's own conditions", () -> "");
             return new PwnFoxChoice(PwnFoxKind.OUT_OF_SCOPE, colour, profile, "", context);
         }
+        String archived = accessRepository.archivedReason(actor);
+        if (!archived.isEmpty()) return new PwnFoxChoice(PwnFoxKind.STOP, colour, profile, archived + RESTORE_HINT, context);
         if (!effectivelyEnabled(profile)) {
             if (requestedWhileOff.put(profile.id(), actor.name()) == null) notifyHealth(profile.id());
             return new PwnFoxChoice(PwnFoxKind.STOP, colour, profile, "session '" + profile.name()
@@ -822,6 +862,8 @@ public final class SessionManager {
         if (value == null) return Optional.empty();
         for (SessionProfile profile : repository.loadProfiles()) {
             if (profile.isGeneral() || !profile.withEnabled(true).matches(context) || !servesActor(profile, value)) continue;
+            String archived = archivedReason(profile);
+            if (!archived.isEmpty()) return Optional.of(archived + RESTORE_HINT);
             if (!effectivelyEnabled(profile)) {
                 if (requestedWhileOff.put(profile.id(), value) == null) notifyHealth(profile.id());
                 return Optional.of("session '" + profile.name() + "' is off (enable it in the Sessions view)");
@@ -836,7 +878,7 @@ public final class SessionManager {
 
     /** Disabled profiles live requests asked for by {@value #ACTOR_HEADER}, id → header value; runtime only. */
     public Map<String, String> requestedWhileOff() {
-        requestedWhileOff.keySet().removeIf(id -> repository.profile(id).map(this::effectivelyEnabled).orElse(true));
+        requestedWhileOff.keySet().removeIf(id -> repository.profile(id).map(p -> archived(p) || effectivelyEnabled(p)).orElse(true));
         return Map.copyOf(requestedWhileOff);
     }
 
@@ -903,11 +945,13 @@ public final class SessionManager {
         return new Ensured(result.profile().orElseGet(SessionProfile::general), notReady);
     }
 
-    /** Why a linked profile's user must not be used: their Auth Profile or its Auth Provider is off. Blank otherwise. */
+    /** Why a linked profile's user must not be used: their Auth Profile or its Auth Provider is archived or off. Blank otherwise. */
     private String offProblem(SessionProfile profile) {
         AuthProfile actor = !profile.usesLinkedAuthProfile() || accessRepository == null ? null
                 : accessRepository.authProfile(profile.linkedAuthProfileId()).orElse(null);
         if (actor == null) return "";
+        String archived = accessRepository.archivedReason(actor);
+        if (!archived.isEmpty()) return archived;
         if (!actor.enabled()) return "Auth Profile '" + actor.name() + "' is off";
         return actor.manualAuth() ? "" : accessRepository.authProvider(actor.providerId())
                 .filter(provider -> !provider.enabled())
@@ -1099,7 +1143,7 @@ public final class SessionManager {
             for (SessionAction action : SessionAction.values()) problems.put(action, "Session Profile not found (deleted)");
             return problems;
         }
-        String flowProblem = !hasAuthentication(profile) ? "No linked Auth Profile or standalone auth flow is configured."
+        String flowProblem = archived(profile) ? archivedReason(profile) : !hasAuthentication(profile) ? "No linked Auth Profile or standalone auth flow is configured."
                 : profile.usesLinkedAuthProfile() && !linkedAuthAvailable() ? "Shared Authentication runtime is unavailable."
                 : null;
         for (SessionAction action : SessionAction.values()) {
@@ -1329,7 +1373,7 @@ public final class SessionManager {
         for (int i = 0; i < profiles.size(); i++) {
             SessionProfile profile = profiles.get(i);
             String effectiveId = resolve(profile.id());
-            if (!effectiveId.equals(profile.id()) && !profile.enabled()) continue;
+            if (!effectiveId.equals(profile.id()) && (!profile.enabled() || archived(profile))) continue;
             ReentrantLock lock = lockFor(effectiveId);
             if (!lock.tryLock()) continue;
             try {
@@ -1352,7 +1396,7 @@ public final class SessionManager {
                 profiles.stream().map(SessionProfile::name).toList());
         for (int i = 0; i < profiles.size(); i++) {
             SessionProfile profile = profiles.get(i);
-            if (!profile.enabled()) continue;
+            if (!profile.enabled() || archived(profile)) continue;
             String effectiveId = resolve(profile.id());
             ReentrantLock lock = lockFor(effectiveId);
             if (!lock.tryLock()) {
@@ -1494,6 +1538,7 @@ public final class SessionManager {
             boolean binding,
             boolean allowExpiredValues) {
         SessionState state = profile == null ? SessionState.empty() : profile.state();
+        if (profile != null && archived(profile)) return ExistingSessionAssessment.unavailable(state, archivedReason(profile));
         if (profile == null || !effectivelyEnabled(profile)) return ExistingSessionAssessment.unavailable(state, "Session Profile disabled");
         AuthProvider provider = null;
         if (profile.usesLinkedAuthProfile()) {
@@ -2454,7 +2499,7 @@ public final class SessionManager {
         AuthProfile actor = accessRepository.authProfile(profile.linkedAuthProfileId()).orElse(null);
         if (actor == null) return false; // no shared runtime (tests): nothing else writes the actor
         accessRepository.saveAuthProfile(new AuthProfile(actor.id(), actor.name(), actor.role(), actor.providerId(),
-                actor.credentials(), change.apply(actor.state()), actor.enabled(), actor.totpReuse()));
+                actor.credentials(), change.apply(actor.state()), actor.enabled(), actor.totpReuse(), actor.archived()));
         return true;
     }
 

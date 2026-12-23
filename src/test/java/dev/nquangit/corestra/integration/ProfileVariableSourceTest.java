@@ -21,7 +21,7 @@ class ProfileVariableSourceTest {
         SessionProfile standalone = SessionProfile.general().withState(new SessionState(Map.of("jwt", "j"), 1, 9, 1));
 
         List<ProfileValues.Profile> all = ProfileVariableSource.of(List.of(alice),
-                List.of(new DataProfile("d", "Alice card", "a", Map.of("cardId", "42"), false)), List.of(standalone));
+                List.of(new DataProfile("d", "Alice card", "a", Map.of("cardId", "42"), false)), List.of(standalone), profile -> false);
 
         assertEquals(Map.of("auth.token", "t", "auth.header.X-Csrf", "c", "auth.cookie.sid", "s", "credentials.password", "pw"),
                 all.getFirst().values());

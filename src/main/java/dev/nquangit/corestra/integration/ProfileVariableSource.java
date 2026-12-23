@@ -17,16 +17,20 @@ public final class ProfileVariableSource {
 
     /** Snapshot of the given profiles. Anonymous Auth Profiles and linked Session profiles hold no values of their own. */
     public static List<ProfileValues.Profile> of(Iterable<AuthProfile> auth, Iterable<DataProfile> data,
-                                                 Iterable<SessionProfile> sessions) {
+                                                 Iterable<SessionProfile> sessions, java.util.function.Predicate<AuthProfile> archived) {
         List<ProfileValues.Profile> profiles = new ArrayList<>();
+        java.util.Set<String> inUse = new java.util.HashSet<>();
+        for (AuthProfile profile : auth) if (!profile.anonymous() && !archived.test(profile)) inUse.add(ProfileValues.slug(profile.name()));
         for (AuthProfile profile : auth) {
             if (profile.anonymous()) continue;
+            boolean away = archived.test(profile);
+            if (away && inUse.contains(ProfileValues.slug(profile.name()))) continue; // never makes a name ambiguous
             Map<String, String> values = new LinkedHashMap<>();
             add(values, "auth.", profile.state().variables());
             add(values, "auth.header.", profile.state().headers());
             add(values, "auth.cookie.", profile.state().cookies());
             add(values, "credentials.", profile.credentials());
-            profiles.add(new ProfileValues.Profile(profile.name(), Set.of("auth", "credentials"), profile.enabled(),
+            profiles.add(new ProfileValues.Profile(profile.name(), Set.of("auth", "credentials"), profile.enabled() && !away,
                     profile.state().expiresAtEpochMillis(), values));
         }
         for (SessionProfile profile : sessions) {

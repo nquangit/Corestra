@@ -333,7 +333,8 @@ public final class AccessInsightService {
             Set<String> dataKeys) {
 
         static WorkspaceFacts of(AccessWorkspace workspace, RoleClassifier roles) {
-            List<AuthProfile> enabled = workspace.authProfiles().values().stream().filter(AuthProfile::enabled).toList();
+            List<AuthProfile> enabled = workspace.authProfiles().values().stream().filter(AuthProfile::enabled)
+                    .filter(profile -> workspace.archivedReason(profile.id()).isEmpty()).toList();
             Set<String> enabledIds = new LinkedHashSet<>();
             enabled.forEach(profile -> enabledIds.add(profile.id()));
             Set<String> distinctRoles = new LinkedHashSet<>();

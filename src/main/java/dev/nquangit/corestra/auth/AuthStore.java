@@ -11,5 +11,10 @@ public interface AuthStore {
 
     Optional<AuthProfile> authProfile(String id);
 
+    /** Why {@code profile} is out of use (it or its Auth Provider is archived), or blank. */
+    default String archivedReason(AuthProfile profile) {
+        return profile.archivedReason(id -> authProvider(id).orElse(null));
+    }
+
     void saveAuthProfile(AuthProfile profile);
 }

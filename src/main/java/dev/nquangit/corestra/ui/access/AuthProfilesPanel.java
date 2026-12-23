@@ -133,16 +133,20 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
                 .item("Duplicate", whenEditable(() -> duplicate(false)))
                 .item("Duplicate as blank template", whenEditable(() -> duplicate(true)))
                 .item("Open session profile", () -> selectedProfile().ifPresent(profile -> sessionOpener.accept(profile.id())))
-                .hiddenWhen(() -> sessionOpener == null || selectedProfile().isEmpty())
+                .hiddenWhen(() -> sessionOpener == null || selectedInUse().isEmpty())
                 .item("Use for live traffic…", () -> selectedProfile().ifPresent(profile -> liveTraffic.accept(this, profile.id())))
-                .hiddenWhen(() -> liveTraffic == null || selectedProfile().isEmpty())
+                .hiddenWhen(() -> liveTraffic == null || selectedInUse().isEmpty())
                 .item("Auth actions…", () -> selectedProfile().ifPresent(this::showSessionActions))
-                .group(MenuGroup.RUN)
+                .group(MenuGroup.RUN).hiddenWhen(() -> selectedInUse().isEmpty())
+                .item("Archive", whenEditable(() -> selectedInUse().ifPresent(profile -> setArchived(profile, true))))
+                .hiddenWhen(() -> selectedInUse().isEmpty())
+                .item("Restore", whenEditable(() -> selectedProfile().ifPresent(profile -> setArchived(profile, false))))
+                .hiddenWhen(() -> selectedProfile().filter(AuthProfile::archived).isEmpty())
                 .item("Clear auth state", whenEditable(() -> selectedProfile().ifPresent(this::clearState))).group(MenuGroup.DELETE)
                 .remove("Delete", whenEditable(() -> selectedProfile().ifPresent(this::deleteProfile)))
-                .clearAll("auth profiles", () -> controller.authProfiles().size(), whenEditable(this::deleteAllProfiles))
+                .clearAll("auth profiles", () -> clearable().size(), whenEditable(this::deleteAllProfiles))
                 .add("Collapse all groups", this::collapseAll).group(MenuGroup.EDIT)
-                .add("Expand all groups", this::expandAll).group(MenuGroup.EDIT).hiddenWhen(collapsed::isEmpty)
+                .add("Expand all groups", this::expandAll).group(MenuGroup.EDIT).hiddenWhen(() -> collapsed.stream().allMatch(ProfileRows.ARCHIVED_KEY::equals))
                 .add("Show as cards", this::toggleLayout).group(MenuGroup.EDIT)
                 .shownAs(() -> cardLayout ? "Show as rows" : "Show as cards")
                 .install();
@@ -150,7 +154,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         EnabledToggle.install(target, "Auth Profile", () -> editingEnabled, AuthenticationPanel.LOCKED,
                 index -> index >= 0 && index < target.getModel().getSize()
                         && target.getModel().getElementAt(index) instanceof AuthProfile profile
-                        ? java.util.Optional.of(toggleRow(profile)) : java.util.Optional.empty(),
+                        && !controller.archived(profile) ? java.util.Optional.of(toggleRow(profile)) : java.util.Optional.empty(),
                 (index, point) -> {
                     if (!(target.getModel().getElementAt(index) instanceof AuthProfile)) return false;
                     Rectangle cell = target.getCellBounds(index, index);
@@ -218,12 +222,13 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         listModel.elements().asIterator().forEachRemaining(row -> {
             if (row instanceof ProfileRows.Header header) collapsed.add(header.key());
         });
+        collapsed.remove(ProfileRows.ARCHIVED_KEY); // folded unless listed
         saveCollapsed();
         refresh();
     }
 
     private void expandAll() {
-        collapsed.clear();
+        collapsed.retainAll(java.util.Set.of(ProfileRows.ARCHIVED_KEY)); // its key means open: leave it as it is
         saveCollapsed();
         refresh();
     }
@@ -347,7 +352,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
 
     /** Opens the Auth Profile drawer; saved on close or with the save hotkey. {@code section} null = General. */
     private void openEditor(AuthProfile existing, String section) {
-        AuthProfileFormPanel form = new AuthProfileFormPanel(controller.authProviderOptions(), existing == null
+        AuthProfileFormPanel form = new AuthProfileFormPanel(controller.authProviderOptions(existing == null ? "" : existing.providerId()), existing == null
                 ? null
                 : AuthProfileFormModel.from(existing));
         String[] savedId = {existing == null ? "" : existing.id()};
@@ -461,12 +466,37 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
     }
 
     /** Clear all: deletes every profile like Delete does, skipping refused ones. */
+    /**
+     * What Clear all removes: Anonymous profiles belong to their Auth Provider, and archived ones were set aside to
+     * keep (and may be folded out of sight).
+     */
+    private List<AuthProfile> clearable() {
+        return controller.activeAuthProfiles().stream().filter(profile -> !profile.anonymous()).toList();
+    }
+
     void deleteAllProfiles() {
-        // Anonymous profiles belong to their Auth Provider: they stay until it is deleted.
         BulkDelete.each(this, "Cannot delete Auth Profile",
-                controller.authProfiles().stream().filter(profile -> !profile.anonymous()).toList(), AuthProfile::name,
+                clearable(), AuthProfile::name,
                 profile -> controller.deleteAuthProfile(profile.id()));
         refresh();
+    }
+
+    private java.util.Optional<AuthProfile> selectedInUse() {
+        return selectedProfile().filter(profile -> !controller.archived(profile));
+    }
+
+    private void setArchived(AuthProfile profile, boolean archived) {
+        try {
+            controller.setAuthProfileArchived(profile.id(), archived);
+        } catch (IllegalArgumentException | IllegalStateException exception) {
+            showEditError(exception);
+            return;
+        }
+        refresh();
+        boolean stillAway = !archived && controller.authProfile(profile.id()).map(controller::archived).orElse(false);
+        Toast.success(this, archived
+                ? "Archived '" + profile.name() + "' and its session. Restore it in the Archived group below."
+                : "Restored '" + profile.name() + "'" + (stillAway ? "; it stays hidden while its Auth Provider is archived." : "."));
     }
 
     private java.util.Optional<AuthProfile> selectedProfile() {
@@ -556,9 +586,12 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         shownProfiles = profiles;
         assignAvatarColours(profiles);
         listModel.clear();
-        List<Object> rows = ProfileRows.rows(controller.authProviders(), profiles, collapsed);
+        List<dev.nquangit.corestra.auth.AuthProvider> providers = controller.authProviders();
+        List<Object> rows = ProfileRows.rows(providers, profiles, collapsed);
+        java.util.Map<String, String> archivedNotes = ProfileRows.archivedNotes(providers, profiles);
+        list.putClientProperty(ProfileRowRenderer.ARCHIVED, archivedNotes);
         rows.forEach(listModel::addElement);
-        cards.rebuild(rows);
+        cards.rebuild(rows, archivedNotes);
         // Cards only when there is a profile to show: the row view carries the empty-state hint.
         layoutButton.setText(cardLayout ? "☰" : "▦");
         layoutButton.setToolTipText(cardLayout ? "Show as rows" : "Show as cards");
@@ -573,7 +606,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
             String key = AuthProfile.MANUAL_PROVIDER_ID.equals(provider) ? ProfileRows.MANUAL_KEY
                     : controller.authProviders().stream().anyMatch(p -> p.id().equals(provider)) ? provider
                     : ProfileRows.UNKNOWN_KEY;
-            if (collapsed.remove(key)) {
+            if (controller.archived(profile) ? collapsed.add(ProfileRows.ARCHIVED_KEY) : collapsed.remove(key)) {
                 saveCollapsed();
                 refresh();
             }

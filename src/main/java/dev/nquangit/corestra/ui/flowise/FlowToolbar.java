@@ -413,7 +413,8 @@ final class FlowToolbar extends JPanel {
     private AuthProfile authProfile() {
         if (accessController == null || authProfileId.isBlank()) return null;
         return accessController.authProfile(authProfileId).filter(AuthProfile::enabled)
-                .orElseThrow(() -> new IllegalArgumentException("Selected Auth Profile is missing or disabled. Pick another in Context."));
+                .filter(profile -> !accessController.archived(profile))
+                .orElseThrow(() -> new IllegalArgumentException("Selected Auth Profile is missing, disabled or archived. Pick another in Context."));
     }
 
     private DataProfile dataProfile() {
@@ -438,7 +439,7 @@ final class FlowToolbar extends JPanel {
         menu.add(authTitle);
         ButtonGroup auths = new ButtonGroup();
         menu.add(radio(auths, "No Auth Profile", authProfileId.isBlank(), () -> pickAuth("")));
-        List<AuthProfile> choices = AuthProfile.anonymousLast(accessController.authProfiles()).stream()
+        List<AuthProfile> choices = AuthProfile.anonymousLast(accessController.activeAuthProfiles()).stream()
                 .filter(AuthProfile::enabled).toList();
         JMenu anonymous = new JMenu("Anonymous");
         JMenu group = choices.stream().filter(AuthProfile::anonymous).count() > 1 ? anonymous : null;
@@ -526,7 +527,7 @@ final class FlowToolbar extends JPanel {
 
     private void updateContextLabel() {
         List<String> parts = new ArrayList<>();
-        if (!authProfileId.isBlank()) parts.add(accessController.authProfile(authProfileId).map(AuthProfile::name).orElse("missing"));
+        if (!authProfileId.isBlank()) parts.add(accessController.authProfile(authProfileId).map(accessController::label).orElse("missing"));
         if (!dataProfileId.isBlank()) parts.add(dataName());
         int custom = customCount();
         if (custom > 0) parts.add(custom + " custom");
