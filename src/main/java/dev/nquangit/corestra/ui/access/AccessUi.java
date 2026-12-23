@@ -189,7 +189,7 @@ final class AccessUi {
     }
 
     static List<Option> authProfileOptions(AccessUiController controller) {
-        return options(controller.authProfiles(), AuthProfile::id, AuthProfile::name);
+        return options(AuthProfile.anonymousLast(controller.authProfiles()), AuthProfile::id, AuthProfile::name);
     }
 
     static List<Option> authProviderOptions(AccessUiController controller) {

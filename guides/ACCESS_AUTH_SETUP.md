@@ -16,7 +16,7 @@ Một provider có thể dùng chung cho nhiều profile. Ví dụ `Retail Web L
 ### Profile Anonymous của mỗi provider
 
 Mỗi Auth Provider tự có một Auth Profile **Anonymous - <tên provider>** (role `anonymous`) và Session profile
-cùng tên (**bật sẵn**, scope theo header `X-Corestra-User: Anonymous - <tên provider>`). Tạo, nhân bản hay đổi
+cùng tên (**luôn bật**, scope theo header `X-Corestra-User: Anonymous - <tên provider>`). Tạo, nhân bản hay đổi
 tên provider thì profile này được tạo/đổi tên theo; project cũ được tạo bù khi mở; xoá provider thì xoá luôn.
 
 Profile này làm **ngược** profile thường: không login, không giữ session, và khi gửi request thì **xoá** auth thay
@@ -25,10 +25,12 @@ vì chèn: mọi header/cookie/query param mà injection rule của provider ghi
 chạy (`Authorization`, `X-API-Key`, `X-Auth-Token`…, query `access_token`/`api_key`…, cookie có tên kiểu
 session/sid/token/auth/jwt/remember; cookie CSRF/XSRF được giữ). Vẫn chạy khi provider bị tắt.
 
-- Dùng được ở mọi nơi nhận actor: Matrix (chiến lược Anonymous tự nhận ra), lane Manual Testing, Watch accounts,
-  Ctrl+Alt+S. Muốn bỏ auth khỏi traffic của profile khác thì **⇄ bind** profile đó sang Anonymous.
-- **Read-only**: chỉ đổi được **Enabled** (và bind). Không sửa, xoá riêng, nhân bản hay thêm credential; Clear all
-  bỏ qua nó.
+- **Không hiện trong danh sách** Auth Profiles, Session Handler và Sessions, không có công tắc bật/tắt: nó chỉ tác
+  động lên request gọi đúng tên nó hoặc profile được bind sang nó.
+- Dùng được ở mọi nơi chọn actor: Matrix, lane Manual Testing, Shadow, Watch accounts, Ctrl+Alt+S. Các menu gộp
+  chúng vào một mục **Anonymous** rồi mới chọn provider; danh sách thả xuống xếp chúng cuối. Hộp thoại sinh Matrix
+  không chọn sẵn chúng: muốn test Anonymous thì chọn thêm. Muốn bỏ auth khỏi traffic của profile khác thì **⇄ bind** profile đó sang Anonymous.
+- **Read-only**: không sửa, xoá riêng, nhân bản hay thêm credential; Clear all bỏ qua nó.
 
 Khi chạy một Matrix row, Corestra lấy `Target Auth Profile` của row, khóa theo profile ID, bảo đảm auth state của profile đó, inject state vào target request rồi mới gửi request. Access Testing dùng transport cách ly actor nên Project Session Handler không ghi đè credential của actor đang chọn.
 
@@ -148,7 +150,7 @@ Không dùng `jwtClaim:exp` để extract vào `expiresAt`: `exp` tính bằng g
 
 Mở **Authentication > Auth Profiles > Add**.
 
-Danh sách profile được nhóm theo Auth Provider (Anonymous của provider là dòng mảnh cuối nhóm, nhóm **Manual** ở cuối). Bấm tiêu đề nhóm để thu gọn/mở; nhóm đã thu gọn hiện pill tóm tắt (`2 valid`, `1 expired`); chuột phải có **Collapse all groups** / **Expand all groups**. Nút **▦ / ☰** ở góc phải dải sub-tab (cạnh **+** và **⋯**) đổi giữa dạng thẻ (mặc định) và dạng hàng; Corestra nhớ dạng dùng lần cuối và các nhóm đã thu gọn. Mỗi profile: avatar (chữ viết tắt, màu nhạt theo role; cùng user mang cùng màu ở Session Handler), tên, chip role và `TOTP`, credential nhận diện (username/email/login…), pill trạng thái với thời gian tương đối (`Valid · 12 min left`, `Expired 5 min ago`; giờ đầy đủ trong tooltip của pill; ngoài pill và chữ bị cắt, profile không có tooltip) và công tắc bật/tắt. Ở dạng thẻ, phím ↑/↓ ở mép nhóm nhảy sang nhóm kế. Chuột phải → **Open session profile** mở Session profile của user đó (sub-tab **Session Handler**); ngược lại, chuột phải một Session profile Linked → **Open Auth Profile**.
+Danh sách profile được nhóm theo Auth Provider (nhóm **Manual** ở cuối). Bấm tiêu đề nhóm để thu gọn/mở; nhóm đã thu gọn hiện pill tóm tắt (`2 valid`, `1 expired`); chuột phải có **Collapse all groups** / **Expand all groups**. Nút **▦ / ☰** ở góc phải dải sub-tab (cạnh **+** và **⋯**) đổi giữa dạng thẻ (mặc định) và dạng hàng; Corestra nhớ dạng dùng lần cuối và các nhóm đã thu gọn. Mỗi profile: avatar (chữ viết tắt, màu nhạt theo role; cùng user mang cùng màu ở Session Handler), tên, chip role và `TOTP`, credential nhận diện (username/email/login…), pill trạng thái với thời gian tương đối (`Valid · 12 min left`, `Expired 5 min ago`; giờ đầy đủ trong tooltip của pill; ngoài pill và chữ bị cắt, profile không có tooltip) và công tắc bật/tắt. Ở dạng thẻ, phím ↑/↓ ở mép nhóm nhảy sang nhóm kế. Chuột phải → **Open session profile** mở Session profile của user đó (sub-tab **Session Handler**); ngược lại, chuột phải một Session profile Linked → **Open Auth Profile**.
 
 Ví dụ Alice:
 

@@ -1153,7 +1153,11 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
             authProfiles.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
             selectAll(templates);
             selectAll(dataProfiles);
-            selectAll(authProfiles);
+            java.util.Set<String> anonymous = controller.authProfiles().stream().filter(dev.nquangit.corestra.auth.AuthProfile::anonymous)
+                    .map(dev.nquangit.corestra.auth.AuthProfile::id).collect(java.util.stream.Collectors.toSet());
+            for (int i = 0; i < authProfiles.getModel().getSize(); i++) { // Anonymous ones only when picked
+                if (!anonymous.contains(authProfiles.getModel().getElementAt(i).id())) authProfiles.addSelectionInterval(i, i);
+            }
 
             JPanel expected = AccessUi.grid(4,
                     "Admin", adminExpected, "Role escalation", roleEscalationExpected,

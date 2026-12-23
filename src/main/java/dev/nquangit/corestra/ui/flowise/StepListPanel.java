@@ -1646,7 +1646,7 @@ public final class StepListPanel extends JPanel {
 
         private MatrixTargetPanel(AccessUiController controller) {
             setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
-            for (AuthProfile profile : controller.authProfiles()) {
+            for (AuthProfile profile : AuthProfile.anonymousLast(controller.authProfiles())) {
                 auth.addItem(new ComboItem(profile.id(), profile.name()));
             }
             data.addItem(new ComboItem("", ""));

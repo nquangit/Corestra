@@ -37,7 +37,8 @@ final class ProfileRows {
     /** Rows of the list: each group's heading, then its profiles unless its key is in {@code collapsed}. */
     static List<Object> rows(List<AuthProvider> providers, List<AuthProfile> profiles, Set<String> collapsed) {
         List<AuthProvider> safeProviders = providers == null ? List.of() : providers;
-        List<AuthProfile> safeProfiles = profiles == null ? List.of() : profiles;
+        List<AuthProfile> safeProfiles = profiles == null ? List.of()
+                : profiles.stream().filter(profile -> !profile.anonymous()).toList(); // one per provider, nothing to manage
         List<Object> rows = new ArrayList<>();
         Set<String> known = new LinkedHashSet<>();
         Comparator<AuthProfile> names = Comparator.comparing(AuthProfile::name, String.CASE_INSENSITIVE_ORDER);
@@ -45,12 +46,8 @@ final class ProfileRows {
         for (int providerIndex = 0; providerIndex < safeProviders.size(); providerIndex++) {
             AuthProvider provider = safeProviders.get(providerIndex);
             known.add(provider.id());
-            // The provider's Anonymous profile goes last: it is the same in every group and rarely edited.
             List<AuthProfile> group = safeProfiles.stream()
-                    .filter(profile -> provider.id().equals(profile.providerId())
-                            || profile.anonymous() && provider.id().equals(profile.anonymousOf()))
-                    .sorted(Comparator.comparing((AuthProfile profile) -> profile.anonymous()).thenComparing(names))
-                    .toList();
+                    .filter(profile -> provider.id().equals(profile.providerId())).sorted(names).toList();
             add(rows, providerLabels.get(providerIndex), provider, provider.id(), group, collapsed);
         }
         add(rows, "Manual", null, MANUAL_KEY, safeProfiles.stream()
@@ -58,7 +55,7 @@ final class ProfileRows {
                 collapsed);
         add(rows, "Unknown provider", null, UNKNOWN_KEY, safeProfiles.stream()
                 .filter(profile -> !AuthProfile.MANUAL_PROVIDER_ID.equals(profile.providerId()))
-                .filter(profile -> !known.contains(profile.anonymous() ? profile.anonymousOf() : profile.providerId()))
+                .filter(profile -> !known.contains(profile.providerId()))
                 .sorted(names).toList(), collapsed);
         return List.copyOf(rows);
     }

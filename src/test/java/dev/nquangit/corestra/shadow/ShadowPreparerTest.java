@@ -79,7 +79,7 @@ class ShadowPreparerTest {
 
     @Test
     void anonymousOnlyRemovesAuthAndNeverLogsIn() {
-        profiles.put("anon", AuthProfile.anonymous("anon", "Anonymous - App", "p1", true));
+        profiles.put("anon", AuthProfile.anonymous("anon", "Anonymous - App", "p1"));
         ShadowRequest prepared = preparer(id -> { throw new AssertionError("no login"); }).prepare("anon", captured());
         assertNull(prepared.header("Authorization"));
         assertEquals("theme=dark", prepared.header("Cookie"));
@@ -101,7 +101,7 @@ class ShadowPreparerTest {
 
     @Test
     void aScrubbedBodyGetsItsContentLengthRecomputedAndPwnFoxIsStripped() {
-        profiles.put("anon", AuthProfile.anonymous("anon", "Anonymous - App", "p1", true));
+        profiles.put("anon", AuthProfile.anonymous("anon", "Anonymous - App", "p1"));
         String body = "access_token=ALICE&x=1";
         ShadowRequest original = ShadowRequest.parse(true, "app.test", 443, ("POST /api HTTP/1.1\r\nHost: app.test\r\n"
                 + "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: " + body.length() + "\r\n"

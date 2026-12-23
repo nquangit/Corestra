@@ -43,15 +43,22 @@ public final class SessionSelectAction {
     }
 
     /** Shows the chooser at {@code anchor}. */
-    public static void choose(Component anchor, List<SessionProfile> profiles, MessageEditorHttpRequestResponse editor) {
+    public static void choose(Component anchor, List<SessionProfile> profiles, java.util.function.Predicate<SessionProfile> anonymous,
+                              MessageEditorHttpRequestResponse editor) {
         List<SessionTargeting.Candidate> candidates = candidates(profiles, editor.requestResponse().request());
         if (candidates.isEmpty()) {
             Toast.show(anchor, "Corestra: no Session Handler profiles yet");
             return;
         }
         ChooserPopup.show(anchor, TITLE, "Sets the headers the profile's scope needs (never Host)",
-                candidates.stream().map(c -> new ChooserPopup.Option(label(c), detail(c), false, false,
-                        c.selectable() ? () -> apply(editor, c, anchor) : null)).toList());
+                ChooserPopup.withAnonymous(options(candidates, c -> !anonymous.test(c.profile()), editor, anchor),
+                        options(candidates, c -> anonymous.test(c.profile()), editor, anchor)));
+    }
+
+    private static List<ChooserPopup.Option> options(List<SessionTargeting.Candidate> candidates,
+            java.util.function.Predicate<SessionTargeting.Candidate> wanted, MessageEditorHttpRequestResponse editor, Component anchor) {
+        return candidates.stream().filter(wanted).map(c -> new ChooserPopup.Option(label(c), detail(c), false, false,
+                c.selectable() ? () -> apply(editor, c, anchor) : null)).toList();
     }
 
     /** Writes the candidate's headers into the editor's request and confirms with a toast. */

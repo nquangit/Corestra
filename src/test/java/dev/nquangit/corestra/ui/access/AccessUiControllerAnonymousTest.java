@@ -77,14 +77,14 @@ class AccessUiControllerAnonymousTest {
     }
 
     @Test
-    void anonymousProfileIsReadOnlyButForEnabledAndGoesAwayWithItsProvider() {
+    void anonymousProfileIsReadOnlyAlwaysOnAndGoesAwayWithItsProvider() {
         AuthProvider shop = saveProvider("", "Shop API");
         AuthProfile anon = anonymousOf(shop);
 
-        AuthProfile saved = controller.saveAuthProfile(anon.id(), AuthProfileFormModel.from(anon).withEnabled(false));
-        assertFalse(saved.enabled());
-        assertEquals(anon.name(), saved.name());
-        assertEquals(anon.providerId(), saved.providerId());
+        assertThrows(IllegalArgumentException.class,
+                () -> controller.saveAuthProfile(anon.id(), AuthProfileFormModel.from(anon).withEnabled(false)));
+        assertTrue(new AuthProfile(anon.id(), anon.name(), anon.role(), anon.providerId(), anon.credentials(), anon.state(),
+                false).enabled(), "one stored off comes back on");
         assertThrows(IllegalArgumentException.class, () -> controller.deleteAuthProfile(anon.id()));
         assertThrows(IllegalArgumentException.class, () -> controller.duplicateAuthProfile(anon.id(), false));
         assertThrows(IllegalArgumentException.class, () -> controller.saveCredentialValue(anon.id(), "", "", "", "credentials.a", "x"));

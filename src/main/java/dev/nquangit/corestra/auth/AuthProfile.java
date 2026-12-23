@@ -82,7 +82,7 @@ public final class AuthProfile {
         this.providerId = providerId == null || providerId.isBlank() ? MANUAL_PROVIDER_ID : providerId.strip();
         this.credentials = copyMap(credentials);
         this.state = state == null ? AuthState.empty() : state;
-        this.enabled = enabled;
+        this.enabled = enabled || anonymous(); // no on/off: it only acts on requests that name it or are bound to it
         this.totpReuse = totpReuse == null ? TotpReuse.PROJECT_DEFAULT : totpReuse;
     }
 
@@ -102,14 +102,19 @@ public final class AuthProfile {
      * Creates the Anonymous profile of an Auth Provider: no credentials or state, role {@code anonymous}; sending as it
      * removes the provider's auth material instead of adding it.
      */
-    public static AuthProfile anonymous(String id, String name, String authProviderId, boolean enabled) {
+    public static AuthProfile anonymous(String id, String name, String authProviderId) {
         return new AuthProfile(id, name, "anonymous", ANONYMOUS_PROVIDER_PREFIX + normalizeRequiredText(authProviderId, "authProviderId"),
-                Map.of(), AuthState.empty(), enabled);
+                Map.of(), AuthState.empty(), true);
     }
 
-    /** Whether this is an Auth Provider's Anonymous profile (managed by the provider, read-only but for Enabled). */
+    /** Whether this is an Auth Provider's Anonymous profile (managed by the provider, read-only, always on, not listed). */
     public boolean anonymous() {
         return providerId.startsWith(ANONYMOUS_PROVIDER_PREFIX) && providerId.length() > ANONYMOUS_PROVIDER_PREFIX.length();
+    }
+
+    /** {@code profiles} with the Anonymous ones moved to the end (one per Auth Provider, rarely the one looked for). */
+    public static java.util.List<AuthProfile> anonymousLast(java.util.List<AuthProfile> profiles) {
+        return profiles.stream().sorted(java.util.Comparator.comparing(AuthProfile::anonymous)).toList();
     }
 
     /** The Auth Provider an Anonymous profile belongs to, or "" for other profiles. */

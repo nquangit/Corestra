@@ -6,6 +6,7 @@ import dev.nquangit.corestra.shadow.ShadowConfig;
 import dev.nquangit.corestra.ui.component.ActorAvatar;
 import dev.nquangit.corestra.ui.component.ChipField;
 import dev.nquangit.corestra.ui.component.ChipValues;
+import dev.nquangit.corestra.ui.component.ChooserPopup;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.Section;
 import dev.nquangit.corestra.ui.component.SegmentedControl;
@@ -251,6 +252,7 @@ public final class ShadowSettingsForm extends JPanel {
             return;
         }
         updateActorCount();
+        renderActors(); // an Anonymous row comes and goes with its switch
         saveImmediate(selectedActors(), null, null);
     }
 
@@ -265,12 +267,32 @@ public final class ShadowSettingsForm extends JPanel {
 
     private void renderActors() {
         actorBoxes.removeAll();
+        List<String> anonymousOff = new ArrayList<>(); // one per Auth Provider: only the ones in use get a row
         for (int i = 0; i < actorOrder.size(); i++) {
             String id = actorOrder.get(i);
+            if (actorDetails.containsKey(id) && actorDetails.get(id).anonymous() && !actorChecks.get(id).isSelected()) {
+                anonymousOff.add(id);
+                continue;
+            }
             actorBoxes.add(actorRow(id, i, (SwitchBox) actorChecks.get(id)));
         }
         if (actorOrder.isEmpty()) actorBoxes.add(new JLabel("No Auth Profiles yet: create them under Authentication."));
         else actorBoxes.add(actorCount);
+        if (!anonymousOff.isEmpty()) {
+            JButton add = StyledButton.neutral("Add Anonymous ▾");
+            add.setToolTipText("Also send the request with an Auth Provider's auth removed");
+            add.setAlignmentX(LEFT_ALIGNMENT);
+            add.addActionListener(event -> {
+                JPopupMenu menu = new JPopupMenu();
+                for (String id : anonymousOff) {
+                    JMenuItem item = new JMenuItem(ChooserPopup.clip(actorDetails.get(id).name(), 60));
+                    item.addActionListener(picked -> actorChecks.get(id).doClick());
+                    menu.add(item);
+                }
+                menu.show(add, 0, add.getHeight());
+            });
+            actorBoxes.add(add);
+        }
         actorBoxes.revalidate();
         actorBoxes.repaint();
     }

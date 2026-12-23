@@ -218,7 +218,7 @@ final class TemplateInsightsDialog extends JPanel {
             Toast.info(this, "This template has no literal object identifiers.");
             return;
         }
-        List<AuthProfile> profiles = controller.authProfiles();
+        List<AuthProfile> profiles = controller.authProfiles().stream().filter(profile -> !profile.anonymous()).toList();
         if (profiles.isEmpty()) {
             Toast.info(this, "Create the owner's Auth Profile first (Authentication tab).");
             return;

@@ -26,7 +26,7 @@ final class PwnFoxColoursDialog {
     }
 
     static void open(Component parent, ProjectSettingsRepository repository, SessionManager sessions) {
-        List<AuthProfile> profiles = sessions.linkedAuthProfiles();
+        List<AuthProfile> profiles = AuthProfile.anonymousLast(sessions.linkedAuthProfiles());
         List<String> labels = UniqueLabels.of(profiles.stream().map(AuthProfile::name).toList());
         Map<String, String> current = repository.load().sessionSelection().pwnFoxColours();
         JPanel form = new JPanel(new GridBagLayout());
