@@ -619,7 +619,7 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
                             .map(rule -> rule.name() == null || rule.name().isBlank()
                                     ? rule.target() + " " + rule.targetSelector() : rule.name())
                             .collect(Collectors.joining(", ")),
-                    "warnings", String.join("; ", mutated.diagnostics())));
+                    "warnings", String.join("; ", mutated.problems())));
             CorestraLog.debug(CorestraLog.Area.AUTO_TRIGGER, source(flow, matchedStep), "Injected into the live request",
                     () -> injectedValues(matchedStep, ctx));
         } catch (RuntimeException ignored) { /* Logging must never change the live request outcome. */ }

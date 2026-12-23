@@ -859,6 +859,7 @@ public final class SessionManager {
             return new Ensured(profile, usable(profile) ? "" : label + ": " + blocked.get().lastProblem());
         }
         long before = authenticationGeneration(profile.id());
+        boolean markerMissing = profile.state().missingOrExpired(clock.millis());
         SessionAuthenticationResult result = withCause("login on demand (session missing or expired) for "
                 + context.toolTypeName() + " " + context.method() + " " + context.path(),
                 () -> runAuthFlowLockedWithResult(profile.id(), AuthRunMode.ON_DEMAND));
@@ -871,8 +872,9 @@ public final class SessionManager {
                         + result.reason(), () -> "");
             }
             notReady = "login failed: " + result.reason();
-        } else if (result.succeeded() && authenticationGeneration(profile.id()) != before && health.recovered(profile.id())) {
-            notifyHealth(profile.id()); // a login actually ran and worked
+        } else if (result.succeeded() && (markerMissing || authenticationGeneration(profile.id()) != before)
+                && health.recovered(profile.id())) {
+            notifyHealth(profile.id()); // a login worked, here or elsewhere (then only this profile's marker was missing)
         }
         return new Ensured(result.profile().orElseGet(SessionProfile::general), notReady);
     }
@@ -2256,7 +2258,8 @@ public final class SessionManager {
                 ? accessRepository.authProfile(profile.linkedAuthProfileId()).map(AuthProfile::state).orElse(null)
                 : null;
         boolean startsAuthentication = !usesKeepAlive && (mode != AuthRunMode.ON_DEMAND
-                || profile.state().missingOrExpired(now));
+                // An empty marker over a valid actor (e.g. after an import) is only synchronized: no login runs.
+                || (profile.state().missingOrExpired(now) && !usable(profile)));
         if (startsAuthentication) {
             // Invalidate extraction from requests using the previous auth state before the shared
             // AuthManager starts its refresh/login sequence.
