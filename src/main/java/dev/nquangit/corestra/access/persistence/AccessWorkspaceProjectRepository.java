@@ -8,7 +8,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.nquangit.corestra.auth.AuthProfile;
 import dev.nquangit.corestra.access.workspace.AccessWorkspace;
-import dev.nquangit.corestra.access.security.ExportMode;
 import dev.nquangit.corestra.config.CorestraSettingsKeys;
 
 import java.util.List;
@@ -114,7 +113,7 @@ public final class AccessWorkspaceProjectRepository {
             if (revision != null && sameProfileConfiguration(lastSaved.workspace(), projectState.workspace())) {
                 AccessWorkspace profiles = AccessWorkspace.builder()
                         .authProfiles(projectState.workspace().authProfiles()).build();
-                ObjectNode checkpoint = serializer.serialize(new AccessWorkspaceDocument(profiles, List.of()), ExportMode.FULL_EXPORT);
+                ObjectNode checkpoint = serializer.serialize(new AccessWorkspaceDocument(profiles, List.of()));
                 checkpoint.put("persistenceRevision", revision);
                 extensionData.setString(CorestraSettingsKeys.ACCESS_AUTH_PROFILES_CHECKPOINT, serializer.writeJson(checkpoint));
                 lastSaved = projectState;
@@ -124,7 +123,7 @@ public final class AccessWorkspaceProjectRepository {
         // Revision fencing makes an old checkpoint harmless after a new base write,
         // including when cleanup fails or Burp exits between the two writes.
         String nextRevision = UUID.randomUUID().toString();
-        ObjectNode base = serializer.serialize(projectState, ExportMode.FULL_EXPORT);
+        ObjectNode base = serializer.serialize(projectState);
         capStoredText(base.get("results"));
         capStoredText(base.get("evidence"));
         base.put("persistenceRevision", nextRevision);

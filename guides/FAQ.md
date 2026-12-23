@@ -40,7 +40,7 @@ báo ([Ma trận và kết quả](https://github.com/nquangit/Corestra/wiki/VI-A
 ### Vì sao UI hiện token, cookie, mật khẩu ở dạng thô?
 
 Người pentest cần thấy giá trị thật để kiểm chứng; che đi chỉ làm chậm và gây nhầm. UI không che, chuỗi dài
-được wrap. Ranh giới bảo mật nằm ở **đầu ra**: file export và finding draft được làm sạch secret. Copy trong
+được wrap. Finding draft được che secret; file export project giữ nguyên mọi giá trị, nên hãy coi file đó là dữ liệu nhạy cảm. Copy trong
 bảng mặc định lấy `{{placeholder}}`, muốn giá trị thô thì dùng Copy value (Ctrl+Shift+C).
 
 ### Dữ liệu được lưu ở đâu?
@@ -49,7 +49,7 @@ bảng mặc định lấy `{{placeholder}}`, muốn giá trị thô thì dùng 
 - Hotkey, kích thước dialog, các tuỳ chọn extension: preference của Burp (dùng chung mọi project).
 - Không lưu: Log (ring buffer trong RAM), session bind, kết quả compare đang cache.
 - Dữ liệu lưu bị hỏng được chuyển sang vùng cách ly và ghi log, không bị ghi đè bằng mặc định.
-- Export project làm sạch secret; Import **Merge** chỉ gộp flow, manual draft và watch.
+- Export project ghi đầy đủ giá trị, gồm cả secret; Import **Merge** chỉ gộp flow, manual draft và watch.
 
 ### Làm sao biết Corestra vừa làm gì và vì sao?
 

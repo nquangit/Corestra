@@ -292,14 +292,14 @@ Các dropdown Target hiển thị tên và tự giữ ID. Các ô Setup Flow ID,
 
 Cách lấy ID mà không sửa persistence:
 
-1. Vào **Project**, chọn export mode `SANITIZED_EXPORT` hoặc `EXCLUDE_SECRETS` cho phần Authentication/Access Testing.
+1. Vào **Project > Import / Export**.
 2. Bấm **Export Project**, lưu JSON tại nơi phù hợp.
 3. Mở JSON, tìm đúng tên object. Đọc trường `id` của object đó, không lấy ID của object khác trong phần lân cận.
 4. Với flow, tìm `flows` → flow có `name` đúng → `id`; trong `steps`, tìm step cần cắt → `id`.
 5. Với Template/Auth Profile/Data Profile, tìm tên tương ứng trong phần access workspace và lấy `id`.
 6. Copy ID vào dialog, Validate để phát hiện reference sai trước run.
 
-Đây là cách tra ID cấu hình, không tạo ra Scenario Instance runtime. Các mode export trên kiểm soát secret trong phần Authentication/Access Testing; request capture/flow của bạn có thể chứa dữ liệu đã ghi trực tiếp nên vẫn cần review file trước chia sẻ. Chọn FULL_EXPORT khi cần bản có secret và hiểu đúng nội dung được lưu.
+Đây là cách tra ID cấu hình, không tạo ra Scenario Instance runtime. File export chứa đầy đủ secret (token, cookie, credential); chỉ lưu và chia sẻ ở nơi tin cậy.
 
 Project persistence giữ các cấu hình dùng lại; runtime scenarios không thuộc snapshot configuration export. Flow Target snapshot không tự cập nhật khi sửa Flowise. Sau thay đổi request/rules nguồn, tạo snapshot mới và đổi Flow Target của row, rồi Validate/Dry Run lại.
 

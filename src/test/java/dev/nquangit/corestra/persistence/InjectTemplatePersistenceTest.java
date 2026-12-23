@@ -1,6 +1,5 @@
 package dev.nquangit.corestra.persistence;
 
-import dev.nquangit.corestra.access.security.RedactionService;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
@@ -27,19 +26,6 @@ class InjectTemplatePersistenceTest {
             var result = new InjectionService().apply(List.of(restored), Map.of("auth.refreshToken", "abc"),
                     new InjectionService.MutableHttpRequest("POST /refresh HTTP/1.1", List.of(), ""));
             assertEquals(List.of("Authorization: Bearer abc"), result.headers());
-        }
-    }
-
-    @Test
-    void safeExportsKeepBearerReferencesButRemoveInlineSecretsInTemplates() {
-        FlowExportSanitizer sanitizer = new FlowExportSanitizer(new RedactionService());
-        for (boolean exclude : List.of(false, true)) {
-            FlowDefinition sanitized = sanitizer.sanitizeFlow(flow(List.of(
-                    rule(InjectRule.ValueSourceType.TEMPLATE, "", "Bearer {{auth.refreshToken}}", List.of()),
-                    rule(InjectRule.ValueSourceType.TEMPLATE, "", "Bearer hardcoded-secret", List.of()))), exclude);
-            assertEquals("Bearer {{auth.refreshToken}}", sanitized.steps().getFirst().injectRules().getFirst().staticValue());
-            assertFalse(serializer.serialize(List.of(sanitized)).contains("hardcoded-secret"));
-            assertEquals(sanitized, serializer.deserialize(serializer.serialize(List.of(sanitized))).getFirst());
         }
     }
 

@@ -206,7 +206,7 @@ local Javadocs before implementation.
 - Preserve dry-run/validation behavior, cancellation, concurrency limits, actor/scenario
   isolation, and distinctions between run status and evaluation verdict.
 - `BasicResultEvaluator` applies response checks/evaluation profiles. `RedactionService`
-  and export modes control evidence sanitization; finding drafts use `access.report`.
+  redacts evidence summaries; project exports keep every value; finding drafts use `access.report`.
 - `access.importer` supports OpenAPI (JSON/YAML via shaded jackson-dataformat-yaml, SnakeYAML relocated; local `$ref`s only) and Postman request-template imports.
 
 ## UI conventions
@@ -288,7 +288,7 @@ Templates, Flow Targets, Evaluation Profiles, Matrix and Results tabs.
   latest summary and report drafts. Runtime scenarios are omitted by
   `AccessWorkspaceConfiguration.projectState()`.
 - Session profiles include session state; do not assume all authentication/session values
-  are transient. Respect sanitization when exporting project data.
+  are transient. Project export writes every value (one mode, no sanitizing).
 - Access/session repositories quarantine malformed stored documents. Preserve these recovery
   paths and do not overwrite valid user data with constructor defaults.
 - Round-trip and migration tests belong with serialization changes.

@@ -2,11 +2,9 @@ package dev.nquangit.corestra.ui.project;
 
 import dev.nquangit.corestra.diagnostics.CorestraLog;
 import dev.nquangit.corestra.ui.component.Tooltips;
-import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.access.repository.InMemoryAccessRepository;
 import dev.nquangit.corestra.access.persistence.AccessWorkspaceDocument;
-import dev.nquangit.corestra.access.security.ExportMode;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.persistence.ProjectDocument;
 import dev.nquangit.corestra.persistence.HttpSendMode;
@@ -26,10 +24,8 @@ import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.flowise.FlowWorkspaceController;
 import dev.nquangit.corestra.watch.WatchRepository;
 
-import javax.swing.BorderFactory;
 import javax.swing.ButtonGroup;
 import javax.swing.JFileChooser;
-import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JList;
@@ -70,7 +66,6 @@ import java.util.stream.Collectors;
 public final class ProjectPanel extends JPanel implements AutoCloseable {
 
     private static final SimpleDateFormat DATE_FORMAT = new SimpleDateFormat("yyyy-MM-dd HH:mm");
-    private static final ExportMode DEFAULT_ACCESS_EXPORT_MODE = ExportMode.SANITIZED_EXPORT;
 
     private final FlowWorkspaceController controller;
     private final ProjectMetadataRepository metadataRepo;
@@ -105,8 +100,6 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
             0, 0, (int) dev.nquangit.corestra.http.ThrottleLimits.MAX_DELAY_MILLIS, 50));
     private final JTextField proxyHostField = new JTextField();
     private final JTextField proxyPortField = new JTextField();
-    private final JComboBox<ExportMode> accessExportModeCombo = EnumLabels.combo(
-            new ExportMode[]{ExportMode.FULL_EXPORT, ExportMode.SANITIZED_EXPORT, ExportMode.EXCLUDE_SECRETS});
     private boolean refreshingSettingsControls;
     private ProfileVariablesPage profileVariablesPage;
     private List<FlowDefinition> countedFlows;
@@ -215,10 +208,6 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
         styleSecondary(timestampsLabel);
         styleSecondary(statsLabel);
         styleSecondary(storageUsageLabel);
-        accessExportModeCombo.setSelectedItem(DEFAULT_ACCESS_EXPORT_MODE);
-        accessExportModeCombo.setToolTipText(Tooltips.text(exportModeDescription(currentAccessExportMode())));
-        accessExportModeCombo.addActionListener(event ->
-                accessExportModeCombo.setToolTipText(Tooltips.text(exportModeDescription(currentAccessExportMode()))));
 
         add(buildContent(), BorderLayout.CENTER);
 
@@ -401,8 +390,6 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
         JPanel project = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         project.add(importProjectBtn);
         project.add(exportProjectBtn);
-        project.add(new JLabel("Secrets:"));
-        project.add(accessExportModeCombo);
         JPanel flows = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         flows.add(importFlowsBtn);
         flows.add(exportFlowsBtn);
@@ -859,16 +846,11 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
         metadataRepo.save(currentMeta);
         refreshTimestamps();
 
-        ExportMode exportMode = currentAccessExportMode();
-        if (exportMode == ExportMode.FULL_EXPORT && !confirmFullAccessExport()) {
-            return;
-        }
-
         currentSettings = settingsRepo.load();
         ProjectDocument doc = currentDocument();
         String json;
         try {
-            json = projectSerializer.serializeProject(doc, exportMode);
+            json = projectSerializer.serializeProject(doc);
         } catch (IllegalArgumentException e) {
             showError("Serialization failed: " + e.getMessage());
             return;
@@ -880,7 +862,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
         chooser.setSelectedFile(new File(defaultName + ".json"));
         if (chooser.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) return;
 
-        writeFile(chooser.getSelectedFile(), json, exportSuccessMessage(exportMode));
+        writeFile(chooser.getSelectedFile(), json, "Project exported successfully. Secrets are included.");
     }
 
     // ── Import ────────────────────────────────────────────────────────────────
@@ -1125,38 +1107,5 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
 
     private void showError(String message) {
         MessageDialogs.showMessageDialog(this, message, "Error", JOptionPane.ERROR_MESSAGE);
-    }
-
-    private ExportMode currentAccessExportMode() {
-        Object selected = accessExportModeCombo.getSelectedItem();
-        return selected instanceof ExportMode exportMode ? exportMode : DEFAULT_ACCESS_EXPORT_MODE;
-    }
-
-    private boolean confirmFullAccessExport() {
-        String message = "This export includes access tokens, cookies, credentials, transform keys "
-                + "and sensitive object IDs from every section.";
-        int choice = MessageDialogs.showConfirmDialog(this, message, "Full Access Export",
-                JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE);
-        return choice == JOptionPane.OK_OPTION;
-    }
-
-    private static String exportSuccessMessage(ExportMode exportMode) {
-        return switch (exportMode) {
-            case FULL_EXPORT -> "Project exported successfully. Secrets are included.";
-            case SANITIZED_EXPORT -> "Project exported successfully. Secrets were redacted.";
-            case EXCLUDE_SECRETS -> "Project exported successfully. Secrets and auth state were left out.";
-            case ENCRYPTED_EXPORT -> "Project exported successfully.";
-        };
-    }
-
-    private static String exportModeDescription(ExportMode exportMode) {
-        return switch (exportMode) {
-            case FULL_EXPORT -> "Keeps every value: tokens, cookies, credentials and keys in flows, Authentication, "
-                    + "Access Testing, Session Handler, watches and settings.";
-            case SANITIZED_EXPORT -> "Replaces secrets with <redacted> in flows, Authentication, Access Testing, "
-                    + "Session Handler and watches.";
-            case EXCLUDE_SECRETS -> "Removes secrets and auth state from every section, keeping the rest.";
-            case ENCRYPTED_EXPORT -> "Encrypted access export is reserved for a future release.";
-        };
     }
 }

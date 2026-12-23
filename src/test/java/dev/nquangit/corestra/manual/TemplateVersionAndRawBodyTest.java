@@ -2,25 +2,17 @@ package dev.nquangit.corestra.manual;
 
 import dev.nquangit.corestra.flow.*;
 import dev.nquangit.corestra.flow.rule.InjectRule;
-import dev.nquangit.corestra.persistence.FlowExportSanitizer;
-import dev.nquangit.corestra.access.security.RedactionService;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Export, Manual import, the Manual editor codec and rendering keep a captured HTTP/2 request line and binary body. */
+/** Manual import, the Manual editor codec and rendering keep a captured HTTP/2 request line and binary body. */
 class TemplateVersionAndRawBodyTest {
     private static final byte[] BINARY = {0, (byte) 0xff, (byte) 0xfe, 'a', 0x7f, (byte) 0x80};
     private static final StoredRequestTemplate H2 = new StoredRequestTemplate("POST", "https", "app.test", 443, "/upload",
             List.of("Content-Type: application/octet-stream", "X-Id: 7"), "\u0000\uFFFD\uFFFDa\u007F\uFFFD", "HTTP/2", BINARY);
-
-    @Test void exportSanitizerKeepsVersionAndBytes() {
-        StoredRequestTemplate out = new FlowExportSanitizer(new RedactionService()).sanitizeRequest(H2, true);
-        assertEquals("HTTP/2", out.httpVersion());
-        assertArrayEquals(BINARY, out.rawBody());
-    }
 
     @Test void manualImportInliningAHeaderKeepsVersionAndBytes() {
         var step = new FlowStep("s", "S", true, "", H2, List.of(), List.of(), List.of(), FlowStep.StepErrorStrategy.FAIL_FLOW);

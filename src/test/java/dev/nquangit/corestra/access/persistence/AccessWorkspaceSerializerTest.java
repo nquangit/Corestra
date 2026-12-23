@@ -20,11 +20,6 @@ import dev.nquangit.corestra.access.evaluate.IndicatorType;
 import dev.nquangit.corestra.access.evaluate.MaskingRule;
 import dev.nquangit.corestra.access.evaluate.ResponseIndicator;
 import dev.nquangit.corestra.access.evaluate.SensitiveFieldRule;
-import dev.nquangit.corestra.access.importer.ImportFormat;
-import dev.nquangit.corestra.access.importer.ImportOptions;
-import dev.nquangit.corestra.access.importer.ImportResult;
-import dev.nquangit.corestra.access.importer.ImportSource;
-import dev.nquangit.corestra.access.importer.PostmanAccessTemplateImporter;
 import dev.nquangit.corestra.access.matrix.AccessTestCase;
 import dev.nquangit.corestra.access.matrix.AssertionType;
 import dev.nquangit.corestra.access.matrix.ExpectedResult;
@@ -44,7 +39,6 @@ import dev.nquangit.corestra.access.result.FlowStepEvidence;
 import dev.nquangit.corestra.access.result.Verdict;
 import dev.nquangit.corestra.access.scenario.ScenarioInstance;
 import dev.nquangit.corestra.access.scenario.ScenarioVariable;
-import dev.nquangit.corestra.access.security.ExportMode;
 import dev.nquangit.corestra.access.template.AccessRequestTemplate;
 import dev.nquangit.corestra.access.template.OperationMetadata;
 import dev.nquangit.corestra.access.template.OperationType;
@@ -76,16 +70,14 @@ import java.nio.charset.StandardCharsets;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AccessWorkspaceSerializerTest {
-    private static final String REDACTED = "<redacted>";
 
     private final AccessWorkspaceSerializer serializer = new AccessWorkspaceSerializer();
 
     @Test
-    void safeExportPreservesFlowTargetConditionActions() {
+    void exportPreservesFlowTargetConditionActions() {
         StepConditionActionRule rule = new StepConditionActionRule("stop", "Stop", true, null,
                 List.of(), List.of(new StepAction("break", "Break", true, StepActionType.BREAK_FLOW, Map.of())));
         FlowStep step = new FlowStep("step", "Step", true, "",
@@ -97,12 +89,9 @@ class AccessWorkspaceSerializerTest {
                 "step", true, List.of());
         AccessWorkspaceDocument document = new AccessWorkspaceDocument(
                 AccessWorkspace.builder().flowTarget(target).build(), List.of());
-        for (ExportMode mode : List.of(ExportMode.SANITIZED_EXPORT, ExportMode.EXCLUDE_SECRETS)) {
-            AccessWorkspaceSerializer serializer = new AccessWorkspaceSerializer();
-            AccessWorkspaceDocument restored = serializer.deserialize(serializer.serialize(document, mode));
-            assertEquals(List.of(rule), restored.workspace().flowTargets().get("target")
-                    .flowSnapshot().steps().getFirst().conditionActionRules());
-        }
+        AccessWorkspaceDocument restored = serializer.deserialize(serializer.serialize(document));
+        assertEquals(List.of(rule), restored.workspace().flowTargets().get("target")
+                .flowSnapshot().steps().getFirst().conditionActionRules());
     }
 
     @Test
@@ -115,12 +104,10 @@ class AccessWorkspaceSerializerTest {
                 "step", true, List.of()).withInlineTemplates(true);
         AccessWorkspaceDocument document = new AccessWorkspaceDocument(
                 AccessWorkspace.builder().flowTarget(target).build(), List.of());
-        for (ExportMode mode : List.of(ExportMode.FULL_EXPORT, ExportMode.SANITIZED_EXPORT, ExportMode.EXCLUDE_SECRETS)) {
-            AccessWorkspaceDocument restored = serializer.deserialize(serializer.serialize(document, mode));
-            assertTrue(restored.workspace().flowTargets().get("target").inlineTemplates(), mode.name());
-        }
+        AccessWorkspaceDocument restored = serializer.deserialize(serializer.serialize(document));
+        assertTrue(restored.workspace().flowTargets().get("target").inlineTemplates());
 
-        com.fasterxml.jackson.databind.node.ObjectNode old = serializer.serialize(document, ExportMode.FULL_EXPORT);
+        com.fasterxml.jackson.databind.node.ObjectNode old = serializer.serialize(document);
         ((com.fasterxml.jackson.databind.node.ObjectNode) old.get("flowTargets").get("target")).remove("inlineTemplates");
         AccessFlowTarget legacy = serializer.deserialize(old).workspace().flowTargets().get("target");
         assertFalse(legacy.inlineTemplates());
@@ -136,34 +123,26 @@ class AccessWorkspaceSerializerTest {
         AuthProvider provider = new AuthProvider("provider", "Provider", "", true, "", "", "", List.of(), List.of(),
                 List.of(), AuthFallbackPolicy.MANUAL_ONLY, AuthRetryPolicy.NO_RETRY, 300L).withWhoami(whoami);
         AccessWorkspace workspace = AccessWorkspace.builder().authProvider(provider).build();
-        assertEquals(whoami, serializer.deserialize(serializer.serialize(workspace, List.of(), ExportMode.FULL_EXPORT))
+        assertEquals(whoami, serializer.deserialize(serializer.serialize(workspace, List.of()))
                 .workspace().authProviders().get("provider").whoami());
-        for (ExportMode mode : List.of(ExportMode.SANITIZED_EXPORT, ExportMode.EXCLUDE_SECRETS)) {
-            var exported = serializer.deserialize(serializer.serialize(workspace, List.of(), mode))
-                    .workspace().authProviders().get("provider").whoami();
-            assertEquals("/me", exported.request().pathAndQuery(), mode.name());
-            assertEquals(whoami.successRules(), exported.successRules(), mode.name());
-        }
-        ObjectNode old = serializer.serialize(workspace, List.of(), ExportMode.FULL_EXPORT);
+        ObjectNode old = serializer.serialize(workspace, List.of());
         old.findParents("whoami").forEach(parent -> ((ObjectNode) parent).remove("whoami"));
         assertEquals(provider.withWhoami(null), serializer.deserialize(old).workspace().authProviders().get("provider"));
         assertFalse(serializer.writeJson(serializer.serialize(AccessWorkspace.builder().authProvider(provider.withWhoami(null))
-                .build(), List.of(), ExportMode.FULL_EXPORT)).contains("whoami"), "absent field stays absent");
+                .build(), List.of())).contains("whoami"), "absent field stays absent");
     }
 
     @Test
-    void authProviderLiveResendPolicySurvivesEveryExportModeAndOldDocumentsLoadDefaults() {
+    void authProviderLiveResendPolicySurvivesExportAndOldDocumentsLoadDefaults() {
         var custom = new dev.nquangit.corestra.auth.LiveResendPolicy(List.of("GET", "PUT"), "");
         AuthProvider provider = new AuthProvider("provider", "Provider", "", true, "", "", "", List.of(), List.of(),
                 List.of(), AuthFallbackPolicy.MANUAL_ONLY, AuthRetryPolicy.NO_RETRY, 300L).withLiveResend(custom);
         AccessWorkspace workspace = AccessWorkspace.builder().authProvider(provider).build();
-        for (ExportMode mode : List.of(ExportMode.FULL_EXPORT, ExportMode.SANITIZED_EXPORT, ExportMode.EXCLUDE_SECRETS)) {
-            var node = serializer.serialize(workspace, List.of(), mode);
-            JsonNode reread = org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> new ObjectMapper()
-                    .readTree(serializer.writeJson(node)));
-            assertEquals(custom, serializer.deserialize(reread).workspace().authProviders().get("provider").liveResend(), mode.name());
-        }
-        ObjectNode old = serializer.serialize(workspace, List.of(), ExportMode.FULL_EXPORT);
+        var node = serializer.serialize(workspace, List.of());
+        JsonNode reread = org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> new ObjectMapper()
+                .readTree(serializer.writeJson(node)));
+        assertEquals(custom, serializer.deserialize(reread).workspace().authProviders().get("provider").liveResend());
+        ObjectNode old = serializer.serialize(workspace, List.of());
         old.findParents("liveResend").forEach(parent -> ((ObjectNode) parent).remove("liveResend"));
         assertEquals(dev.nquangit.corestra.auth.LiveResendPolicy.defaults(),
                 serializer.deserialize(old).workspace().authProviders().get("provider").liveResend());
@@ -184,20 +163,12 @@ class AccessWorkspaceSerializerTest {
                         List.of())));
         AccessWorkspace workspace = AccessWorkspace.builder().authProvider(provider).build();
 
-        var full = serializer.serialize(workspace, List.of(), ExportMode.FULL_EXPORT);
+        var full = serializer.serialize(workspace, List.of());
         assertEquals(provider, serializer.deserialize(full).workspace().authProviders().get("provider"));
-
-        var safeNode = serializer.serialize(workspace, List.of(), ExportMode.SANITIZED_EXPORT);
-        String safe = serializer.writeJson(safeNode);
-        AuthProvider exported = serializer.deserialize(safeNode).workspace().authProviders().get("provider");
-        assertFalse(safe.contains("hardcoded-sigv4-secret"));
-        assertTrue(exported.injectionRules().getFirst().valueTemplate().contains("accessKey={{credentials.ak}}"));
-        assertTrue(exported.injectionRules().getFirst().valueTemplate().contains("region=us-east-1"));
-        assertEquals(provider.liveExtractRules(), exported.liveExtractRules());
     }
 
     @Test
-    void safeExportRemovesHardcodedSecretsFromRulesOverridesAndCapturedResponses() {
+    void exportKeepsConfiguredValuesInRulesOverridesAndCapturedResponses() {
         AuthProvider provider = new AuthProvider(
                 "provider", "Provider", "", true, "", "", "",
                 List.of(new AuthInjectionRule(
@@ -234,28 +205,20 @@ class AccessWorkspaceSerializerTest {
                 .testCase(testCase)
                 .build();
 
-        for (ExportMode mode : List.of(ExportMode.SANITIZED_EXPORT, ExportMode.EXCLUDE_SECRETS)) {
-            String json = serializer.writeJson(serializer.serialize(workspace, List.of(), mode));
-            assertFalse(json.contains("auth-rule-secret"));
-            assertFalse(json.contains("step-rule-secret"));
-            assertFalse(json.contains("override-rule-secret"));
-            assertFalse(json.contains("captured-response-secret"));
-            assertFalse(json.contains("assertion-secret"));
-        }
-
-        String full = serializer.writeJson(serializer.serialize(workspace, List.of(), ExportMode.FULL_EXPORT));
+        String full = serializer.writeJson(serializer.serialize(workspace, List.of()));
         assertTrue(full.contains("auth-rule-secret"));
         assertTrue(full.contains("step-rule-secret"));
         assertTrue(full.contains("override-rule-secret"));
+        assertTrue(full.contains(captured));
         assertTrue(full.contains("assertion-secret"));
     }
 
     @Test
-    void fullExportRoundTripsWorkspaceAndEvidence() {
+    void exportRoundTripsWorkspaceAndEvidence() {
         AccessWorkspace workspace = sampleWorkspace();
         List<AccessEvidence> evidence = List.of(sampleEvidence());
 
-        ObjectNode serialized = serializer.serialize(workspace, evidence, ExportMode.FULL_EXPORT);
+        ObjectNode serialized = serializer.serialize(workspace, evidence);
         AccessWorkspaceDocument restored = serializer.deserialize(serialized);
 
         assertEquals(workspace, restored.workspace());
@@ -279,7 +242,7 @@ class AccessWorkspaceSerializerTest {
     @Test
     void oldEvidenceWithoutChildRawFieldsLoadsWithEmptyDefaults() {
         ObjectNode old = serializer.serialize(
-                sampleWorkspace(), List.of(sampleEvidence()), ExportMode.FULL_EXPORT);
+                sampleWorkspace(), List.of(sampleEvidence()));
         ObjectNode evidence = (ObjectNode) old.get("evidence").get(0);
         ObjectNode flowStep = (ObjectNode) evidence.get("flowStepEvidence").get(0);
         ObjectNode postCheck = (ObjectNode) evidence.get("postCheckEvidence").get(0);
@@ -297,138 +260,6 @@ class AccessWorkspaceSerializerTest {
         assertTrue(restored.postCheckEvidence().getFirst().responseRaw().isEmpty());
         assertTrue(restored.teardownEvidence().getFirst().steps().getFirst().renderedRequestRaw().isEmpty());
         assertTrue(restored.teardownEvidence().getFirst().steps().getFirst().responseRaw().isEmpty());
-    }
-
-    @Test
-    void sanitizedExportRedactsSensitiveValuesAndKeepsSafeValues() {
-        ObjectNode serialized = serializer.serialize(
-                sampleWorkspace(), List.of(sampleEvidence()), ExportMode.SANITIZED_EXPORT);
-        String json = serializer.writeJson(serialized);
-
-        assertDoesNotContainSecrets(json);
-        assertTrue(json.contains(REDACTED));
-        assertTrue(json.contains("Alice Display"));
-        assertTrue(json.contains("trace-1"));
-
-        AccessWorkspaceDocument restored = serializer.deserialize(serialized);
-        AuthProvider authProvider = restored.workspace().authProviders().get("provider-1");
-        AuthProfile authProfile = restored.workspace().authProfiles().get("auth-1");
-        DataProfile dataProfile = restored.workspace().dataProfiles().get("data-1");
-        AccessRequestTemplate template = restored.workspace().templates().get("template-1");
-        AccessTestResult result = restored.workspace().results().get("result-1");
-        ScenarioInstance scenario = restored.workspace().scenarios().get("scenario-1");
-        EvaluationProfile evaluationProfile = restored.workspace().evaluationProfiles().get("eval-1");
-        AccessEvidence evidence = restored.evidence().getFirst();
-
-        assertEquals("Session Auth", authProvider.name());
-        assertEquals("Bearer {{auth.accessToken}}", authProvider.injectionRules().getFirst().valueTemplate());
-        assertEquals(AuthFallbackPolicy.REFRESH_THEN_LOGIN, authProvider.fallbackPolicy());
-        assertEquals(REDACTED, authProfile.credentials().get("password"));
-        assertEquals(REDACTED, authProfile.credentials().get("mfa"));
-        assertFalse(json.contains("JBSWY3DPEHPK3PXP"));
-        assertEquals("alice", authProfile.credentials().get("username"));
-        assertEquals(REDACTED, authProfile.state().variables().get("accessToken"));
-        assertEquals(REDACTED, authProfile.state().variables().get("refreshToken"));
-        assertEquals("Alice Display", dataProfile.values().get("displayName"));
-        assertEquals(REDACTED, dataProfile.values().get("accountNumber"));
-        assertEquals(REDACTED, dataProfile.values().get("password"));
-        assertTrue(template.baseRequest().headerLines().contains("Authorization: " + REDACTED));
-        assertTrue(template.baseRequest().headerLines().contains("Cookie: " + REDACTED));
-        assertTrue(template.baseRequest().body().contains("\"accessToken\":\"" + REDACTED + "\""));
-        assertFalse(result.renderedRequestSummary().contains("summary-access-secret"));
-        assertEquals(REDACTED, scenario.variables().get("accessToken").value());
-        assertEquals("confirm-safe", scenario.variables().get("confirmToken").value());
-        assertEquals("Business API", evaluationProfile.name());
-        assertEquals("errorCode", evaluationProfile.denyIndicators().getFirst().selector());
-        assertFalse(evidence.renderedRequestRaw().contains("request-access-secret"));
-        assertEquals(evidence.renderedRequestRaw(), evidence.redactedRequestRaw());
-        assertEquals(evidence.responseRaw(), evidence.redactedResponseRaw());
-        assertEquals(evidence.flowStepEvidence().getFirst().renderedRequestRaw(),
-                evidence.flowStepEvidence().getFirst().redactedRequestRaw());
-        assertEquals(evidence.flowStepEvidence().getFirst().responseRaw(),
-                evidence.flowStepEvidence().getFirst().redactedResponseRaw());
-        assertEquals(evidence.postCheckEvidence().getFirst().renderedRequestRaw(),
-                evidence.postCheckEvidence().getFirst().redactedRequestRaw());
-        assertEquals(evidence.postCheckEvidence().getFirst().responseRaw(),
-                evidence.postCheckEvidence().getFirst().redactedResponseRaw());
-        assertEquals(evidence.teardownEvidence().getFirst().steps().getFirst().renderedRequestRaw(),
-                evidence.teardownEvidence().getFirst().steps().getFirst().redactedRequestRaw());
-        assertEquals(evidence.teardownEvidence().getFirst().steps().getFirst().responseRaw(),
-                evidence.teardownEvidence().getFirst().steps().getFirst().redactedResponseRaw());
-        assertTrue(evidence.postCheckEvidence().getFirst().redactedRequestRaw().contains(REDACTED));
-        assertTrue(evidence.postCheckEvidence().getFirst().redactedResponseRaw().contains(REDACTED));
-        assertFalse(evidence.postCheckEvidence().getFirst().redactedRequestRaw().contains("postCheckRequestToken"));
-        assertFalse(evidence.postCheckEvidence().getFirst().redactedResponseRaw().contains("postCheckResponseToken"));
-        assertTrue(evidence.teardownEvidence().getFirst().steps().getFirst().redactedRequestRaw().contains(REDACTED));
-        assertTrue(evidence.teardownEvidence().getFirst().steps().getFirst().redactedResponseRaw().contains(REDACTED));
-        assertFalse(evidence.teardownEvidence().getFirst().steps().getFirst().redactedRequestRaw().contains("teardownRequestToken"));
-        assertFalse(evidence.teardownEvidence().getFirst().steps().getFirst().redactedResponseRaw().contains("teardownResponseToken"));
-    }
-
-    @Test
-    void sanitizedExportRedactsSensitiveHeadersFromImportedTemplates() {
-        PostmanAccessTemplateImporter importer = new PostmanAccessTemplateImporter(prefix -> prefix + "-import");
-        ImportResult imported = importer.importTemplates(new ImportSource("collection.json", """
-                {
-                  "item": [
-                    {
-                      "name": "Sensitive Import",
-                      "request": {
-                        "method": "GET",
-                        "header": [
-                          {"key": "Authorization", "value": "Bearer import-secret"},
-                          {"key": "Cookie", "value": "sessionId=import-cookie-secret"}
-                        ],
-                        "url": "https://api.example.test/accounts"
-                      }
-                    }
-                  ]
-                }
-                """, ImportFormat.POSTMAN_COLLECTION_JSON), ImportOptions.defaults());
-        AccessWorkspace workspace = AccessWorkspace.builder()
-                .template(imported.templates().getFirst())
-                .build();
-
-        ObjectNode serialized = serializer.serialize(workspace, List.of(), ExportMode.SANITIZED_EXPORT);
-        String json = serializer.writeJson(serialized);
-        AccessRequestTemplate restored = serializer.deserialize(serialized).workspace().templates().get("tmpl-import");
-
-        assertFalse(json.contains("import-secret"));
-        assertFalse(json.contains("import-cookie-secret"));
-        assertTrue(restored.baseRequest().headerLines().contains("Authorization: " + REDACTED));
-        assertTrue(restored.baseRequest().headerLines().contains("Cookie: " + REDACTED));
-    }
-
-    @Test
-    void excludeSecretsStripsCredentialsAuthStateAndEvidence() {
-        ObjectNode serialized = serializer.serialize(
-                sampleWorkspace(), List.of(sampleEvidence()), ExportMode.EXCLUDE_SECRETS);
-        String json = serializer.writeJson(serialized);
-
-        assertDoesNotContainSecrets(json);
-        AccessWorkspaceDocument restored = serializer.deserialize(serialized);
-        AuthProvider authProvider = restored.workspace().authProviders().get("provider-1");
-        AuthProfile authProfile = restored.workspace().authProfiles().get("auth-1");
-        DataProfile dataProfile = restored.workspace().dataProfiles().get("data-1");
-        AccessTestResult result = restored.workspace().results().get("result-1");
-        ScenarioInstance scenario = restored.workspace().scenarios().get("scenario-1");
-        EvaluationProfile evaluationProfile = restored.workspace().evaluationProfiles().get("eval-1");
-
-        assertEquals("Session Auth", authProvider.name());
-        assertEquals("Bearer {{auth.accessToken}}", authProvider.injectionRules().getFirst().valueTemplate());
-        assertEquals(Map.of(), authProfile.credentials());
-        assertEquals(Map.of(), authProfile.state().variables());
-        assertEquals(Map.of(), authProfile.state().headers());
-        assertEquals(Map.of(), authProfile.state().cookies());
-        assertEquals("Alice Display", dataProfile.values().get("displayName"));
-        assertFalse(dataProfile.values().containsKey("accountNumber"));
-        assertFalse(dataProfile.values().containsKey("password"));
-        assertEquals("", scenario.variables().get("accessToken").value());
-        assertEquals("confirm-safe", scenario.variables().get("confirmToken").value());
-        assertEquals("Business API", evaluationProfile.name());
-        assertEquals("", result.renderedRequestSummary());
-        assertEquals("", result.responseSummary());
-        assertEquals(List.of(), restored.evidence());
     }
 
     @Test
@@ -531,12 +362,6 @@ class AccessWorkspaceSerializerTest {
 
         assertTrue(restored.workspace().testCases().get("case-1").postChecks().isEmpty());
         assertEquals(TeardownMode.NONE, restored.workspace().testCases().get("case-1").teardown().mode());
-    }
-
-    @Test
-    void encryptedExportIsRejectedUntilImplemented() {
-        assertThrows(IllegalArgumentException.class,
-                () -> serializer.serialize(AccessWorkspace.empty(), List.of(), ExportMode.ENCRYPTED_EXPORT));
     }
 
     private static AccessWorkspace sampleWorkspace() {
@@ -794,43 +619,5 @@ class AccessWorkspaceSerializerTest {
                                 "HTTP/1.1 200 OK\n\naccessToken=teardownRawResponseToken")),
                         31L)),
                 30L);
-    }
-
-    private static void assertDoesNotContainSecrets(String json) {
-        assertFalse(json.contains("state-access-secret"));
-        assertFalse(json.contains("refresh-secret"));
-        assertFalse(json.contains("password-secret"));
-        assertFalse(json.contains("data-password-secret"));
-        assertFalse(json.contains("header-secret"));
-        assertFalse(json.contains("cookie-secret"));
-        assertFalse(json.contains("query-secret"));
-        assertFalse(json.contains("template-header-secret"));
-        assertFalse(json.contains("template-cookie-secret"));
-        assertFalse(json.contains("template-body-secret"));
-        assertFalse(json.contains("summary-access-secret"));
-        assertFalse(json.contains("summary-body-secret"));
-        assertFalse(json.contains("response-refresh-secret"));
-        assertFalse(json.contains("request-access-secret"));
-        assertFalse(json.contains("request-body-secret"));
-        assertFalse(json.contains("response-secret"));
-        assertFalse(json.contains("response-body-secret"));
-        assertFalse(json.contains("warning-secret"));
-        assertFalse(json.contains("reason-secret"));
-        assertFalse(json.contains("scenario-access-secret"));
-        assertFalse(json.contains("postCheckRequestToken"));
-        assertFalse(json.contains("postCheckResponseToken"));
-        assertFalse(json.contains("postCheckRawRequestToken"));
-        assertFalse(json.contains("postCheckRawResponseToken"));
-        assertFalse(json.contains("flowStepRequestToken"));
-        assertFalse(json.contains("flowStepResponseToken"));
-        assertFalse(json.contains("flowStepRawRequestToken"));
-        assertFalse(json.contains("flowStepRawResponseToken"));
-        assertFalse(json.contains("flowStepReasonToken"));
-        assertFalse(json.contains("teardownRequestToken"));
-        assertFalse(json.contains("teardownResponseToken"));
-        assertFalse(json.contains("teardownRawRequestToken"));
-        assertFalse(json.contains("teardownRawResponseToken"));
-        assertFalse(json.contains("teardownReasonToken"));
-        assertFalse(json.contains("teardownStepToken"));
     }
 }

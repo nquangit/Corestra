@@ -337,7 +337,7 @@ Response binary vẫn extract từ bytes gốc. Ví dụ giữ rule **Response �
 
 Template request được chỉnh dưới dạng text. Không convert binary response qua `bodyToString` để tính base64. Xem [Binary body](BINARY_BODY.md).
 
-Manual flows (request/template, rule, step order và route override) được lưu trong Burp project riêng với Flowise và đi cùng **Project import/export**. Export sanitized/exclude-secrets áp dụng cả manual flows. Project cũ chưa có chúng vẫn mở bình thường.
+Manual flows (request/template, rule, step order và route override) được lưu trong Burp project riêng với Flowise và đi cùng **Project import/export**. Project cũ chưa có chúng vẫn mở bình thường.
 
 Variables, session binding và lịch sử chạy manual chỉ ở RAM, không nằm trong project configuration; mở lại project cần nạp/chạy lại runtime. **Flow Log** riêng của workspace bị chặn ở 1.000 entry và 32 MiB raw HTTP text; entry cũ bị loại hoặc payload quá lớn được ghi rõ là omitted. Editor được dùng lại giữa các manual flow và hai chế độ xem, không tạo thêm native editor cho từng lần mở.
 

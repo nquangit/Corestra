@@ -17,7 +17,6 @@ import dev.nquangit.corestra.access.matrix.SetupMode;
 import dev.nquangit.corestra.access.postcheck.PostCheckAuthBinding;
 import dev.nquangit.corestra.access.race.RaceAuthMode;
 import dev.nquangit.corestra.access.race.RaceScenarioMode;
-import dev.nquangit.corestra.access.security.ExportMode;
 import dev.nquangit.corestra.access.teardown.TeardownAuthBinding;
 import dev.nquangit.corestra.access.teardown.TeardownMode;
 import dev.nquangit.corestra.access.template.OperationType;
@@ -59,7 +58,7 @@ class EnumLabelsTest {
                 ExpectedResult.class, MatrixGenerationStrategy.class, SetupMode.class, SetupAuthBinding.class,
                 ScenarioPolicy.class, TeardownMode.class, TeardownAuthBinding.class, PostCheckAuthBinding.class,
                 RaceScenarioMode.class, RaceAuthMode.class, AccessTargetType.class, FlowTargetRunMode.class,
-                OperationType.class, ImportFormat.class, ExportMode.class, AggregationPlan.Mode.class,
+                OperationType.class, ImportFormat.class, AggregationPlan.Mode.class,
                 WatchObservation.Source.class, WatchObservation.ValueType.class, WatchExpectation.Type.class,
                 WatchResult.Status.class, WatchResult.Verdict.class);
         for (Class<? extends Enum<?>> type : covered) {

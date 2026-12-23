@@ -1,6 +1,5 @@
 package dev.nquangit.corestra.persistence;
 
-import dev.nquangit.corestra.access.security.RedactionService;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
@@ -33,23 +32,6 @@ class AwsSigV4PersistenceTest {
         assertEquals(InjectRule.Target.REQUEST_AWS_SIGV4, rule.target());
         assertEquals(TEMPLATE_CONFIG, rule.staticValue());
         assertEquals(List.of("credentials.awsAccessKey", "credentials.awsSecretKey"), rule.referencedVariableKeys());
-    }
-
-    @Test
-    void exportRedactsOnlyLiteralSigV4CredentialsAndKeepsTheRest() {
-        FlowExportSanitizer sanitizer = new FlowExportSanitizer(new RedactionService());
-        String literal = "accessKey=AKIAEXAMPLE\nsecretKey=wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY\n"
-                + "sessionToken=FwoGZXIvYXdzEXAMPLETOKEN\nregion=eu-west-1\nservice=s3\npayload=unsigned";
-        for (boolean exclude : List.of(false, true)) {
-            FlowDefinition sanitized = sanitizer.sanitizeFlow(flow(literal), exclude);
-            String value = sanitized.steps().getFirst().injectRules().getFirst().staticValue();
-            assertFalse(value.contains("wJalrXUtnFEMI"), value);
-            assertFalse(value.contains("EXAMPLETOKEN"), value);
-            assertTrue(value.contains("region=eu-west-1\nservice=s3\npayload=unsigned"), value);
-            assertEquals(sanitized, serializer.deserialize(serializer.serialize(List.of(sanitized))).getFirst());
-            assertEquals(TEMPLATE_CONFIG, sanitizer.sanitizeFlow(flow(TEMPLATE_CONFIG), exclude)
-                    .steps().getFirst().injectRules().getFirst().staticValue(), "placeholders are kept");
-        }
     }
 
     private static FlowDefinition flow(String config) {

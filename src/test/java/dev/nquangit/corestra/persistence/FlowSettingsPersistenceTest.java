@@ -1,7 +1,6 @@
 package dev.nquangit.corestra.persistence;
 
 import dev.nquangit.corestra.access.flow.FlowTargetHasher;
-import dev.nquangit.corestra.access.security.RedactionService;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowRuleSet;
 import dev.nquangit.corestra.flow.FlowStep;
@@ -82,24 +81,6 @@ class FlowSettingsPersistenceTest {
         assertTrue(restored.rules().isEmpty());
         assertTrue(restored.rules().excludedSteps().isEmpty());
         assertTrue(restored.rules().sharedConditionActionRules().isEmpty());
-    }
-
-    @Test
-    void exportRedactsSharedInjectValuesAndDefaultVariableValues() {
-        FlowExportSanitizer sanitizer = new FlowExportSanitizer(new RedactionService());
-        var sharedConditionAction = conditionAction("shared-condition", true);
-        FlowDefinition flow = flow(new FlowRuleSet(List.of(),
-                List.of(header("auth", "Authorization", "Bearer eyJhbGciOiJIUzI1NiJ9.e30.secret"), header("tpl", "X-T", "{{token}}")),
-                null, Map.of("apiKey", "sk_live_abcdef123456", "ref", "{{credentials.password}}"),
-                List.of(), null, List.of(sharedConditionAction)), step("s"));
-        for (boolean exclude : List.of(false, true)) {
-            FlowRuleSet rules = sanitizer.sanitizeFlow(flow, exclude).rules();
-            assertFalse(rules.sharedInjectRules().getFirst().staticValue().contains("secret"));
-            assertEquals("{{token}}", rules.sharedInjectRules().get(1).staticValue());
-            assertFalse(rules.defaultVariables().get("apiKey").contains("abcdef"));
-            assertEquals("{{credentials.password}}", rules.defaultVariables().get("ref"));
-            assertEquals(List.of(sharedConditionAction), rules.sharedConditionActionRules());
-        }
     }
 
     @Test

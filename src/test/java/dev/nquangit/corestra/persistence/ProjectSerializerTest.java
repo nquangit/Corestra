@@ -19,7 +19,6 @@ import dev.nquangit.corestra.access.result.Verdict;
 import dev.nquangit.corestra.access.runner.AccessPlanSummary;
 import dev.nquangit.corestra.access.scenario.ScenarioInstance;
 import dev.nquangit.corestra.access.scenario.ScenarioVariable;
-import dev.nquangit.corestra.access.security.ExportMode;
 import dev.nquangit.corestra.access.template.AccessRequestTemplate;
 import dev.nquangit.corestra.access.template.OperationMetadata;
 import dev.nquangit.corestra.access.workspace.AccessWorkspace;
@@ -88,42 +87,7 @@ class ProjectSerializerTest {
     }
 
     @Test
-    void serializeProjectDefaultSanitizesAccessWorkspaceAndEvidence() {
-        ProjectMetadata meta = new ProjectMetadata("MyProj", "desc", "alice", "note", 1000L, 2000L);
-        AccessWorkspace workspace = accessWorkspace();
-        List<AccessEvidence> evidence = List.of(accessEvidence());
-        ProjectDocument doc = new ProjectDocument(1, meta, List.of(sampleFlow("flow-1", "Login")),
-                workspace,
-                evidence,
-                summary(),
-                Map.of("case-1", draft("Finding with accessToken=access-secret")));
-
-        String json = serializer.serializeProject(doc);
-        ProjectDocument restored = serializer.deserializeProject(json);
-
-        assertTrue(json.contains("\"access\""));
-        assertFalse(json.contains("access-secret"));
-        assertFalse(json.contains("password-secret"));
-        assertFalse(json.contains("cookie-secret"));
-        assertEquals("<redacted>", restored.accessWorkspace()
-                .authProfiles().get("auth-1").state().variables().get("accessToken"));
-        assertEquals("<redacted>", restored.accessWorkspace()
-                .authProfiles().get("auth-1").credentials().get("password"));
-        assertEquals("Alice Display", restored.accessWorkspace()
-                .dataProfiles().get("data-1").values().get("displayName"));
-        assertEquals("Session Auth", restored.accessWorkspace()
-                .authProviders().get("provider-1").name());
-        assertEquals("Access test", restored.accessWorkspace().testCases().get("case-1").name());
-        assertEquals(Verdict.OK, restored.accessWorkspace().results().get("result-1").verdict());
-        assertTrue(restored.accessWorkspace().scenarios().isEmpty());
-        assertEquals(1, restored.accessEvidence().size());
-        assertTrue(restored.accessEvidence().getFirst().redactedRequestRaw().contains("<redacted>"));
-        assertEquals(summary(), restored.latestAccessPlanSummary().orElseThrow());
-        assertTrue(restored.accessReportDrafts().get("case-1").markdown().contains("<redacted>"));
-    }
-
-    @Test
-    void serializeProjectFullExportKeepsAccessProjectStateAndSecrets() {
+    void serializeProjectKeepsAccessProjectStateAndSecrets() {
         ProjectMetadata meta = new ProjectMetadata("MyProj", "desc", "alice", "note", 1000L, 2000L);
         ProjectDocument doc = new ProjectDocument(1, meta, List.of(),
                 accessWorkspace(),
@@ -131,7 +95,7 @@ class ProjectSerializerTest {
                 summary(),
                 Map.of("case-1", draft("Finding with accessToken=access-secret")));
 
-        String json = serializer.serializeProject(doc, ExportMode.FULL_EXPORT);
+        String json = serializer.serializeProject(doc);
         ProjectDocument restored = serializer.deserializeProject(json);
 
         assertTrue(json.contains("access-secret"));
@@ -161,18 +125,15 @@ class ProjectSerializerTest {
         ProjectDocument doc = new ProjectDocument(1, new ProjectMetadata("P", "", "", "", 1L, 2L),
                 ProjectSettings.defaults(), List.of(), AccessWorkspace.empty().withAuthProvider(provider),
                 List.of(), null, Map.of(), List.of(session));
-        for (ExportMode mode : List.of(ExportMode.FULL_EXPORT, ExportMode.SANITIZED_EXPORT, ExportMode.EXCLUDE_SECRETS)) {
-            ProjectDocument restored = serializer.deserializeProject(serializer.serializeProject(doc, mode));
-            assertEquals(providerPolicy, restored.accessWorkspace().authProviders().get("provider-lr").liveResend(),
-                    mode.name());
-            assertEquals(sessionPolicy, restored.sessionProfiles().stream()
-                    .filter(profile -> profile.id().equals("session-lr")).findFirst().orElseThrow()
-                    .authConfig().liveResend(), mode.name());
-        }
+        ProjectDocument restored = serializer.deserializeProject(serializer.serializeProject(doc));
+        assertEquals(providerPolicy, restored.accessWorkspace().authProviders().get("provider-lr").liveResend());
+        assertEquals(sessionPolicy, restored.sessionProfiles().stream()
+                .filter(profile -> profile.id().equals("session-lr")).findFirst().orElseThrow()
+                .authConfig().liveResend());
     }
 
     @Test
-    void serializeProjectDefaultSanitizesSessionState() {
+    void serializeProjectKeepsSessionState() {
         ProjectMetadata meta = new ProjectMetadata("MyProj", "desc", "alice", "note", 1000L, 2000L);
         ProjectDocument doc = new ProjectDocument(
                 1,
@@ -188,34 +149,6 @@ class ProjectSerializerTest {
         String json = serializer.serializeProject(doc);
         ProjectDocument restored = serializer.deserializeProject(json);
 
-        assertTrue(json.contains("\"sessions\""));
-        assertFalse(json.contains("session-secret"));
-        assertFalse(json.contains("plain-session-secret"));
-        SessionProfile restoredProfile = restored.sessionProfiles().stream()
-                .filter(profile -> profile.id().equals("session-1"))
-                .findFirst()
-                .orElseThrow();
-        assertEquals("<redacted>", restoredProfile.state().values().get("accessToken"));
-        assertEquals("<redacted>", restoredProfile.state().values().get("plainValue"));
-    }
-
-    @Test
-    void serializeProjectFullExportKeepsSessionState() {
-        ProjectMetadata meta = new ProjectMetadata("MyProj", "desc", "alice", "note", 1000L, 2000L);
-        ProjectDocument doc = new ProjectDocument(
-                1,
-                meta,
-                ProjectSettings.defaults(),
-                List.of(),
-                AccessWorkspace.empty(),
-                List.of(),
-                null,
-                Map.of(),
-                sessionProfiles());
-
-        String json = serializer.serializeProject(doc, ExportMode.FULL_EXPORT);
-        ProjectDocument restored = serializer.deserializeProject(json);
-
         assertTrue(json.contains("session-secret"));
         assertTrue(json.contains("plain-session-secret"));
         SessionProfile restoredProfile = restored.sessionProfiles().stream()
@@ -228,7 +161,7 @@ class ProjectSerializerTest {
     }
 
     @Test
-    void safeProjectExportSanitizesTopLevelFlowsAndSessionInjectionRules() {
+    void projectExportKeepsTopLevelFlowAndSessionInjectionValues() {
         InjectRule injectRule = new InjectRule(
                 "inject", "Hardcoded auth", true, InjectRule.Target.REQUEST_HEADER, "X-Flow-Credential",
                 InjectRule.ValueSourceType.STATIC, "", "top-flow-secret",
@@ -257,16 +190,7 @@ class ProjectSerializerTest {
                 1, new ProjectMetadata("Safe", "", "", "", 1L, 1L), ProjectSettings.defaults(),
                 List.of(flow), AccessWorkspace.empty(), List.of(), null, Map.of(), List.of(session));
 
-        for (ExportMode mode : List.of(ExportMode.SANITIZED_EXPORT, ExportMode.EXCLUDE_SECRETS)) {
-            String json = serializer.serializeProject(document, mode);
-            assertFalse(json.contains("top-flow-secret"));
-            assertFalse(json.contains("request-secret"));
-            assertFalse(json.contains("body-secret"));
-            assertFalse(json.contains("captured-secret"));
-            assertFalse(json.contains("session-rule-secret"));
-        }
-
-        String full = serializer.serializeProject(document, ExportMode.FULL_EXPORT);
+        String full = serializer.serializeProject(document);
         assertTrue(full.contains("top-flow-secret"));
         assertTrue(full.contains("request-secret"));
         assertTrue(full.contains("body-secret"));
@@ -329,7 +253,7 @@ class ProjectSerializerTest {
     void deserializeProjectPreservesMatrixResultsEvidenceButIgnoresScenarios() throws Exception {
         String accessJson = new ObjectMapper().writeValueAsString(
                 new AccessWorkspaceSerializer().serialize(
-                        accessWorkspace(), List.of(accessEvidence()), ExportMode.FULL_EXPORT));
+                        accessWorkspace(), List.of(accessEvidence())));
         String json = """
                 {
                   "schemaVersion": 1,

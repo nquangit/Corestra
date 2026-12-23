@@ -2,7 +2,6 @@ package dev.nquangit.corestra.persistence;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import dev.nquangit.corestra.access.security.ExportMode;
 import dev.nquangit.corestra.access.flow.AccessFlowTarget;
 import dev.nquangit.corestra.access.workspace.AccessWorkspace;
 import dev.nquangit.corestra.access.persistence.AccessWorkspaceDocument;
@@ -19,7 +18,7 @@ class RequestSendModePersistenceTest {
     private final FlowSerializer serializer = new FlowSerializer();
 
     @Test
-    void oldFlowsInheritAndExplicitRoutesRoundTripInEachProjectExportMode() {
+    void oldFlowsInheritAndExplicitRoutesRoundTripInProjectExport() {
         for (HttpSendMode mode : new HttpSendMode[]{null, HttpSendMode.STANDARD, HttpSendMode.PROXY_PIPELINE}) {
             FlowDefinition flow = flow(step().withSendModeOverride(mode));
             String json = serializer.serialize(List.of(flow));
@@ -30,13 +29,11 @@ class RequestSendModePersistenceTest {
                     "step", true, List.of());
             ProjectDocument project = new ProjectDocument(1, ProjectMetadata.createNew(), List.of(flow),
                     new AccessWorkspaceDocument(AccessWorkspace.builder().flowTarget(target).build(), List.of()));
-            for (ExportMode exportMode : List.of(ExportMode.FULL_EXPORT, ExportMode.SANITIZED_EXPORT, ExportMode.EXCLUDE_SECRETS)) {
-                ProjectDocument imported = projectSerializer.deserializeProject(projectSerializer.serializeProject(project, exportMode));
-                FlowStep restored = imported.flows().getFirst().steps().getFirst();
-                assertEquals(mode, imported.accessWorkspace().flowTargets().get("target")
-                        .flowSnapshot().steps().getFirst().sendModeOverride());
-                assertEquals(mode, restored.sendModeOverride(), "Route survives " + exportMode);
-            }
+            ProjectDocument imported = projectSerializer.deserializeProject(projectSerializer.serializeProject(project));
+            FlowStep restored = imported.flows().getFirst().steps().getFirst();
+            assertEquals(mode, imported.accessWorkspace().flowTargets().get("target")
+                    .flowSnapshot().steps().getFirst().sendModeOverride());
+            assertEquals(mode, restored.sendModeOverride(), "Route survives export");
         }
     }
 

@@ -2,14 +2,12 @@ package dev.nquangit.corestra.access.security;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.regex.Pattern;
 
 /**
- * Applies simple key-based redaction to values, maps, and header lines.
+ * Applies simple key-based redaction to values and header lines.
  */
 public final class RedactionService {
     private static final String DEFAULT_REPLACEMENT = "<redacted>";
@@ -64,22 +62,6 @@ public final class RedactionService {
      */
     public boolean isSensitiveKey(String key) {
         return keyMatcher.isSensitive(key);
-    }
-
-    /**
-     * Redacts all sensitive entries in a map.
-     *
-     * @param values values to redact
-     * @return immutable redacted map
-     */
-    public Map<String, String> redactMap(Map<String, String> values) {
-        Objects.requireNonNull(values, "values");
-        if (values.isEmpty()) {
-            return Map.of();
-        }
-        LinkedHashMap<String, String> redacted = new LinkedHashMap<>();
-        values.forEach((key, value) -> redacted.put(key, redactValue(key, value)));
-        return Map.copyOf(redacted);
     }
 
     /**
