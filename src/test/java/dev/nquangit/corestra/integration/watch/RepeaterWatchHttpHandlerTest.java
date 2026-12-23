@@ -80,6 +80,7 @@ class RepeaterWatchHttpHandlerTest {
                 case "annotations" -> a.length == 2 ? a[1] : a.length == 4 ? a[3] : null;
                 default -> null;
             });
+            case "spoofResponse" -> proxy(RequestToBeSentAction.class, (q, n, b) -> n.getName().equals("action") ? RequestAction.SPOOF_RESPONSE : null);
             case "responseResult" -> proxy(ResponseReceivedAction.class, (q, n, b) -> switch (n.getName()) {
                 case "response" -> a[0];
                 case "annotations" -> a.length == 2 ? a[1] : null;
@@ -363,7 +364,7 @@ class RepeaterWatchHttpHandlerTest {
 
         RequestToBeSentAction action = handler.handleHttpRequestToBeSent(live(44, ToolType.REPEATER, "POST", "/transfer", List.of(), ""));
 
-        assertEquals(RequestAction.DROP, action.action());
+        assertEquals(RequestAction.SPOOF_RESPONSE, action.action());
         assertEquals(0, handler.pendingCount());
         assertTrue(errors.stream().anyMatch(e -> e.contains("not sent")), errors.toString());
     }

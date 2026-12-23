@@ -46,9 +46,10 @@ final class TriggerInputsPanel extends JPanel {
         data.setName("triggerDataProfile");
         status.setName("triggerInputStatus");
         analyze.setName("triggerCheckInputs");
-        auth.setPreferredSize(new Dimension(180, auth.getPreferredSize().height));
-        data.setPreferredSize(new Dimension(180, data.getPreferredSize().height));
-        auth.setToolTipText("Optional source of credentials.* and unexpired auth.* values. Does not log in or inject a session automatically.");
+        auth.setPreferredSize(new Dimension(240, auth.getPreferredSize().height));
+        data.setPreferredSize(new Dimension(240, data.getPreferredSize().height));
+        auth.setToolTipText("Optional source of credentials.* and unexpired auth.* values. Does not log in or inject a session automatically."
+                + "\nSame user as the session: found on every run; needs the session switch below.");
         data.setToolTipText("Optional source of data.* values. Its owner does not select or change the actor/session.");
         // Auth, Data and the actions on their own rows: fits the ~450 px Flowise left column.
         JPanel authRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 0));
@@ -91,12 +92,22 @@ final class TriggerInputsPanel extends JPanel {
         reload(step == null ? TriggerInputBindings.none() : step.triggerRule().inputBindings());
     }
 
+    /** The session switch was clicked: on = follow the session unless a profile was picked, off = nothing to follow. */
+    void sessionSwitched(boolean on) {
+        TriggerInputBindings now = bindings();
+        if (on && now.authProfileId().isEmpty()) reload(now.withAuthProfile(TriggerInputBindings.SAME_USER));
+        else if (!on && now.sameUserAsSession()) reload(now.withAuthProfile(""));
+    }
+
     private void reload(TriggerInputBindings saved) {
         refreshing = true;
         try {
             exclusions = saved.excludedTargetRuleIds();
             auth.removeAllItems(); data.removeAllItems();
             auth.addItem(new Choice("", "None")); data.addItem(new Choice("", "None"));
+            if (saved.sameUserAsSession() || step != null && step.triggerRule().inheritSession()) {
+                auth.addItem(new Choice(TriggerInputBindings.SAME_USER, "Same user as the session"));
+            }
             if (access != null) {
                 access.authProfiles().forEach(p -> auth.addItem(new Choice(p.id(), p.name() + (p.enabled() ? "" : " [disabled]"))));
                 access.dataProfiles().forEach(p -> data.addItem(new Choice(p.id(), p.name() + (p.enabled() ? "" : " [disabled]"))));
@@ -129,8 +140,9 @@ final class TriggerInputsPanel extends JPanel {
             }
         }
         FlowDefinition effective = TriggerInputService.applyTargetExclusions(flow, matched, bindings());
-        return TriggerInputService.analyze(effective, matched, stop, inputs.resolve(bindings()),
-                inputs.requestSessionVariables(rule));
+        var atRunTime = new java.util.HashSet<>(inputs.requestSessionVariables(rule));
+        if (bindings().sameUserAsSession()) atRunTime.addAll(inputs.sameUserVariables());
+        return TriggerInputService.analyze(effective, matched, stop, inputs.resolve(bindings()), atRunTime);
     }
 
     private void updateStatus() {

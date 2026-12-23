@@ -418,7 +418,7 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
         String body = "Corestra: " + what + " (" + reason + ")\n"
                 + "The request was not sent. Sessions view (rail) shows the session; Log has the details.\n";
         return "HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/plain; charset=utf-8\r\n"
-                + "X-Corestra-Blocked: " + (what + " (" + reason + ")").replaceAll("[\\r\\n]+", " ") + "\r\n"
+                + StoppedResponse.HEADER + ": " + (what + " (" + reason + ")").replaceAll("[\\r\\n]+", " ") + "\r\n"
                 + "Content-Length: " + body.getBytes(java.nio.charset.StandardCharsets.UTF_8).length + "\r\n\r\n" + body;
     }
 
@@ -614,7 +614,7 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
             // The initiating request may be a copy, and AutoTrigger removes the proxy marker
             // before transmission. Only requests admitted here may update live session state.
             SessionRequestMarker marker = takeGeneration(responseReceived.messageId());
-            if (closed || marker == null || livePaused.getAsBoolean()) {
+            if (closed || marker == null || livePaused.getAsBoolean() || StoppedResponse.is(responseReceived)) {
                 return ResponseReceivedAction.continueWith(responseReceived);
             }
             HttpRequest initiating = responseReceived.initiatingRequest();

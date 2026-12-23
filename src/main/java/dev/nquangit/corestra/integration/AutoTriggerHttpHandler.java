@@ -36,6 +36,7 @@ import dev.nquangit.corestra.flow.TriggerAggregation;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.flow.StepTriggerRule;
+import dev.nquangit.corestra.flow.TriggerInputBindings;
 import dev.nquangit.corestra.flow.control.StepActionStatus;
 import dev.nquangit.corestra.flow.control.StepActionType;
 import dev.nquangit.corestra.flow.rule.ExtractRule;
@@ -251,22 +252,22 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
                     return RequestToBeSentAction.continueWith(modified);
                 } catch (TriggerInputException invalid) {
                     reportInputFailure(flow, step, req, invalid.getMessage(), null);
-                    return RequestToBeSentAction.drop();
+                    return stopped(flow, step, req, invalid.getMessage(), null);
                 } catch (SessionBindingException aborted) {
                     report(flow, step, "Trigger stopped: " + aborted.getMessage(), liveDetails(req, null));
-                    return RequestToBeSentAction.drop();
+                    return stopped(flow, step, req, aborted.getMessage(), null);
                 } catch (InteractionAbortedException aborted) {
                     log(CorestraLog.Level.INFO, flow, step, "Request stopped: an input prompt was cancelled", liveDetails(req, null));
-                    return RequestToBeSentAction.drop();
+                    return stopped(flow, step, req, "an input prompt was cancelled or timed out", null);
                 } catch (RuntimeException failure) {
                     if (rule.inputBindings().hasProfiles() || !rule.inputBindings().excludedTargetRuleIds().isEmpty()) {
                         reportInputFailure(flow, step, req, "Profile-bound execution failed; request was stopped", failure);
-                        return RequestToBeSentAction.drop();
+                        return stopped(flow, step, req, "the run with this trigger's profiles failed", failure);
                     }
                     if (rule.inheritSession()) {
                         report(flow, step, "Trigger stopped: [SESSION_BINDING_ABORTED] Bound request preparation failed; request was not sent",
                                 liveDetails(req, failure));
-                        return RequestToBeSentAction.drop();
+                        return stopped(flow, step, req, "the request could not be prepared with its session", failure);
                     }
                     // Never block the live request due to a trigger failure.
                     log(CorestraLog.Level.WARN, flow, step, "Trigger failed; live request sent unchanged", liveDetails(req, failure));
@@ -421,15 +422,30 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
         matchedStep = dev.nquangit.corestra.flow.FlowStepEffective.of(flow, steps.get(matchedIndex));
 
         // Phase 1: run prerequisite steps with stored templates.
-        Map<String, String> profileInputs = new java.util.HashMap<>(triggerInputs.resolve(rule.inputBindings()));
         RequestSessionCapture requestSession = null;
         if (rule.inheritSession() && !rule.inheritsProfileSession()) {
             requestSession = RequestSessionCapture.read(triggerInputs.sessionProvider(rule.sessionProviderId()),
                     req.path(), allHeaders);
-            profileInputs.putAll(requestSession.variables()); // the live user's values win over the chosen profile's
         }
+        TriggerInputBindings profiles = rule.inputBindings();
+        String unknownUser = "";
+        if (profiles.sameUserAsSession()) {
+            String userId = requestSession != null
+                    ? triggerInputs.userOf(rule.sessionProviderId(), requestSession.variables())
+                    : sessionBindings == null ? "" : initiatingSession.map(sessionBindings::linkedAuthProfileId).orElse("");
+            profiles = profiles.withAuthProfile(userId);
+            if (userId.isEmpty()) unknownUser = requestSession != null
+                    ? " The session's user is unknown: no single enabled Auth Profile holds the values found in the request."
+                    : " The session's user is unknown: its Session profile is not linked to an Auth Profile.";
+        }
+        Map<String, String> profileInputs = new java.util.HashMap<>(triggerInputs.resolve(profiles));
+        if (requestSession != null) profileInputs.putAll(requestSession.variables()); // the live values win over stored ones
         Map<String, String> inputs = dev.nquangit.corestra.flow.FlowStepEffective.withDefaults(flow, profileInputs);
-        TriggerInputService.requireInputs(flow, matchedIndex, stopIdx, inputs);
+        try {
+            TriggerInputService.requireInputs(flow, matchedIndex, stopIdx, inputs);
+        } catch (TriggerInputException missing) {
+            throw unknownUser.isEmpty() ? missing : new TriggerInputException(missing.getMessage() + unknownUser);
+        }
         ExecutionContext ctx = new ExecutionContext(UUID.randomUUID().toString(), flow.id(),
                 Map.of(dev.nquangit.corestra.flow.execution.FlowInputValidator.REQUIRE_INPUTS, "true",
                         dev.nquangit.corestra.flow.execution.FlowInputValidator.OUTPUT_SCOPE, "auth"),
@@ -506,6 +522,31 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
                 flow, matchedIndex, stopIdx, ctx, requestSnapshot, clock.millis()));
         logTriggered(flow, steps, matchedIndex, stopIdx, matchedStep, req, mutated, ctx);
         return modified;
+    }
+
+    /**
+     * Ends a stopped request: the tool that sent it gets a Corestra 503 with the reason instead of an empty tab.
+     * Scanner and other extensions keep the drop: they would take the made-up response for the server's.
+     */
+    private static RequestToBeSentAction stopped(FlowDefinition flow, FlowStep step, HttpRequestToBeSent req, String reason,
+                                                 RuntimeException failure) {
+        try {
+            ToolType tool = req.toolSource().toolType();
+            if (tool == ToolType.SCANNER || tool == ToolType.EXTENSIONS) return RequestToBeSentAction.drop();
+            String text = String.valueOf(reason).replace(SessionBindingException.PREFIX, "")
+                    .replace(InteractionAbortedException.FAILURE_PREFIX, "");
+            String trace = LogTrace.current();
+            return RequestToBeSentAction.spoof(StoppedResponse.create("Auto Trigger stopped this request",
+                    "Corestra: Auto Trigger stopped this request. It was not sent to the server.\n\n"
+                            + "Flow:   " + flow.name() + "\n"
+                            + "Step:   " + step.name() + "\n"
+                            + "Reason: " + text + "\n"
+                            + (failure == null ? "" : "Error:  " + CorestraLog.describe(failure) + "\n")
+                            + "\nLog view" + (trace == null || trace.isBlank() ? "" : ", entry " + trace)
+                            + ": the full run. Trigger view of the step: its settings.\n"));
+        } catch (RuntimeException unavailable) {
+            return RequestToBeSentAction.drop(); // never let the request through because its explanation failed
+        }
     }
 
     // Report enough information about a request dropped before Logger sees it, without
@@ -830,7 +871,7 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
                 throw new InteractionAbortedException("Auto-trigger input was aborted");
             }
             if (SessionExecutionBinding.isBound(ctx)) {
-                throw new SessionBindingException("Bound prerequisite failed; live request was stopped");
+                throw new SessionBindingException("A step of the flow failed; the live request was not sent: " + result.failureMessage());
             }
             throw new IllegalStateException("Auto-trigger prerequisite execution failed: " + result.failureMessage());
         }

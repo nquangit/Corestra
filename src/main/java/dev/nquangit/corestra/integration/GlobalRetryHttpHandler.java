@@ -161,7 +161,7 @@ public final class GlobalRetryHttpHandler implements HttpHandler, AutoCloseable 
         try {
             Admitted admitted = take(response.messageId());
             HttpClient transport = sender;
-            if (admitted == null || closed || transport == null) {
+            if (admitted == null || closed || transport == null || StoppedResponse.is(response)) {
                 return ResponseReceivedAction.continueWith(response);
             }
             HttpRequest initiating = response.initiatingRequest();

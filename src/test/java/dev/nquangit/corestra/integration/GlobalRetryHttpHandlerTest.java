@@ -122,6 +122,23 @@ class GlobalRetryHttpHandlerTest {
     }
 
     @Test
+    void responsesCorestraWroteForAStoppedRequestAreNeverRetried() {
+        RetryProfile limited = policy.get().profiles().getFirst();
+        RetryRule unavailable = RetryRule.of("Unavailable", RetryRule.Action.RETRY, List.of(RetryCondition.of(
+                RetryConditionSource.STATUS, "", StepConditionOperator.EQUALS, "503")));
+        policy.set(new RetryConfig(true, List.of(limited.withRules(List.of(unavailable)))));
+        HttpRequestToBeSent request = request(15, ToolType.REPEATER, true, "GET");
+        handler.handleHttpRequestToBeSent(request);
+        handler.handleHttpResponseReceived(received(15, request, 503, List.of(header(StoppedResponse.HEADER, "x")), ""));
+        assertEquals(List.of(), resent);
+
+        HttpRequestToBeSent real = request(16, ToolType.REPEATER, true, "GET");
+        handler.handleHttpRequestToBeSent(real);
+        handler.handleHttpResponseReceived(received(16, real, 503, List.of(), ""));
+        assertEquals(1, resent.size(), "the server's own 503 still is");
+    }
+
+    @Test
     void unmatchedResponsesAreDebugOnlyAndHandlerFailuresAreWarnings() {
         HttpRequestToBeSent fine = request(13, ToolType.PROXY, true, "GET");
         handler.handleHttpRequestToBeSent(fine);

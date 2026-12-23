@@ -43,7 +43,7 @@ Khi bật switch ở bước 5, ô **Session from** chọn nguồn session:
 Với nguồn thứ hai:
 
 - Biến trong template được tính ngược từ giá trị thật (`auth.accessToken` và `accessToken` ở ví dụ trên) và dùng được trong inject rule của flow. Chúng được ưu tiên hơn giá trị của Auth Profile đã chọn ở trigger. Placeholder có transform (`{{x | t}}`) không tính ngược được nên không tạo biến; giá trị cả trường vẫn được dùng.
-- Request thiếu trường nào, hoặc giá trị không đúng dạng template, thì request bị dừng và Log ghi đủ tên các trường đó. Không có bước nào được gửi.
+- Request thiếu trường nào, hoặc giá trị không đúng dạng template, thì request bị dừng; response báo lỗi và Log ghi đủ tên các trường đó. Không có bước nào được gửi.
 - Chỉ đọc được rule Header, Cookie và Query. Rule Body, Path, AWS SigV4, hoặc có `totp:`/`runtime.*` làm request bị dừng. Rule có giá trị cố định được dùng nguyên văn.
 - Giới hạn origin giữ nguyên. Session không đổi trong suốt lần chạy, kể cả khi một bước login lại. Corestra không tự login lại cho nguồn này.
 - Cookie/header không có rule tương ứng vẫn giữ giá trị trong snapshot của từng bước.
@@ -94,12 +94,12 @@ Corestra kiểm tra session trước khi bắt đầu flow và trước mỗi re
 
 Ưu tiên keep-alive nếu hệ thống có page/processor ID gắn với session. Khi login/refresh đổi session, bắt đầu một lần chạy mới để lấy lại các giá trị theo phiên. Xem [Keep-alive](KEEP_ALIVE.md) và [Session renewal](SESSION_RENEWAL.md).
 
-Lỗi trước khi gửi request thật làm Burp **drop** request đó. Bước prerequisite đã gửi không được hoàn tác. Nếu session đổi sau response của request thật, các bước downstream bị dừng; request thật đã gửi cũng không thể hoàn tác. Downstream vẫn chạy bất đồng bộ sau khi extract response. Ràng buộc bị lỗi luôn dừng, kể cả có `Continue on error` hoặc retry action.
+Lỗi trước khi gửi request thật làm request đó **không được gửi**. Repeater, Proxy, Intruder… nhận response `503` do Corestra tạo, ghi flow, step và lý do chi tiết (header `X-Corestra-Blocked`). Scanner và extension khác chỉ thấy request bị drop, để không nhầm response này là của server. Bước prerequisite đã gửi không được hoàn tác. Nếu session đổi sau response của request thật, các bước downstream bị dừng; request thật đã gửi cũng không thể hoàn tác. Downstream vẫn chạy bất đồng bộ sau khi extract response. Ràng buộc bị lỗi luôn dừng, kể cả có `Continue on error` hoặc retry action.
 
 Xem output của extension để tìm thông báo `Trigger stopped` hoặc `Auto-trigger stopped` với marker `[SESSION_BINDING_ABORTED]`. Thông báo sẽ phân biệt thiếu session, session đổi, origin ngoài danh sách hoặc lỗi inject.
 
 **Auth Profile/Data Profile** trong Auto Trigger là nguồn biến riêng, không thay cho
-session binding và không tự chọn cùng actor với Session Handler. Có thể để cả hai
+session binding. Chọn **Same user as the session** để Auth Profile đi theo user của session (xem [cách tìm user](AUTO_TRIGGER_INPUTS.md)); chọn một profile cụ thể thì giữ cố định profile đó. Có thể để cả hai
 **None** nếu flow chỉ cần các injection từ session đã pin và các extractor trước đó.
 Nếu một inject rule còn tham chiếu `auth.*`/`credentials.*`/`data.*`, phải cung cấp key
 đó qua profile hoặc extractor phù hợp; session binding không tự seed những biến này.

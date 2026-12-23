@@ -43,6 +43,12 @@ public final class SessionFlowBindingService {
     /** Finds the session captured for this exact Burp message ID, never by host/path or thread. */
     public Optional<SessionRequestSession> liveSession(int messageId) { return liveSessions.apply(messageId); }
 
+    /** The Auth Profile behind the session applied to the triggering request; blank when its profile is standalone. */
+    String linkedAuthProfileId(SessionRequestSession source) {
+        return manager.profiles().stream().filter(profile -> profile.id().equals(source.profileId()))
+                .map(profile -> profile.linkedAuthProfileId()).findFirst().orElse("");
+    }
+
     /** Binds an execution after checking that the initiating session is still the same valid session. */
     public ExecutionContext bind(ExecutionContext context, SessionRequestSession source, StepTriggerRule rule) {
         try {
@@ -113,7 +119,7 @@ public final class SessionFlowBindingService {
             validate(context, prepared);
             return prepared;
         } catch (SessionBindingException exception) { throw exception; }
-        catch (RuntimeException exception) { throw new SessionBindingException("Bound session injection failed; request was not sent"); }
+        catch (RuntimeException exception) { throw new SessionBindingException("Bound session injection failed; request was not sent: " + exception.getMessage()); }
     }
 
     private String fingerprint(SessionInjectionPlan plan) { return SessionInjectionFingerprint.of(plan); }
