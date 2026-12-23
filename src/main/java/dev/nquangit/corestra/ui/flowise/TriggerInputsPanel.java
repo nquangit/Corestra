@@ -46,8 +46,8 @@ final class TriggerInputsPanel extends JPanel {
         data.setName("triggerDataProfile");
         status.setName("triggerInputStatus");
         analyze.setName("triggerCheckInputs");
-        auth.setPreferredSize(new Dimension(180, auth.getPreferredSize().height));
-        data.setPreferredSize(new Dimension(180, data.getPreferredSize().height));
+        auth.setPreferredSize(new Dimension(240, auth.getPreferredSize().height));
+        data.setPreferredSize(new Dimension(240, data.getPreferredSize().height));
         auth.setToolTipText("Optional source of credentials.* and unexpired auth.* values. Does not log in or inject a session automatically."
                 + "\nSame user as the session: found on every run; needs the session switch below.");
         data.setToolTipText("Optional source of data.* values. Its owner does not select or change the actor/session.");
