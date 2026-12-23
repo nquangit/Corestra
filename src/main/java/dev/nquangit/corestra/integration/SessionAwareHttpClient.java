@@ -112,6 +112,12 @@ public final class SessionAwareHttpClient implements HttpClient {
             SessionInjectionPlan plan = manager.prepareInjectionRules(
                     selection.profile().orElseThrow(), context);
             List<InjectRule> rules = plan.rules();
+            if (!plan.ready()) {
+                dev.nquangit.corestra.diagnostics.CorestraLog.warn(dev.nquangit.corestra.diagnostics.CorestraLog.Area.SESSION,
+                        "Session Handler", "Session not ready for a Corestra send (" + plan.notReady() + "); sent "
+                                + (rules.isEmpty() ? "without a session" : "with the rules that have a value"),
+                        "Request: " + context.method() + " " + context.host() + context.path());
+            }
             if (rules.isEmpty()) {
                 return delegate.send(request, sendModeOverride);
             }

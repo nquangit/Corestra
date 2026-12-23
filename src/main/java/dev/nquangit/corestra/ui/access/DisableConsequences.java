@@ -71,7 +71,8 @@ final class DisableConsequences {
 
     private static String sessionLine(java.util.Collection<String> sessions) {
         return (sessions.size() == 1 ? "Linked Session Handler profile stops injecting: "
-                : "Linked Session Handler profiles stop injecting: ") + EnabledToggle.names(sessions);
+                : "Linked Session Handler profiles stop injecting: ") + EnabledToggle.names(sessions)
+                + ". Live requests in scope are stopped (503) unless the profile's live policy says otherwise";
     }
 
     private static String plural(int count, String one, String many) {
