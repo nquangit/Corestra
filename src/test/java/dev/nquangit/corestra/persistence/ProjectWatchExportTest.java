@@ -1,6 +1,5 @@
 package dev.nquangit.corestra.persistence;
 
-import dev.nquangit.corestra.access.security.ExportMode;
 import dev.nquangit.corestra.watch.WatchDefinition;
 import org.junit.jupiter.api.Test;
 
@@ -17,34 +16,14 @@ class ProjectWatchExportTest {
     private final ProjectMetadata meta = new ProjectMetadata("P", "", "", "", 1L, 2L);
 
     @Test
-    void fullExportRoundTripsWatchesAndOtherSubsystemsSurviveWithWatches() {
+    void exportRoundTripsWatchesAndOtherSubsystemsSurviveWithWatches() {
         WatchDefinition watch = fullWatch("w1");
         ProjectDocument doc = new ProjectDocument(1, meta, List.of()).withWatches(List.of(watch));
         assertEquals(List.of(watch), doc.withManualFlows(List.of()).watches(), "withManualFlows keeps watches");
 
-        ProjectDocument restored = serializer.deserializeProject(serializer.serializeProject(doc, ExportMode.FULL_EXPORT));
+        ProjectDocument restored = serializer.deserializeProject(serializer.serializeProject(doc));
 
         assertEquals(List.of(watch), restored.watches());
-    }
-
-    @Test
-    void sanitizedExportRedactsProbeCredentialsButKeepsStructure() {
-        WatchDefinition watch = fullWatch("w1");
-        ProjectDocument doc = new ProjectDocument(1, meta, List.of()).withWatches(List.of(watch));
-
-        String json = serializer.serializeProject(doc, ExportMode.SANITIZED_EXPORT);
-        WatchDefinition restored = serializer.deserializeProject(json).watches().getFirst();
-
-        assertFalse(json.contains("sid=abc"));
-        assertTrue(restored.probe().request().headerLines().contains("Accept: application/json"));
-        assertEquals(watch.observations(), restored.observations());
-        assertEquals(watch.expectations(), restored.expectations());
-        assertEquals(watch.requestVariables(), restored.requestVariables());
-        assertEquals(watch.probe().inheritHeaders(), restored.probe().inheritHeaders());
-
-        String excluded = serializer.serializeProject(doc, ExportMode.EXCLUDE_SECRETS);
-        assertFalse(excluded.contains("sid=abc"));
-        assertFalse(excluded.contains("<redacted>"));
     }
 
     @Test

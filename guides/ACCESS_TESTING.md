@@ -386,7 +386,7 @@ Với Flow Target, request/response chính là step được chọn làm target.
 
 **Create Finding Draft** dựng Markdown từ result và evidence. Đọc/chỉnh nội dung trước khi dùng làm báo cáo. Dialog có **Save Draft**, **Copy Markdown** và **Save Markdown to File**.
 
-Để lưu cấu hình/kết quả, vào **Project > Export Project**. Chọn export mode phù hợp: SANITIZED_EXPORT redact; EXCLUDE_SECRETS loại bỏ secret; FULL_EXPORT giữ dữ liệu đầy đủ. Project export không tương đương export một finding. Các scenario runtime không được giữ trong project configuration export, nên đừng coi import project là khôi phục token một lần còn dùng được.
+Để lưu cấu hình/kết quả, vào **Project > Export Project**. File giữ dữ liệu đầy đủ, gồm cả secret. Project export không tương đương export một finding. Các scenario runtime không được giữ trong project configuration export, nên đừng coi import project là khôi phục token một lần còn dùng được.
 
 ## 9. Sinh nhiều row và chạy plan
 

@@ -160,7 +160,7 @@ everything and registers tabs, context menus, the session-handling action and HT
   Promote: `ManualPromotionPlanner` →
   `ManualPromoteDialog`; promoted targets set `AccessFlowTarget.inlineTemplates` (Access runner renders manual
   `{{var}}` itself). No automatic verdict anywhere in Manual Testing. UI shows raw values (no masking);
-  only file exports/finding drafts are redacted.
+  only finding drafts are redacted.
 - Organizer evidence (`flow.execution.OrganizerLog`, sink installed by bootstrap): `StepExecutor` calls `OrganizerLog.sent` after a
   send with the recorded request (`recordSent`); `FlowEngine` sets the flow/step scope (`OrganizerLog.during`). Only contexts with
   metadata `OrganizerLog.AREA` (Flowise toolbar runs `RunFlowAction(engine, metadata)`, `ManualTestRunner`) are copied; items go to the
@@ -338,7 +338,7 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
   call. Stored templates pass `StoredRequestTemplate.authority()` as `MutableHttpRequest.defaultAuthority` for the Host.
   Allowed for session binding (re-signing replaces headers); excluded from Manual Testing inlining; config/signer errors
   never echo input. Linked Session Handler rules render `{{credentials.*}}` (`SessionManager.renderProfileTemplate`).
-  Bootstrap installs Burp's String→bytes (`AwsSigV4Signer.useBurpEncoding`). Export redacts only credential lines (`FlowExportSanitizer.sanitizeInjectValue`). UI: `ui.component.AwsSigV4Form`.
+  Bootstrap installs Burp's String→bytes (`AwsSigV4Signer.useBurpEncoding`). UI: `ui.component.AwsSigV4Form`.
 - Condition sources include `REQUEST_FULL_MESSAGE` / `RESPONSE_FULL_MESSAGE` for regex over the
   whole message.
 
@@ -660,7 +660,7 @@ with a WARN, unknown enum values still fail; the project send mode alone reads a
 preferences in `preferences()`; `lastResponseRaw` is Base64. Access document writes go through
 `access.persistence.DebouncedAccessPersistence` (1 s per burst, off the repository lock, flushed on unload); result/evidence texts longer
 than `AccessWorkspaceProjectRepository.STORED_TEXT_CAP` (256 K chars) are cut with a marker in the stored JSON only. Project import/export
-(`ProjectSerializer`) must keep secret sanitization (`FlowExportSanitizer`); no new secrecy/masking features (user decision
+(`ProjectSerializer`) has one mode: every value as it is, secrets included (user decision 2026-12-23); no secrecy/masking features (user decision
 2026-12-21). Import = `ProjectSerializer.readProject`
 (per-`ProjectSection` errors, never defaults; section `EXTRAS` = the documents under `ProjectSection.EXTRA_KEYS` — owner-diff and Manual compare ignore rules, retest baselines — a file can write no other key; Merge merges inside each document by id, else equal content; undo refuses, keeping the snapshot, when a saved section cannot be read) → `persistence.ProjectImportService.plan` (Keep/Merge/Replace per section on
 canonical FULL trees; items match by id/map key, `name` for transform groups, `resultId` for evidence; values are written as the

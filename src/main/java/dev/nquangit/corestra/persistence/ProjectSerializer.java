@@ -8,16 +8,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.nquangit.corestra.access.persistence.AccessWorkspaceConfiguration;
 import dev.nquangit.corestra.access.persistence.AccessWorkspaceDocument;
 import dev.nquangit.corestra.access.persistence.AccessWorkspaceSerializer;
-import dev.nquangit.corestra.access.security.ExportMode;
-import dev.nquangit.corestra.access.security.RedactionService;
 import dev.nquangit.corestra.flow.FlowDefinition;
-import dev.nquangit.corestra.session.SessionInjectionRule;
 import dev.nquangit.corestra.session.SessionProfile;
 import dev.nquangit.corestra.session.SessionProfilesDocument;
-import dev.nquangit.corestra.session.SessionState;
 
 import dev.nquangit.corestra.watch.WatchDefinition;
-import dev.nquangit.corestra.watch.WatchProbe;
 import dev.nquangit.corestra.watch.WatchRepository;
 
 import java.util.ArrayList;
@@ -34,7 +29,6 @@ public final class ProjectSerializer {
 
     private final FlowSerializer flowSerializer;
     private final AccessWorkspaceSerializer accessWorkspaceSerializer;
-    private final FlowExportSanitizer flowExportSanitizer;
     private final ObjectMapper objectMapper;
 
     /**
@@ -57,46 +51,33 @@ public final class ProjectSerializer {
             AccessWorkspaceSerializer accessWorkspaceSerializer) {
         this.flowSerializer = Objects.requireNonNull(flowSerializer, "flowSerializer");
         this.accessWorkspaceSerializer = Objects.requireNonNull(accessWorkspaceSerializer, "accessWorkspaceSerializer");
-        this.flowExportSanitizer = new FlowExportSanitizer(new RedactionService());
         this.objectMapper = StoredJson.mapper("Project file");
     }
 
     /**
-     * Serializes a project using the default safe file export mode.
+     * Serializes a project with every value it holds, secrets included.
      *
      * @param doc project document
      * @return serialized project JSON
      */
     public String serializeProject(ProjectDocument doc) {
-        return serializeProject(doc, ExportMode.SANITIZED_EXPORT);
-    }
-
-    /**
-     * Serializes a project using the supplied access export mode.
-     *
-     * @param doc project document
-     * @param exportMode access export mode
-     * @return serialized project JSON
-     */
-    public String serializeProject(ProjectDocument doc, ExportMode exportMode) {
-        return writeJson(toTree(doc, exportMode));
+        return writeJson(toTree(doc));
     }
 
     /** The project file of {@code doc} as a JSON tree. */
-    public ObjectNode toTree(ProjectDocument doc, ExportMode exportMode) {
+    public ObjectNode toTree(ProjectDocument doc) {
         Objects.requireNonNull(doc, "doc");
-        Objects.requireNonNull(exportMode, "exportMode");
         ObjectNode root = objectMapper.createObjectNode();
         root.put("schemaVersion", CURRENT_SCHEMA_VERSION);
         root.set("metadata", objectMapper.valueToTree(doc.metadata()));
         root.set("settings", objectMapper.valueToTree(doc.settings()));
-        root.set("flows", flowSerializer.objectMapper().valueToTree(flowsForMode(doc.flows(), exportMode)));
-        root.set("manualFlows", flowSerializer.objectMapper().valueToTree(flowsForMode(doc.manualFlows(), exportMode)));
+        root.set("flows", flowSerializer.objectMapper().valueToTree(doc.flows()));
+        root.set("manualFlows", flowSerializer.objectMapper().valueToTree(doc.manualFlows()));
         root.set("access", accessWorkspaceSerializer.serialize(
-                AccessWorkspaceConfiguration.projectState(doc.accessDocument()), exportMode));
+                AccessWorkspaceConfiguration.projectState(doc.accessDocument())));
         root.set("sessions", objectMapper.valueToTree(
-                new SessionProfilesDocument(sessionProfilesForMode(doc.sessionProfiles(), exportMode))));
-        root.set("watches", objectMapper.valueToTree(watchesForMode(doc.watches(), exportMode)));
+                new SessionProfilesDocument(SessionProfilesDocument.ensureGeneral(doc.sessionProfiles()))));
+        root.set("watches", objectMapper.valueToTree(doc.watches()));
         ObjectNode extras = root.putObject(ProjectSection.EXTRAS.field());
         doc.extras().forEach((key, raw) -> {
             try {
@@ -343,26 +324,6 @@ public final class ProjectSerializer {
         }
     }
 
-    private List<SessionProfile> sessionProfilesForMode(List<SessionProfile> profiles, ExportMode exportMode) {
-        return switch (exportMode) {
-            case FULL_EXPORT -> SessionProfilesDocument.ensureGeneral(profiles);
-            case SANITIZED_EXPORT -> transformSessionProfiles(profiles, false);
-            case EXCLUDE_SECRETS -> transformSessionProfiles(profiles, true);
-            case ENCRYPTED_EXPORT -> throw new IllegalArgumentException("Encrypted access export is not implemented");
-        };
-    }
-
-    private List<SessionProfile> transformSessionProfiles(List<SessionProfile> profiles, boolean excludeSecrets) {
-        return SessionProfilesDocument.ensureGeneral(profiles).stream()
-                .map(profile -> profile.withConfig(
-                        profile.name(), profile.scope(), profile.authConfig(), profile.scheduler(),
-                        profile.injectionRules().stream()
-                                .map(rule -> transformSessionInjectionRule(rule, excludeSecrets)).toList(),
-                        profile.extractionRules())
-                        .withState(transformSessionState(profile.state(), excludeSecrets)))
-                .toList();
-    }
-
     private List<WatchDefinition> deserializeWatches(JsonNode watchesNode) {
         if (watchesNode == null || watchesNode.isMissingNode() || watchesNode.isNull()) {
             return List.of();
@@ -376,63 +337,6 @@ public final class ProjectSerializer {
             throw new IllegalArgumentException("Invalid watches: " + String.join(" ", problems));
         }
         return watches;
-    }
-
-    private List<WatchDefinition> watchesForMode(List<WatchDefinition> watches, ExportMode exportMode) {
-        return switch (exportMode) {
-            case FULL_EXPORT -> List.copyOf(watches);
-            case SANITIZED_EXPORT -> watches.stream().map(watch -> sanitizeWatch(watch, false)).toList();
-            case EXCLUDE_SECRETS -> watches.stream().map(watch -> sanitizeWatch(watch, true)).toList();
-            case ENCRYPTED_EXPORT -> throw new IllegalArgumentException("Encrypted access export is not implemented");
-        };
-    }
-
-    private WatchDefinition sanitizeWatch(WatchDefinition watch, boolean excludeSecrets) {
-        WatchProbe probe = watch.probe();
-        if (!probe.configured()) {
-            return watch;
-        }
-        return watch.withProbe(new WatchProbe(
-                flowExportSanitizer.sanitizeRequest(probe.request(), excludeSecrets), probe.inheritHeaders()));
-    }
-
-    private List<FlowDefinition> flowsForMode(List<FlowDefinition> flows, ExportMode exportMode) {
-        return switch (exportMode) {
-            case FULL_EXPORT -> List.copyOf(flows);
-            case SANITIZED_EXPORT -> flows.stream()
-                    .map(flow -> flowExportSanitizer.sanitizeFlow(flow, false)).toList();
-            case EXCLUDE_SECRETS -> flows.stream()
-                    .map(flow -> flowExportSanitizer.sanitizeFlow(flow, true)).toList();
-            case ENCRYPTED_EXPORT -> throw new IllegalArgumentException("Encrypted access export is not implemented");
-        };
-    }
-
-    private SessionInjectionRule transformSessionInjectionRule(
-            SessionInjectionRule rule, boolean excludeSecrets) {
-        return new SessionInjectionRule(
-                rule.id(), rule.enabled(), rule.target(), rule.targetSelector(),
-                flowExportSanitizer.sanitizeInjectValue(
-                        rule.target(), rule.targetSelector(), rule.valueTemplate(), excludeSecrets),
-                rule.writeStrategy(), rule.allowedToolTypes(),
-                rule.transformChain());
-    }
-
-    private SessionState transformSessionState(SessionState state, boolean excludeSecrets) {
-        Map<String, String> transformed = excludeSecrets ? Map.of() : redactAllSessionValues(state.values());
-        return new SessionState(
-                transformed,
-                state.lastAuthenticatedAtEpochMillis(),
-                state.expiresAtEpochMillis(),
-                state.lastUpdatedAtEpochMillis());
-    }
-
-    private Map<String, String> redactAllSessionValues(Map<String, String> values) {
-        if (values.isEmpty()) {
-            return Map.of();
-        }
-        LinkedHashMap<String, String> redacted = new LinkedHashMap<>();
-        values.forEach((key, value) -> redacted.put(key, "<redacted>"));
-        return Map.copyOf(redacted);
     }
 
     private void validateSchemaVersion(JsonNode root) {

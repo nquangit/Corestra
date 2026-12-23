@@ -319,7 +319,7 @@ public final class AccessProjectValidator {
                     "Template contains auth-related headers",
                     "Template '" + template.name() + "' contains Authorization, Cookie, or Set-Cookie headers.",
                     "Template", template.id(),
-                    "Use sanitized export when sharing projects.");
+                    "A project export contains these headers; share the file only with people allowed to see them.");
         }
     }
 
@@ -709,7 +709,7 @@ public final class AccessProjectValidator {
                         "Auth material may be exported",
                         "Auth profile '" + profile.name() + "' contains credentials, variables, headers, or cookies.",
                         "AuthProfile", profile.id(),
-                        "Use sanitized export before sharing a project file.");
+                        "A project export contains these values; share the file only with people allowed to see them.");
             }
         }
     }

@@ -18,7 +18,7 @@ Nhập từ QR code: chuột phải **Import QR image…** (PNG/JPEG/GIF/BMP), h
 
 Dưới bảng có phần **inspector** cho dòng đang chọn: issuer, account, số chữ số, chu kỳ, thuật toán đọc từ URI; secret Base32 trần thì hiện "Base32 secret"; secret sai thì hiện lỗi. Inspector không bao giờ hiện secret.
 
-Khi lưu, secret mới/sửa được chuẩn hoá thành URI `otpauth://` và nằm trong credentials của profile (`credentials.otp`). Secret sai định dạng bị từ chối ngay khi lưu; giá trị cũ không bị sửa thì được giữ nguyên. Export đã sanitize luôn redact mọi giá trị `otpauth://` và các key như `otp`, `totp`, `otpSecret`, `mfaSecret` (cả trong Data Profile).
+Khi lưu, secret mới/sửa được chuẩn hoá thành URI `otpauth://` và nằm trong credentials của profile (`credentials.otp`). Secret sai định dạng bị từ chối ngay khi lưu; giá trị cũ không bị sửa thì được giữ nguyên. Project export ghi nguyên các giá trị này.
 
 Mặc định: 6 chữ số, chu kỳ 30 giây, SHA1. Hỗ trợ 6–8 chữ số, SHA1/SHA256/SHA512. `otpauth://hotp` (theo counter) không được hỗ trợ.
 

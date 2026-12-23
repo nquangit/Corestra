@@ -3,7 +3,6 @@ package dev.nquangit.corestra.auth;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.nquangit.corestra.access.persistence.AccessWorkspaceDocument;
 import dev.nquangit.corestra.access.persistence.AccessWorkspaceSerializer;
-import dev.nquangit.corestra.access.security.ExportMode;
 import dev.nquangit.corestra.access.workspace.AccessWorkspace;
 import org.junit.jupiter.api.Test;
 
@@ -24,7 +23,7 @@ class AuthKeepAlivePersistenceTest {
     }
 
     @Test
-    void allExportModesPreserveKeepAliveConfigurationAndSanitizeRules() {
+    void exportPreservesKeepAliveConfiguration() {
         AuthKeepAliveConfig config = new AuthKeepAliveConfig("keep", List.of(new AuthSuccessRule(
                 "alive", "Alive", true, AuthRuleType.BODY_CONTAINS, "accessToken", "keepalive-secret")),
                 List.of(new AuthFailureRule("expired", "Expired", true, AuthRuleType.BODY_CONTAINS,
@@ -33,18 +32,8 @@ class AuthKeepAlivePersistenceTest {
                 List.of(), List.of(), List.of(), AuthFallbackPolicy.LOGIN_ONLY, AuthRetryPolicy.NO_RETRY, 180L, config);
         AccessWorkspaceDocument doc = new AccessWorkspaceDocument(AccessWorkspace.builder().authProvider(provider).build(), List.of());
         AccessWorkspaceSerializer serializer = new AccessWorkspaceSerializer();
-        for (ExportMode mode : List.of(ExportMode.FULL_EXPORT, ExportMode.SANITIZED_EXPORT, ExportMode.EXCLUDE_SECRETS)) {
-            var serialized = serializer.serialize(doc, mode);
-            String json = serialized.toString();
-            AuthProvider restored = serializer.deserialize(serialized).workspace().authProviders().get(provider.id());
-            assertEquals("keep", restored.keepAlive().flowId());
-            assertEquals(1, restored.keepAlive().successRules().size());
-            assertEquals(1, restored.keepAlive().expiredRules().size());
-            if (mode == ExportMode.FULL_EXPORT) assertEquals(provider, restored);
-            else {
-                assertFalse(json.contains("keepalive-secret"));
-                assertFalse(json.contains("expiry-secret"));
-            }
-        }
+        var serialized = serializer.serialize(doc);
+        AuthProvider restored = serializer.deserialize(serialized).workspace().authProviders().get(provider.id());
+        assertEquals(provider, restored);
     }
 }

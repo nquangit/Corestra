@@ -2,7 +2,6 @@ package dev.nquangit.corestra.persistence;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import dev.nquangit.corestra.access.security.ExportMode;
 import dev.nquangit.corestra.flow.*;
 import dev.nquangit.corestra.flow.rule.InjectRule;
 import org.junit.jupiter.api.Test;
@@ -14,18 +13,16 @@ import static org.junit.jupiter.api.Assertions.*;
 class ManualInjectionGatePersistenceTest {
     private final FlowSerializer serializer = new FlowSerializer();
 
-    @Test void gateAndIndividualRuleFlagsSurviveAllProjectExportModesAndOldDocumentsDefaultToEnabled() throws Exception {
+    @Test void gateAndIndividualRuleFlagsSurviveProjectExportAndOldDocumentsDefaultToEnabled() throws Exception {
         FlowStep original = step();
         FlowStep paused = original.withManualInjectRulesEnabled(false);
         FlowDefinition flow = flow(paused);
         assertEquals(paused, serializer.deserialize(serializer.serialize(List.of(flow))).getFirst().steps().getFirst());
         var project = new ProjectDocument(1, ProjectMetadata.createNew(), List.of()).withManualFlows(List.of(flow));
         var projects = new ProjectSerializer(serializer);
-        for (var mode : List.of(ExportMode.FULL_EXPORT, ExportMode.SANITIZED_EXPORT, ExportMode.EXCLUDE_SECRETS)) {
-            var restored = projects.deserializeProject(projects.serializeProject(project, mode)).manualFlows().getFirst().steps().getFirst();
-            assertFalse(restored.manualInjectRulesEnabled());
-            assertEquals(List.of(true, false), restored.injectRules().stream().map(InjectRule::enabled).toList());
-        }
+        var restored = projects.deserializeProject(projects.serializeProject(project)).manualFlows().getFirst().steps().getFirst();
+        assertFalse(restored.manualInjectRulesEnabled());
+        assertEquals(List.of(true, false), restored.injectRules().stream().map(InjectRule::enabled).toList());
         ObjectNode json = (ObjectNode) new ObjectMapper().readTree(serializer.serialize(List.of(flow)));
         ((ObjectNode) json.path("flows").get(0).path("steps").get(0)).remove("manualInjectRulesEnabled");
         assertTrue(serializer.deserialize(json.toString()).getFirst().steps().getFirst().manualInjectRulesEnabled());

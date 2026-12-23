@@ -155,7 +155,7 @@ chọn actor theo row và vẫn cách ly state giữa các actor.
 ## 5. Tương thích và giới hạn
 
 Project cũ hoặc provider không chọn Keep-alive Flow giữ hành vi scheduler cũ.
-Export/import giữ flow ID và hai bộ rule, gồm sanitization ở các chế độ safe export.
+Export/import giữ flow ID và hai bộ rule.
 
 Keep-alive thành công mà không đổi auth values không đổi authentication generation,
 nên response đang bay vẫn có thể extract như bình thường. Khi re-authentication hoặc

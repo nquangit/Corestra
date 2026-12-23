@@ -54,7 +54,7 @@ lần nữa chỉ thay thế header ký cũ, không nhân đôi.
 Phạm vi: traffic Session Handler của profile linked (kể cả khi bind sang user khác: ký bằng key của user đích) và Access
 Testing run. Trong Access Testing, ký là bước cuối cùng, sau actor auth, nên header/cookie của actor nằm trong chữ ký.
 Placeholder không resolve được: Session Handler coi session là không dùng được ("injection plan is incomplete"), Access
-Testing ghi cảnh báo và gửi không ký. Export sanitized chỉ che các dòng credential ghi cứng, giữ nguyên `{{credentials.*}}`.
+Testing ghi cảnh báo và gửi không ký. Project export giữ nguyên cả các dòng credential ghi cứng.
 
 ## 4. Rule ký luôn chạy cuối
 
@@ -80,5 +80,5 @@ chữ ký: không sao nếu nó chỉ thêm header mới, nhưng sẽ làm hỏn
 | AWS trả `SignatureDoesNotMatch` | Region/service sai, header đã ký bị sửa sau khi ký, hoặc S3 thiếu `payload=unsigned`/`contentSha256`. |
 | `The request signature … expired` | Đồng hồ máy lệch quá 5 phút. |
 
-Thông báo lỗi và diagnostic không bao giờ chứa secret key hay session token. Export an toàn (sanitized) giữ region,
-service, policy và placeholder, chỉ che giá trị access key / secret / token viết thẳng.
+Thông báo lỗi và diagnostic không bao giờ chứa secret key hay session token. Project export thì ghi nguyên
+access key / secret / token viết thẳng trong rule.

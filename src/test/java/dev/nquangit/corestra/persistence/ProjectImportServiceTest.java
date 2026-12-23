@@ -1,6 +1,5 @@
 package dev.nquangit.corestra.persistence;
 
-import dev.nquangit.corestra.access.security.ExportMode;
 import dev.nquangit.corestra.access.workspace.AccessWorkspace;
 import dev.nquangit.corestra.auth.AuthFallbackPolicy;
 import dev.nquangit.corestra.auth.AuthProfile;
@@ -45,7 +44,8 @@ class ProjectImportServiceTest {
         ProjectDocument other = new ProjectDocument(1, ProjectMetadata.createNew(), ProjectSettings.defaults(), List.of(),
                 AccessWorkspace.empty().withAuthProvider(provider("p2", "flow-a")).withAuthProfile(profile("u1", "p1", "changed-name")),
                 List.of(), null, Map.of(), List.of());
-        var parsed = serializer.readProject(serializer.serializeProject(other, ExportMode.SANITIZED_EXPORT));
+        var parsed = serializer.readProject(serializer.serializeProject(other)
+                .replace("hunter2", "<redacted>")); // a file an older version sanitized
 
         var plan = service.plan(parsed, local, Map.of());
 
@@ -66,7 +66,7 @@ class ProjectImportServiceTest {
                 0, 200, 2, 250);
         ProjectDocument other = new ProjectDocument(1, ProjectMetadata.createNew(), ProjectSettings.defaults().withShadow(risky),
                 List.of(), AccessWorkspace.empty(), List.of(), null, Map.of(), List.of());
-        var parsed = serializer.readProject(serializer.serializeProject(other, ExportMode.FULL_EXPORT));
+        var parsed = serializer.readProject(serializer.serializeProject(other));
 
         var plan = service.plan(parsed, local(), Map.of(ProjectSection.SETTINGS, Mode.REPLACE));
 
@@ -83,7 +83,7 @@ class ProjectImportServiceTest {
         ProfileVariableConfig on = new ProfileVariableConfig(true, false, true, ProfileVariableConfig.Scope.HOSTS, List.of("api.test"));
         ProjectDocument other = new ProjectDocument(1, ProjectMetadata.createNew(), ProjectSettings.defaults().withProfileVariables(on),
                 List.of(), AccessWorkspace.empty(), List.of(), null, Map.of(), List.of());
-        var parsed = serializer.readProject(serializer.serializeProject(other, ExportMode.FULL_EXPORT));
+        var parsed = serializer.readProject(serializer.serializeProject(other));
 
         var plan = service.plan(parsed, local(), Map.of(ProjectSection.SETTINGS, Mode.REPLACE));
 
@@ -96,7 +96,7 @@ class ProjectImportServiceTest {
         ProjectDocument local = local();
         ProjectDocument other = new ProjectDocument(1, ProjectMetadata.createNew(), ProjectSettings.defaults(), List.of(),
                 AccessWorkspace.empty().withAuthProfile(profile("u1", "p1", "Alice")), List.of(), null, Map.of(), List.of());
-        var parsed = serializer.readProject(serializer.serializeProject(other, ExportMode.SANITIZED_EXPORT));
+        var parsed = serializer.readProject(serializer.serializeProject(other));
 
         var plan = service.plan(parsed, local, Map.of(ProjectSection.ACCESS, Mode.REPLACE));
 
@@ -113,7 +113,7 @@ class ProjectImportServiceTest {
                 ProjectSettings.defaults().withFlowGroups(List.of(new FlowGroup("g1", "Auth", 0, false, List.of("flow-a", "flow-c")))),
                 List.of(changedA, child, local.flows().get(1)),
                 AccessWorkspace.empty().withAuthProvider(provider("p2", "flow-a")), List.of(), null, Map.of(), List.of());
-        var parsed = serializer.readProject(serializer.serializeProject(other, ExportMode.FULL_EXPORT));
+        var parsed = serializer.readProject(serializer.serializeProject(other));
 
         var plan = service.plan(parsed, local, Map.of());
 
@@ -135,7 +135,7 @@ class ProjectImportServiceTest {
     @Test
     void unreadableSectionIsReportedAndKeptWhileTheOthersImport() {
         String file = serializer.serializeProject(new ProjectDocument(1, ProjectMetadata.createNew(),
-                List.of(flow("flow-z", "New", null))), ExportMode.FULL_EXPORT)
+                List.of(flow("flow-z", "New", null))))
                 .replaceFirst("\"settings\":\\{", "\"settings\":\"broken\",\"oldSettings\":{");
 
         var parsed = serializer.readProject(file);
@@ -153,7 +153,7 @@ class ProjectImportServiceTest {
         var undo = ProjectImportService.memoryStore();
         ProjectDocument other = new ProjectDocument(1, ProjectMetadata.createNew(), ProjectSettings.defaults(),
                 List.of(flow("flow-z", "New", null)), AccessWorkspace.empty(), List.of(), null, Map.of(), List.of());
-        var plan = service.plan(serializer.readProject(serializer.serializeProject(other, ExportMode.FULL_EXPORT)),
+        var plan = service.plan(serializer.readProject(serializer.serializeProject(other)),
                 workspace.data, Map.of(ProjectSection.FLOWS, Mode.REPLACE, ProjectSection.ACCESS, Mode.REPLACE));
 
         service.apply(plan, workspace, undo);
@@ -175,7 +175,7 @@ class ProjectImportServiceTest {
         var undo = ProjectImportService.memoryStore();
         ProjectDocument other = new ProjectDocument(1, ProjectMetadata.createNew(), ProjectSettings.defaults(),
                 List.of(flow("flow-z", "New", null)), AccessWorkspace.empty(), List.of(), null, Map.of(), List.of());
-        var plan = service.plan(serializer.readProject(serializer.serializeProject(other, ExportMode.FULL_EXPORT)),
+        var plan = service.plan(serializer.readProject(serializer.serializeProject(other)),
                 workspace.data, Map.of(ProjectSection.FLOWS, Mode.REPLACE, ProjectSection.ACCESS, Mode.REPLACE));
 
         assertThrows(IllegalStateException.class, () -> service.apply(plan, workspace, undo));

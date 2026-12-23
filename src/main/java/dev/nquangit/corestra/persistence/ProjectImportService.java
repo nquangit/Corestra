@@ -6,7 +6,6 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.TextNode;
-import dev.nquangit.corestra.access.security.ExportMode;
 import dev.nquangit.corestra.diagnostics.CorestraLog;
 
 import java.util.ArrayList;
@@ -127,8 +126,8 @@ public final class ProjectImportService {
         for (ProjectSection section : ProjectSection.values()) {
             modes.put(section, parsed.importable().contains(section) ? requested.getOrDefault(section, Mode.MERGE) : Mode.KEEP);
         }
-        ObjectNode localTree = serializer.toTree(local, ExportMode.FULL_EXPORT);
-        ObjectNode fileTree = serializer.toTree(parsed.document(), ExportMode.FULL_EXPORT);
+        ObjectNode localTree = serializer.toTree(local);
+        ObjectNode fileTree = serializer.toTree(parsed.document());
         Map<ProjectSection, Counter> counters = new EnumMap<>(ProjectSection.class);
         for (ProjectSection section : ProjectSection.values()) counters.put(section, new Counter());
 
@@ -235,7 +234,7 @@ public final class ProjectImportService {
         root.put("at", clock.getAsLong());
         ArrayNode names = root.putArray("sections");
         sections.forEach(section -> names.add(section.name()));
-        root.set("project", serializer.toTree(before, ExportMode.FULL_EXPORT));
+        root.set("project", serializer.toTree(before));
         return root.toString();
     }
 

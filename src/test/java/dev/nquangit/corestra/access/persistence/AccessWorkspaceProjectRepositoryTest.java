@@ -244,7 +244,7 @@ class AccessWorkspaceProjectRepositoryTest {
         var initial = documentWithProjectState();
         var serializer = new AccessWorkspaceSerializer();
         persistence.state().seedString(CorestraSettingsKeys.ACCESS_WORKSPACE_DOCUMENT,
-                serializer.writeJson(serializer.serialize(initial, dev.nquangit.corestra.access.security.ExportMode.FULL_EXPORT)));
+                serializer.writeJson(serializer.serialize(initial)));
         var repository = new AccessWorkspaceProjectRepository(persistence.persistence());
         var restored = repository.load();
         var old = restored.workspace().authProfiles().get("auth-1");

@@ -2,13 +2,10 @@ package dev.nquangit.corestra.access.security;
 
 import org.junit.jupiter.api.Test;
 
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RedactionServiceTest {
@@ -37,21 +34,6 @@ class RedactionServiceTest {
         assertTrue(matcher.isSensitive("x-csrf-token"));
         assertTrue(matcher.isSensitive("X-CSRF-TOKEN"));
         assertTrue(matcher.isSensitive("Refresh_Token"));
-    }
-
-    @Test
-    void redactMapReturnsDefensiveUnmodifiableResult() {
-        RedactionService service = new RedactionService();
-        Map<String, String> values = new LinkedHashMap<>();
-        values.put("accessToken", "abc");
-        values.put("displayName", "Alice");
-
-        Map<String, String> redacted = service.redactMap(values);
-        values.put("displayName", "Changed");
-
-        assertEquals("<redacted>", redacted.get("accessToken"));
-        assertEquals("Alice", redacted.get("displayName"));
-        assertThrows(UnsupportedOperationException.class, () -> redacted.put("password", "secret"));
     }
 
     @Test

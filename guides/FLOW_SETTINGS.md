@@ -93,6 +93,5 @@ chung của request đó.
 ## Lưu trữ và export
 
 Lưu trong flow (`rules`: `sharedInjectRules`, `sharedExtractRules`, `sharedConditionActionRules`,
-`excludedSteps`, `defaultVariables`); project cũ vẫn mở bình thường. Export đã làm sạch che giá trị literal của
-inject rule chung và giá trị biến mặc định như giá trị của step; placeholder như
-`{{credentials.password}}` được giữ nguyên.
+`excludedSteps`, `defaultVariables`); project cũ vẫn mở bình thường. Project export ghi nguyên giá trị của
+inject rule chung và biến mặc định.
