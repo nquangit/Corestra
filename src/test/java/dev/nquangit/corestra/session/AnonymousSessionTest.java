@@ -42,7 +42,7 @@ class AnonymousSessionTest {
         access.saveAuthProvider(new AuthProvider(base.id(), base.name(), base.description(), providerEnabled, base.loginFlowId(),
                 base.refreshFlowId(), base.validateFlowId(), rules, base.successRules(), base.failureRules(),
                 base.fallbackPolicy(), base.targetRetryPolicy(), base.stateTtlSeconds()));
-        access.saveAuthProfile(AuthProfile.anonymous("anon", "Anonymous - Web login", base.id(), true));
+        access.saveAuthProfile(AuthProfile.anonymous("anon", "Anonymous - Web login", base.id()));
         AuthManager authManager = new AuthManager(access, (flowId, profile, p, env, purpose, mode) -> {
             logins.incrementAndGet();
             return AuthFlowRunResult.executed(true, "ok", 200, Map.of(), "", List.of());
@@ -58,7 +58,7 @@ class AnonymousSessionTest {
 
     @Test
     void anonymousProfileModelMarksTheProviderAndNeverLogsIn() {
-        AuthProfile anon = AuthProfile.anonymous("a", "Anonymous - P", "p1", true);
+        AuthProfile anon = AuthProfile.anonymous("a", "Anonymous - P", "p1");
         assertTrue(anon.anonymous());
         assertEquals("p1", anon.anonymousOf());
         assertTrue(anon.manualAuth());
@@ -139,7 +139,24 @@ class AnonymousSessionTest {
     }
 
     @Test
-    void theSessionProfileIsReadOnlyButForEnabledAndCannotBeDeletedOrCopied() {
+    void movingInTheListSkipsTheUnlistedAnonymousProfile() {
+        SessionManager manager = setup(true);
+        for (String id : List.of("a", "b")) sessions.saveProfile(new SessionProfile(id, id, true, false,
+                SessionScope.burpTargetScope(), SessionAuthConfig.defaults(), SessionSchedulerConfig.disabled(),
+                SessionState.empty(), List.of(), List.of()));
+        manager.moveProfileNextTo(anonymousSession(manager).id(), "a", true); // a, Anonymous, b
+        manager.moveProfileNextTo("b", "a", false);
+        assertEquals(List.of("b", "a"), listed(manager));
+        manager.moveProfileNextTo("b", "a", true);
+        assertEquals(List.of("a", "b"), listed(manager));
+    }
+
+    private static List<String> listed(SessionManager manager) {
+        return manager.listedProfiles().stream().filter(p -> !p.isGeneral()).map(SessionProfile::id).toList();
+    }
+
+    @Test
+    void theSessionProfileIsReadOnlyAlwaysOnAndNotListed() {
         SessionManager manager = setup(true);
         SessionProfile session = anonymousSession(manager);
         assertTrue(session.enabled());
@@ -149,7 +166,12 @@ class AnonymousSessionTest {
                 session.authConfig(), session.scheduler(), List.of(), List.of()).withEnabled(false));
         assertEquals(session.name(), edited.name());
         assertEquals(session.scope(), edited.scope());
-        assertFalse(edited.enabled(), "Enabled is the one thing that changes");
+        assertTrue(edited.enabled(), "always on");
+        assertFalse(manager.listedProfiles().stream().anyMatch(p -> p.id().equals(session.id())));
+
+        sessions.saveProfile(session.withEnabled(false)); // stored off by an older version or an import
+        manager.enableAnonymousProfiles();
+        assertTrue(anonymousSession(manager).enabled());
 
         assertThrows(IllegalArgumentException.class, () -> manager.deleteProfile(session.id()));
         assertThrows(IllegalArgumentException.class, () -> manager.duplicateProfile(session.id()));

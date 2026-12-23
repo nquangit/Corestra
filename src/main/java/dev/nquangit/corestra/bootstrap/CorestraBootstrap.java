@@ -403,6 +403,7 @@ public final class CorestraBootstrap {
         // Projects made before Anonymous profiles: every Auth Provider gets its own now (idempotent).
         try {
             int anonymous = accessUiController.ensureAnonymousProfiles();
+            sessionManager.enableAnonymousProfiles();
             if (anonymous > 0) dev.nquangit.corestra.diagnostics.CorestraLog.info(dev.nquangit.corestra.diagnostics.CorestraLog.Area.AUTH, "Anonymous profiles",
                     "Created or renamed " + anonymous + " Anonymous profile(s) of Auth Providers", null);
         } catch (RuntimeException failure) {
@@ -431,6 +432,8 @@ public final class CorestraBootstrap {
         registry.registerCloseable(manualPanel);
         ProjectPanel projectPanel = new ProjectPanel(controller, metadataRepo, projectSerializer,
                 settingsRepo, accessRepository, sessionProfileRepository, () -> {
+                    accessUiController.ensureAnonymousProfiles(); // an imported provider may come without its own
+                    sessionManager.enableAnonymousProfiles();
                     accessTestingPanel.refreshUi();
                     authenticationPanel.refreshUi();
                     sessionHandlerPanel.refreshProfiles();
@@ -477,7 +480,7 @@ public final class CorestraBootstrap {
         WatchPanel watchPanel = new WatchPanel(watchRepository, api,
                 definition -> watchProbeContexts.test(watchEngine, definition), watchEngine);
         registry.registerCloseable(watchPanel);
-        watchPanel.setAccounts(() -> accessRepository.authProfiles().stream()
+        watchPanel.setAccounts(() -> dev.nquangit.corestra.auth.AuthProfile.anonymousLast(accessRepository.authProfiles()).stream()
                 .map(profile -> new WatchPanel.Account(profile.id(), profile.name())).toList());
         // Manual Testing is built earlier; its transport late-binds the Watch hook (off until the user enables it).
         var manualWatch = new dev.nquangit.corestra.manual.ManualWatchHook(watchRepository::load, watchEngine, extractionService);
@@ -593,7 +596,7 @@ public final class CorestraBootstrap {
                 groups -> settingsRepo.save(settingsRepo.load().withManualFlowGroups(groups)));
         java.util.function.Supplier<java.util.List<dev.nquangit.corestra.session.SessionHeaderChoice>> sessionHeaders =
                 () -> dev.nquangit.corestra.session.SessionHeaderChoices.from(
-                        settingsRepo.load().sessionSelection(), sessionManager.profiles());
+                        settingsRepo.load().sessionSelection(), sessionManager.profilesAnonymousLast());
         var hotkeys = new dev.nquangit.corestra.actions.CorestraHotkeyRegistrar(api.userInterface(), flowSender,
                 sessionHeaders, sessionManager::profiles, sessionManager::linkedAuthProfiles,
                 sessionManager::requestTemplateValues, errorLog.sink(CorestraLog.Area.HOTKEYS));
@@ -751,7 +754,7 @@ public final class CorestraBootstrap {
                 new dev.nquangit.corestra.shadow.ShadowDecider.Deduper(), Clock.systemUTC()));
         var shadowPanel = new dev.nquangit.corestra.ui.shadow.ShadowPanel(shadowStore, shadowEngine, shadowConfig,
                 config -> settingsRepo.save(settingsRepo.load().withShadow(config)), () -> {
-                    return accessRepository.authProfiles().stream().map(profile ->
+                    return dev.nquangit.corestra.auth.AuthProfile.anonymousLast(accessRepository.authProfiles()).stream().map(profile ->
                             new dev.nquangit.corestra.ui.shadow.ShadowSettingsForm.Actor(profile.id(), profile.name(),
                                     profile.role(), profile.enabled(), profile.anonymous())).toList();
                 }, api, new dev.nquangit.corestra.ui.shadow.ShadowPanel.Destinations() {

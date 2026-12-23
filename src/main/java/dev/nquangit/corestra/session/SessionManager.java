@@ -212,6 +212,13 @@ public final class SessionManager {
         notifyProfileChanged(new SessionProfileChangeEvent(id, SessionProfileChangeType.PROFILE_SAVED));
     }
 
+    /** Moves {@code id} right before or after {@code otherId}: the list shown leaves some profiles out, so its indexes differ. */
+    public void moveProfileNextTo(String id, String otherId, boolean after) {
+        List<String> others = profiles().stream().map(SessionProfile::id).filter(other -> !other.equals(id)).toList();
+        int index = others.indexOf(otherId);
+        if (index >= 0) moveProfile(id, index + (after ? 1 : 0));
+    }
+
     /** Why {@code sourceId} cannot be bound to {@code targetId}, or empty when it can. */
     public Optional<String> bindProblem(String sourceId, String targetId) {
         SessionProfile source = sourceId == null ? null : repository.profile(sourceId).orElse(null);
@@ -333,7 +340,7 @@ public final class SessionManager {
     public SessionProfile saveProfile(SessionProfile requested) {
         SessionProfile stored = repository.loadProfiles().stream().filter(p -> p.id().equals(requested.id())).findFirst().orElse(null);
         SessionProfile profile = stored != null && anonymousManaged(stored)
-                ? stored.withEnabled(requested.enabled()) : requested; // Anonymous: only Enabled changes
+                ? stored.withEnabled(true) : requested; // Anonymous: nothing to edit, always on
         String link = profile.linkedAuthProfileId();
         if (!link.isBlank()) {
             repository.loadProfiles().stream()
@@ -424,12 +431,27 @@ public final class SessionManager {
     }
 
     /**
-     * Whether {@code profile} is the Session profile of an Auth Provider's Anonymous profile: read-only but for Enabled
-     * (and ⇄ bind), deleted only with its Auth Profile.
+     * Whether {@code profile} is the Session profile of an Auth Provider's Anonymous profile: read-only, always on
+     * and not listed (only a ⇄ bind target), deleted only with its Auth Profile.
      */
     public boolean anonymousManaged(SessionProfile profile) {
         if (profile == null || accessRepository == null || profile.linkedAuthProfileId().isBlank()) return false;
         return accessRepository.authProfile(profile.linkedAuthProfileId()).map(AuthProfile::anonymous).orElse(false);
+    }
+
+    /** Turns on the Anonymous Session profiles an older version or an imported file left off. */
+    public void enableAnonymousProfiles() {
+        profiles().stream().filter(profile -> !profile.enabled() && anonymousManaged(profile)).forEach(this::saveProfile);
+    }
+
+    /** The profiles the user manages: without the Anonymous ones. */
+    public List<SessionProfile> listedProfiles() {
+        return profiles().stream().filter(profile -> !anonymousManaged(profile)).toList();
+    }
+
+    /** All profiles, the Anonymous ones last (pickers). */
+    public List<SessionProfile> profilesAnonymousLast() {
+        return profiles().stream().sorted(java.util.Comparator.comparing(this::anonymousManaged)).toList();
     }
 
     public Optional<SessionProfile> createLinkedProfile(String authProfileId, String authProfileName) {

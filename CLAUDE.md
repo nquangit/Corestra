@@ -411,10 +411,13 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
 - Anonymous profiles: every Auth Provider owns one `AuthProfile.anonymous(...)` = providerId `anonymous:<providerId>`
   (`anonymous()`/`anonymousOf()`; `manualAuth()` = manual or anonymous → never logs in, provider lookups by providerId find
   nothing), role `anonymous`, name "Anonymous - <Provider>". `AccessUiController.ensureAnonymousProfile` on provider
-  save/duplicate + `ensureAnonymousProfiles()` at bootstrap (backfill); deleted with its provider; read-only but Enabled
-  (`saveAuthProfile` keeps everything else; delete/duplicate/credentials refused). Its linked Session profile starts
-  enabled (`createLinkedProfile(..., true)`), `SessionManager.anonymousManaged` → only Enabled saves, no delete/duplicate,
-  always "ready" (no state); ⇄ bind another profile to it to strip that traffic. Sending as it = one
+  save/duplicate + `ensureAnonymousProfiles()` at bootstrap (backfill); deleted with its provider; read-only, always on
+  (forced in the `AuthProfile` constructor; edit/delete/duplicate/credentials refused) and never listed: `ProfileRows` and
+  `SessionManager.listedProfiles()` (Session Handler, Sessions, palette) leave it out, so list positions ≠ stored ones
+  (`moveProfileNextTo`). Pickers show it last (`AuthProfile.anonymousLast`, `SessionManager.profilesAnonymousLast`) or behind one
+  "Anonymous" entry (`ChooserPopup.withAnonymous`, `JMenu`); Matrix generation does not preselect it. Its linked Session profile is
+  always enabled (`enableAnonymousProfiles` at bootstrap and after an import), `SessionManager.anonymousManaged` → no edits,
+  delete or duplicate, always "ready" (no state); ⇄ bind another profile to it to strip that traffic. Sending as it = one
   `InjectRule.Target.REQUEST_STRIP_IDENTITY` rule (`AuthInjectionRuleRenderer.anonymousRule`, value =
   `http.inject.IdentityScrubber.config()`: provider header/query/cookie names + SigV4 headers, plus the default identity
   names). `IdentityScrubber` (was access `CapturedIdentityScrubber`) is shared: Access runs use
@@ -522,7 +525,7 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   Auth Profiles = groups by provider, foldable (heading click; folded = valid/expired pills), two layouts switched by the ☰/▦
   button on the sub-tab strip, last used kept in pref `corestra.authProfiles.layout` (absent = cards), folds in
   `corestra.authProfiles.collapsed`: rows (one JList, `ProfileRows.rows` header items, `ProfileRows.SelectionModel` skips
-  headers, zebra, Anonymous = thin last line) and cards (`ProfileCardGroups`: per group a heading strip + its own
+  headers, zebra) and cards (`ProfileCardGroups`: per group a heading strip + its own
   HORIZONTAL_WRAP JList; one wrap JList gives every cell one height, headings included; one selection across groups, ↑/↓ hop
   groups); `ProfileRowRenderer` paints all, pill = relative expiry, 30 s repaint while shown; the list reloads from the repository when a stored profile differs (`AuthProfilesPanel.reloadIfChanged`: that tick, and `AuthenticationPanel.authStateChanged` on every Session profile event, wired in bootstrap) so a live login shows on the card as in Sessions. "+"/"⋯" sit on the sub-tab strip
   (`AccessTabPanel.tabActions`, FlatLaf trailing component), no title row. Auth Profile "Open session profile" ↔ Session

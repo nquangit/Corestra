@@ -1151,6 +1151,7 @@ public final class RuleEditorDialog extends JDialog {
         JComboBox<ProfileChoice> profileCombo = new JComboBox<>();
         if (credential) {
             for (AuthProfile profile : accessController.authProfiles()) {
+                if (profile.anonymous()) continue; // holds no credentials, owns no data
                 profileCombo.addItem(new ProfileChoice(profile.id(), profile.name(), false));
             }
         } else {
@@ -1175,6 +1176,7 @@ public final class RuleEditorDialog extends JDialog {
         } else {
             relationCombo.addItem(new ProfileChoice("", "No owner", false));
             for (AuthProfile profile : accessController.authProfiles()) {
+                if (profile.anonymous()) continue; // holds no credentials, owns no data
                 relationCombo.addItem(new ProfileChoice(profile.id(), profile.name(), false));
             }
         }

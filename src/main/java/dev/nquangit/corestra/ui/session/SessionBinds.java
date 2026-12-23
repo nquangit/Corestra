@@ -22,7 +22,7 @@ final class SessionBinds {
         List<Choice> choices = new ArrayList<>();
         choices.add(new Choice("", source.idleLinked() ? "None — no user" : "None — own session", ""));
         if (!source.linkedMode()) return choices;
-        List<SessionProfile> profiles = sessions.profiles();
+        List<SessionProfile> profiles = sessions.profilesAnonymousLast();
         List<String> names = UniqueLabels.of(profiles.stream().map(SessionProfile::name).toList());
         for (int i = 0; i < profiles.size(); i++) {
             SessionProfile candidate = profiles.get(i);

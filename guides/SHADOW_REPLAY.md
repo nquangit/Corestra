@@ -6,7 +6,7 @@ View **Shadow** (thanh icon bên phải, icon hai người) gửi lại các req
 
 | Mục | Ý nghĩa |
 | --- | --- |
-| Replay as | Các Auth Profile dùng để gửi lại (tối đa 12, theo thứ tự cột). Profile **Anonymous** của một Auth Provider gửi request sau khi xoá auth |
+| Replay as | Các Auth Profile dùng để gửi lại (tối đa 12, theo thứ tự cột). Profile **Anonymous** của một Auth Provider gửi request sau khi xoá auth, thêm bằng nút **Add Anonymous ▾** |
 | Traffic from | Tool nguồn. Mặc định chỉ **Proxy** |
 | Scope | **Burp's target scope** hoặc danh sách host (`*.example.com` khớp cả `example.com` và mọi subdomain) |
 | Methods | Mặc định GET, HEAD, OPTIONS. Tick POST/PUT/PATCH/DELETE sẽ hỏi lại: mỗi request của method đó bị gửi lại một lần cho **mỗi** actor và có thể tạo/sửa/xoá dữ liệu |

@@ -128,7 +128,8 @@ public final class CorestraHotkeyRegistrar implements AutoCloseable {
             Toast.show(anchor(event), "Corestra: focus an editable request editor (e.g. Repeater)");
             return;
         }
-        SessionSelectAction.choose(anchor(event), sessionProfiles.get(), editor.get());
+        SessionSelectAction.choose(anchor(event), sessionProfiles.get(), profile -> authProfiles.get().stream()
+                .anyMatch(actor -> actor.anonymous() && actor.id().equals(profile.linkedAuthProfileId())), editor.get());
     }
 
     private void insertVariable(HotKeyEvent event) {

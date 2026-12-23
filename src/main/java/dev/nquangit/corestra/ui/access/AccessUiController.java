@@ -615,7 +615,7 @@ public final class AccessUiController {
         String name = base;
         for (int n = 2; taken.contains(name); n++) name = base + " (" + n + ")";
         if (existing == null) {
-            AuthProfile created = AuthProfile.anonymous(idGenerator.newId("auth"), name, provider.id(), true);
+            AuthProfile created = AuthProfile.anonymous(idGenerator.newId("auth"), name, provider.id());
             repository.saveAuthProfile(created);
             notifyAuthProfileCreated(created);
             return true;
@@ -636,7 +636,7 @@ public final class AccessUiController {
     private static void requireNotAnonymous(AuthProfile profile, String action) {
         if (profile.anonymous()) {
             throw new IllegalArgumentException("'" + profile.name() + "' is managed by its Auth Provider: it cannot be "
-                    + action + ". Only Enabled can change; delete the provider to remove it.");
+                    + action + ". Delete the provider to remove it.");
         }
     }
 
@@ -671,13 +671,7 @@ public final class AccessUiController {
         Objects.requireNonNull(form, "form");
         String id = normalizeExistingOrNew(existingId, "auth");
         Optional<AuthProfile> previous = repository.authProfile(id);
-        if (previous.isPresent() && previous.get().anonymous()) { // managed by its provider: only Enabled changes
-            AuthProfile p = previous.get();
-            AuthProfile kept = new AuthProfile(p.id(), p.name(), p.role(), p.providerId(), p.credentials(), p.state(),
-                    form.enabled(), p.totpReuse());
-            repository.saveAuthProfile(kept);
-            return kept;
-        }
+        previous.ifPresent(profile -> requireNotAnonymous(profile, "edited"));
         AuthProfile profile = form.toAuthProfile(id);
         repository.saveAuthProfile(profile);
         if (previous.isEmpty()) notifyAuthProfileCreated(profile);

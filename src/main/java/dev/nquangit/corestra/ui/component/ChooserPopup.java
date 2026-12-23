@@ -100,6 +100,14 @@ public final class ChooserPopup {
         }
     }
 
+    /** {@code people}, then the Anonymous profiles: behind one "Anonymous" row when several providers have one. */
+    public static List<Option> withAnonymous(List<Option> people, List<Option> anonymous) {
+        List<Option> all = new ArrayList<>(people);
+        if (anonymous.size() < 2) all.addAll(anonymous);
+        else all.add(Option.folder("Anonymous", "no credentials · choose the Auth Provider", anonymous));
+        return all;
+    }
+
     private ChooserPopup() {
     }
 

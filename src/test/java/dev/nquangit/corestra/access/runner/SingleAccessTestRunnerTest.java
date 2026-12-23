@@ -401,7 +401,7 @@ class SingleAccessTestRunnerTest {
         AccessWorkspace base = ownerTargetWorkspace();
         AccessWorkspace workspace = AccessWorkspace.builder()
                 .authProfile(base.authProfiles().get("auth-owner"))
-                .authProfile(AuthProfile.anonymous("auth-anon", "Anonymous - Shop", "prov", true))
+                .authProfile(AuthProfile.anonymous("auth-anon", "Anonymous - Shop", "prov"))
                 .authProvider(provider)
                 .dataProfile(base.dataProfiles().get("data-1"))
                 .template(captured)
@@ -1069,7 +1069,7 @@ class SingleAccessTestRunnerTest {
     void anonymousActorGetting401OnDenyRowIsDenied() {
         AccessWorkspace base = ownerTargetWorkspace();
         AccessWorkspace workspace = base.toBuilder()
-                .authProfile(AuthProfile.anonymous("auth-anon", "Anonymous - Shop", "prov", true))
+                .authProfile(AuthProfile.anonymous("auth-anon", "Anonymous - Shop", "prov"))
                 .build();
 
         AccessRunResult result = runner(new CountingHttpClient(401)).run(

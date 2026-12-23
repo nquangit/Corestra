@@ -1400,11 +1400,13 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         var free = addChoices();
         if (free.size() <= 1) { addActor(free.isEmpty() ? null : free.getFirst(), placeholder); return; }
         JPopupMenu menu = new JPopupMenu();
-        for (int i = 0; i < free.size(); i++) {
-            var auth = free.get(i);
-            if (i > 0 && auth.anonymous() && !free.get(i - 1).anonymous()) menu.addSeparator();
-            menu.add(menuItem(auth.name(), () -> addActor(auth, placeholder)));
+        JMenu anonymous = new JMenu("Anonymous");
+        boolean several = free.stream().filter(AuthProfile::anonymous).count() > 1;
+        for (var auth : free) {
+            JMenuItem item = menuItem(auth.name(), () -> addActor(auth, placeholder));
+            if (several && auth.anonymous()) anonymous.add(item); else menu.add(item);
         }
+        if (several) menu.add(anonymous);
         menu.addSeparator();
         menu.add(menuItem("Actor without Auth Profile", () -> addActor(null, placeholder)));
         menu.show(laneBar.addButton(), 0, laneBar.addButton().getHeight());
@@ -1413,8 +1415,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     List<AuthProfile> addChoices() {
         var lanes = lanes(displayedFlow);
         var used = placeholder(displayedFlow) ? Set.<String>of() : lanes.stream().map(ManualLane::authProfileId).collect(java.util.stream.Collectors.toSet());
-        var free = access.authProfiles().stream().filter(AuthProfile::enabled).filter(a -> !used.contains(a.id())).toList();
-        return java.util.stream.Stream.concat(free.stream().filter(a -> !a.anonymous()), free.stream().filter(AuthProfile::anonymous)).toList();
+        return AuthProfile.anonymousLast(access.authProfiles()).stream().filter(AuthProfile::enabled).filter(a -> !used.contains(a.id())).toList();
     }
     /** The flow still has only its default actor, never configured or run. */
     private boolean placeholder(String flowId) {
@@ -1647,7 +1648,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private List<SessionItem> sessionChoices(ManualLane lane) {
         List<SessionItem> items = new ArrayList<>(List.of(new SessionItem(ManualRunOptions.Mode.SCOPED, "", "Default — Session Handler scope / selection"),
                 new SessionItem(ManualRunOptions.Mode.ASK, "", "Ask once — choose a session at first send"), new SessionItem(ManualRunOptions.Mode.NONE, "", "No session injection")));
-        sessions.profiles().stream().filter(SessionProfile::enabled).forEach(p -> items.add(new SessionItem(ManualRunOptions.Mode.FIXED, p.id(), "Use: " + p.displayName())));
+        sessions.profilesAnonymousLast().stream().filter(SessionProfile::enabled).forEach(p -> items.add(new SessionItem(ManualRunOptions.Mode.FIXED, p.id(), "Use: " + p.displayName())));
         // Keep a disabled/deleted selection explicit; never silently fall back to scope.
         if (items.stream().noneMatch(i -> i.mode() == lane.sessionMode() && i.id().equals(lane.sessionProfileId())))
             items.add(new SessionItem(lane.sessionMode(), lane.sessionProfileId(), "Unavailable: " + sessionLabel(lane)));

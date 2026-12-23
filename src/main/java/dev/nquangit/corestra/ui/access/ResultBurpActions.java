@@ -52,14 +52,16 @@ final class ResultBurpActions {
         if (api == null || row.isEmpty()) return;
         String rowActor = row.get().target().targetAuthProfileId();
         List<ChooserPopup.Option> options = new ArrayList<>();
+        List<ChooserPopup.Option> anonymous = new ArrayList<>();
         for (AuthProfile actor : controller.authProfiles()) {
             if (!actor.enabled() && !actor.id().equals(rowActor)) continue;
             ChooserPopup.Option option = new ChooserPopup.Option(actor.name(), actor.id().equals(rowActor) ? "row's actor"
                     : actor.role(), actor.id().equals(rowActor), false, () -> sendAs(row.get(), actor));
-            if (actor.id().equals(rowActor)) options.addFirst(option); else options.add(option);
+            if (actor.id().equals(rowActor)) options.addFirst(option);
+            else (actor.anonymous() ? anonymous : options).add(option);
         }
         ChooserPopup.show(owner, "Send to Repeater as…", "Rendered with the actor's current auth; nothing is sent",
-                options);
+                ChooserPopup.withAnonymous(options, anonymous));
     }
 
     private void sendAs(AccessTestCase row, AuthProfile actor) {

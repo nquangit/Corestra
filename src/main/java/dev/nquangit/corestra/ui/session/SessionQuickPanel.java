@@ -303,7 +303,7 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
         refreshVariables(live);
         rows.removeAll();
         rowsById.clear();
-        List<SessionProfile> profiles = sessions.profiles();
+        List<SessionProfile> profiles = sessions.listedProfiles();
         List<SessionHealth.Status> failing = profiles.stream().filter(sessions::effectivelyEnabled)
                 .flatMap(profile -> sessions.health(profile.id()).stream()).toList();
         if (alertListener != null) {
@@ -471,9 +471,7 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
 
             Optional<SessionHealth.Status> health = sessions.effectivelyEnabled(profile)
                     ? sessions.health(profile.id()) : Optional.empty();
-            Status status = sessions.anonymousManaged(profile) && sessions.effectivelyEnabled(profile)
-                    ? new Status("anonymous · removes auth", UiPalette.Tone.INFO)
-                    : health.map(h -> healthStatus(h, now))
+            Status status = health.map(h -> healthStatus(h, now))
                     .orElseGet(() -> status(profile, sessions.effectivelyEnabled(profile), sessions.stateSnapshot(profile.id()), now));
             pill = new StatusPill(status.text(), status.tone());
             health.ifPresent(h -> pill.setToolTipText(Tooltips.text("Last problem: " + h.lastProblem())));
@@ -509,12 +507,12 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
             auth.setToolTipText("Run one auth action now (Run Auth Now ▾ in Session Handler)");
             auth.addActionListener(event -> SessionActionMenu.popup(sessions.actionProblems(profile.id()), this::run)
                     .show(auth, 0, auth.getHeight()));
-            if (!sessions.anonymousManaged(profile)) actions.add(auth); // never logs in
+            actions.add(auth);
             JButton open = StyledButton.ghost("Open");
             open.setToolTipText("Open in Session Handler");
             open.addActionListener(event -> openProfile.accept(profile.id()));
             actions.add(open);
-            if (liveTraffic != null && profile.usesLinkedAuthProfile() && !sessions.anonymousManaged(profile)) {
+            if (liveTraffic != null && profile.usesLinkedAuthProfile()) {
                 JButton live = StyledButton.ghost("Live traffic…");
                 live.setToolTipText("Use for live traffic: enable, choose which requests get this session, test one");
                 live.addActionListener(event -> liveTraffic.accept(live, profile.linkedAuthProfileId()));

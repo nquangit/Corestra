@@ -146,7 +146,8 @@ final class DataProfilesPanel extends JPanel implements AccessTabPanel {
             name.setText(initial.name());
             enabled.setSelected(initial.enabled());
             owner.addItem(new ComboItem("", "None"));
-            List<AuthProfile> profiles = controller.authProfiles();
+            List<AuthProfile> profiles = controller.authProfiles().stream() // Anonymous owns nothing; keep a stored one
+                    .filter(profile -> !profile.anonymous() || profile.id().equals(initial.ownerAuthProfileId())).toList();
             List<String> labels = UniqueLabels.of(profiles.stream().map(AuthProfile::name).toList());
             for (int index = 0; index < profiles.size(); index++) {
                 owner.addItem(new ComboItem(profiles.get(index).id(), labels.get(index)));

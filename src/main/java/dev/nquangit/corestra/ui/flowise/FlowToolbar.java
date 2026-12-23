@@ -438,11 +438,16 @@ final class FlowToolbar extends JPanel {
         menu.add(authTitle);
         ButtonGroup auths = new ButtonGroup();
         menu.add(radio(auths, "No Auth Profile", authProfileId.isBlank(), () -> pickAuth("")));
-        for (AuthProfile profile : accessController.authProfiles()) {
-            if (!profile.enabled()) continue;
+        List<AuthProfile> choices = AuthProfile.anonymousLast(accessController.authProfiles()).stream()
+                .filter(AuthProfile::enabled).toList();
+        JMenu anonymous = new JMenu("Anonymous");
+        JMenu group = choices.stream().filter(AuthProfile::anonymous).count() > 1 ? anonymous : null;
+        for (AuthProfile profile : choices) {
             String role = profile.role().isBlank() ? "" : " (" + profile.role() + ")";
-            menu.add(radio(auths, ChooserLabel.of(profile.name() + role), profile.id().equals(authProfileId), () -> pickAuth(profile.id())));
+            JMenuItem item = radio(auths, ChooserLabel.of(profile.name() + role), profile.id().equals(authProfileId), () -> pickAuth(profile.id()));
+            if (group != null && profile.anonymous()) group.add(item); else menu.add(item);
         }
+        if (group != null) menu.add(group);
         menu.addSeparator();
         JMenu data = new JMenu("Data Profile" + (dataProfileId.isBlank() ? "" : ": " + dataName()));
         ButtonGroup datas = new ButtonGroup();

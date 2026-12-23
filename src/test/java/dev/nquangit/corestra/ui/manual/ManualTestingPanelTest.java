@@ -309,7 +309,7 @@ class ManualTestingPanelTest {
     @Test void firstPlusReplacesTheDefaultActorAndAnonymousProfilesComeLast() throws Exception {
         SwingUtilities.invokeAndWait(()->{copy();
             accessRepo.saveAuthProfile(new dev.nquangit.corestra.auth.AuthProfile("a1","alice","","manual",Map.of("username","alice"),null,true));
-            accessRepo.saveAuthProfile(dev.nquangit.corestra.auth.AuthProfile.anonymous("anon","Anonymous - Shop","p1",true));
+            accessRepo.saveAuthProfile(dev.nquangit.corestra.auth.AuthProfile.anonymous("anon","Anonymous - Shop","p1"));
             accessRepo.saveAuthProfile(new dev.nquangit.corestra.auth.AuthProfile("a2","bob","","manual",Map.of("username","bob"),null,true));
             assertEquals(List.of("alice","bob","Anonymous - Shop"),panel.addChoices().stream().map(dev.nquangit.corestra.auth.AuthProfile::name).toList());
             panel.addActor(panel.addChoices().getFirst(),true);

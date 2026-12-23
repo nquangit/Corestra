@@ -56,7 +56,7 @@ public final class PaletteCommands {
             root.showManualTesting();
             manualPanel.selectFlow(id);
         }));
-        registry.register(() -> sessions.profiles().stream().map(profile -> new CommandRegistry.Command(GO_TO,
+        registry.register(() -> sessions.listedProfiles().stream().map(profile -> new CommandRegistry.Command(GO_TO,
                 "Session Handler › " + profile.displayName(), profile.enabled() ? "Session profile" : "Session profile (disabled)",
                 () -> select(root, "Session Handler", null, v -> v instanceof SessionProfile p && p.id().equals(profile.id())))).toList());
         registry.register(() -> {
@@ -64,7 +64,7 @@ public final class PaletteCommands {
             for (AuthProvider provider : access.authProviders()) out.add(new CommandRegistry.Command(GO_TO,
                     "Authentication › " + provider.name(), "Auth Provider",
                     () -> select(root, "Authentication", "Auth Providers", named(provider.id(), provider.name()))));
-            for (AuthProfile profile : access.authProfiles()) out.add(new CommandRegistry.Command(GO_TO,
+            for (AuthProfile profile : access.authProfiles()) if (!profile.anonymous()) out.add(new CommandRegistry.Command(GO_TO,
                     "Authentication › " + profile.name(), "Auth Profile",
                     () -> select(root, "Authentication", "Auth Profiles", named(profile.id(), profile.name()))));
             return out;
@@ -85,7 +85,7 @@ public final class PaletteCommands {
                     isActive ? "Flowise · selected flow · sends requests" : "Flowise · sends requests",
                     () -> runFlow(root, flowise, id)));
         }
-        for (SessionProfile profile : sessions.profiles()) {
+        for (SessionProfile profile : sessions.listedProfiles()) {
             Map<SessionAction, String> problems = sessions.actionProblems(profile.id());
             List<CommandRegistry.Command> children = new ArrayList<>();
             for (SessionAction action : SessionAction.values()) {

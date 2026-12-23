@@ -3,6 +3,7 @@ package dev.nquangit.corestra.ui.access;
 import dev.nquangit.corestra.access.matrix.AccessTestCase;
 import dev.nquangit.corestra.access.result.AccessTestResult;
 import dev.nquangit.corestra.auth.AuthProfile;
+import dev.nquangit.corestra.auth.AuthProvider;
 import dev.nquangit.corestra.diagnostics.CorestraLog;
 import dev.nquangit.corestra.diagnostics.LogTrace;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
@@ -99,10 +100,32 @@ public final class ActorTestShortcut {
         Map<AuthProfile, JCheckBox> boxes = new LinkedHashMap<>();
         JPanel actors = new JPanel();
         actors.setLayout(new BoxLayout(actors, BoxLayout.Y_AXIS));
-        for (AuthProfile profile : profiles) {
+        for (AuthProfile profile : owners) {
             JCheckBox box = new JCheckBox(profile.name() + (profile.role().isBlank() ? "" : "  (" + profile.role() + ")"), true);
             boxes.put(profile, box);
             actors.add(box);
+        }
+        // One Anonymous row for all providers: it follows the owner's provider until the user picks another.
+        List<AuthProfile> anonymous = profiles.stream().filter(AuthProfile::anonymous).toList();
+        JCheckBox anonymousBox = new JCheckBox("Anonymous, without the auth of", true);
+        JComboBox<String> anonymousProvider = new JComboBox<>();
+        anonymous.forEach(profile -> anonymousProvider.addItem(controller.authProvider(profile.anonymousOf())
+                .map(AuthProvider::name).orElse(profile.name())));
+        Runnable followOwner = () -> {
+            if (owner.getSelectedIndex() < 1) return;
+            String provider = owners.get(owner.getSelectedIndex() - 1).providerId();
+            for (int i = 0; i < anonymous.size(); i++) {
+                if (anonymous.get(i).anonymousOf().equals(provider)) anonymousProvider.setSelectedIndex(i);
+            }
+        };
+        owner.addActionListener(event -> followOwner.run());
+        followOwner.run();
+        if (!anonymous.isEmpty()) {
+            JPanel row = new JPanel(new BorderLayout(6, 0));
+            row.setAlignmentX(Component.LEFT_ALIGNMENT);
+            row.add(anonymousBox, BorderLayout.WEST);
+            row.add(anonymousProvider, BorderLayout.CENTER);
+            actors.add(row);
         }
         JPanel form = new JPanel(new BorderLayout(0, 8));
         JPanel top = new JPanel(new BorderLayout(0, 4));
@@ -121,9 +144,12 @@ public final class ActorTestShortcut {
             if (!FormDialogs.showForm(anchor, form, TITLE, "access.actorTest")) return;
             int ownerIndex = owner.getSelectedIndex() - 1;
             AuthProfile chosenOwner = ownerIndex < 0 ? null : owners.get(ownerIndex);
-            List<String> others = boxes.entrySet().stream()
+            List<String> others = new java.util.ArrayList<>(boxes.entrySet().stream()
                     .filter(entry -> entry.getValue().isSelected() && !entry.getKey().equals(chosenOwner))
-                    .map(entry -> entry.getKey().id()).toList();
+                    .map(entry -> entry.getKey().id()).toList());
+            if (!anonymous.isEmpty() && anonymousBox.isSelected()) {
+                others.add(anonymous.get(anonymousProvider.getSelectedIndex()).id());
+            }
             if (chosenOwner == null || others.isEmpty()) {
                 MessageDialogs.showMessageDialog(anchor, chosenOwner == null ? "Choose the actor who owns the request."
                         : "Tick at least one actor other than the owner.", TITLE, JOptionPane.WARNING_MESSAGE);

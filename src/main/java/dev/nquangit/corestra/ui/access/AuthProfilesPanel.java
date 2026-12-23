@@ -3,7 +3,6 @@ package dev.nquangit.corestra.ui.access;
 import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.auth.AuthProfile;
 import dev.nquangit.corestra.auth.AuthState;
-import dev.nquangit.corestra.auth.AuthProvider;
 import dev.nquangit.corestra.auth.TotpReuse;
 import dev.nquangit.corestra.session.SessionAction;
 import dev.nquangit.corestra.session.SessionAuthenticationResult;
@@ -131,17 +130,16 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         RowActions actions = RowActions.on(target)
                 .add("Add profile", whenEditable(() -> openEditor(null)))
                 .edit(whenEditable(() -> selectedProfile().ifPresent(this::openEditor)))
-                .item("Duplicate", whenEditable(() -> duplicate(false))).hiddenWhen(this::anonymousSelected)
-                .item("Duplicate as blank template", whenEditable(() -> duplicate(true))).hiddenWhen(this::anonymousSelected)
+                .item("Duplicate", whenEditable(() -> duplicate(false)))
+                .item("Duplicate as blank template", whenEditable(() -> duplicate(true)))
                 .item("Open session profile", () -> selectedProfile().ifPresent(profile -> sessionOpener.accept(profile.id())))
                 .hiddenWhen(() -> sessionOpener == null || selectedProfile().isEmpty())
                 .item("Use for live traffic…", () -> selectedProfile().ifPresent(profile -> liveTraffic.accept(this, profile.id())))
-                .hiddenWhen(() -> liveTraffic == null || selectedProfile().isEmpty() || anonymousSelected())
+                .hiddenWhen(() -> liveTraffic == null || selectedProfile().isEmpty())
                 .item("Auth actions…", () -> selectedProfile().ifPresent(this::showSessionActions))
-                .group(MenuGroup.RUN).hiddenWhen(this::anonymousSelected)
+                .group(MenuGroup.RUN)
                 .item("Clear auth state", whenEditable(() -> selectedProfile().ifPresent(this::clearState))).group(MenuGroup.DELETE)
-                .hiddenWhen(this::anonymousSelected)
-                .remove("Delete", whenEditable(() -> selectedProfile().ifPresent(this::deleteProfile))).hiddenWhen(this::anonymousSelected)
+                .remove("Delete", whenEditable(() -> selectedProfile().ifPresent(this::deleteProfile)))
                 .clearAll("auth profiles", () -> controller.authProfiles().size(), whenEditable(this::deleteAllProfiles))
                 .add("Collapse all groups", this::collapseAll).group(MenuGroup.EDIT)
                 .add("Expand all groups", this::expandAll).group(MenuGroup.EDIT).hiddenWhen(collapsed::isEmpty)
@@ -176,11 +174,10 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         refresh();
     }
 
-    /** Avatar before a drawer title: the user's, the Anonymous glyph, or an empty slot for a new profile. */
+    /** Avatar before a drawer title: the user's, or an empty slot for a new profile. */
     private javax.swing.Icon drawerAvatar(AuthProfile profile) {
         int size = Math.round(list.getFontMetrics(list.getFont()).getHeight() * 1.5f);
         if (profile == null) return dev.nquangit.corestra.ui.component.ActorAvatar.empty(size);
-        if (profile.anonymous()) return dev.nquangit.corestra.ui.component.ActorAvatar.anonymous(size);
         return dev.nquangit.corestra.ui.component.ActorAvatar.person(profile.name(),
                 profile.role().isBlank() ? profile.name() : profile.role(), size);
     }
@@ -239,10 +236,6 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
     static List<String> disableConsequences(AccessUiController controller, AuthProfile profile) {
         return DisableConsequences.profile(profile, controller.dataProfiles(), controller.testCases(),
                 controller::linkedSessionNames);
-    }
-
-    private boolean anonymousSelected() {
-        return selectedProfile().map(AuthProfile::anonymous).orElse(false);
     }
 
     private Runnable whenEditable(Runnable action) {
@@ -354,10 +347,6 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
 
     /** Opens the Auth Profile drawer; saved on close or with the save hotkey. {@code section} null = General. */
     private void openEditor(AuthProfile existing, String section) {
-        if (existing != null && existing.anonymous()) {
-            openAnonymous(existing);
-            return;
-        }
         AuthProfileFormPanel form = new AuthProfileFormPanel(controller.authProviderOptions(), existing == null
                 ? null
                 : AuthProfileFormModel.from(existing));
@@ -428,43 +417,6 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         handle[0] = drawer.open(list, spec, form.pages(), () -> form.totpCredentials.setLive(false));
         form.totpCredentials.setLive(true); // ticks only while the TOTP page is on screen
         if (section != null) handle[0].select(section);
-    }
-
-    /**
-     * An Auth Provider's Anonymous profile: read-only (name, provider, what sending as it removes); only Enabled
-     * changes, saved at once.
-     */
-    private void openAnonymous(AuthProfile profile) {
-        String provider = controller.authProvider(profile.anonymousOf()).map(AuthProvider::name).orElse("(deleted provider)");
-        JCheckBox enabled = new dev.nquangit.corestra.ui.component.SwitchBox("Enabled", profile.enabled());
-        EnabledToggle.confirmUntick(enabled, () -> controller.authProfile(profile.id()).filter(AuthProfile::enabled)
-                .map(stored -> EnabledToggle.disableMessage("Auth Profile", stored.name(), disableConsequences(controller, stored)))
-                .orElse(null));
-        enabled.addActionListener(event -> controller.authProfile(profile.id()).ifPresent(stored -> {
-            try {
-                controller.saveAuthProfile(stored.id(), AuthProfileFormModel.from(stored).withEnabled(enabled.isSelected()));
-                refresh();
-            } catch (IllegalArgumentException | IllegalStateException exception) {
-                showEditError(exception);
-            }
-        }));
-        List<String> lines = new ArrayList<>();
-        lines.add("Provider: " + provider);
-        lines.add("Role: " + profile.role());
-        lines.add("");
-        lines.add("Sending as this profile removes auth instead of adding it; it never logs in and keeps no session.");
-        lines.addAll(dev.nquangit.corestra.auth.runtime.AuthInjectionRuleRenderer.identityScrubber(null,
-                controller.authProvider(profile.anonymousOf()).orElse(null)).describe());
-        lines.add("");
-        lines.add("Managed by Auth Provider '" + provider + "': its name and removals follow the provider. "
-                + "Delete the provider to remove this profile.");
-        WrappedText body = new WrappedText(String.join("\n", lines), 620);
-        body.setBorder(javax.swing.BorderFactory.createEmptyBorder(8, 10, 8, 10));
-        Drawer.open(list, new Drawer.Spec(profile.name()).key("access.authProfile").icon(drawerAvatar(profile))
-                .header(enabled)
-                .body(body)
-                .footerText("Read-only · Enabled saves at once")
-                .width(0.5, 420, 800));
     }
 
     /** After an auth action the stored state changed: show it by reopening the drawer (nothing unsaved is left). */
@@ -617,7 +569,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
     /** Selects and shows the profile {@code id}, unfolding its group first. */
     void show(String id) {
         controller.authProfile(id).ifPresent(profile -> {
-            String provider = profile.anonymous() ? profile.anonymousOf() : profile.providerId();
+            String provider = profile.providerId();
             String key = AuthProfile.MANUAL_PROVIDER_ID.equals(provider) ? ProfileRows.MANUAL_KEY
                     : controller.authProviders().stream().anyMatch(p -> p.id().equals(provider)) ? provider
                     : ProfileRows.UNKNOWN_KEY;
@@ -650,7 +602,6 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
 
     static AuthStateLabel authState(AuthProfile profile, long now) {
         if (AuthProfile.MANUAL_PROVIDER_ID.equals(profile.providerId())) return new AuthStateLabel("Manual", UiPalette.Tone.MUTED);
-        if (profile.anonymous()) return new AuthStateLabel("Anonymous · no session", UiPalette.Tone.MUTED);
         long expiresAt = profile.state().expiresAtEpochMillis();
         AuthState state = profile.state();
         // An empty state with no expiry is nothing acquired, even when an older save stamped lastUpdatedAt.

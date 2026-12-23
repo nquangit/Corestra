@@ -17,13 +17,13 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 
 class ProfileRowsTest {
     @Test
-    void rowsFollowProviderOrderPutAnonymousLastAndSpecialGroupsLast() {
+    void rowsFollowProviderOrderLeaveOutAnonymousAndPutSpecialGroupsLast() {
         AuthProvider empty = provider("empty", "Empty");
         AuthProvider second = provider("second", "Second");
         AuthProvider first = provider("first", "First");
         List<Object> rows = ProfileRows.rows(List.of(empty, second, first), List.of(
                 profile("first-b", "bob", "first"),
-                AuthProfile.anonymous("first-anon", "Anonymous", "first", true),
+                AuthProfile.anonymous("first-anon", "Anonymous", "first"),
                 profile("second-a", "Alice", "second"),
                 profile("manual", "Manual user", AuthProfile.MANUAL_PROVIDER_ID),
                 profile("missing", "Lost", "gone"),
@@ -31,7 +31,7 @@ class ProfileRowsTest {
 
         assertEquals(List.of(
                         "Second · 1", "Alice",
-                        "First · 3", "Alice", "bob", "Anonymous",
+                        "First · 2", "Alice", "bob",
                         "Manual · 1", "Manual user",
                         "Unknown provider · 1", "Lost"),
                 rows.stream().map(ProfileRowsTest::label).toList());
