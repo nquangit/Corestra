@@ -422,6 +422,82 @@ class SessionFlowBindingTest {
         assertTrue(sent.isEmpty());
     }
 
+    // ── Session read from the request itself (no Session profile) ──
+
+    private void wireRequestSession(AuthInjectionRule... rules) {
+        trigger.close();
+        var access = new InMemoryAccessRepository();
+        access.saveAuthProvider(new AuthProvider("provider", "Shop", "", true, "login", "", "", List.of(rules),
+                List.of(), List.of(), AuthFallbackPolicy.LOGIN_ONLY, AuthRetryPolicy.NO_RETRY));
+        trigger = new AutoTriggerHttpHandler(() -> flows, engine, extractions, injections, bindings,
+                new TriggerInputService(access::profileSnapshot, CLOCK), stopped::add);
+    }
+    private final List<String> stopped = new CopyOnWriteArrayList<>();
+    private static final AuthInjectionRule BEARER = new AuthInjectionRule("header", "Auth", true, AuthInjectionLocation.HEADER,
+            "Authorization", "Bearer {{auth.token}}", AuthInjectionMode.OVERRIDE);
+    private static final AuthInjectionRule COOKIE = new AuthInjectionRule("cookie", "Token", true, AuthInjectionLocation.COOKIE,
+            "token", "{{auth.token}}", AuthInjectionMode.OVERRIDE);
+    private static FlowStep liveFromRequest() {
+        var rule = live().triggerRule();
+        return live().withTriggerRule(new StepTriggerRule(true, rule.allowedToolTypes(), rule.criteria(), rule.scope(), "", true,
+                List.of(), TriggerInputBindings.none(), StepTriggerRule.MatchMode.ALL, null, "provider"));
+    }
+    private RequestToBeSentAction dispatchRaw(int id, HttpHeader... headers) {
+        return trigger.handleHttpRequestToBeSent(request(id, "api.test", 443, true, "/live", List.of(headers), ""));
+    }
+
+    @Test void requestWithoutAProfileRunsTheWholeFlowWithItsOwnSession() throws Exception {
+        wireRequestSession(BEARER, COOKIE);
+        InjectRule derived = new InjectRule("d", "Derived", true, InjectRule.Target.REQUEST_HEADER, "X-Token",
+                InjectRule.ValueSourceType.VARIABLE, "auth.token", "", InjectRule.WriteStrategy.OVERWRITE, List.of());
+        flows.add(flow(step("before", "api.test").withInjectRules(List.of(derived)), liveFromRequest(), step("after", "api.test")));
+        CountDownLatch after = new CountDownLatch(1);
+        onSend.set(r -> { if (r.path().equals("/after")) after.countDown(); });
+        var action = dispatchRaw(60, header("Authorization", "Bearer live"), header("Cookie", "a=1; token=live"));
+        assertEquals(RequestAction.CONTINUE, action.action(), stopped.toString());
+        assertAuth(action.request(), "live");
+        trigger.handleHttpResponseReceived(response(60, action.request()));
+        assertTrue(after.await(5, TimeUnit.SECONDS));
+        assertEquals(List.of("/before", "/after"), sent.stream().map(HttpRequest::path).toList());
+        sent.forEach(r -> assertAuth(r, "live"));
+        assertEquals("live", sent.getFirst().headerValue("X-Token"));
+    }
+
+    @Test void everyFieldTheRequestLacksIsNamedAndNothingIsSent() {
+        wireRequestSession(BEARER, COOKIE);
+        flows.add(flow(step("before", "api.test"), liveFromRequest()));
+        assertEquals(RequestAction.DROP, dispatchRaw(61, header("Authorization", "Basic abc")).action());
+        assertTrue(sent.isEmpty()); assertEquals(0, trigger.pendingTriggerCount());
+        assertTrue(stopped.getFirst().contains("header Authorization does not look like 'Bearer {{auth.token}}'; cookie token is missing"),
+                stopped.toString());
+    }
+
+    @Test void theRequestsOwnSessionNeverLeavesTheAllowedOrigins() {
+        wireRequestSession(BEARER);
+        flows.add(flow(step("foreign", "files.test"), liveFromRequest()));
+        assertEquals(RequestAction.DROP, dispatchRaw(62, header("Authorization", "Bearer live")).action());
+        assertTrue(sent.isEmpty());
+    }
+
+    @Test void captureReadsQueryAndCompositeTemplatesAndRefusesRulesItCannotReverse() {
+        var provider = new java.util.function.Function<List<AuthInjectionRule>, AuthProvider>() {
+            @Override public AuthProvider apply(List<AuthInjectionRule> rules) {
+                return new AuthProvider("p", "P", "", true, "", "", "", rules, List.of(), List.of(),
+                        AuthFallbackPolicy.LOGIN_ONLY, AuthRetryPolicy.NO_RETRY);
+            }
+        };
+        var query = new AuthInjectionRule("q", "Q", true, AuthInjectionLocation.QUERY, "key", "{{auth.id}}:{{auth.sig}}", AuthInjectionMode.APPEND);
+        var fixed = new AuthInjectionRule("f", "F", true, AuthInjectionLocation.HEADER, "X-App", "web", AuthInjectionMode.OVERRIDE);
+        var read = RequestSessionCapture.read(provider.apply(List.of(query, fixed)), "/a?x=1&key=7%3As%2Bg", List.of());
+        assertEquals(Map.of("auth.id", "7", "id", "7", "auth.sig", "s+g", "sig", "s+g"), read.variables());
+        assertEquals(List.of("7:s+g", "web"), read.rules().stream().map(InjectRule::staticValue).toList());
+        assertTrue(read.rules().stream().allMatch(rule -> rule.writeStrategy() == InjectRule.WriteStrategy.OVERWRITE));
+        assertFalse(read.toString().contains("s+g"));
+        var sigv4 = new AuthInjectionRule("s", "AWS", true, AuthInjectionLocation.AWS_SIGV4, "", "x={{credentials.k}}", AuthInjectionMode.OVERRIDE);
+        assertThrows(SessionBindingException.class, () -> RequestSessionCapture.read(provider.apply(List.of(sigv4)), "/", List.of()));
+        assertThrows(SessionBindingException.class, () -> RequestSessionCapture.read(provider.apply(List.of(fixed)), "/", List.of()));
+    }
+
     private ExecutionContext bind(String actor) {
         var source = new SessionRequestSession(manager.prepareExistingSession(actor, traffic(actor)), traffic(actor));
         return bindings.bind(ExecutionContext.start(UUID.randomUUID().toString(), "flow", Map.of(), 1000), source, live().triggerRule());

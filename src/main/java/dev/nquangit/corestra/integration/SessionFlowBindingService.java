@@ -1,8 +1,11 @@
 package dev.nquangit.corestra.integration;
 
 import burp.api.montoya.http.message.requests.HttpRequest;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.nquangit.corestra.flow.StepTriggerRule;
 import dev.nquangit.corestra.flow.execution.ExecutionContext;
+import dev.nquangit.corestra.flow.rule.InjectRule;
 import dev.nquangit.corestra.http.inject.InjectionService;
 import dev.nquangit.corestra.session.SessionBindingException;
 import dev.nquangit.corestra.session.SessionExecutionBinding;
@@ -22,6 +25,9 @@ import java.util.function.IntFunction;
 
 /** Carries the initiating session across trigger phases and validates every actual send. */
 public final class SessionFlowBindingService {
+    /** Run metadata: the injection rules, with values, read from the triggering request. */
+    private static final String REQUEST_RULES = "corestra.requestSession.rules";
+    private static final ObjectMapper MAPPER = new ObjectMapper();
     private final SessionManager manager;
     private final InjectionService injections;
     private final IntFunction<Optional<SessionRequestSession>> liveSessions;
@@ -43,19 +49,39 @@ public final class SessionFlowBindingService {
             SessionTrafficContext origin = source.originalTraffic();
             SessionInjectionPlan current = manager.prepareBoundSession(source.profileId(), origin);
             if (!fingerprint(current).equals(source.fingerprint())) throw new SessionBindingException("Initiating session changed before the flow started");
-            String host = origin.host();
-            if (host.contains(":") && !host.startsWith("[")) host = "[" + host + "]";
-            List<String> allowed = new ArrayList<>();
-            allowed.add(SessionExecutionBinding.normalizeOrigin(origin.scheme() + "://" + host + ":" + origin.port()));
-            allowed.addAll(rule.sessionOrigins());
-            var binding = new SessionExecutionBinding(current.profileId(), current.authenticationGeneration(),
-                    fingerprint(current), origin.toolTypeName(), allowed);
-            Map<String, String> metadata = new LinkedHashMap<>(context.metadata());
-            metadata.putAll(binding.metadata());
-            return new ExecutionContext(context.runId(), context.flowId(), metadata, context.variables(),
-                    context.aggregationBuffer(), context.stepHistory(), context.startedAtEpochMillis(), context.completedAtEpochMillis());
+            return bound(context, current, origin, rule, Map.of());
         } catch (SessionBindingException exception) { throw exception; }
         catch (RuntimeException exception) { throw new SessionBindingException("Could not bind the initiating session"); }
+    }
+
+    /**
+     * Binds an execution to the session the triggering request itself carries. The rules live in the run's own
+     * metadata: no Session profile is involved, so nothing outside the run can change or invalidate them.
+     */
+    public ExecutionContext bindRequestSession(ExecutionContext context, List<InjectRule> rules,
+                                               SessionTrafficContext origin, StepTriggerRule rule) {
+        try {
+            return bound(context, new SessionInjectionPlan("request:" + rule.sessionProviderId(), 0, rules), origin, rule,
+                    Map.of(REQUEST_RULES, MAPPER.writeValueAsString(rules)));
+        } catch (JsonProcessingException | RuntimeException exception) {
+            throw new SessionBindingException("Could not bind the triggering request's own session");
+        }
+    }
+
+    private ExecutionContext bound(ExecutionContext context, SessionInjectionPlan plan, SessionTrafficContext origin,
+                                   StepTriggerRule rule, Map<String, String> extra) {
+        String host = origin.host();
+        if (host.contains(":") && !host.startsWith("[")) host = "[" + host + "]";
+        List<String> allowed = new ArrayList<>();
+        allowed.add(SessionExecutionBinding.normalizeOrigin(origin.scheme() + "://" + host + ":" + origin.port()));
+        allowed.addAll(rule.sessionOrigins());
+        var binding = new SessionExecutionBinding(plan.profileId(), plan.authenticationGeneration(),
+                fingerprint(plan), origin.toolTypeName(), allowed);
+        Map<String, String> metadata = new LinkedHashMap<>(context.metadata());
+        metadata.putAll(binding.metadata());
+        metadata.putAll(extra);
+        return new ExecutionContext(context.runId(), context.flowId(), metadata, context.variables(),
+                context.aggregationBuffer(), context.stepHistory(), context.startedAtEpochMillis(), context.completedAtEpochMillis());
     }
 
     /** Validates destination, enabled state, TTL, complete rules and auth epoch without re-login. */
@@ -63,6 +89,12 @@ public final class SessionFlowBindingService {
         var binding = SessionExecutionBinding.read(context);
         SessionTrafficContext traffic = SessionTrafficContexts.fromRequest(request, binding.tool());
         binding.requireDestination(traffic);
+        String own = context.metadata().get(REQUEST_RULES);
+        if (own != null) {
+            try {
+                return new SessionInjectionPlan(binding.profileId(), 0, List.of(MAPPER.readValue(own, InjectRule[].class)));
+            } catch (JsonProcessingException exception) { throw new SessionBindingException("Invalid execution binding"); }
+        }
         SessionInjectionPlan plan = manager.prepareBoundSession(binding.profileId(), traffic);
         if (plan.authenticationGeneration() != binding.generation() || !fingerprint(plan).equals(binding.fingerprint())) {
             throw new SessionBindingException("Authentication changed during this flow; start a new run with the current session"

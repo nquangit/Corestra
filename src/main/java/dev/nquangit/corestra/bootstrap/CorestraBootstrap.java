@@ -661,7 +661,7 @@ public final class CorestraBootstrap {
                         () -> settingsRepo.load().sessionSelection(), prompts),
                 errorLog.sink(CorestraLog.Area.SESSION), traffic -> controller.flows().stream().filter(FlowDefinition::enabled)
                         .flatMap(flow -> flow.steps().stream()).filter(FlowStep::enabled).map(FlowStep::triggerRule)
-                        .anyMatch(rule -> rule.enabled() && rule.inheritSession() && rule.matchesRequest(traffic.toolTypeName(),
+                        .anyMatch(rule -> rule.enabled() && rule.inheritsProfileSession() && rule.matchesRequest(traffic.toolTypeName(),
                                 traffic.method(), traffic.host(), traffic.path(), null, traffic.headers(), traffic.body())), trafficOrigin); // query unknown here: query-based criteria pass, so capture stays permissive
         // Resend a live request once after the user's "session lost" conditions trigger re-auth.
         // Corestra-origin sends are skipped by this handler and Auto Trigger, so there is no loop.
@@ -687,7 +687,7 @@ public final class CorestraBootstrap {
         // Without an Auto Trigger that inherits the session, requests skip the per-request capture test.
         sessionHttpHandler.setInheritingTriggers(() -> controller.flows().stream().filter(FlowDefinition::enabled)
                 .flatMap(flow -> flow.steps().stream()).filter(FlowStep::enabled).map(FlowStep::triggerRule)
-                .anyMatch(rule -> rule.enabled() && rule.inheritSession()));
+                .anyMatch(rule -> rule.enabled() && rule.inheritsProfileSession()));
         registry.registerCloseable(sessionHttpHandler);
         api.http().registerHttpHandler(sessionHttpHandler);
 

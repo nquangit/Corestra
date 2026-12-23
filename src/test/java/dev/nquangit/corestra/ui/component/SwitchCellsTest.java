@@ -30,4 +30,24 @@ class SwitchCellsTest {
         assertInstanceOf(JCheckBox.class, add);
         assertFalse(add instanceof SwitchBox);
     }
+
+    @Test
+    void theEditorShownDuringAClickHasTheSameLookAndStillTogglesTheCell() {
+        DefaultTableModel model = new DefaultTableModel(new Object[]{"On", "Add"}, 0) {
+            @Override public Class<?> getColumnClass(int column) { return Boolean.class; }
+        };
+        model.addRow(new Object[]{true, false});
+        JTable table = new JTable(model);
+        SwitchCells.install(table);
+        for (int column = 0; column < 2; column++) {
+            boolean before = (Boolean) model.getValueAt(0, column);
+            assertTrue(table.editCellAt(0, column));
+            JCheckBox editor = assertInstanceOf(JCheckBox.class, table.getEditorComponent());
+            assertTrue(column == 0 == editor instanceof SwitchBox);
+            assertTrue(before == editor.isSelected());
+            editor.doClick(0);
+            assertFalse(table.isEditing());
+            assertTrue(before != (Boolean) model.getValueAt(0, column));
+        }
+    }
 }

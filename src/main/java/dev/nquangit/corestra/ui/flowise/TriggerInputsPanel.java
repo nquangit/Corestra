@@ -129,7 +129,8 @@ final class TriggerInputsPanel extends JPanel {
             }
         }
         FlowDefinition effective = TriggerInputService.applyTargetExclusions(flow, matched, bindings());
-        return TriggerInputService.analyze(effective, matched, stop, inputs.resolve(bindings()));
+        return TriggerInputService.analyze(effective, matched, stop, inputs.resolve(bindings()),
+                inputs.requestSessionVariables(rule));
     }
 
     private void updateStatus() {
@@ -141,7 +142,7 @@ final class TriggerInputsPanel extends JPanel {
                     ? "Inputs ready / supplied at runtime. Profiles are optional; extraction is checked before sending."
                     : missing + " missing input(s) — request will stop. Use Check inputs for details.");
             if (!exclusions.isEmpty()) status.setText(status.getText() + " Target rules skipped: " + exclusions.size() + ".");
-        } catch (IllegalArgumentException invalid) { status.setText(invalid.getMessage() + " — request will stop."); }
+        } catch (IllegalArgumentException | dev.nquangit.corestra.session.SessionBindingException invalid) { status.setText(invalid.getMessage() + " — request will stop."); }
     }
 
     private void editTargetRules() {
@@ -192,7 +193,7 @@ final class TriggerInputsPanel extends JPanel {
                     + "Expired Auth State is omitted; credentials can still be used for login.\n"
                     + "Profile selection supplies variables only; Session Handler / inherited session remains separate.", table, 780);
             MessageDialogs.showMessageDialog(this, content, "Auto-trigger input check", JOptionPane.PLAIN_MESSAGE);
-        } catch (IllegalArgumentException invalid) {
+        } catch (IllegalArgumentException | dev.nquangit.corestra.session.SessionBindingException invalid) {
             MessageDialogs.showMessageDialog(this, invalid.getMessage(), "Invalid trigger inputs", JOptionPane.ERROR_MESSAGE);
         }
     }

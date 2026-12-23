@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Locale;
 
-/** Immutable execution metadata for a pinned session; carries no credentials or token values. */
+/** Immutable execution metadata for a pinned session; this record carries no credentials or token values. */
 public record SessionExecutionBinding(String profileId, long generation, String fingerprint,
                                       String tool, List<String> origins) {
     private static final String KEY = "corestra.boundSession.";

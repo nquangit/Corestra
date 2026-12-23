@@ -1,8 +1,11 @@
 package dev.nquangit.corestra.ui.component;
 
+import javax.swing.DefaultCellEditor;
+import javax.swing.JCheckBox;
 import javax.swing.JTable;
 import javax.swing.SwingConstants;
 import javax.swing.table.TableCellRenderer;
+import java.awt.Component;
 import java.util.Locale;
 import java.util.Set;
 
@@ -31,6 +34,23 @@ public final class SwitchCells {
             box.setEnabled(t.isEnabled());
             box.setBackground(selected ? t.getSelectionBackground() : t.getBackground());
             return box;
+        });
+        // The editor shows between press and release: without its own switch the cell flashed a check box.
+        SwitchBox editorSwitch = new SwitchBox();
+        JCheckBox editorCheck = new JCheckBox();
+        editorCheck.setModel(editorSwitch.getModel()); // one value and one "stop editing", two looks
+        for (JCheckBox editor : new JCheckBox[]{editorSwitch, editorCheck}) {
+            editor.setHorizontalAlignment(SwingConstants.CENTER);
+            editor.setOpaque(true);
+        }
+        table.setDefaultEditor(Boolean.class, new DefaultCellEditor(editorSwitch) {
+            @Override public Component getTableCellEditorComponent(JTable t, Object value, boolean selected, int row, int column) {
+                super.getTableCellEditorComponent(t, value, selected, row, column);
+                JCheckBox editor = isSwitchColumn(t, column) ? editorSwitch : editorCheck;
+                if (editor == editorCheck) editor.updateUI(); // the table only refreshes the switch on a theme change
+                editor.setBackground(t.isRowSelected(row) ? t.getSelectionBackground() : t.getBackground());
+                return editor;
+            }
         });
     }
 
