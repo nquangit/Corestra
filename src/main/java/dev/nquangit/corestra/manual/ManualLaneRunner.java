@@ -59,8 +59,10 @@ public final class ManualLaneRunner {
      * {@code sessionFrom}: laneId to the lane whose session (run options + session binding) it uses for the rest of the
      * run (absent = its own); it must be a permutation of paused lanes. Both apply for CONTINUE and SKIP_STEP.
      * {@code requests}: laneId to a raw request edited by hand, sent exactly for the paused step on CONTINUE (absent = rendered as usual).
+     * {@code stopped}: lanes that end here on CONTINUE and SKIP_STEP: they send nothing more and later pauses do not offer them.
      */
-    public record Decision(Action action, Map<String, Map<String, String>> variables, Map<String, String> sessionFrom, Map<String, String> requests) {
+    public record Decision(Action action, Map<String, Map<String, String>> variables, Map<String, String> sessionFrom, Map<String, String> requests,
+                           Set<String> stopped) {
         public Decision {
             Objects.requireNonNull(action);
             Map<String, Map<String, String>> copy = new LinkedHashMap<>();
@@ -68,6 +70,10 @@ public final class ManualLaneRunner {
             variables = Collections.unmodifiableMap(copy);
             sessionFrom = sessionFrom == null ? Map.of() : Map.copyOf(sessionFrom);
             requests = requests == null ? Map.of() : Map.copyOf(requests);
+            stopped = stopped == null ? Set.of() : Set.copyOf(stopped);
+        }
+        public Decision(Action action, Map<String, Map<String, String>> variables, Map<String, String> sessionFrom, Map<String, String> requests) {
+            this(action, variables, sessionFrom, requests, Set.of());
         }
         public Decision(Action action, Map<String, Map<String, String>> variables, Map<String, String> sessionFrom) { this(action, variables, sessionFrom, Map.of()); }
         public static Decision of(Action action) { return new Decision(action, Map.of(), Map.of()); }
@@ -153,6 +159,7 @@ public final class ManualLaneRunner {
         Map<String, List<LaneOutcome>> parts = new LinkedHashMap<>();
         Map<String, Lane> original = new HashMap<>();
         Map<String, String> holder = new HashMap<>(); // lane → lane whose session it uses now
+        Map<String, Map<String, String>> bindings = new HashMap<>(); // session owner → binding its session ended with
         for (Lane lane : lanes) {
             runIds.put(lane.laneId(), lane.runId()); active.put(lane.laneId(), lane); parts.put(lane.laneId(), new ArrayList<>());
             original.put(lane.laneId(), lane); holder.put(lane.laneId(), lane.laneId());
@@ -168,15 +175,24 @@ public final class ManualLaneRunner {
                 try { decision = onPause.onPause(new Pause(flow, from, flow.steps().get(from), snapshots)); }
                 catch (InterruptedException interrupted) { cancelled.set(true); Thread.currentThread().interrupt(); break; }
                 if (decision == null || decision.action() == Action.STOP || cancelled.get()) break;
+                if (!active.keySet().containsAll(decision.stopped())) throw new IllegalArgumentException("Pause decision stops unknown lanes");
                 apply(decision, active);
                 Map<String, String> held = new HashMap<>(holder);
                 decision.sessionFrom().forEach((lane, source) -> holder.put(lane, held.get(source)));
+                // After the swap: a lane that goes on may use the session of one that stops here.
+                for (String laneId : decision.stopped()) {
+                    String name = active.remove(laneId).name();
+                    log(CorestraLog.Level.INFO, "Manual run stopped at breakpoint: " + name, () -> CorestraLog.details("Flow", flow.name(), "Actor", name,
+                            "Before step", (segment.first() + 1) + " · " + flow.steps().get(segment.first()).name()));
+                }
+                if (active.isEmpty()) break;
                 if (decision.action() == Action.SKIP_STEP) from++;
                 else decision.requests().forEach((laneId, raw) -> overrides.put(laneId, new ManualTestRunner.RequestOverride(flow.steps().get(segment.first()).id(), raw)));
             }
             if (from > segment.last() || !ManualSegments.runnable(flow.steps(), from, segment.last(), singleStep)) continue;
             for (LaneOutcome outcome : runSegment(flow, from, segment.last(), singleStep, List.copyOf(active.values()), runIds, order, cancelled, progress, overrides)) {
                 parts.get(outcome.laneId()).add(outcome);
+                if (outcome.outcome() != null) bindings.put(holder.get(outcome.laneId()), outcome.outcome().state().binding());
                 var result = outcome.outcome() == null ? null : outcome.outcome().result();
                 // A failed (FAIL_FLOW) or broken (BREAK_FLOW reason) segment ends the lane, as it would end a plain run.
                 if (result == null || !result.success() || !"COMPLETED".equals(result.completionReason())) active.remove(outcome.laneId());
@@ -188,24 +204,19 @@ public final class ManualLaneRunner {
             }
             if (active.isEmpty()) break;
         }
-        return ownSessions(parts.values().stream().filter(p -> !p.isEmpty()).map(ManualLaneRunner::merge).toList(), holder, original);
+        return ownSessions(parts.values().stream().filter(p -> !p.isEmpty()).map(ManualLaneRunner::merge).toList(), bindings, original);
     }
 
     /**
      * A breakpoint session swap lasts for that run only: each lane leaves with its own session options and the binding
      * its own session ended with (kept by whichever lane used it last), so the next run continues as usual.
      */
-    private static List<LaneOutcome> ownSessions(List<LaneOutcome> outcomes, Map<String, String> holder, Map<String, Lane> original) {
-        Map<String, LaneOutcome> byLane = new HashMap<>();
-        outcomes.forEach(o -> byLane.put(o.laneId(), o));
+    private static List<LaneOutcome> ownSessions(List<LaneOutcome> outcomes, Map<String, Map<String, String>> bindings, Map<String, Lane> original) {
         return outcomes.stream().map(o -> {
-            if (o.outcome() == null || holder.get(o.laneId()).equals(o.laneId())) return o;
+            if (o.outcome() == null) return o;
             Lane own = original.get(o.laneId());
-            Map<String, String> binding = own.options().equals(own.previous().options()) ? own.previous().binding() : Map.of();
-            for (var e : holder.entrySet()) {
-                var user = e.getValue().equals(o.laneId()) ? byLane.get(e.getKey()) : null;
-                if (user != null && user.outcome() != null) binding = user.outcome().state().binding();
-            }
+            Map<String, String> binding = bindings.getOrDefault(o.laneId(),
+                    own.options().equals(own.previous().options()) ? own.previous().binding() : Map.of());
             var s = o.outcome().state();
             return new LaneOutcome(o.laneId(), o.runId(), new ManualTestRunner.Outcome(o.outcome().result(),
                     new ManualTestRunner.State(s.variables(), s.history(), binding, own.options())), o.failure());
