@@ -370,6 +370,7 @@ public final class TriggerPanel extends JPanel {
         inheritSessionBox.addActionListener(e -> {
             sessionOrigins.setEnabled(inheritSessionBox.isSelected());
             sessionSource.setEnabled(inheritSessionBox.isSelected());
+            inputPanel.sessionSwitched(inheritSessionBox.isSelected());
             saveTrigger();
         });
         sessionSource.addActionListener(e -> saveTrigger());
@@ -839,6 +840,7 @@ public final class TriggerPanel extends JPanel {
     }
 
     private String actorName(StepTriggerRule rule) {
+        if (rule.inputBindings().sameUserAsSession()) return "the session's user";
         String id = rule.inputBindings().authProfileId();
         if (access == null || id == null || id.isBlank()) return "";
         return access.authProfile(id).map(profile -> profile.name()).orElse("");

@@ -1412,8 +1412,9 @@ public final class SessionManager {
     }
 
     private SessionInjectionPlan boundPlan(SessionProfile profile, SessionTrafficContext context, AuthProfile actor, boolean binding) {
-        ExistingSessionSnapshot snapshot = existingUsableState(profile, context, actor, true, binding);
-        if (snapshot == null) throw new SessionBindingException("Bound session is expired or its injection rules are incomplete");
+        ExistingSessionAssessment assessed = assessExistingSession(profile, context, actor, true, binding, false);
+        ExistingSessionSnapshot snapshot = assessed.snapshot();
+        if (snapshot == null) throw new SessionBindingException("Session '" + profile.name() + "' cannot be used: " + assessed.note());
         if (binding && snapshot.rules().stream().anyMatch(rule -> rule.target() == InjectRule.Target.REQUEST_RAW_BODY_APPEND
                 || rule.target() == InjectRule.Target.REQUEST_REGEX_REPLACEMENT
                 || rule.target() == InjectRule.Target.REQUEST_FULL_REGEX_REPLACEMENT

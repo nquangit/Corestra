@@ -1,7 +1,9 @@
 package dev.nquangit.corestra.integration;
 
 import dev.nquangit.corestra.access.workspace.AccessWorkspace;
+import dev.nquangit.corestra.auth.AuthProfile;
 import dev.nquangit.corestra.auth.AuthProvider;
+import dev.nquangit.corestra.auth.AuthState;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.flow.StepTriggerRule;
@@ -36,20 +38,14 @@ public final class TriggerInputService {
         if (!bindings.hasProfiles()) return Map.of();
         AccessWorkspace snapshot = workspace.get();
         LinkedHashMap<String, String> variables = new LinkedHashMap<>();
-        if (!bindings.authProfileId().isEmpty()) {
+        if (!bindings.authProfileId().isEmpty() && !bindings.sameUserAsSession()) {
             var profile = snapshot.authProfiles().get(bindings.authProfileId());
             if (profile == null) throw new TriggerInputException("Auth Profile not found: " + bindings.authProfileId());
             if (!profile.enabled()) throw new TriggerInputException("Auth Profile is disabled: " + profile.name());
-            add(variables, "", profile.credentials());
-            add(variables, "credentials.", profile.credentials());
+            addCredentials(variables, profile);
             var state = profile.state();
             // Credentials remain useful for login even when the old authentication has expired.
-            if (state.expiresAtEpochMillis() == 0 || state.expiresAtEpochMillis() > clock.millis()) {
-                add(variables, "", state.variables());
-                add(variables, "auth.", state.variables());
-                add(variables, "auth.header.", state.headers());
-                add(variables, "auth.cookie.", state.cookies());
-            }
+            if (state.expiresAtEpochMillis() == 0 || state.expiresAtEpochMillis() > clock.millis()) addState(variables, state);
         }
         if (!bindings.dataProfileId().isEmpty()) {
             var profile = snapshot.dataProfiles().get(bindings.dataProfileId());
@@ -58,6 +54,48 @@ public final class TriggerInputService {
             add(variables, "data.", profile.values());
         }
         return Map.copyOf(variables);
+    }
+
+    /**
+     * The one enabled Auth Profile of {@code providerId} that holds the values found in a request (every value it knows
+     * is equal, and it knows at least one); blank when none or several do. Never guesses.
+     */
+    String userOf(String providerId, Map<String, String> captured) {
+        List<String> users = workspace.get().authProfiles().values().stream()
+                .filter(profile -> profile.enabled() && profile.providerId().equals(providerId))
+                .filter(profile -> {
+                    Map<String, String> known = knownValues(profile);
+                    List<String> shared = captured.keySet().stream().filter(known::containsKey).toList();
+                    return !shared.isEmpty() && shared.stream().allMatch(key -> captured.get(key).equals(known.get(key)));
+                }).map(AuthProfile::id).toList();
+        return users.size() == 1 ? users.getFirst() : "";
+    }
+
+    /** Variables some enabled Auth Profile has: what "Same user as the session" can give, before the user is known. */
+    public Set<String> sameUserVariables() {
+        Set<String> names = new java.util.LinkedHashSet<>();
+        workspace.get().authProfiles().values().stream().filter(AuthProfile::enabled)
+                .forEach(profile -> names.addAll(knownValues(profile).keySet()));
+        return names;
+    }
+
+    private static Map<String, String> knownValues(AuthProfile profile) {
+        Map<String, String> values = new LinkedHashMap<>();
+        addCredentials(values, profile);
+        addState(values, profile.state());
+        return values;
+    }
+
+    private static void addCredentials(Map<String, String> variables, AuthProfile profile) {
+        add(variables, "", profile.credentials());
+        add(variables, "credentials.", profile.credentials());
+    }
+
+    private static void addState(Map<String, String> variables, AuthState state) {
+        add(variables, "", state.variables());
+        add(variables, "auth.", state.variables());
+        add(variables, "auth.header.", state.headers());
+        add(variables, "auth.cookie.", state.cookies());
     }
 
     /** The Auth Provider whose injection rules locate the session in the triggering request. */
@@ -102,7 +140,7 @@ public final class TriggerInputService {
         return analyze(flow, matchedIndex, stopIndex, variables, Set.of());
     }
 
-    /** As above; {@code fromRequest} names the variables the triggering request's own session gives at run time. */
+    /** As above; {@code fromRequest} names the variables the triggering request or its user gives at run time. */
     public static List<Input> analyze(FlowDefinition flow, int matchedIndex, int stopIndex,
                                       Map<String, String> variables, Set<String> fromRequest) {
         LinkedHashMap<String, String> available = new LinkedHashMap<>();

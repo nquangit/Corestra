@@ -9,6 +9,7 @@ Trigger (thanh icon), mục As whom**, không cần đổi inject rule của flo
 | Cấu hình | Dữ liệu cung cấp cho riêng lượt trigger |
 | --- | --- |
 | **Auth Profile = Alice** | Credentials dưới `credentials.*`; Auth State hiện có dưới `auth.*`, `auth.header.*`, `auth.cookie.*` |
+| **Auth Profile = Same user as the session** | Như trên, của đúng user đang giữ session của request; tìm lại ở mỗi lần chạy |
 | **Data Profile = Account A** | Các Values dưới `data.*` |
 | **None** | Không cung cấp dữ liệu từ loại profile đó; không tự chọn profile khác |
 
@@ -23,6 +24,17 @@ Data Values chỉ có namespace `data.*`.
 **Chọn Auth Profile chỉ đọc dữ liệu, không gọi Auth Provider để login/refresh**, không
 tự áp Provider Injection Rules và không sửa Session Handler. Nếu flow này chính là
 login flow thì các bước login vẫn chạy theo flow đó, với credentials của actor đã chọn.
+
+**Same user as the session** có trong danh sách khi bật **Use the session of the triggering request for the
+whole run**, và được chọn sẵn nếu bạn chưa chọn profile nào lúc bật. User được tìm như sau:
+
+- **Session from** = Session profile: Auth Profile liên kết với Session profile đã áp cho request.
+- **Session from** = Own cookies/headers: Auth Profile đang bật, thuộc Auth Provider đó, có giá trị đã lưu trùng với
+  giá trị trong request (ví dụ cùng token).
+
+Không tìm được user, hoặc có nhiều user trùng, thì Corestra không đoán: flow vẫn chạy nếu không cần giá trị của
+profile, còn cần (ví dụ `credentials.pin`) thì request bị dừng và báo thiếu key nào. Token đã đổi mà Corestra chưa
+lưu cũng thuộc trường hợp này. Trigger cũ giữ nguyên lựa chọn đã lưu.
 
 Auth State đã hết TTL không được đưa vào context; credentials vẫn được cung cấp để
 login lại. TTL bằng 0 nghĩa là không có thời điểm hết hạn được khai báo, không phải
@@ -60,7 +72,8 @@ mỗi request. Phân tích tĩnh chỉ biết extractor **có thể** tạo outp
 response sẽ có output đó. Với action gọi child flow, phần phụ thuộc sau action được
 kiểm tra khi chạy vì child flow có thể cung cấp thêm biến.
 
-Nếu lỗi trước target, request live bị drop và không đăng ký downstream. Nếu target
+Nếu lỗi trước target, request live không được gửi và không đăng ký downstream. Repeater, Proxy, Intruder… hiện
+response `503` của Corestra ghi flow, step và lý do; Scanner và extension khác chỉ thấy request bị drop. Nếu target
 đã gửi rồi nhưng response không cung cấp đủ dữ liệu cho downstream, dừng downstream;
 không thể thu hồi target đã gửi. Không tự retry các action nghiệp vụ.
 

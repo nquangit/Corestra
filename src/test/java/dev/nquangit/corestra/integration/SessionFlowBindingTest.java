@@ -44,6 +44,8 @@ class SessionFlowBindingTest {
     private SessionFlowBindingService bindings;
     private SessionAwareHttpClient client;
     private FlowEngine engine;
+    /** Responses Corestra gave in place of the server's. */
+    private final List<String> answers = new CopyOnWriteArrayList<>();
     private AutoTriggerHttpHandler trigger;
     private final List<FlowDefinition> flows = new CopyOnWriteArrayList<>();
 
@@ -58,6 +60,9 @@ class SessionFlowBindingTest {
                 case "action" -> a.length == 4 ? a[0] : RequestAction.CONTINUE;
                 default -> null;
             });
+            case "byteArray" -> ManualTestMessages.bytes((byte[])a[0]);
+            case "httpResponse" -> { answers.add(a[0].toString()); yield ManualTestMessages.response(a[0].toString()); }
+            case "spoofResponse" -> proxy(RequestToBeSentAction.class, (q,n,b) -> n.getName().equals("action") ? RequestAction.SPOOF_RESPONSE : null);
             case "responseResult" -> proxy(ResponseReceivedAction.class, (q,n,b) -> n.getName().equals("response") ? a[0] : null);
             default -> throw new UnsupportedOperationException(m.getName());
         });
@@ -198,7 +203,7 @@ class SessionFlowBindingTest {
     @Test void missingSessionFailsBeforeAnyPrerequisiteAndDoesNotUseSnapshotAuthentication() {
         flows.add(flow(step("before", "api.test"), live()));
         var action = trigger.handleHttpRequestToBeSent(request(4, "api.test", 443, true, "/live", List.of(), ""));
-        assertEquals(RequestAction.DROP, action.action()); assertTrue(sent.isEmpty()); assertEquals(0, trigger.pendingTriggerCount());
+        assertEquals(RequestAction.SPOOF_RESPONSE, action.action()); assertTrue(sent.isEmpty()); assertEquals(0, trigger.pendingTriggerCount());
     }
 
     @Test void methodScopedTriggerCapturesAndInheritsTheSelectedSession() {
@@ -216,7 +221,7 @@ class SessionFlowBindingTest {
 
     @Test void foreignDestinationIsRejectedBeforePrerequisitesButExplicitOriginAllowsIt() {
         flows.add(flow(step("before", "api.test"), live(), step("foreign", "files.test")));
-        assertEquals(RequestAction.DROP, dispatch(5, "x").action()); assertTrue(sent.isEmpty());
+        assertEquals(RequestAction.SPOOF_RESPONSE, dispatch(5, "x").action()); assertTrue(sent.isEmpty());
         flows.clear();
         var allowed = new StepTriggerRule(true, List.of("REPEATER"), live().triggerRule().criteria(),
                 StepTriggerRule.ExecutionScope.FULL_FLOW, "", true, List.of("https://files.test"));
@@ -228,7 +233,7 @@ class SessionFlowBindingTest {
     @Test void tokenChangedDuringPrerequisiteStopsLiveRequestInsteadOfSwitchingActors() {
         flows.add(flow(step("before", "api.test"), live()));
         onSend.set(r -> repository.saveProfile(profile("x", "new-x")));
-        assertEquals(RequestAction.DROP, dispatch(7, "x").action()); assertEquals(1, sent.size());
+        assertEquals(RequestAction.SPOOF_RESPONSE, dispatch(7, "x").action()); assertEquals(1, sent.size());
         assertAuth(sent.getFirst(), "x"); assertEquals(0, trigger.pendingTriggerCount());
     }
 
@@ -262,7 +267,7 @@ class SessionFlowBindingTest {
         InjectRule missing = new InjectRule("missing", "Missing", true, InjectRule.Target.REQUEST_HEADER, "X-Required",
                 InjectRule.ValueSourceType.VARIABLE, "missing", "", InjectRule.WriteStrategy.OVERWRITE, List.of());
         flows.add(flow(step("before", "api.test").withInjectRules(List.of(missing)), live()));
-        assertEquals(RequestAction.DROP, dispatch(8, "x").action()); assertTrue(sent.isEmpty());
+        assertEquals(RequestAction.SPOOF_RESPONSE, dispatch(8, "x").action()); assertTrue(sent.isEmpty());
     }
 
     @Test void rawAppendAndRegexSessionPlansAreRejectedAsNonRepeatable() {
@@ -426,12 +431,13 @@ class SessionFlowBindingTest {
 
     private void wireRequestSession(AuthInjectionRule... rules) {
         trigger.close();
-        var access = new InMemoryAccessRepository();
+        access = new InMemoryAccessRepository();
         access.saveAuthProvider(new AuthProvider("provider", "Shop", "", true, "login", "", "", List.of(rules),
                 List.of(), List.of(), AuthFallbackPolicy.LOGIN_ONLY, AuthRetryPolicy.NO_RETRY));
         trigger = new AutoTriggerHttpHandler(() -> flows, engine, extractions, injections, bindings,
                 new TriggerInputService(access::profileSnapshot, CLOCK), stopped::add);
     }
+    private InMemoryAccessRepository access;
     private final List<String> stopped = new CopyOnWriteArrayList<>();
     private static final AuthInjectionRule BEARER = new AuthInjectionRule("header", "Auth", true, AuthInjectionLocation.HEADER,
             "Authorization", "Bearer {{auth.token}}", AuthInjectionMode.OVERRIDE);
@@ -466,16 +472,67 @@ class SessionFlowBindingTest {
     @Test void everyFieldTheRequestLacksIsNamedAndNothingIsSent() {
         wireRequestSession(BEARER, COOKIE);
         flows.add(flow(step("before", "api.test"), liveFromRequest()));
-        assertEquals(RequestAction.DROP, dispatchRaw(61, header("Authorization", "Basic abc")).action());
+        assertEquals(RequestAction.SPOOF_RESPONSE, dispatchRaw(61, header("Authorization", "Basic abc")).action());
         assertTrue(sent.isEmpty()); assertEquals(0, trigger.pendingTriggerCount());
         assertTrue(stopped.getFirst().contains("header Authorization does not look like 'Bearer {{auth.token}}'; cookie token is missing"),
                 stopped.toString());
+        String answer = answers.getFirst();
+        assertTrue(answer.startsWith("HTTP/1.1 503 "), answer);
+        assertTrue(answer.contains("Step:   live") && answer.contains("cookie token is missing"), answer);
+        assertFalse(answer.contains("[SESSION_BINDING_ABORTED]"), answer);
+        assertTrue(StoppedResponse.is(ManualTestMessages.response(answer)));
+    }
+
+    // ── Auth Profile "Same user as the session" ──
+
+    private static FlowStep needsPin(StepTriggerRule rule) {
+        InjectRule pin = new InjectRule("p", "Pin", true, InjectRule.Target.REQUEST_HEADER, "X-Pin",
+                InjectRule.ValueSourceType.VARIABLE, "credentials.pin", "", InjectRule.WriteStrategy.OVERWRITE, List.of());
+        return live().withInjectRules(List.of(pin)).withTriggerRule(new StepTriggerRule(true, rule.allowedToolTypes(), rule.criteria(),
+                rule.scope(), "", true, List.of(), new TriggerInputBindings(TriggerInputBindings.SAME_USER, ""),
+                StepTriggerRule.MatchMode.ALL, null, rule.sessionProviderId()));
+    }
+    private static AuthProfile user(String name, String token) {
+        return new AuthProfile(name, name, "", "provider", Map.of("pin", name + "-pin"),
+                new AuthState(Map.of("token", token), Map.of(), Map.of(), 5000, 100), true);
+    }
+
+    @Test void sameUserIsTheOneWhoseStoredTokenTheRequestCarriesAndNeverGuessed() {
+        wireRequestSession(BEARER);
+        access.saveAuthProfile(user("alice", "a")); access.saveAuthProfile(user("bob", "b"));
+        flows.add(flow(needsPin(liveFromRequest().triggerRule())));
+        assertEquals("bob-pin", dispatchRaw(70, header("Authorization", "Bearer b")).request().headerValue("X-Pin"));
+        assertEquals("alice-pin", dispatchRaw(71, header("Authorization", "Bearer a")).request().headerValue("X-Pin"));
+
+        assertEquals(RequestAction.SPOOF_RESPONSE, dispatchRaw(72, header("Authorization", "Bearer nobody")).action());
+        assertTrue(answers.getLast().contains("credentials.pin") && answers.getLast().contains("user is unknown"), answers.getLast());
+        access.saveAuthProfile(user("carol", "b"));
+        assertEquals(RequestAction.SPOOF_RESPONSE, dispatchRaw(73, header("Authorization", "Bearer b")).action());
+    }
+
+    @Test void sameUserIsTheAuthProfileLinkedToTheAppliedSession() {
+        var access = new InMemoryAccessRepository();
+        access.saveAuthProvider(new AuthProvider("provider", "Shop", "", true, "login", "", "", List.of(BEARER),
+                List.of(), List.of(), AuthFallbackPolicy.LOGIN_ONLY, AuthRetryPolicy.NO_RETRY));
+        access.saveAuthProfile(user("alice", "a")); access.saveAuthProfile(user("bob", "b"));
+        repository.saveProfile(profile("x", "x").withLinkedAuthProfileId("bob"));
+        var auth = new AuthManager(access, (f,a,p,e,purpose,mode) -> { fail("no login expected"); return null; }, new AuthRuleEvaluator(), CLOCK);
+        wire(new SessionManager(repository, () -> flows, engine, extractions, CLOCK, access, auth, new AuthInjectionRuleRenderer()),
+                SessionSelectionConfig.disabled(), "x");
+        trigger.close();
+        trigger = new AutoTriggerHttpHandler(() -> flows, engine, extractions, injections, bindings,
+                new TriggerInputService(access::profileSnapshot, CLOCK), stopped::add);
+        flows.add(flow(needsPin(live().triggerRule())));
+        var action = dispatch(74, "x");
+        assertEquals(RequestAction.CONTINUE, action.action(), stopped.toString());
+        assertEquals("bob-pin", action.request().headerValue("X-Pin"));
+        assertEquals("Bearer b", action.request().headerValue("Authorization"));
     }
 
     @Test void theRequestsOwnSessionNeverLeavesTheAllowedOrigins() {
         wireRequestSession(BEARER);
         flows.add(flow(step("foreign", "files.test"), liveFromRequest()));
-        assertEquals(RequestAction.DROP, dispatchRaw(62, header("Authorization", "Bearer live")).action());
+        assertEquals(RequestAction.SPOOF_RESPONSE, dispatchRaw(62, header("Authorization", "Bearer live")).action());
         assertTrue(sent.isEmpty());
     }
 

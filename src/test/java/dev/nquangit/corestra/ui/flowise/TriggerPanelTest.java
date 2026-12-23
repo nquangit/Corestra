@@ -211,7 +211,15 @@ class TriggerPanelTest {
             assertTrue(panel.sessionSource.isEnabled());
             auth.setSelectedIndex(0);
             assertFalse(status.getText().contains("missing"), status.getText()); // the request gives credentials.username
-            auth.setSelectedIndex(1);
+            findCheckbox(panel, "Use the session of the triggering request for the whole run").doClick();
+            findCheckbox(panel, "Use the session of the triggering request for the whole run").doClick();
+            assertEquals("Same user as the session", auth.getSelectedItem().toString()); // nothing picked: follows the session
+            assertTrue(controller.selectedStep().triggerRule().inputBindings().sameUserAsSession());
+            assertFalse(status.getText().contains("not found") || status.getText().contains("missing"), status.getText());
+            findCheckbox(panel, "Use the session of the triggering request for the whole run").doClick();
+            assertEquals("None", auth.getSelectedItem().toString()); // no session, nobody to follow
+            findCheckbox(panel, "Use the session of the triggering request for the whole run").doClick();
+            for (int i = 0; i < auth.getItemCount(); i++) if (auth.getItemAt(i).toString().equals("Alice")) auth.setSelectedIndex(i);
             panel.sessionSource.setSelectedIndex(0);
             profiles.deleteAuthProfile("alice");
             controller.setSelectedStep(controller.selectedStep());

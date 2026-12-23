@@ -19,6 +19,7 @@ public final class ManualTestMessages {
             case "httpHeader" -> header((String)a[0],(String)a[1]);
             case "httpService" -> service((String)a[0],(int)a[1],(boolean)a[2]);
             case "httpRequest" -> parse(a.length == 2 ? (HttpService)a[0] : service("api.test",443,true),a[a.length-1].toString());
+            case "byteArray" -> bytes((byte[])a[0]);
             case "httpResponse" -> response(a[0].toString());
             default -> throw new UnsupportedOperationException(m.getName());
         });

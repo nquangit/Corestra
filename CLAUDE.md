@@ -180,6 +180,10 @@ everything and registers tabs, context menus, the session-handling action and HT
   (scoped session injection), `AutoTriggerHttpHandler` (per-step trigger rules; prerequisites →
   inject → send → **extract from live response before running downstream steps**).
   `CorestraTrafficOrigin` (per-send nonce + message IDs) stops Corestra reprocessing its own traffic.
+- Auto Trigger stopped request = `AutoTriggerHttpHandler.stopped`: `StoppedResponse` 503 (header `X-Corestra-Blocked`; flow, step, reason, log id) for every tool but
+  SCANNER/EXTENSIONS (drop). `StoppedResponse.is` keeps Global Retry and `CorestraSessionHttpHandler` (relogin, live extract) off it.
+- Auto Trigger Auth Profile `TriggerInputBindings.SAME_USER` (`@session`, not an id): resolved per run in `processMatch` = `SessionFlowBindingService.linkedAuthProfileId`
+  or `TriggerInputService.userOf` (one enabled profile of the provider whose stored values equal the captured ones, never a guess).
 - Auto Trigger session source: `StepTriggerRule.sessionProviderId` (blank = the applied Session profile, `inheritsProfileSession()`); set = the
   request's own session, read by `integration.RequestSessionCapture` (provider injection rules run backwards: values + `auth.*` variables, every
   missing field in one `SessionBindingException`) and pinned by `SessionFlowBindingService.bindRequestSession` (rules with values in run metadata, no `SessionManager`).
