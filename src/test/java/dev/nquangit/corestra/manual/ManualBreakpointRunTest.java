@@ -244,6 +244,59 @@ class ManualBreakpointRunTest {
         assertEquals(List.of("/three:alice:alice:"), trace(), "the next run continues with alice's own session (variables kept)");
     }
 
+    private static String boundTo(LaneOutcome outcome) {
+        return SessionExecutionBinding.read(dev.nquangit.corestra.flow.execution.ExecutionContext.start("c", "flow",
+                outcome.outcome().state().binding(), 0)).profileId();
+    }
+
+    @Test void sessionsSwappedBeforeASkippedLastStepStillGoBackToTheirOwners() {
+        var outcomes = run(Set.of("three"), pause -> {
+            var model = new ManualSwapModel(pause);
+            model.swapSessions("alice", "bob");
+            return model.decision(Action.SKIP_STEP);
+        }, new AtomicBoolean(), new ArrayList<>(), lane("alice"), lane("bob"));
+        for (var outcome : outcomes) assertEquals(outcome.laneId(), boundTo(outcome));
+    }
+
+    private static Decision stopping(Action action, String... lanes) { return new Decision(action, Map.of(), Map.of(), Map.of(), Set.of(lanes)); }
+
+    @Test void aStoppedActorSendsNothingMoreAndLaterPausesDoNotOfferIt() {
+        List<List<String>> offered = new ArrayList<>();
+        var outcomes = run(Set.of("two", "three"), pause -> {
+            offered.add(pause.lanes().stream().map(l -> l.lane().laneId()).toList());
+            return offered.size() == 1 ? stopping(Action.CONTINUE, "bob") : Decision.of(Action.CONTINUE);
+        }, new AtomicBoolean(), new ArrayList<>(), lane("alice"), lane("bob"));
+        assertEquals(List.of(List.of("alice", "bob"), List.of("alice")), offered);
+        assertEquals(List.of("/one:alice:alice:", "/one:bob:bob:", "/two:alice:null:alice", "/three:alice:alice:"), trace());
+        assertEquals(List.of(3, 1), outcomes.stream().map(o -> o.outcome().result().stepRecords().size()).toList(), "bob keeps what he did");
+        assertEquals("bob", outcomes.get(1).outcome().state().variables().get("me"));
+    }
+
+    @Test void skipStepAlsoStopsActorsAndStoppingAllEndsTheRun() {
+        run(Set.of("two"), pause -> stopping(Action.SKIP_STEP, "alice"), new AtomicBoolean(), new ArrayList<>(), lane("alice"), lane("bob"));
+        assertEquals(List.of("/one:alice:alice:", "/one:bob:bob:", "/three:bob:bob:"), trace());
+        sent.clear();
+        assertTrue(run(Set.of("one", "two"), pause -> stopping(Action.CONTINUE, "alice", "bob"), new AtomicBoolean(), new ArrayList<>(),
+                lane("alice"), lane("bob")).isEmpty());
+        assertTrue(sent.isEmpty());
+        assertThrows(IllegalArgumentException.class, () -> run(Set.of("two"), pause -> stopping(Action.CONTINUE, "eve"), new AtomicBoolean(),
+                new ArrayList<>(), lane("alice")));
+    }
+
+    @Test void anActorCanGoOnWithTheSessionOfAStoppedOne() {
+        var outcomes = run(Set.of("two"), pause -> {
+            var model = new ManualSwapModel(pause);
+            model.swapSessions("alice", "bob");
+            var d = model.decision(Action.CONTINUE);
+            return new Decision(d.action(), d.variables(), d.sessionFrom(), Map.of(), Set.of("bob"));
+        }, new AtomicBoolean(), new ArrayList<>(), lane("alice"), lane("bob"));
+        assertEquals(List.of("/one:alice:alice:", "/one:bob:bob:", "/two:bob:null:alice", "/three:bob:alice:"), trace());
+        for (var outcome : outcomes) {
+            assertEquals(outcome.laneId(), outcome.outcome().state().options().profileId());
+            assertEquals(outcome.laneId(), boundTo(outcome), "each session goes back to its owner");
+        }
+    }
+
     @Test void stopDuringAParallelRunKeepsPartialResultsAndReturnsAfterSendsEnd() throws Exception {
         release = new java.util.concurrent.CountDownLatch(1);
         var cancelled = new AtomicBoolean();

@@ -24,6 +24,7 @@ public final class ManualRunProgress {
     private final Set<String> scheduled = new HashSet<>();
     private boolean finished;
     private String lastStarted;
+    private String stoppedBefore;
     private final Map<String, Integer> order = new HashMap<>();
 
     /** Resets colors for a new explicit selected-step/range/full-flow run. */
@@ -61,6 +62,14 @@ public final class ManualRunProgress {
         if (finished || current == null || !scheduled.contains(stepId) || current.state() != State.NOT_RUN) return;
         states.put(stepId, new Status(State.SKIPPED, 0, 0, "Skipped at breakpoint"));
     }
+    /** The user ended this actor at the breakpoint on {@code stepId}, before that request. */
+    public void markStopped(String stepId, String stepName) {
+        if (finished || !scheduled.contains(stepId)) return;
+        stoppedBefore = stepName;
+        states.put(stepId, new Status(State.STOPPED, 0, 0, "Actor stopped at this breakpoint"));
+    }
+    /** Name of the step whose breakpoint ended this actor; null when it was not stopped at one. */
+    public String stoppedBefore() { return stoppedBefore; }
     /** Prevents stale events changing a completed run; unstarted steps remain gray. */
     public void finish(boolean cancelled) {
         if (finished) return; finished = true;

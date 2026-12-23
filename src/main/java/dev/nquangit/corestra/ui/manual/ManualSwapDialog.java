@@ -5,9 +5,11 @@ import dev.nquangit.corestra.manual.ManualLaneRunner;
 import dev.nquangit.corestra.manual.ManualLaneRunner.Action;
 import dev.nquangit.corestra.manual.ManualLaneRunner.Decision;
 import dev.nquangit.corestra.manual.ManualSwapModel;
+import dev.nquangit.corestra.ui.component.ChooserPopup;
 import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.component.UiPolish;
 import dev.nquangit.corestra.ui.component.UiTheme;
+import dev.nquangit.corestra.ui.component.WrapLayout;
 import dev.nquangit.corestra.ui.component.WrappedText;
 
 import javax.swing.*;
@@ -19,10 +21,12 @@ import java.awt.event.WindowEvent;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicReference;
@@ -33,7 +37,7 @@ import java.util.function.Supplier;
 /**
  * Breakpoint pause dialog: edit and swap the variables the next step uses between two lanes, swap their sessions,
  * edit the next request itself (Request tab, the same Left/Right pair side by side; Body tab = only its body), then
- * Continue / Skip step / Stop.
+ * Continue / Skip step / Stop. With several actors, an actor unticked under "Keep running" ends at this breakpoint.
  * Values are shown raw and wrap. Built on {@link ManualSwapModel}; closing = Stop.
  */
 public final class ManualSwapDialog extends JPanel {
@@ -119,6 +123,8 @@ public final class ManualSwapDialog extends JPanel {
     private final JPanel grid = new Rows();
     private final JLabel sessions = new JLabel(" ");
     private final JButton undo = StyledButton.neutral("Undo changes");
+    /** One check box per paused actor (empty with a single actor); unticked = that actor stops here. */
+    private final Map<String, JCheckBox> keepRunning = new LinkedHashMap<>();
     private final Renderer renderer;
     private final Supplier<RequestEditor> editors;
     private final JTabbedPane tabs = new JTabbedPane();
@@ -210,8 +216,24 @@ public final class ManualSwapDialog extends JPanel {
         left.add(sessions);
         JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
         right.add(button(StyledButton.danger("Stop"), Action.STOP));
-        right.add(button(StyledButton.neutral("Skip step"), Action.SKIP_STEP));
-        right.add(button(StyledButton.primary("Continue"), Action.CONTINUE));
+        JButton skip = button(StyledButton.neutral("Skip step"), Action.SKIP_STEP), go = button(StyledButton.primary("Continue"), Action.CONTINUE);
+        right.add(skip); right.add(go);
+        if (lanes.size() > 1) {
+            JPanel actors = new JPanel(new WrapLayout(FlowLayout.LEFT, 8, 2));
+            actors.add(new JLabel("Keep running:"));
+            for (String lane : lanes) {
+                String name = laneName.apply(lane);
+                JCheckBox box = new JCheckBox(ChooserPopup.clip(name, 40), true);
+                if (laneColor.apply(lane) != null) box.setForeground(laneColor.apply(lane));
+                box.setToolTipText(Tooltips.text("Untick: " + name + " stops here and sends nothing more in this run"));
+                box.addActionListener(e -> {
+                    boolean any = keepRunning.values().stream().anyMatch(JCheckBox::isSelected);
+                    skip.setEnabled(any); go.setEnabled(any);
+                });
+                keepRunning.put(lane, box); actors.add(box);
+            }
+            footer.add(actors, BorderLayout.NORTH);
+        }
         footer.add(left, BorderLayout.WEST); footer.add(right, BorderLayout.EAST);
         add(footer, BorderLayout.SOUTH);
         refresh();
@@ -292,7 +314,9 @@ public final class ManualSwapDialog extends JPanel {
             });
             try {
                 Decision decision = answer.get();
-                if (decision.action() != Action.STOP && !model.events().isEmpty()) onSwaps.accept(model.events());
+                // A value given to an actor that stops here was never sent.
+                var swaps = model.events().stream().filter(event -> !decision.stopped().contains(event.toLaneId())).toList();
+                if (decision.action() != Action.STOP && !swaps.isEmpty()) onSwaps.accept(swaps);
                 return decision;
             } catch (InterruptedException e) {
                 answer.cancel(false);
@@ -309,13 +333,15 @@ public final class ManualSwapDialog extends JPanel {
         return button;
     }
 
-    /** The model's decision plus, on Continue, every actor's hand-edited request. */
+    /** The model's decision plus the actors to stop and, on Continue, every other actor's hand-edited request. */
     Decision decision(Action action) {
         Decision base = model.decision(action);
-        if (action != Action.CONTINUE) return base;
+        if (action == Action.STOP) return base;
+        Set<String> stopped = new HashSet<>();
+        keepRunning.forEach((lane, box) -> { if (!box.isSelected()) stopped.add(lane); });
         Map<String, String> requests = new HashMap<>();
-        sides.forEach((lane, side) -> { if (side.edited()) requests.put(lane, side.raw()); });
-        return new Decision(base.action(), base.variables(), base.sessionFrom(), requests);
+        if (action == Action.CONTINUE) sides.forEach((lane, side) -> { if (side.edited() && !stopped.contains(lane)) requests.put(lane, side.raw()); });
+        return new Decision(base.action(), base.variables(), base.sessionFrom(), requests, stopped);
     }
 
     @Override public void addNotify() { super.addNotify(); if (renderer != null) ages.start(); }

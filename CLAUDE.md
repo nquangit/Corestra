@@ -140,7 +140,8 @@ everything and registers tabs, context menus, the session-handling action and HT
   `ManualSwapModel.SwapEvent`); `StepListPanel.setBreakpointGutter` is opt-in. Breakpoint Request tab: `ManualLaneRunner.render`
   (render-only, nothing kept) → `ManualSwapDialog.Side` editors; hand-edited raw goes in `Decision.requests` →
   `ManualTestRunner.RequestOverride` → `StepExecutor.REQUEST_OVERRIDE_STEP` (skips template/inject except SigV4/session prepare;
-  sent with `SEND_EXACT`, which `ManualSessionHttpClient` does not validate or live-extract). Body tab = same `Side`, CardLayout
+  sent with `SEND_EXACT`, which `ManualSessionHttpClient` does not validate or live-extract).
+  "Keep running" check boxes (2+ actors) → `Decision.stopped`: those lanes end at the pause (applied after swaps), later pauses do not offer them. Body tab = same `Side`, CardLayout
   request/body editor (`bodyOf`/`withBody` split at the first blank line; leaving Body writes back; `Side.raw()` is what is sent).
   Opening tab: `ManualSwapDialog.View`/`OpenTab`, prefs `corestra.manual.breakpoint.tab` / `.lastTab` (⚙ Options). Watch on manual sends:
   `manual.ManualWatchHook` late-bound via `ManualSessionHttpClient.setWatchHook` (lane key from `setLaneResolver`); no Manual Watch

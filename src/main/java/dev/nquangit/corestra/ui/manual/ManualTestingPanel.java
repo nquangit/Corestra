@@ -925,7 +925,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
                         if (e.phase() == StepExecutionProgress.Phase.STARTED && !cancelled.get())
                             status("Running ‘" + (multi ? names.get(event.laneId()) + ": " : "") + e.flowName() + " / " + e.stepName() + "’"
                                     + (e.attempt() > 1 ? " — attempt " + e.attempt() : "") + "…");
-                    }), progress.values());
+                    }), progress);
                 SwingUtilities.invokeLater(() -> {
                     if (closed) return;
                     finishRun(flow, outcomes, progress, names, multi);
@@ -948,21 +948,29 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     /** The only runner call site, so a segmented (pause/swap) run can replace it. Runs off the EDT. */
     private List<ManualLaneRunner.LaneOutcome> execute(FlowDefinition flow, int first, int last, boolean singleStep, String renderStep, List<ManualLaneRunner.Lane> lanes,
                                                        ManualLaneRunner.Order order, java.util.function.Consumer<ManualLaneRunner.Event> progress,
-                                                       Collection<ManualRunProgress> runProgress) {
+                                                       Map<String, ManualRunProgress> runProgress) {
         Set<String> breakpoints = Set.copyOf(breakpointsByFlow.getOrDefault(flow.id(), Set.of()));
         var laneRunner = renderStep == null ? this.laneRunner : this.laneRunner.rendering(renderStep);
         if (breakpoints.isEmpty()) return laneRunner.run(flow, first, last, singleStep, lanes, order, cancelled, progress);
         var handler = pauseHandlers.apply(flow, events -> recordSwapEvents(flow.id(), events));
         return laneRunner.runWithBreakpoints(flow, first, last, singleStep, breakpoints, lanes, order, cancelled, progress, pause -> {
             var decision = handler.onPause(pause);
-            if (decision != null && decision.action() == ManualLaneRunner.Action.SKIP_STEP && !cancelled.get())
-                markSkipped(runProgress, pause.nextStep().id());
+            if (decision != null && decision.action() != ManualLaneRunner.Action.STOP && !cancelled.get()) markPaused(runProgress, pause.nextStep(), decision);
             return decision;
         });
     }
 
-    private void markSkipped(Collection<ManualRunProgress> progress, String stepId) throws InterruptedException {
-        Runnable update = () -> { progress.forEach(p -> p.markSkipped(stepId)); showProgress(); };
+    /** Shows what a breakpoint answer did to the paused step: stopped actors, and the step skipped for the others. */
+    private void markPaused(Map<String, ManualRunProgress> progress, FlowStep step, ManualLaneRunner.Decision decision) throws InterruptedException {
+        boolean skip = decision.action() == ManualLaneRunner.Action.SKIP_STEP;
+        if (!skip && decision.stopped().isEmpty()) return;
+        Runnable update = () -> {
+            progress.forEach((lane, p) -> {
+                if (decision.stopped().contains(lane)) p.markStopped(step.id(), step.name());
+                else if (skip && p.stoppedBefore() == null) p.markSkipped(step.id());
+            });
+            showProgress();
+        };
         if (SwingUtilities.isEventDispatchThread()) { update.run(); return; }
         try { SwingUtilities.invokeAndWait(update); }
         catch (java.lang.reflect.InvocationTargetException failure) {
@@ -1020,12 +1028,19 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
                 var records = o.outcome().result().stepRecords();
                 boolean failedSteps = records.stream().anyMatch(r -> !r.success());
                 boolean rendered = !records.isEmpty() && records.getLast().failureType() == ExecutionFailureType.RENDERED;
-                text = rendered ? "Rendered, not sent" + (records.size() > 1 ? " — after " + (records.size() - 1) + " earlier request(s)" : "") + "; see Rendered view"
+                String stoppedBefore = progress.get(o.laneId()).stoppedBefore();
+                text = stoppedBefore != null ? "Stopped at breakpoint before ‘" + stoppedBefore + "’ — " + records.size() + " request(s)"
+                        : rendered ? "Rendered, not sent" + (records.size() > 1 ? " — after " + (records.size() - 1) + " earlier request(s)" : "") + "; see Rendered view"
                         : o.outcome().result().success() ? "Completed" + (failedSteps ? " with failed steps" : "") + " — " + o.outcome().result().stepRecords().size() + " request(s); inspect responses in Flow Log"
                         : "FAILED — " + o.outcome().result().failureMessage();
             }
             parts.add(multi ? names.get(o.laneId()) + ": " + text : text);
         }
+        // An actor stopped before its first request has no outcome.
+        progress.forEach((lane, p) -> {
+            if (p.stoppedBefore() != null && outcomes.stream().noneMatch(o -> o.laneId().equals(lane)))
+                parts.add(names.get(lane) + ": Stopped at breakpoint before ‘" + p.stoppedBefore() + "’ — nothing sent");
+        });
         progress.values().forEach(p -> p.finish(cancelled.get()));
         showProgress(); showResponse(); refreshLanes();
         status(cancelled.get() && outcomes.stream().allMatch(o -> o.outcome() != null) ? "Stopped. Review the log; a request already sent cannot be recalled."

@@ -881,6 +881,21 @@ class ManualTestingPanelTest {
         });
     }
 
+    @Test void anActorStoppedAtABreakpointIsShownAsStoppedNotCompleted() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            twoLanes(); breakpointButton(1).doClick();
+            panel.pauseHandlers = (flow, onSwaps) -> pause -> new ManualLaneRunner.Decision(ManualLaneRunner.Action.CONTINUE, Map.of(), Map.of(), Map.of(),
+                    Set.of(pause.lanes().getLast().lane().laneId()));
+            invokeRun(2);
+        });
+        waitIdle();
+        SwingUtilities.invokeAndWait(() -> {
+            assertEquals(3, sends.get());
+            assertEquals(List.of(ManualRunProgress.State.COMPLETED, ManualRunProgress.State.STOPPED), laneStates(1));
+            assertTrue(field("status", JTextField.class).getText().contains("Stopped at breakpoint before"), field("status", JTextField.class).getText());
+        });
+    }
+
     @Test void stopInterruptsAnOpenBreakpointAndSendsNothingMore() throws Exception {
         CountDownLatch paused = new CountDownLatch(1);
         SwingUtilities.invokeAndWait(() -> {

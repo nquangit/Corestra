@@ -201,6 +201,24 @@ class ManualSwapDialogTest {
         assertEquals(List.of(Action.CONTINUE, Action.STOP, Action.SKIP_STEP), decisions.stream().map(Decision::action).toList());
     }
 
+    @Test void untickedActorsStopHereAndAtLeastOneMustGoOn() {
+        List<Decision> decisions = new ArrayList<>();
+        var dialog = new ManualSwapDialog(model("a", "b", "c"), "Paused", id -> "Actor " + id, id -> null, decisions::add);
+        var boxes = all(dialog).filter(c -> c instanceof JCheckBox b && b.getText().startsWith("Actor ")).map(JCheckBox.class::cast).toList();
+        assertEquals(3, boxes.size(), "every actor, not only the pair shown");
+        button(dialog, "Continue").doClick();
+        boxes.get(2).doClick();
+        button(dialog, "Continue").doClick(); button(dialog, "Skip step").doClick(); button(dialog, "Stop").doClick();
+        assertEquals(List.of(Set.of(), Set.of("c"), Set.of("c"), Set.of()), decisions.stream().map(Decision::stopped).toList());
+        boxes.get(0).doClick(); boxes.get(1).doClick();
+        assertFalse(button(dialog, "Continue").isEnabled()); assertFalse(button(dialog, "Skip step").isEnabled());
+        assertTrue(button(dialog, "Stop").isEnabled());
+        boxes.get(1).doClick();
+        assertTrue(button(dialog, "Continue").isEnabled());
+        var single = new ManualSwapDialog(model("solo"), "Paused", id -> "Actor " + id, id -> null, d -> { });
+        assertTrue(all(single).noneMatch(c -> c instanceof JCheckBox b && b.getText().startsWith("Actor ")));
+    }
+
     @Test void threeLanesChooseAPairAndOneLaneOnlyEdits() {
         var model = model("a", "b", "c");
         var dialog = new ManualSwapDialog(model, "Paused", id -> id, id -> null, d -> { });
