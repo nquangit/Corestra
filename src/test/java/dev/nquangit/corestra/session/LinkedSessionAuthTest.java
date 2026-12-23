@@ -65,6 +65,48 @@ class LinkedSessionAuthTest {
     }
 
     @Test
+    void aUserWhoseAuthProfileOrProviderIsOffIsNeverReadyAndWorksAgainOnceBackOn() {
+        for (long expiresAt : new long[]{10_000, 500}) { // stored session still valid, and expired
+            for (boolean actorOff : new boolean[]{true, false}) {
+                Clock clock = Clock.fixed(Instant.ofEpochMilli(1_000), ZoneOffset.UTC);
+                InMemoryAccessRepository access = new InMemoryAccessRepository();
+                AuthProfile actor = new AuthProfile("alice", "Alice", "USER", "provider", Map.of(),
+                        new AuthState(Map.of("accessToken", "old"), Map.of(), Map.of(), expiresAt, 100), !actorOff);
+                access.saveAuthProvider(provider(actorOff));
+                access.saveAuthProfile(actor);
+                AtomicInteger logins = new AtomicInteger();
+                AuthManager auth = new AuthManager(access, (flowId, profile, p, env, purpose, mode) -> {
+                    logins.incrementAndGet();
+                    return AuthFlowRunResult.executed(true, "ok", 200, Map.of("accessToken", "new"), "", List.of());
+                }, new AuthRuleEvaluator(), clock);
+                SessionProfileRepository sessions = new SessionProfileRepository();
+                SessionProfile binding = new SessionProfile("s", "Alice", true, false, SessionScope.custom(List.of()),
+                        "alice", SessionAuthConfig.defaults(), new SessionSchedulerConfig(true, 60, false),
+                        SessionState.empty(), List.of(), List.of());
+                sessions.saveProfile(binding);
+                SessionManager manager = manager(sessions, access, auth, clock);
+
+                String off = actorOff ? "Auth Profile 'Alice' is off" : "Auth Provider 'Web login' is off";
+                for (int request = 0; request < 3; request++) { // the second one used to go out with no session
+                    SessionInjectionPlan plan = manager.prepareInjectionRules(binding, context());
+                    assertEquals(off, plan.notReady());
+                    assertEquals(List.of(), plan.rules());
+                }
+                assertEquals(off, manager.refreshScheduledProfileWithResult("s").reason());
+                assertEquals(0, logins.get());
+                assertTrue(manager.health("s").isEmpty());
+
+                access.saveAuthProvider(provider());
+                access.saveAuthProfile(new AuthProfile(actor.id(), actor.name(), actor.role(), actor.providerId(),
+                        actor.credentials(), actor.state(), true));
+                SessionInjectionPlan back = manager.prepareInjectionRules(binding, context());
+                assertEquals("", back.notReady());
+                assertEquals(1, back.rules().stream().filter(r -> r.staticValue().startsWith("Bearer ")).count());
+            }
+        }
+    }
+
+    @Test
     void sharedStateExpiryInvalidatesOldResponsesEvenWhenSessionMarkerStillLooksFresh() {
         Clock clock = Clock.fixed(Instant.ofEpochMilli(1_000), ZoneOffset.UTC);
         InMemoryAccessRepository accessRepository = new InMemoryAccessRepository();
@@ -282,8 +324,12 @@ class LinkedSessionAuthTest {
     }
 
     static AuthProvider provider() {
+        return provider(true);
+    }
+
+    static AuthProvider provider(boolean enabled) {
         return new AuthProvider(
-                "provider", "Web login", "", true, "login-flow", "", "",
+                "provider", "Web login", "", enabled, "login-flow", "", "",
                 List.of(new AuthInjectionRule(
                         "bearer", "Bearer", true, AuthInjectionLocation.HEADER,
                         "Authorization", "Bearer {{auth.accessToken}}", AuthInjectionMode.OVERRIDE)),

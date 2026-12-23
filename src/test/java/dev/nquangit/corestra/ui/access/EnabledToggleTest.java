@@ -48,7 +48,7 @@ class EnabledToggleTest {
                 id -> id.equals("a1") ? List.of("Alice session") : List.of());
         assertEquals(List.of(
                 "2 Auth Profiles use it and can no longer log in or refresh: Alice, Bob",
-                "Linked Session Handler profile stops injecting: Alice session",
+                "Linked Session Handler profile stops injecting: Alice session. Live requests in scope are stopped (503) unless the profile's live policy says otherwise",
                 "Access Testing runs as these actors fail authentication"), lines);
         assertEquals(List.of(), DisableConsequences.provider("unused", profiles, id -> List.of()));
     }
@@ -61,7 +61,7 @@ class EnabledToggleTest {
                         new DataProfile("d2", "Bob data", "a2", Map.of("id", "2"), true)),
                 List.of(), id -> List.of("S1", "S2"));
         assertEquals(List.of(
-                "Linked Session Handler profiles stop injecting: S1, S2",
+                "Linked Session Handler profiles stop injecting: S1, S2. Live requests in scope are stopped (503) unless the profile's live policy says otherwise",
                 "Access Testing Matrix generation skips this actor",
                 "1 Data Profile it owns has no enabled owner for Matrix generation: Alice data"), lines);
     }

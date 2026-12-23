@@ -840,6 +840,8 @@ public final class SessionManager {
     private Ensured ensure(SessionProfile profile, SessionTrafficContext context) {
         Objects.requireNonNull(profile, "profile");
         Objects.requireNonNull(context, "context");
+        String off = offProblem(profile);
+        if (!off.isEmpty()) return new Ensured(profile, off); // no login and no backoff: turning it on works at once
         if (!hasAuthentication(profile)) {
             return new Ensured(profile, "");
         }
@@ -877,6 +879,17 @@ public final class SessionManager {
             notifyHealth(profile.id()); // a login worked, here or elsewhere (then only this profile's marker was missing)
         }
         return new Ensured(result.profile().orElseGet(SessionProfile::general), notReady);
+    }
+
+    /** Why a linked profile's user must not be used: their Auth Profile or its Auth Provider is off. Blank otherwise. */
+    private String offProblem(SessionProfile profile) {
+        AuthProfile actor = !profile.usesLinkedAuthProfile() || accessRepository == null ? null
+                : accessRepository.authProfile(profile.linkedAuthProfileId()).orElse(null);
+        if (actor == null) return "";
+        if (!actor.enabled()) return "Auth Profile '" + actor.name() + "' is off";
+        return actor.manualAuth() ? "" : accessRepository.authProvider(actor.providerId())
+                .filter(provider -> !provider.enabled())
+                .map(provider -> "Auth Provider '" + provider.name() + "' is off").orElse("");
     }
 
     /** Whether the stored session is still valid by its expiry (linked: the actor's; an expiry of 0 never is). */
@@ -1272,7 +1285,8 @@ public final class SessionManager {
                 }
                 Ensured ensured = ensure(current, context);
                 SessionProfile ready = ensured.profile();
-                List<InjectRule> rules = renderedInjectionRules(ready, context.toolTypeName());
+                List<InjectRule> rules = offProblem(ready).isEmpty()
+                        ? renderedInjectionRules(ready, context.toolTypeName()) : List.of();
                 String notReady = !ensured.notReady().isEmpty() ? ensured.notReady()
                         : missingRuleProblem(ready, context.toolTypeName(), rules);
                 return new SessionInjectionPlan(ready.id(), authenticationGeneration(ready.id()), rules,
@@ -2168,6 +2182,8 @@ public final class SessionManager {
                     return SessionAuthenticationResult.skipped(profile,
                             "Scheduled authentication is disabled or is not due yet.");
                 }
+                String off = offProblem(profile);
+                if (!off.isEmpty()) return SessionAuthenticationResult.skipped(profile, off);
                 Optional<SessionHealth.Status> blocked = health.blocking(profile.id(), now);
                 if (blocked.isPresent()) { // the same backoff as live logins: a wrong password must not lock the account
                     return SessionAuthenticationResult.skipped(profile, blocked.get().label(now) + ": " + blocked.get().lastProblem());
