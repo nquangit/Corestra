@@ -80,7 +80,7 @@ public final class ResponseExtractionSuggestionService {
         boolean text = response.headers().stream().anyMatch(h -> h.toLowerCase(Locale.ROOT).matches("content-type\\s*:.*(text/|json|xml|javascript|x-www-form-urlencoded).*"));
         if (!body.isEmpty() && (text || trimmed.startsWith("{") || trimmed.startsWith("[")))
             collector.add(ExtractorType.BODY_TEXT, "", "responseBody");
-        collector.notes.add("Response only. Existing sources are omitted; repeated headers/cookie names use the first value, as at runtime. Null JSON values are not extractable.");
+        collector.notes.add("Response only. Existing sources are omitted; a repeated header uses the first value, a repeated cookie the last one not deleted, as at runtime. Null JSON values are not extractable.");
         return new Analysis(collector.values, collector.notes);
     }
 

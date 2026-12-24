@@ -160,6 +160,21 @@ public final class AuthInjectionRuleRenderer {
                 identityScrubber(profile, provider).config(), InjectRule.WriteStrategy.OVERWRITE);
     }
 
+    /** Stands in for {@code rule} while its value is not known yet: removes the field it sets, and nothing else. */
+    public static InjectRule removeTargetRule(AuthInjectionRule rule) {
+        AuthInjectionLocation location = rule.location();
+        java.util.Set<String> target = java.util.Set.of(rule.target().strip());
+        IdentityScrubber scrubber = IdentityScrubber.only(
+                location == AuthInjectionLocation.AWS_SIGV4 ? SIGV4_HEADERS : location == AuthInjectionLocation.HEADER ? target : java.util.Set.of(),
+                location == AuthInjectionLocation.QUERY ? target : java.util.Set.of(),
+                location == AuthInjectionLocation.COOKIE ? target : java.util.Set.of());
+        return staticRule("linked-provider-" + rule.id(), rule.name(), InjectRule.Target.REQUEST_STRIP_IDENTITY, "",
+                scrubber.config(), InjectRule.WriteStrategy.OVERWRITE);
+    }
+
+    private static final java.util.Set<String> SIGV4_HEADERS =
+            java.util.Set.of("Authorization", "X-Amz-Date", "X-Amz-Security-Token", "X-Amz-Content-Sha256");
+
     /**
      * The one rule of an Anonymous profile: removes {@code provider}'s auth material (every header, query parameter and
      * cookie name its injection rules set, AWS SigV4 headers) plus the well-known identity names ({@link IdentityScrubber}).
@@ -184,7 +199,7 @@ public final class AuthInjectionRuleRenderer {
                 String target = Objects.requireNonNullElse(rule.target(), "").strip();
                 AuthInjectionLocation location = Objects.requireNonNullElse(rule.location(), AuthInjectionLocation.HEADER);
                 if (location == AuthInjectionLocation.AWS_SIGV4) {
-                    headers.addAll(List.of("Authorization", "X-Amz-Date", "X-Amz-Security-Token", "X-Amz-Content-Sha256"));
+                    headers.addAll(SIGV4_HEADERS);
                     continue;
                 }
                 if (target.isEmpty() || hasPlaceholder(target)) continue;

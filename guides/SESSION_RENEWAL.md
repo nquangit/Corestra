@@ -76,8 +76,8 @@ trước và xác định chính sách gửi lại phù hợp với operation.
 
 Khi auth flow (standalone flow của Session Handler hoặc login/refresh của Auth Provider)
 extract được JWT nằm trong biến mà injection rule đang dùng, Corestra đặt thời điểm hết hạn của state sớm hơn `exp` khoảng 30 giây
-(20% thời gian còn lại với token ngắn) và không bao giờ muộn hơn TTL đã cấu hình. TTL `0`
-thì JWT tự quyết định. Scheduler và on-demand auth dùng thời điểm này nên session được
+(20% thời gian còn lại với token ngắn) và không bao giờ muộn hơn TTL đã cấu hình. TTL `0`:
+profile standalone thì JWT tự quyết định; Auth Provider thì vẫn login cho mỗi target, JWT không đổi điều đó. Scheduler và on-demand auth dùng thời điểm này nên session được
 làm mới trước khi token chết. Token còn dưới 10 giây bị bỏ qua để tránh vòng lặp login.
 Tắt ở **Project > General**.
 
@@ -115,8 +115,24 @@ rule khớp 403 vốn là "từ chối" bình thường), hoặc quá 5 lần re
 liên tiếp, profile **tạm dừng** login tự động: view **Sessions** hiện `Login failing · retry in 27 s` hoặc
 `Paused after 5 failed logins` (rê chuột để xem lỗi cuối), nút **Retry now** xoá backoff và login ngay,
 icon rail có chấm cảnh báo. Login thủ công thành công, Clear state, Expire now, sửa state hay lưu profile
-cũng xoá backoff. Trạng thái này chỉ ở runtime. Live extract cập nhật giá trị nhưng không kéo dài thời
-hạn: login khi cần vẫn chạy khi TTL của lần login hết.
+cũng xoá backoff. Trạng thái này chỉ ở runtime.
+
+**Token xoay vòng (Live extract của Auth Provider):**
+
+- Response trả **session token mới** (biến mà login/refresh flow cũng extract và một injection rule đang dùng): TTL của
+  provider tính lại từ lúc đó, không vượt quá JWT `exp`. Biến khác (vd. CSRF token) chỉ cập nhật giá trị, không kéo dài
+  hạn; TTL `0` vẫn là login mỗi target. App có hạn tuyệt đối (vd. 8 giờ dù vẫn dùng) thì cần failure rule để biết session
+  đã mất. Profile standalone giữ như cũ: live extract không kéo dài hạn.
+- **Login lại** xoá các biến Live extract của session cũ mà login flow không trả về, nên CSRF token cũ không đi cùng
+  session mới. Trong lúc chưa response nào mang giá trị mới, request vẫn được gửi nhưng **không có** field đó (giá trị của
+  người bị capture cũng bị gỡ); đây không tính là "chưa sẵn sàng". Biến mà login flow phải trả về mà thiếu thì vẫn chặn.
+- Trong login/refresh flow, giá trị một bước trước phải extract mà extract hỏng thì flow dừng, không lấy giá trị cũ trong state.
+- Token xoay giữa chừng không còn làm dừng Manual run (session cố định/Ask once) hay các bước sau của Auto Trigger: bước
+  kế tiếp dùng token mới. Login lại, sửa state hoặc đổi user giữa chừng vẫn dừng run.
+- Request gửi lại sau re-login được dựng từ request gốc: `{{auth.*}}` render lại bằng session mới và rule Append chỉ thêm một
+  lần; phần mà handler khác (Auto Trigger, extension khác) đã đổi thì giữ nguyên. Session mới chưa sẵn sàng thì không gửi lại.
+- Extract cookie từ response lấy `Set-Cookie` **cuối cùng** của tên đó như trình duyệt; cookie bị xoá (`Max-Age=0`, `Expires`
+  trong quá khứ so với `Date` của response) là không có giá trị.
 
 **Khi session chưa sẵn sàng** (Live traffic của Auth Provider hoặc profile standalone): profile có login mà
 login khi cần thất bại, đang backoff/tạm dừng và session đã hết hạn, hoặc injection rule thiếu giá trị. Mặc định
@@ -132,8 +148,8 @@ tắt, view **Sessions** hiện nút **Enable**. Mọi bản sao của header đ
 **Strip captured identity** (Auth Provider → Live traffic, mặc định tắt): trước khi inject session của user liên kết,
 gỡ cookie/header/query của identity lúc capture (tên mà rule của provider đặt và tên session thông dụng như
 `PHPSESSID`, `token`, `Authorization`), nên request capture bằng Alice gửi với Bob không còn mang cookie của Alice.
-Rule của provider inject vào Body JSON, Body form hay Path chỉ chạy trong Access Testing; Session Handler ghi một WARN
-cho mỗi rule như vậy.
+Rule của provider inject vào Body JSON, Body form hay Path (dữ liệu cũ) không có tác dụng ở đâu cả, kể cả Access Testing;
+Session Handler ghi một WARN cho mỗi rule như vậy. Viết `{{auth.…}}` ngay trong request thay cho nó.
 
 Mọi bước (rule khớp, re-login, auth
 flow, gửi lại hay lý do không gửi) ghi vào **Log** dưới trace `L-<message id>` của request. Trang lỗi không bao giờ được dùng làm nguồn cho extraction rule.

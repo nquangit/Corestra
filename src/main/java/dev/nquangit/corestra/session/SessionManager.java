@@ -993,7 +993,24 @@ public final class SessionManager {
         return "";
     }
 
-    /** Provider injection locations Session Handler applies to traffic (Body JSON / Form / Path are Access only). */
+    /**
+     * Whether {@code rule} reads a value only live extraction can bring (a CSRF token no login or refresh flow returns).
+     * Until a response brings it the request goes out without that field (the captured one is removed): stopping the
+     * request would stop the value too. A rule that also lacks something the login returns is not waiting, it is broken.
+     */
+    private boolean awaitsLiveValue(AuthProvider provider, dev.nquangit.corestra.auth.AuthInjectionRule rule, AuthState state) {
+        java.util.Set<String> keys = provider.liveExtractKeys();
+        if (keys.isEmpty()) return false;
+        java.util.Set<String> returned = AuthProviderFlowAnalyzer.loginOutputs(provider, flowsSupplier.get());
+        return keys.stream().anyMatch(key -> !returned.contains(key) && references(rule, key))
+                && returned.stream().noneMatch(key -> state.variables().getOrDefault(key, "").isBlank() && references(rule, key));
+    }
+
+    private static boolean references(dev.nquangit.corestra.auth.AuthInjectionRule rule, String key) {
+        return !JwtExpiry.referencedValues(Map.of(key, key), List.of(rule.valueTemplate())).isEmpty();
+    }
+
+    /** Provider injection locations that change requests (Body JSON / Form / Path rules of old data do nothing). */
     private static boolean liveLocation(dev.nquangit.corestra.auth.AuthInjectionLocation location) {
         return switch (location) {
             case HEADER, COOKIE, QUERY, AWS_SIGV4 -> true;
@@ -1356,7 +1373,7 @@ public final class SessionManager {
                 String notReady = !ensured.notReady().isEmpty() ? ensured.notReady()
                         : missingRuleProblem(ready, context.toolTypeName(), rules);
                 return new SessionInjectionPlan(ready.id(), authenticationGeneration(ready.id()), rules,
-                        authenticationRevision(ready), notReady);
+                        authenticationRevision(ready), notReady, liveUpdates(ready.id()));
             } finally {
                 lock.unlock();
             }
@@ -1457,7 +1474,8 @@ public final class SessionManager {
                         : "Selected session is disabled, expired, or no longer usable";
                 throw new InteractionAbortedException(message);
             }
-            return new SessionInjectionPlan(id, authenticationGeneration(id), snapshot.rules(), authenticationRevision(current));
+            return new SessionInjectionPlan(id, authenticationGeneration(id), snapshot.rules(), authenticationRevision(current),
+                    "", liveUpdates(id));
         } finally { lock.unlock(); }
     }
 
@@ -1503,7 +1521,8 @@ public final class SessionManager {
                 || rule.target() == InjectRule.Target.REQUEST_REMOVE_HEADER)) {
             throw new SessionBindingException("Session binding requires repeatable injection targets; use Header, Cookie, Query, Form, JSON or Raw Body Replace");
         }
-        return new SessionInjectionPlan(profile.id(), authenticationGeneration(profile.id()), snapshot.rules(), authenticationRevision(profile));
+        return new SessionInjectionPlan(profile.id(), authenticationGeneration(profile.id()), snapshot.rules(),
+                authenticationRevision(profile), "", liveUpdates(profile.id()));
     }
 
     private String authenticationRevision(SessionProfile profile) {
@@ -1958,6 +1977,7 @@ public final class SessionManager {
                 Map<String, String> current = actor.get().state().variables();
                 updates.entrySet().removeIf(e -> e.getValue().equals(current.get(e.getKey())));
                 if (updates.isEmpty()) return profile; // same token again: nothing to write
+                liveUpdates.merge(profile.id(), 1L, Long::sum);
                 if (updateLinkedAuthState(profile, updates)) {
                     SessionProfile latest = synchronizeLinkedStateMarker(profile, false);
                     notifyProfileChanged(new SessionProfileChangeEvent(latest.id(), SessionProfileChangeType.STATE_UPDATED));
@@ -1970,6 +1990,7 @@ public final class SessionManager {
         if (updates.isEmpty()) {
             return profile;
         }
+        liveUpdates.merge(profile.id(), 1L, Long::sum);
         Optional<SessionProfile> saved = repository.updateState(profile.id(),
                 state -> state.withExtractedValues(updates, clock.millis()));
         saved.ifPresent(updated -> notifyProfileChanged(
@@ -2007,7 +2028,17 @@ public final class SessionManager {
                 }
                 warnAccessOnlyRules(provider);
             }
-            rules.addAll(authInjectionRuleRenderer.render(actor, provider));
+            List<InjectRule> rendered = authInjectionRuleRenderer.render(actor, provider);
+            if (!actor.anonymous() && provider != null && provider.enabled()) {
+                for (var rule : provider.injectionRules()) {
+                    if (rule.enabled() && liveLocation(rule.location())
+                            && rendered.stream().noneMatch(done -> done.id().equals("linked-provider-" + rule.id()))
+                            && awaitsLiveValue(provider, rule, actor.state())) {
+                        rules.add(AuthInjectionRuleRenderer.removeTargetRule(rule));
+                    }
+                }
+            }
+            rules.addAll(rendered);
             selectedTemplateState = linkedState(actor);
         }
         SessionState templateState = selectedTemplateState;
@@ -2022,15 +2053,15 @@ public final class SessionManager {
         return List.copyOf(rules);
     }
 
-    /** WARNs once per provider rule that Session Handler never applies (Body JSON / Form / Path: Access Testing only). */
+    /** WARNs once per provider rule that never changes a request (Body JSON / Form / Path in old data). */
     private void warnAccessOnlyRules(AuthProvider provider) {
         for (var rule : provider.injectionRules()) {
             if (!rule.enabled() || liveLocation(rule.location())) continue;
             if (!warnedAccessOnlyRules.add(provider.id() + "\u0000" + rule.id())) continue;
             log(CorestraLog.Level.WARN, provider.name(), "Auth Provider '" + provider.name() + "' rule '" + rule.name()
                     + "' (" + rule.location() + ") is not applied by Session Handler", () -> "Body JSON, Body form and"
-                    + " Path injection only work in Access Testing runs; requests Session Handler handles go out without"
-                    + " this value. Use a Header, Cookie or Query rule for live traffic.");
+                    + " Path injection are not supported by an Auth Provider, in live traffic or Access Testing: requests go out"
+                    + " without this value. Use a Header, Cookie or Query rule, or write {{auth.…}} in the request itself.");
         }
     }
 
@@ -2412,6 +2443,13 @@ public final class SessionManager {
         return locks.computeIfAbsent(normalizedId, ignored -> new ReentrantLock());
     }
 
+    /** Live extractions that replaced values of this profile's session (within or across generations). */
+    private final java.util.concurrent.ConcurrentHashMap<String, Long> liveUpdates = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private long liveUpdates(String profileId) {
+        return liveUpdates.getOrDefault(profileId, 0L);
+    }
+
     long authenticationGeneration(String profileId) {
         AtomicLong generation = authenticationGenerations.get(profileId);
         return generation == null ? 0L : generation.get();
@@ -2480,9 +2518,26 @@ public final class SessionManager {
         return changeLinkedAuthState(profile, old -> {
             LinkedHashMap<String, String> variables = new LinkedHashMap<>(old.variables());
             variables.putAll(updates);
-            return variables.equals(old.variables()) ? old
-                    : new AuthState(variables, old.headers(), old.cookies(), old.expiresAtEpochMillis(), now);
+            return variables.equals(old.variables()) ? old : new AuthState(variables, old.headers(), old.cookies(),
+                    rolledExpiry(profile, old.expiresAtEpochMillis(), updates, now), now);
         });
+    }
+
+    /**
+     * The expiry after live extraction replaced {@code updates}: a new session token (injected, and one the login or
+     * refresh flow returns) starts the provider's TTL again, never past its JWT {@code exp}. Any other value, and a
+     * state without expiry (TTL 0), keeps what it had.
+     */
+    private long rolledExpiry(SessionProfile profile, long current, Map<String, String> updates, long now) {
+        AuthProvider provider = linkedProvider(profile).orElse(null);
+        if (provider == null || current <= 0L || provider.stateTtlSeconds() <= 0L) return current;
+        java.util.Set<String> returned = AuthProviderFlowAnalyzer.loginOutputs(provider, flowsSupplier.get());
+        List<String> tokens = updates.entrySet().stream().filter(update -> returned.contains(update.getKey())
+                        && provider.injectionRules().stream().anyMatch(rule -> rule.enabled() && references(rule, update.getKey())))
+                .map(Map.Entry::getValue).toList();
+        if (tokens.isEmpty()) return current;
+        long extended = Math.max(current, now + provider.stateTtlSeconds() * 1_000L);
+        return JwtExpiry.enabled() ? JwtExpiry.combine(extended, JwtExpiry.refreshAt(tokens, now)) : extended;
     }
 
     private void clearLinkedAuthState(SessionProfile profile) {

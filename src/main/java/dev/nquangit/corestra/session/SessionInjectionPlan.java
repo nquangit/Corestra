@@ -12,22 +12,24 @@ import java.util.List;
  * @param rules fully rendered request injection rules
  * @param authenticationRevision linked actor/provider identity and authentication attempt epoch
  * @param notReady why the session cannot be used as it should (login failing or paused, a value missing); blank = ready
+ * @param liveUpdates how many times live extraction has replaced this session's values
  */
 public record SessionInjectionPlan(
         String profileId,
         long authenticationGeneration,
         List<InjectRule> rules,
         String authenticationRevision,
-        String notReady) {
+        String notReady,
+        long liveUpdates) {
 
     /** Creates an injection plan without an explicit linked-actor revision. */
     public SessionInjectionPlan(String profileId, long generation, List<InjectRule> rules) {
-        this(profileId, generation, rules, "", "");
+        this(profileId, generation, rules, "", "", 0L);
     }
 
     /** Creates a ready injection plan. */
     public SessionInjectionPlan(String profileId, long generation, List<InjectRule> rules, String authenticationRevision) {
-        this(profileId, generation, rules, authenticationRevision, "");
+        this(profileId, generation, rules, authenticationRevision, "", 0L);
     }
 
     /** Creates a validated immutable injection plan. */

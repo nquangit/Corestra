@@ -54,7 +54,7 @@ public final class SessionFlowBindingService {
         try {
             SessionTrafficContext origin = source.originalTraffic();
             SessionInjectionPlan current = manager.prepareBoundSession(source.profileId(), origin);
-            if (!fingerprint(current).equals(source.fingerprint())) throw new SessionBindingException("Initiating session changed before the flow started");
+            if (!SessionInjectionFingerprint.sameSession(source.fingerprint(), fingerprint(current))) throw new SessionBindingException("Initiating session changed before the flow started");
             return bound(context, current, origin, rule, Map.of());
         } catch (SessionBindingException exception) { throw exception; }
         catch (RuntimeException exception) { throw new SessionBindingException("Could not bind the initiating session"); }
@@ -102,7 +102,8 @@ public final class SessionFlowBindingService {
             } catch (JsonProcessingException exception) { throw new SessionBindingException("Invalid execution binding"); }
         }
         SessionInjectionPlan plan = manager.prepareBoundSession(binding.profileId(), traffic);
-        if (plan.authenticationGeneration() != binding.generation() || !fingerprint(plan).equals(binding.fingerprint())) {
+        if (plan.authenticationGeneration() != binding.generation()
+                || !SessionInjectionFingerprint.sameSession(binding.fingerprint(), fingerprint(plan))) {
             throw new SessionBindingException("Authentication changed during this flow; start a new run with the current session"
                     + manager.lastAuthChange(binding.profileId()).map(cause -> "; cause: " + cause.describe()).orElse(""));
         }

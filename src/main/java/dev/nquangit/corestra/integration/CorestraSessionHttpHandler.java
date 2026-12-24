@@ -323,7 +323,7 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
             if (rules.isEmpty() && templated == mutable) {
                 noteDebug(requestToBeSent.messageId(), debugNote(plan, selectedId, choosingSession, context, 0, List.of(), false));
                 HttpRequest stripped = withoutActorHeader(decision.request);
-                rememberGeneration(requestToBeSent.messageId(), plan, context, stripped);
+                rememberGeneration(requestToBeSent.messageId(), plan, context, stripped, null);
                 debugApplied("Session selected; nothing to inject", plan, requestToBeSent);
                 if (decision.outcome == null) decision.outcome = "sent with session (nothing to inject)";
                 return RequestToBeSentAction.continueWith(stripped);
@@ -340,7 +340,7 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                     rules.size() - mutated.problems().size(), mutated.problems(), templated != mutable));
             HttpRequest modified = HttpRequestMutationAdapter.apply(decision.request, mutated);
             if (choosingSession && closed) throw new InteractionAbortedException("Extension unloaded while preparing the selected session");
-            rememberGeneration(requestToBeSent.messageId(), plan, context, modified);
+            rememberGeneration(requestToBeSent.messageId(), plan, context, modified, BeforeSession.of(mutable, mutated));
             warnIfLogoutLike(plan.profileId(), requestToBeSent);
             debugApplied("Session applied", plan, requestToBeSent);
             return RequestToBeSentAction.continueWith(modified);
@@ -701,9 +701,16 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
         }
         try {
             SessionInjectionPlan plan = sessionManager.prepareInjectionRules(profile.get(), context);
-            MutableHttpRequest mutable = new MutableHttpRequest(
-                    initiating.method() + " " + requestPath(initiating) + " " + requestVersion(initiating),
-                    headerLines(initiating), initiating.bodyToString());
+            if (!plan.ready() && sessionManager.liveResendPolicy(plan.profileId()).map(policy -> policy.policy().notReady())
+                    .orElse(LiveResendPolicy.NotReady.BLOCK) != LiveResendPolicy.NotReady.SEND) {
+                log(CorestraLog.Level.WARN, "Not resent: session '" + profile.get().name() + "' not ready (" + plan.notReady() + ")",
+                        () -> CorestraLog.details("Request", live.describe()));
+                return Optional.empty();
+            }
+            MutableHttpRequest mutable = marker.before() != null
+                    ? renderTemplates(marker.before().restore(initiating), plan.profileId())
+                    : new MutableHttpRequest(initiating.method() + " " + requestPath(initiating) + " " + requestVersion(initiating),
+                            headerLines(initiating), initiating.bodyToString());
             RequestMutationResult resent = injectionService.apply(plan.rules(), java.util.Map.of(), mutable);
             warnProblems(resent, plan.profileId(), live.messageId());
             HttpRequest retry = HttpRequestMutationAdapter.apply(initiating, resent);
@@ -834,7 +841,7 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
     private volatile java.util.function.BooleanSupplier inheritingTriggers = () -> true;
 
     private void rememberGeneration(int messageId, SessionInjectionPlan plan,
-                                    SessionTrafficContext context, HttpRequest prepared) {
+                                    SessionTrafficContext context, HttpRequest prepared, BeforeSession before) {
         if (closed || plan.profileId().isBlank()) return;
         // Computed outside the lock: Burp sends many requests in parallel and every one of them passes here.
         boolean capture = inheritingTriggers.getAsBoolean() && captureSession.test(context);
@@ -844,16 +851,16 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                     actual.method(), actual.host(), actual.path(), SessionRequestSession.matchHeaders(context.headers(), actual.headers()),
                     actual.body(), actual.scheme(), actual.port()));
         }
-        storeMarker(messageId, plan, context, capture);
+        storeMarker(messageId, plan, context, capture, before);
     }
 
     private synchronized void storeMarker(int messageId, SessionInjectionPlan plan, SessionTrafficContext context,
-                                          boolean capture) {
+                                          boolean capture, BeforeSession before) {
         if (!closed) {
             pruneExpired();
             requestMarkers.put(messageId, new SessionRequestMarker(
                     plan.profileId(), plan.authenticationGeneration(), context.toolTypeName(), clock.millis(),
-                    capture ? new SessionRequestSession(plan, context) : null));
+                    capture ? new SessionRequestSession(plan, context) : null, before));
             while (requestMarkers.size() > pendingLimit) {
                 requestMarkers.remove(requestMarkers.keySet().iterator().next());
             }
@@ -866,7 +873,7 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
         SessionRequestMarker marker = requestMarkers.get(messageId);
         if (closed || marker == null || marker.session() == null) return Optional.empty();
         requestMarkers.put(messageId, new SessionRequestMarker(marker.profileId(), marker.authenticationGeneration(),
-                marker.toolTypeName(), marker.createdAtMillis(), null));
+                marker.toolTypeName(), marker.createdAtMillis(), null, marker.before()));
         return Optional.of(marker.session());
     }
 
@@ -904,6 +911,41 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
     }
 
     private record SessionRequestMarker(String profileId, long authenticationGeneration,
-                                        String toolTypeName, long createdAtMillis, SessionRequestSession session) {
+                                        String toolTypeName, long createdAtMillis, SessionRequestSession session,
+                                        BeforeSession before) {
+    }
+
+    /**
+     * A live request before and after the session was put in, so a resend starts again from the placeholders and values it
+     * was written with. A body the session left alone is not kept.
+     */
+    private record BeforeSession(MutableHttpRequest before, MutableHttpRequest after) {
+        static BeforeSession of(MutableHttpRequest before, RequestMutationResult after) {
+            boolean sameBody = Objects.equals(before.body(), after.body());
+            return new BeforeSession(new MutableHttpRequest(before.requestLine(), before.headers(), sameBody ? "" : before.body()),
+                    new MutableHttpRequest(after.requestLine(), after.headers(), sameBody ? "" : after.body()));
+        }
+
+        /** {@code sent} with every part (line, header name, body) still as the session left it put back; parts others changed stay. */
+        MutableHttpRequest restore(HttpRequest sent) {
+            String line = sent.method() + " " + requestPath(sent) + " " + requestVersion(sent);
+            String body = Objects.requireNonNullElse(sent.bodyToString(), "");
+            Map<String, List<String>> now = byName(headerLines(sent)), left = byName(after.headers()), first = byName(before.headers());
+            LinkedHashMap<String, List<String>> headers = new LinkedHashMap<>(now);
+            first.forEach((name, lines) -> headers.putIfAbsent(name, List.of()));
+            headers.replaceAll((name, lines) -> !name.equals("content-length")
+                    && lines.equals(left.getOrDefault(name, List.of())) ? first.getOrDefault(name, List.of()) : lines);
+            return new MutableHttpRequest(withoutVersion(line).equals(withoutVersion(after.requestLine())) ? before.requestLine() : line,
+                    headers.values().stream().flatMap(List::stream).toList(), body.equals(after.body()) ? before.body() : body);
+        }
+
+        private static String withoutVersion(String line) {
+            return line.substring(0, Math.max(0, line.lastIndexOf(' ')));
+        }
+
+        private static Map<String, List<String>> byName(List<String> lines) {
+            return lines.stream().collect(Collectors.groupingBy(line -> line.substring(0, Math.max(0, line.indexOf(':')))
+                    .strip().toLowerCase(java.util.Locale.ROOT), LinkedHashMap::new, Collectors.toList()));
+        }
     }
 }

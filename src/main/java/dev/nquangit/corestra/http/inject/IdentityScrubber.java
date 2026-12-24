@@ -70,6 +70,7 @@ public final class IdentityScrubber {
     private final Set<String> extraHeaders;
     private final Set<String> extraQuery;
     private final Set<String> extraCookies;
+    private final boolean wellKnown;
 
     /**
      * Creates a scrubber with the default names only.
@@ -89,12 +90,23 @@ public final class IdentityScrubber {
             Set<String> extraHeaderNames,
             Set<String> extraQueryParameterNames,
             Set<String> extraCookieNames) {
+        this(extraHeaderNames, extraQueryParameterNames, extraCookieNames, true);
+    }
+
+    /** A scrubber that removes exactly these names, not the well-known identity names. */
+    public static IdentityScrubber only(Set<String> headerNames, Set<String> queryParameterNames, Set<String> cookieNames) {
+        return new IdentityScrubber(headerNames, queryParameterNames, cookieNames, false);
+    }
+
+    private IdentityScrubber(Set<String> extraHeaderNames, Set<String> extraQueryParameterNames, Set<String> extraCookieNames,
+                             boolean wellKnown) {
+        this.wellKnown = wellKnown;
         this.extraHeaders = lowerCaseUnion(Set.of(), extraHeaderNames);
         this.extraQuery = lowerCaseUnion(Set.of(), extraQueryParameterNames);
         this.extraCookies = lowerCaseUnion(Set.of(), extraCookieNames);
-        this.headerNames = lowerCaseUnion(DEFAULT_HEADERS, extraHeaderNames);
-        this.queryParameterNames = lowerCaseUnion(DEFAULT_QUERY_PARAMETERS, extraQueryParameterNames);
-        this.bodyFieldNames = lowerCaseUnion(DEFAULT_BODY_FIELDS, extraQueryParameterNames);
+        this.headerNames = lowerCaseUnion(wellKnown ? DEFAULT_HEADERS : Set.of(), extraHeaderNames);
+        this.queryParameterNames = lowerCaseUnion(wellKnown ? DEFAULT_QUERY_PARAMETERS : Set.of(), extraQueryParameterNames);
+        this.bodyFieldNames = wellKnown ? lowerCaseUnion(DEFAULT_BODY_FIELDS, extraQueryParameterNames) : Set.of();
         this.cookieNames = extraCookies;
     }
 
@@ -102,7 +114,7 @@ public final class IdentityScrubber {
     public String config() {
         return "header=" + String.join(",", new java.util.TreeSet<>(extraHeaders))
                 + "\nquery=" + String.join(",", new java.util.TreeSet<>(extraQuery))
-                + "\ncookie=" + String.join(",", new java.util.TreeSet<>(extraCookies));
+                + "\ncookie=" + String.join(",", new java.util.TreeSet<>(extraCookies)) + (wellKnown ? "" : "\nonly=names");
     }
 
     /** Reads {@link #config()}; unknown lines are ignored, so a blank value means the default names only. */
@@ -116,7 +128,7 @@ public final class IdentityScrubber {
             names.put(line.substring(0, equals).strip().toLowerCase(Locale.ROOT), values);
         }
         return new IdentityScrubber(names.getOrDefault("header", Set.of()), names.getOrDefault("query", Set.of()),
-                names.getOrDefault("cookie", Set.of()));
+                names.getOrDefault("cookie", Set.of()), !names.containsKey("only"));
     }
 
     /** One line per kind of what is removed, for people (Anonymous profile drawers). */
@@ -322,7 +334,7 @@ public final class IdentityScrubber {
         if (cookieNames.contains(lower)) {
             return true;
         }
-        if (lower.contains("csrf") || lower.contains("xsrf")) {
+        if (!wellKnown || lower.contains("csrf") || lower.contains("xsrf")) {
             return false;
         }
         String compact = lower.replaceAll("[^a-z0-9]", "");

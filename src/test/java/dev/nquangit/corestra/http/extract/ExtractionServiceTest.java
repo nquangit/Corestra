@@ -170,6 +170,34 @@ class ExtractionServiceTest {
             assertEquals("expected-token", result.value());
         }
 
+        private ExtractionResult sid(String... headers) {
+            return service.extract(rule(ExtractRule.ExtractorType.COOKIE, ExtractRule.SourceSide.RESPONSE, "SID"), null,
+                    responseWith("HTTP/1.1 200 OK", List.of(headers), ""));
+        }
+
+        @Test
+        void theLastSetCookieWinsLikeInABrowser() {
+            assertEquals("loggedin", sid("Set-Cookie: SID=anonymous; Path=/", "Set-Cookie: SID=loggedin; Path=/").value());
+        }
+
+        @Test
+        void aDeletedCookieIsNoValue() {
+            assertFalse(sid("Set-Cookie: SID=deleted; expires=Thu, 01-Jan-1970 00:00:01 GMT; Path=/").isSuccess());
+            assertFalse(sid("Set-Cookie: SID=x; Path=/", "Set-Cookie: SID=; Max-Age=0; Path=/").isSuccess());
+            assertEquals("new", sid("Set-Cookie: SID=new; Path=/", "Set-Cookie: SID=; Max-Age=0; Path=/old").value(),
+                    "deleting the copy of another path leaves this one");
+            assertEquals("new", sid("Set-Cookie: SID=new; Max-Age=60; Expires=Thu, 01 Jan 1970 00:00:00 GMT").value(),
+                    "Max-Age wins over Expires");
+        }
+
+        @Test
+        void expiryIsComparedWithTheResponsesOwnDate() {
+            assertEquals("v", sid("Date: Wed, 01 Jan 2020 10:00:00 GMT", "Set-Cookie: SID=v; Expires=Wed, 01 Jan 2020 11:00:00 GMT").value(),
+                    "a saved response keeps its cookie");
+            assertFalse(sid("Date: Wed, 01 Jan 2020 10:00:00 GMT", "Set-Cookie: SID=v; Expires=Wed, 01 Jan 2020 09:00:00 GMT").isSuccess());
+            assertEquals("v", sid("Set-Cookie: SID=v; Expires=whenever").value());
+        }
+
         @Test
         void returnsFailureWhenCookieHeaderAbsent() {
             ExtractRule rule = rule(ExtractRule.ExtractorType.COOKIE, ExtractRule.SourceSide.REQUEST, "session");

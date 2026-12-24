@@ -104,7 +104,7 @@ class AuthProviderLiveFeaturesTest {
         access.saveAuthProfile(new AuthProfile("alice", "Alice", "USER", provider.id(), credentials,
                 new AuthState(state, Map.of(), Map.of(), 0, 500), true));
         AuthManager authManager = new AuthManager(access, (flowId, profile, p, env, purpose, mode) ->
-                AuthFlowRunResult.executed(true, "ok", 200, Map.of(), "", List.of()), new AuthRuleEvaluator(), clock);
+                AuthFlowRunResult.executed(true, "ok", 200, state, "", List.of()), new AuthRuleEvaluator(), clock);
         SessionProfileRepository sessions = new SessionProfileRepository();
         sessions.saveProfile(new SessionProfile("proxy-user", "Proxy user", true, false,
                 SessionScope.custom(List.of()), "alice", SessionAuthConfig.defaults(),

@@ -29,8 +29,8 @@ class ResponseExtractionSuggestionServiceTest {
                 "Set-Cookie: token=second; Path=/other", "Set-Cookie: deleted=; Max-Age=0", "X-Trace: one", "X-Trace: two");
         var candidates = service.analyze(sample, List.of()).candidates();
         var cookies = candidates.stream().filter(c -> c.type() == ExtractRule.ExtractorType.COOKIE).toList();
-        assertEquals(List.of("JSESSIONID", "token", "deleted"), cookies.stream().map(ResponseExtractionSuggestionService.Candidate::selector).toList());
-        assertEquals("abc=def", cookies.getFirst().preview()); assertEquals("first", cookies.get(1).preview()); assertEquals("", cookies.get(2).preview());
+        assertEquals(List.of("JSESSIONID", "token"), cookies.stream().map(ResponseExtractionSuggestionService.Candidate::selector).toList());
+        assertEquals("abc=def", cookies.getFirst().preview()); assertEquals("second", cookies.get(1).preview());
         assertEquals(1, candidates.stream().filter(c -> c.selector().equals("X-Trace")).count());
         for (var candidate : candidates) {
             var rule = candidate.toRule(candidate.variable()); assertEquals(ExtractRule.SourceSide.RESPONSE, rule.sourceSide());

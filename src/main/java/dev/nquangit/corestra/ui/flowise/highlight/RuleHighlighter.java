@@ -154,7 +154,8 @@ public final class RuleHighlighter {
                 if (line >= 0) found.add(m.headerValue(line));
             }
             case COOKIE -> {
-                for (int line : m.headers(response ? "Set-Cookie" : "Cookie")) {
+                int set = response ? ExtractionService.setCookieLine(m.message.headers(), selector) : -1;
+                for (int line : response ? set < 0 ? List.<Integer>of() : List.of(set) : m.headers("Cookie")) {
                     int[] header = m.headerValue(line);
                     int end = header[1];
                     if (response) { // Set-Cookie: only the first segment is the pair
