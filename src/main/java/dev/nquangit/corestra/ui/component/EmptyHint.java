@@ -51,11 +51,16 @@ public final class EmptyHint {
 
     /** Creates a table that shows {@code hint} while it has no rows. */
     public static JTable table(TableModel model, String hint) {
+        return table(model, () -> hint);
+    }
+
+    /** Like {@link #table(TableModel, String)} with a hint that depends on why the table is empty. */
+    public static JTable table(TableModel model, java.util.function.Supplier<String> hint) {
         return new JTable(model) {
             @Override
             protected void paintComponent(Graphics graphics) {
                 super.paintComponent(graphics);
-                if (getRowCount() == 0 && getClientProperty(SUPPRESSED) == null) paintHint(this, graphics, hint);
+                if (getRowCount() == 0 && getClientProperty(SUPPRESSED) == null) paintHint(this, graphics, hint.get());
             }
         };
     }

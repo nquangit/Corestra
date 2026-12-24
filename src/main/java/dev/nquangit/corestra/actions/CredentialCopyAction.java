@@ -93,6 +93,14 @@ public final class CredentialCopyAction {
      * less) is still copied, with a warning.
      */
     public static String copy(Entry entry, long epochMillis, Consumer<String> clipboard) {
+        try {
+            return copyNow(entry, epochMillis, clipboard);
+        } catch (IllegalStateException busy) { // another program holds the clipboard: the old content would be pasted
+            return "Corestra: NOT copied, the clipboard is busy. Try again";
+        }
+    }
+
+    private static String copyNow(Entry entry, long epochMillis, Consumer<String> clipboard) {
         if (!entry.totp()) {
             clipboard.accept(entry.secret());
             return "Corestra: copied " + entry.key() + " (" + entry.profile() + ")";

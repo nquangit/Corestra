@@ -59,7 +59,7 @@ Giới hạn: alias variants cần field viết trực tiếp trong operation (k
 3. Với mỗi actor, request upgrade được chuẩn bị như Shadow replay: login nếu cần, xoá identity đã capture, thêm auth của actor, xoá `X-Corestra-User`. Burp mở một socket bằng đúng request đó (`api.websockets().createWebSocket(HttpRequest)`: gửi cả header và cookie).
 4. Gõ message và nhấn **Send to all**: một text message tới mọi socket đang mở.
 5. Mỗi actor một cột: `→` đã gửi, `←` đã nhận, kèm giờ; frame binary hiện dạng hex. Socket không mở được ghi lý do (login failed, `Burp could not open the WebSocket: connection failed (server answered 403 Forbidden)`…); tooltip ở tiêu đề cột hiện request đã gửi.
-6. **Reconnect** đóng rồi mở lại; **Close sockets** hoặc đóng drawer thì đóng hết.
+6. **Reconnect** đóng rồi mở lại, log cũ được giữ và nối tiếp dưới dòng `reconnected`. Bấm ra ngoài khi socket còn mở chỉ cất tạm drawer; **Close sockets** hoặc nút **Close** mới đóng hết.
 
 Chỉ trong bộ nhớ (tối đa 2.000 message mỗi actor, 64K ký tự mỗi message). Log (area WebSocket): INFO khi mở, WARN khi không mở được.
 

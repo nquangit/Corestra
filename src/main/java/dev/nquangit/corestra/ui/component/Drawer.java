@@ -104,6 +104,7 @@ public final class Drawer {
         private Component region;
         private boolean pinned;
         private boolean global;
+        private String draftQuestion;
         private boolean escapeStashes;
         private Runnable onStateChange;
         private BooleanSupplier dirty;
@@ -190,6 +191,17 @@ public final class Drawer {
             return this;
         }
 
+        /**
+         * Typed work the drawer never loses by accident: while {@code dirty} a click outside, Esc or another drawer sets
+         * it aside on the rail, and ✕ or Close asks {@code question} first. Set the body before this.
+         */
+        public Spec draft(String key, BooleanSupplier dirty, String question) {
+            draftQuestion = question;
+            return key(key).dirty(dirty).onCloseRequest(() -> !dirty.getAsBoolean()
+                    || MessageDialogs.showConfirmDialog(body, question, title, javax.swing.JOptionPane.YES_NO_OPTION,
+                    javax.swing.JOptionPane.WARNING_MESSAGE) == javax.swing.JOptionPane.YES_OPTION);
+        }
+
         /** Runs once after the drawer closed. */
         public Spec onClosed(Runnable onClosed) {
             this.onClosed = onClosed;
@@ -246,6 +258,11 @@ public final class Drawer {
         public Spec pinned(boolean pinned) {
             this.pinned = pinned;
             return this;
+        }
+
+        /** What closing this draft loses, as a question; null = not a {@link #draft}. */
+        String draftQuestion() {
+            return draftQuestion;
         }
 
         String key() {
@@ -321,7 +338,13 @@ public final class Drawer {
                 : (OverlayHost) SwingUtilities.getAncestorOfClass(OverlayHost.class, anchor);
         Live held = host == null ? null : host.byKey(spec.key);
         if (held != null) {
-            if (held.spec.title.equals(spec.title) || held.dirty() && !host.confirmReplace(held, spec) || !held.close()) {
+            boolean dirty = held.dirty();
+            if (held.spec.title.equals(spec.title) || dirty && !host.confirmReplace(held, spec)) {
+                host.reveal(held);
+                return held;
+            }
+            if (dirty && held.spec.draftQuestion != null) held.dispose(); // just answered: do not ask the same again
+            else if (!held.close()) {
                 host.reveal(held);
                 return held;
             }

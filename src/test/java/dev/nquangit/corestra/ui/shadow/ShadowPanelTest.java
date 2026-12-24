@@ -154,6 +154,22 @@ class ShadowPanelTest {
         panel.close();
     }
 
+    @Test
+    void hiddenRowsAreCountedAndShowAllBringsThemBack() throws Exception {
+        ShadowPanel panel = panel();
+        row("same.test", ShadowStore.Marker.SAME);
+        SwingUtilities.invokeAndWait(() -> {
+            panel.refresh();
+            actorFilter(panel).setSelectedItem("Alice");
+            resultFilter(panel).setSelected(ShadowPanel.FILTER_DIFFERENT);
+        });
+        assertEquals(0, panel.rowCount());
+        assertTrue(findAll(panel, javax.swing.JLabel.class).stream().anyMatch(l -> "1 row hidden by the filter".equals(l.getText())));
+        SwingUtilities.invokeAndWait(() -> find(panel, "Show all", JButton.class).doClick());
+        assertEquals(1, panel.rowCount());
+        panel.close();
+    }
+
     private static JComboBox<?> actorFilter(Container root) {
         return findAll(root, JComboBox.class).stream().filter(combo -> {
             for (int i = 0; i < combo.getItemCount(); i++) if ("Alice".equals(combo.getItemAt(i))) return true;

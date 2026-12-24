@@ -35,7 +35,7 @@ final class ImportPreviewPanel extends JPanel {
     private ProjectImportService.Plan plan;
 
     ImportPreviewPanel(String fileName, ProjectSerializer.ParsedProject parsed,
-            Function<Map<ProjectSection, Mode>, ProjectImportService.Plan> planner) {
+            Function<Map<ProjectSection, Mode>, ProjectImportService.Plan> planner, String olderUndo) {
         super(new BorderLayout(0, 10));
         this.parsed = parsed;
         this.planner = planner;
@@ -74,7 +74,9 @@ final class ImportPreviewPanel extends JPanel {
         add(rows, BorderLayout.CENTER);
         problem.setForeground(UiPalette.Tone.BAD.foreground());
         WrappedText footer = new WrappedText("Before writing, Corestra keeps a copy of the sections this import changes: "
-                + "Project › Import / Export › Undo last import puts them back.", 620);
+                + "Project › Import / Export › Undo last import puts them back."
+                + (olderUndo == null ? "" : " It replaces the copy from the import of " + olderUndo + ", which can no longer be undone.")
+                + " Results and variables in Manual Testing are cleared only for the flows this import changes.", 620);
         footer.setForeground(UiPalette.muted());
         JPanel south = new JPanel(new BorderLayout(0, 4));
         south.add(problem, BorderLayout.NORTH);

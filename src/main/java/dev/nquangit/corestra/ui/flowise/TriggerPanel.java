@@ -123,6 +123,7 @@ public final class TriggerPanel extends JPanel {
     private final JComboBox<ScopeStepEntry> scopeStepCombo = new JComboBox<>();
     private final JLabel scopeWarningLabel = new JLabel(" ");
     private final JCheckBox inheritSessionBox = new SwitchBox("Use the session of the triggering request for the whole run");
+    private final JCheckBox replaceSessionBox = new SwitchBox("Let this step's rules replace that session");
     /** Where the session comes from: the applied Session profile, or the request itself read by a provider's rules. */
     final JComboBox<SessionSource> sessionSource = new JComboBox<>();
     final ChipField sessionOrigins = ChipField.free("Exact origin, e.g. https://api.example.test:443, then Enter").splitOnWhitespace(true);
@@ -357,7 +358,12 @@ public final class TriggerPanel extends JPanel {
         JPanel session = new JPanel(new BorderLayout(0, 4));
         session.setOpaque(false);
         session.add(inheritSessionBox, BorderLayout.NORTH);
-        session.add(source, BorderLayout.SOUTH);
+        session.add(source, BorderLayout.CENTER);
+        replaceSessionBox.setOpaque(false);
+        replaceSessionBox.setName("triggerReplaceSession");
+        replaceSessionBox.setToolTipText("Off: a request whose session's sign-in a rule here would replace is stopped with"
+                + " the reason. On: the rule wins and the request may leave as another user");
+        session.add(replaceSessionBox, BorderLayout.SOUTH);
         body.add(session, BorderLayout.SOUTH);
         return body;
     }
@@ -370,10 +376,12 @@ public final class TriggerPanel extends JPanel {
         inheritSessionBox.addActionListener(e -> {
             sessionOrigins.setEnabled(inheritSessionBox.isSelected());
             sessionSource.setEnabled(inheritSessionBox.isSelected());
+            replaceSessionBox.setEnabled(!inheritSessionBox.isSelected());
             inputPanel.sessionSwitched(inheritSessionBox.isSelected());
             saveTrigger();
         });
         sessionSource.addActionListener(e -> saveTrigger());
+        replaceSessionBox.addActionListener(e -> saveTrigger());
         // Providers may have been added, renamed or deleted since this step was selected.
         sessionSource.addPopupMenuListener(new javax.swing.event.PopupMenuListener() {
             @Override public void popupMenuWillBecomeVisible(javax.swing.event.PopupMenuEvent e) {
@@ -684,6 +692,8 @@ public final class TriggerPanel extends JPanel {
                 summary.setText(active != null ? "Select a step to configure its trigger." : "No flow selected.");
                 enabledBox.setSelected(false);
                 inheritSessionBox.setSelected(false);
+                replaceSessionBox.setSelected(false);
+                replaceSessionBox.setEnabled(false);
                 sessionOrigins.setValues(List.of());
                 sessionOrigins.setEnabled(false);
                 reloadSessionSources("");
@@ -701,6 +711,8 @@ public final class TriggerPanel extends JPanel {
             StepTriggerRule rule = step.triggerRule();
             enabledBox.setSelected(rule.enabled());
             inheritSessionBox.setSelected(rule.inheritSession());
+            replaceSessionBox.setSelected(rule.replaceSession());
+            replaceSessionBox.setEnabled(!rule.inheritSession());
             if (!sessionOrigins.getValues().equals(rule.sessionOrigins())) sessionOrigins.setValues(rule.sessionOrigins());
             sessionOrigins.setEnabled(rule.inheritSession());
             reloadSessionSources(rule.sessionProviderId());
@@ -915,8 +927,24 @@ public final class TriggerPanel extends JPanel {
         else if (rule.criteria().isEmpty()) problems.add("Matches every request from the selected tools");
         if (rule.scope() == StepTriggerRule.ExecutionScope.STOP_AT_STEP && indexOf(flow, rule.stopAtStepId()) < indexOf(flow, step.id()))
             problems.add("Stop step unreachable: runs only up to this step");
+        String own = ownSignIn(flow, step);
+        if (!own.isEmpty()) problems.add(own);
         if (!flow.enabled()) problems.add("Flow disabled in ⚙ Flow settings");
         return problems;
+    }
+
+    /** Warns that the step brings its own sign-in, so a request that already has a session is stopped or leaves as another user. */
+    private static String ownSignIn(FlowDefinition flow, FlowStep step) {
+        StepTriggerRule rule = step.triggerRule();
+        if (rule.inheritSession() || !rule.inputBindings().authProfileId().isEmpty()) return "";
+        var identity = new dev.nquangit.corestra.http.inject.IdentityScrubber();
+        return dev.nquangit.corestra.flow.FlowStepEffective.of(flow, step).injectRules().stream()
+                .filter(inject -> inject.enabled() && !rule.inputBindings().excludedTargetRuleIds().contains(inject.id())
+                        && (inject.target() == dev.nquangit.corestra.flow.rule.InjectRule.Target.REQUEST_HEADER && identity.isIdentityHeader(inject.targetSelector())
+                        || inject.target() == dev.nquangit.corestra.flow.rule.InjectRule.Target.REQUEST_COOKIE && identity.isIdentityCookie(inject.targetSelector())))
+                .findFirst().map(inject -> rule.replaceSession()
+                        ? "A rule sets " + inject.targetSelector() + ": requests may leave as another user than their session"
+                        : "A rule sets " + inject.targetSelector() + ": requests that have a session are stopped").orElse("");
     }
 
     private static String toolLabel(String type) {
@@ -956,7 +984,7 @@ public final class TriggerPanel extends JPanel {
             updated = new StepTriggerRule(enabledBox.isSelected(), allowedTools, criteria, chosenScope,
                     stopAtStepId, inheritSessionBox.isSelected(), sessionOrigins.getValues(), inputPanel.bindings(),
                     Objects.requireNonNullElse(matchMode.getSelected(), StepTriggerRule.MatchMode.ALL), current.aggregation(),
-                    selectedSessionSource());
+                    selectedSessionSource(), replaceSessionBox.isSelected());
         } catch (IllegalArgumentException exception) {
             MessageDialogs.showMessageDialog(this, exception.getMessage(), "Invalid session origin", JOptionPane.ERROR_MESSAGE);
             return;

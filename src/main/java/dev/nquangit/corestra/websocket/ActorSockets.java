@@ -27,7 +27,8 @@ public final class ActorSockets implements AutoCloseable {
 
     public enum State { CONNECTING, OPEN, FAILED, CLOSED }
 
-    public enum Direction { SENT, RECEIVED }
+    /** {@code NOTE} = what happened to the socket (reconnected, closed by the server, not opened). */
+    public enum Direction { SENT, RECEIVED, NOTE }
 
     /** One message: {@code text} is the payload, or {@code (binary, N bytes) <hex>} for binary frames. */
     public record Message(Direction direction, String text, boolean binary, Instant at) { }
@@ -53,18 +54,26 @@ public final class ActorSockets implements AutoCloseable {
         Connection open(ShadowRequest upgrade, Listener listener);
     }
 
+    /** The kept messages and how many were ever logged, read together. */
+    public record Log(long total, List<Message> messages) { }
+
     /** One actor's socket and messages. */
     public final class Lane implements Listener {
         private final String actorId;
         private final String name;
         private final List<Message> messages = new ArrayList<>();
+        private long total;
         private volatile State state = State.CONNECTING;
         private volatile String detail = "";
         private volatile Connection connection;
 
-        private Lane(String actorId, String name) {
+        private Lane(String actorId, String name, Lane previous) {
             this.actorId = actorId;
             this.name = name;
+            if (previous == null) return;
+            messages.addAll(previous.messages()); // Reconnect continues the log
+            messages.add(new Message(Direction.NOTE, "reconnected", false, clock.instant()));
+            total = messages.size();
         }
 
         public String actorId() { return actorId; }
@@ -79,6 +88,19 @@ public final class ActorSockets implements AutoCloseable {
         public List<Message> messages() {
             synchronized (messages) {
                 return List.copyOf(messages);
+            }
+        }
+
+        /** Messages ever logged here, dropped ones included: a view appends only what is new. */
+        public long total() {
+            synchronized (messages) {
+                return total;
+            }
+        }
+
+        public Log log() {
+            synchronized (messages) {
+                return new Log(total, List.copyOf(messages));
             }
         }
 
@@ -97,6 +119,7 @@ public final class ActorSockets implements AutoCloseable {
 
         @Override
         public void closed() {
+            if (state == State.OPEN) add(new Message(Direction.NOTE, "closed by the server", false, clock.instant()));
             if (state == State.OPEN || state == State.CONNECTING) state = State.CLOSED;
             changed();
         }
@@ -104,6 +127,7 @@ public final class ActorSockets implements AutoCloseable {
         private void add(Message message) {
             synchronized (messages) {
                 messages.add(message);
+                total++;
                 if (messages.size() > MAX_MESSAGES) messages.removeFirst();
             }
             changed();
@@ -127,6 +151,7 @@ public final class ActorSockets implements AutoCloseable {
         private void shut() {
             Connection open = connection;
             connection = null;
+            if (state == State.OPEN || state == State.CONNECTING) state = State.CLOSED; // first: this close is ours, not the server's
             if (open != null) {
                 try {
                     open.close();
@@ -134,7 +159,6 @@ public final class ActorSockets implements AutoCloseable {
                     // already gone
                 }
             }
-            if (state == State.OPEN || state == State.CONNECTING) state = State.CLOSED;
         }
     }
 
@@ -182,7 +206,8 @@ public final class ActorSockets implements AutoCloseable {
         close();
         int run = generation.get();
         List<Lane> fresh = new ArrayList<>();
-        for (String id : actorIds) fresh.add(new Lane(id, Objects.requireNonNullElse(names.apply(id), id)));
+        for (String id : actorIds) fresh.add(new Lane(id, Objects.requireNonNullElse(names.apply(id), id),
+                lanes.stream().filter(lane -> lane.actorId.equals(id)).findFirst().orElse(null)));
         lanes = List.copyOf(fresh);
         changed();
         for (Lane lane : fresh) {
@@ -204,6 +229,7 @@ public final class ActorSockets implements AutoCloseable {
             } catch (RuntimeException failure) {
                 lane.state = State.FAILED;
                 lane.detail = Objects.requireNonNullElse(failure.getMessage(), failure.getClass().getSimpleName());
+                lane.add(new Message(Direction.NOTE, "not opened: " + lane.detail, false, clock.instant()));
                 CorestraLog.warn(CorestraLog.Area.WEBSOCKET, lane.name, "WebSocket not opened as " + lane.name + ": " + lane.detail,
                         CorestraLog.describe(failure));
             }

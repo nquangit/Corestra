@@ -143,6 +143,18 @@ class WatchRunsTest {
     }
 
     @Test
+    void aFailedProbeIsNotReadNeverZero() {
+        WatchSnapshot good = new WatchSnapshot(1, 200, Map.of("balance_khr", new WatchSnapshot.Value("10", java.math.BigDecimal.TEN)), List.of(), "{}");
+        WatchSnapshot failed = WatchSnapshot.failed(2, 0, "timeout");
+        assertEquals("not read", WatchRuns.signed(WatchRuns.cell(number("o1", "balance_khr"), failed, failed)));
+        WatchRuns.Cell half = WatchRuns.cell(number("o1", "balance_khr"), good, failed);
+        assertEquals("not read", half.change());
+        assertTrue(!half.zero(), "stays visible when unchanged columns are hidden");
+        assertTrue(new WatchSnapshot(3, 200, Map.of(), List.of("cart: body is not valid JSON"), "<html>").unread());
+        assertTrue(!new WatchSnapshot(3, 200, Map.of(), List.of("cart: " + WatchSnapshot.NO_ELEMENTS), "[]").unread(), "the last item left the cart");
+    }
+
+    @Test
     void decimalsLineUpOnThePointWhenRightAligned() {
         assertEquals(List.of("100000.00" + FS + FS, "25.0024", "-10" + FS + FS + FS + FS + FS, "—", "changed"),
                 WatchRuns.alignDecimals(List.of("100000.00", "25.0024", "-10", "—", "changed")));

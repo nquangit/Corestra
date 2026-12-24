@@ -81,8 +81,9 @@ public final class ShadowPanel extends JPanel implements UnsavedChanges, AutoClo
             .addSegment(FILTER_SAME, "Same as original", "The chosen actor, or any actor, matched the original")
             .addSegment(FILTER_DIFFERENT, "Different", "The chosen actor, or any actor, differed or was not sent");
     private final Model model = new Model();
-    private final JTable table = EmptyHint.table(model, "No replays yet. Turn Shadow replay on, switch actors on in Settings, "
-            + "then browse the target through Burp's Proxy.");
+    private final JLabel hidden = new JLabel();
+    private final JButton showAll = StyledButton.ghost("Show all");
+    private final JTable table = EmptyHint.table(model, this::emptyHint);
     private final MessageView originalRequest;
     private final MessageView originalResponse;
     private final MessageView actorRequest;
@@ -172,6 +173,15 @@ public final class ShadowPanel extends JPanel implements UnsavedChanges, AutoClo
         filters.add(new JLabel("Actor"));
         filters.add(actorFilter);
         filters.add(resultFilter);
+        hidden.setName("shadowHidden");
+        filters.add(hidden);
+        filters.add(showAll);
+        showAll.addActionListener(e -> {
+            hostFilter.setText("");
+            if (actorFilter.getItemCount() > 0) actorFilter.setSelectedIndex(0);
+            resultFilter.setSelected(FILTER_ALL);
+            refresh();
+        });
 
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.setAutoCreateRowSorter(false);
@@ -288,6 +298,9 @@ public final class ShadowPanel extends JPanel implements UnsavedChanges, AutoClo
             shown.add(row);
         }
         model.rows(shown);
+        int out = store.rows().size() - shown.size();
+        hidden.setText(out == 0 ? "" : out + (out == 1 ? " row" : " rows") + " hidden by the filter");
+        showAll.setVisible(out > 0);
         if (keep != null) {
             for (int i = 0; i < shown.size(); i++) {
                 if (shown.get(i).id() == keep.id()) {
@@ -299,6 +312,11 @@ public final class ShadowPanel extends JPanel implements UnsavedChanges, AutoClo
         if (isShowing()) markSeen();
         unseenListener.accept(unseen());
         showDetail();
+    }
+
+    private String emptyHint() {
+        return store != null && !store.rows().isEmpty() ? "No row matches the filter."
+                : "No replays yet. Turn Shadow replay on, switch actors on in Settings, then browse the target through Burp's Proxy.";
     }
 
     private boolean matchesFilter(ShadowStore.Marker marker) {

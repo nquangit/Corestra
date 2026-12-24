@@ -91,7 +91,7 @@ public final class OverlayHost extends JLayeredPane {
             /** Disabled when nothing is shown, so Esc keeps working for whatever else wants it. */
             @Override
             public boolean isEnabled() {
-                return drawerShown();
+                return escapeCloses();
             }
         });
         getActionMap().put("corestra.overlay.closeShown", new AbstractAction() {
@@ -103,23 +103,22 @@ public final class OverlayHost extends JLayeredPane {
             /** Window-wide: only while the drawer is really on screen (never steals Esc from other Burp tabs). */
             @Override
             public boolean isEnabled() {
-                return drawerShown() && isShowing();
+                return escapeCloses() && isShowing();
             }
         });
         getActionMap().put("corestra.overlay.stash", new AbstractAction() {
             @Override
             public void actionPerformed(ActionEvent e) {
                 Drawer.Live live = state.current();
-                if (live == null) return;
-                if (live.stashed) restore(live);
-                else stash(live);
+                if (live != null && !live.stashed && ownerSelected(live)) stash(live);
+                else restoreStashed();
             }
 
-            /** Only while the drawer belongs to the tab on screen. */
+            /** While a drawer of the tab on screen is shown, or one waits on the rail. */
             @Override
             public boolean isEnabled() {
                 Drawer.Live live = state.current();
-                return live != null && isShowing() && ownerSelected();
+                return isShowing() && (live != null && ownerSelected(live) || !stashes().isEmpty());
             }
         });
         HotkeyBinder.bind(this, WHEN_IN_FOCUSED_WINDOW, dev.nquangit.corestra.actions.HotkeyAction.DRAWER_STASH, "corestra.overlay.stash");
@@ -294,9 +293,14 @@ public final class OverlayHost extends JLayeredPane {
     boolean confirmReplace(Drawer.Live held, Drawer.Spec next) {
         String back = "Back to \"" + ChooserPopup.clip(held.spec.title(), 40) + "\"";
         String close = "Close it and open \"" + ChooserPopup.clip(next.title(), 40) + "\"";
+        if (ChooserPopup.clip(held.spec.title(), 40).equals(ChooserPopup.clip(next.title(), 40))) { // told apart only by the clipped end
+            back = "Back to it";
+            close = "Close it and open the new one";
+        }
         Object[] options = {close, back};
-        int answer = MessageDialogs.showOptionDialog(this, "\"" + held.spec.title() + "\" has unsaved changes.",
-                "Unsaved changes", javax.swing.JOptionPane.DEFAULT_OPTION, javax.swing.JOptionPane.WARNING_MESSAGE, null,
+        String loses = held.spec.draftQuestion() == null ? "\" has unsaved changes." : "\" is still open. " + held.spec.draftQuestion();
+        int answer = MessageDialogs.showOptionDialog(this, "\"" + held.spec.title() + loses,
+                held.spec.draftQuestion() == null ? "Unsaved changes" : "Still open", javax.swing.JOptionPane.DEFAULT_OPTION, javax.swing.JOptionPane.WARNING_MESSAGE, null,
                 options, back);
         return answer == 0;
     }
@@ -455,6 +459,12 @@ public final class OverlayHost extends JLayeredPane {
             if (c.getParent() == tabs && tabs.indexOfComponent(c) >= 0) return c;
         }
         return tabs.getSelectedComponent();
+    }
+
+    /** A pinned drawer is a side panel: Esc typed in the content beside it is not meant for it. */
+    private boolean escapeCloses() {
+        return drawerShown() && (!state.current().pinned
+                || Drawer.insideDrawer(KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner()));
     }
 
     private boolean drawerShown() {
