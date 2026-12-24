@@ -71,6 +71,8 @@ Nếu dùng popup **Send with session…**, session chọn trong popup cũng đ�
 
 ## 4. Inject và biến của flow
 
+**Khi không bật ràng buộc session**: nếu một inject rule của bước sẽ thay trường mà session của request đã đặt (ví dụ `Authorization` của một login khác), Corestra dừng request và ghi lý do, không gửi đi dưới tên user khác. Muốn cả flow chạy bằng user đó thì bật **Use the session of the triggering request for the whole run**; cố ý dùng đăng nhập khác thì bật **Let this step's rules replace that session** (mục **As whom**), Log sẽ ghi rõ trường nào bị thay. Trigger đã chọn Auth Profile cụ thể không bị kiểm tra này.
+
 Rule inject thông thường của bước chạy trước; session đã ràng buộc được áp dụng sau cùng. Token/cookie cũ trong snapshot hoặc rule static không thể ghi đè lại những trường session được cấu hình.
 
 Phải cấu hình đủ **mọi trường xác thực cần thay thế** trong provider/session injection. Những cookie/header khác không có rule tương ứng vẫn giữ giá trị của request. Corestra không tự suy ra tất cả trường nào thuộc session.

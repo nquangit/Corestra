@@ -52,7 +52,7 @@ every icon orange on a grey tile (`railGlyph`; names `railName`), view on screen
 `setNews` = amber dot bottom-right; order: Search, global views in fixed sections (`arrange(heading, names…)` in `CorestraRootPanel`: Live traffic · Diagnostics · Help; unlisted = "More"), then views of the selected tab via `addView(name, icon, title, view, tab, region)` (`setLabel` when the shown name differs from the unique one), then stashes ("Waiting"). Names (`Labels` NEVER | HOVER default | ALWAYS, menu of the last button, pref `corestra.rail.labels`) run to the left of icons that never move; group titles = small plain capitals on the left + a line, names plain (`nameFont`/`headingFont`, `KitColors.railHeading/railRule`), only the open view stands out; HOVER keeps 36 px in the layout and `CorestraRootPanel.doLayout` → `placeOverlay` widens the rail over the content (polled `hoverTick`: ~250 ms to open, ~300 ms outside to close; a click on a bare icon keeps it shut until the pointer leaves). Inside `Item` write `ViewRail.WIDTH`: `Component` inherits a `WIDTH` = 1. Global views are toggled by
 `HotkeyAction.VIEW_WATCH/VIEW_GLOBAL_RETRY/VIEW_LOG/VIEW_SESSIONS` Ctrl+Alt+W/G/N/U; `setAlert(name, note)` = lasting "!" disc + tooltip note (kept while shown); `showTab(name)` falls back to `rail.show`). Rail views
 open as `Drawer`s (`Spec.global` = belongs to no tab, survives tab switches, docks into the selected tab when pinned;
-`Spec.escapeStashes` = Esc hides; pinned/width remembered per `Spec.key`. A click outside, Esc on a rail view or its rail icon closes a drawer with nothing
+`Spec.escapeStashes` = Esc hides; Esc outside a pinned drawer does nothing; `Spec.draft(key, dirty, question)` = forms that are not records (finding draft, matrix, race, import): kept while dirty, asks before another one replaces them; pinned/width remembered per `Spec.key`. A click outside, Esc on a rail view or its rail icon closes a drawer with nothing
 unsaved and stashes it only when dirty (`Spec.dirty(BooleanSupplier)` or content implementing `ui.component.UnsavedChanges`); `Spec.beforeHide` runs first on every hide (click outside, Esc, another drawer, another root tab) and `RecordDrawer` saves a valid Auth Provider/Profile there, so a stash never holds edits a run elsewhere would miss; the host keeps one stash per
 `Spec.key` aside while another drawer is open (Auth Provider/Profile and Access drawers have per-kind keys). `Drawer.open` with a held key and the same title brings
 that drawer back; another title (another record) closes it first, asking "Back to … / Close it and open …" when it is dirty; drawers appear at full width at once, no slide animation; the left edge is a
@@ -132,7 +132,7 @@ everything and registers tabs, context menus, the session-handling action and HT
   on one session (same FIXED profile, or >1 SCOPED/ASK). `ManualLane.stripIdentity` → `ManualRunOptions.stripIdentity`: `ManualSessionHttpClient.prepare` applies a
   `REQUEST_STRIP_IDENTITY` rule (default `IdentityScrubber` names) before the session. ＋ = `addChoices()` (people, then Anonymous profiles);
   first ＋ on an untouched flow (`ManualLaneStore.untouched`) replaces A1; disabled linked Session profile → Enable & use / strip.
-  "Test as the other actors" (step menu, Compare cell menu) = copy variables + run step for all lanes + open Compare. A lane may use another Auth Profile's Data Profile (cross-actor/IDOR;
+  "Test as the other actors" (step menu, Compare cell menu) = lend variables for that send (`lendVariables`/`returnVariables`) + run step for all lanes + open Compare. Profile values follow the profile (`followLogins`, `authStateChanged`) unless edited. A lane may use another Auth Profile's Data Profile (cross-actor/IDOR;
   listed last as "— data of <owner>", never dropped). Step rows follow the selected lane (`StepListPanel.setLaneExecutionStatuses(…, focusLane)`,
   per-lane pills); chips show `ManualRunProgress.shortSummary()` via `LaneBar.setSummaries`. UI: `ui.manual.LaneBar` chips; panel state keyed by
   `LaneKey(flowId, laneId)`, `runLanes` maps runId → lane (Flow Log filter, Watch resolver). Breakpoints:
@@ -146,7 +146,7 @@ everything and registers tabs, context menus, the session-handling action and HT
   Opening tab: `ManualSwapDialog.View`/`OpenTab`, prefs `corestra.manual.breakpoint.tab` / `.lastTab` (⚙ Options). Watch on manual sends:
   `manual.ManualWatchHook` late-bound via `ManualSessionHttpClient.setWatchHook` (lane key from `setLaneResolver`); no Manual Watch
   tab: results go to the global Watch view (source "Manual · <lane>"), whose `WatchConsole` holds Run on manual sends / Probe as.
-  Compare (off-EDT, cached): `ManualLaneMatrix` (steps × actors, equality groups after `ManualIgnoreRules`,
+  Compare (off-EDT, cached): `ManualLaneMatrix` (steps × actors, equality groups after `ManualIgnoreRules`, `A*` = `Cell.afterRules`, `Cell.problem` = why no response, ⚑ = `seenNew` without echoes,
   key `corestra.manual.compare.ignore`), `http.diff.ResponseDiff` (shared core with `RawHttpMessage`, `DiffIgnoreRules`; `ManualIgnoreRules` extends it), `ManualSeenValues`, `ManualRequestIdentity`,
   `ManualCompareSummary`; marks persisted by `ManualMarkStore` (`corestra.manual.marks`). Toolbar: one Run ⇄ Stop button derived only from
   `running`/`stopping` (`applyRunState`; 400 ms double-click guard, clicks ignored 700 ms after a run ends) + ▾ (Run selected,
@@ -204,7 +204,7 @@ everything and registers tabs, context menus, the session-handling action and HT
   history/editors (`CorestraContextMenuProvider.provideMenuItems(WebSocketContextMenuEvent)` → `upgradeRequest()`), wired in
   bootstrap via `setWebSocketActors`. Per actor the bootstrap's shared `ShadowPreparer` renders the upgrade request, then
   `api.websockets().createWebSocket(HttpRequest)` (whole request: custom headers OK) inside `CorestraTrafficOrigin.send` (Burp runs the upgrade through the HTTP handlers, so it must be Corestra-origin); close = `ExtensionWebSocket.close()`; Send to all = text message to every open
-  socket; per-actor log (2,000 msgs, 64 K chars, binary as hex), memory only; drawer close = sockets closed. Montoya registers the
+  socket; per-actor log (2,000 msgs, 64 K chars, binary as hex; `Direction.NOTE` lines, kept over Reconnect), memory only; `inUse()` = dirty, so a click outside stashes the drawer; close = sockets closed. Montoya registers the
   message handler after the socket exists (a message pushed in that instant can be missed). Log area `WEBSOCKET`.
 - `GlobalRetryHttpHandler` (**Global Retry** rail view, `ui.retry.GlobalRetryPanel`; ordered profiles (tab strip `ui.component.RecordTabs`, leftmost first; empty → `EmptyStateCard`; explicit Save) → rules → AND/OR condition groups in `ProjectSettings.retry`, `http.retry`) is registered first among live
   handlers: host cooldown before session injection; retryable responses are resent
@@ -214,6 +214,9 @@ everything and registers tabs, context menus, the session-handling action and HT
   rows/teardown, races (`delay=false`; `RaceRunner.useThrottle` drops the single-packet batch when the limit < workers) and
   Manual sends. Not Flowise, auth flows or live traffic. Plan override = `AccessPlanRunConfig.throttle` →
   `HostThrottle.withOverride` (thread-local, the plan thread). UI: "throttled: N waiting" (`HostThrottle.status`).
+
+- Right user on Auto Trigger: `SessionWrites` (what the Session Handler put on a live request, by messageId) → without `inheritSession` and without a
+  chosen Auth Profile, a step rule that would replace one of those fields stops the request (`requireSameUser`), unless `StepTriggerRule.replaceSession`.
 
 ## Domain model (`flow`)
 
@@ -616,7 +619,7 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   Configure). Configure = `RecordTabs` (one tab per watch, order = match order) over the definition editor. Board =
   `WatchBoard` rows built by the pure `WatchBoardModel` from the History (no polling of its own; ▶ / ⟳ drive the console of the
   focused watch, one poller); clicking a row reparents the shared Console · History tabs under it. A tile shows the last request's
-  own before→after (`WatchRuns.lastRequest`; values and Δ never mix runs, a later poll/check that differs adds "now X"); the row's
+  own before→after (`WatchRuns.lastRequest`; values and Δ never mix runs, a later poll/check that differs adds "now X"; an unread side is `Cell.unknown` = "not read", never 0; one failed account = a failed point); the row's
   request strip = `WatchRuns.params` chips (request variables, then request parameters except cookies). No automatic verdict,
   FX or conservation check: the user reads the numbers. Tiles widen to fit values (≤ `MAX_TILE_WIDTH`). Under an open row:
   Console · Run · Transfers · History (`WatchRunViews`, pure data in `WatchRuns`): Run = `runTable` accounts × (before, after, Δ)
