@@ -26,6 +26,38 @@ class CollapsibleTabsTest {
         assertEquals(new State(Mode.COLLAPSED, 123), normal.enter(Mode.COLLAPSED, 123));
     }
 
+    @Test void aThemeChangeWhileSmallAndHiddenKeepsTheSharesWhenTheSplitGrowsBack() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            JTabbedPane tabs = new JTabbedPane();
+            tabs.addTab("Rules", new JPanel());
+            JPanel steps = new JPanel();
+            CollapsibleTabs split = new CollapsibleTabs(steps, tabs);
+            split.setResizeWeight(0.45);
+            layout(split, 600);
+            split.setDividerLocation(270);
+            layout(split, 600);
+            paint(split);
+            layout(split, 200);
+            assertEquals(90, steps.getHeight(), 2);
+
+            SwingUtilities.updateComponentTreeUI(split); // not painted: its root tab is hidden
+            layout(split, 200);
+            layout(split, 600);
+            assertEquals(270, steps.getHeight(), 2);
+
+            paint(split);
+            layout(split, 200);
+            layout(split, 600);
+            assertEquals(270, steps.getHeight(), 2, "shares the height once, not twice, after painting");
+        });
+    }
+
+    private static void paint(CollapsibleTabs split) {
+        var graphics = new java.awt.image.BufferedImage(400, 600, java.awt.image.BufferedImage.TYPE_INT_ARGB).createGraphics();
+        split.paint(graphics);
+        graphics.dispose();
+    }
+
     @Test void collapseMaximizeAndDragMoveTheDivider() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             JTabbedPane tabs = new JTabbedPane();

@@ -13,6 +13,7 @@ import java.awt.AWTEvent;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Dimension;
+import java.awt.Graphics;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.awt.GridBagConstraints;
@@ -44,6 +45,7 @@ public final class CollapsibleTabs extends JSplitPane {
     private final JPanel buttons;
     private State state = State.NORMAL;
     private boolean internal;
+    private int unpaintedHeight; // the height the divider belongs to after a theme change; 0 once the new UI has painted
     private final AWTEventListener tabMouse = this::tabMouse;
 
     /** Splits {@code editors} over {@code tabs}; both may shrink to nothing (collapse / maximize). */
@@ -138,7 +140,19 @@ public final class CollapsibleTabs extends JSplitPane {
             updateButtons();
             firePropertyChange(MODE_PROPERTY, old, Mode.NORMAL);
         }
+        if (!internal && unpaintedHeight > 0) unpaintedHeight = getHeight();
         super.setDividerLocation(location);
+    }
+
+    /** A new UI ignores the resize weight until it has painted: a hidden split themed while small would stay squeezed. */
+    @Override public void updateUI() {
+        super.updateUI();
+        unpaintedHeight = state != null && state.mode() == Mode.NORMAL ? getHeight() : 0;
+    }
+
+    @Override protected void paintChildren(Graphics graphics) {
+        super.paintChildren(graphics);
+        unpaintedHeight = 0;
     }
 
     /** Keeps the collapsed strip / maximized details in place when the split is resized. */
@@ -149,6 +163,10 @@ public final class CollapsibleTabs extends JSplitPane {
             if (state != null && state.mode() != Mode.NORMAL && getHeight() > 0) {
                 int target = state.divider(collapsedLocation(), maximizedLocation());
                 if (getDividerLocation() != target) super.setDividerLocation(target);
+            } else if (unpaintedHeight > 0 && getHeight() > 0 && getHeight() != unpaintedHeight) {
+                int share = (int) Math.round((getHeight() - unpaintedHeight) * getResizeWeight());
+                super.setDividerLocation(Math.max(0, getDividerLocation() + share));
+                unpaintedHeight = getHeight();
             }
             super.doLayout();
         } finally {
