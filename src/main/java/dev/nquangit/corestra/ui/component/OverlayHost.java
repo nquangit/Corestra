@@ -293,9 +293,14 @@ public final class OverlayHost extends JLayeredPane {
     boolean confirmReplace(Drawer.Live held, Drawer.Spec next) {
         String back = "Back to \"" + ChooserPopup.clip(held.spec.title(), 40) + "\"";
         String close = "Close it and open \"" + ChooserPopup.clip(next.title(), 40) + "\"";
+        if (ChooserPopup.clip(held.spec.title(), 40).equals(ChooserPopup.clip(next.title(), 40))) { // told apart only by the clipped end
+            back = "Back to it";
+            close = "Close it and open the new one";
+        }
         Object[] options = {close, back};
-        int answer = MessageDialogs.showOptionDialog(this, "\"" + held.spec.title() + "\" has unsaved changes.",
-                "Unsaved changes", javax.swing.JOptionPane.DEFAULT_OPTION, javax.swing.JOptionPane.WARNING_MESSAGE, null,
+        String loses = held.spec.draftQuestion() == null ? "\" has unsaved changes." : "\" is still open. " + held.spec.draftQuestion();
+        int answer = MessageDialogs.showOptionDialog(this, "\"" + held.spec.title() + loses,
+                held.spec.draftQuestion() == null ? "Unsaved changes" : "Still open", javax.swing.JOptionPane.DEFAULT_OPTION, javax.swing.JOptionPane.WARNING_MESSAGE, null,
                 options, back);
         return answer == 0;
     }
