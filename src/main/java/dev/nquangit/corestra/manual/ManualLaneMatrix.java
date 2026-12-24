@@ -29,9 +29,20 @@ public final class ManualLaneMatrix {
     static final int MAX_DEPTH = ResponseDiff.MAX_DEPTH;
 
     /** Latest exchange of one step for one actor: raw request and response text as retained by the Flow Log. */
-    public record Exchange(String request, String response, long durationMillis, long completedAt) {
+    public record Exchange(String request, String response, long durationMillis, long completedAt, String problem) {
         public Exchange {
             request = Objects.requireNonNullElse(request, ""); response = Objects.requireNonNullElse(response, "");
+            problem = Objects.requireNonNullElse(problem, "");
+        }
+        public Exchange(String request, String response, long durationMillis, long completedAt) {
+            this(request, response, durationMillis, completedAt, "");
+        }
+        /** Why there is no response: "not sent: csrf missing", "no response: timeout"; "" when there is one. */
+        public String whyNone() {
+            if (!response.isEmpty()) return "";
+            String missing = "Missing manual variable: ";
+            if (problem.startsWith(missing)) return "not sent: " + problem.substring(missing.length()) + " missing";
+            return (request.isEmpty() ? "not sent" : "no response") + (problem.isEmpty() ? "" : ": " + problem);
         }
         /** Raw response bytes (the log keeps one char per byte). Converted lazily, off the EDT. */
         public byte[] responseBytes() { return response.getBytes(StandardCharsets.ISO_8859_1); }
@@ -51,11 +62,17 @@ public final class ManualLaneMatrix {
     /**
      * One actor's facts for one step. {@code status}/{@code size} are -1 when the actor has no response;
      * {@code seen} counts reference values found in this response (0 for the reference itself), {@code seenEcho}
-     * how many of those also appear in this actor's own request.
+     * how many of those also appear in this actor's own request; {@code afterRules} = in this group only because the
+     * ignore rules left something out; {@code problem} = why there is no response (see {@link Exchange#whyNone}).
      */
     public record Cell(int status, int size, String group, String redirect, boolean binary, long durationMillis,
-                       int seen, int seenEcho) {
-        public static final Cell MISSING = new Cell(-1, -1, "", "", false, 0, 0, 0);
+                       int seen, int seenEcho, boolean afterRules, String problem) {
+        public static final Cell MISSING = noResponse("");
+        static Cell noResponse(String why) { return new Cell(-1, -1, "", "", false, 0, 0, 0, false, why); }
+        /** Reference values the actor did not send itself: the ones worth reading. */
+        public int seenNew() { return seen - seenEcho; }
+        /** "A", or "A*" when equal only after the ignore rules. */
+        public String groupLabel() { return afterRules ? group + "*" : group; }
         public boolean missing() { return status < 0 && size < 0; }
     }
 
@@ -72,7 +89,9 @@ public final class ManualLaneMatrix {
     public record Result(String referenceLaneId, List<Row> rows, int[] hits) { }
 
     /** Normalized facts of one response, cached by lane, step and exchange identity. */
-    public record Normalized(int status, int size, String bodyKey, String redirect, boolean binary, int[] hits) { }
+    public record Normalized(int status, int size, String bodyKey, String redirect, boolean binary, int[] hits, String rawKey) {
+        boolean anyHit() { return java.util.Arrays.stream(hits).anyMatch(hit -> hit > 0); }
+    }
 
     /** Reusable cache; clear it when the ignore rules change. Not thread-safe: use from one worker at a time. */
     public static final class Cache {
@@ -98,21 +117,26 @@ public final class ManualLaneMatrix {
         for (FlowStep step : steps) {
             position++;
             Map<String, String> letters = new HashMap<>();
+            Map<String, Normalized> firstOf = new HashMap<>();
             Map<String, Cell> cells = new LinkedHashMap<>();
             for (Lane lane : ordered) {
                 Exchange exchange = lane.exchanges().get(step.id());
                 if (exchange == null) { cells.put(lane.id(), Cell.MISSING); continue; }
+                if (exchange.response().isEmpty()) { cells.put(lane.id(), Cell.noResponse(exchange.whyNone())); continue; }
                 String key = lane.id() + "|" + step.id() + "|" + exchange.identity();
                 Normalized n = cache.entries.get(key);
                 if (n == null) { n = normalize(exchange.responseBytes(), rules); cache.entries.put(key, n); cache.computed++; }
                 for (int i = 0; i < hits.length && i < n.hits().length; i++) hits[i] += n.hits()[i];
                 String group = letters.computeIfAbsent(n.status() + "|" + n.bodyKey(), ignored -> letter(letters.size()));
+                Normalized first = firstOf.putIfAbsent(group, n);
+                boolean afterRules = first != null && !first.rawKey().equals(n.rawKey()) && (first.anyHit() || n.anyHit());
                 int seen = 0, echo = 0;
                 if (lane != reference && candidates != null) {
                     var found = ManualSeenValues.find(candidates, RawHttpMessage.parse(exchange.responseBytes()), exchange.request(), lane.variables());
                     seen = found.seen().size(); echo = (int) found.seen().stream().filter(ManualSeenValues.Seen::echo).count();
                 }
-                cells.put(lane.id(), new Cell(n.status(), n.size(), group, n.redirect(), n.binary(), exchange.durationMillis(), seen, echo));
+                cells.put(lane.id(), new Cell(n.status(), n.size(), group, n.redirect(), n.binary(), exchange.durationMillis(), seen, echo,
+                        afterRules, ""));
             }
             // Columns keep the caller's lane order.
             Map<String, Cell> inLaneOrder = new LinkedHashMap<>();
@@ -147,7 +171,7 @@ public final class ManualLaneMatrix {
         } else {
             bodyKey = sha256(rules.stripBody(message.bodyLatin1(), hits).getBytes(StandardCharsets.ISO_8859_1));
         }
-        return new Normalized(status, message.body().length, bodyKey, redirect, binary, hits);
+        return new Normalized(status, message.body().length, bodyKey, redirect, binary, hits, message.bodyHash());
     }
 
     /** Copy of the node without ignored fields (counted into {@code hits}); deeper than {@link #MAX_DEPTH} is kept as is. */

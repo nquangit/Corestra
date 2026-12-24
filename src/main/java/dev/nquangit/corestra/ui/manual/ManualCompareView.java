@@ -86,6 +86,7 @@ public final class ManualCompareView extends JPanel implements AutoCloseable {
     private final JTabbedPane pairTabs = new JTabbedPane();
 
     private Runnable marksChanged = () -> { };
+    private boolean allBecauseSame;
     private String signature = "";
     private long matrixGeneration, pairGeneration;
     private ManualLaneMatrix.Result result;
@@ -266,7 +267,7 @@ public final class ManualCompareView extends JPanel implements AutoCloseable {
                 result = built;
                 showMatrix();
                 if (onResult != null) onResult.accept(built.rows().stream().anyMatch(r -> !r.allEqual()));
-                status.setText("Facts only (no verdict). Groups: equal status + body after ignore rules.");
+                status.setText("Facts only (no verdict). Same letter = equal status and body after the ignore rules; * = equal only because of them. ⚑ = values of the reference seen.");
                 if (pairStep != null) schedulePair(); // refresh the open pair with the new exchanges
             });
         });
@@ -328,7 +329,13 @@ public final class ManualCompareView extends JPanel implements AutoCloseable {
         String title = position(step) + " — " + name(left) + " ↔ " + name(right);
         if (left.equals(right)) { clearPair(); pairTitle.setText(title + ": this is the reference actor; select another actor's cell."); return; }
         var ea = a.exchanges().get(step); var eb = b.exchanges().get(step);
-        if (ea == null || eb == null) { clearPair(); pairTitle.setText(title + ": " + (ea == null ? name(left) : name(right)) + " has no response for this step."); return; }
+        var none = ea == null || ea.response().isEmpty() ? ea : eb;
+        if (none == null || none.response().isEmpty()) {
+            clearPair();
+            pairTitle.setText(title + ": " + (none == ea ? name(left) : name(right)) + " has no response for this step"
+                    + (none == null || none.whyNone().isEmpty() ? "." : " (" + none.whyNone() + ")."));
+            return;
+        }
         pairTitle.setText(title + " (computing…)");
         var stepsNow = steps; var rulesNow = rules;
         worker.execute(() -> {
@@ -342,13 +349,20 @@ public final class ManualCompareView extends JPanel implements AutoCloseable {
 
     private void showDetail(PairDetail d, String title, ManualLaneMatrix.Exchange ea, ManualLaneMatrix.Exchange eb) {
         detail = d;
-        pairTitle.setText(title);
         var diff = d.diff();
+        boolean same = diff.refStatus() == diff.otherStatus() && (diff.json() ? diff.fields().stream()
+                .noneMatch(field -> !field.ignored() && field.change() != ResponseDiff.Change.SAME) && !diff.truncated() : diff.bodiesIdentical());
+        long ignoredChanges = diff.fields().stream().filter(field -> field.ignored() && field.change() != ResponseDiff.Change.SAME).count();
+        pairTitle.setText(title + (!same ? "" : ignoredChanges == 0 ? ": identical status and body"
+                : ": equal only after the ignore rules (" + ignoredChanges + " ignored field(s) differ)"));
+        // Nothing changed: list the fields instead of an empty "Changed" page; back to Changed on the next difference.
+        if (same && diff.json() && "Changed".equals(fieldFilter.getSelectedItem())) { fieldFilter.setSelectedItem("All"); allBecauseSame = true; }
+        else if (!same && allBecauseSame) { if ("All".equals(fieldFilter.getSelectedItem())) fieldFilter.setSelectedItem("Changed"); allBecauseSame = false; }
         var cellA = cell(d.step(), d.left()); var cellB = cell(d.step(), d.right());
         List<String> f = new ArrayList<>(List.of(
                 "Status " + diff.refStatus() + " / " + diff.otherStatus(),
                 "Size " + diff.refSize() + " / " + diff.otherSize() + " (" + signed(diff.otherSize() - diff.refSize()) + ")",
-                "Body groups " + (cellA == null ? "—" : cellA.group()) + " / " + (cellB == null ? "—" : cellB.group()),
+                "Body groups " + (cellA == null ? "—" : cellA.groupLabel()) + " / " + (cellB == null ? "—" : cellB.groupLabel()),
                 "Time " + ea.durationMillis() + " / " + eb.durationMillis() + " ms"));
         if (diff.json()) f.addAll(List.of("JSON " + diff.count(ResponseDiff.Change.CHANGED) + " changed",
                 diff.count(ResponseDiff.Change.ADDED) + " added", diff.count(ResponseDiff.Change.REMOVED) + " removed",
@@ -551,10 +565,10 @@ public final class ManualCompareView extends JPanel implements AutoCloseable {
 
     /** Compact cell text: "200 · 1.3 KB  A  ⚑5", "302 → /login  E", "—". */
     static String cellText(ManualLaneMatrix.Cell cell) {
-        if (cell == null || cell.missing()) return "—";
+        if (cell == null || cell.missing()) return cell == null || cell.problem().isEmpty() ? "—" : cell.problem();
         String text = cell.status() + (cell.redirect().isEmpty() ? " · " + size(cell.size()) : " → " + cell.redirect())
-                + (cell.binary() ? " binary" : "") + "  " + cell.group();
-        return cell.seen() > 0 ? text + "  ⚑" + cell.seen() : text;
+                + (cell.binary() ? " binary" : "") + "  " + cell.groupLabel();
+        return cell.seenNew() > 0 ? text + "  ⚑" + cell.seenNew() : text;
     }
 
     @Override public void close() { ownWorker.shutdownNow(); }
@@ -604,7 +618,10 @@ public final class ManualCompareView extends JPanel implements AutoCloseable {
             ManualLaneMatrix.Cell cell = value instanceof ManualLaneMatrix.Cell c ? c : null;
             super.getTableCellRendererComponent(table, laneCell ? cellText(cell) : value, selected, focus, row, column);
             setToolTipText(null);
-            if (!laneCell) return this;
+            if (!laneCell) { // one renderer paints every cell: the colours of the last one must not stay
+                if (!selected) { setBackground(table.getBackground()); setForeground(table.getForeground()); }
+                return this;
+            }
             var lane = lanes.get(column - 2);
             if (cell != null && !cell.missing()) {
                 int index = cell.group().isEmpty() ? 0 : Math.min(cell.group().charAt(0) - 'A', GROUP_LIGHT.length - 1);
@@ -612,12 +629,14 @@ public final class ManualCompareView extends JPanel implements AutoCloseable {
                 if (!selected) setForeground(cell.status() >= 400 ? UiTheme.pick(new Color(0xa32525), new Color(0xff8a8a))
                         : cell.status() >= 300 ? UiTheme.pick(new Color(0x7a5800), new Color(0xffd27a)) : table.getForeground());
                 setToolTipText(Tooltips.text(name(lane.id()) + " · " + matrixModel.rows.get(row).stepName() + ": HTTP " + cell.status() + ", " + cell.size() + " bytes"
-                        + (cell.redirect().isEmpty() ? "" : ", Location " + cell.redirect()) + ", body group " + cell.group()
+                        + (cell.redirect().isEmpty() ? "" : ", Location " + cell.redirect()) + ", body group " + cell.group() + (cell.afterRules() ? " (equal only after the ignore rules)" : "")
                         + ", " + cell.durationMillis() + " ms" + (cell.seen() > 0 ? ", " + cell.seen() + " reference value(s) seen ("
                         + cell.seenEcho() + " also in its request)" : "") + ". Facts only."));
             } else if (!selected) {
                 setBackground(table.getBackground()); setForeground(table.getForeground());
-                setToolTipText(Tooltips.text(name(lane.id()) + " has no retained response for this step."));
+                if (cell != null && !cell.problem().isEmpty()) setForeground(UiPalette.Tone.WARN.foreground());
+                setToolTipText(Tooltips.text(name(lane.id()) + " has no retained response for this step"
+                        + (cell == null || cell.problem().isEmpty() ? "." : ": " + cell.problem())));
             }
             return this;
         }

@@ -35,6 +35,27 @@ class ManualCompareModelTest {
         return new ManualLaneMatrix.Lane(id, id, ex, vars);
     }
 
+    @Test void aStepWithoutAnswerSaysWhyAndEqualOnlyAfterRulesIsMarked() {
+        String json = "Content-Type: application/json\r\n";
+        var alice = lane("alice", Map.of("s1", response("200 OK", json, "{\"id\":7,\"requestId\":\"r-1\"}")), Map.of());
+        var bob = lane("bob", Map.of("s1", response("200 OK", json, "{\"id\":7,\"requestId\":\"r-2\"}")), Map.of());
+        var same = lane("same", Map.of("s1", response("200 OK", json, "{\"id\":7,\"requestId\":\"r-1\"}")), Map.of());
+        var anon = new ManualLaneMatrix.Lane("anon", "anon", Map.of("s1", new ManualLaneMatrix.Exchange("", "", 0, 5, "Missing manual variable: csrf")), Map.of());
+        var cells = ManualLaneMatrix.build(List.of(step("s1", "Order")), List.of(alice, bob, same, anon), "alice",
+                ManualIgnoreRules.builtIn(), new ManualLaneMatrix.Cache()).rows().getFirst().cells();
+        assertEquals("A", cells.get("alice").groupLabel());
+        assertEquals("A*", cells.get("bob").groupLabel());
+        assertEquals("A", cells.get("same").groupLabel());
+        assertTrue(cells.get("anon").missing());
+        assertEquals("not sent: csrf missing", ManualCompareSummary.cellText(cells.get("anon")));
+    }
+
+    @Test void swappedValuesCountForTheActorTheyCameFrom() {
+        var swaps = List.of(new ManualSwapModel.SwapEvent("s1", "csrf", "bob", "alice", "b-token"));
+        assertEquals(Map.of("id", "1"), ManualSeenValues.beforeSwaps(Map.of("id", "1", "csrf", "b-token"), "alice", swaps));
+        assertEquals(Map.of("csrf", "b-token"), ManualSeenValues.beforeSwaps(Map.of(), "bob", swaps));
+    }
+
     // ── matrix ──────────────────────────────────────────────────────────────
 
     @Test void matrixGroupsEqualBodiesAfterIgnoreRulesAndReferenceIsA() {

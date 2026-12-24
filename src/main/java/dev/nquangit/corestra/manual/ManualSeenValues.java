@@ -36,6 +36,14 @@ public final class ManualSeenValues {
     /** Values found, plus candidates skipped as short/common or because the other actor has them too. */
     public record Result(List<Seen> seen, int skipped) { }
 
+    /** An actor's own variables: values swapped in at a breakpoint are left out, the ones it gave away are back. */
+    public static Map<String, String> beforeSwaps(Map<String, String> variables, String laneId, List<ManualSwapModel.SwapEvent> swaps) {
+        Map<String, String> own = new LinkedHashMap<>(variables);
+        for (var swap : swaps) if (swap.toLaneId().equals(laneId)) own.remove(swap.key(), swap.value());
+        for (var swap : swaps) if (swap.fromLaneId().equals(laneId) && swap.value() != null) own.putIfAbsent(swap.key(), swap.value());
+        return own;
+    }
+
     /** Reference variables, then identifiers from the reference's own responses (first source wins). */
     public static Candidates candidates(Map<String, String> variables, List<FlowStep> steps, Map<String, ManualLaneMatrix.Exchange> exchanges) {
         Map<String, Candidate> out = new LinkedHashMap<>();

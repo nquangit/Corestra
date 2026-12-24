@@ -130,6 +130,18 @@ class WatchConsoleLogicTest {
                 WatchResultHistory.Kind.POLL, null)));
     }
 
+    @Test
+    void oneFailedAccountMakesThePointFailedAndTheDiffOffersEveryAccount() {
+        WatchSnapshot ok = snap("a"), other = snap("b"), failed = WatchSnapshot.failed(0, 0, "timeout");
+        WatchSnapshot before = WatchSnapshot.ofActors(List.of(new WatchSnapshot.Actor("1", "alice", true, ok), new WatchSnapshot.Actor("2", "bob", false, ok)));
+        WatchSnapshot after = WatchSnapshot.ofActors(List.of(new WatchSnapshot.Actor("1", "alice", true, ok), new WatchSnapshot.Actor("2", "bob", false, other)));
+        WatchSnapshot broken = WatchSnapshot.ofActors(List.of(new WatchSnapshot.Actor("1", "alice", true, ok), new WatchSnapshot.Actor("2", "bob", false, failed)));
+        WatchResultHistory history = new WatchResultHistory(200);
+        assertEquals(WatchCompare.State.FAILED, WatchCompare.state(history.add(0, result("w", before, broken, false), "x", WatchResultHistory.Kind.CHECK, null)));
+        assertEquals(WatchCompare.State.CHANGED, WatchCompare.state(history.add(0, result("w", before, after, false), "x", WatchResultHistory.Kind.CHECK, null)));
+        assertEquals(List.of("alice", "bob · changed"), WatchConsole.diffAccounts(before, after).stream().map(Object::toString).toList());
+    }
+
     // ── body diff ───────────────────────────────────────────────────────────
 
     @Test

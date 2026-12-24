@@ -127,6 +127,10 @@ final class WatchConsole extends JPanel implements AutoCloseable {
     private final StyledButton watchPath = StyledButton.neutral("Watch this JSON path");
     private final JsonDiffModel jsonModel = new JsonDiffModel();
     private final JTable jsonTable = new JTable(jsonModel);
+    /** Whose probe body the diff shows (watches with accounts). */
+    private final javax.swing.JComboBox<DiffAccount> diffAccount = new javax.swing.JComboBox<>();
+    private String pickedAccount;
+    private boolean fillingAccounts;
     private final RawDiffModel rawModel = new RawDiffModel();
     private final JTable rawTable = new JTable(rawModel);
     private final CardLayout diffCards = new CardLayout();
@@ -427,6 +431,15 @@ final class WatchConsole extends JPanel implements AutoCloseable {
         diffBody.add(EmptyHint.wrap(rawTable, "No body to compare."), "raw");
 
         JPanel tools = new JPanel(new WrapLayout(FlowLayout.RIGHT, 4, 0));
+        diffAccount.setName("watchDiffAccount");
+        diffAccount.setVisible(false);
+        diffAccount.setToolTipText("The account whose probe response is compared");
+        diffAccount.addActionListener(e -> {
+            if (fillingAccounts || shownPair == null || !(diffAccount.getSelectedItem() instanceof DiffAccount account)) return;
+            pickedAccount = account.id();
+            computeDiff(shownPair);
+        });
+        tools.add(diffAccount);
         tools.add(diffMode);
         tools.add(watchPath);
         tools.add(toComparer);
@@ -769,12 +782,41 @@ final class WatchConsole extends JPanel implements AutoCloseable {
         toComparer.setEnabled(true);
         if (shownPair != null && shownPair.a().seq() == pair.a().seq() && shownPair.b().seq() == pair.b().seq()) return;
         shownPair = pair;
+        List<DiffAccount> accounts = diffAccounts(pair.a().snapshot(), pair.b().snapshot());
+        fillingAccounts = true;
+        try {
+            diffAccount.removeAllItems();
+            accounts.forEach(diffAccount::addItem);
+            // The user's pick stays; otherwise the first account whose response differs.
+            accounts.stream().filter(account -> account.id().equals(pickedAccount)).findFirst()
+                    .or(() -> accounts.stream().filter(DiffAccount::changed).findFirst()).ifPresent(diffAccount::setSelectedItem);
+        } finally { fillingAccounts = false; }
+        diffAccount.setVisible(!accounts.isEmpty());
         computeDiff(pair);
+    }
+
+    /** One account of a compared pair; {@code changed} = its probe body differs. */
+    record DiffAccount(String id, String name, boolean changed) {
+        @Override public String toString() { return changed ? name + " · changed" : name; }
+    }
+
+    static List<DiffAccount> diffAccounts(WatchSnapshot a, WatchSnapshot b) {
+        return b.actors().stream().map(actor -> {
+            WatchSnapshot before = WatchRuns.part(a, actor.actorId());
+            return new DiffAccount(actor.actorId(), actor.name(), before != null && WatchCompare.bodyChanged(before, actor.snapshot()));
+        }).toList();
+    }
+
+    private String diffBody(WatchSnapshot snapshot) {
+        WatchSnapshot part = diffAccount.getSelectedItem() instanceof DiffAccount account ? WatchRuns.part(snapshot, account.id()) : snapshot;
+        return part == null ? "" : part.probeBody();
     }
 
     private void computeDiff(WatchCompare.Pair pair) {
         if (diffWorker != null) diffWorker.cancel(true);
-        String a = pair.a().snapshot().probeBody(), b = pair.b().snapshot().probeBody();
+        String a = diffBody(pair.a().snapshot()), b = diffBody(pair.b().snapshot());
+        String title = diffTitle.getText().replaceFirst(" \\(body not kept.*", "");
+        diffTitle.setText(title);
         diffWorker = new SwingWorker<>() {
             @Override protected Object[] doInBackground() {
                 ResponseDiff.Result json = WatchBodyDiff.json(a, b);
@@ -791,7 +833,7 @@ final class WatchConsole extends JPanel implements AutoCloseable {
                     diffMode.setSegmentEnabled(Boolean.TRUE, json.json());
                     if (!json.json() && Boolean.TRUE.equals(diffMode.getSelected())) diffMode.setSelected(Boolean.FALSE);
                     if (a.isEmpty() || b.isEmpty()) {
-                        diffTitle.setText(diffTitle.getText() + " (body not kept for " + (a.isEmpty() ? "A" : "B") + ")");
+                        diffTitle.setText(title + " (body not kept for " + (a.isEmpty() ? "A" : "B") + ")");
                     }
                 } catch (InterruptedException interrupted) {
                     Thread.currentThread().interrupt();
@@ -837,8 +879,8 @@ final class WatchConsole extends JPanel implements AutoCloseable {
     private void sendToComparer() {
         if (shownPair == null || api == null) return;
         try {
-            api.comparer().sendToComparer(ByteArray.byteArray(shownPair.a().snapshot().probeBody()),
-                    ByteArray.byteArray(shownPair.b().snapshot().probeBody()));
+            api.comparer().sendToComparer(ByteArray.byteArray(diffBody(shownPair.a().snapshot())),
+                    ByteArray.byteArray(diffBody(shownPair.b().snapshot())));
             Toast.success(this, "Sent both bodies to Comparer");
         } catch (RuntimeException failure) {
             CorestraLog.warn(CorestraLog.Area.WATCH, watch == null ? "" : watch.name(), "Could not send to Comparer",

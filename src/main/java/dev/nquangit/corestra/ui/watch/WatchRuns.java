@@ -25,6 +25,7 @@ import java.util.regex.Pattern;
  */
 final class WatchRuns {
     static final String ARROW_UP = "▲", ARROW_DOWN = "▼";
+    static final String NOT_READ = "not read";
     /** Longest request parameter value shown in a chip; the full value is in the tooltip. */
     static final int PARAM_VALUE_CHARS = 60;
 
@@ -50,16 +51,19 @@ final class WatchRuns {
      * @param after   value after, same form
      * @param delta   after − before when both are numbers (or counts), else null
      * @param changed whether the text differs
+     * @param unknown a side could not be read (the probe failed, or neither side has the value): never shown as "0"
      */
-    record Cell(String before, String after, BigDecimal delta, boolean changed) {
-        /** "▲ +3", "▼ -50", "changed" (not numeric) or "0". */
+    record Cell(String before, String after, BigDecimal delta, boolean changed, boolean unknown) {
+        /** "▲ +3", "▼ -50", "changed" (not numeric), {@link #NOT_READ} or "0". */
         String change() {
+            if (unknown) return NOT_READ;
             if (delta != null && delta.signum() != 0) return (delta.signum() > 0 ? ARROW_UP + " +" : ARROW_DOWN + " ") + plain(delta);
             return delta == null && changed ? "changed" : "0";
         }
 
-        /** OK (in), BAD (out), WARN (non-numeric change), MUTED (no change). */
+        /** OK (in), BAD (out), WARN (non-numeric change, not read), MUTED (no change). */
         Tone tone() {
+            if (unknown) return Tone.WARN;
             if (delta != null && delta.signum() != 0) return delta.signum() > 0 ? Tone.OK : Tone.BAD;
             return delta == null && changed ? Tone.WARN : Tone.MUTED;
         }
@@ -87,17 +91,22 @@ final class WatchRuns {
     /** BEFORE → AFTER of one observation. */
     static Cell cell(WatchObservation observation, WatchSnapshot before, WatchSnapshot after) {
         String name = observation.name();
+        boolean failed = before != null && before.failed() || after != null && after.failed();
+        if (before != null && before.failed()) before = null;
+        if (after != null && after.failed()) after = null; // a failed probe has no values: not "0 items"
         if (collection(observation)) {
             Integer was = before == null ? null : count(before, name), now = after == null ? null : count(after, name);
             BigDecimal delta = was == null || now == null ? null : BigDecimal.valueOf(now - was);
-            return new Cell(items(was), items(now), delta, !Objects.equals(was, now));
+            return new Cell(items(was), items(now), delta, !Objects.equals(was, now),
+                    failed || was == null && now == null);
         }
         WatchSnapshot.Value was = before == null ? null : before.values().get(name);
         WatchSnapshot.Value now = after == null ? null : after.values().get(name);
         BigDecimal delta = was != null && now != null && was.number() != null && now.number() != null
                 ? now.number().subtract(was.number()) : null;
         return new Cell(was == null ? "—" : was.raw(), now == null ? "—" : now.raw(), delta,
-                !Objects.equals(was == null ? null : was.raw(), now == null ? null : now.raw()));
+                !Objects.equals(was == null ? null : was.raw(), now == null ? null : now.raw()),
+                failed || was == null && now == null);
     }
 
     static boolean collection(WatchObservation observation) {
@@ -271,9 +280,10 @@ final class WatchRuns {
         return new Ledger(kept.stream().map(columns::get).toList(), rows);
     }
 
-    /** Signed change for the ledger: "+0.0024", "-10", "0", "changed", "—" (account missing). */
+    /** Signed change for the ledger: "+0.0024", "-10", "0", "changed", "not read", "—" (account missing). */
     static String signed(Cell cell) {
         if (cell == null) return "—";
+        if (cell.unknown()) return NOT_READ;
         if (cell.delta() != null) return (cell.delta().signum() > 0 ? "+" : "") + plain(cell.delta());
         return cell.changed() ? "changed" : "0";
     }

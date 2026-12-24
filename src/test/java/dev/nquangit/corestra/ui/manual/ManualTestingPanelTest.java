@@ -448,6 +448,16 @@ class ManualTestingPanelTest {
             panel.updateLane(withProfiles(withMode(lane(0),ManualRunOptions.Mode.NONE),"a2",""));
             assertEquals(Map.of("mine","x","credentials.username","bob"),table());});
     }
+    @Test void profileValuesFollowAChangeUnlessTheUserEditedThem() throws Exception {
+        accessRepo.saveAuthProfile(new dev.nquangit.corestra.auth.AuthProfile("a1","Alice","","manual",Map.of("username","alice","tenant","t1"),null,true));
+        SwingUtilities.invokeAndWait(()->{copy();panel.updateLane(withProfiles(lane(0),"a1",""));
+            var vars=field("variables",DefaultTableModel.class);
+            for(int i=0;i<vars.getRowCount();i++)if("credentials.tenant".equals(vars.getValueAt(i,0)))vars.setValueAt("mine",i,1);});
+        accessRepo.saveAuthProfile(new dev.nquangit.corestra.auth.AuthProfile("a1","Alice","","manual",Map.of("username","alice2","tenant","t2"),null,true));
+        panel.authStateChanged();
+        SwingUtilities.invokeAndWait(()->{});
+        SwingUtilities.invokeAndWait(()->assertEquals(Map.of("credentials.username","alice2","credentials.tenant","mine"),table()));
+    }
     @Test void copyVariablesCopiesDataButNotIdentity() throws Exception {
         SwingUtilities.invokeAndWait(()->{twoLanes();var vars=field("variables",DefaultTableModel.class);
             vars.addRow(new String[]{"objectId","7"});vars.addRow(new String[]{"credentials.username","alice"});

@@ -125,12 +125,25 @@ public final class WatchCompare {
     public static State state(WatchResultHistory.Entry entry) {
         if (entry.kind() == WatchResultHistory.Kind.BASELINE) return State.BASELINE;
         WatchSnapshot after = entry.result().after();
-        if (after == null || after.failed() && after.probeBody().isEmpty()) return State.FAILED;
+        WatchSnapshot sent = entry.kind() == WatchResultHistory.Kind.PASSIVE ? entry.result().before() : null;
+        if (after == null || unread(after) || sent != null && unread(sent)) return State.FAILED;
         if (entry.result().rows().stream().anyMatch(WatchResult.Row::changed)) return State.CHANGED;
         WatchSnapshot before = entry.result().before();
-        if (before != null && !before.probeBody().isEmpty() && !after.probeBody().isEmpty()
-                && !before.probeBody().equals(after.probeBody())) return State.CHANGED;
+        if (before != null && (bodyChanged(before, after) || after.actors().stream().anyMatch(actor -> {
+            WatchSnapshot own = WatchRuns.part(before, actor.actorId());
+            return own != null && bodyChanged(own, actor.snapshot());
+        }))) return State.CHANGED;
         return State.SAME;
+    }
+
+    /** Nothing could be read: no answer or an error status, for the watch or for one of its accounts. */
+    private static boolean unread(WatchSnapshot snapshot) {
+        return snapshot.failed() && (snapshot.probeBody().isEmpty() || snapshot.probeStatusCode() >= 400)
+                || snapshot.actors().stream().anyMatch(actor -> unread(actor.snapshot()));
+    }
+
+    static boolean bodyChanged(WatchSnapshot before, WatchSnapshot after) {
+        return !before.probeBody().isEmpty() && !after.probeBody().isEmpty() && !before.probeBody().equals(after.probeBody());
     }
 
     /** Index of the point with {@code seq}, or -1. */

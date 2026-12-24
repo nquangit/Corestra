@@ -435,6 +435,7 @@ public final class CorestraBootstrap {
                 responses -> api.comparer().sendToComparer(responses.stream()
                         .map(burp.api.montoya.core.ByteArray::byteArray).toArray(burp.api.montoya.core.ByteArray[]::new)));
         manualPanel.setThrottleStatus(hostThrottle::status);
+        sessionManager.addProfileChangeListener(event -> manualPanel.authStateChanged());
         registry.registerCloseable(manualPanel);
         ProjectPanel projectPanel = new ProjectPanel(controller, metadataRepo, projectSerializer,
                 settingsRepo, accessRepository, sessionProfileRepository, () -> {

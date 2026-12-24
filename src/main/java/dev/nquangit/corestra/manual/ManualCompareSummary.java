@@ -59,16 +59,16 @@ public final class ManualCompareSummary {
                 out.append('\n');
             }
         }
-        out.append("\n_Groups are equality classes of status and body after ignore rules; marks are the tester's own._\n");
+        out.append("\n_Groups are equality classes of status and body after ignore rules (* = equal only because of them); marks are the tester's own._\n");
         return out.toString();
     }
 
     /** "200 1262 B [B] seen 5", "302 → /login [E]", or "—". */
     public static String cellText(ManualLaneMatrix.Cell cell) {
-        if (cell == null || cell.missing()) return "—";
+        if (cell == null || cell.missing()) return cell == null || cell.problem().isEmpty() ? "—" : cell.problem();
         String text = cell.status() + (cell.redirect().isEmpty() ? " " + cell.size() + " B" : " → " + cell.redirect())
-                + (cell.binary() ? " binary" : "") + (cell.group().isEmpty() ? "" : " [" + cell.group() + "]");
-        return cell.seen() > 0 ? text + " seen " + cell.seen() : text;
+                + (cell.binary() ? " binary" : "") + (cell.group().isEmpty() ? "" : " [" + cell.groupLabel() + "]");
+        return cell.seenNew() > 0 ? text + " seen " + cell.seenNew() : text;
     }
 
     private static String cell(String text) {

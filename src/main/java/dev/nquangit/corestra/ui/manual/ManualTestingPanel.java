@@ -93,8 +93,8 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
             .setContents(new java.awt.datatransfer.StringSelection(text), null);
     private final JComboBox<String> tool = new JComboBox<>(new String[]{"REPEATER", "PROXY", "SCANNER", "INTRUDER"});
     private final JTextField origins = new JTextField(18), target = new JTextField(30);
-    /** Variable keys that each lane's Auth/Data selection put into its runtime variables. */
-    private final Map<LaneKey, Set<String>> profileKeys = new HashMap<>();
+    /** Values that each lane's Auth/Data selection put into its runtime variables, as loaded. */
+    private final Map<LaneKey, Map<String, String>> profileKeys = new HashMap<>();
     /** Shows the Options form and returns true on OK; replaced in headless tests. */
     java.util.function.Predicate<JComponent> optionsForm = form -> FormDialogs.showForm(this, form, "Manual run options");
     /** Asks before removing an actor; replaced in headless tests. */
@@ -893,6 +893,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         var chosen = all.size() > 1 && runMode.getSelectedIndex() != 2 ? all : List.of(selectedLane(flow.id()));
         boolean multi = chosen.size() > 1;
         if (multi) ManualLane.validate(chosen, sessions.bindings()); // binds may have changed since the lanes were saved
+        followLogins();
         List<ManualLaneRunner.Lane> inputs = new ArrayList<>();
         Map<String, String> names = new HashMap<>();
         for (var lane : chosen) {
@@ -1063,8 +1064,9 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         for (var lane : lanes(flow.id())) {
             Map<String, ManualLaneMatrix.Exchange> exchanges = new LinkedHashMap<>();
             results.getOrDefault(lane.id(), Map.of()).forEach((stepId, result) -> exchanges.put(stepId,
-                    new ManualLaneMatrix.Exchange(result.request(), result.response(), result.durationMillis(), result.completedAt())));
-            data.add(new ManualLaneMatrix.Lane(lane.id(), lane.name(), exchanges, laneState(flow.id(), lane.id()).variables()));
+                    new ManualLaneMatrix.Exchange(result.request(), result.response(), result.durationMillis(), result.completedAt(), result.problem())));
+            data.add(new ManualLaneMatrix.Lane(lane.id(), lane.name(), exchanges,
+                    ManualSeenValues.beforeSwaps(laneState(flow.id(), lane.id()).variables(), lane.id(), swapEvents(flow.id()))));
         }
         compareView.setData(flow.name(), flow.steps(), data, markStore.marks(flow.id()), markStore::save);
     }
@@ -1100,7 +1102,34 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private Map<String, String> laneVariables(LaneKey key, ManualLane lane) {
         if (key.equals(displayedKey())) return editedVariables();
         var state = states.get(key); if (state != null) return state.variables();
-        var values = profileValues(lane); profileKeys.put(key, Set.copyOf(values.keySet())); return values;
+        var values = profileValues(lane); profileKeys.put(key, Map.copyOf(values)); return values;
+    }
+    /** A login changed somewhere: Variables show (and the next run sends) the new token, not the one loaded earlier. */
+    public void authStateChanged() {
+        if (followQueued.compareAndSet(false, true)) SwingUtilities.invokeLater(() -> {
+            followQueued.set(false);
+            if (!closed && !running && !variableTable.isEditing()) followLogins();
+        });
+    }
+    private final java.util.concurrent.atomic.AtomicBoolean followQueued = new java.util.concurrent.atomic.AtomicBoolean();
+    /** Profile values still as loaded follow the profile; edited, swapped or removed ones stay as they are. */
+    private void followLogins() {
+        if (displayedFlow == null) return;
+        for (var lane : lanes(displayedFlow)) {
+            var key = new LaneKey(displayedFlow, lane.id()); var state = states.get(key); var loaded = profileKeys.get(key);
+            boolean displayed = key.equals(displayedKey());
+            if (loaded == null || !displayed && state == null) continue;
+            Map<String, String> now;
+            try { now = profileValues(lane); } catch (IllegalArgumentException gone) { continue; } // the next load says so
+            if (now.equals(loaded)) continue;
+            Map<String, String> current = displayed ? tableValues() : state.variables(), next = new LinkedHashMap<>(current);
+            for (String name : loaded.keySet()) if (!now.containsKey(name) && Objects.equals(current.get(name), loaded.get(name))) next.remove(name);
+            now.forEach((name, value) -> { if (Objects.equals(current.get(name), loaded.get(name))) next.put(name, value); });
+            profileKeys.put(key, Map.copyOf(now));
+            if (next.equals(current)) continue;
+            if (state != null) states.put(key, new ManualTestRunner.State(next, state.history(), state.binding(), state.options()));
+            if (displayed) showVariables(next);
+        }
     }
 
     private void refresh() {
@@ -1287,7 +1316,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     /** A lane of a flow; the key of all per-lane runtime state. */
     record LaneKey(String flowId, String laneId) { }
     /** Latest retained exchange and status of one step for one lane (raw values). */
-    record LaneStepResult(String request, String response, ManualRunProgress.Status status, long durationMillis, long completedAt) { }
+    record LaneStepResult(String request, String response, ManualRunProgress.Status status, long durationMillis, long completedAt, String problem) { }
 
     List<ManualLane> lanes(String flowId) { return laneCache.computeIfAbsent(flowId, laneStore::lanes); }
     private Optional<ManualLane> lane(String flowId, String laneId) { return lanes(flowId).stream().filter(l -> l.id().equals(laneId)).findFirst(); }
@@ -1304,8 +1333,10 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
             var key = new LaneKey(flowId, lane.id()); var progress = progressByLane.get(key);
             var statuses = progress == null ? Map.<String, ManualRunProgress.Status>of() : progress.snapshot();
             Map<String, LaneStepResult> steps = new LinkedHashMap<>();
-            for (var e : entries) if (flowId.equals(e.flowId()) && !e.stepId().isEmpty() && key.equals(runLanes.get(e.runId())))
-                steps.putIfAbsent(e.stepId(), new LaneStepResult(e.request(), e.response(), statuses.get(e.stepId()), e.durationMillis(), e.completedAtEpochMillis()));
+            for (var e : entries) if (flowId.equals(e.flowId()) && !e.stepId().isEmpty()
+                    && !dev.nquangit.corestra.flow.execution.StepExecutor.RENDERED_MESSAGE.equals(e.errorMessage()) // a render hides no real answer
+                    && key.equals(runLanes.get(e.runId())))
+                steps.putIfAbsent(e.stepId(), new LaneStepResult(e.request(), e.response(), statuses.get(e.stepId()), e.durationMillis(), e.completedAtEpochMillis(), e.errorMessage()));
             out.put(lane.id(), steps);
         }
         return out;
@@ -1336,7 +1367,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
             var options = state != null ? state.options() : displayedFlow == null ? null : lanes(displayedFlow).stream()
                     .map(l -> states.get(new LaneKey(displayedFlow, l.id()))).filter(Objects::nonNull).map(ManualTestRunner.State::options).findFirst().orElse(null);
             showVariables(state == null ? Map.of() : state.variables()); restoreOptions(options == null ? ManualRunOptions.defaults() : options);
-            if (key != null && state == null) { profileKeys.remove(key); applyProfileVariables(); }
+            if (key != null && state == null) { profileKeys.remove(key); applyProfileVariables(); } else followLogins();
             refreshLanes();
         } finally { refreshing = was; }
     }
@@ -1733,8 +1764,8 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         var lane = lane(key.flowId(), key.laneId()).orElse(null); if (lane == null) return;
         try {
             var values = profileValues(lane);
-            showVariables(ManualProfileSelections.replaceProfileValues(editedVariables(), profileKeys.getOrDefault(key, Set.of()), values));
-            profileKeys.put(key, Set.copyOf(values.keySet()));
+            showVariables(ManualProfileSelections.replaceProfileValues(editedVariables(), profileKeys.getOrDefault(key, Map.of()).keySet(), values));
+            profileKeys.put(key, Map.copyOf(values));
             if (!values.isEmpty()) status("Loaded " + values.size() + " variable(s) from the selected profile(s). No request was sent.");
         } catch (RuntimeException e) { status(e.getMessage()); }
     }
