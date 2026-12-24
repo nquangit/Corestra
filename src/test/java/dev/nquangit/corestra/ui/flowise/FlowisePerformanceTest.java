@@ -584,7 +584,7 @@ class FlowisePerformanceTest {
             0, destination.x, destination.y, 1, false, java.awt.event.MouseEvent.BUTTON1));
         assertEquals(List.of(b.id(), c.id(), a.steps().getFirst().id()), controller.activeFlow().steps().stream().map(FlowStep::id).toList());
         var left = (JPanel) ((java.awt.BorderLayout) ((JPanel) rows.getComponent(0)).getLayout()).getLayoutComponent(java.awt.BorderLayout.WEST);
-        ((JCheckBox) left.getComponent(0)).doClick();
+        ((JCheckBox) ((JPanel) left.getComponent(1)).getComponent(0)).doClick(); // after the step number
         assertFalse(controller.activeFlow().steps().getFirst().enabled());
         assertEquals(List.of(b.id(), c.id(), a.steps().getFirst().id()), controller.activeFlow().steps().stream().map(FlowStep::id).toList());
       } catch (Exception e) { throw new RuntimeException(e); }

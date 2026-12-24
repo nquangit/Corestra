@@ -471,8 +471,9 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   before `setActiveFlow`/`setSelectedStep`/`selectFlowSettings` (both return false when refused; the inline rule editor asks there).
 - Flowise layout (`FlowWorkspacePanel`): toolbar (`FlowToolbar`: runs report live step state to the step rows through
   `ManualRunProgress`; the run status names the outcome and a click selects the failed step) over a left column (~450 px,
-  `StableSidebarSplitPane`, « hides it) = one-line step rows (position · method · name · status code/ms · E/I/⑂ If/⚡
-  badges; endpoint, notes and counts in the tooltip; "Clear note" in the menu, no notes editor; ⑂ If opens the If/Then view)
+  `StableSidebarSplitPane`, « hides it) = timeline step rows (`StepListPanel.StepRow`, shared with Manual Testing: `StepMarker` =
+  number disc in the tone of the live or last run, joined by a line; hover tint; × painted only on the hovered or selected row;
+  two lines: name · status code/ms over method · endpoint · E/I/⑂ If/⚡ badges; notes and counts in the tooltip; "Clear note" in the menu, no notes editor; ⑂ If opens the If/Then view)
   over the Rules tab only (`CollapsibleTabs` strip kept for ⤢/▾/⧉, `MODE_PROPERTY`; maximized = "Step n/N · name ▾ ◀ ▶" selector,
   Ctrl+Alt+D collapses the tabs; mode/divider kept per flow in `ViewState`); request | response on the right at full height.
   The column (split, selector, pop-out) is `ui.flowise.StepDetailColumn`, shared with Manual Testing.
