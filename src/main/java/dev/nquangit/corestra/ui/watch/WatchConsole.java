@@ -751,7 +751,9 @@ final class WatchConsole extends JPanel implements AutoCloseable {
         } else {
             text.append(point.source());
         }
-        text.append(" · ").append(WatchCompare.state(point).name().toLowerCase(Locale.ROOT));
+        WatchCompare.State state = WatchCompare.state(point);
+        text.append(" · ").append(state.name().toLowerCase(Locale.ROOT));
+        if (state == WatchCompare.State.FAILED && !point.snapshot().errors().isEmpty()) text.append(": ").append(point.snapshot().errors().getFirst());
         caption.setText(text.toString());
     }
 

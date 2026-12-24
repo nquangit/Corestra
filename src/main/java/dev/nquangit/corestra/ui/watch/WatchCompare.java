@@ -123,10 +123,10 @@ public final class WatchCompare {
      * @return state
      */
     public static State state(WatchResultHistory.Entry entry) {
-        if (entry.kind() == WatchResultHistory.Kind.BASELINE) return State.BASELINE;
         WatchSnapshot after = entry.result().after();
         WatchSnapshot sent = entry.kind() == WatchResultHistory.Kind.PASSIVE ? entry.result().before() : null;
         if (after == null || unread(after) || sent != null && unread(sent)) return State.FAILED;
+        if (entry.kind() == WatchResultHistory.Kind.BASELINE) return State.BASELINE;
         if (entry.result().rows().stream().anyMatch(WatchResult.Row::changed)) return State.CHANGED;
         WatchSnapshot before = entry.result().before();
         if (before != null && (bodyChanged(before, after) || after.actors().stream().anyMatch(actor -> {

@@ -47,6 +47,8 @@ class ManualCompareModelTest {
         assertEquals("A*", cells.get("bob").groupLabel());
         assertEquals("A", cells.get("same").groupLabel());
         assertTrue(cells.get("anon").missing());
+        assertEquals("not sent: orderId missing", new ManualLaneMatrix.Exchange("GET /", "", 0, 0,
+                "Required injection failed: missing variables: orderId; orderId: no earlier enabled extractor").whyNone());
         assertEquals("not sent: csrf missing", ManualCompareSummary.cellText(cells.get("anon")));
     }
 

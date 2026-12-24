@@ -28,6 +28,8 @@ public final class ManualLaneMatrix {
 
     static final int MAX_DEPTH = ResponseDiff.MAX_DEPTH;
 
+    private static final java.util.regex.Pattern MISSING_VARIABLE = java.util.regex.Pattern.compile("(?i)missing (?:manual )?variables?: ([^;]+)");
+
     /** Latest exchange of one step for one actor: raw request and response text as retained by the Flow Log. */
     public record Exchange(String request, String response, long durationMillis, long completedAt, String problem) {
         public Exchange {
@@ -40,8 +42,8 @@ public final class ManualLaneMatrix {
         /** Why there is no response: "not sent: csrf missing", "no response: timeout"; "" when there is one. */
         public String whyNone() {
             if (!response.isEmpty()) return "";
-            String missing = "Missing manual variable: ";
-            if (problem.startsWith(missing)) return "not sent: " + problem.substring(missing.length()) + " missing";
+            var missing = MISSING_VARIABLE.matcher(problem);
+            if (missing.find()) return "not sent: " + missing.group(1) + " missing";
             return (request.isEmpty() ? "not sent" : "no response") + (problem.isEmpty() ? "" : ": " + problem);
         }
         /** Raw response bytes (the log keeps one char per byte). Converted lazily, off the EDT. */
