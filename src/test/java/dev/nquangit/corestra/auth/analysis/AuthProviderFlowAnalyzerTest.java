@@ -105,6 +105,21 @@ class AuthProviderFlowAnalyzerTest {
         assertTrue(AuthProviderFlowAnalyzer.liveResendRisk(AuthRetryPolicy.NO_RETRY, post).isEmpty());
     }
 
+    @Test
+    void warnsWhenReloginIsOnWithoutARuleThatCouldStartIt() {
+        FlowDefinition login = flow("login", true, List.of(step(List.of(), List.of())));
+        AuthProvider retry = new AuthProvider("provider", "Provider", "", true, "login", "", "", List.of(),
+                List.of(), List.of(), AuthFallbackPolicy.LOGIN_ONLY, AuthRetryPolicy.LOGIN_AND_RETRY_ONCE, 300L);
+        assertTrue(neverTriggers(retry, login));
+        assertFalse(neverTriggers(retry.withFailureRules(dev.nquangit.corestra.auth.AuthFailureRule.defaultSessionLost()), login));
+        assertFalse(neverTriggers(provider("login", List.of()), login), "retry is off");
+    }
+
+    private boolean neverTriggers(AuthProvider provider, FlowDefinition login) {
+        return analyzer.analyze(provider, List.of(login)).issues().stream()
+                .anyMatch(issue -> issue.title().startsWith("Re-login never triggers"));
+    }
+
     private boolean warnsLiveResend(AuthProvider provider, FlowDefinition login) {
         return analyzer.analyze(provider, List.of(login)).issues().stream()
                 .anyMatch(issue -> issue.severity() == Severity.WARNING

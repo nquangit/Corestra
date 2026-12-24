@@ -935,7 +935,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
                         setView("Rendered", "Response");
                 });
             } catch (Exception e) { SwingUtilities.invokeLater(() -> { afterRun = null; if (!closed) { progress.values().forEach(p -> p.finish(cancelled.get())); showProgress(); status("Stopped: " + e.getMessage()); } }); }
-            finally { activeThread.set(null); Thread.interrupted(); SwingUtilities.invokeLater(() -> { if (!closed) setRunning(false); }); }
+            finally { activeThread.set(null); Thread.interrupted(); SwingUtilities.invokeLater(() -> { if (!closed) { returnVariables(); setRunning(false); } }); }
         });
     }
 
@@ -1476,7 +1476,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     }
 
     /**
-     * "Test as the other actors": copies {@code referenceLaneId}'s non-identity variables to every other actor, runs
+     * "Test as the other actors": lends {@code referenceLaneId}'s non-identity variables to every other actor, runs
      * {@code stepId} for all actors and opens Compare. Nothing is sent before Run starts.
      */
     void testAsOtherActors(String stepId, String referenceLaneId) {
@@ -1488,11 +1488,45 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         if (step == null) return;
         controller.setSelectedStep(step);
         if (referenceLaneId != null && !referenceLaneId.equals(displayedLane)) selectLane(referenceLaneId);
-        for (var lane : lanes) if (!lane.id().equals(displayedLane)) copyVariablesTo(lane.id());
+        lendVariables(lanes);
         if (runMode.getSelectedIndex() == 2) runMode.setSelectedIndex(0); // every actor
         afterRun = () -> { if (rail != null && !rail.shown("Compare")) rail.toggle("Compare"); };
-        try { run(0); } catch (RuntimeException notStarted) { afterRun = null; throw notStarted; }
+        try { run(0); } catch (RuntimeException notStarted) { afterRun = null; returnVariables(); throw notStarted; }
+        if (!running) { afterRun = null; returnVariables(); } // run(0) refused without an exception
     }
+    /** Copies the displayed actor's variables to the others for one send; {@link #returnVariables} takes them back. */
+    private void lendVariables(List<ManualLane> lanes) {
+        var flowId = displayedFlow; var from = selectedLane(flowId).name();
+        Map<LaneKey, Map<String, String>> own = new LinkedHashMap<>();
+        for (var lane : lanes) if (!lane.id().equals(displayedLane)) {
+            var key = new LaneKey(flowId, lane.id());
+            own.put(key, laneVariables(key, lane));
+            copyVariablesTo(lane.id());
+        }
+        Map<String, String> lent = new LinkedHashMap<>(editedVariables());
+        lent.keySet().removeIf(ManualTestingPanel::identityVariable);
+        returnVariables = () -> {
+            own.forEach((key, before) -> {
+                var state = states.get(key);
+                if (state == null) return; // actor removed or reset meanwhile
+                Map<String, String> values = new LinkedHashMap<>(state.variables());
+                lent.forEach((name, value) -> { // a value this run extracted for the actor itself stays
+                    if (!value.equals(values.get(name))) return;
+                    if (before.containsKey(name)) values.put(name, before.get(name)); else values.remove(name);
+                });
+                states.put(key, new ManualTestRunner.State(values, state.history(), state.binding(), state.options()));
+                if (key.equals(displayedKey())) showVariables(values);
+            });
+            if (!lent.isEmpty()) status(status.getText() + " | " + String.join(", ", new java.util.TreeSet<>(lent.keySet()))
+                    + " of ‘" + from + "’ used for this send only; every actor has its own variables again.");
+        };
+    }
+    private Runnable returnVariables;
+    private void returnVariables() {
+        Runnable back = returnVariables; returnVariables = null;
+        if (back != null) back.run();
+    }
+    private static boolean identityVariable(String key) { return key.startsWith("credentials.") || key.startsWith("auth."); }
     /** Asks what to do about a disabled linked Session profile: 0 Enable & use, 1 add stripping identity, else cancel. */
     java.util.function.ToIntFunction<String> disabledSessionChoice = message -> {
         Object[] options = {"Enable & use", "Add, strip captured identity", "Cancel"};
@@ -1579,7 +1613,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         if (key.equals(displayedKey())) return;
         Map<String, String> merged = new LinkedHashMap<>(laneVariables(key, lane));
         int copied = 0;
-        for (var e : source.entrySet()) if (!e.getKey().startsWith("credentials.") && !e.getKey().startsWith("auth.")) { merged.put(e.getKey(), e.getValue()); copied++; }
+        for (var e : source.entrySet()) if (!identityVariable(e.getKey())) { merged.put(e.getKey(), e.getValue()); copied++; }
         var state = states.get(key);
         states.put(key, state == null ? new ManualTestRunner.State(merged, Map.of(), Map.of(), lane.options(base()))
                 : new ManualTestRunner.State(merged, state.history(), state.binding(), state.options()));

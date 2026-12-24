@@ -524,6 +524,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
         private final AuthOutcomeRulesTable keepAliveSuccessRules;
         private final AuthOutcomeRulesTable keepAliveExpiredRules;
         private final LiveExtractRulesTable liveExtractRules;
+        private final JComponent noFailureRule = buildNoFailureRule();
         private final LiveTrafficPanel liveTraffic = new LiveTrafficPanel(this::refreshAnalysis);
         private final JPanel header = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         private final JComboBox<ProfileOption> testProfile = new JComboBox<>();
@@ -898,7 +899,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
             JScrollPane liveScroll = new JScrollPane(liveTraffic);
             liveScroll.setBorder(BorderFactory.createEmptyBorder());
             liveScroll.getVerticalScrollBar().setUnitIncrement(16);
-            JComponent relogin = page(null, liveScroll);
+            JComponent relogin = page(noFailureRule, liveScroll);
             JComponent liveExtract = page(null, liveExtractRules);
             JComponent contract = page(null, buildContract());
             JComponent whoami = page(null, buildWhoami());
@@ -912,7 +913,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                     new Drawer.Section("Outcome", "Failure & retry", () -> count(failureRules.ruleCount()), failure),
                     new Drawer.Section("Outcome", "Keep-alive", () -> selectedFlowId(keepAliveFlow).isEmpty() ? null
                             : count(keepAliveSuccessRules.ruleCount() + keepAliveExpiredRules.ruleCount()), keepAlive),
-                    new Drawer.Section("Live traffic", "Re-login & resend", () -> switch (liveTraffic.mode()) {
+                    new Drawer.Section("Live traffic", "Re-login & resend", () -> neverTriggers() ? "warning: no failure rule" : switch (liveTraffic.mode()) {
                         case OFF -> "off";
                         case RELOGIN -> "re-login";
                         case RESEND -> "on";
@@ -1044,7 +1045,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
             stateTtlSeconds.addChangeListener(event -> refreshAnalysis());
             injectionRules.setChangeListener(this::refreshAnalysis);
             for (AuthOutcomeRulesTable rules : List.of(successRules, failureRules, keepAliveSuccessRules, keepAliveExpiredRules, whoamiRules)) {
-                rules.addChangeListener(this::refreshBadges);
+                rules.addChangeListener(rules == failureRules ? this::refreshAnalysis : this::refreshBadges);
             }
             liveExtractRules.addChangeListener(this::refreshBadges);
         }
@@ -1055,7 +1056,33 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                     : AuthRetryPolicy.REFRESH_THEN_LOGIN_AND_RETRY_ONCE;
         }
 
+        private boolean neverTriggers() {
+            return AuthProviderFlowAnalyzer.reloginNeverTriggers(selectedRetryPolicy(), failureRules.failureRules());
+        }
+
+        /** Shown on the Re-login page while nothing can start a re-login; the button adds the usual rule. */
+        private JComponent buildNoFailureRule() {
+            JButton add = StyledButton.neutral("Add rule: Status 401");
+            add.setName("addDefaultFailureRule");
+            add.addActionListener(event -> {
+                List<dev.nquangit.corestra.auth.AuthFailureRule> rules = new ArrayList<>(failureRules.failureRules());
+                rules.addAll(dev.nquangit.corestra.auth.AuthFailureRule.defaultSessionLost());
+                failureRules.setRules(rules);
+                refreshAnalysis();
+            });
+            JPanel button = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 4));
+            button.setOpaque(false);
+            button.add(add);
+            JPanel box = new JPanel(new BorderLayout());
+            box.setOpaque(false);
+            box.add(new WrappedText("Re-login never triggers: no failure rule says what a lost session looks like"
+                    + " (Outcome > Failure & retry)."), BorderLayout.CENTER);
+            box.add(button, BorderLayout.SOUTH);
+            return box;
+        }
+
         private void refreshBadges() {
+            noFailureRule.setVisible(!locked && neverTriggers());
             if (handle != null) handle.refresh();
         }
 

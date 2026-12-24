@@ -462,7 +462,8 @@ class ManualTestingPanelTest {
         SwingUtilities.invokeAndWait(()->{
             assertEquals(2,sends.get(),"the step ran once per actor");
             assertEquals(0,field("runMode",JComboBox.class).getSelectedIndex(),"every actor");
-            selectLane(1);assertEquals("7",table().get("objectId"));assertNull(table().get("credentials.username"),"identity is not copied");});
+            assertTrue(field("status",JTextField.class).getText().contains("objectId of"),field("status",JTextField.class).getText());
+            selectLane(1);assertNull(table().get("objectId"),"lent for that send only");assertNull(table().get("credentials.username"),"identity is not copied");});
     }
     @Test void invalidLaneSetIsRejectedAndNotStored() throws Exception {
         SwingUtilities.invokeAndWait(()->{twoLanes();String before=saved.get(ManualLaneStore.STORAGE_KEY);

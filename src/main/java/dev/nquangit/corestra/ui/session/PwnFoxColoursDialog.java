@@ -37,7 +37,8 @@ final class PwnFoxColoursDialog {
         c.gridx = 0; c.gridy = 0; c.gridwidth = 2; c.fill = GridBagConstraints.HORIZONTAL; c.weightx = 1;
         c.insets = new Insets(0, 0, 8, 0);
         form.add(new WrappedText("A request from a PwnFox container carries X-PwnFox-Color. A mapped colour sends it as"
-                + " that user (like X-Corestra-User); the header never reaches the target. Unmapped colours use the normal"
+                + " that user, but only to hosts in Burp's target scope or matched by a Host condition of the session; the"
+                + " header never reaches the target. Unmapped colours use the normal"
                 + " session scope.", 420), c);
         c.gridwidth = 1; c.insets = new Insets(2, 0, 2, 8);
         Map<String, JComboBox<String>> combos = new LinkedHashMap<>();
@@ -52,6 +53,16 @@ final class PwnFoxColoursDialog {
             form.add(new JLabel(colour.substring(0, 1).toUpperCase(Locale.ROOT) + colour.substring(1)), c);
             c.gridx = 1; c.weightx = 1;
             form.add(combo, c);
+            List<String> skipped = mapped == null ? List.of() : sessions.pwnFoxSkippedHosts(colour);
+            if (!skipped.isEmpty()) {
+                c.gridy++;
+                WrappedText note = new WrappedText("Sent without this session: " + String.join(", ", skipped.subList(0, Math.min(5, skipped.size())))
+                        + (skipped.size() > 5 ? " and " + (skipped.size() - 5) + " more" : "") + ". Not in scope.", 320);
+                note.setName("pwnFoxSkipped");
+                note.setForeground(dev.nquangit.corestra.ui.component.UiPalette.Tone.WARN.foreground());
+                note.setToolTipText(dev.nquangit.corestra.ui.component.Tooltips.text(String.join("\n", skipped)));
+                form.add(note, c);
+            }
         }
         if (!FormDialogs.showForm(parent, form, "PwnFox colours", "session.pwnfox")) return;
         Map<String, String> mapped = new LinkedHashMap<>();
