@@ -92,7 +92,10 @@ class SessionFlowBindingTest {
         client = new SessionAwareHttpClient(delegate, () -> manager, injections, () -> bindings);
         engine = new FlowEngine(extractions, injections, client, id -> flows.stream().filter(f -> f.id().equals(id)).findFirst(), millis -> {});
         trigger = new AutoTriggerHttpHandler(() -> flows, engine, extractions, injections, bindings);
+        trigger.setSessionHandler(sessions);
+        sessions.setDecisions(decisions);
     }
+    private final SessionDecisions decisions = new SessionDecisions();
 
     @AfterEach void cleanup() {
         if (trigger != null) trigger.close();
@@ -184,6 +187,50 @@ class SessionFlowBindingTest {
         flows.add(flow(step("before", "api.test").withInjectRules(List.of(stale)), live().withInjectRules(List.of(stale))));
         var action = dispatch(2, "y");
         assertEquals(RequestAction.CONTINUE, action.action()); assertAuth(action.request(), "y"); assertAuth(sent.getFirst(), "y");
+    }
+
+    private static InjectRule captured(InjectRule.Target target, String name) {
+        return new InjectRule("captured", "Captured", true, target, name, InjectRule.ValueSourceType.STATIC, "", "Bearer carol",
+                InjectRule.WriteStrategy.OVERWRITE, List.of());
+    }
+    /** The live step with only "Enable" on: no session of the run, optionally allowed to replace the request's. */
+    private static FlowStep enabledOnly(boolean replace, TriggerInputBindings inputs, InjectRule... rules) {
+        var rule = live().triggerRule();
+        return live().withInjectRules(List.of(rules)).withTriggerRule(new StepTriggerRule(true, rule.allowedToolTypes(), rule.criteria(),
+                rule.scope(), "", false, List.of(), inputs, StepTriggerRule.MatchMode.ALL, null, "", replace));
+    }
+
+    @Test void aTriggerNeverSendsARequestAsAnotherUserThanItsSessionUnasked() {
+        for (InjectRule rule : List.of(captured(InjectRule.Target.REQUEST_HEADER, "authorization"),
+                captured(InjectRule.Target.REQUEST_COOKIE, "token"), captured(InjectRule.Target.REQUEST_HEADER, "Cookie"))) {
+            flows.clear();
+            flows.add(flow(step("before", "api.test"), enabledOnly(false, TriggerInputBindings.none(), rule)));
+            assertEquals(RequestAction.SPOOF_RESPONSE, dispatch(200, "x").action());
+            assertTrue(sent.isEmpty(), "the earlier steps would act as the captured user");
+            assertTrue(answers.getLast().contains("prepared as 'x'") && answers.getLast().contains(rule.targetSelector()), answers.getLast());
+            var entry = decisions.snapshot().getFirst();
+            assertTrue(entry.outcome().startsWith("stopped by Auto Trigger 'Flow › live'"), entry.outcome());
+            assertNull(entry.sent());
+        }
+    }
+
+    @Test void replacingTheSessionIsPossibleWhenAskedForAndTheSessionLogSaysSo() {
+        flows.add(flow(enabledOnly(true, TriggerInputBindings.none(), captured(InjectRule.Target.REQUEST_HEADER, "Authorization"))));
+        var action = dispatch(201, "x");
+        assertEquals(RequestAction.CONTINUE, action.action());
+        assertEquals("Bearer carol", action.request().headerValue("Authorization"));
+        assertEquals("sent with session; changed by Auto Trigger 'Flow › live', which replaced its Header Authorization",
+                decisions.snapshot().getFirst().outcome());
+    }
+
+    @Test void rulesThatLeaveTheSignInAloneAndRequestsWithoutASessionAreNotStopped() {
+        flows.add(flow(enabledOnly(false, TriggerInputBindings.none(), captured(InjectRule.Target.REQUEST_HEADER, "X-Csrf-Token"))));
+        var action = dispatch(202, "x");
+        assertEquals(RequestAction.CONTINUE, action.action());
+        assertAuth(action.request(), "x");
+        flows.clear();
+        flows.add(flow(enabledOnly(false, TriggerInputBindings.none(), captured(InjectRule.Target.REQUEST_HEADER, "Authorization"))));
+        assertEquals("Bearer carol", dispatchRaw(203).request().headerValue("Authorization"));
     }
 
     @Test void explicitChooserAndStrippedSelectorHeaderStillBindTheChosenSession() {

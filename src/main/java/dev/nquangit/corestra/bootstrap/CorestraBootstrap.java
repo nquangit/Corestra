@@ -709,6 +709,7 @@ public final class CorestraBootstrap {
                 controller::flows, flowEngine, extractionService, injectionService, sessionBindings,
                 new dev.nquangit.corestra.integration.TriggerInputService(accessRepository::profileSnapshot, Clock.systemUTC()),
                 ignored -> { }, trafficOrigin); // Auto Trigger reports to CorestraLog itself
+        autoTriggerHttpHandler.setSessionHandler(sessionHttpHandler);
         registry.registerCloseable(autoTriggerHttpHandler);
         // The Watch coordinator wraps Auto Trigger (never register both): BEFORE runs ahead of
         // trigger prerequisites and AFTER runs once downstream steps and aggregation are done.
