@@ -17,6 +17,10 @@ import java.util.stream.Collectors;
  */
 record SessionWrites(String session, Set<String> fields, IdentityScrubber stripped) {
 
+    /** Tokens a flow is expected to refresh; they do not say who the user is. */
+    private static final java.util.regex.Pattern PER_REQUEST = java.util.regex.Pattern.compile(
+            "(?i)csrf|xsrf|nonce|authenticity[_-]?token|request[_-]?verification");
+
     static SessionWrites of(String session, List<InjectRule> rules) {
         return new SessionWrites(session, rules.stream().filter(InjectRule::enabled).map(SessionWrites::field)
                 .filter(field -> !field.isEmpty()).collect(Collectors.toUnmodifiableSet()),
@@ -31,8 +35,9 @@ record SessionWrites(String session, Set<String> fields, IdentityScrubber stripp
 
     private boolean replaces(InjectRule rule) {
         String field = field(rule);
-        if (field.isEmpty()) return false;
+        if (field.isEmpty() || PER_REQUEST.matcher(field).find()) return false;
         boolean written = fields.contains(field)
+                || field.startsWith("cookie ") && fields.contains("header cookie")
                 || field.equals("header cookie") && fields.stream().anyMatch(own -> own.startsWith("cookie "));
         if (written) return rule.writeStrategy() != InjectRule.WriteStrategy.SKIP_IF_PRESENT;
         if (stripped == null || rule.target() == InjectRule.Target.REQUEST_REMOVE_HEADER) return false;

@@ -144,7 +144,7 @@ public final class WatchObservationReader {
         List<JsonNode> items = selectItems(root, observation.itemsPath().strip(), sink);
         if (items == null) return;
         if (items.isEmpty()) {
-            sink.error("items path matched no elements");
+            sink.error(dev.nquangit.corestra.watch.WatchSnapshot.NO_ELEMENTS);
             return;
         }
         int index = 0;

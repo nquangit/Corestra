@@ -42,6 +42,7 @@ public final class ManualLaneMatrix {
         /** Why there is no response: "not sent: csrf missing", "no response: timeout"; "" when there is one. */
         public String whyNone() {
             if (!response.isEmpty()) return "";
+            if (problem.contains("Raw HTTP omitted from Flow Log")) return "answer too large to keep";
             var missing = MISSING_VARIABLE.matcher(problem);
             if (missing.find()) return "not sent: " + missing.group(1) + " missing";
             return (request.isEmpty() ? "not sent" : "no response") + (problem.isEmpty() ? "" : ": " + problem);

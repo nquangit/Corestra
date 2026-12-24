@@ -475,6 +475,18 @@ class ManualTestingPanelTest {
             assertTrue(field("status",JTextField.class).getText().contains("objectId of"),field("status",JTextField.class).getText());
             selectLane(1);assertNull(table().get("objectId"),"lent for that send only");assertNull(table().get("credentials.username"),"identity is not copied");});
     }
+    @Test void anUnfinishedVariableRowDoesNotKeepOldResultsAfterAnImport() throws Exception {
+        SwingUtilities.invokeAndWait(()->{twoLanes();invokeRun(0);});
+        waitIdle();
+        SwingUtilities.invokeAndWait(()->{
+            assertFalse(panel.laneResults(manual.activeFlow().id()).isEmpty());
+            var vars=field("variables",DefaultTableModel.class);
+            vars.addRow(new String[]{"a","1"});vars.addRow(new String[]{"a","2"});
+            panel.resetRuntimeExcept(java.util.Set.of());
+            assertTrue(panel.laneResults(manual.activeFlow().id()).values().stream().allMatch(Map::isEmpty));
+            assertNull(table().get("a"));
+            assertTrue(field("status",JTextField.class).getText().contains("dropped"),field("status",JTextField.class).getText());});
+    }
     @Test void invalidLaneSetIsRejectedAndNotStored() throws Exception {
         SwingUtilities.invokeAndWait(()->{twoLanes();String before=saved.get(ManualLaneStore.STORAGE_KEY);
             // Both lanes on the scoped session would share one identity.

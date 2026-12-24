@@ -423,8 +423,10 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
     private String replacedNote(FlowDefinition flow, FlowStep step, HttpRequestToBeSent req) {
         CorestraSessionHttpHandler handler = sessionHandler;
         if (handler == null || step.triggerRule().inheritSession()) return "";
+        var excluded = step.triggerRule().inputBindings().excludedTargetRuleIds();
         List<String> replaced = handler.sessionWrites(req.messageId()).map(session -> session.replacedBy(
-                dev.nquangit.corestra.flow.FlowStepEffective.of(flow, step).injectRules())).orElse(List.of());
+                dev.nquangit.corestra.flow.FlowStepEffective.of(flow, step).injectRules().stream()
+                        .filter(inject -> !excluded.contains(inject.id())).toList())).orElse(List.of());
         return replaced.isEmpty() ? "" : ", which replaced its " + String.join(", ", replaced);
     }
 

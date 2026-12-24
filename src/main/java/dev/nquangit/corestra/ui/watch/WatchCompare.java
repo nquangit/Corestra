@@ -136,9 +136,9 @@ public final class WatchCompare {
         return State.SAME;
     }
 
-    /** Nothing could be read: no answer or an error status, for the watch or for one of its accounts. */
+    /** Nothing could be read, for the watch or for one of its accounts. */
     private static boolean unread(WatchSnapshot snapshot) {
-        return snapshot.failed() && (snapshot.probeBody().isEmpty() || snapshot.probeStatusCode() >= 400)
+        return snapshot.unread()
                 || snapshot.actors().stream().anyMatch(actor -> unread(actor.snapshot()));
     }
 

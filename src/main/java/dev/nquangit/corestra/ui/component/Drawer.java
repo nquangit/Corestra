@@ -104,6 +104,7 @@ public final class Drawer {
         private Component region;
         private boolean pinned;
         private boolean global;
+        private boolean draft;
         private boolean escapeStashes;
         private Runnable onStateChange;
         private BooleanSupplier dirty;
@@ -195,6 +196,7 @@ public final class Drawer {
          * it aside on the rail, and ✕ or Close asks {@code question} first. Set the body before this.
          */
         public Spec draft(String key, BooleanSupplier dirty, String question) {
+            draft = true;
             return key(key).dirty(dirty).onCloseRequest(() -> !dirty.getAsBoolean()
                     || MessageDialogs.showConfirmDialog(body, question, title, javax.swing.JOptionPane.YES_NO_OPTION,
                     javax.swing.JOptionPane.WARNING_MESSAGE) == javax.swing.JOptionPane.YES_OPTION);
@@ -331,7 +333,13 @@ public final class Drawer {
                 : (OverlayHost) SwingUtilities.getAncestorOfClass(OverlayHost.class, anchor);
         Live held = host == null ? null : host.byKey(spec.key);
         if (held != null) {
-            if (held.spec.title.equals(spec.title) || held.dirty() && !host.confirmReplace(held, spec) || !held.close()) {
+            boolean dirty = held.dirty();
+            if (held.spec.title.equals(spec.title) || dirty && !host.confirmReplace(held, spec)) {
+                host.reveal(held);
+                return held;
+            }
+            if (dirty && held.spec.draft) held.dispose(); // just answered: do not ask the same again
+            else if (!held.close()) {
                 host.reveal(held);
                 return held;
             }

@@ -216,7 +216,7 @@ everything and registers tabs, context menus, the session-handling action and HT
   `HostThrottle.withOverride` (thread-local, the plan thread). UI: "throttled: N waiting" (`HostThrottle.status`).
 
 - Right user on Auto Trigger: `SessionWrites` (what the Session Handler put on a live request, by messageId) → without `inheritSession` and without a
-  chosen Auth Profile, a step rule that would replace one of those fields stops the request (`requireSameUser`), unless `StepTriggerRule.replaceSession`.
+  chosen Auth Profile, a step rule that would replace one of those fields stops the request (`requireSameUser`; per-request tokens such as CSRF do not count), unless `StepTriggerRule.replaceSession`.
 
 ## Domain model (`flow`)
 

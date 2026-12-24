@@ -108,12 +108,16 @@ public final class WebSocketActorsView extends JPanel {
     public static Drawer.Handle open(Component anchor, ActorSockets sockets, ShadowRequest upgrade, Supplier<List<AuthProfile>> profiles,
                                      Runnable onClosed) {
         WebSocketActorsView view = new WebSocketActorsView(sockets, upgrade, profiles);
-        return Drawer.open(anchor, new Drawer.Spec("WebSocket as actors · " + upgrade.path()).body(view)
+        // The time keeps two opens apart: the same path on another host or with another token is another conversation.
+        Drawer.Handle handle = Drawer.open(anchor, new Drawer.Spec("WebSocket as actors · " + upgrade.authority() + upgrade.path()
+                + " · opened " + TIME.format(java.time.Instant.now())).body(view)
                 .draft("websocket.actors", view::inUse, "Close the sockets and drop their messages?").global(true).width(0.7, 560, 1400).onClosed(() -> {
                     sockets.close();
                     onClosed.run();
                 })
                 .footerText("A click outside or Esc keeps the sockets open (bring it back from the rail) · Close ends them"));
+        if (view.getParent() == null) onClosed.run(); // the user went back to the conversation already open
+        return handle;
     }
 
     private void connect() {
@@ -210,9 +214,10 @@ public final class WebSocketActorsView extends JPanel {
         void update() {
             heading.setText(lane.name() + " · " + label(lane.state()));
             heading.setToolTipText(Tooltips.text(lane.detail()));
-            long total = lane.total();
+            ActorSockets.Log now = lane.log();
+            long total = now.total();
             if (total == logged) return;
-            List<ActorSockets.Message> kept = lane.messages();
+            List<ActorSockets.Message> kept = now.messages();
             int fresh = (int) Math.min(total - logged, kept.size());
             boolean rebuild = lines + fresh > kept.size() + 500; // the lane dropped old messages: drop them here too
             StringBuilder text = new StringBuilder();

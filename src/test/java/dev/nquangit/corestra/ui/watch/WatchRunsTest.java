@@ -150,6 +150,8 @@ class WatchRunsTest {
         WatchRuns.Cell half = WatchRuns.cell(number("o1", "balance_khr"), good, failed);
         assertEquals("not read", half.change());
         assertTrue(!half.zero(), "stays visible when unchanged columns are hidden");
+        assertTrue(new WatchSnapshot(3, 200, Map.of(), List.of("cart: body is not valid JSON"), "<html>").unread());
+        assertTrue(!new WatchSnapshot(3, 200, Map.of(), List.of("cart: " + WatchSnapshot.NO_ELEMENTS), "[]").unread(), "the last item left the cart");
     }
 
     @Test

@@ -91,9 +91,9 @@ final class WatchRuns {
     /** BEFORE → AFTER of one observation. */
     static Cell cell(WatchObservation observation, WatchSnapshot before, WatchSnapshot after) {
         String name = observation.name();
-        boolean failed = before != null && before.failed() || after != null && after.failed();
-        if (before != null && before.failed()) before = null;
-        if (after != null && after.failed()) after = null; // a failed probe has no values: not "0 items"
+        boolean failed = before != null && before.unread() || after != null && after.unread();
+        if (before != null && before.unread()) before = null;
+        if (after != null && after.unread()) after = null; // a failed probe has no values: not "0 items"
         if (collection(observation)) {
             Integer was = before == null ? null : count(before, name), now = after == null ? null : count(after, name);
             BigDecimal delta = was == null || now == null ? null : BigDecimal.valueOf(now - was);

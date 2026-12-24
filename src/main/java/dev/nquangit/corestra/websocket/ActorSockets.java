@@ -54,6 +54,9 @@ public final class ActorSockets implements AutoCloseable {
         Connection open(ShadowRequest upgrade, Listener listener);
     }
 
+    /** The kept messages and how many were ever logged, read together. */
+    public record Log(long total, List<Message> messages) { }
+
     /** One actor's socket and messages. */
     public final class Lane implements Listener {
         private final String actorId;
@@ -92,6 +95,12 @@ public final class ActorSockets implements AutoCloseable {
         public long total() {
             synchronized (messages) {
                 return total;
+            }
+        }
+
+        public Log log() {
+            synchronized (messages) {
+                return new Log(total, List.copyOf(messages));
             }
         }
 
@@ -142,6 +151,7 @@ public final class ActorSockets implements AutoCloseable {
         private void shut() {
             Connection open = connection;
             connection = null;
+            if (state == State.OPEN || state == State.CONNECTING) state = State.CLOSED; // first: this close is ours, not the server's
             if (open != null) {
                 try {
                     open.close();
@@ -149,7 +159,6 @@ public final class ActorSockets implements AutoCloseable {
                     // already gone
                 }
             }
-            if (state == State.OPEN || state == State.CONNECTING) state = State.CLOSED;
         }
     }
 

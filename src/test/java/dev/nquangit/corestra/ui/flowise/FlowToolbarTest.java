@@ -73,6 +73,29 @@ class FlowToolbarTest {
         assertTrue(toolbar.status.isVisible() && toolbar.status.getText().startsWith("Last run: OK"));
     }
 
+    @Test void anotherFlowStopsSayingRunningWhenTheRunEnds() throws Exception {
+        var persistence = FlowisePerformanceTest.persistence();
+        var controller = new FlowWorkspaceController(new dev.nquangit.corestra.persistence.FlowRepository(persistence,
+                new dev.nquangit.corestra.persistence.FlowSerializer(), new dev.nquangit.corestra.persistence.PersistenceMigrationService()));
+        var a = FlowisePerformanceTest.flow("A"); var b = FlowisePerformanceTest.flow("B");
+        controller.addFlow(a); controller.addFlow(b); controller.setActiveFlow(a);
+        FlowToolbar toolbar = new FlowToolbar(controller, null, null, null, null);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            toolbar.execute(progress -> { release.await(); return ExecutionResult.success("A", "A", List.of()); },
+                    new dev.nquangit.corestra.manual.ManualRunProgress(a, 0, 0, false), "Running…");
+            controller.setActiveFlow(b);
+            assertTrue(toolbar.status.getText().startsWith("Running ‘A’"), toolbar.status.getText());
+        });
+        release.countDown();
+        boolean[] shown = {true};
+        for (int i = 0; i < 150 && shown[0]; i++) {
+            Thread.sleep(20);
+            javax.swing.SwingUtilities.invokeAndWait(() -> shown[0] = toolbar.status.isVisible());
+        }
+        assertFalse(shown[0], "B never ran");
+    }
+
     @Test void aStepThatNeverRanSaysWhatIsShownInstead() {
         assertEquals("Not run yet: showing the template and the saved response", LastRunPreview.notRun(true, true, true));
         assertEquals("Not run yet: showing the template", LastRunPreview.notRun(true, false, true));

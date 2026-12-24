@@ -264,11 +264,11 @@ final class FlowToolbar extends JPanel {
     }
 
     /** A run that reports step progress to the sink it is given. */
-    private interface Run {
+    interface Run {
         ExecutionResult call(java.util.function.Consumer<StepExecutionProgress> progress) throws Exception;
     }
 
-    private void execute(Run task, ManualRunProgress progress, String runningStatus) {
+    void execute(Run task, ManualRunProgress progress, String runningStatus) {
         String flowId = controller.activeFlow().id();
         progressSink.accept(flowId, progress.snapshot());
         stopRequested = false;
@@ -303,6 +303,7 @@ final class FlowToolbar extends JPanel {
                     }
                 } finally {
                     running = null;
+                    paintStatus(); // the open flow may be another one, still saying "Running"
                     // After the queued progress events, so a late event cannot repaint a finished run.
                     SwingUtilities.invokeLater(() -> {
                         progress.finish(stopped);
