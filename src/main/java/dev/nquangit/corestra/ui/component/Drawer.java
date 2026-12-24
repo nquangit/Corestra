@@ -190,6 +190,16 @@ public final class Drawer {
             return this;
         }
 
+        /**
+         * Typed work the drawer never loses by accident: while {@code dirty} a click outside, Esc or another drawer sets
+         * it aside on the rail, and ✕ or Close asks {@code question} first. Set the body before this.
+         */
+        public Spec draft(String key, BooleanSupplier dirty, String question) {
+            return key(key).dirty(dirty).onCloseRequest(() -> !dirty.getAsBoolean()
+                    || MessageDialogs.showConfirmDialog(body, question, title, javax.swing.JOptionPane.YES_NO_OPTION,
+                    javax.swing.JOptionPane.WARNING_MESSAGE) == javax.swing.JOptionPane.YES_OPTION);
+        }
+
         /** Runs once after the drawer closed. */
         public Spec onClosed(Runnable onClosed) {
             this.onClosed = onClosed;

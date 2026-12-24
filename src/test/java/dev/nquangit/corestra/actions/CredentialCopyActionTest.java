@@ -101,4 +101,11 @@ class CredentialCopyActionTest {
     private static AuthProfile profile(String id, String name, String role, Map<String, String> credentials, boolean enabled) {
         return new AuthProfile(id, name, role, AuthProfile.MANUAL_PROVIDER_ID, credentials, AuthState.empty(), enabled);
     }
+
+    @org.junit.jupiter.api.Test
+    void aBusyClipboardIsSaidInsteadOfThrown() {
+        var entry = new CredentialCopyAction.Entry("Alice", "owner", "pass", "p1", true);
+        String said = CredentialCopyAction.copy(entry, 0, text -> { throw new IllegalStateException("cannot open system clipboard"); });
+        org.junit.jupiter.api.Assertions.assertTrue(said.contains("NOT copied"), said);
+    }
 }

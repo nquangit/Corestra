@@ -893,6 +893,13 @@ public final class WatchPanel extends JPanel implements AutoCloseable, dev.nquan
         return isDirty();
     }
 
+    /** Ctrl+S in the drawer = the Save button; its message says what is wrong when nothing was stored. */
+    @Override
+    public boolean saveChanges() {
+        save();
+        return !isDirty();
+    }
+
     /** Told a note while the console polls ("polling 'x' every 5 s") and null when it stops. EDT. */
     public void setPollingListener(java.util.function.Consumer<String> listener) {
         console.setPollingListener(listener);

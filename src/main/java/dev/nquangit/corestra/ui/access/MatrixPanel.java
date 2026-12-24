@@ -550,9 +550,12 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                 error.setToolTipText(Tooltips.text(AccessDrawers.rootMessage(exception)));
             }
         });
+        boolean[] changed = {false};
+        AccessDrawers.watchChanges(options, () -> changed[0] = true);
         handle[0] = Drawer.open(this, new Drawer.Spec("Generate Matrix")
                 .header(step)
                 .body(body)
+                .draft("access.generate", () -> page[0] == 1 || page[0] == 0 && changed[0], "Discard these options and the preview? No row was added.")
                 .footerText("Rows are created disabled; no HTTP is sent")
                 .footerButtons(error, back, next));
     }
@@ -662,8 +665,12 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                 }
             }.execute();
         });
+        boolean[] changed = {false};
+        AccessDrawers.watchChanges(options, () -> changed[0] = true);
         handle[0] = Drawer.open(this, new Drawer.Spec("Run race · " + testCase.name())
                 .body(body)
+                .draft("access.race", () -> !finished[0] && (changed[0] || !run.isEnabled()),
+                        "Close this race? Its options are lost; a race already running goes on and its result lands in Results.")
                 .width(0.6, 420, 1000)
                 .footerText("Dry runs send no HTTP")
                 .footerButtons(error, back, run));

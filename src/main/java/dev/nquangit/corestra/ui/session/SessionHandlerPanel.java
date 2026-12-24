@@ -793,11 +793,18 @@ public final class SessionHandlerPanel extends JPanel {
                 Toast.error(saveButton, invalid.getMessage());
                 return;
             }
+            SessionProfile shown = profileList.getSelectedValue();
+            if (shown == null || !shown.id().equals(profile.id())) { // the drawer waited while another profile was opened
+                Toast.warn(saveButton, "Select \"" + profile.name() + "\" in the list first, then Save");
+                return;
+            }
             save.accept(entry);
             if (handle[0] != null) handle[0].dispose();
         });
-        handle[0] = Drawer.open(stateTable, new Drawer.Spec(title + " · " + profile.name())
-                .body(body).footerButtons(saveButton).footerText("Save applies it · Esc discards")
+        handle[0] = Drawer.open(stateTable, new Drawer.Spec(title + (current.key().isEmpty() ? "" : " · " + current.key()) + " · " + profile.name())
+                .body(body).footerButtons(saveButton).footerText("Nothing changes until Save")
+                .draft("session.state.value", () -> !key.getText().equals(current.key()) || !value.getText().equals(current.value())
+                        || bucket.getSelectedItem() != current.bucket() && profile.usesLinkedAuthProfile(), "Discard this value? It was not saved.")
                 .width(0.45, 420, 760));
     }
 

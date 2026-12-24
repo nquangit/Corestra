@@ -58,7 +58,13 @@ public final class AccessTestingPanel extends JPanel {
 
     private final AccessUiController controller;
     private final DefaultListModel<AccessSteps.Step> stepModel = new DefaultListModel<>();
-    private final JList<AccessSteps.Step> steps = new JList<>(stepModel);
+    private final JList<AccessSteps.Step> steps = new JList<>(stepModel) {
+        /** The empty space below the last step selects nothing (Swing would pick the last one). */
+        @Override public int locationToIndex(java.awt.Point point) {
+            int index = super.locationToIndex(point);
+            return index >= 0 && getCellBounds(index, index).contains(point) ? index : -1;
+        }
+    };
     private final Map<AccessSteps.Step, JPanel> pages = new EnumMap<>(AccessSteps.Step.class);
     private final Map<AccessSteps.Step, AccessSteps.Meta> metas = new EnumMap<>(AccessSteps.Step.class);
     private final CardLayout cards = new CardLayout();

@@ -99,6 +99,15 @@ public final class FlowExecutionLog {
         listeners.forEach(Runnable::run);
     }
 
+    /** Drops the entries of every other flow. */
+    public void retainFlows(java.util.Set<String> flowIds) {
+        synchronized (entries) {
+            entries.removeIf(entry -> !flowIds.contains(entry.flowId()));
+            payloadBytes = entries.stream().mapToLong(entry -> payloadSize(entry.request(), entry.response())).sum();
+        }
+        listeners.forEach(Runnable::run);
+    }
+
     /** Registers a change listener. */
     public void addListener(Runnable listener) {
         listeners.add(Objects.requireNonNull(listener, "listener"));

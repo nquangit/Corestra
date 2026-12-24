@@ -443,7 +443,6 @@ public final class CorestraBootstrap {
                     accessTestingPanel.refreshUi();
                     authenticationPanel.refreshUi();
                     sessionHandlerPanel.refreshProfiles();
-                    manualPanel.resetAllRuntime();
                 }, new ProjectDataMaintenanceService(api.persistence()), () -> {
                     if (accessUiController.isPlanRunning()) {
                         throw new IllegalStateException("Stop the active Access Testing plan before cleaning project data");
@@ -457,7 +456,7 @@ public final class CorestraBootstrap {
                 throw new IllegalStateException("Stop the active Access Testing plan before importing project data");
             }
             manualPanel.assertIdle();
-        });
+        }, manualPanel::resetRuntimeExcept);
         registry.registerCloseable(projectPanel);
         CorestraRootPanel rootPanel = new CorestraRootPanel(
                 flowisePanel, projectPanel, authenticationPanel, sessionHandlerPanel, accessTestingPanel, api);
@@ -747,7 +746,7 @@ public final class CorestraBootstrap {
                     upgrade.toByteArray().getBytes());
             dev.nquangit.corestra.ui.access.ActorTestShortcut.bringToFront(rootPanel);
             liveSockets.add(sockets);
-            dev.nquangit.corestra.ui.websocket.WebSocketActorsView.open(rootPanel, sockets, request, accessUiController::activeAuthProfiles,
+            dev.nquangit.corestra.ui.websocket.WebSocketActorsView.open(rootPanel.drawerAnchor(), sockets, request, accessUiController::activeAuthProfiles,
                     () -> liveSockets.remove(sockets));
         }));
         var shadowEngine = new dev.nquangit.corestra.shadow.ShadowEngine(shadowConfig, actorPreparer,

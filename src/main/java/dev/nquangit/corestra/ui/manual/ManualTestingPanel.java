@@ -1759,14 +1759,15 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         breakpointsByFlow.clear(); swapEventsByFlow.clear(); markStore.clear(); log.clear();
         controller.replaceAll(List.of()); controller.setActiveFlow(null); showVariables(Map.of()); showProgress();
     }
-    /** Drops all actor-specific continuation state after importing/replacing project configuration. */
-    public void resetAllRuntime() {
-        assertIdle(); states.clear(); progressByLane.clear(); runLanes.clear(); breakpointsByFlow.clear(); swapEventsByFlow.clear(); log.clear();
-        steps.setBreakpointGutter(true, this::isBreakpoint, this::toggleBreakpoint); showProgress();
-        boolean was = refreshing; refreshing = true;
-        try { restoreOptions(ManualRunOptions.defaults()); } finally { refreshing = was; }
-        showVariables(Map.of()); showResponse();
-        profileKeys.clear(); refreshLanes(); applyProfileVariables();
+    /** After an import or its undo: drops results, variables and breakpoints of every flow but those left as they were. */
+    public void resetRuntimeExcept(Set<String> unchangedFlows) {
+        assertIdle(); stashDisplayedLane();
+        for (var map : List.<Map<LaneKey, ?>>of(states, progressByLane, profileKeys)) map.keySet().removeIf(k -> !unchangedFlows.contains(k.flowId()));
+        runLanes.values().removeIf(k -> !unchangedFlows.contains(k.flowId()));
+        breakpointsByFlow.keySet().retainAll(unchangedFlows); swapEventsByFlow.keySet().retainAll(unchangedFlows);
+        log.retainFlows(unchangedFlows);
+        steps.setBreakpointGutter(true, this::isBreakpoint, this::toggleBreakpoint);
+        showLane(); showProgress(); showResponse();
     }
     private void status(String text) { status.setText(text); status.setCaretPosition(0); status.setToolTipText(Tooltips.text(text.length() > 140 ? text : null)); } // tooltip only when the line is likely cut
     private void error(RuntimeException e) { status(e.getMessage()); MessageDialogs.showMessageDialog(this, e.getMessage(), "Manual Testing", JOptionPane.ERROR_MESSAGE); }

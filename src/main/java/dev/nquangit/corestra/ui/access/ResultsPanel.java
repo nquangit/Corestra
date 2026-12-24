@@ -243,7 +243,7 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
             Toast.info(this, "Select a result first.");
             return;
         }
-        String markdown;
+        final String markdown;
         try {
             markdown = controller.savedFindingDraft(resultId)
                     .map(dev.nquangit.corestra.access.report.SavedFindingDraft::markdown)
@@ -263,8 +263,12 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
         JButton saveDraft = StyledButton.neutral("Save draft");
         JButton saveFile = StyledButton.neutral("Save to file…");
         copy.addActionListener(event -> {
-            Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(area.getText()), null);
-            Toast.success(this, "Finding draft copied");
+            try {
+                Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(area.getText()), null);
+                Toast.success(this, "Finding draft copied");
+            } catch (IllegalStateException busy) {
+                Toast.warn(this, "Clipboard is busy, try again");
+            }
         });
         saveDraft.addActionListener(event -> {
             try {
@@ -289,9 +293,13 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
         JPanel body = new JPanel(new BorderLayout());
         body.setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 12));
         body.add(new JScrollPane(area), BorderLayout.CENTER);
-        Drawer.open(this, new Drawer.Spec("Finding draft · " + names.getOrDefault(selectedTestCaseId(), "result"))
+        String finished = controller.results().stream().filter(result -> result.id().equals(resultId) && result.finishedAtEpochMillis() != 0)
+                .findFirst().map(result -> " · " + FINISHED.format(Instant.ofEpochMilli(result.finishedAtEpochMillis()))).orElse("");
+        Drawer.open(this, new Drawer.Spec("Finding draft · " + names.getOrDefault(selectedTestCaseId(), "result") + finished)
                 .body(body)
-                .footerText("Markdown; edits are kept only after Save draft")
+                .draft("access.finding", () -> !area.getText().equals(markdown) && controller.savedFindingDraft(resultId)
+                        .filter(saved -> saved.markdown().equals(area.getText())).isEmpty(), "Discard the edits not saved to this draft?")
+                .footerText("Markdown; Save draft keeps the edits with the result")
                 .footerButtons(error, retest.retestFinding(resultId, area), saveDraft, saveFile, copy));
     }
 

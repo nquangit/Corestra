@@ -131,6 +131,11 @@ public final class CorestraRootPanel extends JPanel {
         return rail == null || !rail.overlaying();
     }
 
+    /** Anchor for drawers that belong to no tab: inside the overlay host, so they are real drawers, not windows. */
+    public java.awt.Component drawerAnchor() {
+        return overlayHost;
+    }
+
     /** Closes every drawer, shown or stashed, without asking (extension unload). */
     public void closeDrawers() {
         if (javax.swing.SwingUtilities.isEventDispatchThread()) overlayHost.disposeAll();

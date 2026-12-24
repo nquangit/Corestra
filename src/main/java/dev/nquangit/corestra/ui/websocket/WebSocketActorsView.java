@@ -48,6 +48,8 @@ public final class WebSocketActorsView extends JPanel {
     private final JButton connect = StyledButton.primary("Connect");
     private final JButton send = StyledButton.success("Send to all");
     private final AtomicBoolean refreshQueued = new AtomicBoolean();
+    private List<ActorSockets.Lane> shownLanes;
+    private final List<Column> shown = new java.util.ArrayList<>();
 
     public WebSocketActorsView(ActorSockets sockets, ShadowRequest upgrade, Supplier<List<AuthProfile>> profiles) {
         super(new BorderLayout(0, 6));
@@ -93,16 +95,25 @@ public final class WebSocketActorsView extends JPanel {
         refresh();
     }
 
-    /** Opens the view in a drawer that stays across tabs; closing it closes the sockets, then runs {@code onClosed}. */
+    /** A socket is open, something was logged or a message is typed: closing would lose it. */
+    boolean inUse() {
+        return !message.getText().isBlank() || sockets.lanes().stream().anyMatch(lane -> lane.total() > 0
+                || lane.state() == ActorSockets.State.OPEN || lane.state() == ActorSockets.State.CONNECTING);
+    }
+
+    /**
+     * Opens the view in a drawer that stays across tabs. In use, it is set aside with its sockets open instead of
+     * closed; closing it (✕, asked first) closes the sockets, then runs {@code onClosed}.
+     */
     public static Drawer.Handle open(Component anchor, ActorSockets sockets, ShadowRequest upgrade, Supplier<List<AuthProfile>> profiles,
                                      Runnable onClosed) {
         WebSocketActorsView view = new WebSocketActorsView(sockets, upgrade, profiles);
         return Drawer.open(anchor, new Drawer.Spec("WebSocket as actors · " + upgrade.path()).body(view)
-                .key("websocket.actors").global(true).width(0.7, 560, 1400).onClosed(() -> {
+                .draft("websocket.actors", view::inUse, "Close the sockets and drop their messages?").global(true).width(0.7, 560, 1400).onClosed(() -> {
                     sockets.close();
                     onClosed.run();
                 })
-                .footerText("Closing this drawer closes the sockets"));
+                .footerText("A click outside or Esc keeps the sockets open (bring it back from the rail) · Close ends them"));
     }
 
     private void connect() {
@@ -158,32 +169,64 @@ public final class WebSocketActorsView extends JPanel {
     private void refresh() {
         List<ActorSockets.Lane> lanes = sockets.lanes();
         send.setEnabled(lanes.stream().anyMatch(lane -> lane.state() == ActorSockets.State.OPEN));
-        columns.removeAll();
-        if (lanes.isEmpty()) {
-            columns.add(new WrappedText("Tick actors and press Connect: one socket per actor opens here.", 420));
+        if (lanes != shownLanes) { // a new Connect; otherwise the logs keep their scroll position and selection
+            shownLanes = lanes;
+            shown.clear();
+            columns.removeAll();
+            if (lanes.isEmpty()) {
+                columns.add(new WrappedText("Tick actors and press Connect: one socket per actor opens here.", 420));
+            }
+            for (ActorSockets.Lane lane : lanes) {
+                Column column = new Column(lane);
+                shown.add(column);
+                columns.add(column);
+            }
+            columns.revalidate();
+            columns.repaint();
         }
-        for (ActorSockets.Lane lane : lanes) {
-            JPanel column = new JPanel(new BorderLayout(0, 2));
-            JLabel heading = new JLabel(lane.name() + " · " + label(lane.state()));
+        shown.forEach(Column::update);
+    }
+
+    /** One actor's state and log; new messages are appended. */
+    private static final class Column extends JPanel {
+        private final ActorSockets.Lane lane;
+        private final JLabel heading = new JLabel();
+        private final JTextArea log = new JTextArea();
+        private long logged;
+        private int lines;
+
+        Column(ActorSockets.Lane lane) {
+            super(new BorderLayout(0, 2));
+            this.lane = lane;
             heading.setFont(heading.getFont().deriveFont(Font.BOLD));
-            heading.setToolTipText(Tooltips.text(lane.detail()));
-            column.add(heading, BorderLayout.NORTH);
-            JTextArea log = new JTextArea();
+            add(heading, BorderLayout.NORTH);
+            log.setName("webSocketLog");
             log.setEditable(false);
             log.setLineWrap(true);
             log.setFont(new Font(Font.MONOSPACED, Font.PLAIN, log.getFont().getSize()));
-            StringBuilder text = new StringBuilder();
-            if (lane.state() == ActorSockets.State.FAILED) text.append(lane.detail()).append('\n');
-            for (ActorSockets.Message m : lane.messages()) {
-                text.append(TIME.format(m.at())).append(m.direction() == ActorSockets.Direction.SENT ? " → " : " ← ")
-                        .append(m.text()).append('\n');
-            }
-            log.setText(text.toString());
-            column.add(new JScrollPane(log), BorderLayout.CENTER);
-            columns.add(column);
+            add(new JScrollPane(log), BorderLayout.CENTER);
         }
-        columns.revalidate();
-        columns.repaint();
+
+        void update() {
+            heading.setText(lane.name() + " · " + label(lane.state()));
+            heading.setToolTipText(Tooltips.text(lane.detail()));
+            long total = lane.total();
+            if (total == logged) return;
+            List<ActorSockets.Message> kept = lane.messages();
+            int fresh = (int) Math.min(total - logged, kept.size());
+            boolean rebuild = lines + fresh > kept.size() + 500; // the lane dropped old messages: drop them here too
+            StringBuilder text = new StringBuilder();
+            for (ActorSockets.Message m : rebuild ? kept : kept.subList(kept.size() - fresh, kept.size())) {
+                text.append(TIME.format(m.at())).append(switch (m.direction()) {
+                    case SENT -> " → ";
+                    case RECEIVED -> " ← ";
+                    case NOTE -> " — ";
+                }).append(m.text()).append('\n');
+            }
+            if (rebuild) log.setText(text.toString()); else log.append(text.toString());
+            lines = rebuild ? kept.size() : lines + fresh;
+            logged = total;
+        }
     }
 
     private static String label(ActorSockets.State state) {

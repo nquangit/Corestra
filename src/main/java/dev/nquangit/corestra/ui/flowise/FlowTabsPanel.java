@@ -352,6 +352,7 @@ public final class FlowTabsPanel extends JTabbedPane {
         close.setContentAreaFilled(false);
         close.setBorderPainted(false);
         close.setFocusPainted(false);
+        close.setFocusable(false); // Tab must not stop on every ×, where Space would delete; the tab menu deletes too
         close.setMargin(new Insets(0, 4, 0, 0));
         close.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         Font cf = close.getFont();
