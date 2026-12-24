@@ -41,6 +41,13 @@ public record LastRunPreview(Optional<FlowExecutionLog.Entry> entry, String labe
         return new LastRunPreview(selected, selected.map(entry -> label(entry, zoneId)).orElse(NOT_RUN));
     }
 
+    /** What the editors show in place of a run that never happened. */
+    static String notRun(boolean sentPicked, boolean runPicked, boolean savedResponse) {
+        String response = savedResponse ? "the saved response" : "no response, none was saved";
+        return "Not run yet: showing " + (sentPicked && runPicked ? "the template and " + response
+                : sentPicked ? "the template" : response);
+    }
+
     private static boolean isRenderOnly(FlowExecutionLog.Entry entry) {
         return !entry.success()
                 && Objects.requireNonNullElse(entry.errorMessage(), "").startsWith(StepExecutor.RENDERED_MESSAGE);

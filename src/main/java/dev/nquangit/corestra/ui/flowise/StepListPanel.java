@@ -661,9 +661,13 @@ public final class StepListPanel extends JPanel {
             label.setForeground(UiPalette.Tone.BAD.foreground());
             label.setBackground(UiPalette.Tone.BAD.background());
         }
+        if (!live && record == null) { // saved with the request: not a result of a run here
+            label.setForeground(UiPalette.Tone.MUTED.foreground());
+            label.setBackground(UiPalette.Tone.MUTED.background());
+        }
         label.setPreferredSize(null);
         label.setMaximumSize(label.getPreferredSize());
-        label.setToolTipText(Tooltips.text(!live && record == null ? "Captured response: HTTP " + shown.statusCode() : progressTooltip(shown)
+        label.setToolTipText(Tooltips.text(!live && record == null ? "Saved response, not run yet: HTTP " + shown.statusCode() : progressTooltip(shown)
                 + (timed ? " · " + duration(record) : "")));
         return label;
     }

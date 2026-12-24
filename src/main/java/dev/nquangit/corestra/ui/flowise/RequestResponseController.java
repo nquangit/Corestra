@@ -125,6 +125,9 @@ public final class RequestResponseController {
         String lastRequest = lastRun.entry().map(FlowExecutionLog.Entry::request).orElse("");
         String lastResponse = lastRun.entry().map(FlowExecutionLog.Entry::response).orElse("");
         StoredRequestTemplate request = step == null ? null : step.requestTemplate();
+        // Never run: the stored messages instead of two blank editors; the label says which ones.
+        boolean showLastSent = this.showLastSent && lastRun.entry().isPresent();
+        boolean showLastRun = this.showLastRun && lastRun.entry().isPresent();
         HttpResponse captured = step == null ? null : workspaceController.getCapturedResponse(step.id());
         String raw = step == null ? null : step.lastResponseRaw();
         if (!initialized || displayedLastSent != showLastSent
@@ -151,7 +154,8 @@ public final class RequestResponseController {
         }
         displayedLastSent = showLastSent;
         displayedLastRun = showLastRun;
-        previewLabel.accept(lastRun.label());
+        previewLabel.accept(step == null || lastRun.entry().isPresent() ? lastRun.label()
+                : LastRunPreview.notRun(this.showLastSent, this.showLastRun, captured != null || (raw != null && !raw.isEmpty())));
         initialized = true;
     }
 

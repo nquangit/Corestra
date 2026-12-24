@@ -57,6 +57,28 @@ class FlowToolbarTest {
         assertTrue(toolbar.strict.isSelected());
     }
 
+    @Test void theRunStatusBelongsToTheFlowThatRan() {
+        var persistence = FlowisePerformanceTest.persistence();
+        var controller = new FlowWorkspaceController(new dev.nquangit.corestra.persistence.FlowRepository(persistence,
+                new dev.nquangit.corestra.persistence.FlowSerializer(), new dev.nquangit.corestra.persistence.PersistenceMigrationService()));
+        var a = FlowisePerformanceTest.flow("A"); var b = FlowisePerformanceTest.flow("B");
+        controller.addFlow(a); controller.addFlow(b); controller.setActiveFlow(a);
+        FlowToolbar toolbar = new FlowToolbar(controller, null, null, null, null);
+
+        toolbar.showResult("A", ExecutionResult.success("A", "A", List.of()));
+        assertTrue(toolbar.status.getText().matches("Last run: OK · \\d\\d:\\d\\d · 0 steps"), toolbar.status.getText());
+        controller.setActiveFlow(b);
+        assertFalse(toolbar.status.isVisible(), "B never ran");
+        controller.setActiveFlow(a);
+        assertTrue(toolbar.status.isVisible() && toolbar.status.getText().startsWith("Last run: OK"));
+    }
+
+    @Test void aStepThatNeverRanSaysWhatIsShownInstead() {
+        assertEquals("Not run yet: showing the template and the saved response", LastRunPreview.notRun(true, true, true));
+        assertEquals("Not run yet: showing the template", LastRunPreview.notRun(true, false, true));
+        assertEquals("Not run yet: showing no response, none was saved", LastRunPreview.notRun(false, true, false));
+    }
+
     @Test void renderIsShownAsRenderedNotAsAFailure() {
         var rendered = new dev.nquangit.corestra.flow.execution.FlowExecutionLog.Entry("r", "f", "F", "s", false,
                 dev.nquangit.corestra.flow.execution.StepExecutor.RENDERED_MESSAGE, 0, 0L, 0L, "GET / HTTP/1.1", "", null);
