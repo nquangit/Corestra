@@ -164,14 +164,13 @@ public final class RuleSummaryPanel extends JPanel {
         JPanel extractSection = buildSection(extractHeader, true, extractTable, this::suggestExtractRules, "No extract rules.");
         JPanel injectSection = buildSection(injectHeader, false, injectTable, this::suggestInjectRules, "No inject rules.");
 
-        // Equal preferred sizes → resetToPreferredSizes() places the divider in the middle;
-        // resizeWeight(0.5) keeps it 50/50 when the outer layout redistributes space.
+        // Equal preferred sizes → resetToPreferredSizes() places the divider in the middle.
         Dimension equalPref = new Dimension(100, 100);
         extractSection.setPreferredSize(equalPref);
         injectSection.setPreferredSize(equalPref);
 
-        splitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, injectSection, extractSection);
-        splitPane.setResizeWeight(0.5);
+        splitPane = new dev.nquangit.corestra.ui.component.ProportionalSplitPane(
+                JSplitPane.HORIZONTAL_SPLIT, injectSection, extractSection, 0.5);
         splitPane.setDividerSize(5);
         splitPane.setBorder(BorderFactory.createEmptyBorder());
         // Narrow (the Flowise left column): Inject over Extract, both stay visible and rows keep their width.

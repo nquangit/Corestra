@@ -126,6 +126,24 @@ class RuleSummaryPanelTest {
     }
 
     @Test
+    void aThemeChangeWhileSmallAndHiddenKeepsInjectAndExtractEven() throws Exception {
+        RuleSummaryPanel panel = new RuleSummaryPanel(new FlowWorkspaceController(repository()));
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            JSplitPane split = panel.splitPane;
+            split.setOrientation(JSplitPane.VERTICAL_SPLIT);
+            split.setSize(450, 400);
+            split.doLayout();
+            split.setDividerLocation(0.5);
+            split.doLayout();
+            split.paint(new java.awt.image.BufferedImage(450, 400, java.awt.image.BufferedImage.TYPE_INT_ARGB).createGraphics());
+            for (int height : new int[]{400, 60}) { split.setSize(450, height); split.doLayout(); }
+            javax.swing.SwingUtilities.updateComponentTreeUI(split); // not painted: its root tab is hidden
+            for (int height : new int[]{60, 400}) { split.setSize(450, height); split.doLayout(); }
+            assertEquals(split.getBottomComponent().getHeight(), split.getTopComponent().getHeight(), 4);
+        });
+    }
+
+    @Test
     void stacksInjectOverExtractWhenNarrow() throws Exception {
         RuleSummaryPanel panel = new RuleSummaryPanel(new FlowWorkspaceController(repository()));
         javax.swing.SwingUtilities.invokeAndWait(() -> panel.splitPane.setSize(450, 400));
