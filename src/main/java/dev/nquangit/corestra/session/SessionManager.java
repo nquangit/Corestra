@@ -760,6 +760,14 @@ public final class SessionManager {
         pwnFoxColours = Objects.requireNonNull(colours, "colours");
     }
 
+    private static final int MAX_SKIPPED_HOSTS = 50;
+    private final Map<String, java.util.Set<String>> pwnFoxSkipped = new ConcurrentHashMap<>();
+
+    /** Hosts a mapped colour's requests went to without its session since the extension loaded (at most 50). */
+    public List<String> pwnFoxSkippedHosts(String colour) {
+        return pwnFoxSkipped.getOrDefault(colour, java.util.Set.of()).stream().sorted().toList();
+    }
+
     /** What a request's PwnFox colour decides (see {@link #pwnFox}). */
     public enum PwnFoxKind {
         /** No colour, an unmapped one, or an explicit {@value #ACTOR_HEADER}: the normal selection runs. */
@@ -817,8 +825,14 @@ public final class SessionManager {
         }
         if (!context.burpInScope() && !profile.scope().matchesIgnoringHeaders(context)) {
             String host = context.host();
-            log(CorestraLog.Level.DEBUG, profile.name(), "PwnFox " + colour + " not mapped: " + host
-                    + " is outside Burp's target scope and the session's own conditions", () -> "");
+            // A container opens many third-party sites, so only the first host of a colour is a warning.
+            java.util.Set<String> hosts = pwnFoxSkipped.computeIfAbsent(colour, ignored -> ConcurrentHashMap.newKeySet());
+            boolean first = hosts.isEmpty();
+            if (hosts.size() < MAX_SKIPPED_HOSTS) hosts.add(host);
+            log(first ? CorestraLog.Level.WARN : CorestraLog.Level.DEBUG, profile.name(), "PwnFox " + colour + ": "
+                    + host + " got no session of '" + actor.name() + "', it is outside Burp's target scope and the session's own"
+                    + " conditions", () -> "If " + host + " is part of the test, add it to Burp's target scope, or give session '"
+                    + profile.name() + "' a Host condition. Session Handler > PwnFox colours… lists every such host.");
             return new PwnFoxChoice(PwnFoxKind.OUT_OF_SCOPE, colour, profile, "", context);
         }
         String archived = accessRepository.archivedReason(actor);

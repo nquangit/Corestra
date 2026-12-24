@@ -267,9 +267,12 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
                 error.setText(AccessDrawers.rootMessage(exception));
             }
         });
+        boolean[] changed = {false};
+        AccessDrawers.watchChanges(optionsPanel, () -> changed[0] = true);
         handle[0] = Drawer.open(this, new Drawer.Spec("Import Templates")
                 .header(step)
                 .body(body)
+                .draft("access.import", () -> changed[0] || preview[0] != null, "Discard this import? No template was saved.")
                 .footerText("Previewed before saving; no HTTP is sent")
                 .footerButtons(error, back, next));
     }

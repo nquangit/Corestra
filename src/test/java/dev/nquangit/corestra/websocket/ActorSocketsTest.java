@@ -92,6 +92,17 @@ class ActorSocketsTest {
     }
 
     @Test
+    void reconnectContinuesTheLogOfTheSameActor() {
+        ActorSockets sockets = sockets();
+        sockets.connect(UPGRADE, List.of("alice"));
+        sockets.send("one");
+        sockets.connect(UPGRADE, List.of("alice", "refused"));
+        assertEquals(List.of("one", "reconnected"), sockets.lanes().getFirst().messages().stream().map(ActorSockets.Message::text).toList());
+        assertEquals(2, sockets.lanes().getFirst().total());
+        assertEquals("not opened: upgrade refused: HTTP/1.1 403 Forbidden", sockets.lanes().get(1).messages().getFirst().text());
+    }
+
+    @Test
     void closingWhileConnectingClosesSocketsThatOpenAfterwards() {
         List<String> opened = new ArrayList<>();
         AtomicInteger closes = new AtomicInteger();

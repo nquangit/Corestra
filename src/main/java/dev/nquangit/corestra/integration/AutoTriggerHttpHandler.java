@@ -249,6 +249,8 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
 
                 try {
                     HttpRequest modified = processMatch(flow, steps, i, req, allHeaders, body, initiatingSession);
+                    noteSession(req, "changed by Auto Trigger '" + flow.name() + " › " + step.name() + "'"
+                            + replacedNote(flow, step, req), modified);
                     return RequestToBeSentAction.continueWith(modified);
                 } catch (TriggerInputException invalid) {
                     reportInputFailure(flow, step, req, invalid.getMessage(), null);
@@ -399,6 +401,50 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
         return request != null && request.hasHeader(ProxyPipelineHttpClient.MARKER_HEADER);
     }
 
+    /**
+     * Stops a request whose session would silently lose its sign-in to one of the step's rules, typically the captured
+     * {@code Authorization} chained from an earlier step. An Auth Profile picked in the trigger, or "replace", is the
+     * user's own choice.
+     */
+    private void requireSameUser(StepTriggerRule rule, FlowStep step, HttpRequestToBeSent req) {
+        CorestraSessionHttpHandler handler = sessionHandler;
+        if (handler == null || rule.inheritSession() || rule.replaceSession()
+                || !rule.inputBindings().authProfileId().isEmpty()) return;
+        handler.sessionWrites(req.messageId()).ifPresent(session -> {
+            List<String> replaced = session.replacedBy(step.injectRules());
+            if (!replaced.isEmpty()) throw new TriggerInputException("This request was prepared as '" + session.session()
+                    + "', but this step's rules would replace its " + String.join(", ", replaced)
+                    + ". To run the whole flow as that user, turn on Trigger > As whom > Use the session of the triggering request."
+                    + " If the other sign-in is intended, turn on Let this step's rules replace that session");
+        });
+    }
+
+    /** ", which replaced its Header Authorization" when the trigger was allowed to do that, else "". */
+    private String replacedNote(FlowDefinition flow, FlowStep step, HttpRequestToBeSent req) {
+        CorestraSessionHttpHandler handler = sessionHandler;
+        if (handler == null || step.triggerRule().inheritSession()) return "";
+        var excluded = step.triggerRule().inputBindings().excludedTargetRuleIds();
+        List<String> replaced = handler.sessionWrites(req.messageId()).map(session -> session.replacedBy(
+                dev.nquangit.corestra.flow.FlowStepEffective.of(flow, step).injectRules().stream()
+                        .filter(inject -> !excluded.contains(inject.id())).toList())).orElse(List.of());
+        return replaced.isEmpty() ? "" : ", which replaced its " + String.join(", ", replaced);
+    }
+
+    private void noteSession(HttpRequestToBeSent req, String what, HttpRequest sent) {
+        CorestraSessionHttpHandler handler = sessionHandler;
+        if (handler == null) return;
+        try {
+            handler.noteTrigger(req.messageId(), what, sent);
+        } catch (RuntimeException ignored) { /* The view must not affect live traffic. */ }
+    }
+
+    /** The live Session Handler, asked what it wrote into a request and told what a trigger made of it; null = none. */
+    public void setSessionHandler(CorestraSessionHttpHandler handler) {
+        this.sessionHandler = handler;
+    }
+
+    private volatile CorestraSessionHttpHandler sessionHandler;
+
     // ── Implementation ────────────────────────────────────────────────────────
 
     private HttpRequest processMatch(
@@ -420,6 +466,9 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
         flow = TriggerInputService.applyTargetExclusions(flow, matchedIndex, rule.inputBindings());
         steps = flow.steps();
         matchedStep = dev.nquangit.corestra.flow.FlowStepEffective.of(flow, steps.get(matchedIndex));
+
+        // Before any step runs: the stored steps would act, and this request leave, as another user than its session.
+        requireSameUser(rule, matchedStep, req);
 
         // Phase 1: run prerequisite steps with stored templates.
         RequestSessionCapture requestSession = null;
@@ -528,8 +577,9 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
      * Ends a stopped request: the tool that sent it gets a Corestra 503 with the reason instead of an empty tab.
      * Scanner and other extensions keep the drop: they would take the made-up response for the server's.
      */
-    private static RequestToBeSentAction stopped(FlowDefinition flow, FlowStep step, HttpRequestToBeSent req, String reason,
+    private RequestToBeSentAction stopped(FlowDefinition flow, FlowStep step, HttpRequestToBeSent req, String reason,
                                                  RuntimeException failure) {
+        noteSession(req, "stopped by Auto Trigger '" + flow.name() + " › " + step.name() + "': " + reason, null);
         try {
             ToolType tool = req.toolSource().toolType();
             if (tool == ToolType.SCANNER || tool == ToolType.EXTENSIONS) return RequestToBeSentAction.drop();

@@ -731,6 +731,7 @@ public final class RuleEditorDialog extends JDialog {
             boolean showVariable = !isStatic && !isInteractive;
             promptLabel.setVisible(!isAwsSigV4 && isInteractive); promptField.setVisible(!isAwsSigV4 && isInteractive);
             interactiveOptions.setVisible(!isAwsSigV4 && isInteractive);
+            sourceKeyLabel.setText(isTemplate ? "Variable to insert:" : "Variable key:");
             sourceKeyLabel.setVisible(!isAwsSigV4 && showVariable);
             sourceKeyCombo.setVisible(!isAwsSigV4 && showVariable);
             previewTitle.setVisible(!isAwsSigV4 && showVariable);
@@ -831,10 +832,10 @@ public final class RuleEditorDialog extends JDialog {
             JPanel basics = buildGridForm(new Object[][]{
                     {"Target:", inline(targetCombo, selectorField)},
                     {valueSourceLabel, valueSourceRow},
+                    {staticValueLabel, staticValueRow}, // before the key: in a template the key is only a helper
                     {sourceKeyLabel, sourceKeyCombo},
                     {promptLabel, promptField},
                     {interactiveOptionsSpacer, interactiveOptions},
-                    {staticValueLabel, staticValueRow},
                     {sigV4Spacer, sigV4Form},
                     {"Result:", resultLine.with(suggestRegexButton)},
                     {suggestSpacer, suggestStatus},
@@ -990,6 +991,12 @@ public final class RuleEditorDialog extends JDialog {
             String sourceKey = isVariable ? selectedVariableKey(sourceKeyCombo) : "";
             String staticVal = isVariable || srcType == InjectRule.ValueSourceType.INTERACTIVE ? "" : staticValueField.getText();
 
+            if (srcType == InjectRule.ValueSourceType.TEMPLATE && staticVal.isEmpty()) {
+                String picked = selectedVariableKey(sourceKeyCombo);
+                errorLabel.setText("The value template is empty" + (picked.isEmpty() ? ". Example: Bearer {{auth.token}}"
+                        : ": press Insert selected variable to use {{" + picked + "}}"));
+                return;
+            }
             if (isVariable && sourceKey.isEmpty()) {
                 errorLabel.setText("Variable key must not be empty.");
                 return;

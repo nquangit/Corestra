@@ -63,6 +63,7 @@ class PwnFoxColoursTest {
         SessionManager.PwnFoxChoice thirdParty = manager.pwnFox(request("cdn.thirdparty", false, "X-PwnFox-Color: green"));
         assertEquals(SessionManager.PwnFoxKind.OUT_OF_SCOPE, thirdParty.kind());
         assertEquals(List.of(), thirdParty.context().headers());
+        assertEquals(List.of("cdn.thirdparty"), manager.pwnFoxSkippedHosts("green"), "the dialog names the hosts that got no session");
 
         SessionProfile hostScoped = manager.useForLiveTraffic("admin", LiveTrafficScope.LOGIN_FLOW_HOSTS, List.of("app.example"));
         SessionManager.PwnFoxChoice ownHost = manager.pwnFox(request("app.example", false, "X-PwnFox-Color: green"));

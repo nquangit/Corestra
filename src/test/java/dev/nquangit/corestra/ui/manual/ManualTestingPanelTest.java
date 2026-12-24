@@ -448,6 +448,16 @@ class ManualTestingPanelTest {
             panel.updateLane(withProfiles(withMode(lane(0),ManualRunOptions.Mode.NONE),"a2",""));
             assertEquals(Map.of("mine","x","credentials.username","bob"),table());});
     }
+    @Test void profileValuesFollowAChangeUnlessTheUserEditedThem() throws Exception {
+        accessRepo.saveAuthProfile(new dev.nquangit.corestra.auth.AuthProfile("a1","Alice","","manual",Map.of("username","alice","tenant","t1"),null,true));
+        SwingUtilities.invokeAndWait(()->{copy();panel.updateLane(withProfiles(lane(0),"a1",""));
+            var vars=field("variables",DefaultTableModel.class);
+            for(int i=0;i<vars.getRowCount();i++)if("credentials.tenant".equals(vars.getValueAt(i,0)))vars.setValueAt("mine",i,1);});
+        accessRepo.saveAuthProfile(new dev.nquangit.corestra.auth.AuthProfile("a1","Alice","","manual",Map.of("username","alice2","tenant","t2"),null,true));
+        panel.authStateChanged();
+        SwingUtilities.invokeAndWait(()->{});
+        SwingUtilities.invokeAndWait(()->assertEquals(Map.of("credentials.username","alice2","credentials.tenant","mine"),table()));
+    }
     @Test void copyVariablesCopiesDataButNotIdentity() throws Exception {
         SwingUtilities.invokeAndWait(()->{twoLanes();var vars=field("variables",DefaultTableModel.class);
             vars.addRow(new String[]{"objectId","7"});vars.addRow(new String[]{"credentials.username","alice"});
@@ -462,7 +472,20 @@ class ManualTestingPanelTest {
         SwingUtilities.invokeAndWait(()->{
             assertEquals(2,sends.get(),"the step ran once per actor");
             assertEquals(0,field("runMode",JComboBox.class).getSelectedIndex(),"every actor");
-            selectLane(1);assertEquals("7",table().get("objectId"));assertNull(table().get("credentials.username"),"identity is not copied");});
+            assertTrue(field("status",JTextField.class).getText().contains("objectId of"),field("status",JTextField.class).getText());
+            selectLane(1);assertNull(table().get("objectId"),"lent for that send only");assertNull(table().get("credentials.username"),"identity is not copied");});
+    }
+    @Test void anUnfinishedVariableRowDoesNotKeepOldResultsAfterAnImport() throws Exception {
+        SwingUtilities.invokeAndWait(()->{twoLanes();invokeRun(0);});
+        waitIdle();
+        SwingUtilities.invokeAndWait(()->{
+            assertFalse(panel.laneResults(manual.activeFlow().id()).isEmpty());
+            var vars=field("variables",DefaultTableModel.class);
+            vars.addRow(new String[]{"a","1"});vars.addRow(new String[]{"a","2"});
+            panel.resetRuntimeExcept(java.util.Set.of());
+            assertTrue(panel.laneResults(manual.activeFlow().id()).values().stream().allMatch(Map::isEmpty));
+            assertNull(table().get("a"));
+            assertTrue(field("status",JTextField.class).getText().contains("dropped"),field("status",JTextField.class).getText());});
     }
     @Test void invalidLaneSetIsRejectedAndNotStored() throws Exception {
         SwingUtilities.invokeAndWait(()->{twoLanes();String before=saved.get(ManualLaneStore.STORAGE_KEY);

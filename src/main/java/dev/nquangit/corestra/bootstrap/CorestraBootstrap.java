@@ -435,6 +435,7 @@ public final class CorestraBootstrap {
                 responses -> api.comparer().sendToComparer(responses.stream()
                         .map(burp.api.montoya.core.ByteArray::byteArray).toArray(burp.api.montoya.core.ByteArray[]::new)));
         manualPanel.setThrottleStatus(hostThrottle::status);
+        sessionManager.addProfileChangeListener(event -> manualPanel.authStateChanged());
         registry.registerCloseable(manualPanel);
         ProjectPanel projectPanel = new ProjectPanel(controller, metadataRepo, projectSerializer,
                 settingsRepo, accessRepository, sessionProfileRepository, () -> {
@@ -443,7 +444,6 @@ public final class CorestraBootstrap {
                     accessTestingPanel.refreshUi();
                     authenticationPanel.refreshUi();
                     sessionHandlerPanel.refreshProfiles();
-                    manualPanel.resetAllRuntime();
                 }, new ProjectDataMaintenanceService(api.persistence()), () -> {
                     if (accessUiController.isPlanRunning()) {
                         throw new IllegalStateException("Stop the active Access Testing plan before cleaning project data");
@@ -457,7 +457,7 @@ public final class CorestraBootstrap {
                 throw new IllegalStateException("Stop the active Access Testing plan before importing project data");
             }
             manualPanel.assertIdle();
-        });
+        }, manualPanel::resetRuntimeExcept);
         registry.registerCloseable(projectPanel);
         CorestraRootPanel rootPanel = new CorestraRootPanel(
                 flowisePanel, projectPanel, authenticationPanel, sessionHandlerPanel, accessTestingPanel, api);
@@ -709,6 +709,7 @@ public final class CorestraBootstrap {
                 controller::flows, flowEngine, extractionService, injectionService, sessionBindings,
                 new dev.nquangit.corestra.integration.TriggerInputService(accessRepository::profileSnapshot, Clock.systemUTC()),
                 ignored -> { }, trafficOrigin); // Auto Trigger reports to CorestraLog itself
+        autoTriggerHttpHandler.setSessionHandler(sessionHttpHandler);
         registry.registerCloseable(autoTriggerHttpHandler);
         // The Watch coordinator wraps Auto Trigger (never register both): BEFORE runs ahead of
         // trigger prerequisites and AFTER runs once downstream steps and aggregation are done.
@@ -746,7 +747,7 @@ public final class CorestraBootstrap {
                     upgrade.toByteArray().getBytes());
             dev.nquangit.corestra.ui.access.ActorTestShortcut.bringToFront(rootPanel);
             liveSockets.add(sockets);
-            dev.nquangit.corestra.ui.websocket.WebSocketActorsView.open(rootPanel, sockets, request, accessUiController::activeAuthProfiles,
+            dev.nquangit.corestra.ui.websocket.WebSocketActorsView.open(rootPanel.drawerAnchor(), sockets, request, accessUiController::activeAuthProfiles,
                     () -> liveSockets.remove(sockets));
         }));
         var shadowEngine = new dev.nquangit.corestra.shadow.ShadowEngine(shadowConfig, actorPreparer,

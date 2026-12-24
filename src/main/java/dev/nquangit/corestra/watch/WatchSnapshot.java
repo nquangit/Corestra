@@ -119,6 +119,14 @@ public record WatchSnapshot(long capturedAtMillis, int probeStatusCode, Map<Stri
         return values.isEmpty() && !errors.isEmpty();
     }
 
+    /** End of the error for a list that was read and has no elements. */
+    public static final String NO_ELEMENTS = "items path matched no elements";
+
+    /** Nothing could be read. A list read as empty (the last item was just removed) is an answer, not a failure. */
+    public boolean unread() {
+        return failed() && (probeStatusCode >= 400 || !errors.stream().allMatch(error -> error.endsWith(NO_ELEMENTS)));
+    }
+
     /**
      * One observed value.
      *

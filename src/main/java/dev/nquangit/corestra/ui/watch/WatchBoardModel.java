@@ -132,10 +132,10 @@ final class WatchBoardModel {
             String now = "";
             if (later != null) {
                 WatchSnapshot laterAfter = WatchRuns.part(later.result().after(), account.id());
-                String laterValue = WatchRuns.cell(observation, laterAfter, laterAfter).after();
-                if (laterAfter != null && !laterValue.equals(cell.after())) now = laterValue;
+                WatchRuns.Cell read = WatchRuns.cell(observation, laterAfter, laterAfter);
+                if (laterAfter != null && !read.after().equals(cell.after())) now = read.unknown() ? WatchRuns.NOT_READ : read.after();
             }
-            changed |= !cell.zero();
+            changed |= !cell.zero() && !cell.unknown();
             lines.add(new Line(account.name(), account.triggering(), cell.after(), cell.zero() ? "=" : cell.change(),
                     cell.tone(), now));
         }

@@ -396,21 +396,16 @@ public final class StepListPanel extends JPanel {
         if (presentation == Presentation.FLOWISE) return buildLineRow(step, index, dark, listBg);
         boolean selected = step.id().equals(selectedStepId);
 
-        JPanel row = selectableRow(selected, new BorderLayout(8, 0));
-
-        row.setBackground(listBg);
+        Font base = UIManager.getFont("Label.font");
         ManualRunProgress.Status progress = progressOf(step);
+        StepRow row = new StepRow(selected, marker(index, progress, null, base), 8);
+        row.setBackground(listBg);
         if (progress != null) {
             row.setBackground(tint(progress, listBg, true)); row.putClientProperty("executionState", progress.state());
             row.setToolTipText(Tooltips.text(progressTooltip(progress)));
         }
         // Progress tints describe unselected rows; selection must always take precedence.
         if (selected) row.setBackground(UiPalette.selectionBackground());
-        row.setOpaque(true);
-        row.setBorder(BorderFactory.createCompoundBorder(
-                ThemeBorder.hairline(0, 0, 1, 0),
-                BorderFactory.createEmptyBorder(6, 8, 6, 7)));
-        Font base = UIManager.getFont("Label.font");
         int height = Math.max(44, row.getFontMetrics(base == null ? row.getFont() : base).getHeight() * 2 + 12);
         row.setMinimumSize(new java.awt.Dimension(0, height));
         row.setPreferredSize(new java.awt.Dimension(260, height));
@@ -516,9 +511,9 @@ public final class StepListPanel extends JPanel {
             leftPanel.add(leftControls, BorderLayout.NORTH);
         }
 
-        row.add(leftPanel,  BorderLayout.WEST);
         row.add(textBlock,  BorderLayout.CENTER);
         row.add(eastPanel,  BorderLayout.EAST);
+        row.finish(leftPanel);
 
         // ── Interaction: click to select + drag to reorder + right-click menu ─
         // enableBox and removeBtn are excluded: each handles its own events via its own listener.
@@ -529,23 +524,20 @@ public final class StepListPanel extends JPanel {
     }
 
     /**
-     * Flowise row, two lines like Manual Testing: [breakpoint] check box | position · name · last status (code · ms) | ×
+     * Flowise row, two lines like Manual Testing: number | [breakpoint] check box | name · last status (code · ms) | ×
      * over method pill (fixed width) · host/path · E/I/⑂ If/⚡ badges. Notes and rule counts are in the tooltip.
      */
     private JPanel buildLineRow(FlowStep step, int index, boolean dark, Color listBg) {
         boolean selected = step.id().equals(selectedStepId);
-        JPanel row = selectableRow(selected, new BorderLayout(6, 0));
+        Font base = UIManager.getFont("Label.font");
         ManualRunProgress.Status progress = progressOf(step);
+        StepExecutionRecord record = lastRecord(step);
+        StepRow row = new StepRow(selected, marker(index, progress, record, base), 6);
         row.setBackground(selected ? UiPalette.selectionBackground() : progress == null ? listBg : tint(progress, listBg, false));
         if (progress != null) row.putClientProperty("executionState", progress.state());
-        row.setOpaque(true);
-        row.setBorder(BorderFactory.createCompoundBorder(ThemeBorder.hairline(0, 0, 1, 0),
-                BorderFactory.createEmptyBorder(6, 8, 6, 7)));
-        Font base = UIManager.getFont("Label.font");
 
         StoredRequestTemplate tmpl = step.requestTemplate();
         String method = methodOf(tmpl);
-        StepExecutionRecord record = lastRecord(step);
         String tooltip = rowTooltip(step, method, endpointSummary(tmpl), progress, record);
         row.setToolTipText(Tooltips.text(tooltip));
 
@@ -559,18 +551,12 @@ public final class StepListPanel extends JPanel {
         left.setOpaque(false);
         left.add(controls, BorderLayout.NORTH);
 
-        // Line 1: position · name · status.
-        JLabel position = new JLabel(Integer.toString(index + 1));
-        position.setName("stepPosition");
-        position.setForeground(UiPalette.muted());
-        if (base != null) position.setFont(base.deriveFont(base.getSize2D() - 1f));
-        position.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 5));
+        // Line 1: name · status.
         JLabel nameLabel = nameLabel(step, selected, dark, base, 0);
         nameLabel.setToolTipText(Tooltips.text(tooltip));
         JPanel title = new JPanel(new BorderLayout(6, 0));
         title.setOpaque(false);
         title.setMinimumSize(new java.awt.Dimension(0, nameLabel.getPreferredSize().height));
-        title.add(position, BorderLayout.WEST);
         title.add(nameLabel, BorderLayout.CENTER);
         JLabel status = lineStatusBadge(step, progress, record, dark, base);
         if (status != null) title.add(status, BorderLayout.EAST);
@@ -637,9 +623,9 @@ public final class StepListPanel extends JPanel {
         right.setOpaque(false);
         right.add(removeBtn, BorderLayout.NORTH);
 
-        row.add(left, BorderLayout.WEST);
         row.add(textBlock, BorderLayout.CENTER);
         row.add(right, BorderLayout.EAST);
+        row.finish(left);
         java.awt.Insets in = row.getInsets();
         int height = Math.max(44, textBlock.getPreferredSize().height + in.top + in.bottom);
         row.setMinimumSize(new java.awt.Dimension(0, height));
@@ -675,9 +661,13 @@ public final class StepListPanel extends JPanel {
             label.setForeground(UiPalette.Tone.BAD.foreground());
             label.setBackground(UiPalette.Tone.BAD.background());
         }
+        if (!live && record == null) { // saved with the request: not a result of a run here
+            label.setForeground(UiPalette.Tone.MUTED.foreground());
+            label.setBackground(UiPalette.Tone.MUTED.background());
+        }
         label.setPreferredSize(null);
         label.setMaximumSize(label.getPreferredSize());
-        label.setToolTipText(Tooltips.text(!live && record == null ? "Captured response: HTTP " + shown.statusCode() : progressTooltip(shown)
+        label.setToolTipText(Tooltips.text(!live && record == null ? "Saved response, not run yet: HTTP " + shown.statusCode() : progressTooltip(shown)
                 + (timed ? " · " + duration(record) : "")));
         return label;
     }
@@ -723,20 +713,116 @@ public final class StepListPanel extends JPanel {
         };
     }
 
-    private static JPanel selectableRow(boolean selected, java.awt.LayoutManager layout) {
-        return new JPanel(layout) {
-            @Override protected void paintComponent(Graphics g) {
-                super.paintComponent(g);
-                if (selected) {
-                    // Keep selection visible when the editor owns focus and across progress updates.
-                    Graphics2D g2 = (Graphics2D) g.create();
-                    g2.setColor(UiPalette.selectionBar());
-                    g2.fillRect(0, 0, 4, getHeight());
-                    g2.drawRect(0, 0, getWidth() - 1, getHeight() - 2);
-                    g2.dispose();
-                }
+    /** One step row: hover tint, the line joining the numbered markers into a timeline, and the selection frame. */
+    static final class StepRow extends JPanel {
+        private final boolean selected;
+        private final StepMarker marker;
+        private final MouseAdapter hoverListener = new MouseAdapter() {
+            @Override public void mouseEntered(MouseEvent e) { setHover(true); }
+            @Override public void mouseExited(MouseEvent e) {
+                // Moving between children leaves one and enters the next: only leaving the row ends the hover.
+                if (!contains(SwingUtilities.convertPoint(e.getComponent(), e.getPoint(), StepRow.this))) setHover(false);
             }
         };
+        private boolean hover;
+
+        StepRow(boolean selected, StepMarker marker, int gap) {
+            super(new BorderLayout(gap, 0));
+            this.selected = selected;
+            this.marker = marker;
+            setOpaque(true);
+            setBorder(BorderFactory.createEmptyBorder(6, 10, 7, 7));
+        }
+
+        /** Puts the marker left of {@code controls}; call once every child is in the row. */
+        void finish(JComponent controls) {
+            JPanel west = new JPanel(new BorderLayout(6, 0));
+            west.setOpaque(false);
+            west.add(marker, BorderLayout.WEST);
+            west.add(controls, BorderLayout.CENTER);
+            add(west, BorderLayout.WEST);
+            installOnTree(this, hoverListener, Set.of());
+        }
+
+        /** Whether the × is painted: only on the row the pointer is on, and on the selected one. */
+        boolean showsRemove() { return hover || selected; }
+
+        private void setHover(boolean value) {
+            if (hover == value) return;
+            hover = value;
+            repaint();
+        }
+
+        @Override protected void paintComponent(Graphics graphics) {
+            super.paintComponent(graphics);
+            Graphics2D g = (Graphics2D) graphics.create();
+            if (hover && !selected) {
+                g.setColor(UiPalette.shade(getBackground(), 0.05f));
+                g.fillRect(0, 0, getWidth(), getHeight());
+            }
+            Point centre = SwingUtilities.convertPoint(marker, marker.getWidth() / 2, marker.getHeight() / 2, this);
+            g.setColor(UiPalette.line());
+            if (!marker.first) g.fillRect(centre.x - 1, 0, 2, centre.y);
+            if (!marker.last) g.fillRect(centre.x - 1, centre.y, 2, getHeight() - centre.y);
+            if (selected) {
+                // Keep selection visible when the editor owns focus and across progress updates.
+                g.setColor(UiPalette.selectionBar());
+                g.fillRect(0, 0, 4, getHeight());
+                g.drawRect(0, 0, getWidth() - 1, getHeight() - 1);
+            }
+            g.dispose();
+        }
+    }
+
+    /** Step number in a disc coloured by the step's last result ({@code null} tone = no result yet). */
+    static final class StepMarker extends JLabel {
+        private static final int SIZE = 20;
+        final UiPalette.Tone tone;
+        private final boolean first, last;
+
+        StepMarker(int index, int count, UiPalette.Tone tone, Font base) {
+            super(Integer.toString(index + 1), SwingConstants.CENTER);
+            this.tone = tone;
+            first = index == 0;
+            last = index == count - 1;
+            setName("stepPosition");
+            // Not UiPalette.muted(): that is too dim on the dark selected row.
+            setForeground((tone == null ? UiPalette.Tone.MUTED : tone).foreground());
+            if (base != null) setFont(base.deriveFont(Font.BOLD, base.getSize2D() - 2f));
+            int height = Math.max(SIZE, getFontMetrics(getFont()).getHeight() + 2);
+            setPreferredSize(new Dimension(Math.max(height, getFontMetrics(getFont()).stringWidth(getText()) + 10), height));
+        }
+
+        @Override protected void paintComponent(Graphics graphics) {
+            Graphics2D g = (Graphics2D) graphics.create();
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            int height = getPreferredSize().height, y = (getHeight() - height) / 2;
+            g.setColor(tone == null ? UiPalette.surface() : tone.background());
+            g.fillRoundRect(0, y, getWidth() - 1, height - 1, height, height);
+            g.setColor(tone == null ? UiPalette.line() : tone.foreground());
+            g.drawRoundRect(0, y, getWidth() - 1, height - 1, height, height);
+            g.dispose();
+            super.paintComponent(graphics);
+        }
+    }
+
+    /** Colour of the step's number: the live run, else its last run in this flow; {@code null} before any run. */
+    private static UiPalette.Tone markerTone(ManualRunProgress.Status progress, StepExecutionRecord record) {
+        if (progress != null) {
+            switch (progress.state()) {
+                case RUNNING -> { return UiPalette.Tone.WARN; }
+                case COMPLETED -> { return statusTone(progress.statusCode()); }
+                case FAILED -> { return UiPalette.Tone.BAD; }
+                case STOPPED -> { return UiPalette.Tone.MUTED; }
+                default -> { }
+            }
+        }
+        if (record == null) return null;
+        return record.success() ? statusTone(record.responseStatusCode()) : UiPalette.Tone.BAD;
+    }
+
+    private StepMarker marker(int index, ManualRunProgress.Status progress, StepExecutionRecord record, Font base) {
+        return new StepMarker(index, controller.activeFlow().steps().size(), markerTone(progress, record), base);
     }
 
     private JCheckBox enableBox(FlowStep step) {
@@ -766,7 +852,11 @@ public final class StepListPanel extends JPanel {
 
     private JLabel removeButton(FlowStep step, Font base) {
         // Excluded from the row's selection/drag listener.
-        JLabel removeBtn = new JLabel("×");
+        JLabel removeBtn = new JLabel("×") {
+            @Override protected void paintComponent(Graphics g) {
+                if (SwingUtilities.getAncestorOfClass(StepRow.class, this) instanceof StepRow row && row.showsRemove()) super.paintComponent(g);
+            }
+        };
         Color removeFg = UiPalette.muted();
         removeBtn.setForeground(removeFg);
         removeBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));

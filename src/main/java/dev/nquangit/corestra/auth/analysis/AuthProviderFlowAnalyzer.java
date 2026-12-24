@@ -106,6 +106,12 @@ public final class AuthProviderFlowAnalyzer {
         liveResendRisk(provider.targetRetryPolicy(), provider.liveResend()).ifPresent(detail ->
                 issues.add(new AuthProviderFlowIssue(Severity.WARNING, LIVE_RESEND_RISK_TITLE, detail)));
 
+        if (reloginNeverTriggers(provider.targetRetryPolicy(), provider.failureRules())) {
+            issues.add(new AuthProviderFlowIssue(Severity.WARNING, "Re-login never triggers: no failure rule",
+                    "Target retry is on, but no enabled failure rule says what a lost session looks like. "
+                            + "Add one under Failure & retry; Status 401 is the usual one."));
+        }
+
         List<AuthInjectionSuggestion> suggestions = suggestions(outputs);
         return new AuthProviderFlowAnalysis(outputs, List.copyOf(requiredInputs), suggestions, issues);
     }
@@ -131,6 +137,12 @@ public final class AuthProviderFlowAnalyzer {
                             }));
         }
         return keys;
+    }
+
+    /** Re-login is on, but no enabled failure rule judges target responses, so nothing ever starts it. */
+    public static boolean reloginNeverTriggers(AuthRetryPolicy retry, List<dev.nquangit.corestra.auth.AuthFailureRule> rules) {
+        return retry != null && retry != AuthRetryPolicy.NO_RETRY && rules.stream().noneMatch(rule -> rule.enabled()
+                && rule.options().appliesTo() != dev.nquangit.corestra.auth.AuthRuleScope.AUTH_FLOW);
     }
 
     /**

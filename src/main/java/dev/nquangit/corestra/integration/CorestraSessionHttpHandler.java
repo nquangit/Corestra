@@ -860,7 +860,7 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
             pruneExpired();
             requestMarkers.put(messageId, new SessionRequestMarker(
                     plan.profileId(), plan.authenticationGeneration(), context.toolTypeName(), clock.millis(),
-                    capture ? new SessionRequestSession(plan, context) : null, before));
+                    capture ? new SessionRequestSession(plan, context) : null, before, plan.rules()));
             while (requestMarkers.size() > pendingLimit) {
                 requestMarkers.remove(requestMarkers.keySet().iterator().next());
             }
@@ -873,7 +873,7 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
         SessionRequestMarker marker = requestMarkers.get(messageId);
         if (closed || marker == null || marker.session() == null) return Optional.empty();
         requestMarkers.put(messageId, new SessionRequestMarker(marker.profileId(), marker.authenticationGeneration(),
-                marker.toolTypeName(), marker.createdAtMillis(), null, marker.before()));
+                marker.toolTypeName(), marker.createdAtMillis(), null, marker.before(), marker.rules()));
         return Optional.of(marker.session());
     }
 
@@ -881,6 +881,24 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
     public synchronized Optional<String> sessionProfileId(int messageId) {
         SessionRequestMarker marker = requestMarkers.get(messageId);
         return closed || marker == null ? Optional.empty() : Optional.of(marker.profileId());
+    }
+
+    /** What the session wrote into the live request {@code messageId}; empty when no session was applied. */
+    Optional<SessionWrites> sessionWrites(int messageId) {
+        SessionRequestMarker marker;
+        synchronized (this) { marker = closed ? null : requestMarkers.get(messageId); }
+        return marker == null ? Optional.empty() : Optional.of(SessionWrites.of(profileName(marker.profileId()), marker.rules()));
+    }
+
+    /**
+     * Auto Trigger changed or stopped this request after its session was applied: "Why this session" must show what
+     * really went out. {@code sent} = the request as sent, null when it was stopped.
+     */
+    void noteTrigger(int messageId, String what, HttpRequest sent) {
+        SessionDecisions log = decisions;
+        if (log == null) return;
+        byte[] bytes = sent == null ? null : SessionDecisions.capped(sent::toByteArray);
+        log.update(messageId, entry -> entry.withOutcome(sent == null ? what : entry.outcome() + "; " + what, bytes));
     }
 
     private synchronized SessionRequestMarker takeGeneration(int messageId) {
@@ -912,7 +930,7 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
 
     private record SessionRequestMarker(String profileId, long authenticationGeneration,
                                         String toolTypeName, long createdAtMillis, SessionRequestSession session,
-                                        BeforeSession before) {
+                                        BeforeSession before, List<InjectRule> rules) {
     }
 
     /**

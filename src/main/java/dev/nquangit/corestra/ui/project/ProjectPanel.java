@@ -829,8 +829,17 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
     private Runnable manualIdleCheck = () -> { };
 
     /** Includes isolated manual drafts in project import/export and checks that no manual send is active. */
-    public void configureManualWorkspace(FlowWorkspaceController controller, Runnable idleCheck) {
+    public void configureManualWorkspace(FlowWorkspaceController controller, Runnable idleCheck,
+                                         java.util.function.Consumer<java.util.Set<String>> afterWrite) {
         manualController = Objects.requireNonNull(controller); manualIdleCheck = Objects.requireNonNull(idleCheck);
+        manualAfterWrite = Objects.requireNonNull(afterWrite);
+    }
+
+    /** Told the manual flows an import or undo left as they were: only those keep their results. */
+    private java.util.function.Consumer<java.util.Set<String>> manualAfterWrite = unchanged -> { };
+
+    private List<FlowDefinition> manualFlows() {
+        return manualController == null ? List.of() : manualController.flows();
     }
 
     private WatchRepository watchRepository;
@@ -937,7 +946,8 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
     private void previewAndApply(String title, String origin, ProjectSerializer.ParsedProject parsed) {
         ProjectDocument local = currentDocument();
         ImportPreviewPanel preview = new ImportPreviewPanel(origin, parsed,
-                modes -> importService.plan(parsed, local, modes));
+                modes -> importService.plan(parsed, local, modes), importService.lastImport(undoStore)
+                .map(point -> DATE_FORMAT.format(new Date(point.atMillis()))).orElse(null));
         if (!FormDialogs.showForm(this, preview, title, "import.preview")) return;
         ProjectImportService.Plan plan = preview.plan();
         if (plan == null) {
@@ -945,12 +955,13 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
             return;
         }
         if (plan.changed().isEmpty() || !idle()) return;
+        List<FlowDefinition> manualBefore = manualFlows();
         try {
             importService.apply(plan, workspace, undoStore);
         } catch (RuntimeException failed) {
             showError(failed.getMessage());
         } finally {
-            afterImportWrite();
+            afterImportWrite(manualBefore);
         }
     }
 
@@ -964,12 +975,13 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
         if (MessageDialogs.showConfirmDialog(this, "Put back " + sections + " as they were before the import of "
                         + DATE_FORMAT.format(new Date(point.get().atMillis())) + "? Changes made since then in those sections are lost.",
                 "Undo last import", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.OK_OPTION) return;
+        List<FlowDefinition> manualBefore = manualFlows();
         try {
             importService.undo(workspace, undoStore);
         } catch (RuntimeException failed) {
             showError(failed.getMessage());
         } finally {
-            afterImportWrite();
+            afterImportWrite(manualBefore);
         }
     }
 
@@ -984,13 +996,15 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
         }
     }
 
-    private void afterImportWrite() {
+    private void afterImportWrite(List<FlowDefinition> manualBefore) {
         currentSettings = settingsRepo.load();
         refreshSettingsControls();
         touchProject();
         refreshStats();
         refreshRecovered();
         accessRefreshCallback.run();
+        manualAfterWrite.accept(manualFlows().stream().filter(manualBefore::contains).map(FlowDefinition::id)
+                .collect(java.util.stream.Collectors.toSet()));
     }
 
     private void showUndo(java.util.Optional<ProjectImportService.UndoPoint> point) {

@@ -380,7 +380,8 @@ final class WatchBoard extends JPanel implements Scrollable {
         }
 
         private static String left(WatchBoardModel.Line line) {
-            return (line.triggering() ? "➜ " : "") + (line.account().isEmpty() ? "" : line.account() + " ") + line.value();
+            return (line.triggering() ? "➜ " : "") + (line.account().isEmpty() ? "" : line.account() + " ") + line.value()
+                    + (line.now().isEmpty() ? "" : " · now " + line.now());
         }
 
         private List<BigDecimal> spark(int line) {

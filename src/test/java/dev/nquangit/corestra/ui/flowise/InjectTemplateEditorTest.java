@@ -49,6 +49,19 @@ class InjectTemplateEditorTest {
     }
 
     @Test
+    void anEmptyTemplateIsNotSaved() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            AtomicReference<InjectRule> saved = new AtomicReference<>();
+            JPanel form = RuleEditorDialog.buildInjectForm(null, null, new InjectRule("bearer", "Bearer", true, InjectRule.Target.REQUEST_HEADER,
+                    "Authorization", InjectRule.ValueSourceType.TEMPLATE, "", "{{token}}", InjectRule.WriteStrategy.OVERWRITE), null, saved::set);
+            ((JTextField) named(form, "injectInlineValue")).setText("");
+            button(form, "OK").doClick();
+            assertNull(saved.get());
+            assertTrue(((JLabel) named(form, "injectValidationError")).getText().contains("template is empty"));
+        });
+    }
+
+    @Test
     void bearerShortcutPreservesTrailingSpaceThroughTransformInputParsing() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             JTextArea chain = new JTextArea("trim");

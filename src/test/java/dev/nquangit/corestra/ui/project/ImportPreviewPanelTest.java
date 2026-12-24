@@ -24,7 +24,7 @@ class ImportPreviewPanelTest {
         ProjectDocument local = new ProjectDocument(1, ProjectMetadata.createNew(), List.of());
         ProjectImportService service = new ProjectImportService(serializer);
 
-        ImportPreviewPanel panel = new ImportPreviewPanel("flows.json", parsed, modes -> service.plan(parsed, local, modes));
+        ImportPreviewPanel panel = new ImportPreviewPanel("flows.json", parsed, modes -> service.plan(parsed, local, modes), null);
 
         assertEquals(Mode.MERGE, panel.modes().get(ProjectSection.FLOWS));
         assertEquals(Mode.KEEP, panel.modes().get(ProjectSection.ACCESS));

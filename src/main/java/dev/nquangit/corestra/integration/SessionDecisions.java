@@ -57,6 +57,12 @@ public final class SessionDecisions {
                     value, sent, response, status);
         }
 
+        /** The request as a later handler left it, or stopped it ({@code finalRequest} null). */
+        public Decision withOutcome(String value, byte[] finalRequest) {
+            return new Decision(seq, at, messageId, tool, request, host, profile, selected, why, value, rules, skipped,
+                    relogin, finalRequest, response, status);
+        }
+
         public Decision withResponse(byte[] value, int statusCode) {
             return new Decision(seq, at, messageId, tool, request, host, profile, selected, why, outcome, rules, skipped,
                     relogin, sent, value, statusCode);

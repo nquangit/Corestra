@@ -67,6 +67,12 @@ final class FlowToolbar extends JPanel {
     final StyledButton status = StyledButton.ghost("");
     private final java.util.function.BiConsumer<String, Map<String, ManualRunProgress.Status>> progressSink;
     private String failedStepId;
+    /** What the status says per flow id (runtime only), so a flow never shows the result of another one. */
+    private final Map<String, Outcome> outcomes = new java.util.HashMap<>();
+    private String statusFlowId;
+    private String runningFlowId;
+
+    private record Outcome(String text, String tooltip, boolean bad, String stepId) { }
     private SwingWorker<ExecutionResult, Void> running;
     private volatile boolean stopRequested;
     private final Object workerLock = new Object();
@@ -258,11 +264,11 @@ final class FlowToolbar extends JPanel {
     }
 
     /** A run that reports step progress to the sink it is given. */
-    private interface Run {
+    interface Run {
         ExecutionResult call(java.util.function.Consumer<StepExecutionProgress> progress) throws Exception;
     }
 
-    private void execute(Run task, ManualRunProgress progress, String runningStatus) {
+    void execute(Run task, ManualRunProgress progress, String runningStatus) {
         String flowId = controller.activeFlow().id();
         progressSink.accept(flowId, progress.snapshot());
         stopRequested = false;
@@ -286,44 +292,48 @@ final class FlowToolbar extends JPanel {
                 try {
                     ExecutionResult result = get();
                     controller.setLastExecutionResult(result);
-                    if (stopped) showStatus("Stopped", result.failureMessage(), false, null);
-                    else showResult(result);
+                    if (stopped) showStatus(flowId, "Stopped", result.failureMessage(), false, null);
+                    else showResult(flowId, result);
                 } catch (Exception failure) {
                     Throwable cause = failure.getCause() == null ? failure : failure.getCause();
-                    if (stopped) showStatus("Stopped", cause.getMessage(), false, null);
+                    if (stopped) showStatus(flowId, "Stopped", cause.getMessage(), false, null);
                     else {
-                        showStatus("Execution failed", cause.getMessage(), true, null);
+                        showStatus(flowId, "Execution failed", cause.getMessage(), true, null);
                         Toast.error(FlowToolbar.this, "Execution failed: " + cause.getMessage());
                     }
                 } finally {
                     running = null;
+                    paintStatus(); // the open flow may be another one, still saying "Running"
                     // After the queued progress events, so a late event cannot repaint a finished run.
                     SwingUtilities.invokeLater(() -> {
                         progress.finish(stopped);
                         progressSink.accept(flowId, progress.snapshot());
                     });
-                    setRunning(false, null);
+                    updateButtons();
                 }
             }
         };
-        setRunning(true, runningStatus);
+        runningFlowId = flowId;
+        showStatus(flowId, runningStatus, null, false, null);
+        updateButtons();
         running.execute();
     }
 
-    /** "Last run: OK · reason" or "Failed at step: message" (clickable: selects the failed step). */
-    private void showResult(ExecutionResult result) {
+    /** "Last run: OK · 22:03 · 3 steps · reason" or "Failed at step: message" (clickable: selects the failed step). */
+    void showResult(String flowId, ExecutionResult result) {
         if (result.success()) {
             String reason = completionText(result.completionReason());
-            showStatus("Last run: OK" + (reason.isEmpty() ? "" : " · " + reason), result.flowName(), false, null);
+            int steps = result.stepRecords().size();
+            showStatus(flowId, "Last run: OK · " + java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+                    + " · " + steps + (steps == 1 ? " step" : " steps") + (reason.isEmpty() ? "" : " · " + reason), result.flowName(), false, null);
             return;
         }
         StepExecutionRecord failed = result.stepRecords().stream().filter(record -> !record.success()).reduce((a, b) -> b)
                 .orElse(result.stepRecords().isEmpty() ? null : result.stepRecords().getLast());
         String message = java.util.Objects.requireNonNullElse(result.failureMessage(), "failed");
-        FlowDefinition active = controller.activeFlow();
-        String where = failed == null || active == null || !active.id().equals(result.flowId()) ? ""
-                : " at " + FlowLabels.stepLabel(active, failed.stepId());
-        showStatus(ChooserPopup.clip("Failed" + where + ": " + message.replaceAll("\\R", " "), 90),
+        FlowDefinition ran = controller.flows().stream().filter(flow -> flow.id().equals(result.flowId())).findFirst().orElse(null);
+        String where = failed == null || ran == null ? "" : " at " + FlowLabels.stepLabel(ran, failed.stepId());
+        showStatus(flowId, ChooserPopup.clip("Failed" + where + ": " + message.replaceAll("\\R", " "), 90),
                 message + (failed == null ? "" : " · click to select the step"), true,
                 failed == null ? null : failed.stepId());
     }
@@ -334,10 +344,26 @@ final class FlowToolbar extends JPanel {
         return reason.strip().toLowerCase(java.util.Locale.ROOT).replace('_', ' ');
     }
 
-    private void showStatus(String text, String tooltip, boolean bad, String stepId) {
+    private void showStatus(String flowId, String text, String tooltip, boolean bad, String stepId) {
+        outcomes.put(flowId, new Outcome(text, tooltip, bad, stepId));
+        paintStatus();
+    }
+
+    /** The run in progress, whichever flow is open, else the last result of the open flow; nothing when it never ran. */
+    private void paintStatus() {
+        FlowDefinition active = controller.activeFlow();
+        String activeId = active == null ? null : active.id();
+        Outcome shown = outcomes.get(activeId);
+        if (running != null && !Objects.equals(activeId, runningFlowId)) {
+            String name = controller.flows().stream().filter(flow -> flow.id().equals(runningFlowId)).findFirst()
+                    .map(FlowDefinition::name).orElse("another flow");
+            shown = new Outcome("Running ‘" + ChooserPopup.clip(name, 40) + "’…", "Another flow is running; Stop ends it", false, null);
+        }
+        if (shown == null) shown = new Outcome("", null, false, null);
+        String text = shown.text(), stepId = shown.stepId();
         status.setText(text);
-        status.setToolTipText(Tooltips.text(tooltip));
-        status.setDanger(bad);
+        status.setToolTipText(Tooltips.text(shown.tooltip()));
+        status.setDanger(shown.bad());
         failedStepId = stepId;
         status.setEnabled(true);
         status.setCursor(java.awt.Cursor.getPredefinedCursor(stepId == null ? java.awt.Cursor.DEFAULT_CURSOR : java.awt.Cursor.HAND_CURSOR));
@@ -355,12 +381,7 @@ final class FlowToolbar extends JPanel {
         if (running == null || stopRequested) return;
         stopRequested = true;
         synchronized (workerLock) { if (worker != null) worker.interrupt(); }
-        showStatus("Stopping…", "Waiting for the request in flight to end", false, null);
-        updateButtons();
-    }
-
-    private void setRunning(boolean busy, String runningStatus) {
-        if (busy) showStatus(runningStatus, null, false, null);
+        showStatus(runningFlowId, "Stopping…", "Waiting for the request in flight to end", false, null);
         updateButtons();
     }
 
@@ -372,6 +393,8 @@ final class FlowToolbar extends JPanel {
             strict.setSelected(activeId != null && strictByFlow.getOrDefault(activeId, false));
             strictFlowId = activeId;
         }
+        if (!Objects.equals(activeId, statusFlowId) || running != null) paintStatus();
+        statusFlowId = activeId;
         boolean busy = running != null;
         boolean canRun = !busy && controller.flowEngine() != null && controller.activeFlow() != null;
         boolean hasStep = selectedStepOf(controller.activeFlow()) != null;

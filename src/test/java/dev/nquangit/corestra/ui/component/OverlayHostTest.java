@@ -465,6 +465,41 @@ class OverlayHostTest {
         h.dispose();
     }
 
+    @Test
+    void theBringBackKeyOpensADrawerWaitingBehindAClosedOne() throws Exception {
+        Drawer.Handle edited = Drawer.open(anchor, new Drawer.Spec("Edit row").body(new JLabel()).key("t.edit").dirty(() -> true));
+        Drawer.open(anchor, new Drawer.Spec("Other").body(new JLabel())).dispose();
+        settle();
+        assertTrue(edited.isStashed());
+        host.getActionMap().get("corestra.overlay.stash").actionPerformed(null);
+        assertFalse(edited.isStashed(), "it did nothing: no current drawer");
+        host.getActionMap().get("corestra.overlay.stash").actionPerformed(null);
+        assertTrue(edited.isStashed(), "and hides it again");
+        edited.dispose();
+    }
+
+    @Test
+    void escOutsideAPinnedDrawerLeavesItOpen() {
+        Drawer.Handle handle = Drawer.open(anchor, new Drawer.Spec("Side").body(new JLabel()));
+        assertTrue(host.getActionMap().get("corestra.overlay.close").isEnabled());
+        host.setPinned(live(handle), true);
+        assertFalse(host.getActionMap().get("corestra.overlay.close").isEnabled(), "focus is in the content, not in the drawer");
+        handle.dispose();
+    }
+
+    @Test
+    void aDraftIsSetAsideInsteadOfLost() {
+        boolean[] typed = {false};
+        Drawer.Handle handle = Drawer.open(anchor, new Drawer.Spec("Draft").body(new JLabel()).draft("t.draft", () -> typed[0], "Discard?"));
+        typed[0] = true;
+        host.outsideClick(press(first));
+        assertTrue(handle.isOpen() && handle.isStashed());
+        host.restoreStashed();
+        typed[0] = false;
+        host.outsideClick(press(first));
+        assertFalse(handle.isOpen(), "nothing typed: closes");
+    }
+
     private static java.awt.event.MouseEvent press(Component source) {
         return new java.awt.event.MouseEvent(source, java.awt.event.MouseEvent.MOUSE_PRESSED, 0, 0, 1, 1, 1, false);
     }
