@@ -53,7 +53,7 @@ class ThemeCoordinatorTest {
         assertTrue(plain.isFocusable());
         assertInstanceOf(FakeBurpTheme.Renderer.class, plain.getCellRenderer()); // default renderer: Burp's look wins
         assertSame(ownCombo, combo.getRenderer());
-        assertFalse(combo.isFocusable()); // Burp style kept where nothing breaks
+        assertTrue(combo.isFocusable(), "Tab and the arrow keys need a focusable combo");
         assertEquals(28, table.getRowHeight());
         assertSame(mono, log.getFont());
         assertEquals(Font.DIALOG, defaultArea.getFont().getFamily());
@@ -62,20 +62,28 @@ class ThemeCoordinatorTest {
     @Test
     void corestraMayStillChangeItsOwnComponents() {
         JList<String> list = new JList<>();
+        JComboBox<String> combo = new JComboBox<>();
         JTable table = new JTable();
         table.setRowHeight(28);
         JPanel root = new JPanel();
         root.add(list);
+        root.add(combo);
         root.add(table);
         ThemeCoordinator.keepCorestraUi(root);
 
         ListCellRenderer<Object> replaced = new DefaultListCellRenderer();
         list.setCellRenderer(replaced);
         list.setFocusable(false);
+        combo.setFocusable(false);
         table.setRowHeight(18);
 
         assertSame(replaced, list.getCellRenderer());
         assertFalse(list.isFocusable());
+        assertFalse(combo.isFocusable());
+
+        FakeBurpTheme.apply(root);
+
+        assertFalse(combo.isFocusable(), "unfocusable by Corestra's choice stays so after theming");
         assertEquals(18, table.getRowHeight());
     }
 

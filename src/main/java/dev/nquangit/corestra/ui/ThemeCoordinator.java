@@ -55,8 +55,8 @@ public final class ThemeCoordinator {
 
     /**
      * Burp's theming (Burp 2025, {@code burp.zzzzZun_Customizer}) walks the tree now and on every theme change and,
-     * besides colours, overwrites things Corestra relies on: list/combo renderers ({@code new burp.Zvh1()}), JList
-     * focusability (false: Delete/Enter/Ctrl+C/Alt+arrows stop working), JTextArea fonts (monospace lost) and JTable
+     * besides colours, overwrites things Corestra relies on: list/combo renderers ({@code new burp.Zvh1()}), JList and
+     * JComboBox focusability (false: Tab, arrows, Enter, Delete, Ctrl+C stop working), JTextArea fonts (monospace lost) and JTable
      * row heights. Each component below {@code root}, and any added later, gets a guard that undoes such a change when
      * Burp's own code made it and the old value was Corestra's. Everything else Burp themes is kept.
      */
@@ -72,6 +72,7 @@ public final class ThemeCoordinator {
                 @SuppressWarnings("unchecked") JComboBox<Object> c = (JComboBox<Object>) combo;
                 undoBurp(c, "renderer", (old, now) -> !(old instanceof UIResource),
                         old -> c.setRenderer((ListCellRenderer<Object>) old));
+                undoBurp(c, "focusable", (old, now) -> Boolean.TRUE.equals(old), old -> c.setFocusable(true));
             } else if (component instanceof JTable table) {
                 dev.nquangit.corestra.ui.component.SwitchCells.install(table);
                 undoBurp(table, "rowHeight", (old, now) -> old instanceof Integer o && now instanceof Integer n && o > n,
