@@ -172,11 +172,12 @@ class WatchPanelTest {
         onEdt(() -> panel.set(new WatchPanel(repository, null, null, engine)));
         onEdt(() -> {
             WatchPanel p = panel.get();
+            var read = new dev.nquangit.corestra.watch.WatchSnapshot(1, 200, java.util.Map.of(), List.of(), "");
             var contexts = new dev.nquangit.corestra.watch.WatchProbeContexts();
             p.setContextSources(contexts, null, lane -> lane);
             for (String path : List.of("/first", "/second", "/third")) {
                 p.showResult(new dev.nquangit.corestra.watch.WatchResult("w1", "Transfer w1",
-                                dev.nquangit.corestra.watch.WatchResult.Status.NO_CHANGE, List.of(), true, 0, null, null, List.of()),
+                                dev.nquangit.corestra.watch.WatchResult.Status.NO_CHANGE, List.of(), true, 0, read, read, List.of()),
                         "Repeater", new WatchResultHistory.Trigger("POST https://bank.test" + path, null, java.util.Map.of()));
             }
             assertEquals("POST https://bank.test/third", p.runViews().shownRun().trigger().summary(), "newest request");
@@ -188,14 +189,14 @@ class WatchPanelTest {
 
             contexts.remember("w1", java.util.Map.of(), List.of(), "Repeater"); // as the Repeater handler does before the result
             p.showResult(new dev.nquangit.corestra.watch.WatchResult("w1", "Transfer w1",
-                            dev.nquangit.corestra.watch.WatchResult.Status.NO_CHANGE, List.of(), true, 0, null, null, List.of()),
+                            dev.nquangit.corestra.watch.WatchResult.Status.NO_CHANGE, List.of(), true, 0, read, read, List.of()),
                     "Repeater", new WatchResultHistory.Trigger("POST https://bank.test/third", null, java.util.Map.of()));
             assertFalse(p.console().statusText().startsWith("No live request"), "seen in Burp: stayed after 5 matches");
 
             p.resultsTable().setRowSelectionInterval(3, 3); // the user picks the oldest
             assertEquals("POST https://bank.test/first", p.runViews().shownRun().trigger().summary());
             p.showResult(new dev.nquangit.corestra.watch.WatchResult("w1", "Transfer w1",
-                            dev.nquangit.corestra.watch.WatchResult.Status.NO_CHANGE, List.of(), true, 0, null, null, List.of()),
+                            dev.nquangit.corestra.watch.WatchResult.Status.NO_CHANGE, List.of(), true, 0, read, read, List.of()),
                     "Repeater", new WatchResultHistory.Trigger("POST https://bank.test/fourth", null, java.util.Map.of()));
             assertEquals("POST https://bank.test/first", p.runViews().shownRun().trigger().summary(), "a pick stays put");
             p.close();
