@@ -13,6 +13,7 @@ import dev.nquangit.corestra.flow.execution.FlowEngine;
 import dev.nquangit.corestra.flow.rule.InjectRule;
 import dev.nquangit.corestra.http.extract.ExtractionService;
 import dev.nquangit.corestra.http.inject.InjectionService;
+import dev.nquangit.corestra.manual.ManualLaneRunner;
 import dev.nquangit.corestra.manual.ManualRunOptions;
 import dev.nquangit.corestra.manual.ManualSessionHttpClient;
 import dev.nquangit.corestra.manual.ManualTestRunner;
@@ -94,14 +95,29 @@ class NamedActorSendTest {
         assertEquals("captured", sent.getFirst().headerValue("Authorization"));
     }
 
-    @Test void anAutoTriggerPrerequisiteStopsTheLiveRequestInsteadOfRunningAsTheCapturedUser() {
+    @Test void anAutoTriggerPrerequisiteFailsWithTheErrorThatStopsTheLiveRequest() {
         FlowDefinition flow = flow("X-Corestra-User: Bob");
         try (AutoTriggerHttpHandler trigger = new AutoTriggerHttpHandler(List::of, flowise, extraction, injection)) {
             SessionBindingException stopped = assertThrows(SessionBindingException.class, () -> trigger.runStepRange(
                     flow, flow.steps(), 0, 1, ExecutionContext.start("run", flow.id(), Map.of(), 1)));
             assertTrue(stopped.getMessage().contains(REASON), stopped.getMessage());
+            assertFalse(stopped.getMessage().contains("Bound"), "nothing was bound: " + stopped.getMessage());
         }
         assertTrue(sent.isEmpty());
+    }
+
+    @Test void aBreakpointRenderSaysWhyInsteadOfShowingTheCapturedUsersRequest() {
+        var selector = new SessionSelectionService(manager, SessionSelectionConfig::disabled, (c, o, t) -> Optional.empty());
+        var transport = new ManualSessionHttpClient(target, manager, selector, injection);
+        var lanes = new ManualLaneRunner(new ManualTestRunner(new FlowEngine(extraction, injection, transport), transport));
+        var lane = new ManualLaneRunner.Lane("a", Map.of(), ManualTestRunner.State.empty(),
+                new ManualRunOptions(ManualRunOptions.Mode.SCOPED, "", "REPEATER", List.of()));
+        FlowDefinition flow = flow("X-Corestra-User: Bob");
+        var pause = new ManualLaneRunner.Pause(flow, 0, flow.steps().getFirst(),
+                List.of(new ManualLaneRunner.LaneSnapshot(lane, "run", null)));
+        var refused = assertThrows(IllegalStateException.class, () -> lanes.render(pause,
+                ManualLaneRunner.Decision.of(ManualLaneRunner.Action.CONTINUE), "a", new AtomicBoolean()));
+        assertTrue(refused.getMessage().contains(REASON), refused.getMessage());
     }
 
     private ExecutionResult run(FlowDefinition flow) {

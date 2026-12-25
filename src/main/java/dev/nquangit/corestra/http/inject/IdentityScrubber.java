@@ -144,7 +144,7 @@ public final class IdentityScrubber {
                 "Cookies: " + (extraCookies.isEmpty() ? "" : String.join(", ", new java.util.TreeSet<>(extraCookies)) + ", plus ")
                         + "any named like session, sid, token, auth, jwt, remember, login, and the login cookies of ASP.NET (.ASPXAUTH,"
                         + " .AspNetCore.Cookies, .AspNet.ApplicationCookie), SharePoint/WIF (FedAuth, rtFa), WebSphere (LtpaToken),"
-                        + " SAP (MYSAPSSO2) and WordPress (CSRF/XSRF cookies are kept)");
+                        + " SAP (MYSAPSSO2) and WordPress (wordpress_logged_in_*, wordpress_sec_*) (CSRF/XSRF cookies are kept)");
     }
 
     /** A live request without identity material: its request line (query), header lines and body. */

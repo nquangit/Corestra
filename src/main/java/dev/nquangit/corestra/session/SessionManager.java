@@ -1613,8 +1613,11 @@ public final class SessionManager {
                 .anyMatch(rule -> rule.enabled() && rule.allowsTool(context.toolTypeName()))
                 || provider != null && provider.injectionRules().stream().anyMatch(rule -> rule.enabled() && liveLocation(rule.location()))
                 || actor != null && (!actor.state().headers().isEmpty() || !actor.state().cookies().isEmpty());
-        if (rules.isEmpty()) return ExistingSessionAssessment.unavailable(state,
-                hasConfiguredRule ? "injection rule has no value" : "no injection rule for this tool");
+        if (rules.stream().allMatch(rule -> rule.id().equals(AuthInjectionRuleRenderer.STRIP_CAPTURED_IDENTITY_ID))) {
+            boolean onlyOldRules = provider != null && provider.injectionRules().stream().anyMatch(rule -> rule.enabled());
+            return ExistingSessionAssessment.unavailable(state, hasConfiguredRule ? "injection rule has no value"
+                    : "no injection rule for this tool" + (onlyOldRules ? " (the provider's Body/Path rules are not applied)" : ""));
+        }
         if (rules.stream().anyMatch(rule -> rule.staticValue().isBlank())) {
             return ExistingSessionAssessment.unavailable(state, "injection rule has no value");
         }

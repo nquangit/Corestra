@@ -116,6 +116,19 @@ class AuthProviderLiveFeaturesTest {
     }
 
     @Test
+    void aProviderWithOnlyOldRulesNeverSendsAStrippedRequestAsThatUser() {
+        AuthProvider base = LinkedSessionAuthTest.provider();
+        AuthProvider onlyOld = new AuthProvider(base.id(), base.name(), "", true, base.loginFlowId(), "", "", List.of(
+                new AuthInjectionRule("j", "Json", true, AuthInjectionLocation.BODY_JSON, "t", "{{auth.accessToken}}", AuthInjectionMode.OVERRIDE)),
+                List.of(), List.of(), base.fallbackPolicy(), base.targetRetryPolicy(), base.stateTtlSeconds());
+        SessionManager manager = setup(onlyOld.withLiveResend(onlyOld.liveResend().withStripCapturedIdentity(true)),
+                Map.of(), Map.of("accessToken", "alice"));
+
+        assertTrue(org.junit.jupiter.api.Assertions.assertThrows(SessionBindingException.class, () ->
+                manager.prepareBoundSession("proxy-user", LinkedSessionAuthTest.context())).getMessage().contains("no injection rule"));
+    }
+
+    @Test
     void aLiveRuleWithoutValueStillBlocksABoundSession() {
         AuthInjectionRule missing = new AuthInjectionRule("h", "Header", true, AuthInjectionLocation.HEADER, "X-T",
                 "{{auth.absent}}", AuthInjectionMode.OVERRIDE);
