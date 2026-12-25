@@ -30,6 +30,8 @@ class FlowisePerformanceTest {
   static int created, requests, responses, writes, reads;
   static long readChars, writtenChars;
   static Map<String,String> store = new HashMap<>();
+  /** True = the project store refuses every write; whoever sets it resets it. */
+  static boolean storeFull;
   static Object value(Method m) {
     Class<?> c=m.getReturnType();
     if(c==void.class)return null;
@@ -54,7 +56,7 @@ class FlowisePerformanceTest {
   static Persistence persistence(){
     PersistedObject data=mock(PersistedObject.class,(p,m,a)->switch(m.getName()){
       case "getString"->{reads++;String s=store.get(a[0]);if(s!=null)readChars+=s.length();yield s;}
-      case "setString"->{writes++;writtenChars+=((String)a[1]).length();store.put((String)a[0],(String)a[1]);yield null;}
+      case "setString"->{if(storeFull)throw new IllegalStateException("project file is full");writes++;writtenChars+=((String)a[1]).length();store.put((String)a[0],(String)a[1]);yield null;}
       case "deleteString"->{store.remove(a[0]);yield null;}
       case "stringKeys"->{ assertFalse(SwingUtilities.isEventDispatchThread()); yield Set.copyOf(store.keySet()); }
       default->value(m);
