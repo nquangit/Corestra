@@ -41,6 +41,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 /**
  * Compact keyboard-first picker shown at the pointer: a title, a filter field (type to narrow), and
@@ -253,7 +254,12 @@ public final class ChooserPopup {
         JScrollPane scroll = new JScrollPane(list, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED,
                 ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         scroll.setBorder(BorderFactory.createEmptyBorder());
-        int rowHeight = render(new Row(current.getFirst().getFirst(), null), false).getPreferredSize().height;
+        // One size for every row, so a filter key never measures them; the tallest of a header, a plain and a bold row.
+        int rowHeight = Stream.of(new Row(null, "Ag"), new Row(new Option("Ag", "Ag", false, false, null), null),
+                        new Row(new Option("Ag", "Ag", true, false, null), null))
+                .mapToInt(row -> render(row, false).getPreferredSize().height).max().orElseThrow();
+        list.setFixedCellHeight(rowHeight);
+        list.setFixedCellWidth(1); // the list is as wide as the popup; longer names end in "…"
         int width = Math.max(340, Math.min(560, widest(flatten(current.getFirst(), null)) + 40));
         int maxHeight = (int) (GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds().height * 0.6);
 
@@ -264,7 +270,7 @@ public final class ChooserPopup {
             List<Option> level = level(current.getFirst(), path);
             List<Row> visible = rows(level, search.getText());
             model.clear();
-            visible.forEach(model::addElement);
+            model.addAll(visible); // one event: row by row, each one moved the selection and measured every row again
             int first = -1;
             for (int i = 0; i < model.size() && first < 0; i++) if (model.get(i).pickable()) first = i;
             for (int i = 0; i < model.size() && first < 0; i++) if (model.get(i).header() == null) first = i;
