@@ -476,7 +476,11 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                 ? null
                 : MatrixRowFormModel.from(existing));
         AccessDrawers.editor(this, existing == null ? "Add Matrix Row" : "Edit " + existing.name(), null,
-                form.sections(), () -> controller.saveTestCase(existing == null ? "" : existing.id(), form.toModel()),
+                form.sections(), () -> existing == null ? java.util.Optional.empty() : controller.testCases().stream()
+                        .filter(row -> row.id().equals(existing.id())).findFirst()
+                        .map(row -> MatrixRowFormModel.from(row).toTestCase(row.id(), row.flowId(), row.targetStepId(),
+                                RunStatus.PENDING, 0L)), // a run is no edit
+                () -> controller.saveTestCase(existing == null ? "" : existing.id(), form.toModel()),
                 this::refresh);
     }
 

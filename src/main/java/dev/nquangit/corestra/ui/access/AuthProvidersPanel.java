@@ -210,7 +210,8 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
     }
 
     /** Saves {@code provider} with only Enabled changed; enabling is refused while its Flow Contract has errors (as the drawer). */
-    static AuthProvider saveEnabled(AccessUiController controller, AuthProvider provider, boolean enabled) {
+    static AuthProvider saveEnabled(AccessUiController controller, AuthProvider listed, boolean enabled) {
+        AuthProvider provider = controller.authProvider(listed.id()).orElse(listed); // the card may show an older record
         if (enabled && new AuthProviderFlowAnalyzer().analyze(provider, controller.flows()).hasErrors()) {
             throw new IllegalStateException("its Flow Contract has blocking errors (open it, see Contract)");
         }
@@ -280,33 +281,38 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
         AuthProviderFormPanel form = new AuthProviderFormPanel(initial, controller.flows(),
                 controller.canUpdateFlows() ? controller::updateFlow : null);
         String[] savedId = {existing == null ? "" : existing.id()};
-        // Baseline = what is stored; for a new provider the form as opened, so closing it untouched creates nothing.
-        AuthProvider[] stored = {existing != null ? existing : snapshot(form, "")};
+        // Compared with the form as opened, so closing an untouched new provider creates nothing.
+        RecordBase<AuthProvider> base = new RecordBase<>("Auth Provider", AuthProvider.class,
+                provider -> controller.authProvider(provider.id()), existing, snapshot(form, savedId[0]));
         RecordDrawer[] drawer = new RecordDrawer[1];
         drawer[0] = new RecordDrawer(controller, () -> {
             AuthProvider now = snapshot(form, savedId[0]);
-            return now == null || !now.withArchived(stored[0].archived()).equals(stored[0]);
-        }, () -> {
+            return now == null || !now.equals(base.loaded());
+        }, anyway -> {
             try {
                 AuthProviderFlowAnalysis analysis = form.analysis();
                 if (analysis.hasErrors()) {
                     form.showContract();
                     return "the Flow Contract has blocking errors (see Contract)";
                 }
-                AuthProvider saved = controller.saveAuthProvider(savedId[0], form.toModel());
+                AuthProvider merged = base.merge(form.toModel().toAuthProvider(savedId[0].isEmpty() ? "new" : savedId[0]), anyway);
+                if (base.deleted()) savedId[0] = ""; // the user chose to save it as new
+                AuthProvider saved = controller.saveAuthProvider(savedId[0], AuthProviderFormModel.from(merged));
                 savedId[0] = saved.id();
-                stored[0] = saved;
+                base.saved(saved, snapshot(form, saved.id()));
                 form.saved(saved.id(), controller);
                 if (onSaved != null) onSaved.run();
                 return null;
             } catch (IllegalArgumentException | IllegalStateException exception) {
                 return exception.getMessage();
             }
-        }, form::setLocked);
+        }, form::setLocked).reloading(base, () -> controller.authProvider(savedId[0]).ifPresent(provider -> openEditor(anchor,
+                controller, provider, AuthProviderFormModel.from(provider), onSaved)
+                .select(RecordDrawer.shownSection(form.sections()))));
         form.testLogin(controller, savedId, () -> drawer[0].saveIfChanged(form.header()));
         form.checkWhoami(controller, savedId, () -> drawer[0].saveIfChanged(form.header()));
-        EnabledToggle.confirmUntick(form.enabled, () -> savedId[0].isEmpty() || !stored[0].enabled() ? null
-                : EnabledToggle.disableMessage("Auth Provider", stored[0].name(), disableConsequences(controller, savedId[0])));
+        EnabledToggle.confirmUntick(form.enabled, () -> savedId[0].isEmpty() || !base.stored().enabled() ? null
+                : EnabledToggle.disableMessage("Auth Provider", base.stored().name(), disableConsequences(controller, savedId[0])));
         int iconSize = Math.round(anchor.getFontMetrics(anchor.getFont()).getHeight() * 1.5f);
         Drawer.Spec spec = new Drawer.Spec(existing == null ? "New Auth Provider" : existing.name()).key("access.authProvider")
                 .icon(existing == null ? null : ProviderCardRenderer.kindIcon(existing, iconSize))

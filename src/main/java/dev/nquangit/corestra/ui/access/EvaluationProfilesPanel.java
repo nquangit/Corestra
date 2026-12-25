@@ -80,7 +80,7 @@ final class EvaluationProfilesPanel extends JPanel implements AccessTabPanel {
                 ? null
                 : EvaluationProfileFormModel.from(existing));
         AccessDrawers.editor(this, existing == null ? "Add Evaluation Profile" : "Edit " + existing.name(),
-                null, form.sections(),
+                null, form.sections(), () -> controller.evaluationProfile(existing == null ? "" : existing.id()),
                 () -> controller.saveEvaluationProfile(existing == null ? "" : existing.id(), form.toModel()),
                 this::refresh);
     }

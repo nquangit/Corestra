@@ -68,11 +68,12 @@ final class DataProfilesPanel extends JPanel implements AccessTabPanel {
         refresh();
     }
 
-    private void showEditor(DataProfile existing) {
+    void showEditor(DataProfile existing) {
         DataProfileFormPanel form = new DataProfileFormPanel(controller, existing == null
                 ? null
                 : DataProfileFormModel.from(existing));
-        AccessDrawers.editor(this, existing == null ? "Add Data Profile" : "Edit " + existing.name(), form,
+        AccessDrawers.editor(this, existing == null ? "Add Data Profile" : "Edit " + existing.name(), form, List.of(),
+                () -> controller.dataProfile(existing == null ? "" : existing.id()),
                 () -> controller.saveDataProfile(existing == null ? "" : existing.id(), form.toModel()), this::refresh);
     }
 
