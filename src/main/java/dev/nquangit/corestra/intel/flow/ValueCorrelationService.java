@@ -45,8 +45,8 @@ import java.util.regex.Pattern;
  * so editing the first request propagates; response sources win when both match. Analysis is
  * offline: it only reads each step's captured {@code lastResponseRaw} and request template.</p>
  *
- * <p>Page values (HTML {@code <input>}/{@code <meta>}, {@code Location} parameters, URL-encoded
- * cookies) rank after JSON, header and cookie values and before request values. They are only
+ * <p>Page values (HTML {@code <input>}/{@code <meta>}, form action and {@code Location} parameters,
+ * URL-encoded cookies) rank after JSON, header and cookie values and before request values. They are only
  * looked at when the target request sends them, so a page full of fields adds no noise.</p>
  */
 public final class ValueCorrelationService {
@@ -199,7 +199,7 @@ public final class ValueCorrelationService {
                     && match.value().chars().noneMatch(Character::isDigit)) {
                 confidence = SuggestionConfidence.LOW;
             }
-            if (source.where() != null && (looksConstant(match.value())
+            if (source.where() != null && (looksConstant(match.value(), location.name().equalsIgnoreCase(source.variable()))
                     || shortNumber(match.value()) && !location.name().equalsIgnoreCase(source.variable()))) {
                 confidence = SuggestionConfidence.LOW;
             }
@@ -341,9 +341,9 @@ public final class ValueCorrelationService {
             if (first != null && first.form() != field.form() && !first.value().equals(field.value())) {
                 severalForms.add(fieldKey);
             }
-            String value = htmlDecode(field.value());
+            String value = decoded(field, field.value());
             if (wanted.test(value)) {
-                String name = htmlDecode(field.name());
+                String name = decoded(field, field.name());
                 if (names.contains(name)) {
                     sameName.putIfAbsent(named(value, name), field);
                 } else {
@@ -361,11 +361,12 @@ public final class ValueCorrelationService {
 
     private void addField(HtmlFields.Field field, Set<String> severalForms, HttpMessageSnapshot response, boolean sameName,
                           Map<String, ResponseValue> values) {
-        String value = htmlDecode(field.value());
-        String name = htmlDecode(field.name());
+        String value = decoded(field, field.value());
+        String name = decoded(field, field.name());
+        String where = (field.tag().equals("form") ? "form action parameter" : "HTML " + field.tag()) + " '" + name + "'";
         for (ExtractRule rule : fieldRules(field, severalForms.contains(fieldKey(field)))) {
             if (extractsExactly(rule, response, value)) {
-                ResponseValue found = new ResponseValue(value, name, rule, "HTML " + field.tag() + " '" + name + "'");
+                ResponseValue found = new ResponseValue(value, name, rule, where);
                 if (sameName) {
                     values.putIfAbsent(named(value, name), found);
                 }
@@ -393,11 +394,17 @@ public final class ValueCorrelationService {
      * reads each character a fixed number of times and never overflows the stack.</p>
      */
     private static List<ExtractRule> fieldRules(HtmlFields.Field field, boolean severalForms) {
+        boolean parameter = field.tag().equals("form");
+        // Followed by '&#' the value would go on with an entity: no match is better than half a value.
+        String action = "[^<>]*?\\saction\\s*+=\\s*+[\"']?[^\"'<>\\s]*?[?&;#]" + literal(field.name())
+                + "=([^&#\"'<>\\s]++)(?!&#)";
         String named = "<" + field.tag() + "\\b(?=" + attribute("name", field.name()) + "[\"'\\s/>])";
         String value = "[^<>]*?\\s" + HtmlFields.Field.valueAttribute(field.tag())
                 + "\\s*+=\\s*+([\"']?)([^\"'<>]+?)\\1(?=\\s|/?>)";
         if (!severalForms) {
-            return List.of(responseRegex("(?i)" + named + value, 2, ExtractRule.RegexSource.BODY, "htmlDecode"));
+            return List.of(parameter
+                    ? responseRegex("(?i)<form\\b" + action, 1, ExtractRule.RegexSource.BODY, "urldecode")
+                    : responseRegex("(?i)" + named + value, 2, ExtractRule.RegexSource.BODY, "htmlDecode"));
         }
         List<ExtractRule> rules = new ArrayList<>();
         for (String key : List.of("action", "id", "name")) {
@@ -407,8 +414,10 @@ public final class ValueCorrelationService {
                 anchor = anchor.split("[?#;]", 2)[0];
             }
             if (!anchor.isBlank()) {
-                rules.add(responseRegex("(?i)<form\\b(?=" + attribute(key, anchor) + "[\"'\\s>?#;])"
-                        + "(?:(?!</?form\\b|" + named + ")[\\s\\S])*+<" + field.tag() + "\\b" + value,
+                String form = "(?i)<form\\b(?=" + attribute(key, anchor) + "[\"'\\s>?#;])";
+                rules.add(parameter
+                        ? responseRegex(form + action, 1, ExtractRule.RegexSource.BODY, "urldecode")
+                        : responseRegex(form + "(?:(?!</?form\\b|" + named + ")[\\s\\S])*+<" + field.tag() + "\\b" + value,
                         2, ExtractRule.RegexSource.BODY, "htmlDecode"));
             }
         }
@@ -426,6 +435,12 @@ public final class ValueCorrelationService {
     private static ExtractRule responseRegex(String pattern, int group, ExtractRule.RegexSource source, String transform) {
         return new ExtractRule(UUID.randomUUID().toString(), "Extract value", true, ExtractRule.SourceSide.RESPONSE,
                 ExtractorType.REGEX, pattern, "value", List.of(transform), source, group, RuleType.EXTRACT);
+    }
+
+    /** A name or value as the browser sends it: an action parameter is percent-encoded inside the HTML attribute. */
+    private String decoded(HtmlFields.Field field, String text) {
+        String plain = htmlDecode(text);
+        return field.tag().equals("form") ? decode(plain).orElse("") : plain;
     }
 
     private String htmlDecode(String text) {
@@ -715,9 +730,12 @@ public final class ValueCorrelationService {
         return SuggestionConfidence.LOW;
     }
 
-    /** A word such as {@code Login}, {@code webapp} or a plain URL: the same on every visit, unlike a token. */
-    private static boolean looksConstant(String value) {
-        return value.chars().noneMatch(Character::isDigit) && (value.length() < 16
+    /**
+     * A word such as {@code Login}, {@code webapp} or a plain URL: the same on every visit, unlike a token. A mixed-case
+     * value of 8+ letters under the same name may be a short random id (Keycloak {@code tab_id}), so it is not one.
+     */
+    private static boolean looksConstant(String value, boolean sameName) {
+        return value.chars().noneMatch(Character::isDigit) && (value.length() < (sameName ? 8 : 16)
                 || value.equals(value.toLowerCase(Locale.ROOT)) || value.equals(value.toUpperCase(Locale.ROOT)));
     }
 

@@ -143,6 +143,53 @@ class PageValueCorrelationTest {
     }
 
     @Test
+    void keycloakLoginPageCarriesTheParametersOfItsFormAction() {
+        String page = """
+                <a href="/realms/demo/login-actions/reset-credentials?client_id=webapp&amp;tab_id=%3$s">Forgot?</a>
+                <form id="kc-form-login" onsubmit="login.disabled = true; return true;" action="https://kc.test/realms/\
+                demo/login-actions/authenticate?session_code=%1$s&amp;execution=%2$s&amp;client_id=webapp&amp;tab_id=%3$s" method="post">
+                <input id="username" name="username" value="" type="text" autofocus />
+                <input type="hidden" id="id-hidden-input" name="credentialId" /></form>""";
+        String execution = "2c5f8c3e-6f0a-4d6b-9f57-0c9a3e1b7d42";
+        FlowStep start = get("start", "/realms/demo/protocol/openid-connect/auth?client_id=webapp&response_type=code",
+                HTML + page.formatted("Qm9_x-7TzR4kLw", execution, "hOiQbYxkNwE"));
+        FlowStep login = post("login", "/realms/demo/login-actions/authenticate?session_code=Qm9_x-7TzR4kLw&execution="
+                + execution + "&client_id=webapp&tab_id=hOiQbYxkNwE", null, "username", "alice", "credentialId", "");
+        FlowRuleAutoApplier applier = new FlowRuleAutoApplier();
+        FlowDefinition flow = flow(start, login);
+
+        FlowRuleAutoApplier.Plan plan = applier.analyze(flow, null);
+        FlowStep applied = applier.apply(flow, plan, false).flow().steps().getFirst();
+
+        assertEquals(java.util.Set.of("session_code", "execution", "tab_id"), java.util.Set.copyOf(variables(applied)),
+                "a random tab_id without a digit is no constant; client_id is");
+        assertTrue(plan.items().getFirst().suggestion().reason().contains("form action parameter"));
+        String next = HTML + page.formatted("fr3sh%2Bcode", "e-2", "tab2");
+        for (ExtractRule rule : applied.extractRules()) {
+            String expected = java.util.Map.of("session_code", "fr3sh+code", "execution", "e-2", "tab_id", "tab2")
+                    .get(rule.targetVariableName());
+            assertEquals(expected, value(rule, next));
+            assertEquals("v1", value(rule, HTML + "<form method=post action='/x?a=1&" + rule.targetVariableName()
+                    + "=v1#top' id=f>"));
+            assertFalse(extract(rule, HTML + "<form action='/x?" + rule.targetVariableName() + "=ab&#x3D;c'>").isSuccess(),
+                    "an entity inside the value fails visibly instead of cutting the value");
+            assertFalse(extract(rule, HTML + "<form action='/x?my" + rule.targetVariableName() + "=no'>").isSuccess());
+        }
+    }
+
+    @Test
+    void sameActionParameterInTwoFormsIsReadFromItsOwnForm() {
+        String page = "<form id=a action='/register?code=%s'></form><form id=b action='/login?code=%s'></form>";
+        FlowStep first = get("page", "/", HTML + page.formatted("registerCode01", "loginCode0002"));
+        FlowStep login = post("login", "/login?code=loginCode0002", null, "username", "alice");
+
+        ExtractRule rule = suggest(login, first, login).getFirst().newExtractRule();
+
+        assertEquals("new", value(rule, HTML + page.formatted("other", "new")));
+        assertFalse(extract(rule, HTML + "<form id=a action='/register?code=wrong'>").isSuccess());
+    }
+
+    @Test
     void secondFormWithTheSameFieldNameIsAnchoredToItsForm() {
         String page = """
                 <form action="/search" id="search"><input name="__RequestVerificationToken" type="hidden" value="%s"></form>
@@ -376,6 +423,9 @@ class PageValueCorrelationTest {
                 "<form action=/last><input name=tok value=another00000001>",
                 "<input name=tok value=\"\">",
                 "<form action=/last ",
+                "<form action='/last?a=1&amp;tok=t0kenValue999999&amp;b=2'>",
+                "<form action='/last?tok=x&#",
+                "&tok=x",
                 "<input name=tok value=x' ",
                 "<input name=tok ",
                 "<meta name=",
@@ -389,6 +439,8 @@ class PageValueCorrelationTest {
         }
         FlowStep table = get("page", "/big", HTML + fillers.getFirst().repeat(2_000_000 / fillers.getFirst().length()) + token);
         assertEquals(1, suggest(send, table, send).size(), "the token at the end of a 2 MB page is found");
+        FlowStep action = get("page", "/big", HTML + "<form action='/a?" + "a=1&amp;".repeat(250_000) + "'>" + token);
+        assertTimeout(Duration.ofSeconds(4), () -> suggest(send, action, send));
         FlowStep beyond = get("page", "/big", HTML + " ".repeat(HtmlFields.MAX_CHARS) + token);
         assertEquals(List.of(), suggest(send, beyond, send), "only the first 2 MB are read");
     }

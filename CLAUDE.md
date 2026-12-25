@@ -380,8 +380,8 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   JSON leaf, path segment) and proposes extract+inject pairs; new extractors are re-verified with
   `ExtractionService`. `CorrelationApplier` applies them immutably. Used by Flowise "Suggest".
   Earlier steps' *requests* are also sources (REQUEST-side extractors; response sources win).
-  Page values (`pageValues`, ranked after JSON/header/cookie, before requests): HTML `<input>`/`<meta>` (`HtmlFields`, one
-  forward pass, first 2 MB), `Location` query/fragment parameters, cookies read with `urldecode`. Only values the target
+  Page values (`pageValues`, ranked after JSON/header/cookie, before requests): HTML `<input>`/`<meta>` and form `action`
+  parameters (`HtmlFields`, one forward pass, first 2 MB), `Location` query/fragment parameters, cookies read with `urldecode`. Only values the target
   request sends are looked at, up to 256 K chars (SAMLResponse, `__VIEWSTATE`; other sources stay 4,096). Output = ordinary
   REGEX rules keyed on the field name (group 2 + `htmlDecode`), read only inside the form's action path/id/name when several
   forms use the name with different values. Keep those patterns linear: `[^<>]` per tag, possessive walk through a form. LOW = no digit + short

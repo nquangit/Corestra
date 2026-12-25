@@ -69,6 +69,7 @@ request đó rồi gửi vào Flowise trong một lần, hoặc nháy chuột ph
 | Nguồn | Ví dụ | Rule tạo ra |
 | --- | --- | --- |
 | `<input name value>`, `<meta name content>` | `csrf_token`, `__VIEWSTATE`, `__EVENTVALIDATION`, `SAMLResponse`, meta `csrf-token` | REGEX trên body, group 2, transform `htmlDecode` |
+| Tham số trong URL `action` của form | trang login Keycloak: `session_code`, `execution`, `tab_id` | REGEX trên body, transform `urldecode` |
 | Tham số query/fragment của header `Location` | OAuth `code`, `state`; `SAMLRequest`, `RelayState` | REGEX trên headers, transform `urldecode` |
 | Cookie URL-encode mà header sau gửi bản đã decode | Laravel `XSRF-TOKEN=abc%3D` → `X-XSRF-TOKEN: abc=` | COOKIE, transform `urldecode`, biến `XSRF-TOKEN_decoded` |
 
@@ -79,7 +80,7 @@ request đó rồi gửi vào Flowise trong một lần, hoặc nháy chuột ph
 - ASP.NET nhiều postback: mỗi trang có `__VIEWSTATE` riêng nên có `{{__VIEWSTATE}}`, `{{__VIEWSTATE2}}`…, mỗi step dùng của trang ngay trước nó.
 - Chữ hoặc URL không có chữ số (`Login`, tên client, `redirect_uri`) và số ngắn nằm ở field khác tên là **LOW**: không tự
   áp, giữ nguyên trong request.
-- Chưa đọc: giá trị nằm trong URL `action` của form (ví dụ `session_code` của trang login Keycloak), trong JavaScript, trong
+- Chưa đọc: giá trị nằm trong link (`<a href>`), trong JavaScript, trong
   `<select>`/`<textarea>`, field đứng sau một thuộc tính có chứa `<` hoặc `>`, giá trị có khoảng trắng hoặc xuống dòng, và phần trang sau 2 MB đầu. Giá trị dài tối đa 256 K ký tự.
 
 ## 4. Hai cookie hoặc nhiều cookie
