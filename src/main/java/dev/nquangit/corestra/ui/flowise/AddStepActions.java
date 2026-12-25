@@ -236,7 +236,7 @@ final class AddStepActions {
                 apply.run();
             }
         }.execute();
-        if (!FormDialogs.showForm(anchor, form, "Add steps · from Proxy history", "flowise.proxyHistory")) return;
+        if (!FormDialogs.showForm(anchor, FormDialogs.pickOnly(form), "Add steps · from Proxy history", "flowise.proxyHistory")) return;
         List<Row> picked = new ArrayList<>();
         for (int index : table.getSelectedRows()) if (index < shown.size()) picked.add(shown.get(index));
         if (picked.isEmpty()) return;

@@ -141,7 +141,7 @@ public final class ActorTestShortcut {
         actors.setBorder(BorderFactory.createTitledBorder("Test as"));
         form.add(actors, BorderLayout.CENTER);
         while (true) {
-            if (!FormDialogs.showForm(anchor, form, TITLE, "access.actorTest")) return;
+            if (!FormDialogs.showForm(anchor, FormDialogs.pickOnly(form), TITLE, "access.actorTest")) return;
             int ownerIndex = owner.getSelectedIndex() - 1;
             AuthProfile chosenOwner = ownerIndex < 0 ? null : owners.get(ownerIndex);
             List<String> others = new java.util.ArrayList<>(boxes.entrySet().stream()

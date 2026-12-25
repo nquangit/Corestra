@@ -1632,7 +1632,7 @@ public final class StepListPanel extends JPanel {
                     JOptionPane.INFORMATION_MESSAGE);
             return;
         }
-        MatrixTargetPanel form = new MatrixTargetPanel(accessController);
+        MatrixTargetPanel form = dev.nquangit.corestra.ui.component.FormDialogs.pickOnly(new MatrixTargetPanel(accessController));
         if (!dev.nquangit.corestra.ui.component.FormDialogs.showForm(this,
                 withSummary(form, "Create a disabled matrix row from this step?", active, step), "Add as Matrix Target")) {
             return;

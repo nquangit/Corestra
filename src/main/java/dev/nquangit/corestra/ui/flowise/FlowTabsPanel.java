@@ -919,7 +919,8 @@ public final class FlowTabsPanel extends JTabbedPane {
 
     private void addFlowLastStepAsMatrixTarget(FlowDefinition flow) {
         MatrixTargetPanel form = new MatrixTargetPanel(accessController);
-        if (!dev.nquangit.corestra.ui.component.FormDialogs.showForm(this, form, "Add Flow Last Step as Matrix Target")) {
+        if (!dev.nquangit.corestra.ui.component.FormDialogs.showForm(this,
+                dev.nquangit.corestra.ui.component.FormDialogs.pickOnly(form), "Add Flow Last Step as Matrix Target")) {
             return;
         }
         try {

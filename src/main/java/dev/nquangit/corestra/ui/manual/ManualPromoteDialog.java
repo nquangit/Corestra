@@ -116,6 +116,7 @@ public final class ManualPromoteDialog {
             lanes.addTableModelListener(e -> showReadiness.run());
             vars.addTableModelListener(e -> showReadiness.run());
             showReadiness.run();
+            if (!current.equals(request)) FormDialogs.markChanged(form); // rebuilt after an OK that could not create yet
             if (!FormDialogs.showForm(parent, form, "Promote to Access Testing")) return Optional.empty();
 
             current = edited(current, lanes, vars);
