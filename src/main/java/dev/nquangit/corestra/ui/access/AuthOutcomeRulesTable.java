@@ -206,7 +206,7 @@ public final class AuthOutcomeRulesTable extends JPanel {
         private final JTextField value = new JTextField(14);
         private final ChipField list = ChipField.free("Type a value, then Enter or comma").splitOnWhitespace(true);
         private final JToggleButton negate = new JToggleButton("NOT");
-        private final JToggleButton ignoreCase = new JToggleButton("Aa");
+        private final JToggleButton caseSensitive = new JToggleButton("Aa"); // stored the other way round, as ignoreCase
         private final JComboBox<AuthRuleScope> scope = EnumLabels.combo(AuthRuleScope.values());
         private boolean updating;
         private boolean canEdit = true;
@@ -222,10 +222,10 @@ public final class AuthOutcomeRulesTable extends JPanel {
             selector.getAccessibleContext().setAccessibleName("Selector");
             value.getAccessibleContext().setAccessibleName("Value");
             negate.setToolTipText("NOT: the condition matches when the comparison is false");
-            ignoreCase.setToolTipText("Ignore case (text comparisons)");
+            caseSensitive.setToolTipText("Compare case-sensitively (text and regex ignore case otherwise)");
             scope.setToolTipText("ANY = the auth flow's response and target/live responses; AUTH_FLOW or TARGET = only those");
             negate.setMargin(new java.awt.Insets(1, 4, 1, 4));
-            ignoreCase.setMargin(new java.awt.Insets(1, 4, 1, 4));
+            caseSensitive.setMargin(new java.awt.Insets(1, 4, 1, 4));
             add(on);
             add(type);
             add(selector);
@@ -233,7 +233,7 @@ public final class AuthOutcomeRulesTable extends JPanel {
             add(value);
             add(list);
             add(negate);
-            add(ignoreCase);
+            add(caseSensitive);
             if (showScope) add(scope);
             show(initial.cells());
 
@@ -254,7 +254,7 @@ public final class AuthOutcomeRulesTable extends JPanel {
                 fire(next);
             });
             negate.addActionListener(e -> fire(cells(c -> c)));
-            ignoreCase.addActionListener(e -> fire(cells(c -> c)));
+            caseSensitive.addActionListener(e -> fire(cells(c -> c)));
             scope.addActionListener(e -> fire(cells(c -> c)));
             list.addChangeListener(values -> fire(cells(c -> c)));
             DocumentListener typing = new DocumentListener() {
@@ -272,7 +272,7 @@ public final class AuthOutcomeRulesTable extends JPanel {
             String shownValue = op == StepConditionOperator.IN ? String.join(",", list.getValues()) : value.getText();
             AuthRuleType t = (AuthRuleType) type.getSelectedItem();
             return adjust.apply(new Cells(on.isSelected(), row.cells().group(), t, selector.getText(), op, shownValue,
-                    negate.isSelected(), ignoreCase.isSelected(), (AuthRuleScope) scope.getSelectedItem()));
+                    negate.isSelected(), !caseSensitive.isSelected(), (AuthRuleScope) scope.getSelectedItem()));
         }
 
         private void fire(Cells next) {
@@ -296,7 +296,7 @@ public final class AuthOutcomeRulesTable extends JPanel {
                     value.setText(c.value());
                 }
                 negate.setSelected(c.negate());
-                ignoreCase.setSelected(c.ignoreCase());
+                caseSensitive.setSelected(!c.ignoreCase());
                 scope.setSelectedItem(c.appliesTo());
                 boolean usesSelector = AuthRuleMatcher.usesSelector(c.type());
                 selector.setVisible(usesSelector);
@@ -326,7 +326,7 @@ public final class AuthOutcomeRulesTable extends JPanel {
             canEdit = enabled;
             for (Component c : List.of(on, type, selector, operator, value, list, negate, scope)) c.setEnabled(enabled);
             StepConditionOperator op = (StepConditionOperator) operator.getSelectedItem();
-            ignoreCase.setEnabled(enabled && op != null && AuthOutcomeRows.textual(op));
+            caseSensitive.setEnabled(enabled && op != null && AuthOutcomeRows.textual(op));
         }
 
         @Override
