@@ -20,6 +20,7 @@ import dev.nquangit.corestra.ui.component.Drawer;
 import dev.nquangit.corestra.ui.component.Section;
 import dev.nquangit.corestra.ui.component.StatusPill;
 import dev.nquangit.corestra.ui.component.UiPalette;
+import dev.nquangit.corestra.ui.component.UnsavedChanges;
 import dev.nquangit.corestra.ui.component.ActorAvatar;
 import dev.nquangit.corestra.session.SessionScheduledJob;
 import dev.nquangit.corestra.session.SessionSchedulerSnapshot;
@@ -221,7 +222,7 @@ public final class SessionHandlerPanel extends JPanel {
     private final FormField flowForm = new FormField(profile -> profile.authConfig().mainAuthFlowId(), this::selectedFlowId,
             profile -> refreshFlowOptions(profile.authConfig().mainAuthFlowId()));
     private final FormField ttlForm = new FormField(profile -> profile.authConfig().ttlSeconds(), ttlSpinner::getValue,
-            profile -> ttlSpinner.setValue(profile.authConfig().ttlSeconds()), () -> typing(ttlSpinner));
+            profile -> ttlSpinner.setValue(profile.authConfig().ttlSeconds()), () -> UnsavedChanges.typing(ttlSpinner));
     private final FormField failureRulesForm = new FormField(profile -> profile.authConfig().failureRules(),
             failureRulesTable::failureRules, profile -> failureRulesTable.setRules(profile.authConfig().failureRules()));
     private final FormField liveForm = new FormField(
@@ -242,7 +243,7 @@ public final class SessionHandlerPanel extends JPanel {
     private final FormField intervalForm = new FormField(profile -> profile.scheduler().intervalSeconds(),
             schedulerIntervalSpinner::getValue,
             profile -> schedulerIntervalSpinner.setValue(profile.scheduler().intervalSeconds()),
-            () -> typing(schedulerIntervalSpinner));
+            () -> UnsavedChanges.typing(schedulerIntervalSpinner));
     private final FormField startupForm = new FormField(profile -> profile.scheduler().runAtStartup(),
             schedulerStartupCheck::isSelected, profile -> schedulerStartupCheck.setSelected(profile.scheduler().runAtStartup()));
     private final FormField injectionForm = new FormField(SessionProfile::injectionRules, () -> cells(injectionModel),
@@ -2239,22 +2240,12 @@ public final class SessionHandlerPanel extends JPanel {
         stopEditing(extractionTable);
         failureRulesTable.stopEditing();
         for (JSpinner spinner : List.of(ttlSpinner, schedulerIntervalSpinner)) {
-            if (!typing(spinner)) continue;
+            if (!UnsavedChanges.typing(spinner)) continue;
             try {
                 spinner.commitEdit();
             } catch (java.text.ParseException notANumber) {
                 // the spinner restores its last number when it loses the focus
             }
-        }
-    }
-
-    /** Whether the spinner's text holds something typed that is not its value yet. */
-    private static boolean typing(JSpinner spinner) {
-        var text = ((JSpinner.DefaultEditor) spinner.getEditor()).getTextField();
-        try {
-            return !text.getText().equals(text.getFormatter().valueToString(text.getValue()));
-        } catch (java.text.ParseException unreadable) {
-            return true;
         }
     }
 
