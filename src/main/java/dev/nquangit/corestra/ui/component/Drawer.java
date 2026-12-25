@@ -109,6 +109,7 @@ public final class Drawer {
         private Runnable onStateChange;
         private BooleanSupplier dirty;
         private Runnable beforeHide;
+        private Runnable onSave;
 
         public Spec(String title) {
             this.title = Objects.requireNonNullElse(title, "");
@@ -188,6 +189,12 @@ public final class Drawer {
          */
         public Spec beforeHide(Runnable beforeHide) {
             this.beforeHide = beforeHide;
+            return this;
+        }
+
+        /** What the save hotkey runs while the focus is anywhere in the drawer, its header included. */
+        public Spec onSave(Runnable onSave) {
+            this.onSave = onSave;
             return this;
         }
 
@@ -596,10 +603,13 @@ public final class Drawer {
             HotkeyBinder.bind(this, WHEN_ANCESTOR_OF_FOCUSED_COMPONENT, dev.nquangit.corestra.actions.HotkeyAction.DRAWER_SAVE,
                     "corestra.drawer.saveContent");
             getActionMap().put("corestra.drawer.saveContent", new AbstractAction() {
-                @Override public void actionPerformed(ActionEvent e) { saveContent(); }
+                @Override public void actionPerformed(ActionEvent e) {
+                    if (spec.onSave != null) spec.onSave.run();
+                    else saveContent();
+                }
 
                 /** Only while something is unsaved, so the key still reaches other bindings otherwise. */
-                @Override public boolean isEnabled() { return !Live.unsaved(Panel.this).isEmpty(); }
+                @Override public boolean isEnabled() { return spec.onSave != null || !Live.unsaved(Panel.this).isEmpty(); }
             });
             pin = new IconButton(IconButton.Glyph.PIN, "Pin: dock as a side panel (stays open while you click elsewhere)", null, live::togglePin);
             stash = new IconButton(IconButton.Glyph.CHEVRONS_RIGHT, "Hide, keeping its state (bring it back from the rail at the right edge)",

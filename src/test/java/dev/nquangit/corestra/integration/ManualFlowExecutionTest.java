@@ -166,6 +166,8 @@ class ManualFlowExecutionTest {
         manager.clearState("x");profiles.saveProfile(profile("x"));
         var second=runner.run(f,1,1,true,Map.of(),first.state(),fixed("x"),new AtomicBoolean());
         assertFalse(second.result().success());assertEquals(1,sent.size());
+        assertTrue(second.result().failureMessage().contains("Reset this actor"),second.result().failureMessage());
+        assertFalse(second.result().failureMessage().contains(SessionBindingException.START_NEW_RUN));
     }
     @Test void pinnedSessionRejectsOtherOriginAndAllowsExplicitAdditionalOrigin(){
         var foreign=step("two","/two","").withRequestTemplate(new StoredRequestTemplate("GET","https","files.test",443,"/two",List.of(),""));

@@ -208,7 +208,8 @@ public final class SessionDecisionsPanel extends JPanel implements AutoCloseable
                 case 2 -> decision.request();
                 case 3 -> session(decision);
                 case 4 -> decision.why();
-                default -> decision.outcome() + (decision.relogin() == null ? "" : " · " + decision.relogin());
+                default -> decision.outcome()
+                        + (decision.skipped().isEmpty() ? "" : " · " + decision.skipped().size() + " not applied") + (decision.relogin() == null ? "" : " · " + decision.relogin());
             };
         }
     }

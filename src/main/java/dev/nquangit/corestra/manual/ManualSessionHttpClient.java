@@ -106,13 +106,17 @@ public final class ManualSessionHttpClient implements HttpClient {
                 .findFirst().orElse("(deleted)");
     }
 
-    /** Logs a refused send as an ERROR naming the reason (cancellation is not an error) and returns it for rethrow. */
+    /** Every run of an actor goes on with the session of its first send, so running again alone cannot help. */
+    private static final String RESET_FIRST = "right-click the actor and choose Reset this actor (or Run menu > Reset runtime), then run from the first step";
+
+    /** Logs a refused send as an ERROR naming the reason (cancellation is not an error) and returns it, with Manual Testing's advice, for rethrow. */
     private static SessionBindingException refused(SessionBindingException refused, HttpRequest request) {
-        String reason = refused.getMessage() == null ? "" : refused.getMessage().replace(SessionBindingException.PREFIX, "");
+        String reason = refused.getMessage() == null ? "" : refused.getMessage().replace(SessionBindingException.PREFIX, "")
+                .replace(SessionBindingException.START_NEW_RUN, RESET_FIRST);
         if (!reason.equals("Manual run cancelled")) {
             log(CorestraLog.Level.ERROR, "Request not sent: " + reason, () -> CorestraLog.details("Request", describe(request)));
         }
-        return refused;
+        return new SessionBindingException(reason);
     }
 
     private static String describe(HttpRequest request) {

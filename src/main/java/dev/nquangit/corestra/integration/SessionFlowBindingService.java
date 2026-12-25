@@ -104,7 +104,7 @@ public final class SessionFlowBindingService {
         SessionInjectionPlan plan = manager.prepareBoundSession(binding.profileId(), traffic);
         if (plan.authenticationGeneration() != binding.generation()
                 || !SessionInjectionFingerprint.sameSession(binding.fingerprint(), fingerprint(plan))) {
-            throw new SessionBindingException("Authentication changed during this flow; start a new run with the current session"
+            throw new SessionBindingException("Authentication changed during this flow; " + SessionBindingException.START_NEW_RUN
                     + manager.lastAuthChange(binding.profileId()).map(cause -> "; cause: " + cause.describe()).orElse(""));
         }
         return plan;
