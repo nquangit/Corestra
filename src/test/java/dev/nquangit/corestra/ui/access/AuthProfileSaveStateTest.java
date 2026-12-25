@@ -45,6 +45,9 @@ class AuthProfileSaveStateTest {
         assertEquals("Not acquired", AuthProfilesPanel.authState(stamped, 1_000L).text(), "no values, no expiry: nothing acquired");
         AuthProfile real = controller.saveAuthProfile("", model("Erin", Map.of(), Map.of("accessToken", "t"), 42L));
         assertEquals("Valid · expiry unknown", AuthProfilesPanel.authState(real, 1_000L).text());
+        AuthProfile ended = controller.saveAuthProfile("", model("Finn", Map.of(), Map.of("accessToken", "eyJhbGciOiJIUzI1NiJ9.eyJleHAiOjUwMH0.s"), 42L)); // exp 500
+        assertEquals("Valid · expiry unknown", AuthProfilesPanel.authState(ended, 499_000L).text());
+        assertEquals("JWT ended", AuthProfilesPanel.authState(ended, 501_000L).text(), "known to have ended: never called valid");
     }
 
     @Test

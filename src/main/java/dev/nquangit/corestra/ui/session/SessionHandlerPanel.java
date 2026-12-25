@@ -1597,8 +1597,11 @@ public final class SessionHandlerPanel extends JPanel {
             statePill.setText("no session");
             statePill.setTone(UiPalette.Tone.MUTED);
         } else if (expiresAt == 0L) {
-            statePill.setText("valid · no expiry");
-            statePill.setTone(UiPalette.Tone.OK);
+            SessionProfile shown = profileList.getSelectedValue();
+            SessionQuickPanel.Status status = shown != null && sessionManager.endedJwtNote(shown).isPresent()
+                    ? SessionQuickPanel.JWT_ENDED : SessionQuickPanel.NO_EXPIRY;
+            statePill.setText(status.text());
+            statePill.setTone(status.tone());
         } else if (expiresAt <= now) {
             SessionProfile shown = profileList.getSelectedValue();
             boolean sent = shown != null && sessionManager.sentPastExpiry(shown);

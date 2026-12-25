@@ -650,7 +650,13 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         // An empty state with no expiry is nothing acquired, even when an older save stamped lastUpdatedAt.
         boolean empty = state.variables().isEmpty() && state.headers().isEmpty() && state.cookies().isEmpty() && expiresAt == 0L;
         if (state.lastUpdatedAtEpochMillis() == 0L || empty) return new AuthStateLabel("Not acquired", UiPalette.Tone.MUTED);
-        if (expiresAt == 0L) return new AuthStateLabel("Valid · expiry unknown", UiPalette.Tone.INFO);
+        if (expiresAt == 0L) {
+            boolean jwtEnded = java.util.stream.Stream.of(state.variables(), state.headers(), state.cookies())
+                    .flatMap(values -> values.values().stream()).map(dev.nquangit.corestra.http.transform.JwtExpiry::expiresAt)
+                    .anyMatch(end -> end.isPresent() && end.getAsLong() <= now);
+            return jwtEnded ? new AuthStateLabel("JWT ended", UiPalette.Tone.WARN)
+                    : new AuthStateLabel("Valid · expiry unknown", UiPalette.Tone.INFO);
+        }
         String timestamp = STATE_TIME.format(Instant.ofEpochMilli(expiresAt));
         return expiresAt <= now ? new AuthStateLabel("Expired " + timestamp, UiPalette.Tone.BAD)
                 : new AuthStateLabel("Valid until " + timestamp, UiPalette.Tone.OK);

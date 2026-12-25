@@ -372,9 +372,15 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
     /** The stored expiry passed, but no flow logs the user in and nothing says the session ended. */
     static final Status STILL_SENT = new Status("expiry passed · still sent", UiPalette.Tone.WARN);
 
+    static final Status NO_EXPIRY = new Status("valid · no expiry", UiPalette.Tone.OK);
+
+    /** Pasted or taken after a JWT in it had ended: sent on purpose, but not known to be valid. */
+    static final Status JWT_ENDED = new Status("JWT ended · still sent", UiPalette.Tone.WARN);
+
     /** {@link #status(SessionProfile, boolean, Optional, long)} of the profile as {@code sessions} holds it. */
     static Status status(SessionManager sessions, SessionProfile profile, long now) {
         Status status = status(profile, sessions.effectivelyEnabled(profile), sessions.stateSnapshot(profile.id()), now);
+        if (status == NO_EXPIRY && sessions.endedJwtNote(profile).isPresent()) return JWT_ENDED;
         return status.text().equals("expired") && sessions.sentPastExpiry(profile) ? STILL_SENT : status;
     }
 
@@ -387,7 +393,7 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
             return new Status("not authenticated", UiPalette.Tone.MUTED);
         }
         long expiresAt = snapshot.expiresAt();
-        if (expiresAt == 0L) return new Status("valid · no expiry", UiPalette.Tone.OK);
+        if (expiresAt == 0L) return NO_EXPIRY;
         if (expiresAt <= now) return new Status("expired", UiPalette.Tone.BAD);
         long minutes = (expiresAt - now) / 60_000L;
         if (minutes < 1) return new Status("< 1 min left", UiPalette.Tone.WARN);

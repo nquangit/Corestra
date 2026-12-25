@@ -54,6 +54,24 @@ class TakeSessionDialogTest {
     }
 
     @Test
+    void aSessionWhoseJwtEndedIsNotCalledValid() {
+        InMemoryAccessRepository access = new InMemoryAccessRepository();
+        access.saveAuthProvider(provider("shop", "Shop", true));
+        access.saveAuthProfile(profile("a", "Alice", "shop", true));
+        AuthManager auth = new AuthManager(access, (flow, actor, provider, env, purpose, mode) -> null, new AuthRuleEvaluator(), Clock.systemUTC());
+        SessionManager sessions = new SessionManager(new SessionProfileRepository(), List::of,
+                TestFlowEngineFactory.withHttpClient(request -> null), new ExtractionService(), Clock.systemUTC(), access, auth,
+                new AuthInjectionRuleRenderer());
+        var linked = sessions.createLinkedProfile("a", "Alice", true).orElseThrow();
+        for (String sid : List.of("opaque", "eyJhbGciOiJIUzI1NiJ9.eyJleHAiOjUwMH0.s")) { // exp 500
+            access.saveAuthProfile(new AuthProfile("a", "Alice", "USER", "shop", Map.of(),
+                    new AuthState(Map.of("sid", sid), Map.of(), Map.of(), 0L, 1L), true));
+            assertEquals(sid.equals("opaque") ? SessionQuickPanel.NO_EXPIRY : SessionQuickPanel.JWT_ENDED,
+                    SessionQuickPanel.status(sessions, linked, System.currentTimeMillis()));
+        }
+    }
+
+    @Test
     void formShowsRawValuesWhatTheyReplaceAndEveryWarningAndNote() {
         SessionTake take = new SessionTake(List.of(new SessionTake.Value("auth.sid", "new", "old", "cookie sid"),
                 new SessionTake.Value("auth.org", "7", "7", "header X-Org")), AuthState.empty(), List.of(),
