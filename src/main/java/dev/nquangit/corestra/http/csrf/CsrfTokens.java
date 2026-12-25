@@ -441,7 +441,8 @@ public final class CsrfTokens {
             return null;
         }
         Token token;
-        if (known != null && (any(reusable, send, name) || known.again() && !known.shared())) { // good for its action until its own page has a new one
+        if (known != null && (any(reusable, send, name) || known.again() && !known.shared()
+                && !known.first().form().isEmpty() && path(known.first().form()).equals(path(send.path())))) { // good for its action until its own page has a new one
             token = known.first().host().equals(send.host()) ? tokens.get(known.first()) : null;
             if (token == null || !token.page().equals(known.page())) token = new Token(current, known.page(), Map.of());
         } else token = newest(send, name);
@@ -465,7 +466,7 @@ public final class CsrfTokens {
         send.used().add(value);
         boolean sentBefore = issued.containsKey(value) && issued.get(value).sent();
         if (value.equals(current)) {
-            if (sentBefore) send.kept().add(name + " kept: already sent once and no newer token for this form was seen; reopen the page if it is one-time");
+            if (sentBefore) send.kept().add(name + " kept: already sent once, and its page brought no newer one; reopen that page if it is one-time");
             return null;
         }
         send.replaced().add(name + " from " + path(token.page()) + (sentBefore ? " (already sent once; reopen the page if it is one-time)" : ""));

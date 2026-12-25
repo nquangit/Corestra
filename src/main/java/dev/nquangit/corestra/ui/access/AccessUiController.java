@@ -113,7 +113,7 @@ public final class AccessUiController {
     private volatile java.util.function.Function<String, String> urlFetcher;
     private final FlowTargetHasher flowTargetHasher = new FlowTargetHasher();
     private volatile Consumer<AuthProfile> authProfileCreatedListener = ignored -> { };
-    private volatile java.util.function.BiConsumer<AuthProfile, AuthProfile> authProfileRenamedListener = (before, after) -> { };
+    private volatile java.util.function.BiConsumer<AuthProfile, AuthProfile> authProfileEditedListener = (before, after) -> { };
     private volatile Consumer<String> authProfileDeletedListener = ignored -> { };
 
     /**
@@ -686,7 +686,7 @@ public final class AccessUiController {
                 existing.credentials(), existing.state(), existing.enabled(), existing.totpReuse());
         repository.saveAuthProfile(renamed);
         try {
-            authProfileRenamedListener.accept(existing, renamed);
+            authProfileEditedListener.accept(existing, renamed);
         } catch (RuntimeException ignored) {
             // The rename is saved; a failing follow-up must not report the save as failed.
         }
@@ -739,14 +739,18 @@ public final class AccessUiController {
                 ? withExpiryOfItsValues(previous.map(AuthProfile::state).orElse(AuthState.empty()), typed) : typed;
         repository.saveAuthProfile(profile);
         if (previous.isEmpty()) notifyAuthProfileCreated(profile);
-        else if (!previous.get().name().equals(profile.name())) {
+        else if (!previous.get().name().equals(profile.name()) || !sameValues(previous.get().state(), profile.state())) {
             try {
-                authProfileRenamedListener.accept(previous.get(), profile);
+                authProfileEditedListener.accept(previous.get(), profile);
             } catch (RuntimeException ignored) {
                 // The Auth Profile is already saved; a failing follow-up must not report the save as failed.
             }
         }
         return profile;
+    }
+
+    private static boolean sameValues(AuthState a, AuthState b) {
+        return a.variables().equals(b.variables()) && a.headers().equals(b.headers()) && a.cookies().equals(b.cookies());
     }
 
     /** The form shows no expiry, so the one it carries is never the user's choice. */
@@ -766,9 +770,9 @@ public final class AccessUiController {
         authProfileCreatedListener = Objects.requireNonNull(listener, "listener");
     }
 
-    /** Sets the callback run after a form save renames an existing Auth Profile (before, after). */
-    public void setAuthProfileRenamedListener(java.util.function.BiConsumer<AuthProfile, AuthProfile> listener) {
-        authProfileRenamedListener = Objects.requireNonNull(listener, "listener");
+    /** Sets the callback run after a form save renames an existing Auth Profile or changes its session values (before, after). */
+    public void setAuthProfileEditedListener(java.util.function.BiConsumer<AuthProfile, AuthProfile> listener) {
+        authProfileEditedListener = Objects.requireNonNull(listener, "listener");
     }
 
     private void notifyAuthProfileCreated(AuthProfile profile) {

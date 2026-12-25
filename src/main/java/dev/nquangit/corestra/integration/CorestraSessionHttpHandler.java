@@ -539,10 +539,14 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
         return request;
     }
 
-    /** The target must not speak for Corestra: {@code response} without any copy of {@value SessionCsrf#KEEP_HEADER}. */
+    /**
+     * The target must not speak for Corestra: {@code response} without any copy of {@value SessionCsrf#KEEP_HEADER}. In a response Burp
+     * finds and removes only the exact spelling, one copy per call.
+     */
     public static HttpResponse withoutCsrfHeader(HttpResponse response) {
-        for (int i = 0; i < 64 && response != null && response.hasHeader(SessionCsrf.KEEP_HEADER); i++)
-            response = response.withRemovedHeader(SessionCsrf.KEEP_HEADER);
+        if (response == null) return null;
+        for (burp.api.montoya.http.message.HttpHeader header : response.headers())
+            if (header.name().equalsIgnoreCase(SessionCsrf.KEEP_HEADER)) response = response.withRemovedHeader(header.name());
         return response;
     }
 
@@ -631,9 +635,9 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
         if (!ResponseDebugHeaders.isEnabled()) note = null;
         if (action == null || action.response() == null) return action;
         try {
-            if (note == null && csrf == null && !action.response().hasHeader(SessionCsrf.KEEP_HEADER)) return action;
-            HttpResponse decorated = note == null ? action.response() : ResponseDebugHeaders.apply(action.response(), note, relogin);
-            decorated = withoutCsrfHeader(decorated);
+            HttpResponse decorated = withoutCsrfHeader(action.response());
+            if (note == null && csrf == null && decorated == action.response()) return action;
+            if (note != null) decorated = ResponseDebugHeaders.apply(decorated, note, relogin);
             if (csrf != null) decorated = decorated.withAddedHeader(SessionCsrf.KEEP_HEADER, csrf);
             return action.annotations() == null ? ResponseReceivedAction.continueWith(decorated)
                     : ResponseReceivedAction.continueWith(decorated, action.annotations());

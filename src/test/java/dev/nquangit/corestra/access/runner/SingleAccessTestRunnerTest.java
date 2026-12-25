@@ -1004,6 +1004,9 @@ class SingleAccessTestRunnerTest {
 
         assertEquals(Verdict.OK, result.result().verdict(), result.result().reason());
         assertFalse(result.result().reason().contains("Actor session invalid"), result.result().reason());
+
+        AccessRunResult unproven = denyRowGets403(new CountingHttpClient(403, "{}"), List.of(statusFailureRule(403)), AuthRetryPolicy.LOGIN_AND_RETRY_ONCE);
+        assertEquals(Verdict.REVIEW, unproven.result().verdict(), "no login flow: nothing shows that the session is alive");
     }
 
     @Test
@@ -1017,9 +1020,12 @@ class SingleAccessTestRunnerTest {
     }
 
     private AccessRunResult denyRowGets403(CountingHttpClient httpClient, List<AuthFailureRule> failureRules) {
-        AuthProvider provider = providerWithRules(
-                List.of(headerRule("Authorization", "Bearer {{auth.accessToken}}")),
-                failureRules, AuthFallbackPolicy.MANUAL_ONLY, AuthRetryPolicy.NO_RETRY);
+        return denyRowGets403(httpClient, failureRules, AuthRetryPolicy.NO_RETRY);
+    }
+
+    private AccessRunResult denyRowGets403(CountingHttpClient httpClient, List<AuthFailureRule> failureRules, AuthRetryPolicy retry) {
+        AuthProvider provider = new AuthProvider("provider-1", "Provider", "", true, "", "", "", // no login flow
+                List.of(headerRule("Authorization", "Bearer {{auth.accessToken}}")), List.of(), failureRules, AuthFallbackPolicy.MANUAL_ONLY, retry);
         AuthProfile profile = configuredProfile(new AuthState(Map.of("accessToken", "live"), Map.of(), Map.of(), 5000, 0));
         InMemoryAccessRepository repository = new InMemoryAccessRepository();
         repository.saveAuthProvider(provider);

@@ -59,6 +59,18 @@ class AuthProfileSaveStateTest {
     }
 
     @Test
+    void onlyANewNameOrOtherValuesAreReportedAsAnEdit() {
+        AccessUiController controller = controller();
+        AtomicInteger edits = new AtomicInteger();
+        controller.setAuthProfileEditedListener((before, after) -> edits.incrementAndGet());
+        AuthProfile old = controller.saveAuthProfile("", withExpiry(Map.of("accessToken", "old"), 0L));
+        controller.saveAuthProfile(old.id(), withExpiry(Map.of("accessToken", "old"), 0L));
+        assertEquals(0, edits.get());
+        controller.saveAuthProfile(old.id(), withExpiry(Map.of("accessToken", "new"), 0L));
+        assertEquals(1, edits.get());
+    }
+
+    @Test
     void aNewProfileGetsItsJwtsExpiry() {
         dev.nquangit.corestra.http.transform.JwtExpiry.setEnabled(true);
         try {

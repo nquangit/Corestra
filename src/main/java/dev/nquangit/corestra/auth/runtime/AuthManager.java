@@ -610,7 +610,7 @@ public final class AuthManager {
     /**
      * The expiry to store with a hand-edited state whose expiry the user did not set: when the values changed and no flow
      * renews the session, it is read from the new ones (JWT {@code exp}, else 0 = not known), as the old one belonged to
-     * the old values. Kept while they still hold the JWT that ends first.
+     * the old values. Kept while the JWTs sent are the same. A JWT pasted although it has ended is sent, as in {@link #afterTaking}.
      *
      * @param provider null for a manual profile
      */
@@ -618,8 +618,14 @@ public final class AuthManager {
         boolean sameValues = before.variables().equals(edited.variables()) && before.headers().equals(edited.headers())
                 && before.cookies().equals(edited.cookies());
         if (sameValues || provider != null && renews(provider)) return edited.expiresAtEpochMillis();
-        OptionalLong end = jwtEnd(edited, provider);
-        return end.isPresent() && end.equals(jwtEnd(before, provider)) ? before.expiresAtEpochMillis() : jwtExpiry(0L, edited, provider, now);
+        List<String> jwts = sentJwts(edited, provider);
+        if (!jwts.isEmpty() && jwts.equals(sentJwts(before, provider))) return before.expiresAtEpochMillis();
+        long expiresAt = jwtExpiry(0L, edited, provider, now);
+        return expiresAt <= now ? 0L : expiresAt;
+    }
+
+    private static List<String> sentJwts(AuthState state, AuthProvider provider) {
+        return sentValues(state, provider).stream().filter(value -> JwtExpiry.expiresAt(value).isPresent()).sorted().toList();
     }
 
     private static long jwtExpiry(long expiresAt, AuthState state, AuthProvider provider, long now) {

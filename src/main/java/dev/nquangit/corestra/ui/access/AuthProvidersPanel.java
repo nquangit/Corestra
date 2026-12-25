@@ -900,7 +900,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
 
             JComponent general = page(Section.stack(Section.of("General", null,
                     RecordDrawer.form("Name", name, "Description", description))), null);
-            JComponent flowsPage = page(Section.stack(Section.of("Flows", "Flows come from Flowise. Only the login flow is required.",
+            JComponent flowsPage = page(Section.stack(Section.of("Flows", "Flows come from Flowise. Only the login flow is required; with Fallback 'Manual only' not even that.",
                             RecordDrawer.form("Login flow", loginFlow, "Refresh flow", refreshFlow,
                                     "Validate flow", validateFlow, "Keep-alive flow", keepAliveFlow,
                                     "Fallback", fallbackPolicy)),

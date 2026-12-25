@@ -1445,6 +1445,15 @@ public final class SessionManager {
         }
     }
 
+    /** The Auth Profile's values were edited outside this class: its linked profile has another session now. Takes no lock (called on the EDT). */
+    public void linkedStateEdited(String authProfileId) {
+        linkedProfileFor(authProfileId).ifPresent(linked -> {
+            advanceAuthenticationGeneration(linked.id(), "state edited by user");
+            if (health.reset(linked.id())) notifyHealth(linked.id());
+            notifyProfileChanged(new SessionProfileChangeEvent(linked.id(), SessionProfileChangeType.STATE_UPDATED));
+        });
+    }
+
     private static Map<String, String> bucket(Map<StateEntry.Bucket, LinkedHashMap<String, String>> buckets,
                                               StateEntry.Bucket bucket) {
         return buckets.getOrDefault(bucket, new LinkedHashMap<>());

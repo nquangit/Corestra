@@ -422,7 +422,7 @@ class CsrfLiveTrafficTest {
         tool = ToolType.REPEATER;
         HttpRequest sent = send("Alice", APP, "GET / HTTP/1.1\r\n\r\n");
         receive(lastId, sent, "HTTP/1.1 200 OK\r\nX-Corestra-Csrf: replaced _token\r\nx-corestra-csrf: replaced _token\r\n\r\n");
-        assertFalse(shown.hasHeader("X-Corestra-Csrf"));
+        assertTrue(shown.headers().stream().noneMatch(h -> h.name().equalsIgnoreCase("X-Corestra-Csrf")));
     }
 
     @Test

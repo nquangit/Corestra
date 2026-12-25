@@ -375,7 +375,9 @@ public final class CorestraBootstrap {
                 .createLinkedProfile(profile.id(), profile.name(), profile.anonymous())
                 .ifPresent(created -> javax.swing.SwingUtilities.invokeLater(sessionHandlerPanel::refreshProfiles)));
         // Renaming the actor renames its linked Session profile and X-Corestra-User rule while they are still generated.
-        accessUiController.setAuthProfileRenamedListener((before, after) -> {
+        // Values typed in the drawer are another session, as in Session Handler > State.
+        accessUiController.setAuthProfileEditedListener((before, after) -> {
+            if (!before.state().equals(after.state())) sessionManager.linkedStateEdited(after.id());
             if (sessionManager.renameLinkedProfile(after.id(), before.name(), after.name())) {
                 javax.swing.SwingUtilities.invokeLater(sessionHandlerPanel::refreshProfiles);
             }

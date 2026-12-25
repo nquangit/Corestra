@@ -237,6 +237,15 @@ class CsrfTokensTest {
     }
 
     @Test
+    void aWholePageTokenShownAgainStillGivesWayToTheNextOne() {
+        for (String[] seen : new String[][]{{"/a", "T1"}, {"/b", "T1"}, {"/c", "T2"}}) {
+            page(seen[0], "<meta name=\"csrf-token\" content=\"" + seen[1] + "\">");
+            if (seen[1].equals("T1")) send("POST /api HTTP/1.1", "{}", "X-CSRF-Token: T1");
+        }
+        assertEquals(List.of("X-CSRF-Token: T2"), send("POST /api HTTP/1.1", "{}", "X-CSRF-Token: T1").request().headers());
+    }
+
+    @Test
     void theSameValueOnAnotherHostLetsThatHostChooseNothing() {
         for (int i = 0; i < 2; i++) for (String value : List.of("V", "W")) {
             tokens.learn(fields, "evil.test", "/f", List.of("Cookie: csrftoken=evil"), List.of(HTML), form("/f", "csrf_token", value));

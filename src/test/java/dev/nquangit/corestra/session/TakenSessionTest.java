@@ -161,6 +161,15 @@ class TakenSessionTest {
     }
 
     @Test
+    void valuesTypedInTheAuthProfileAreAnotherSession() {
+        setup("", AuthFallbackPolicy.MANUAL_ONLY);
+        long generation = manager.authenticationGeneration("s");
+        manager.linkedStateEdited("alice");
+        assertEquals(generation + 1, manager.authenticationGeneration("s"), "CSRF tokens are kept per generation");
+        manager.linkedStateEdited("nobody");
+    }
+
+    @Test
     void pastedValueDoesNotKeepTheOldValuesExpiry() {
         JwtExpiry.setEnabled(true);
         try {
@@ -174,6 +183,8 @@ class TakenSessionTest {
             long exp = now / 1_000 + 5;
             assertEquals(exp * 1_000, paste(jwt(exp), null), "too short to plan a login, but its end is known");
             assertEquals(0L, paste(jwt(exp), 0L), "Never is kept");
+            assertEquals(0L, paste(jwt(now / 1_000 - 86_400), null), "an ended JWT pasted on purpose is sent: does the server check exp?");
+            assertEquals("", plan().notReady());
 
             setup("login", AuthFallbackPolicy.LOGIN_ONLY);
             access.saveAuthProfile(alice(new AuthState(Map.of("sid", "old"), Map.of(), Map.of(), now + 9_000, 1L)));

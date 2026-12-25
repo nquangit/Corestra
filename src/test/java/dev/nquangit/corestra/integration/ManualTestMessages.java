@@ -66,10 +66,14 @@ public final class ManualTestMessages {
         return proxy(HttpResponse.class,(p,m,a)->switch(m.getName()) {
             case "statusCode" -> (short)status;case "httpVersion" -> "HTTP/1.1";case "reasonPhrase" -> "OK";case "headers" -> headers;
             case "bodyToString" -> new String(body,StandardCharsets.UTF_8);case "body" -> bytes(body);
-            case "hasHeader" -> headers.stream().anyMatch(h -> h.name().equalsIgnoreCase((String) a[0]));
+            case "hasHeader" -> headers.stream().anyMatch(h -> h.name().equals(a[0])); // exact, as Burp does for a response
             case "headerValue" -> headers.stream().filter(h -> h.name().equalsIgnoreCase((String) a[0])).map(HttpHeader::value).findFirst().orElse(null);
             case "withAddedHeader" -> { List<HttpHeader> more = new ArrayList<>(headers); more.add(header((String) a[0], (String) a[1])); yield response(status, more, body); }
-            case "withRemovedHeader" -> response(status, headers.stream().filter(h -> !h.name().equalsIgnoreCase((String) a[0])).toList(), body);
+            case "withRemovedHeader" -> {
+                List<HttpHeader> left = new ArrayList<>(headers);
+                for (int i = 0; i < left.size(); i++) if (left.get(i).name().equals(a[0])) { left.remove(i); break; } // one copy, as Burp does
+                yield response(status, left, body);
+            }
             case "toString" -> "HTTP/1.1 "+status+" OK\r\n"+String.join("\r\n",headers.stream().map(Object::toString).toList())+"\r\n\r\n"+new String(body,StandardCharsets.UTF_8);
             default -> throw new UnsupportedOperationException(m.getName());
         });

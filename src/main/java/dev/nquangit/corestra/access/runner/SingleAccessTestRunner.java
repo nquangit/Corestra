@@ -7,6 +7,7 @@ import dev.nquangit.corestra.auth.AuthProvider;
 import dev.nquangit.corestra.diagnostics.CorestraLog;
 import dev.nquangit.corestra.diagnostics.LogTrace;
 import dev.nquangit.corestra.auth.runtime.AuthEnsureResult;
+import dev.nquangit.corestra.auth.runtime.AuthEnsureStatus;
 import dev.nquangit.corestra.auth.runtime.AuthFlowPurpose;
 import dev.nquangit.corestra.auth.runtime.AuthManager;
 import dev.nquangit.corestra.access.data.DataProfile;
@@ -1039,6 +1040,7 @@ public final class SingleAccessTestRunner {
                 if (relogin.failed()) {
                     return Optional.of("whoami failed (" + first.reason() + ") and logging in again failed: " + relogin.reason());
                 }
+                if (relogin.status() == AuthEnsureStatus.SKIPPED) return Optional.of("whoami failed: " + first.reason() + ". " + relogin.reason());
                 WhoamiResult again = whoami(relogin.updatedProfile().orElse(actor), provider, env, mode);
                 return again.ok() ? Optional.empty() : Optional.of("whoami failed even after a fresh login: " + again.reason());
             }
@@ -1050,6 +1052,7 @@ public final class SingleAccessTestRunner {
             if (relogin.failed()) {
                 return Optional.of("validation failed and logging in again failed: " + relogin.reason());
             }
+            if (relogin.status() == AuthEnsureStatus.SKIPPED) return Optional.of("validation failed. " + relogin.reason());
             AuthEnsureResult validated = authManager.run(actorId, AuthFlowPurpose.VALIDATE);
             return validated.failed()
                     ? Optional.of("validation failed even after a fresh login: " + validated.reason())
