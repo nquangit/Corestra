@@ -233,9 +233,10 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         refresh();
     }
 
-    private EnabledToggle.Row toggleRow(AuthProfile profile) {
+    EnabledToggle.Row toggleRow(AuthProfile profile) {
         return EnabledToggle.row(profile.name(), profile.enabled(), () -> disableConsequences(controller, profile),
-                enabled -> controller.saveAuthProfile(profile.id(), AuthProfileFormModel.from(profile).withEnabled(enabled)));
+                enabled -> controller.saveAuthProfile(profile.id(), AuthProfileFormModel.from(controller.authProfile(profile.id())
+                        .orElse(profile)).withEnabled(enabled))); // as stored now: the row may show an older login
     }
 
     static List<String> disableConsequences(AccessUiController controller, AuthProfile profile) {
@@ -346,7 +347,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         }.execute();
     }
 
-    private void openEditor(AuthProfile existing) {
+    void openEditor(AuthProfile existing) {
         openEditor(existing, null);
     }
 
@@ -355,13 +356,16 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         AuthProfileFormPanel form = new AuthProfileFormPanel(controller.authProviderOptions(existing == null ? "" : existing.providerId()), existing == null
                 ? null
                 : AuthProfileFormModel.from(existing));
+        RecordBase<AuthProfile> base = new RecordBase<>("Auth Profile", AuthProfile.class, profile -> controller.authProfile(profile.id()),
+                existing, asProfile(form.toModelOrNull(), existing == null ? "" : existing.id()));
         String[] savedId = {existing == null ? "" : existing.id()};
         AuthProfileFormModel opened = form.toModelOrNull();
         List<Object> baseline = new ArrayList<>(List.of(fingerprint(opened)));
         RecordDrawer drawer = new RecordDrawer(controller,
-                () -> !fingerprint(form.toModelOrNull()).equals(baseline.getFirst()), () -> {
+                () -> !fingerprint(form.toModelOrNull()).equals(baseline.getFirst()), anyway -> {
             try {
-                AuthProfileFormModel model = form.toModel();
+                AuthProfileFormModel model = AuthProfileFormModel.from(base.merge(asProfile(form.toModel(), savedId[0]), anyway));
+                if (base.deleted()) savedId[0] = ""; // the user chose to save it as new
                 // State tables the user did not touch take the latest stored state (logins may run meanwhile).
                 AuthProfile latest = savedId[0].isEmpty() ? null : controller.authProfile(savedId[0]).orElse(null);
                 if (latest != null && opened != null && sameState(model, opened)) model = withStateOf(model, latest);
@@ -369,11 +373,13 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
                 savedId[0] = saved.id();
                 baseline.set(0, fingerprint(form.toModelOrNull()));
                 refresh();
+                base.saved(saved, asProfile(form.toModelOrNull(), saved.id()));
                 return null;
             } catch (IllegalArgumentException | IllegalStateException exception) {
                 return exception.getMessage();
             }
-        }, form::setLocked);
+        }, form::setLocked).reloading(base, () -> controller.authProfile(savedId[0])
+                .ifPresent(profile -> openEditor(profile, RecordDrawer.shownSection(form.sections()))));
         Drawer.Handle[] handle = new Drawer.Handle[1];
         JButton authActions = StyledButton.success("Auth actions ▾");
         authActions.setToolTipText("Login, refresh, validate, keep-alive or expire this user's session (saves first)");
@@ -429,6 +435,11 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         if (handle == null || !handle.isOpen()) return;
         handle.dispose();
         controller.authProfile(profileId).ifPresent(profile -> openEditor(profile, section));
+    }
+
+    /** The record {@code model} describes (a new one gets a placeholder id), or null for an invalid form. */
+    private static AuthProfile asProfile(AuthProfileFormModel model, String id) {
+        return model == null ? null : model.toAuthProfile(id.isEmpty() ? "new" : id);
     }
 
     private static List<Object> fingerprint(AuthProfileFormModel m) {

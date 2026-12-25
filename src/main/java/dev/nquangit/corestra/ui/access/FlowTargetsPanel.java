@@ -228,7 +228,8 @@ final class FlowTargetsPanel extends JPanel implements AccessTabPanel {
         JPanel form = AccessUi.grid(2,
                 "Name", name, "Run mode", runMode,
                 "Target step", step, "", enabled);
-        AccessDrawers.editor(this, "Edit " + target.name(), padded(form), () -> controller.saveFlowTarget(new AccessFlowTarget(
+        AccessDrawers.editor(this, "Edit " + target.name(), padded(form), List.of(), () -> controller.flowTargets().stream()
+                .filter(stored -> stored.id().equals(target.id())).findFirst(), () -> controller.saveFlowTarget(new AccessFlowTarget(
                     target.id(),
                     name.getText(),
                     target.flowSnapshot(),

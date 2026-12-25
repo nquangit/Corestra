@@ -628,6 +628,7 @@ public final class AccessUiController {
     public AuthProvider saveAuthProvider(String existingId, AuthProviderFormModel form) {
         ensureEditable();
         Objects.requireNonNull(form, "form");
+        requireStored(existingId, repository::authProvider, "Auth Provider");
         String id = normalizeExistingOrNew(existingId, "provider");
         AuthProvider provider = form.toAuthProvider(id)
                 .withArchived(repository.authProvider(id).map(AuthProvider::archived).orElse(false)); // not a form field
@@ -729,6 +730,7 @@ public final class AccessUiController {
     public AuthProfile saveAuthProfile(String existingId, AuthProfileFormModel form) {
         ensureEditable();
         Objects.requireNonNull(form, "form");
+        requireStored(existingId, repository::authProfile, "Auth Profile");
         String id = normalizeExistingOrNew(existingId, "auth");
         Optional<AuthProfile> previous = repository.authProfile(id);
         previous.ifPresent(profile -> requireNotAnonymous(profile, "edited"));
@@ -2822,6 +2824,13 @@ public final class AccessUiController {
                 original.enabled(),
                 status,
                 lastRunAtEpochMillis);
+    }
+
+    /** An edit of a record deleted meanwhile must not store it again under its old id. */
+    private static void requireStored(String existingId, java.util.function.Function<String, ? extends Optional<?>> find, String kind) {
+        if (existingId != null && !existingId.isBlank() && find.apply(existingId.strip()).isEmpty()) {
+            throw new IllegalArgumentException("This " + kind + " was deleted");
+        }
     }
 
     private String normalizeExistingOrNew(String existingId, String prefix) {
