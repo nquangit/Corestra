@@ -868,7 +868,7 @@ public final class SessionManager {
     }
 
     /**
-     * Why a live request naming a user in {@value #ACTOR_HEADER} found no session: the profile is off (remembered for the
+     * Why a request naming a user in {@value #ACTOR_HEADER} found no session: the profile is off (remembered for the
      * Sessions view's "Enable?" offer), does not take this tool's requests, or none matches. Empty without the header.
      */
     public Optional<String> unmatchedActorProblem(SessionTrafficContext context) {
@@ -890,7 +890,18 @@ public final class SessionManager {
         return Optional.of("no Session profile matches " + ACTOR_HEADER + ": " + value);
     }
 
-    /** Disabled profiles live requests asked for by {@value #ACTOR_HEADER}, id → header value; runtime only. */
+    /**
+     * Refuses a Corestra send (Flowise, Manual Testing) that names a user in {@value #ACTOR_HEADER} no enabled profile
+     * serves: it would leave as the captured user. Does nothing when the request names nobody.
+     */
+    public void requireNoUnmatchedActor(SessionTrafficContext context) {
+        unmatchedActorProblem(context).ifPresent(problem -> {
+            throw new SessionBindingException("no session for " + ACTOR_HEADER + ": " + actorHeader(context).orElse("")
+                    + " (" + problem + ")");
+        });
+    }
+
+    /** Disabled profiles requests asked for by {@value #ACTOR_HEADER}, id → header value; runtime only. */
     public Map<String, String> requestedWhileOff() {
         requestedWhileOff.keySet().removeIf(id -> repository.profile(id).map(p -> archived(p) || effectivelyEnabled(p)).orElse(true));
         return Map.copyOf(requestedWhileOff);
@@ -1600,7 +1611,7 @@ public final class SessionManager {
         List<InjectRule> rules = renderedInjectionRules(profile, context.toolTypeName(), actor, provider);
         boolean hasConfiguredRule = profile.injectionRules().stream()
                 .anyMatch(rule -> rule.enabled() && rule.allowsTool(context.toolTypeName()))
-                || provider != null && provider.injectionRules().stream().anyMatch(rule -> rule.enabled())
+                || provider != null && provider.injectionRules().stream().anyMatch(rule -> rule.enabled() && liveLocation(rule.location()))
                 || actor != null && (!actor.state().headers().isEmpty() || !actor.state().cookies().isEmpty());
         if (rules.isEmpty()) return ExistingSessionAssessment.unavailable(state,
                 hasConfiguredRule ? "injection rule has no value" : "no injection rule for this tool");
@@ -1619,7 +1630,8 @@ public final class SessionManager {
         }
         if (provider != null) {
             for (var rule : provider.injectionRules()) {
-                if (rule.enabled() && rules.stream().noneMatch(rendered -> rendered.id().equals("linked-provider-" + rule.id()))) {
+                if (rule.enabled() && liveLocation(rule.location())
+                        && rules.stream().noneMatch(rendered -> rendered.id().equals("linked-provider-" + rule.id()))) {
                     return ExistingSessionAssessment.unavailable(state, "injection plan is incomplete");
                 }
             }

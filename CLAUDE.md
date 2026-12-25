@@ -93,7 +93,8 @@ Corestra is shown, opens top-centre; also the search button at the top of the ra
   Fail-closed: `SessionInjectionPlan.notReady` (login failed / backing off with an expired session / rule without value,
   profiles with authentication only) → `LiveResendPolicy.notReady` BLOCK (default, `RequestToBeSentAction.spoof` 503
   "Corestra: session … not ready") | DROP | SEND. An `X-Corestra-User` no enabled profile matches never falls back to
-  General (`select` → none, `unmatchedActorProblem` → 503 + WARN; disabled profile → `requestedWhileOff` "Enable" offer).
+  General (`select` → none, `unmatchedActorProblem` → 503 + WARN; disabled profile → `requestedWhileOff` "Enable" offer). Flowise
+  (`SessionAwareHttpClient`) and Manual SCOPED sends call `requireNoUnmatchedActor` when `selectProfile` is empty → `SessionBindingException`: nothing sent, the flow ends.
   `LiveResendPolicy.stripCapturedIdentity` (provider) prepends `AuthInjectionRuleRenderer.stripCapturedIdentityRule`.
   `CorestraSessionHttpHandler.stripActorHeader` removes every copy of it and of `X-PwnFox-Color` (also `RoutingHttpClient`).
   PwnFox: `SessionSelectionConfig.pwnFoxColours` (colour → Auth Profile id, `ui.session.PwnFoxColoursDialog`); the live handler
@@ -433,7 +434,7 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   delete or duplicate, always "ready" (no state); ⇄ bind another profile to it to strip that traffic. Sending as it = one
   `InjectRule.Target.REQUEST_STRIP_IDENTITY` rule (`AuthInjectionRuleRenderer.anonymousRule`, value =
   `http.inject.IdentityScrubber.config()`: provider header/query/cookie names + SigV4 headers, plus the default identity
-  names). `IdentityScrubber` (was access `CapturedIdentityScrubber`) is shared: Access runs use
+  names, `PLATFORM_LOGIN_COOKIE` = ASP.NET/SharePoint/WebSphere/SAP/WordPress login cookies). `IdentityScrubber` (was access `CapturedIdentityScrubber`) is shared: Access runs use
   `AuthInjectionRuleRenderer.identityScrubber(profile, provider)`; `Target.editable()` hides the generated target from editors.
 - Archive (Auth Provider / Auth Profile): `archived` is stored only on the item the user archived (`withArchived`, JSON only when true),
   separate from `enabled`; everything below it is computed: `AuthStore`/`AccessWorkspace.archivedReason` (profile, else its provider, Anonymous
@@ -514,7 +515,7 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   bring it to front); title "Corestra · flow › Step n: name"; the column shows the steps + "Bring back · Focus" bar; X/Esc/
   Bring back dock with tab, divider and mode kept. Bounds in pref `corestra.detailWindow.bounds`, `PopOutWindow.place`
   clamps to connected screens (gone screen → centred on Burp's). Disposed on removal and unload (`disposeAll`).
-- Flowise toolbar extras: **Render** (selected step with `StepExecutor.RENDER_ONLY_STEP`, shown in a read-only dialog; the
+- Flowise toolbar extras: **Render** (selected step with `StepExecutor.RENDER_ONLY_STEP`, shown in a read-only dialog, without the Session Handler session: unbound runs get it in `send`; the
   bootstrap's failed-run log skips RENDERED results; Flow Log shows them as "RENDERED (not sent)", `FlowLogPanel.outcome`), **Strict** (runs with
   `FlowInputValidator.REQUIRE_INPUTS`; Run Context pre-check = `FlowRunContext.missingVariables(..., true)`, every referenced key;
   on/off remembered per flow, runtime only, like Highlight). Run step carries the last run's values

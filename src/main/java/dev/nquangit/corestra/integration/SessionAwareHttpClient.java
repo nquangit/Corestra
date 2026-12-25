@@ -67,12 +67,13 @@ public final class SessionAwareHttpClient implements HttpClient {
      * <ul>
      *   <li>{@link SessionGuard#isActive()} — prevents re-entrant injection during auth refresh</li>
      *   <li>the session manager supplier returns {@code null} — startup safety</li>
-     *   <li>no session profile matches the request</li>
+     *   <li>no session profile matches the request and it names no user</li>
      *   <li>the matched profile yields no injection rules</li>
      * </ul>
      *
      * @param request the request to send
      * @return the response
+     * @throws SessionBindingException when it names a user in {@code X-Corestra-User} that no enabled profile serves
      */
     @Override
     public HttpResponse send(HttpRequest request) {
@@ -103,6 +104,7 @@ public final class SessionAwareHttpClient implements HttpClient {
         // 4. Profile selection.
         SessionProfileSelection selection = manager.selectProfile(context);
         if (selection.profile().isEmpty()) {
+            manager.requireNoUnmatchedActor(context);
             return delegate.send(request, sendModeOverride);
         }
 
