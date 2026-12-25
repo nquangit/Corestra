@@ -282,15 +282,16 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
         refresh();
     }
 
-    /** Coalesces bursts of state events from live traffic into one rebuild. */
+    /** Coalesces state events from live traffic; start() keeps a running wait, so steady events cannot put it off. */
     private void scheduleRefresh() {
-        if (SwingUtilities.isEventDispatchThread()) refreshSoon.restart();
-        else SwingUtilities.invokeLater(refreshSoon::restart);
+        if (SwingUtilities.isEventDispatchThread()) refreshSoon.start();
+        else SwingUtilities.invokeLater(refreshSoon::start);
     }
 
-    /** A rebuild would close an open bind list: wait until it is closed. */
+    /** Hidden: only the rail note, the rows are rebuilt when shown. An open bind list is not closed by a rebuild. */
     private void refreshIfIdle() {
-        if (rowsById.values().stream().anyMatch(row -> row.bind.isPopupVisible())) refreshSoon.restart();
+        if (!isShowing()) updateAlert(settings.load().liveSessions(), sessions.listedProfiles());
+        else if (rowsById.values().stream().anyMatch(row -> row.bind.isPopupVisible())) refreshSoon.start();
         else refresh();
     }
 
@@ -304,12 +305,7 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
         rows.removeAll();
         rowsById.clear();
         List<SessionProfile> profiles = sessions.listedProfiles();
-        List<SessionHealth.Status> failing = profiles.stream().filter(sessions::effectivelyEnabled)
-                .flatMap(profile -> sessions.health(profile.id()).stream()).toList();
-        if (alertListener != null) {
-            alertListener.accept(alertNote(live, failing.size(), (int) failing.stream().filter(SessionHealth.Status::paused).count()));
-        }
-        clock.setDelay(failing.isEmpty() ? 30_000 : 5_000); // keeps "retry in 27 s" close to true
+        clock.setDelay(updateAlert(live, profiles) ? 5_000 : 30_000); // keeps "retry in 27 s" close to true
         if (profiles.isEmpty()) {
             JButton open = StyledButton.primary("Open Session Handler");
             open.addActionListener(event -> openProfile.accept(""));
@@ -328,6 +324,16 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
         fitRows();
         rows.revalidate();
         rows.repaint();
+    }
+
+    /** Sends the rail note; true while a session fails to log in. */
+    private boolean updateAlert(boolean live, List<SessionProfile> profiles) {
+        List<SessionHealth.Status> failing = profiles.stream().filter(sessions::effectivelyEnabled)
+                .flatMap(profile -> sessions.health(profile.id()).stream()).toList();
+        if (alertListener != null) {
+            alertListener.accept(alertNote(live, failing.size(), (int) failing.stream().filter(SessionHealth.Status::paused).count()));
+        }
+        return !failing.isEmpty();
     }
 
     private void fitRows() {
