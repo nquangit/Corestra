@@ -89,7 +89,7 @@ Corestra is shown, opens top-centre; also the search button at the top of the ra
   enabled, scope BURP_TARGET_SCOPE | HOST `(?i)^(?:…)$` | generated header; tools kept), `AccessUiController.addDefaultFailureRules`
   (`AuthFailureRule.defaultSessionLost` 401/403, only when none), test send = `CorestraSessionHttpHandler.probe` (resend transport).
   Linked profile whose Auth Profile or Auth Provider is off (`SessionManager.offProblem`): not ready, no rules, no login, no backoff
-  (scheduler skips it too); Flowise sends go out without a session + WARN.
+  (scheduler skips it too); Flowise sends go out without a session + WARN, but stop when `X-Corestra-User` names the user.
   Fail-closed: `SessionInjectionPlan.notReady` (login failed / backing off with an expired session / rule without value,
   profiles with authentication only) → `LiveResendPolicy.notReady` BLOCK (default, `RequestToBeSentAction.spoof` 503
   "Corestra: session … not ready") | DROP | SEND. An `X-Corestra-User` no enabled profile matches never falls back to

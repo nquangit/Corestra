@@ -145,8 +145,9 @@ token từ traffic Proxy) không bao giờ bị chặn. Session còn hạn vẫn
 (`no session for X-Corestra-User: Bob (session 'Bob' is off …)`) và một WARN ghi giá trị header. Flowise và actor
 Manual Testing ở chế độ **Session Handler scope / selection** cũng dừng như vậy: request không được gửi, lần chạy báo lỗi
 với đúng lý do đó và có trong Log (step prerequisite của Auto Trigger gọi tên user như vậy thì request live bị dừng).
-Request không ghi tên ai thì không đổi. Riêng Flowise: profile đang bật nhưng **chưa sẵn sàng** (login lỗi, Auth Profile
-hoặc Provider bị tắt) thì request vẫn được gửi, không kèm session đó, và có WARN. Nếu profile đó đang
+Hai nơi này cũng dừng khi profile của user đó đang bật nhưng session **chưa sẵn sàng** (login lỗi, Auth Profile hoặc
+Provider bị tắt), dù provider chọn gì cho traffic live. Request không ghi tên ai thì không đổi (Flowise vẫn gửi, kèm WARN
+nếu session chưa sẵn sàng). Nếu profile được gọi tên đang
 tắt, view **Sessions** hiện nút **Enable**. Mọi bản sao của header đều bị gỡ trước khi gửi. Request ghi tên một user chỉ được phục vụ bởi profile của chính user đó, kể cả khi scope của profile khác (vd. Burp target scope) cũng khớp. Nếu chuẩn bị session cho request đó bị lỗi, chính sách "chưa sẵn sàng" được áp dụng (mặc định 503) thay vì gửi kèm identity đã capture.
 
 **Strip captured identity** (Auth Provider → Live traffic, mặc định tắt): trước khi inject session của user liên kết,

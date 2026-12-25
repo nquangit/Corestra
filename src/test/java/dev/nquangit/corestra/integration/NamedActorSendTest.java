@@ -32,7 +32,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Flowise and Manual sends naming a user no enabled profile serves never leave as the captured user (false IDOR). */
+/** Flowise and Manual sends naming a user Corestra has no session for never leave as the captured user (false IDOR). */
 @ResourceLock("MontoyaObjectFactory")
 class NamedActorSendTest {
     private static final String REASON = "no session for X-Corestra-User: Bob (session 'Bob' is off (enable it in the Sessions view))";
@@ -71,6 +71,34 @@ class NamedActorSendTest {
         manager.saveProfile(bob(true));
         assertTrue(run(flow("X-Corestra-User: Bob")).success());
         assertEquals("bob", sent.getFirst().headerValue("Authorization"));
+    }
+
+    @Test void flowiseStopsWhenTheNamedUsersSessionIsNotReadyButStillSendsForNobody() {
+        var access = new dev.nquangit.corestra.access.repository.InMemoryAccessRepository();
+        access.saveAuthProfile(new dev.nquangit.corestra.auth.AuthProfile("actor", "Bob", "USER", "manual", Map.of(),
+                dev.nquangit.corestra.auth.AuthState.empty(), false));
+        var auth = new dev.nquangit.corestra.auth.runtime.AuthManager(access, (flowId, profile, p, env, purpose, mode) ->
+                fail("must not log in"), new dev.nquangit.corestra.auth.runtime.AuthRuleEvaluator(), Clock.systemUTC());
+        var linked = new SessionManager(profiles, List::of, new FlowEngine(extraction, injection, r -> fail("must not log in")),
+                extraction, Clock.systemUTC(), access, auth, new dev.nquangit.corestra.auth.runtime.AuthInjectionRuleRenderer());
+        var engine = new FlowEngine(extraction, injection, new SessionAwareHttpClient(target, () -> linked, injection));
+        profiles.saveProfile(offUser("X-Corestra-User", "^Bob$"));
+
+        ExecutionResult result = engine.execute(flow("X-Corestra-User: Bob"), ExecutionContext.start("run", "flow", Map.of(), 1));
+        assertFalse(result.success());
+        assertTrue(result.failureMessage().contains("no session for X-Corestra-User: Bob (session 'Bob' is not ready: Auth Profile 'Bob' is off)"),
+                result.failureMessage());
+        assertTrue(sent.isEmpty());
+
+        profiles.saveProfile(offUser("X-Other", "1"));
+        assertTrue(engine.execute(flow("X-Other: 1"), ExecutionContext.start("run", "flow", Map.of(), 1)).success());
+        assertEquals("captured", sent.getFirst().headerValue("Authorization"), "names nobody: sent with a WARN, as before");
+    }
+
+    private static SessionProfile offUser(String header, String pattern) {
+        return new SessionProfile("bob", "Bob", true, false, SessionScope.custom(List.of(new SessionScopeCriterion(
+                SessionCriterionType.HEADER, header, pattern))), "actor", SessionAuthConfig.defaults(),
+                SessionSchedulerConfig.disabled(), SessionState.empty(), List.of(), List.of());
     }
 
     @Test void requestsNamingNobodyAreSentAsBefore() {

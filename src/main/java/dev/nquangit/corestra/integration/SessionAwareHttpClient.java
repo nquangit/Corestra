@@ -73,7 +73,8 @@ public final class SessionAwareHttpClient implements HttpClient {
      *
      * @param request the request to send
      * @return the response
-     * @throws SessionBindingException when it names a user in {@code X-Corestra-User} that no enabled profile serves
+     * @throws SessionBindingException when it names a user in {@code X-Corestra-User} that no enabled profile serves,
+     *         or whose session is not ready
      */
     @Override
     public HttpResponse send(HttpRequest request) {
@@ -115,6 +116,10 @@ public final class SessionAwareHttpClient implements HttpClient {
                     selection.profile().orElseThrow(), context);
             List<InjectRule> rules = plan.rules();
             if (!plan.ready()) {
+                SessionManager.actorHeader(context).ifPresent(actor -> { // never as the captured user instead
+                    throw new SessionBindingException("no session for " + SessionManager.ACTOR_HEADER + ": " + actor + " (session '"
+                            + selection.profile().orElseThrow().displayName() + "' is not ready: " + plan.notReady() + ")");
+                });
                 dev.nquangit.corestra.diagnostics.CorestraLog.warn(dev.nquangit.corestra.diagnostics.CorestraLog.Area.SESSION,
                         "Session Handler", "Session not ready for a Corestra send (" + plan.notReady() + "); sent "
                                 + (rules.isEmpty() ? "without a session" : "with the rules that have a value"),
