@@ -2464,6 +2464,20 @@ public final class SessionManager {
         return liveUpdates.getOrDefault(profileId, 0L);
     }
 
+    private final SessionCsrf csrf = new SessionCsrf(
+            id -> profileById(id).filter(SessionProfile::usesLinkedAuthProfile).flatMap(this::linkedProvider).filter(AuthProvider::enabled)
+                    .map(AuthProvider::csrf).orElseGet(dev.nquangit.corestra.http.csrf.CsrfFields::disabled),
+            this::authenticationGeneration, id -> profileById(id).map(SessionProfile::name).orElse("Session Handler"));
+
+    private Optional<SessionProfile> profileById(String id) {
+        return repository.profile(id);
+    }
+
+    /** CSRF tokens each session received, for requests sent with it. */
+    public SessionCsrf csrf() {
+        return csrf;
+    }
+
     long authenticationGeneration(String profileId) {
         AtomicLong generation = authenticationGenerations.get(profileId);
         return generation == null ? 0L : generation.get();

@@ -34,6 +34,7 @@ import dev.nquangit.corestra.flow.StoredRequestTemplate;
 import dev.nquangit.corestra.flow.execution.TestFlowEngineFactory;
 import dev.nquangit.corestra.flow.rule.ExtractRule;
 import dev.nquangit.corestra.flow.rule.InjectRule;
+import dev.nquangit.corestra.http.csrf.CsrfFields;
 import dev.nquangit.corestra.http.extract.ExtractionService;
 import dev.nquangit.corestra.http.inject.InjectionService;
 import dev.nquangit.corestra.session.SessionAuthConfig;
@@ -1001,5 +1002,35 @@ class LiveAuthFailureRecoveryTest {
         now.set(10_000_001);
         assertEquals("token=rolled", handler.handleHttpRequestToBeSent(request(3, List.of())).request().headerValue("Cookie"));
         assertEquals(0, loginRuns.get());
+    }
+
+    @Test
+    void aCsrfTokenFromAResponseGoesIntoTheNextRequestAndALoginForgetsIt() {
+        CorestraSessionHttpHandler handler = linkedHandler(AuthRetryPolicy.LOGIN_AND_RETRY_ONCE);
+        accessRepository.saveAuthProvider(accessRepository.authProvider("provider").orElseThrow()
+                .withCsrf(new CsrfFields(true, List.of("X-CSRF-Token"))));
+        List<HttpHeader> captured = List.of(header("X-CSRF-Token", "captured"));
+
+        HttpRequest sent = handler.handleHttpRequestToBeSent(request(1, captured)).request();
+        assertEquals("captured", sent.headerValue("X-CSRF-Token"), "nothing known yet: sent as written");
+        assertEquals(1, entries(CorestraLog.Level.WARN, "CSRF token not replaced").size(), log.snapshot().toString());
+        handler.handleHttpResponseReceived(response(1, sent, 200, "<meta name=\"csrf-token\" content=\"t1\">"));
+
+        sent = handler.handleHttpRequestToBeSent(request(2, captured)).request();
+        assertEquals("t1", sent.headerValue("X-CSRF-Token"));
+
+        handler.handleHttpResponseReceived(response(2, sent, 401, "<meta name=\"csrf-token\" content=\"login-page\">"));
+        assertEquals("captured", resent.getFirst().headerValue("X-CSRF-Token"), "the token of the lost session is not used again");
+        assertEquals("captured", handler.handleHttpRequestToBeSent(request(3, captured)).request().headerValue("X-CSRF-Token"),
+                "a session-lost page brings no token");
+    }
+
+    @Test
+    void csrfFieldsStayAsWrittenWhileTheProviderSwitchIsOff() {
+        CorestraSessionHttpHandler handler = linkedHandler(AuthRetryPolicy.LOGIN_AND_RETRY_ONCE);
+        HttpRequest sent = handler.handleHttpRequestToBeSent(request(1, List.of())).request();
+        handler.handleHttpResponseReceived(response(1, sent, 200, "<meta name=\"csrf-token\" content=\"t1\">"));
+        assertEquals("wrong", handler.handleHttpRequestToBeSent(request(2, List.of(header("X-CSRF-Token", "wrong"))))
+                .request().headerValue("X-CSRF-Token"));
     }
 }

@@ -27,7 +27,10 @@ import dev.nquangit.corestra.ui.component.Drawer;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 import dev.nquangit.corestra.ui.component.EnabledToggle;
 import dev.nquangit.corestra.ui.component.EnumLabels;
+import dev.nquangit.corestra.http.csrf.CsrfFields;
+import dev.nquangit.corestra.ui.component.ChipField;
 import dev.nquangit.corestra.ui.component.LiveTrafficPanel;
+import dev.nquangit.corestra.ui.component.SwitchBox;
 import dev.nquangit.corestra.ui.component.MenuGroup;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.RowActions;
@@ -524,6 +527,8 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
         private final AuthOutcomeRulesTable keepAliveSuccessRules;
         private final AuthOutcomeRulesTable keepAliveExpiredRules;
         private final LiveExtractRulesTable liveExtractRules;
+        private final SwitchBox csrfOn = new SwitchBox("Keep CSRF tokens fresh");
+        private final ChipField csrfNames = ChipField.free("field or header name");
         private final JComponent noFailureRule = buildNoFailureRule();
         private final LiveTrafficPanel liveTraffic = new LiveTrafficPanel(this::refreshAnalysis);
         private final JPanel header = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
@@ -593,6 +598,8 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
             keepAliveExpiredRules = new AuthOutcomeRulesTable("Session Expired", initial.keepAlive().expiredRules(), false)
                     .caption("Session expired when any card matches (checked first; permits re-authentication)");
             liveExtractRules = new LiveExtractRulesTable(initial.liveExtractRules());
+            csrfOn.setSelected(initial.csrf().enabled());
+            csrfNames.setValues(initial.csrf().names());
             whoamiRules = new AuthOutcomeRulesTable("Whoami succeeded", initial.whoami() == null ? List.of()
                     : initial.whoami().successRules(), true).caption("Good when any card matches · no card = any 2xx status");
             whoamiTarget.setText(WhoamiRequestText.target(initial.whoami() == null ? null : initial.whoami().request()));
@@ -620,7 +627,22 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                     injectionRules.rules(),
                     successRules.successRules(),
                     failureRules.failureRules(), keepAliveConfig(), liveExtractRules.rules(), liveTraffic.policy(),
-                    whoamiCheck());
+                    whoamiCheck()).withCsrf(new CsrfFields(csrfOn.isSelected(), csrfNames.getValues()));
+        }
+
+        private JComponent buildCsrf() {
+            JButton common = StyledButton.neutral("Add common names");
+            common.addActionListener(event -> csrfNames.setValues(java.util.stream.Stream.concat(csrfNames.getValues().stream(),
+                    CsrfFields.COMMON.stream()).distinct().toList()));
+            return Section.stack(csrfOn,
+                    new WrappedText("Corestra reads tokens from the pages, headers, cookies and JSON this user's session receives, and puts the "
+                            + "newest one into requests that already have one of these fields (query, form, JSON, header). "
+                            + "A token of the form that posts to the same path comes first."),
+                    Section.of("Token fields", "One list for the whole app.", csrfNames),
+                    buttonRow(common),
+                    new WrappedText("Corestra never requests a page by itself: open the page or run the step that brings the token first, with this "
+                            + "user's session. Without a known token the request goes out as written and the Log says so. "
+                            + "Turn this off to send a wrong token on purpose. Works in live traffic and Manual Testing."));
         }
 
         /** The whoami check the page describes, or null when its request is empty. */
@@ -901,6 +923,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
             liveScroll.getVerticalScrollBar().setUnitIncrement(16);
             JComponent relogin = page(noFailureRule, liveScroll);
             JComponent liveExtract = page(null, liveExtractRules);
+            JComponent csrf = page(null, buildCsrf());
             JComponent contract = page(null, buildContract());
             JComponent whoami = page(null, buildWhoami());
 
@@ -919,6 +942,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                         case RESEND -> "on";
                     }, relogin),
                     new Drawer.Section("Live traffic", "Live extract", () -> count(liveExtractRules.rules().size()), liveExtract),
+                    new Drawer.Section("Live traffic", "CSRF tokens", () -> csrfOn.isSelected() ? "on" : null, csrf),
                     new Drawer.Section("Check", "Whoami", () -> whoamiRequest.getText().isBlank() ? null : "on", whoami),
                     new Drawer.Section("Check", "Contract",() -> contractPill.getText().equals("contract OK") ? "OK"
                             : contractPill.getText(), contract));
@@ -939,6 +963,13 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
             panel.add(Section.header(title, null), BorderLayout.NORTH);
             panel.add(content, BorderLayout.CENTER);
             return panel;
+        }
+
+        private static JComponent buttonRow(JButton button) {
+            JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+            row.setOpaque(false);
+            row.add(button);
+            return row;
         }
 
         private static JComponent withUnit(JComponent field, String unit) {
@@ -1048,6 +1079,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                 rules.addChangeListener(rules == failureRules ? this::refreshAnalysis : this::refreshBadges);
             }
             liveExtractRules.addChangeListener(this::refreshBadges);
+            csrfOn.addActionListener(event -> refreshBadges());
         }
 
         private AuthRetryPolicy retryWhenTurnedOn() {

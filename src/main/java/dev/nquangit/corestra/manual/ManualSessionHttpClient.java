@@ -139,7 +139,10 @@ public final class ManualSessionHttpClient implements HttpClient {
                 new InjectionService.MutableHttpRequest(request.method() + " " + request.path() + " " + request.httpVersion(),
                         request.headers().stream().map(h -> h.name() + ": " + h.value()).toList(), request.bodyToString())));
         HttpRequest original = request;
-        if (!run.binding.isEmpty()) return bindings.apply(run.bound(context), request);
+        if (!run.binding.isEmpty()) {
+            ExecutionContext bound = run.bound(context);
+            return bindings.apply(bound, csrf(SessionExecutionBinding.read(bound).profileId(), request));
+        }
         if (run.options.mode() == ManualRunOptions.Mode.NONE) return request;
         SessionTrafficContext traffic = SessionTrafficContexts.fromRequest(request, run.options.tool());
         var config = selector.configuration();
@@ -171,17 +174,27 @@ public final class ManualSessionHttpClient implements HttpClient {
                     + pinned.authenticationGeneration() + ")", () -> CorestraLog.details("Request", describe(original),
                     "Mode", run.options.mode(), "Tool", run.options.tool()));
             if (!stripHeader.isBlank()) request = request.withRemovedHeader(stripHeader);
-            return bindings.apply(bound, request);
+            return bindings.apply(bound, csrf(plan.profileId(), request));
         }
         run.currentPlan = plan;
         SessionInjectionPlan applied = plan;
         log(CorestraLog.Level.DEBUG, "Session applied", () -> CorestraLog.details("Request", describe(original),
                 "Profile", profileName(applied.profileId()), "Generation", applied.authenticationGeneration(),
                 "Rules", applied.rules().size()));
+        request = csrf(plan.profileId(), request);
         if (plan.rules().isEmpty()) return request;
         return HttpRequestMutationAdapter.apply(request, injections.applyRequired(plan.rules(), Map.of(),
                 new InjectionService.MutableHttpRequest(request.method() + " " + request.path() + " " + request.httpVersion(),
                         request.headers().stream().map(h -> h.name() + ": " + h.value()).toList(), request.bodyToString())));
+    }
+
+    /** The session's own CSRF tokens go in before its rules, as in live traffic. */
+    private HttpRequest csrf(String profileId, HttpRequest request) {
+        var before = new InjectionService.MutableHttpRequest(request.method() + " " + request.path() + " " + request.httpVersion(),
+                request.headers().stream().map(h -> h.name() + ": " + h.value()).toList(), request.bodyToString());
+        var after = manager.csrf().apply(profileId, request.httpService().host(), before).request();
+        return after == before ? request : HttpRequestMutationAdapter.apply(request,
+                dev.nquangit.corestra.http.inject.RequestMutationResult.of(after.requestLine(), after.headers(), after.body(), List.of()));
     }
 
     @Override public HttpResponse send(HttpRequest request) { throw new SessionBindingException("Manual requests require a registered execution context"); }
@@ -212,7 +225,13 @@ public final class ManualSessionHttpClient implements HttpClient {
             if (plan != null) {
                 try {
                     var rules = manager.liveExtractionRules(plan.profileId(), run.options.tool());
-                    if (rules.isEmpty() || Thread.currentThread().isInterrupted()) return response;
+                    if (Thread.currentThread().isInterrupted()) return response;
+                    if (manager.csrf().enabled(plan.profileId())) {
+                        var page = dev.nquangit.corestra.integration.HttpMessageSnapshots.response(response, List.of());
+                        manager.csrf().learn(plan.profileId(), plan.authenticationGeneration(), request.httpService().host(),
+                                request.path(), page.headers(), page.body());
+                    }
+                    if (rules.isEmpty()) return response;
                     if (!plan.rules().isEmpty()) {
                         var current = manager.prepareScopedSession(plan.profileId(), SessionTrafficContexts.fromRequest(request, run.options.tool()));
                         if (!SessionInjectionFingerprint.sameSession(SessionInjectionFingerprint.of(plan), SessionInjectionFingerprint.of(current))) return response;

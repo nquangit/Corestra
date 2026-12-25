@@ -5,6 +5,7 @@ import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 import dev.nquangit.corestra.flow.rule.ExtractRule;
+import dev.nquangit.corestra.http.csrf.CsrfFields;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -39,6 +40,7 @@ public final class AuthProvider {
     private final AuthWhoami whoami;
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
     private final boolean archived;
+    private final CsrfFields csrf;
 
     /**
      * Creates an auth provider configuration.
@@ -153,10 +155,13 @@ public final class AuthProvider {
             List<ExtractRule> liveExtractRules, LiveResendPolicy liveResend, AuthWhoami whoami) {
         this(id, name, description, enabled, loginFlowId, refreshFlowId, validateFlowId, injectionRules,
                 successRules, failureRules, fallbackPolicy, targetRetryPolicy, stateTtlSeconds, keepAlive,
-                liveExtractRules, liveResend, whoami, false);
+                liveExtractRules, liveResend, whoami, false, null);
     }
 
-    /** Creates a provider that may be archived: it and its Auth Profiles are set aside, everything kept (absent = in use). */
+    /**
+     * Creates a provider that may be archived (it and its Auth Profiles are set aside, everything kept; absent = in use) and
+     * may replace CSRF tokens in requests (absent = off).
+     */
     @JsonCreator
     public AuthProvider(
             @JsonProperty("id") String id, @JsonProperty("name") String name,
@@ -173,7 +178,9 @@ public final class AuthProvider {
             @JsonProperty("liveExtractRules") List<ExtractRule> liveExtractRules,
             @JsonProperty("liveResend") LiveResendPolicy liveResend,
             @JsonProperty("whoami") AuthWhoami whoami,
-            @JsonProperty("archived") boolean archived) {
+            @JsonProperty("archived") boolean archived,
+            @JsonProperty("csrf") CsrfFields csrf) {
+        this.csrf = Objects.requireNonNullElseGet(csrf, CsrfFields::disabled);
         this.archived = archived;
         this.whoami = whoami;
         this.id = normalizeRequiredText(id, "id");
@@ -331,7 +338,7 @@ public final class AuthProvider {
     public AuthProvider withLiveExtractRules(List<ExtractRule> rules) {
         return new AuthProvider(id, name, description, enabled, loginFlowId, refreshFlowId, validateFlowId,
                 injectionRules, successRules, failureRules, fallbackPolicy, targetRetryPolicy, stateTtlSeconds,
-                keepAlive, rules, liveResend, whoami, archived);
+                keepAlive, rules, liveResend, whoami, archived, csrf);
     }
 
     /** Returns the whoami check, or null when the provider has none. */
@@ -343,14 +350,14 @@ public final class AuthProvider {
     public AuthProvider withWhoami(AuthWhoami check) {
         return new AuthProvider(id, name, description, enabled, loginFlowId, refreshFlowId, validateFlowId,
                 injectionRules, successRules, failureRules, fallbackPolicy, targetRetryPolicy, stateTtlSeconds,
-                keepAlive, liveExtractRules, liveResend, check, archived);
+                keepAlive, liveExtractRules, liveResend, check, archived, csrf);
     }
 
     /** Returns a copy with other failure ("session lost") rules. */
     public AuthProvider withFailureRules(List<AuthFailureRule> rules) {
         return new AuthProvider(id, name, description, enabled, loginFlowId, refreshFlowId, validateFlowId,
                 injectionRules, successRules, rules, fallbackPolicy, targetRetryPolicy, stateTtlSeconds,
-                keepAlive, liveExtractRules, liveResend, whoami, archived);
+                keepAlive, liveExtractRules, liveResend, whoami, archived, csrf);
     }
 
     /** Returns what the Session Handler may resend after a live re-login. */
@@ -362,7 +369,7 @@ public final class AuthProvider {
     public AuthProvider withLiveResend(LiveResendPolicy policy) {
         return new AuthProvider(id, name, description, enabled, loginFlowId, refreshFlowId, validateFlowId,
                 injectionRules, successRules, failureRules, fallbackPolicy, targetRetryPolicy, stateTtlSeconds,
-                keepAlive, liveExtractRules, policy, whoami, archived);
+                keepAlive, liveExtractRules, policy, whoami, archived, csrf);
     }
 
     /** Whether the user archived this provider: it and its Auth Profiles are out of use and hidden. */
@@ -374,7 +381,19 @@ public final class AuthProvider {
     public AuthProvider withArchived(boolean value) {
         return value == archived ? this : new AuthProvider(id, name, description, enabled, loginFlowId, refreshFlowId,
                 validateFlowId, injectionRules, successRules, failureRules, fallbackPolicy, targetRetryPolicy,
-                stateTtlSeconds, keepAlive, liveExtractRules, liveResend, whoami, value);
+                stateTtlSeconds, keepAlive, liveExtractRules, liveResend, whoami, value, csrf);
+    }
+
+    /** Which request fields carry a CSRF token, and whether Session Handler and Manual Testing keep them fresh. */
+    public CsrfFields csrf() {
+        return csrf;
+    }
+
+    /** Returns a copy with other CSRF fields. */
+    public AuthProvider withCsrf(CsrfFields fields) {
+        return new AuthProvider(id, name, description, enabled, loginFlowId, refreshFlowId, validateFlowId,
+                injectionRules, successRules, failureRules, fallbackPolicy, targetRetryPolicy, stateTtlSeconds,
+                keepAlive, liveExtractRules, liveResend, whoami, archived, fields);
     }
 
     /**
@@ -407,6 +426,7 @@ public final class AuthProvider {
                 && Objects.equals(liveExtractRules, that.liveExtractRules)
                 && Objects.equals(liveResend, that.liveResend)
                 && Objects.equals(whoami, that.whoami)
+                && Objects.equals(csrf, that.csrf)
                 && fallbackPolicy == that.fallbackPolicy
                 && targetRetryPolicy == that.targetRetryPolicy;
     }
@@ -419,7 +439,7 @@ public final class AuthProvider {
     @Override
     public int hashCode() {
         return Objects.hash(id, name, description, enabled, loginFlowId, refreshFlowId, validateFlowId,
-                injectionRules, successRules, failureRules, fallbackPolicy, targetRetryPolicy, stateTtlSeconds, keepAlive, liveExtractRules, liveResend, whoami, archived);
+                injectionRules, successRules, failureRules, fallbackPolicy, targetRetryPolicy, stateTtlSeconds, keepAlive, liveExtractRules, liveResend, whoami, archived, csrf);
     }
 
     /**
