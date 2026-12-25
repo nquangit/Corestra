@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
@@ -19,11 +20,15 @@ public record CsrfFields(@JsonProperty("enabled") boolean enabled, @JsonProperty
     /** Other names the same token is published under, tried after the field's own name. */
     private static final Map<String, List<String>> ALSO = Map.of(
             "_token", List.of("csrf-token"),
+            "csrf_token", List.of("csrf-token", "csrftoken"),
+            "_csrf", List.of("csrf-token", "csrftoken"),
             "authenticity_token", List.of("csrf-token"),
             "requestverificationtoken", List.of("__requestverificationtoken"),
-            "x-csrf-token", List.of("csrf-token", "_csrf", "csrf_token", "_token"),
-            "x-csrftoken", List.of("csrfmiddlewaretoken"));
-    /** Cookies that must carry the same secret as the field (double submit). */
+            "x-csrf-token", List.of("csrf-token", "_csrf", "csrf_token", "csrftoken", "_token"),
+            "x-csrftoken", List.of("csrfmiddlewaretoken", "csrf_token", "csrf-token", "csrftoken"));
+    /** Cookies a server checks together with the token (Django, Angular, ASP.NET, csurf). */
+    private static final Pattern PAIRED_COOKIE = Pattern.compile("(?i)csrf|xsrf|antiforgery|RequestVerificationToken");
+    /** Cookies whose value is the field's token when no page gave one (double submit). */
     private static final Map<String, String> COOKIE = Map.of(
             "x-xsrf-token", "XSRF-TOKEN", "x-csrftoken", "csrftoken", "csrfmiddlewaretoken", "csrftoken");
 
@@ -46,7 +51,11 @@ public record CsrfFields(@JsonProperty("enabled") boolean enabled, @JsonProperty
         return Stream.concat(Stream.of(key(name)), ALSO.getOrDefault(key(name), List.of()).stream()).toList();
     }
 
-    /** The cookie that goes with field {@code name}, or null. */
+    static boolean pairedCookie(String name) {
+        return PAIRED_COOKIE.matcher(name).find();
+    }
+
+    /** The cookie field {@code name} is copied from, or null. */
     static String cookie(String name) {
         return COOKIE.get(key(name));
     }

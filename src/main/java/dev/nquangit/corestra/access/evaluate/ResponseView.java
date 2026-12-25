@@ -3,12 +3,10 @@ package dev.nquangit.corestra.access.evaluate;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
+import dev.nquangit.corestra.http.extract.ContentDecoding;
 import dev.nquangit.corestra.http.json.JsonPathSelector;
 
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -18,9 +16,6 @@ import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
-import java.util.zip.GZIPInputStream;
-import java.util.zip.Inflater;
-import java.util.zip.InflaterInputStream;
 
 /**
  * A target response as Access rules read it: headers by name, the body decoded from {@code Content-Encoding}
@@ -28,8 +23,6 @@ import java.util.zip.InflaterInputStream;
  * JSONP callback. Shared by evaluation profiles, row assertions and post-check assertions.
  */
 public final class ResponseView {
-    /** Largest decoded body; anything after it is dropped. */
-    static final int MAX_DECODED_BODY = 4 * 1024 * 1024;
     private static final ObjectMapper JSON = JsonMapper.builder().build();
     private static final Pattern XSSI = Pattern.compile(
             "^\\s*(?:\\)\\]\\}'\\s*,?|while\\s*\\(\\s*1\\s*\\)\\s*;|for\\s*\\(\\s*;\\s*;\\s*\\)\\s*;)");
@@ -70,7 +63,7 @@ public final class ResponseView {
             }
         }
         return new ResponseView(statusCode, Map.copyOf(headers),
-                decoded(body, headers.getOrDefault("content-encoding", "")));
+                ContentDecoding.text(body, headers.getOrDefault("content-encoding", "")));
     }
 
     /** @return response status code */
@@ -154,24 +147,5 @@ public final class ResponseView {
         } catch (IOException | RuntimeException notJson) {
             return null;
         }
-    }
-
-    private static String decoded(String body, String contentEncoding) {
-        String encoding = contentEncoding.toLowerCase(Locale.ROOT);
-        if (body.isEmpty() || !(encoding.contains("gzip") || encoding.contains("deflate"))) {
-            return body;
-        }
-        byte[] bytes = body.getBytes(StandardCharsets.ISO_8859_1);
-        try (InputStream input = encoding.contains("gzip")
-                ? new GZIPInputStream(new ByteArrayInputStream(bytes))
-                : new InflaterInputStream(new ByteArrayInputStream(bytes), new Inflater(!zlibHeader(bytes)))) {
-            return new String(input.readNBytes(MAX_DECODED_BODY), StandardCharsets.UTF_8);
-        } catch (IOException | RuntimeException alreadyDecoded) {
-            return body; // Burp usually hands bodies over decoded; keep them when they are not compressed after all
-        }
-    }
-
-    private static boolean zlibHeader(byte[] bytes) {
-        return bytes.length > 1 && (bytes[0] & 0x0F) == 8 && (((bytes[0] & 0xFF) << 8) | (bytes[1] & 0xFF)) % 31 == 0;
     }
 }

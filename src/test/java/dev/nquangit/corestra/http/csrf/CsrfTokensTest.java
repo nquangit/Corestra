@@ -6,7 +6,11 @@ import dev.nquangit.corestra.http.inject.InjectionService;
 import dev.nquangit.corestra.http.inject.InjectionService.MutableHttpRequest;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -17,11 +21,11 @@ class CsrfTokensTest {
     private final CsrfTokens tokens = new CsrfTokens(new InjectionService());
 
     private void page(String target, String html) {
-        tokens.learn(fields, "app.test", target, List.of(HTML), html);
+        tokens.learn(fields, "app.test", target, List.of(), List.of(HTML), html);
     }
 
     private CsrfTokens.Applied send(String line, String body, String... headers) {
-        return tokens.apply(fields, "app.test", new MutableHttpRequest(line, List.of(headers), body));
+        return tokens.apply(fields, "app.test", new MutableHttpRequest(line, List.of(headers), body), false, true);
     }
 
     private String post(String path, String body) {
@@ -67,20 +71,60 @@ class CsrfTokensTest {
     }
 
     @Test
+    void aRequestThatIsOnlyShownUsesNoToken() {
+        page("/f", "<form action=/f><input name=_token value=tab1></form>");
+        MutableHttpRequest open = new MutableHttpRequest("POST /f HTTP/1.1", List.of(FORM), "_token=tab1");
+        assertEquals("_token=tab1", tokens.apply(fields, "app.test", open, false, false).request().body());
+        page("/f", "<form action=/f><input name=_token value=tab2></form>");
+        assertEquals("_token=tab1", post("/f", "_token=tab1"), "still the unsent token of the open page");
+        assertEquals(List.of("_token from /f"), send("POST /f HTTP/1.1", "_token=old", FORM).replaced());
+    }
+
+    @Test
+    void sendingTheNewestTokenAgainSaysThatItWasAlreadySent() {
+        page("/f", "<form action=/f><input name=_token value=one></form>");
+        assertEquals(List.of(), send("POST /f HTTP/1.1", "_token=one", FORM).kept());
+        CsrfTokens.Applied again = send("POST /f HTTP/1.1", "_token=one", FORM);
+        assertEquals("_token=one", again.request().body());
+        assertTrue(again.kept().getFirst().contains("already sent once"), again.toString());
+    }
+
+    @Test
+    void oneUnsentTokenInTwoFieldsStaysInBoth() {
+        page("/f", "<form action=/f><input name=_token value=tab1></form>");
+        page("/f", "<form action=/f><input name=_token value=tab2></form>");
+        MutableHttpRequest both = send("POST /f?_token=tab1 HTTP/1.1", "_token=tab1", FORM).request();
+        assertEquals("POST /f?_token=tab1 HTTP/1.1 _token=tab1", both.requestLine() + " " + both.body());
+    }
+
+    @Test
+    void aPageHandedOverStillCompressedIsRead() throws Exception {
+        for (String encoding : List.of("gzip", "deflate")) {
+            var bytes = new java.io.ByteArrayOutputStream();
+            try (var out = encoding.equals("gzip") ? new java.util.zip.GZIPOutputStream(bytes) : new java.util.zip.DeflaterOutputStream(bytes)) {
+                out.write(("<form action=/z><input name=_token value=" + encoding + "></form>").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
+            tokens.learn(fields, "app.test", "/z", List.of(), List.of(HTML, "Content-Encoding: " + encoding),
+                    bytes.toString(java.nio.charset.StandardCharsets.ISO_8859_1));
+            assertEquals("_token=" + encoding, post("/z", "_token=old"));
+        }
+    }
+
+    @Test
     void withoutAKnownTokenTheRequestStaysAndSaysWhy() {
         MutableHttpRequest request = new MutableHttpRequest("POST /f HTTP/1.1", List.of(FORM), "_token=old");
-        CsrfTokens.Applied applied = tokens.apply(fields, "app.test", request);
+        CsrfTokens.Applied applied = tokens.apply(fields, "app.test", request, false, true);
         assertSame(request, applied.request());
         assertTrue(applied.missing().getFirst().contains("no token seen yet on app.test"), applied.toString());
 
         page("/f", "<input name=_token value=mine>");
-        assertEquals("_token=old", tokens.apply(fields, "evil.test", request).request().body(), "never sent to another host");
+        assertEquals("_token=old", tokens.apply(fields, "evil.test", request, false, true).request().body(), "never sent to another host");
         assertEquals("_token={{auth.csrf}}", post("/f", "_token={{auth.csrf}}"), "a typed placeholder wins");
     }
 
     @Test
     void jsonQueryMultipartAndHeaderFieldsAreReplaced() {
-        tokens.learn(fields, "app.test", "/session", List.of("Content-Type: application/json"), "{\"data\":[{\"csrf_token\":\"j\"}]}");
+        tokens.learn(fields, "app.test", "/session", List.of(), List.of("Content-Type: application/json"), "{\"data\":[{\"csrf_token\":\"j\"}]}");
         assertEquals("{ \"a\": 1, \"m\": {\"csrf_token\": \"j\"} }", send("POST /api HTTP/1.1",
                 "{ \"a\": 1, \"m\": {\"csrf_token\": \"old\"} }", "Content-Type: application/json").request().body());
         assertEquals("GET /x?q=1&csrf_token=j HTTP/1.1", send("GET /x?q=1&csrf_token=old HTTP/1.1", "").request().requestLine());
@@ -88,22 +132,196 @@ class CsrfTokensTest {
                 + "name=\"f\"; filename=\"csrf_token\"\r\n\r\n%s\r\n--b--\r\n";
         String type = "Content-Type: multipart/form-data; boundary=b";
         assertEquals(upload.formatted("j", "x"), send("POST /up HTTP/1.1", upload.formatted("old", "x"), type).request().body());
-        CsrfTokens.Applied binary = send("POST /up HTTP/1.1", upload.formatted("old", "\u00ff"), type);
-        assertEquals(upload.formatted("old", "\u00ff"), binary.request().body());
-        assertTrue(binary.missing().toString().contains("binary"), binary.toString());
+    }
+
+    private static final String MULTIPART = "Content-Type: multipart/form-data; boundary=b";
+
+    /** The file comes first, as in most upload forms, and is named like the field. */
+    private static String upload(String file, String token) {
+        return "--b\r\nContent-Disposition: form-data; name=\"f\"; filename=\"csrf_token\"\r\nContent-Type: image/png\r\n\r\n" + file
+                + "\r\n--b\r\nContent-Disposition: form-data; name=\"csrf_token\"\r\n\r\n" + token + "\r\n--b--\r\n";
+    }
+
+    @Test
+    void aBinaryUploadGetsTheTokenAndItsFileStaysAsItIs() {
+        page("/f", "<form action=/up><input name=csrf_token value=a-longer-token></form>");
+        String file = IntStream.range(0, 512).mapToObj(i -> String.valueOf((char) (i & 0xFF))).collect(Collectors.joining());
+        CsrfTokens.Applied applied = send("POST /up HTTP/1.1", upload(file, "old"), MULTIPART);
+        assertEquals(upload(file, "a-longer-token"), applied.request().body());
+        assertEquals(List.of(), applied.missing());
+    }
+
+    @Test
+    void aMultipartFormInsideTheUploadedFileIsNotTheField() {
+        page("/f", "<form action=/up><input name=csrf_token value=new></form>");
+        String file = upload("x", "in-file").replace("--b", "--inner");
+        assertEquals(upload(file, "new"), send("POST /up HTTP/1.1", upload(file, "old"), MULTIPART).request().body());
+    }
+
+    @Test
+    void aMultipartBodyDecodedAsTextIsLeftAloneWithTheReason() {
+        page("/f", "<form action=/up><input name=csrf_token value=new></form>");
+        CsrfTokens.Applied applied = send("POST /up HTTP/1.1", upload("\u20ac", "old"), MULTIPART);
+        assertEquals(upload("\u20ac", "old"), applied.request().body());
+        assertEquals(List.of(), applied.replaced());
+        assertTrue(applied.missing().toString().contains("csrf_token: not replaced, the multipart body"), applied.toString());
+    }
+
+    @Test
+    void hugeUploadsAreSearchedInLinearTime() {
+        page("/f", "<form action=/up><input name=csrf_token value=new></form>");
+        String part = "Content-Disposition: form-data; name=\"csrf_token\"";
+        for (String file : List.of((part + "\r\n").repeat(40_000), part.repeat(40_000), (part + "\r\n") + "line\r\n".repeat(400_000),
+                "x\r\n" + "Content-Disposition:" + "; name=\"csrf_token\"".repeat(100_000), "; ".repeat(1_000_000)))
+            assertTimeoutPreemptively(Duration.ofSeconds(10), () -> assertEquals(upload(file, "new"),
+                    send("POST /up HTTP/1.1", upload(file, "old"), MULTIPART).request().body()));
+    }
+
+    @Test
+    void aSessionWideTokenIsReplacedByTheNewestWhereverItCameFrom() {
+        page("/profile", "<meta name=csrf-token content=one><form action=/password><input name=_token value=one></form>"
+                + "<form action=/email><input name=_token value=one></form>");
+        page("/home", "<form action=/search><input name=_token value=two></form>"); // the app changed it, e.g. with the password
+        assertEquals("_token=two", post("/email", "_token=captured"));
+        assertEquals("two", header(send("POST /api HTTP/1.1", "", "X-CSRF-TOKEN: captured"), "X-CSRF-TOKEN"));
+    }
+
+    @Test
+    void tokensThatDifferOnOnePageStayWithTheirForms() {
+        CsrfFields nonce = new CsrfFields(true, List.of("_wpnonce"));
+        // The same action twice gives the same nonce; it is still not the token of the whole session.
+        tokens.learn(nonce, "app.test", "/a", List.of(), List.of(HTML), "<form action=/x><input name=_wpnonce value=x></form>"
+                + "<form action=/x2><input name=_wpnonce value=x></form><form action=/y><input name=_wpnonce value=y></form>");
+        assertEquals("_wpnonce=x", tokens.apply(nonce, "app.test", new MutableHttpRequest("POST /x HTTP/1.1", List.of(FORM), "_wpnonce=old"),
+                false, true).request().body());
+    }
+
+    @Test
+    void editAndDeleteOnOnePathEachGetTheirOwnToken() {
+        page("/posts/1/edit", "<form action=/posts/1><input name=authenticity_token value=edit><input name=_method value=patch></form>"
+                + "<form action=/posts/1><input name=_method value=delete><input name=authenticity_token value=remove></form>");
+        assertEquals("_method=patch&authenticity_token=edit", post("/posts/1", "_method=patch&authenticity_token=old"));
+        assertEquals("_method=delete&authenticity_token=remove", post("/posts/1", "_method=delete&authenticity_token=old"));
+        assertEquals("authenticity_token=edit", send("PATCH /posts/1 HTTP/1.1", "authenticity_token=old", FORM).request().body());
+    }
+
+    @Test
+    void theBrowsersOwnTokenIsOnlyReplacedWhenThisSessionNeverReceivedIt() {
+        page("/f", "<form action=/f><input name=_token value=tab1></form>");
+        post("/f", "_token=tab1");
+        page("/f", "<form action=/f><input name=_token value=tab2></form>");
+        assertEquals("_token=tab1", browser("/f", "_token=tab1"));
+        assertEquals("_token=tab2", browser("/f", "_token=of-another-session"));
+        assertEquals("_token=opened-before-corestra", browser("/g", "_token=opened-before-corestra"), "another form's token is a guess");
+    }
+
+    private String browser(String path, String body) {
+        return tokens.apply(fields, "app.test", new MutableHttpRequest("POST " + path + " HTTP/1.1", List.of(FORM), body), true, true).request().body();
+    }
+
+    @Test
+    void aPageTooLargeToReadIsNamedInTheReason() {
+        String form = "<form action=/f><input name=_token value=t></form>";
+        page("/big", form + " ".repeat(5 * 1024 * 1024));
+        assertTrue(send("POST /f HTTP/1.1", "_token=old", FORM).missing().getFirst().endsWith("(app.test/big was too large to read)"));
+        page("/ok", form + " ".repeat(4 * 1024 * 1024));
+        assertEquals("_token=t", post("/f", "_token=old"));
+    }
+
+    @Test
+    void anEmptyTokenIsATestAndStays() {
+        page("/f", "<form action=/f><input name=_token value=t></form>");
+        CsrfTokens.Applied applied = send("POST /f HTTP/1.1", "_token=", FORM);
+        assertEquals("_token=", applied.request().body());
+        assertEquals(List.of("_token left empty as written"), applied.kept());
+    }
+
+    @Test
+    void theCookieOfTheTokensPageGoesWithItAndIsNamedButNeverAdded() {
+        String form = "<form action=/f><input name=__RequestVerificationToken value=field></form>";
+        tokens.learn(fields, "app.test", "/f", List.of("Cookie: sid=1; .AspNetCore.Antiforgery.x=bob"), List.of(HTML), form);
+        CsrfTokens.Applied applied = send("POST /f HTTP/1.1", "__RequestVerificationToken=alice", FORM, "Cookie: sid=2; .AspNetCore.Antiforgery.x=alice");
+        assertEquals("sid=2; .AspNetCore.Antiforgery.x=bob", header(applied, "Cookie"));
+        assertEquals("[__RequestVerificationToken from /f, cookie .AspNetCore.Antiforgery.x from /f, which goes with __RequestVerificationToken]",
+                applied.replaced().toString());
+        CsrfTokens.Applied without = send("POST /f HTTP/1.1", "__RequestVerificationToken=alice", FORM, "Cookie: sid=2");
+        assertEquals("sid=2", header(without, "Cookie"));
+        assertTrue(without.kept().toString().contains("no .AspNetCore.Antiforgery.x cookie"), without.toString());
+        assertEquals(".AspNetCore.Antiforgery.x=edited", header(send("POST /f HTTP/1.1", "__RequestVerificationToken=field", FORM,
+                "Cookie: .AspNetCore.Antiforgery.x=edited"), "Cookie"), "the field was not replaced, so its cookie is the user's");
+    }
+
+    @Test
+    void anUploadGetsTheCookieOfItsTokenToo() {
+        tokens.learn(fields, "app.test", "/f", List.of(), List.of(HTML, "Set-Cookie: csrftoken=new; Path=/"),
+                "<form action=/up><input name=csrfmiddlewaretoken value=masked></form>");
+        CsrfTokens.Applied applied = send("POST /up HTTP/1.1", upload("x", "old").replace("csrf_token", "csrfmiddlewaretoken"), MULTIPART,
+                "Cookie: csrftoken=old");
+        assertEquals(upload("x", "masked").replace("csrf_token", "csrfmiddlewaretoken"), applied.request().body());
+        assertEquals("csrftoken=new", header(applied, "Cookie"));
+    }
+
+    @Test
+    void jsonOfAngularSpringAndCamelCaseIsRead() {
+        List<String> json = List.of("Content-Type: application/json");
+        tokens.learn(fields, "app.test", "/s", List.of(), json, ")]}',\n{\"csrfToken\":\"angular\"}");
+        assertEquals("angular", header(send("POST /a HTTP/1.1", "", "X-CSRF-Token: old"), "X-CSRF-Token"));
+        tokens.learn(fields, "app.test", "/csrf", List.of(), json, "{\"parameterName\":\"_csrf\",\"headerName\":\"X-CSRF-TOKEN\",\"token\":\"spring\"}");
+        assertEquals("spring", header(send("POST /a HTTP/1.1", "", "X-CSRF-TOKEN: old"), "X-CSRF-TOKEN"));
+        assertEquals("_csrf=spring", post("/a", "_csrf=old"));
+    }
+
+    @Test
+    void anActionOfOnlyAQueryOrFragmentIsTheSamePageAndScriptTextIsNoMarkup() {
+        page("/dir/save", "<form action='#'><input name=_token value=hash></form>");
+        page("/dir/other", "<script>var f = '<form action=\"/dir/save\"><input name=\"_token\" value=\"' + t + '\">';</SCRIPT >"
+                + "<form action='?go=1'><input name=_token value=query></form>");
+        assertEquals("_token=hash", post("/dir/save", "_token=old"));
+        assertEquals("_token=query", post("/dir/other", "_token=old"));
+    }
+
+    @Test
+    void hostilePagesAreReadInLinearTime() {
+        for (String junk : List.of("<input", "<input ", "<input \"", "<input '\"", "<input \">\" ", "<input a=\"", "<input a=\">\"b ",
+                "<form action='", "<input a = ", "<!--", "<script>", "<script></", "<form><input name=_token value=x>", "<input name=_token value=&", "<input a" + " ".repeat(5_000))) {
+            String page = junk.repeat(2_000_000 / junk.length());
+            assertTimeoutPreemptively(Duration.ofSeconds(10), () -> page("/f", page), junk);
+        }
+        String nested = "{\"a\":".repeat(400_000);
+        assertTimeoutPreemptively(Duration.ofSeconds(10), () -> tokens.learn(fields, "app.test", "/f", List.of(),
+                List.of("Content-Type: application/json"), nested));
+        String wide = "[" + "{\"_token\":\"x\"},".repeat(120_000) + "1]";
+        assertTimeoutPreemptively(Duration.ofSeconds(10), () -> assertEquals(Set.of("_token"), tokens.learn(fields, "app.test", "/f", List.of(),
+                List.of("Content-Type: application/json"), wide)));
+    }
+
+    @Test
+    void aTokenAfterABrokenTagIsStillFound() {
+        String form = "<form action=\"/f\"><input name=\"_token\" value=\"%s\"></form><p title=\"a>b\">it's</p>";
+        int i = 0;
+        for (String broken : List.of("<input value=\"open>", "<input value='open>", "<input value=it's>", "<input \"a>b\" <br>",
+                "<input name=\"_token\" value=\"open>")) {
+            String token = "t" + i++;
+            page("/f", broken + form.formatted(token));
+            assertEquals("_token=" + token, post("/f", "_token=old"), broken);
+        }
+        page("/f", "<input value=\"open><form action=/f><input name=_token value=last></form>");
+        assertEquals("_token=last", post("/f", "_token=old"), "the quote is never closed");
+        page("/f", "<form data-a='<b>' action=/g><input name=_token data-b=\"x > y\" value=quoted></form>");
+        assertEquals("_token=quoted", post("/g", "_token=old"), "> inside quotes does not end a tag");
     }
 
     @Test
     void sapFetchAnswersAreReadAndTheFetchRequestIsLeftAlone() {
-        tokens.learn(fields, "app.test", "/odata", List.of("X-CSRF-Token: sap"), "");
-        tokens.learn(fields, "app.test", "/odata", List.of("x-csrf-token: Required"), "");
+        tokens.learn(fields, "app.test", "/odata", List.of(), List.of("X-CSRF-Token: sap"), "");
+        tokens.learn(fields, "app.test", "/odata", List.of(), List.of("x-csrf-token: Required"), "");
         assertEquals("Fetch", header(send("GET /odata HTTP/1.1", "", "X-CSRF-Token: Fetch"), "X-CSRF-Token"));
         assertEquals("sap", header(send("POST /odata HTTP/1.1", "", "X-CSRF-Token: old"), "X-CSRF-Token"));
     }
 
     @Test
     void doubleSubmitSendsTheCookieThatBelongsToTheToken() {
-        tokens.learn(fields, "app.test", "/", List.of("Set-Cookie: XSRF-TOKEN=a%3D; Path=/", "Set-Cookie: csrftoken=dj; Path=/", HTML),
+        tokens.learn(fields, "app.test", "/", List.of(), List.of("Set-Cookie: XSRF-TOKEN=a%3D; Path=/", "Set-Cookie: csrftoken=dj; Path=/", HTML),
                 "<form action=/dj><input name=csrfmiddlewaretoken value=masked></form>");
         CsrfTokens.Applied angular = send("POST /api HTTP/1.1", "", "Cookie: s=1; XSRF-TOKEN=old", "X-XSRF-TOKEN: old");
         assertEquals("a=", header(angular, "X-XSRF-TOKEN"));

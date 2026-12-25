@@ -2,7 +2,8 @@
 
 Session Handler làm mới authentication và inject những field đã được cấu hình. Nó
 không tự tái tạo trang, form hoặc transaction context của ứng dụng sau một lần login.
-Một request có cookie mới vẫn có thể chứa hidden field thuộc phiên trước.
+Một request có cookie mới vẫn có thể chứa hidden field thuộc phiên trước. Riêng CSRF token có thể
+tự cập nhật: xem [CSRF token tự cập nhật](#csrf-token-tự-cập-nhật).
 
 ## Dấu hiệu nhận biết
 
@@ -60,6 +61,63 @@ Giữ bước mở lại trang để extract context mới; không dùng lại p
 cookie/token còn hợp lệ. **Check inputs…** phát hiện key thiếu; input còn thiếu
 khi chạy sẽ dừng trước khi gửi bước cần nó. Xem
 [Auto Trigger inputs và các trường hợp None](AUTO_TRIGGER_INPUTS.md).
+
+## CSRF token tự cập nhật
+
+Corestra nhớ CSRF token mà session của từng user nhận được và điền vào request kế tiếp của session đó, không
+cần setup flow. Áp dụng cho traffic live qua Session Handler và Manual Testing. Mặc định tắt.
+
+**Cài đặt:**
+
+1. Mở drawer Auth Provider → **Live traffic** → **CSRF tokens**, bật **Keep CSRF tokens fresh**.
+2. Xem **Token fields**: tên field hoặc header mang token trong request. Tên phổ biến có sẵn (**Add common names**
+   thêm lại chúng); app dùng tên riêng thì gõ thêm. Tên field phân biệt hoa thường, tên header thì không.
+3. Nhấn Ctrl+S.
+4. Dùng đúng session đó mở trang có token, hoặc chạy step trả về token, rồi mới gửi request. Corestra **không bao giờ**
+   tự mở trang. Token dùng một lần thì mở lại trang trước mỗi lần gửi.
+
+Token được đọc từ `<input>` và `<meta>` trong HTML, JSON, header của response, cookie `XSRF-TOKEN` và `csrftoken`.
+Nó được điền vào query, form, JSON, multipart (byte của file giữ nguyên) và header, chỉ khi request **đã có** field đó;
+Corestra không thêm field.
+
+**Token nào được chọn:**
+
+1. Token đang có trong request mà session này đã nhận và chưa gửi lần nào: giữ nguyên. Request của trình duyệt (Proxy)
+   giữ mọi token mà session này từng nhận.
+2. Token của form gửi tới đúng path của request, và đúng `_method` (Rails, Laravel: form sửa và nút xoá chung một path).
+3. Token chung của trang (meta, header, JSON).
+4. Token của form khác (không dùng cho request của trình duyệt).
+5. Cookie `XSRF-TOKEN` hoặc `csrftoken`, với field/header đi cùng cookie đó.
+
+Trong mỗi nhóm, token cùng tên được ưu tiên, rồi tới token mới nhất. Nếu cùng một token từng xuất hiện ở nhiều chỗ thì đó là
+token chung của cả session: Corestra luôn dùng cái mới nhất. Injection rule của Auth Provider ghi cùng field sẽ thắng. Trong
+traffic live, giá trị viết `{{auth.…}}` cũng được giữ; `{{profile.…}}` thì không.
+
+**Cookie đi cùng token:** khi thay token, cookie CSRF có sẵn trong request (`csrftoken`, `XSRF-TOKEN`,
+`.AspNetCore.Antiforgery.*`, `__RequestVerificationToken`…) cũng được đổi sang cookie của trang đã cấp token. Request không có
+cookie đó thì Corestra không thêm.
+
+**Chưa có token:** request được gửi nguyên trạng. **Log** có WARN `CSRF token not replaced, request sent as written: …`;
+với traffic live, **Why this session** ghi thêm `1 not applied` và lý do trong phần chi tiết. Khi thay được, Log có INFO
+`CSRF token replaced: …`. Request mang đúng token mới nhất nhưng token đó đã gửi một lần thì được giữ nguyên;
+**Why this session** ghi `CSRF … kept: already sent once`, nên nếu server từ chối thì mở lại trang.
+
+**Test token sai hoặc token của user khác:** thêm header `X-Corestra-Csrf: keep` vào request. Các field CSRF được gửi đúng như
+bạn viết, header này bị xoá trước khi gửi. Không có `keep` thì giá trị sai, và cả payload Intruder/Scanner trong field CSRF, bị
+thay bằng token hợp lệ, nên dễ kết luận nhầm là server không kiểm tra token. Vì Repeater và Intruder vẫn hiện request như bạn gõ,
+response của chúng có thêm header `X-Corestra-Csrf: replaced _token; …` mỗi khi token đã bị thay.
+
+**Test thiếu token hoặc token rỗng:** xoá field hoặc để trống giá trị; Corestra không điền vào.
+
+**Token dùng một lần trong Intruder:** Corestra không tự mở trang, nên từ request thứ hai trở đi token đã dùng rồi, trừ khi
+response trả token mới. Trường hợp này dùng Auto Trigger: step GET trang → extract token → gửi.
+
+**Giới hạn:**
+
+- Chỉ dùng cho profile Linked có Auth Provider. Không áp dụng cho Flowise, các step do Auto Trigger chạy, Access Testing và
+  profile Standalone.
+- Không thấy token do JavaScript tạo ra hoặc nằm trong path.
+- Token lưu riêng theo từng host, và bị quên khi login, refresh hoặc khởi động lại Burp.
 
 ## Tiêu chí login thành công
 

@@ -115,7 +115,9 @@ làm mới không thể ghi đè state mới. Request đã được chuẩn bị
 ### Session mới rồi mà request vẫn bị đẩy về trang login?
 
 Thường do request mang cookie mới nhưng hidden field (page ID, processor ID, CSRF) của form mở **trước** khi
-login lại. Session Handler chỉ làm mới authentication, không dựng lại ngữ cảnh form. Cách xử lý: một setup step
+login lại. Session Handler chỉ làm mới authentication, không dựng lại ngữ cảnh form. Riêng CSRF token: bật **Keep CSRF
+tokens fresh** trong Auth Provider rồi mở lại trang bằng session mới
+([CSRF token tự cập nhật](SESSION_RENEWAL.md#csrf-token-tự-cập-nhật)). Với các field khác: một setup step
 mở lại trang bằng session mới, extract hidden field, rồi inject vào action
 ([Session Handler](https://github.com/nquangit/Corestra/wiki/VI-Session-Handler#tình-huống-session-mới-nhưng-action-vẫn-trả-về-trang-login)).
 

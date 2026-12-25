@@ -234,7 +234,8 @@ Session Handler gọi chung auth runtime của Authentication. Login/refresh/val
 (chuột phải → Add rule / Add header rule / Add JSON path rule; cột **Save to auth.** là tên biến). Rule chạy trên mọi
 response Session Handler xử lý cho user linked của provider, sau failure rules, và ghi vào `auth.<key>` của đúng user đó;
 injection rule dùng `{{auth.<key>}}` sẽ gửi giá trị mới ở request kế tiếp. Không khớp hoặc rỗng thì giữ giá trị cũ. Response
-của request gửi trước lần login lại bị bỏ qua, không ghi đè token mới. Access Testing run không dùng Live extract.
+của request gửi trước lần login lại bị bỏ qua, không ghi đè token mới. Access Testing run không dùng Live extract. CSRF token đổi theo từng trang thì không cần rule: xem
+[CSRF token tự cập nhật](SESSION_RENEWAL.md#csrf-token-tự-cập-nhật) (cũng không dùng trong Access Testing run).
 
 Placeholder `{{auth.accessToken}}`, `{{auth.header.Authorization}}`, `{{auth.cookie.SESSION}}`, `{{credentials.*}}` vẫn dùng được trực tiếp trong request Repeater gửi qua session.
 

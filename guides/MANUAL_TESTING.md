@@ -258,10 +258,12 @@ Không áp dụng Session Handler/selection/extraction của Corestra. Request v
 ### Thứ tự và đổi actor
 
 ```text
-Template {{variables}} → retained inject rules → session injection → send → extract
+Template {{variables}} → retained inject rules → CSRF token (nếu bật) → session injection → send → extract
 ```
 
 Session injection chạy cuối cùng. Muốn thử sửa chính token/cookie bằng tay mà không bị profile ghi đè, chọn **No session injection**.
+
+Khi Auth Provider của actor bật **Keep CSRF tokens fresh**, token CSRF trong request được thay bằng token mà session đó đã nhận, kể cả khi giá trị đến từ bảng Variables. Chạy step trả về token trước. Xem [CSRF token tự cập nhật](SESSION_RENEWAL.md#csrf-token-tự-cập-nhật).
 
 Đổi session của actor (nháy đúp chip) hoặc Rule tool mặc định xoá runtime để tránh dùng biến thuộc actor cũ. Session được chọn trong chip actor và lưu theo actor. Nếu có chủ ý test X-owned data bằng session Y, bật **Keep variables when changing session** trước khi đổi. Ràng buộc session vẫn được xoá; chỉ biến được giữ theo lựa chọn rõ ràng của bạn. Review các giá trị auth/form trước khi gửi.
 

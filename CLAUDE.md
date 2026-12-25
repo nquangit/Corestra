@@ -264,7 +264,8 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
   Watch collections, Manual ignore rules (`ManualIgnoreRules.select` → per-body `Selected`), Auto Trigger
   `MatchType.JSON_PATH`, Session scope `SessionCriterionType.JSON_PATH`. Don't add another JSON path walker.
 - `integration.HttpRequestMutationAdapter` edits only header names whose values changed (never remove-all/re-add:
-  that also re-added Host, which Burp maps to `:authority` on HTTP/2). Test fakes must honour `withRemovedHeaders(list)`
+  that also re-added Host, which Burp maps to `:authority` on HTTP/2). A non-ASCII body whose text is one char per byte goes back
+  as Latin-1 bytes (binary uploads stay intact). Test fakes must honour `withRemovedHeaders(list)`
   and `withUpdatedHeader`.
 - Debug response headers (`integration.ResponseDebugHeaders`, pref `corestra.debug.responseHeaders`, default off, Project >
   General): `CorestraSessionHttpHandler` notes profile/bind/rules per messageId and adds `X-Corestra-Session[-Bound|-Detail]`
@@ -468,6 +469,19 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   `AuthInjectionRuleRenderer.renderSigV4Config`; Session Handler → `REQUEST_AWS_SIGV4` rule, Access runs →
   `AuthProviderRequestApplier.sign` after actor auth) and `AuthProvider.liveExtractRules` (tab "Live extract"; run in
   `SessionManager.applyExtractionRules` for linked profiles, listed by `liveExtractionRules(profileId, tool)`; not in Access runs).
+- CSRF tokens by live extract: `AuthProvider.csrf` = `http.csrf.CsrfFields` (switch + field names, absent = off with `COMMON`; `ALSO` = alias
+  names a token is published under, `COOKIE` = its double-submit cookie; keep it in every provider/form-model copy, `withCsrf`), drawer
+  Live traffic > CSRF tokens. `http.csrf.CsrfTokens` (sends nothing): `learn` (HTML input/meta, JSON, headers, Set-Cookie), `apply` (query, form,
+  JSON, multipart, header; only fields already there). `session.SessionCsrf` (`SessionManager.csrf()`) holds one per Session profile (bind =
+  target) and auth generation, keyed by host, runtime only. Live order (`CorestraSessionHttpHandler`, also resend and `probe`): `{{profile.*}}` →
+  CSRF (a value with `{{` stays) → `{{…}}` → injection rules (win on the same field). `ManualSessionHttpClient`: rendered template → CSRF →
+  session; not with `SEND_EXACT` or mode NONE. Pick (`newest`): received and unsent value stays (Proxy: any
+  received value) → form posting to this path + `_method` → page token (meta/header/JSON) → other form (not Proxy) → cookie; own name before
+  aliases, then newest; a value seen in two places = one token per session → the newest wins, unless one page had different tokens of that name
+  (`perForm`). A replaced field also replaces the CSRF cookies its page had (`pairedCookie`; never added). Blank values stay. Fields an
+  OVERWRITE injection rule targets are left to it. Request header `X-Corestra-Csrf: keep` (`SessionCsrf.KEEP_HEADER`, stripped with
+  `X-Corestra-User`) = send as written; Repeater/Intruder responses get `X-Corestra-Csrf: replaced …`. Learned after the failure rules. `apply(…, sending=false)` (Manual render) uses up no token and logs
+  nothing. Compressed bodies are read through `http.extract.ContentDecoding`. Replaced = INFO + `decision.rules`; already sent, nothing newer = `kept`, DEBUG + `decision.rules`; no token = sent as written, WARN + `decision.skipped`. Not Flowise, Auto Trigger steps, Access, Shadow, WebSocket, standalone.
 - Auth success/failure/keep-alive rules (Auth Provider, Session Handler standalone): `auth.runtime.AuthRuleMatcher` is the
   only matcher (login/refresh/validate via `AuthRuleEvaluator.firstMatch`, keep-alive, `TargetAuthFailureDetector`). It maps each rule
   to a Global Retry `RetryCondition` (`RetryRuleEvaluator`, `matchesValues` for `VARIABLE`). `AuthRuleOptions` (operator, group 0 = alone /
@@ -616,7 +630,7 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   (centred block, guidance ≤ 620 px).
 - Overlays: `Drawer.open(anchor, Spec)` → `Handle` inside the root `OverlayHost` (one drawer on screen, one stash per key aside, hidden while another
   root tab is shown unless `Spec.global`, Esc/Close run the close veto). Nav: category titles are muted with a rule, items indented with hover; badges are coloured by text (`Drawer.badgeTone`: error red, warning amber, on/OK green). Record editors use `ui.access.RecordDrawer` (Auth Provider/Profile:
-  save on close, Ctrl+S `DRAWER_SAVE`, invalid → "Discard and close / Keep editing"); Access setup uses `AccessDrawers`.
+  save on close, Ctrl+S `DRAWER_SAVE` via `Spec.onSave` (works wherever the focus is in the drawer, header included), invalid → "Discard and close / Keep editing"); Access setup uses `AccessDrawers`.
   Flowise ⚙ Flow settings opens as a drawer (`showFlowSettings`); the Flowise request template stays read-only (steps come
   from capture, `AddStepActions` paste raw / Proxy history). Flowise toolbar = `ui.flowise.FlowToolbar`.
 - **One save model for drawer content**: a view with an explicit save implements `ui.component.UnsavedChanges`

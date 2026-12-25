@@ -635,14 +635,17 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
             common.addActionListener(event -> csrfNames.setValues(java.util.stream.Stream.concat(csrfNames.getValues().stream(),
                     CsrfFields.COMMON.stream()).distinct().toList()));
             return Section.stack(csrfOn,
-                    new WrappedText("Corestra reads tokens from the pages, headers, cookies and JSON this user's session receives, and puts the "
-                            + "newest one into requests that already have one of these fields (query, form, JSON, header). "
-                            + "A token of the form that posts to the same path comes first."),
+                    new WrappedText("Corestra reads tokens from the pages, headers and JSON this user's session receives (and the XSRF-TOKEN and csrftoken "
+                            + "cookies), and puts one into requests that already have one of these fields (query, form, JSON, multipart, "
+                            + "header). The CSRF cookie of the token's page goes with it. A received token that was not sent yet stays, "
+                            + "and a browser's request keeps any token this session received. Otherwise the form that posts to the same "
+                            + "path comes first, then the newest."),
                     Section.of("Token fields", "One list for the whole app.", csrfNames),
                     buttonRow(common),
                     new WrappedText("Corestra never requests a page by itself: open the page or run the step that brings the token first, with this "
                             + "user's session. Without a known token the request goes out as written and the Log says so. "
-                            + "Turn this off to send a wrong token on purpose. Works in live traffic and Manual Testing."));
+                            + "To test a wrong token, add the header " + dev.nquangit.corestra.session.SessionCsrf.KEEP_HEADER + ": keep to that request; "
+                            + "an empty value always stays. Works in live traffic and Manual Testing."));
         }
 
         /** The whoami check the page describes, or null when its request is empty. */
