@@ -225,4 +225,203 @@ class WatchPanelTest {
         assertTrue(notes.contains("polling 'Transfer w1' every 30 s"), notes.toString());
         assertEquals(null, notes.getLast(), "cleared when polling stops");
     }
+
+    private static javax.swing.JTable table(WatchPanel panel, String column) {
+        return findAll(panel, javax.swing.JTable.class).stream()
+                .filter(t -> t.getColumnModel().getColumnCount() > 1 && column.equals(t.getColumnName(1))).findFirst().orElseThrow();
+    }
+
+    private static javax.swing.JTextField typeInCell(javax.swing.JTable table, int row, int column, String text) {
+        assertTrue(table.editCellAt(row, column));
+        var field = (javax.swing.JTextField) table.getEditorComponent();
+        field.setText(text);
+        return field;
+    }
+
+    private static javax.swing.JFormattedTextField numberField(WatchPanel panel, int value) {
+        return ((javax.swing.JSpinner.DefaultEditor) findAll(panel, javax.swing.JSpinner.class).stream()
+                .filter(s -> s.getValue().equals(value)).findFirst().orElseThrow().getEditor()).getTextField();
+    }
+
+    /** The drawer asks twice a second: asking must not end the edit, and typed text counts before Enter. */
+    @Test
+    void askingForUnsavedChangesLeavesTheOpenCellAndNumberAlone() throws Exception {
+        WatchRepository repository = new WatchRepository();
+        repository.save(List.of(WatchConfigFixtures.fullWatch("w1")));
+        onEdt(() -> {
+            WatchPanel panel = new WatchPanel(repository, null, null);
+            javax.swing.JTable observations = table(panel, "Source");
+            assertTrue(observations.editCellAt(0, 0));
+            assertFalse(panel.hasUnsavedChanges(), "an open cell nobody typed in is no edit");
+            assertTrue(observations.isEditing(), "asking ends no edit");
+            var cell = typeInCell(observations, 0, 0, "bal");
+            assertTrue(panel.hasUnsavedChanges(), "a half-typed cell");
+            assertTrue(observations.isEditing());
+            assertEquals("bal", cell.getText());
+            assertEquals("balance", observations.getModel().getValueAt(0, 0), "nothing was committed");
+            observations.getCellEditor().cancelCellEditing();
+            assertFalse(panel.hasUnsavedChanges());
+
+            var settleMax = numberField(panel, 9_000);
+            settleMax.setText("12000");
+            assertTrue(panel.hasUnsavedChanges(), "a half-typed number");
+            assertEquals("12000", settleMax.getText());
+            assertTrue(panel.saveChanges());
+            assertEquals(12_000, repository.load().getFirst().timing().settleMaxMillis());
+
+            settleMax.setText("-5");
+            assertFalse(panel.saveChanges(), "out of range: said, not dropped");
+            assertTrue(panel.messageText().contains("\"-5\" is not a number from 0 to 300000"), panel.messageText());
+            panel.close();
+        });
+    }
+
+    @Test
+    void aCellTheTableRefusesIsNotReportedAsSaved() throws Exception {
+        WatchRepository repository = new WatchRepository();
+        repository.save(List.of(WatchConfigFixtures.fullWatch("w1")));
+        onEdt(() -> {
+            WatchPanel panel = new WatchPanel(repository, null, null);
+            typeInCell(table(panel, "Source"), 0, 10, "two");
+            assertFalse(panel.saveChanges());
+            assertTrue(panel.messageText().contains("Minor-unit scale"), panel.messageText());
+            assertTrue(panel.hasUnsavedChanges());
+            panel.close();
+        });
+    }
+
+    @Test
+    void anOpenCellIsNotWrittenIntoTheNextWatch() throws Exception {
+        WatchRepository repository = new WatchRepository();
+        repository.save(List.of(WatchConfigFixtures.fullWatch("w1"), WatchConfigFixtures.fullWatch("w2")));
+        onEdt(() -> {
+            WatchPanel panel = new WatchPanel(repository, null, null);
+            panel.setConfirm(message -> true); // discard
+            javax.swing.JTable observations = table(panel, "Source");
+            typeInCell(observations, 0, 0, "typed in w1");
+            var settleMax = numberField(panel, 9_000);
+            settleMax.setText("12000");
+            assertTrue(panel.selectWatch("w2"));
+            assertFalse(observations.isEditing());
+            assertEquals("balance", observations.getValueAt(0, 0));
+            assertFalse(panel.hasUnsavedChanges(), "w2 as stored, typed number included");
+            panel.close();
+        });
+    }
+
+    @Test
+    void aFailedStoreKeepsTheEditUnsaved() throws Exception {
+        var failing = new java.util.concurrent.atomic.AtomicBoolean();
+        WatchRepository repository = new WatchRepository(persistence(failing));
+        repository.save(List.of(WatchConfigFixtures.fullWatch("w1")));
+        onEdt(() -> {
+            WatchPanel panel = new WatchPanel(repository, null, null);
+            panel.nameField().setText("Renamed");
+            failing.set(true);
+            assertFalse(panel.saveChanges());
+            assertTrue(panel.messageText().contains("Save failed: disk full"), panel.messageText());
+            assertTrue(panel.hasUnsavedChanges());
+            failing.set(false);
+            assertTrue(panel.saveChanges());
+            assertFalse(panel.hasUnsavedChanges());
+            panel.close();
+        });
+        assertEquals("Renamed", repository.load().getFirst().name());
+    }
+
+    @Test
+    void savingOverAWatchChangedElsewhereAsksFirst() throws Exception {
+        WatchRepository repository = new WatchRepository();
+        WatchDefinition opened = WatchConfigFixtures.fullWatch("w1");
+        repository.save(List.of(opened));
+        AtomicReference<WatchPanel> panel = new AtomicReference<>();
+        List<String> asked = new java.util.ArrayList<>();
+        java.util.concurrent.atomic.AtomicInteger answer = new java.util.concurrent.atomic.AtomicInteger(2);
+        onEdt(() -> {
+            panel.set(new WatchPanel(repository, null, null));
+            panel.get().setAsk((message, options) -> {
+                asked.add(message);
+                return answer.get();
+            });
+            panel.get().nameField().setText("Mine");
+        });
+        repository.save(List.of(opened.withName("Imported").withEnabled(false)));
+        onEdt(() -> { });
+        onEdt(() -> {
+            assertEquals("Mine", panel.get().nameField().getText(), "edits stay");
+            assertFalse(panel.get().saveChanges(), "cancelled");
+            assertEquals("Imported", repository.load().getFirst().name());
+            assertEquals(1, asked.size());
+
+            answer.set(0);
+            assertTrue(panel.get().saveChanges());
+            assertEquals("Mine", repository.load().getFirst().name());
+            panel.get().nameField().setText("Mine 2");
+        });
+        repository.save(List.of(opened.withName("Imported again")));
+        onEdt(() -> { });
+        onEdt(() -> {
+            answer.set(1);
+            panel.get().saveChanges();
+            assertEquals("Imported again", panel.get().nameField().getText());
+            assertEquals("Imported again", repository.load().getFirst().name());
+            assertFalse(panel.get().hasUnsavedChanges());
+            panel.get().nameField().setText("Mine 3");
+            assertTrue(panel.get().saveChanges(), "nothing changed elsewhere: no question");
+            assertEquals(3, asked.size());
+            panel.get().close();
+        });
+    }
+
+    @Test
+    void editsOfAWatchDeletedElsewhereStayAndCanBeAddedAgain() throws Exception {
+        WatchRepository repository = new WatchRepository();
+        repository.save(List.of(WatchConfigFixtures.fullWatch("w1")));
+        AtomicReference<WatchPanel> panel = new AtomicReference<>();
+        java.util.concurrent.atomic.AtomicInteger answer = new java.util.concurrent.atomic.AtomicInteger(0);
+        onEdt(() -> {
+            panel.set(new WatchPanel(repository, null, null));
+            panel.get().setAsk((message, options) -> answer.get());
+            panel.get().nameField().setText("Mine");
+        });
+        repository.save(List.of());
+        onEdt(() -> { });
+        onEdt(() -> {
+            assertEquals(WatchPanel.CONFIGURE, panel.get().shownCard(), "the edits stay on screen");
+            assertTrue(panel.get().messageText().contains("was deleted elsewhere"), panel.get().messageText());
+            assertTrue(panel.get().hasUnsavedChanges());
+            assertTrue(panel.get().saveChanges());
+            assertEquals("Mine", repository.load().getFirst().name());
+        });
+        onEdt(() -> {
+            assertEquals(0, panel.get().watchTabs().selectedIndex(), "its tab is back");
+            panel.get().nameField().setText("Mine 2");
+        });
+        repository.save(List.of());
+        onEdt(() -> { });
+        onEdt(() -> {
+            answer.set(1);
+            panel.get().saveChanges();
+            assertEquals(WatchPanel.EMPTY, panel.get().shownCard());
+            assertEquals(List.of(), repository.load());
+            assertFalse(panel.get().hasUnsavedChanges());
+            panel.get().close();
+        });
+    }
+
+    /** Project data in memory; writes fail while {@code failing} is set. */
+    private static burp.api.montoya.persistence.Persistence persistence(java.util.concurrent.atomic.AtomicBoolean failing) {
+        var data = new java.util.HashMap<String, String>();
+        Object store = java.lang.reflect.Proxy.newProxyInstance(WatchPanelTest.class.getClassLoader(),
+                new Class<?>[]{burp.api.montoya.persistence.PersistedObject.class}, (proxy, method, args) -> switch (method.getName()) {
+                    case "getString" -> data.get((String) args[0]);
+                    case "setString" -> {
+                        if (failing.get()) throw new IllegalStateException("disk full");
+                        yield data.put((String) args[0], (String) args[1]);
+                    }
+                    default -> throw new UnsupportedOperationException(method.getName());
+                });
+        return (burp.api.montoya.persistence.Persistence) java.lang.reflect.Proxy.newProxyInstance(WatchPanelTest.class.getClassLoader(),
+                new Class<?>[]{burp.api.montoya.persistence.Persistence.class}, (proxy, method, args) -> store);
+    }
 }

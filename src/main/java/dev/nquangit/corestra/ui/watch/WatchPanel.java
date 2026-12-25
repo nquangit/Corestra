@@ -1,6 +1,8 @@
 package dev.nquangit.corestra.ui.watch;
 
 import dev.nquangit.corestra.ui.component.Tooltips;
+import dev.nquangit.corestra.ui.component.UnsavedChanges;
+import dev.nquangit.corestra.ui.access.AccessTables;
 import dev.nquangit.corestra.manual.ManualWatchHook;
 import dev.nquangit.corestra.ui.component.ChipField;
 import dev.nquangit.corestra.ui.component.ChipValues;
@@ -46,6 +48,7 @@ import javax.swing.DefaultCellEditor;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComponent;
+import javax.swing.JFormattedTextField;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
@@ -78,6 +81,7 @@ import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.function.ToIntBiFunction;
 
 /**
  * "Watch" rail view: before/after state watches around Repeater (and manual) requests.
@@ -91,12 +95,15 @@ import java.util.function.Predicate;
  * <p>All record rebuilding lives in {@link WatchEditorModel}; validation in
  * {@link WatchDefinitionValidator}. Probe tests run off the EDT.</p>
  */
-public final class WatchPanel extends JPanel implements AutoCloseable, dev.nquangit.corestra.ui.component.UnsavedChanges {
+public final class WatchPanel extends JPanel implements AutoCloseable, UnsavedChanges {
     private final WatchRepository repository;
     private final Function<WatchDefinition, WatchProbeContexts.ProbeTest> probeTester;
     private final Runnable repositoryListener = () -> SwingUtilities.invokeLater(this::reloadList);
     private Predicate<String> confirm = message -> MessageDialogs.showConfirmDialog(this, message, "Watch",
             JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.YES_OPTION;
+    /** Message and buttons (the last one changes nothing) to the index of the button pressed. */
+    private ToIntBiFunction<String, String[]> ask = (message, options) -> MessageDialogs.showOptionDialog(this, message, "Watch",
+            JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, options, options[options.length - 1]);
 
     /** An Auth Profile a watch can probe as. */
     public record Account(String id, String name, boolean archived) {
@@ -232,7 +239,7 @@ public final class WatchPanel extends JPanel implements AutoCloseable, dev.nquan
         mode.addSegment(BOARD, "Board", "Live values of every enabled watch")
                 .addSegment(CONFIGURE, "Configure", "Edit the watches");
         mode.setName("watchMode");
-        mode.addChangeListener(value -> { if (value != null && !watches.isEmpty()) showCard(value); });
+        mode.addChangeListener(value -> { if (value != null && !nothingToShow()) showCard(value); });
         JPanel top = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
         top.add(mode);
         add(top, BorderLayout.NORTH);
@@ -257,10 +264,15 @@ public final class WatchPanel extends JPanel implements AutoCloseable, dev.nquan
     }
 
     private void showCard(String card) {
-        shownCard = watches.isEmpty() ? EMPTY : card;
+        shownCard = nothingToShow() ? EMPTY : card;
         cards.show(body, shownCard);
-        mode.getParent().setVisible(!watches.isEmpty());
-        if (!watches.isEmpty() && !card.equals(mode.getSelected())) mode.setSelected(card);
+        mode.getParent().setVisible(!nothingToShow());
+        if (!nothingToShow() && !card.equals(mode.getSelected())) mode.setSelected(card);
+    }
+
+    /** No watch stored, and none deleted elsewhere whose unsaved edits are still in the editor. */
+    private boolean nothingToShow() {
+        return watches.isEmpty() && current == null;
     }
 
     /** The card on screen: "Board", "Configure" or "Empty" (tests). */
@@ -400,6 +412,10 @@ public final class WatchPanel extends JPanel implements AutoCloseable, dev.nquan
 
     void setConfirm(Predicate<String> confirm) {
         this.confirm = Objects.requireNonNull(confirm);
+    }
+
+    void setAsk(ToIntBiFunction<String, String[]> ask) {
+        this.ask = Objects.requireNonNull(ask);
     }
 
     WatchDefinition currentDefinition() {
@@ -718,17 +734,19 @@ public final class WatchPanel extends JPanel implements AutoCloseable, dev.nquan
         watches = repository.load();
         if (current != null) {
             int index = indexOf(watches, current.id());
-            if (index < 0) {
+            if (index < 0 && isDirty()) {
+                showCard(CONFIGURE);
+                showMessage("\"" + current.name() + "\" was deleted elsewhere (project import, undo or clean-up). Your unsaved edits"
+                        + " are still here: Save adds the watch again, Revert drops them.", true);
+            } else if (index < 0) {
                 showDefinition(watches.isEmpty() ? null : watches.getFirst());
             } else if (!watches.get(index).equals(current) && !isDirty()) {
                 showDefinition(watches.get(index));
-            } else {
-                current = current.withEnabled(watches.get(index).enabled());
             }
         } else if (!watches.isEmpty()) {
             showDefinition(watches.getFirst());
         }
-        if (watches.isEmpty()) showCard(EMPTY);
+        if (nothingToShow()) showCard(EMPTY);
         else if (EMPTY.equals(shownCard)) showCard(BOARD);
         syncTabs();
         List<String> diagnostics = repository.loadDiagnostics();
@@ -754,7 +772,6 @@ public final class WatchPanel extends JPanel implements AutoCloseable, dev.nquan
     private void addWatch() {
         if (isDirty() && !confirm.test("Discard unsaved changes to \"" + current.name() + "\"?")) return;
         WatchDefinition created = WatchDefinition.empty(UUID.randomUUID().toString(), "Watch " + (watches.size() + 1));
-        current = null;
         repository.upsert(created);
         watches = repository.load();
         showDefinition(repository.find(created.id()).orElse(created));
@@ -765,11 +782,11 @@ public final class WatchPanel extends JPanel implements AutoCloseable, dev.nquan
 
     private void renameWatch(WatchDefinition watch, String name) {
         if (name == null || name.isBlank()) return;
+        repository.upsert(repository.find(watch.id()).orElse(watch).withName(name.strip()));
         if (current != null && current.id().equals(watch.id())) {
             nameField.setText(name.strip());
             current = current.withName(name.strip());
         }
-        repository.upsert(repository.find(watch.id()).orElse(watch).withName(name.strip()));
     }
 
     private void duplicateWatch(WatchDefinition watch) {
@@ -781,7 +798,6 @@ public final class WatchPanel extends JPanel implements AutoCloseable, dev.nquan
         WatchDefinition copy = WatchEditorModel.duplicate(stored, UUID.randomUUID().toString());
         List<WatchDefinition> next = new ArrayList<>(watches);
         next.add(indexOf(next, watch.id()) + 1, copy);
-        current = null;
         repository.save(next);
         watches = repository.load();
         showDefinition(copy);
@@ -797,18 +813,18 @@ public final class WatchPanel extends JPanel implements AutoCloseable, dev.nquan
 
     private void deleteWatch(WatchDefinition watch) {
         boolean shown = current != null && current.id().equals(watch.id());
-        if (shown) current = null;
         repository.delete(watch.id());
+        if (shown) current = null;
         watches = repository.load();
-        if (watches.isEmpty()) showCard(EMPTY);
+        if (nothingToShow()) showCard(EMPTY);
         if (shown) showDefinition(watches.isEmpty() ? null : watches.getFirst());
         syncTabs();
     }
 
     /** Clear all (already confirmed by the tab strip): deletes every watch. */
     void deleteAllWatches() {
-        current = null;
         for (WatchDefinition watch : List.copyOf(watches)) repository.delete(watch.id());
+        current = null;
         watches = repository.load();
         showDefinition(null);
         showCard(EMPTY);
@@ -818,6 +834,8 @@ public final class WatchPanel extends JPanel implements AutoCloseable, dev.nquan
     // ── Editor ──────────────────────────────────────────────────────────────
 
     private void showDefinition(WatchDefinition watch) {
+        // An open cell would otherwise be written into the next watch's row.
+        for (JTable table : editorTables()) if (table.isEditing()) table.getCellEditor().cancelCellEditing();
         current = watch;
         refreshRunViews();
         actorDraft = watch == null ? List.of() : watch.actors();
@@ -847,27 +865,64 @@ public final class WatchPanel extends JPanel implements AutoCloseable, dev.nquan
         textBlockBox.setSelected(display.textBlock());
         annotationsBox.setSelected(display.annotations());
         WatchTiming timing = state.timing();
-        probeTimeout.setValue((int) timing.probeTimeoutMillis());
-        settleInterval.setValue((int) timing.settleIntervalMillis());
-        stableCount.setValue(timing.settleStableCount());
-        settleMax.setValue((int) timing.settleMaxMillis());
-        flowWait.setValue((int) timing.flowWaitMillis());
+        show(probeTimeout, (int) timing.probeTimeoutMillis());
+        show(settleInterval, (int) timing.settleIntervalMillis());
+        show(stableCount, timing.settleStableCount());
+        show(settleMax, (int) timing.settleMaxMillis());
+        show(flowWait, (int) timing.flowWaitMillis());
         renderActors(); // after setEditorEnabled: unticked boxes stay disabled at the account limit
     }
 
-    private WatchEditorModel.EditorState readState() {
-        return readState(true);
+    private List<JTable> editorTables() {
+        return List.of(variablesTable, observationsTable, expectationsTable);
     }
 
-    /** Widget values; {@code commit} first ends cell and spinner edits (false = read without disturbing the user). */
+    private List<JSpinner> spinners() {
+        return List.of(probeTimeout, settleInterval, stableCount, settleMax, flowWait);
+    }
+
+    private static JFormattedTextField textField(JSpinner spinner) {
+        return ((JSpinner.DefaultEditor) spinner.getEditor()).getTextField();
+    }
+
+    /** Sets the value and replaces typed text, which a spinner keeps when its value does not change. */
+    private static void show(JSpinner spinner, int value) {
+        spinner.setValue(value);
+        textField(spinner).setValue(value);
+    }
+
+    /** A cell or a number is being typed and differs from the value it had. Only reads: the edit goes on. */
+    private boolean typing() {
+        for (JTable table : editorTables()) {
+            if (!table.isEditing()) continue;
+            int row = table.convertRowIndexToModel(table.getEditingRow());
+            int column = table.convertColumnIndexToModel(table.getEditingColumn());
+            if (!Objects.toString(AccessTables.liveValue(table, row, column), "")
+                    .equals(Objects.toString(table.getModel().getValueAt(row, column), ""))) return true;
+        }
+        return spinners().stream().anyMatch(UnsavedChanges::typing);
+    }
+
+    /**
+     * Widget values; {@code commit} first ends cell and spinner edits (false = read without disturbing the user).
+     *
+     * @throws IllegalArgumentException when {@code commit} meets typed text its cell or spinner refuses
+     */
     private WatchEditorModel.EditorState readState(boolean commit) {
         if (commit) {
-            for (JTable table : List.of(variablesTable, observationsTable, expectationsTable)) stopEditing(table);
-            for (JSpinner spinner : List.of(probeTimeout, settleInterval, stableCount, settleMax, flowWait)) {
+            for (JTable table : editorTables()) {
+                if (table.isEditing() && !table.getCellEditor().stopCellEditing()) {
+                    throw new IllegalArgumentException("\"" + table.getColumnName(table.getEditingColumn())
+                            + "\": the cell being edited needs a whole number.");
+                }
+            }
+            for (JSpinner spinner : spinners()) {
                 try {
                     spinner.commitEdit();
-                } catch (ParseException ignored) {
-                    // Keep the last valid value.
+                } catch (ParseException invalid) {
+                    SpinnerNumberModel range = (SpinnerNumberModel) spinner.getModel();
+                    throw new IllegalArgumentException("Timing: \"" + textField(spinner).getText() + "\" is not a number from "
+                            + range.getMinimum() + " to " + range.getMaximum() + ".");
                 }
             }
         }
@@ -908,7 +963,7 @@ public final class WatchPanel extends JPanel implements AutoCloseable, dev.nquan
     private boolean isDirty() {
         if (current == null) return false;
         try {
-            return !build(true).equals(current);
+            return typing() || !build(false).equals(current);
         } catch (IllegalArgumentException exception) {
             return true;
         }
@@ -928,9 +983,10 @@ public final class WatchPanel extends JPanel implements AutoCloseable, dev.nquan
             showMessage("Not saved:\n" + String.join("\n", result.errors()), true);
             return;
         }
+        if (!mayReplaceStored(built)) return;
         try {
-            current = built;
             repository.upsert(built);
+            current = built; // only once stored: a failed save stays unsaved
             console.setWatch(built); // same watch: keeps the console's history, refreshes its status (probe now set)
         } catch (RuntimeException exception) {
             showMessage("Save failed: " + exception.getMessage(), true);
@@ -938,6 +994,26 @@ public final class WatchPanel extends JPanel implements AutoCloseable, dev.nquan
         }
         showMessage(result.warnings().isEmpty() ? "Saved." : "Saved with warnings:\n" + String.join("\n", result.warnings()),
                 !result.warnings().isEmpty());
+    }
+
+    /**
+     * Asks before {@code built} goes over a version stored elsewhere (project import, undo, clean-up) since the editor
+     * loaded the watch; false when the user cancelled or took the stored version.
+     */
+    private boolean mayReplaceStored(WatchDefinition built) {
+        WatchDefinition stored = repository.find(current.id()).orElse(null);
+        if (stored != null && (stored.equals(current) || stored.equals(built))) return true;
+        String since = " elsewhere (project import, undo or clean-up) since you opened it here. ";
+        int choice = stored == null
+                ? ask.applyAsInt("\"" + current.name() + "\" was deleted" + since + "Saving adds it again with your edits.",
+                        new String[]{"Add it again", "Drop my edits", "Cancel"})
+                : ask.applyAsInt("The saved watch \"" + current.name() + "\" was changed" + since + "Saving replaces it with yours.",
+                        new String[]{"Save mine", "Use the saved one", "Cancel"});
+        if (choice == 1) {
+            revert();
+            showMessage("Your edits were dropped.", false);
+        } else if (choice != 0) showMessage("Not saved: your edits are still here.", true);
+        return choice == 0;
     }
 
     /** The watch as edited (unsaved edits included), else as saved; null when none is selected. For the console. */
@@ -1016,6 +1092,7 @@ public final class WatchPanel extends JPanel implements AutoCloseable, dev.nquan
     private void revert() {
         if (current == null) return;
         showDefinition(repository.find(current.id()).orElse(null));
+        if (current == null) reloadList(); // deleted elsewhere: the first watch, or the empty card
     }
 
     private void testProbe() {
