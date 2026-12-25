@@ -143,6 +143,53 @@ class PageValueCorrelationTest {
     }
 
     @Test
+    void keycloakLoginPageCarriesTheParametersOfItsFormAction() {
+        String page = """
+                <a href="/realms/demo/login-actions/reset-credentials?client_id=webapp&amp;tab_id=%3$s">Forgot?</a>
+                <form id="kc-form-login" onsubmit="login.disabled = true; return true;" action="https://kc.test/realms/\
+                demo/login-actions/authenticate?session_code=%1$s&amp;execution=%2$s&amp;client_id=webapp&amp;tab_id=%3$s" method="post">
+                <input id="username" name="username" value="" type="text" autofocus />
+                <input type="hidden" id="id-hidden-input" name="credentialId" /></form>""";
+        String execution = "2c5f8c3e-6f0a-4d6b-9f57-0c9a3e1b7d42";
+        FlowStep start = get("start", "/realms/demo/protocol/openid-connect/auth?client_id=webapp&response_type=code",
+                HTML + page.formatted("Qm9_x-7TzR4kLw", execution, "hOiQbYxkNwE"));
+        FlowStep login = post("login", "/realms/demo/login-actions/authenticate?session_code=Qm9_x-7TzR4kLw&execution="
+                + execution + "&client_id=webapp&tab_id=hOiQbYxkNwE", null, "username", "alice", "credentialId", "");
+        FlowRuleAutoApplier applier = new FlowRuleAutoApplier();
+        FlowDefinition flow = flow(start, login);
+
+        FlowRuleAutoApplier.Plan plan = applier.analyze(flow, null);
+        FlowStep applied = applier.apply(flow, plan, false).flow().steps().getFirst();
+
+        assertEquals(java.util.Set.of("session_code", "execution", "tab_id"), java.util.Set.copyOf(variables(applied)),
+                "a random tab_id without a digit is no constant; client_id is");
+        assertTrue(plan.items().getFirst().suggestion().reason().contains("form action parameter"));
+        String next = HTML + page.formatted("fr3sh%2Bcode", "e-2", "tab2");
+        for (ExtractRule rule : applied.extractRules()) {
+            String expected = java.util.Map.of("session_code", "fr3sh+code", "execution", "e-2", "tab_id", "tab2")
+                    .get(rule.targetVariableName());
+            assertEquals(expected, value(rule, next));
+            assertEquals("v1", value(rule, HTML + "<form method=post action='/x?a=1&" + rule.targetVariableName()
+                    + "=v1#top' id=f>"));
+            assertFalse(extract(rule, HTML + "<form action='/x?" + rule.targetVariableName() + "=ab&#x3D;c'>").isSuccess(),
+                    "an entity inside the value fails visibly instead of cutting the value");
+            assertFalse(extract(rule, HTML + "<form action='/x?my" + rule.targetVariableName() + "=no'>").isSuccess());
+        }
+    }
+
+    @Test
+    void sameActionParameterInTwoFormsIsReadFromItsOwnForm() {
+        String page = "<form id=a action='/register?code=%s'></form><form id=b action='/login?code=%s'></form>";
+        FlowStep first = get("page", "/", HTML + page.formatted("registerCode01", "loginCode0002"));
+        FlowStep login = post("login", "/login?code=loginCode0002", null, "username", "alice");
+
+        ExtractRule rule = suggest(login, first, login).getFirst().newExtractRule();
+
+        assertEquals("new", value(rule, HTML + page.formatted("other", "new")));
+        assertFalse(extract(rule, HTML + "<form id=a action='/register?code=wrong'>").isSuccess());
+    }
+
+    @Test
     void secondFormWithTheSameFieldNameIsAnchoredToItsForm() {
         String page = """
                 <form action="/search" id="search"><input name="__RequestVerificationToken" type="hidden" value="%s"></form>
@@ -213,6 +260,115 @@ class PageValueCorrelationTest {
     }
 
     @Test
+    void anActionSharedByAnotherFormWithTheFieldIsNoAnchorForTheFirstFormEither() {
+        String fields = "<form action=/settings%s><input name=csrf value=%s></form>";
+        String page = fields.formatted(" id=profile name=p", "profileTok001") + fields.formatted(" id=password name=p", "passwordTok02");
+        String swapped = fields.formatted(" id=password name=p", "PASSWORD") + fields.formatted(" id=profile name=p", "PROFILE");
+        for (String captured : List.of("profileTok001", "passwordTok02")) {
+            FlowStep send = post("send", "/settings", null, "csrf", captured);
+            ExtractRule rule = suggest(send, get("page", "/", HTML + page), send).getFirst().newExtractRule();
+            boolean profile = captured.startsWith("profile");
+
+            assertEquals(profile ? "PROFILE" : "PASSWORD", value(rule, HTML + swapped));
+            assertFalse(extract(rule, HTML + fields.formatted(profile ? " id=password" : " id=profile", "wrong")).isSuccess(),
+                    "without its form: no match, never the other form's value");
+        }
+        FlowStep send = post("send", "/settings", null, "csrf", "profileTok001");
+        String sameId = fields.formatted(" id=f", "profileTok001") + fields.formatted(" id=F", "passwordTok02");
+        assertEquals(List.of(), suggest(send, get("page", "/", HTML + sameId), send), "nothing tells the forms apart");
+
+        String links = "<form id=a action='/go?code=%s'></form><form id=b action='/go?code=%s'></form>";
+        FlowStep go = get("go", "/go?code=firstCode001", null);
+        ExtractRule parameter = suggest(go, get("page", "/", HTML + links.formatted("firstCode001", "secondCode02")), go)
+                .getFirst().newExtractRule();
+        assertFalse(extract(parameter, HTML + "<form id=b action='/go?code=wrong'>").isSuccess());
+    }
+
+    @Test
+    void formsThatShareAnActionAndTheValueStillAnchorAgainstADifferentForm() {
+        String page = "<form action=/row><input name=tok value=rowToken0001></form>".repeat(2)
+                + "<form action=/logout><input name=tok value=logoutTok002></form>";
+        FlowStep send = post("send", "/row", null, "tok", "rowToken0001");
+
+        ExtractRule rule = suggest(send, get("page", "/", HTML + page), send).getFirst().newExtractRule();
+
+        assertFalse(extract(rule, HTML + "<form action=/logout><input name=tok value=wrong></form>").isSuccess());
+    }
+
+    @Test
+    void aNumberFromAPageIsListedButNeverAppliedByItself() {
+        String row = "<form method=post action=/item/delete><input type=hidden name=id value=%s></form>";
+        FlowStep send = post("delete", "/item/delete", null, "id", "100236");
+        FlowStep rows = get("list", "/items", HTML + row.formatted("100236") + row.formatted("100235"));
+        assertEquals(List.of(), suggest(send, rows, send), "nothing tells the rows apart");
+        for (String page : List.of(row.formatted("100236"), "<form action='/item/delete?id=100236'></form>")) {
+            FlowStep list = get("list", "/items", HTML + page);
+
+            assertEquals(SuggestionConfidence.LOW, suggest(send, list, send).getFirst().confidence(), page);
+            assertTrue(new FlowRuleAutoApplier().analyze(flow(list, send), null).isEmpty(), page);
+        }
+        FlowStep create = get("create", "/new", redirect("/item?id=100236"));
+        FlowStep view = get("view", "/item?id=100236", null);
+        assertEquals(SuggestionConfidence.MEDIUM, suggest(view, create, view).getFirst().confidence(),
+                "a redirect names the one object it leads to");
+    }
+
+    @Test
+    void underAnotherNameAPageValueMustLookLikeAToken() {
+        FlowStep page = get("page", "/", HTML + "<meta name=build content=20261225><meta name=generator content=wp6.4.2>"
+                + "<input name=tier value=basic01><input name=tok value=kJ8sLq0ZxTn4vWb2>");
+        FlowStep send = post("send", "/a", null, "date", "20261225", "engine", "wp6.4.2", "plan", "basic01",
+                "tier", "basic01", "csrf", "kJ8sLq0ZxTn4vWb2");
+
+        List<CorrelationSuggestion> found = suggest(send, page, send);
+
+        for (String field : List.of("date", "engine", "plan")) {
+            assertEquals(SuggestionConfidence.LOW, byLocation(found, "Form " + field).orElseThrow().confidence(), field);
+        }
+        assertEquals(SuggestionConfidence.MEDIUM, byLocation(found, "Form tier").orElseThrow().confidence());
+        assertEquals(SuggestionConfidence.HIGH, byLocation(found, "Form csrf").orElseThrow().confidence());
+    }
+
+    @Test
+    void anUntrustedPageValueDoesNotHideTheRequestThatSentIt() {
+        FlowStep list = get("list", "/items", HTML + "<input type=hidden name=id value=100236>");
+        FlowStep view = get("view", "/item?id=100236", HTML + "ok");
+        FlowStep delete = post("delete", "/item/delete", null, "id", "100236");
+
+        CorrelationSuggestion found = service.suggest(flow(list, view, delete), delete).getFirst();
+
+        assertEquals("view", found.producerStepId(), "editing the id in 'view' still reaches 'delete'");
+        assertEquals(SuggestionConfidence.MEDIUM, found.confidence());
+        CorrelationSuggestion low = service.suggest(flow(list, view, delete), view).getFirst();
+        assertTrue(low.reason().contains("another row"), low.reason());
+    }
+
+    @Test
+    void anExtractedPageValueIsNotReusedUnderAnotherNameByItself() {
+        FlowStep first = get("first", "/", redirect("/list?page=100"));
+        FlowStep second = get("second", "/list?page=100", HTML + "ok");
+        FlowStep third = get("third", "/buy?price=100", null);
+        FlowRuleAutoApplier applier = new FlowRuleAutoApplier();
+        FlowDefinition flow = flow(first, second, third);
+
+        FlowDefinition applied = applier.apply(flow, applier.analyze(flow, null), false).flow();
+
+        assertEquals(1, applied.steps().get(1).injectRules().size());
+        assertEquals(List.of(), applied.steps().get(2).injectRules());
+    }
+
+    @Test
+    void aFormNameThatContinuesAfterASpaceIsAnotherForm() {
+        String form = "<form name='%s'><input name=tok value=%s></form>";
+        FlowStep send = post("send", "/", null, "tok", "loginTok0001");
+        ExtractRule rule = suggest(send, get("page", "/", HTML + form.formatted("login", "loginTok0001")
+                + form.formatted("login help", "helpTok00002")), send).getFirst().newExtractRule();
+
+        assertEquals("new", value(rule, HTML + "<form name=login><input name=tok value=new></form>"));
+        assertFalse(extract(rule, HTML + form.formatted("login help", "wrong")).isSuccess());
+    }
+
+    @Test
     void metaCsrfTokenFeedsAHeader() {
         FlowStep page = get("page", "/home", HTML
                 + "<head><meta charset=utf-8><meta name=\"csrf-token\" content=\"kJ8sLq0ZxTn4vWb2\" /></head>");
@@ -242,7 +398,7 @@ class PageValueCorrelationTest {
     }
 
     @Test
-    void shortNumbersOnlyCountUnderTheSameNameAndEqualValuesKeepTheirOwnField() {
+    void equalValuesKeepTheirOwnField() {
         FlowStep page = get("page", "/items", HTML + "<meta name=theme content=2024><form action=/buy>"
                 + "<input name=per_page value=100><input name=from value=1001><input name=to value=1001></form>");
         FlowStep buy = post("buy", "/v1/2024/buy", null, "price", "100", "from", "1001", "to", "1001");
@@ -253,7 +409,7 @@ class PageValueCorrelationTest {
         assertEquals(SuggestionConfidence.LOW, byLocation(suggestions, "Path segment 2").orElseThrow().confidence());
         for (String field : List.of("from", "to")) {
             CorrelationSuggestion found = byLocation(suggestions, "Form " + field).orElseThrow();
-            assertEquals(SuggestionConfidence.MEDIUM, found.confidence());
+            assertEquals(SuggestionConfidence.LOW, found.confidence());
             assertEquals(field, found.variableName());
             assertEquals("7" + field, value(found.newExtractRule(),
                     HTML + "<input name=from value=7from><input name=to value=7to>"));
@@ -352,6 +508,42 @@ class PageValueCorrelationTest {
         assertEquals(2, plan.items().size());
     }
 
+    @Test
+    void aCookieIssuedAgainByALaterResponseFollowsItLikeThePageToken() {
+        String cookie = "laravel_session=enc.oldsid.iv90000";
+        String page = "Content-Type: text/html\r\n\r\n<form><input type=hidden name=_token value=TokenOldOldOldOld00001></form>";
+        FlowStep form = get("form", "/login", "HTTP/1.1 200 OK\r\nSet-Cookie: " + cookie + "1; path=/\r\n" + page);
+        FlowStep script = step("script", "GET", "/lang.js", List.of("Cookie: " + cookie + "1"), "",
+                "HTTP/1.1 200 OK\r\nSet-Cookie: " + cookie + "2; path=/\r\n\r\nok");
+        FlowStep login = step("login", "POST", "/login", List.of("Cookie: " + cookie + "2",
+                "Content-Type: application/x-www-form-urlencoded"), "_token=TokenOldOldOldOld00001&email=a", null);
+        FlowRuleAutoApplier applier = new FlowRuleAutoApplier();
+        FlowDefinition flow = flow(form, script, login);
+
+        FlowRuleAutoApplier.Plan plan = applier.analyze(flow, null);
+        FlowDefinition applied = applier.apply(flow, plan, false).flow();
+
+        assertEquals(List.of(), plan.conflicts());
+        assertEquals(List.of("laravel_session2"), variables(applied.steps().get(1)));
+        assertEquals(java.util.Set.of("laravel_session2", "_token"), applied.steps().get(2).injectRules().stream()
+                .map(InjectRule::valueSourceKey).collect(java.util.stream.Collectors.toSet()));
+    }
+
+    @Test
+    void aSessionIdRegeneratedAtLoginFollowsTheLoginResponse() {
+        String cookie = "Cookie: PHPSESSID=";
+        FlowStep form = step("form", "GET", "/login", List.of(cookie + "aaaa1111bbbb2222"), "", HTML + "login");
+        FlowStep login = step("login", "POST", "/login", List.of(cookie + "aaaa1111bbbb2222"), "",
+                "HTTP/1.1 200 OK\r\nSet-Cookie: PHPSESSID=cccc3333dddd4444; path=/\r\n\r\nok");
+        FlowStep save = step("save", "POST", "/save", List.of(cookie + "cccc3333dddd4444"), "", null);
+
+        FlowRuleAutoApplier.Plan plan = new FlowRuleAutoApplier().analyze(flow(form, login, save), null);
+
+        assertEquals(List.of(), plan.conflicts());
+        assertEquals(List.of("PHPSESSID", "PHPSESSID2"),
+                plan.items().stream().map(item -> item.suggestion().variableName()).toList());
+    }
+
     // ------------------------------------------------------------------ priority and cost
 
     @Test
@@ -376,6 +568,9 @@ class PageValueCorrelationTest {
                 "<form action=/last><input name=tok value=another00000001>",
                 "<input name=tok value=\"\">",
                 "<form action=/last ",
+                "<form action='/last?a=1&amp;tok=t0kenValue999999&amp;b=2'>",
+                "<form action='/last?tok=x&#",
+                "&tok=x",
                 "<input name=tok value=x' ",
                 "<input name=tok ",
                 "<meta name=",
@@ -389,6 +584,15 @@ class PageValueCorrelationTest {
         }
         FlowStep table = get("page", "/big", HTML + fillers.getFirst().repeat(2_000_000 / fillers.getFirst().length()) + token);
         assertEquals(1, suggest(send, table, send).size(), "the token at the end of a 2 MB page is found");
+        FlowStep action = get("page", "/big", HTML + "<form action='/a?" + "a=1&amp;".repeat(250_000) + "'>" + token);
+        assertTimeout(Duration.ofSeconds(4), () -> suggest(send, action, send));
+        String forms = "<form action=/last%s><input name=tok value=another0000%05d>";
+        StringBuilder many = new StringBuilder(HTML).append("<form action=/").append("x".repeat(500_000)).append('>');
+        for (int index = 0; index < 20_000; index++) {
+            many.append(forms.formatted(index % 3, index));
+        }
+        FlowStep manyForms = get("page", "/big", many + token);
+        assertTimeout(Duration.ofSeconds(4), () -> suggest(send, manyForms, send));
         FlowStep beyond = get("page", "/big", HTML + " ".repeat(HtmlFields.MAX_CHARS) + token);
         assertEquals(List.of(), suggest(send, beyond, send), "only the first 2 MB are read");
     }

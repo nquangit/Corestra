@@ -4,15 +4,20 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
 
 /**
- * Reads the named {@code <input>} and {@code <meta>} values of an HTML page in one forward pass.
+ * Reads the named {@code <input>} and {@code <meta>} values and the form action parameters of an HTML page in one
+ * forward pass.
  *
  * <p>Not a DOM: every position is visited once, a tag that never ends stops the scan, and only the
  * first {@link #MAX_CHARS} characters are read, so a large or hostile page stays linear.</p>
  */
 final class HtmlFields {
     static final int MAX_CHARS = 2_097_152;
+    private static final int MAX_ACTION_PARAMETERS = 1_000;
+    /** Between the parameters of an action as written in the page: {@code &amp;} or a bare {@code &}. */
+    private static final Pattern ACTION_SEPARATOR = Pattern.compile("(?i)\\?|&amp;|&(?!#)|(?<!&)#");
 
     private HtmlFields() {
     }
@@ -20,7 +25,7 @@ final class HtmlFields {
     /**
      * One field as written in the page source (entities not decoded, value possibly empty).
      *
-     * @param tag {@code input} or {@code meta}
+     * @param tag {@code input}, {@code meta}, or {@code form} for one parameter of the form's action URL
      * @param form attributes of the enclosing form, empty outside one
      */
     record Field(String tag, String name, String value, Map<String, String> form) {
@@ -58,6 +63,14 @@ final class HtmlFields {
                 }
                 if (tag.equals("form")) {
                     form = attributes;
+                    String[] parts = ACTION_SEPARATOR.split(form.getOrDefault("action", ""), MAX_ACTION_PARAMETERS);
+                    for (int index = 1; index < parts.length; index++) {
+                        int equals = parts[index].indexOf('=');
+                        if (equals > 0) {
+                            found.accept(new Field(tag, parts[index].substring(0, equals),
+                                    parts[index].substring(equals + 1), form));
+                        }
+                    }
                 } else {
                     String name = attributes.getOrDefault("name", "");
                     if (!name.isEmpty()) {

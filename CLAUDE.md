@@ -395,13 +395,15 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   JSON leaf, path segment) and proposes extract+inject pairs; new extractors are re-verified with
   `ExtractionService`. `CorrelationApplier` applies them immutably. Used by Flowise "Suggest".
   Earlier steps' *requests* are also sources (REQUEST-side extractors; response sources win).
-  Page values (`pageValues`, ranked after JSON/header/cookie, before requests): HTML `<input>`/`<meta>` (`HtmlFields`, one
-  forward pass, first 2 MB), `Location` query/fragment parameters, cookies read with `urldecode`. Only values the target
+  Page values (`pageValues`, ranked after JSON/header/cookie, before requests): HTML `<input>`/`<meta>` and form `action`
+  parameters (`HtmlFields`, one forward pass, first 2 MB), `Location` query/fragment parameters, cookies read with `urldecode`. Only values the target
   request sends are looked at, up to 256 K chars (SAMLResponse, `__VIEWSTATE`; other sources stay 4,096). Output = ordinary
-  REGEX rules keyed on the field name (group 2 + `htmlDecode`), read only inside the form's action path/id/name when several
-  forms use the name with different values. Keep those patterns linear: `[^<>]` per tag, possessive walk through a form. LOW = no digit + short
-  or single-case (constant), or a number under 8 digits under another name. A page that echoes a sent value never replaces the
-  request source. A re-read field (`__VIEWSTATE2`) is not a conflict, and in Suggest it beats a [NAME] match on another variable.
+  REGEX rules keyed on the field name (group 2 + `htmlDecode`), read only inside its form when several forms use the name with
+  different values: first of action path/id/name that no other such form has, else no proposal. Keep those patterns linear: `[^<>]` per tag, possessive walk through a form. LOW (`doubt`, named in the reason) = no digit +
+  short or single-case (constant), digits only from the page itself (row ids; a redirect parameter of the same name is fine), or under another
+  name anything below HIGH (decoded cookies excepted; also when reusing a page extractor). A LOW page value never replaces a request source. A page that echoes a sent value never replaces the
+  request source. A re-read field (`__VIEWSTATE2`) and a cookie issued again are not conflicts, and in Suggest a value held by a later
+  response beats a [NAME] match on another variable, a field with an enabled inject rule gets no [NAME] match; a [NAME] match on a page extractor is unticked when a later response holds the value sent (`newerResponse`, UpdatePanel).
   `intel.flow.FlowRuleAutoApplier` (analyze → Plan with conflicts; apply) drives multi-request capture
   auto-apply and `ui.flowise.FlowRuleAnalysisAction` ("Analyze & apply rules…", confirms conflicts).
 - `intel.access`: `ObjectIdentifierDetector`, `OperationClassifier`, `AccessInsightService`
