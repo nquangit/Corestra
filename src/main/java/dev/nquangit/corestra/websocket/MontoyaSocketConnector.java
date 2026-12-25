@@ -10,9 +10,11 @@ import burp.api.montoya.websocket.extension.ExtensionWebSocket;
 import burp.api.montoya.websocket.extension.ExtensionWebSocketCreation;
 import burp.api.montoya.websocket.extension.ExtensionWebSocketCreationStatus;
 import burp.api.montoya.websocket.extension.ExtensionWebSocketMessageHandler;
+import dev.nquangit.corestra.diagnostics.UiThreadGuard;
 import dev.nquangit.corestra.integration.CorestraTrafficOrigin;
 import dev.nquangit.corestra.shadow.ShadowRequest;
 
+import javax.swing.SwingUtilities;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.function.Function;
@@ -69,12 +71,26 @@ public final class MontoyaSocketConnector implements ActorSockets.Connector {
         return new ActorSockets.Connection() {
             @Override
             public void send(String text) {
+                UiThreadGuard.check("WebSocket message sent");
                 socket.sendTextMessage(text);
             }
 
             @Override
             public void close() {
-                socket.close();
+                if (!SwingUtilities.isEventDispatchThread()) {
+                    socket.close();
+                    return;
+                }
+                // "Close sockets" and closing the drawer run on the UI thread, which must not wait for the network.
+                Thread closer = new Thread(() -> {
+                    try {
+                        socket.close();
+                    } catch (RuntimeException ignored) {
+                        // already gone
+                    }
+                }, "corestra-websocket-close");
+                closer.setDaemon(true);
+                closer.start();
             }
         };
     }

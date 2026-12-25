@@ -5,6 +5,7 @@ import burp.api.montoya.http.HttpService;
 import burp.api.montoya.http.message.HttpHeader;
 import burp.api.montoya.http.message.requests.HttpRequest;
 import burp.api.montoya.http.message.responses.HttpResponse;
+import dev.nquangit.corestra.diagnostics.UiThreadGuard;
 import dev.nquangit.corestra.persistence.ProjectSettings;
 
 import javax.net.SocketFactory;
@@ -81,6 +82,7 @@ public final class ProxyPipelineHttpClient implements HttpClient {
     @Override
     public HttpResponse send(HttpRequest request) {
         Objects.requireNonNull(request, "request");
+        UiThreadGuard.check("Request sent");
         if (TransportOptions.sni() != null)
             throw new HttpTransportException(dev.nquangit.corestra.flow.execution.ExecutionFailureType.REQUEST_PREPARATION,
                     "A custom SNI needs the Montoya send mode; the Proxy pipeline cannot set it. Request was not sent.", null);

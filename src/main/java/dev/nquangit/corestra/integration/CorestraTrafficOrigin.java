@@ -2,6 +2,7 @@ package dev.nquangit.corestra.integration;
 
 import burp.api.montoya.http.handler.*;
 import burp.api.montoya.http.message.requests.HttpRequest;
+import dev.nquangit.corestra.diagnostics.UiThreadGuard;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -25,6 +26,7 @@ public final class CorestraTrafficOrigin implements HttpHandler, AutoCloseable {
 
     /** Marks one native send for its entire synchronous lifetime, then releases every correlated message ID. */
     public <T> T send(HttpRequest request, Function<HttpRequest, T> transport) {
+        UiThreadGuard.check("Request sent");
         Lease lease = open();
         try {
             HttpRequest marked;
