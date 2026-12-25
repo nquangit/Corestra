@@ -28,9 +28,9 @@ public final class RequestTemplateRenderer {
     /** The same, as a browser or form writes it: {@code %7B%7Bprofile.alice.auth.token%7D%7D}. */
     private static final Pattern ENCODED_PROFILE = Pattern.compile(
             "(?i)%7B%7B((?:[a-z0-9_.*+-]|%(?!7[BD])[0-9a-f]{2})+)%7D%7D");
-    /** Both kinds in one pass, so an inserted value is never read as a placeholder itself. */
-    private static final Pattern ANY = Pattern.compile("\\{\\{\\s*(totp:)?((?:auth|session|credentials|data|runtime)\\.[A-Za-z0-9_.-]+"
-            + "|profile\\.[^\\s|{}]+)\\s*(\\|[^{}]*)?\\}\\}");
+    /** Both kinds in one pass, so an inserted value is never read as a placeholder itself; a key may hold spaces and accents. */
+    private static final Pattern ANY = Pattern.compile(
+            "\\{\\{\\s*(totp:)?((?:auth|session|credentials|data|runtime|profile)\\.[^|{}]++)(\\|[^{}]*)?\\}\\}");
     /** How each of our placeholders starts. */
     private static final Pattern OPENING = Pattern.compile(
             "\\{\\{\\s*(?:totp:|(?:auth|session|credentials|data|runtime|profile)\\.)");
@@ -93,12 +93,17 @@ public final class RequestTemplateRenderer {
         return render(ANY, text, values, epochMillis);
     }
 
+    /** {@code text} with each placeholder {@link #renderAll} fills replaced by {@code literal}. */
+    public static String replaceAll(String text, String literal) {
+        return ANY.matcher(text).replaceAll(Matcher.quoteReplacement(literal));
+    }
+
     /** Whether something in {@code text} starts like one of our placeholders, readable or not. */
     public static boolean opensPlaceholder(String text) {
         return OPENING.matcher(text).find();
     }
 
-    /** Placeholders that start like one of ours but cannot be read ({@code {{auth.my token}}}): rendering leaves them as text. */
+    /** Placeholders that start like one of ours but cannot be read ({@code {{auth.token | prefix:{x}}}}): rendering leaves them as text. */
     public static List<String> malformed(String text) {
         Set<String> found = new LinkedHashSet<>();
         Matcher opening = OPENING.matcher(text);
@@ -120,7 +125,8 @@ public final class RequestTemplateRenderer {
         boolean changed = false;
         int last = 0;
         while (matcher.find()) {
-            String value = variables.get(matcher.group(2));
+            String key = matcher.group(2).strip();
+            String value = variables.get(key);
             if (value != null && matcher.group(1) != null) {
                 try {
                     value = Totp.code(value, TotpReplayGuard.sendTime(value, epochMillis));
@@ -136,7 +142,7 @@ public final class RequestTemplateRenderer {
             }
             if (value != null && !transforms.isEmpty()) {
                 try { // {{key|transform|...}}: a failing chain leaves the placeholder unresolved
-                    value = PlaceholderPipe.apply(matcher.group(2), value, transforms, TRANSFORMS);
+                    value = PlaceholderPipe.apply(key, value, transforms, TRANSFORMS);
                 } catch (IllegalArgumentException failedTransform) {
                     value = null;
                 }

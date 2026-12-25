@@ -106,6 +106,7 @@ public final class InsertVariableAction {
     static List<Variable> variables(Map<String, String> values, long epochMillis) {
         List<Variable> variables = new ArrayList<>();
         values.forEach((key, value) -> {
+            if (!nameable(key)) return;
             if (Totp.isUri(value)) {
                 variables.add(new Variable(RequestTemplateRenderer.totpPlaceholder(key), totpPreview(value, epochMillis)));
             } else {
@@ -115,13 +116,21 @@ public final class InsertVariableAction {
         return List.copyOf(variables);
     }
 
+    /** A key with a pipe or brace cannot be written in any placeholder, so it is not offered. */
+    private static boolean nameable(String key) {
+        return key.chars().noneMatch(c -> c == '|' || c == '{' || c == '}');
+    }
+
     /** Every key of {@code valuesByName} (profile name → values) once, with the names offering it. */
-    private static List<Variable> union(List<Map.Entry<String, Map<String, String>>> valuesByName) {
+    static List<Variable> union(List<Map.Entry<String, Map<String, String>>> valuesByName) {
         Map<String, List<String>> owners = new LinkedHashMap<>();
         for (Map.Entry<String, Map<String, String>> profile : valuesByName) {
-            profile.getValue().forEach((key, value) -> owners.computeIfAbsent(
-                    Totp.isUri(value) ? RequestTemplateRenderer.totpPlaceholder(key) : RequestTemplateRenderer.placeholder(key),
-                    ignored -> new ArrayList<>()).add(profile.getKey()));
+            profile.getValue().forEach((key, value) -> {
+                if (!nameable(key)) return;
+                owners.computeIfAbsent(
+                        Totp.isUri(value) ? RequestTemplateRenderer.totpPlaceholder(key) : RequestTemplateRenderer.placeholder(key),
+                        ignored -> new ArrayList<>()).add(profile.getKey());
+            });
         }
         List<Variable> variables = new ArrayList<>();
         owners.forEach((placeholder, names) -> variables.add(new Variable(placeholder, String.join(", ", names))));

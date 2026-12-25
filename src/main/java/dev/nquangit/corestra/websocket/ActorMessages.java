@@ -1,5 +1,8 @@
 package dev.nquangit.corestra.websocket;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.nquangit.corestra.auth.AuthProfile;
 import dev.nquangit.corestra.auth.AuthStore;
 import dev.nquangit.corestra.http.transform.DynamicValues;
@@ -30,6 +33,7 @@ import java.util.regex.Pattern;
  */
 public final class ActorMessages implements ActorSockets.Renderer {
     private static final Pattern LOGIN_VALUE = Pattern.compile("\\{\\{\\s*(?:totp:)?auth\\.");
+    private static final ObjectMapper JSON = new ObjectMapper().enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
     private static final ValueTransformService TRANSFORMS = new ValueTransformService();
 
     private final AuthStore auth;
@@ -83,7 +87,20 @@ public final class ActorMessages implements ActorSockets.Renderer {
             notes.add("the login of '" + actor.name() + "' has expired; its stored auth.* values are sent anyway");
         }
         notes.addAll(stored.warnings());
+        // "0" fits inside quotes and without them; a bare number is any text that is only a placeholder, not a JSON message.
+        if (json(RequestTemplateRenderer.replaceAll(text, "0")) && !json(rendered.text())) {
+            notes.add("sent, but a value made it not valid JSON (a quote or line break in it, or no quotes around it):"
+                    + " write \"{{… | jsonEscape}}\", in quotes, for that placeholder");
+        }
         return rendered.text();
+    }
+
+    private static boolean json(String text) {
+        try {
+            return !JSON.readTree(text).isNumber();
+        } catch (JsonProcessingException notJson) {
+            return false;
+        }
     }
 
     private String why(String placeholder, AuthProfile actor, Map<String, String> values, ProfileValues.Values stored) {

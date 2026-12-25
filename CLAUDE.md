@@ -216,9 +216,9 @@ everything and registers tabs, context menus, the session-handling action and HT
   message handler after the socket exists (a message pushed in that instant can be missed). Log area `WEBSOCKET`.
   Placeholders in a message are filled per actor at send time by `websocket.ActorMessages` (`ActorSockets.Renderer`; the actor's own Auth Profile
   values `ProfileVariableSource.values`, never a bound session's; `{{auth/credentials/totp:/runtime/profile}}` + pipes via `RequestTemplateRenderer`;
-  no login; no placeholder of ours = same text; one pass `renderAll`, a stored value is never read as a placeholder). First fill collects the TOTP secrets
+  no login; no placeholder of ours = same text; one pass `renderAll` (keys may hold spaces/accents; live HTTP patterns do not), a stored value is never read as a placeholder). First fill collects the TOTP secrets
   without reserving (a refused message uses up no code), then they are reserved once each and the values read again; missing/blank value, failed transform or
-  `RequestTemplateRenderer.malformed` → that socket is skipped with a NOTE "not sent: …" + WARN, the others go out; expired login = NOTE, still sent.
+  `RequestTemplateRenderer.malformed` → that socket is skipped with a NOTE "not sent: …" + WARN, the others go out; expired login, or a JSON message that a value made invalid (names `| jsonEscape`) = NOTE, still sent.
   Every lane left out gets such a NOTE. `send` returns `Sent(to, notTo)`, shown on the status line under the box; one send at a time, Reconnect waits for it. "Insert variable…" = `InsertVariableAction.choose(JTextComponent, …)`.
 - `GlobalRetryHttpHandler` (**Global Retry** rail view, `ui.retry.GlobalRetryPanel`; ordered profiles (tab strip `ui.component.RecordTabs`, leftmost first; empty → `EmptyStateCard`; explicit Save) → rules → AND/OR condition groups in `ProjectSettings.retry`, `http.retry`) is registered first among live
   handlers: host cooldown before session injection; retryable responses are resent
