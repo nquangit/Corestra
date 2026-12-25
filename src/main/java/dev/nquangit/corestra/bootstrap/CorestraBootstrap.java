@@ -785,6 +785,7 @@ public final class CorestraBootstrap {
         rootPanel.installShadow(shadowPanel, api);
 
         registry.registerCloseable(prompts);
+        registry.registerCloseable(dev.nquangit.corestra.diagnostics.UiWatchdog.start());
         return registry;
     }
 

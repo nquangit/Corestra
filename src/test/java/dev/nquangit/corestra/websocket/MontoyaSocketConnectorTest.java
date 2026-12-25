@@ -80,6 +80,22 @@ class MontoyaSocketConnectorTest {
         assertEquals(1, closes.get());
     }
 
+    @Test void closingFromTheUiDoesNotWaitForTheSocketOnTheUiThread() throws Exception {
+        CorestraTrafficOrigin origin = new CorestraTrafficOrigin();
+        origin.activate();
+        var closedOnUi = new java.util.concurrent.CompletableFuture<Boolean>();
+        ExtensionWebSocket socket = ManualTestMessages.proxy(ExtensionWebSocket.class, (p, m, a) -> {
+            if (m.getName().equals("close")) closedOnUi.complete(javax.swing.SwingUtilities.isEventDispatchThread());
+            return null;
+        });
+        ActorSockets.Connection connection = new MontoyaSocketConnector(
+                request -> creation(ExtensionWebSocketCreationStatus.SUCCESS, socket), origin).open(UPGRADE, null);
+
+        javax.swing.SwingUtilities.invokeAndWait(connection::close);
+
+        assertEquals(false, closedOnUi.get(5, java.util.concurrent.TimeUnit.SECONDS));
+    }
+
     @Test void failedUpgradeNamesTheStatus() {
         CorestraTrafficOrigin origin = new CorestraTrafficOrigin();
         origin.activate();
