@@ -42,6 +42,14 @@ class FlowToolbarTest {
         assertEquals(Map.of(), FlowToolbar.carryOver(null, "A", Map.of()));
     }
 
+    @Test void renderDoesNotClaimToShowTheSession() {
+        var persistence = FlowisePerformanceTest.persistence();
+        var controller = new FlowWorkspaceController(new dev.nquangit.corestra.persistence.FlowRepository(persistence,
+                new dev.nquangit.corestra.persistence.FlowSerializer(), new dev.nquangit.corestra.persistence.PersistenceMigrationService()));
+        String tip = new FlowToolbar(controller, null, null, null, null).render.getToolTipText();
+        assertTrue(tip.contains("Session Handler") && tip.contains("not shown"), tip);
+    }
+
     @Test void strictIsRememberedPerFlow() {
         var persistence = FlowisePerformanceTest.persistence();
         var controller = new FlowWorkspaceController(new dev.nquangit.corestra.persistence.FlowRepository(persistence,

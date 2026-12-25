@@ -23,7 +23,8 @@ Profile này làm **ngược** profile thường: không login, không giữ ses
 vì chèn: mọi header/cookie/query param mà injection rule của provider ghi (AWS SigV4 → `Authorization`,
 `X-Amz-Date`, `X-Amz-Security-Token`, `X-Amz-Content-Sha256`), cộng các tên identity mặc định như khi Access
 chạy (`Authorization`, `X-API-Key`, `X-Auth-Token`…, query `access_token`/`api_key`…, cookie có tên kiểu
-session/sid/token/auth/jwt/remember; cookie CSRF/XSRF được giữ). Vẫn chạy khi provider bị tắt.
+session/sid/token/auth/jwt/remember và cookie đăng nhập của ASP.NET, SharePoint, WebSphere, SAP, WordPress; cookie
+CSRF/XSRF được giữ). Vẫn chạy khi provider bị tắt.
 
 - **Không hiện trong danh sách** Auth Profiles, Session Handler và Sessions, không có công tắc bật/tắt: nó chỉ tác
   động lên request gọi đúng tên nó hoặc profile được bind sang nó.

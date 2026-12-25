@@ -219,14 +219,21 @@ login khi cần thất bại, đang backoff/tạm dừng và session đã hết 
 token từ traffic Proxy) không bao giờ bị chặn. Session còn hạn vẫn được dùng trong lúc re-login đang backoff.
 
 `X-Corestra-User` trỏ tới user không có profile bật thì **không** rơi về General: request nhận 503 của Corestra
-(`no session for X-Corestra-User: Bob (session 'Bob' is off …)`) và một WARN ghi giá trị header; nếu profile đó đang
+(`no session for X-Corestra-User: Bob (session 'Bob' is off …)`) và một WARN ghi giá trị header. Flowise và actor
+Manual Testing ở chế độ **Session Handler scope / selection** cũng dừng như vậy: request không được gửi, lần chạy báo lỗi
+với đúng lý do đó và có trong Log (step prerequisite của Auto Trigger gọi tên user như vậy thì request live bị dừng).
+Hai nơi này cũng dừng khi profile của user đó đang bật nhưng session **chưa sẵn sàng** (login lỗi, Auth Profile hoặc
+Provider bị tắt), dù provider chọn gì cho traffic live. Request không ghi tên ai thì không đổi (Flowise vẫn gửi, kèm WARN
+nếu session chưa sẵn sàng). Nếu profile được gọi tên đang
 tắt, view **Sessions** hiện nút **Enable**. Mọi bản sao của header đều bị gỡ trước khi gửi. Request ghi tên một user chỉ được phục vụ bởi profile của chính user đó, kể cả khi scope của profile khác (vd. Burp target scope) cũng khớp. Nếu chuẩn bị session cho request đó bị lỗi, chính sách "chưa sẵn sàng" được áp dụng (mặc định 503) thay vì gửi kèm identity đã capture.
 
 **Strip captured identity** (Auth Provider → Live traffic, mặc định tắt): trước khi inject session của user liên kết,
 gỡ cookie/header/query của identity lúc capture (tên mà rule của provider đặt và tên session thông dụng như
-`PHPSESSID`, `token`, `Authorization`), nên request capture bằng Alice gửi với Bob không còn mang cookie của Alice.
+`PHPSESSID`, `token`, `Authorization`, cùng cookie đăng nhập của các nền tảng phổ biến: `.ASPXAUTH`, `.AspNetCore.Cookies`
+và các mảnh `C1`, `C2`…, `.AspNet.ApplicationCookie`, `FedAuth`, `rtFa`, `LtpaToken`/`LtpaToken2`, `MYSAPSSO2`,
+`wordpress_logged_in_*`, `wordpress_sec_*`; cookie CSRF, load balancer, WAF và tuỳ chọn giao diện được giữ), nên request capture bằng Alice gửi với Bob không còn mang cookie của Alice.
 Rule của provider inject vào Body JSON, Body form hay Path (dữ liệu cũ) không có tác dụng ở đâu cả, kể cả Access Testing;
-Session Handler ghi một WARN cho mỗi rule như vậy. Viết `{{auth.…}}` ngay trong request thay cho nó.
+Session Handler ghi một WARN cho mỗi rule như vậy và vẫn gửi bằng các rule còn lại (kể cả Manual Testing và session đã bind). Viết `{{auth.…}}` ngay trong request thay cho nó.
 
 Mọi bước (rule khớp, re-login, auth
 flow, gửi lại hay lý do không gửi) ghi vào **Log** dưới trace `L-<message id>` của request. Trang lỗi không bao giờ được dùng làm nguồn cho extraction rule.

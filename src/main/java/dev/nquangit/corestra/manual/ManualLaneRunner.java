@@ -110,7 +110,8 @@ public final class ManualLaneRunner {
         var outcome = runner.run(runId, pause.flow(), pause.nextIndex(), pause.nextIndex(), true, lane.variables(), lane.previous(), lane.options(),
                 cancelled, event -> { }, stepId);
         var record = outcome.result().stepRecords().stream().filter(r -> r.stepId().equals(stepId)).reduce((a, b) -> b).orElse(null);
-        if (record == null || record.renderedRequest().isEmpty())
+        // A refused step also keeps its text: the request before the session, i.e. with the captured identity.
+        if (record == null || record.failureType() != dev.nquangit.corestra.flow.execution.ExecutionFailureType.RENDERED)
             throw new IllegalStateException(record == null ? "The request could not be prepared" : record.errorMessage());
         return record.renderedRequest();
     }

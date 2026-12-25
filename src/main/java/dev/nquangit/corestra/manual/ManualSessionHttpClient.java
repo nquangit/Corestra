@@ -168,7 +168,10 @@ public final class ManualSessionHttpClient implements HttpClient {
                     ? manager.profiles().stream().filter(p -> p.id().equals(run.options.profileId()) && p.enabled()).findFirst()
                             .orElseThrow(() -> new SessionBindingException("Selected Session Profile is disabled or missing"))
                     : manager.selectProfile(traffic).profile().orElse(null);
-            if (profile == null) return request;
+            if (profile == null) {
+                manager.requireNoUnmatchedActor(traffic);
+                return request;
+            }
             SessionGuard.enter();
             try { plan = manager.prepareInjectionRules(profile, traffic); }
             finally { SessionGuard.exit(); }

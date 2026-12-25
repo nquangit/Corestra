@@ -335,7 +335,7 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
         if (width > 0) rowsById.values().forEach(row -> row.fit(width));
     }
 
-    /** "Enable Bob's session?": live requests named a profile that is off; Corestra answered them instead of sending. */
+    /** "Enable Bob's session?": requests named a profile that is off; Corestra stopped them instead of sending. */
     private JComponent enableOffer(SessionProfile profile, String headerValue) {
         JPanel offer = new JPanel(new BorderLayout(6, 0));
         offer.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -344,8 +344,8 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
                 BorderFactory.createEmptyBorder(6, 8, 6, 6)));
         JLabel text = new JLabel(ChooserPopup.clip("Enable " + profile.name() + "'s session? Requests with "
                 + SessionManager.ACTOR_HEADER + ": " + headerValue + " are stopped while it is off.", 110));
-        text.setToolTipText(Tooltips.text("Corestra answered those requests with a 503 instead of sending them as another"
-                + " user. Enable turns the Session profile on; the next request logs in if needed."));
+        text.setToolTipText(Tooltips.text("Corestra stopped those requests (live ones got a 503) instead of sending them as"
+                + " another user. Enable turns the Session profile on; the next request logs in if needed."));
         offer.add(text, BorderLayout.CENTER);
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
         buttons.setOpaque(false);

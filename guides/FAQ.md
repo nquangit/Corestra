@@ -151,7 +151,8 @@ inject rule của flow/step → session injection → gửi. Bộ lọc **Reques
 Corestra.
 
 Muốn flow **không** nhận session: tắt hoặc thu hẹp scope profile (ví dụ dựa vào `X-Corestra-User` thay vì Burp
-target scope), hoặc đảm bảo General không khớp.
+target scope), hoặc đảm bảo General không khớp. Step còn mang header `X-Corestra-User` của user không có profile bật
+hoặc session chưa sẵn sàng thì flow **dừng** chứ không gửi: xoá header đó khỏi step nếu muốn gửi nguyên trạng.
 
 ### Step trong flow nhận 401 giữa chừng thì Corestra có login lại không?
 
