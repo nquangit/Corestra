@@ -3,6 +3,7 @@ package dev.nquangit.corestra.ui.access;
 import dev.nquangit.corestra.auth.AuthProfile;
 import dev.nquangit.corestra.auth.AuthProvider;
 import dev.nquangit.corestra.auth.AuthState;
+import dev.nquangit.corestra.auth.runtime.AuthManager;
 import dev.nquangit.corestra.access.data.DataProfile;
 import dev.nquangit.corestra.access.dependency.SetupSuggestionEngine;
 import dev.nquangit.corestra.access.dependency.SetupSuggestionResult;
@@ -732,8 +733,10 @@ public final class AccessUiController {
         String id = normalizeExistingOrNew(existingId, "auth");
         Optional<AuthProfile> previous = repository.authProfile(id);
         previous.ifPresent(profile -> requireNotAnonymous(profile, "edited"));
-        AuthProfile profile = form.toAuthProfile(id)
+        AuthProfile typed = form.toAuthProfile(id)
                 .withArchived(previous.map(AuthProfile::archived).orElse(false)); // not a form field
+        AuthProfile profile = previous.isPresent() || typed.state().expiresAtEpochMillis() == 0L
+                ? withExpiryOfItsValues(previous.map(AuthProfile::state).orElse(AuthState.empty()), typed) : typed;
         repository.saveAuthProfile(profile);
         if (previous.isEmpty()) notifyAuthProfileCreated(profile);
         else if (!previous.get().name().equals(profile.name())) {
@@ -744,6 +747,15 @@ public final class AccessUiController {
             }
         }
         return profile;
+    }
+
+    /** The form shows no expiry, so the one it carries is never the user's choice. */
+    private AuthProfile withExpiryOfItsValues(AuthState old, AuthProfile typed) {
+        AuthState state = typed.state();
+        long expiry = AuthManager.editedExpiry(old, state, repository.authProvider(typed.providerId()).orElse(null), System.currentTimeMillis());
+        return expiry == state.expiresAtEpochMillis() ? typed : new AuthProfile(typed.id(), typed.name(), typed.role(), typed.providerId(),
+                typed.credentials(), new AuthState(state.variables(), state.headers(), state.cookies(), expiry, state.lastUpdatedAtEpochMillis()),
+                typed.enabled(), typed.totpReuse(), typed.archived());
     }
 
     /**

@@ -369,6 +369,15 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
         return offer;
     }
 
+    /** The stored expiry passed, but no flow logs the user in and nothing says the session ended. */
+    static final Status STILL_SENT = new Status("expiry passed · still sent", UiPalette.Tone.WARN);
+
+    /** {@link #status(SessionProfile, boolean, Optional, long)} of the profile as {@code sessions} holds it. */
+    static Status status(SessionManager sessions, SessionProfile profile, long now) {
+        Status status = status(profile, sessions.effectivelyEnabled(profile), sessions.stateSnapshot(profile.id()), now);
+        return status.text().equals("expired") && sessions.sentPastExpiry(profile) ? STILL_SENT : status;
+    }
+
     /** The pill text and tone for one profile. */
     static Status status(SessionProfile profile, boolean effectivelyEnabled, Optional<StateSnapshot> state, long now) {
         if (profile.idleLinked()) return new Status("no user", UiPalette.Tone.MUTED);
@@ -472,7 +481,7 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
             Optional<SessionHealth.Status> health = sessions.effectivelyEnabled(profile)
                     ? sessions.health(profile.id()) : Optional.empty();
             Status status = health.map(h -> healthStatus(h, now))
-                    .orElseGet(() -> status(profile, sessions.effectivelyEnabled(profile), sessions.stateSnapshot(profile.id()), now));
+                    .orElseGet(() -> status(sessions, profile, now));
             pill = new StatusPill(status.text(), status.tone());
             health.ifPresent(h -> pill.setToolTipText(Tooltips.text("Last problem: " + h.lastProblem())));
             pill.setMinimumSize(pill.getPreferredSize());

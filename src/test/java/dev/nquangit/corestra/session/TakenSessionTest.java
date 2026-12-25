@@ -3,9 +3,12 @@ package dev.nquangit.corestra.session;
 import dev.nquangit.corestra.access.repository.InMemoryAccessRepository;
 import dev.nquangit.corestra.auth.*;
 import dev.nquangit.corestra.auth.runtime.*;
+import dev.nquangit.corestra.diagnostics.CorestraLog;
 import dev.nquangit.corestra.flow.execution.TestFlowEngineFactory;
 import dev.nquangit.corestra.http.extract.ExtractionService;
+import dev.nquangit.corestra.http.transform.JwtExpiry;
 import dev.nquangit.corestra.variable.RenderMode;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
@@ -28,6 +31,11 @@ class TakenSessionTest {
     private final SessionManager manager = new SessionManager(repository, List::of,
             TestFlowEngineFactory.withHttpClient(request -> { throw new AssertionError("no send"); }),
             new ExtractionService(), clock(), access, auth, new AuthInjectionRuleRenderer());
+
+    @AfterEach
+    void noLog() {
+        CorestraLog.install(null);
+    }
 
     @Test
     void isUsedWithoutLoginUntilTheTargetRefusesIt() {
@@ -62,9 +70,9 @@ class TakenSessionTest {
     }
 
     @Test
-    void expiredSessionSaysToTakeItAgain() {
+    void endedJwtSaysToTakeItAgain() {
         setup("", AuthFallbackPolicy.LOGIN_ONLY);
-        access.saveAuthProfile(alice(new AuthState(Map.of("sid", "old"), Map.of(), Map.of(), now - 1, 1L)));
+        access.saveAuthProfile(alice(new AuthState(Map.of("sid", jwt(now / 1_000 - 1)), Map.of(), Map.of(), now - 1, 1L)));
 
         assertTrue(ensure().failed());
         assertTrue(ensure().reason().contains("Take session for"), ensure().reason());
@@ -73,6 +81,179 @@ class TakenSessionTest {
         SessionBindingException refused = assertThrows(SessionBindingException.class,
                 () -> manager.prepareBoundSession("s", LinkedSessionAuthTest.context()));
         assertTrue(refused.getMessage().contains("Take session for"), refused.getMessage());
+    }
+
+    @Test
+    void pastExpiryThatIsNoJwtsIsSentWithAWarning() {
+        // what v0.56.1 stored: the TTL of a validation or a login, nothing says the session itself ended
+        for (AuthFallbackPolicy policy : AuthFallbackPolicy.values()) {
+            for (String sid : List.of("typed", jwt(now / 1_000 + 60))) {
+                now += 1_000; // another expiry than the last one warned about
+                CorestraLog log = new CorestraLog();
+                CorestraLog.install(log);
+                setup("", policy);
+                access.saveAuthProfile(alice(new AuthState(Map.of("sid", sid), Map.of(), Map.of(), now - 1, 1L)));
+                assertUsed(sid, policy.name());
+                List<String> warnings = log.snapshot().stream().filter(e -> e.level() == CorestraLog.Level.WARN)
+                        .map(e -> e.message()).toList();
+                if (sid.equals("typed")) {
+                    assertEquals(1, warnings.size(), "once, not per request: " + warnings);
+                    assertTrue(warnings.getFirst().contains("Take session for") && warnings.getFirst().contains("Never"), warnings.toString());
+                } else {
+                    assertEquals(List.of(), warnings, "its JWT is still valid");
+                }
+            }
+        }
+    }
+
+    @Test
+    void manualProfileWithAnOldExpiryIsSentUntilItsJwtEnds() {
+        setup("", AuthFallbackPolicy.MANUAL_ONLY);
+        access.saveAuthProfile(manual(new AuthState(Map.of(), Map.of("Authorization", "Bearer pasted"), Map.of(), now - 1, 1L)));
+        assertUsed("Bearer pasted", "manual");
+        access.saveAuthProfile(manual(new AuthState(Map.of(), Map.of("Authorization", "Bearer " + jwt(now / 1_000 - 1)), Map.of(), now - 1, 1L)));
+        assertTrue(plan().notReady().contains("Take session for"), plan().notReady());
+    }
+
+    /** Live traffic, Access and Flowise, and a pinned or scoped Manual actor all send {@code value}. */
+    private void assertUsed(String value, String why) {
+        for (int i = 0; i < 2; i++) {
+            SessionInjectionPlan live = plan();
+            assertEquals("", live.notReady(), why);
+            assertEquals(List.of(value), live.rules().stream().map(rule -> rule.staticValue()).toList(), why);
+            assertFalse(ensure().failed(), why + ": " + ensure().reason());
+            assertEquals(1, manager.prepareScopedSession("s", LinkedSessionAuthTest.context()).rules().size(), why);
+            assertEquals(1, manager.prepareBoundSession("s", LinkedSessionAuthTest.context()).rules().size(), why);
+        }
+        assertTrue(manager.health("s").isEmpty(), why);
+    }
+
+    @Test
+    void failedReloginDoesNotStopASessionThatIsUsedUntilReplaced() {
+        setup("login", "", AuthFallbackPolicy.MANUAL_ONLY, AuthRetryPolicy.LOGIN_AND_RETRY_ONCE);
+        access.saveAuthProfile(alice(new AuthState(Map.of("sid", "typed"), Map.of(), Map.of(), 0L, 1L)));
+        plan();
+        assertEquals(LiveAuthRecovery.Outcome.FAILED, refused(manager.authenticationGeneration("s")).outcome());
+        assertTrue(manager.health("s").isPresent(), "the failing login is still shown");
+        assertEquals("", plan().notReady(), "one 401 may be a correct denial");
+
+        setup("login", "", AuthFallbackPolicy.LOGIN_ONLY, AuthRetryPolicy.LOGIN_AND_RETRY_ONCE);
+        assertFalse(plan().notReady().isEmpty(), "a provider that logs in by itself still stops");
+    }
+
+    @Test
+    void schedulerTickThatRunsNothingKeepsTheGeneration() {
+        for (AuthFallbackPolicy policy : AuthFallbackPolicy.values()) {
+            setup("", policy);
+            SessionProfile s = repository.profile("s").orElseThrow();
+            repository.saveProfile(s.withConfig(s.name(), s.scope(), s.authConfig(),
+                    new SessionSchedulerConfig(true, 60, false), List.of(), List.of()));
+            take("s1");
+            plan();
+            long generation = manager.authenticationGeneration("s"), epoch = auth.authenticationEpoch("alice");
+            now += 61_000;
+            assertEquals(SessionAuthenticationResult.Outcome.SKIPPED, manager.refreshScheduledProfileWithResult("s").outcome(), policy.name());
+            SessionAuthenticationResult byHand = manager.run("s", SessionAction.AUTO);
+            assertEquals(SessionAuthenticationResult.Outcome.SKIPPED, byHand.outcome(), policy.name());
+            assertEquals(generation, manager.authenticationGeneration("s"), policy.name());
+            assertEquals(epoch, auth.authenticationEpoch("alice"), policy.name());
+        }
+    }
+
+    @Test
+    void pastedValueDoesNotKeepTheOldValuesExpiry() {
+        JwtExpiry.setEnabled(true);
+        try {
+            setup("", AuthFallbackPolicy.MANUAL_ONLY);
+            access.saveAuthProfile(alice(new AuthState(Map.of("sid", jwt(now / 1_000 - 1)), Map.of(), Map.of(), now - 1, 1L)));
+            assertFalse(plan().notReady().isEmpty());
+            assertEquals(0L, paste("opaque", null), "nothing says when it ends");
+            assertEquals("", plan().notReady());
+            assertEquals((now / 1_000 + 600) * 1_000 - 30_000, paste(jwt(now / 1_000 + 600), null));
+            assertEquals(now + 5_000, paste("other", now + 5_000), "an expiry set by hand is kept");
+            long exp = now / 1_000 + 5;
+            assertEquals(exp * 1_000, paste(jwt(exp), null), "too short to plan a login, but its end is known");
+            assertEquals(0L, paste(jwt(exp), 0L), "Never is kept");
+
+            setup("login", AuthFallbackPolicy.LOGIN_ONLY);
+            access.saveAuthProfile(alice(new AuthState(Map.of("sid", "old"), Map.of(), Map.of(), now + 9_000, 1L)));
+            assertEquals(now + 9_000, paste("other", null), "a login renews it: the expiry still says when");
+        } finally {
+            JwtExpiry.reset();
+        }
+    }
+
+    @Test
+    void endedJwtStaysStoppedWhenAnotherValueChanges() {
+        JwtExpiry.setEnabled(true);
+        try {
+            setup("", AuthFallbackPolicy.MANUAL_ONLY);
+            String dead = jwt(now / 1_000 - 1);
+            AuthProvider provider = access.authProvider("p").orElseThrow();
+            for (long expiry : new long[]{now - 1, 0L}) {
+                access.saveAuthProfile(alice(new AuthState(Map.of("sid", dead, "csrf", "a"), Map.of(), Map.of(), expiry, now)));
+                StateSnapshot before = manager.stateSnapshot("s").orElseThrow();
+                assertTrue(manager.replaceState("s", List.of(new StateEntry(StateEntry.Bucket.VARIABLE, "sid", dead),
+                        new StateEntry(StateEntry.Bucket.VARIABLE, "csrf", "b")), before.expiresAt(), before.updatedAt()).succeeded());
+                assertEquals(expiry, access.authProfile("alice").orElseThrow().state().expiresAtEpochMillis(), "stopped stays stopped, Never stays Never");
+                now++;
+            }
+            // live extraction works the expiry out again from the merged values
+            assertEquals((now / 1_000 + 8) * 1_000, auth.takenExpiry(new AuthState(Map.of("sid", jwt(now / 1_000 + 8)), Map.of(), Map.of(), 0L, 0L), provider));
+            assertEquals((now / 1_000 - 9) * 1_000, auth.takenExpiry(new AuthState(Map.of("sid", jwt(now / 1_000 - 9)), Map.of(), Map.of(), 0L, 0L), provider));
+            assertEquals(0L, take(dead).state().expiresAtEpochMillis(), "the dialog said it is sent anyway");
+            assertEquals("", plan().notReady());
+        } finally {
+            JwtExpiry.reset();
+        }
+    }
+
+    @Test
+    void policyWithNothingToRunUsesTheTakenSessionEveryTime() {
+        setup("", "refresh", AuthFallbackPolicy.LOGIN_ONLY, AuthRetryPolicy.NO_RETRY);
+        take("s1");
+        for (int i = 0; i < 4; i++) {
+            assertEquals("", plan().notReady());
+            assertFalse(ensure().failed(), ensure().reason());
+            now += 20_000;
+        }
+    }
+
+    @Test
+    void expireNowSaysWhatHappensNext() {
+        setup("", AuthFallbackPolicy.MANUAL_ONLY);
+        take("opaque");
+        assertTrue(manager.run("s", SessionAction.EXPIRE_NOW).reason().contains("still sent"));
+        assertTrue(manager.sentPastExpiry(repository.profile("s").orElseThrow()));
+        take(jwt(now / 1_000 - 1));
+        assertTrue(manager.run("s", SessionAction.EXPIRE_NOW).reason().contains("stop"));
+        assertFalse(manager.sentPastExpiry(repository.profile("s").orElseThrow()));
+    }
+
+    /** Edits sid in Session Handler > State; {@code expiry} null = left as it was. Returns the stored expiry. */
+    private long paste(String sid, Long expiry) {
+        StateSnapshot before = manager.stateSnapshot("s").orElseThrow();
+        SessionAuthenticationResult saved = manager.replaceState("s", List.of(new StateEntry(StateEntry.Bucket.VARIABLE, "sid", sid)),
+                expiry == null ? before.expiresAt() : expiry, before.updatedAt());
+        assertTrue(saved.succeeded(), saved.reason());
+        long stored = access.authProfile("alice").orElseThrow().state().expiresAtEpochMillis();
+        assertEquals(stored, saved.profile().orElseThrow().state().expiresAtEpochMillis(), "the Session profile shows the same");
+        now++;
+        return stored;
+    }
+
+    @Test
+    void namesTheOtherUserARequestAsksFor() {
+        setup("", AuthFallbackPolicy.MANUAL_ONLY);
+        access.saveAuthProfile(new AuthProfile("bob", "Bob", "USER", "p", Map.of(), AuthState.empty(), true));
+        manager.setPwnFoxColours(() -> Map.of("red", "bob", "blue", "alice"));
+        assertTrue(manager.otherUserNamed("alice", List.of("x-corestra-user: Bob")).orElseThrow().contains("'Bob'"));
+        assertTrue(manager.otherUserNamed("alice", List.of("X-PwnFox-Color: red")).orElseThrow().contains("'Bob'"));
+        for (String own : List.of("X-Corestra-User: Alice", "X-PwnFox-Color: blue", "X-PwnFox-Color: green", "Accept: */*")) {
+            assertEquals(java.util.Optional.empty(), manager.otherUserNamed("alice", List.of(own)), own);
+        }
+        assertEquals(java.util.Optional.empty(), manager.otherUserNamed("alice", List.of("X-PwnFox-Color: red", "X-Corestra-User: Alice")),
+                "the explicit header wins");
     }
 
     @Test
@@ -158,6 +339,16 @@ class TakenSessionTest {
 
     private static AuthProfile alice(AuthState state) {
         return new AuthProfile("alice", "Alice", "USER", "p", Map.of(), state, true);
+    }
+
+    private static AuthProfile manual(AuthState state) {
+        return new AuthProfile("alice", "Alice", "USER", AuthProfile.MANUAL_PROVIDER_ID, Map.of(), state, true);
+    }
+
+    private static String jwt(long expSeconds) {
+        var url = java.util.Base64.getUrlEncoder().withoutPadding();
+        return url.encodeToString("{\"alg\":\"HS256\"}".getBytes()) + "."
+                + url.encodeToString(("{\"exp\":" + expSeconds + "}").getBytes()) + ".s";
     }
 
     private Clock clock() {

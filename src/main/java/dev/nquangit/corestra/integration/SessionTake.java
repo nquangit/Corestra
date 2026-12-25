@@ -60,6 +60,7 @@ public record SessionTake(List<Value> values, AuthState taken, List<String> prob
         Map<String, Value> values = new LinkedHashMap<>();
         List<String> problems = new ArrayList<>(), warnings = new ArrayList<>(), notes = new ArrayList<>();
         Map<String, String> unread = new LinkedHashMap<>(); // needed value -> why its rule cannot give it
+        List<String> later = new ArrayList<>(); // fields this request lacks and Live extract brings
         for (AuthInjectionRule rule : provider == null ? List.<AuthInjectionRule>of() : provider.injectionRules()) {
             if (!rule.enabled()) continue;
             RequestSessionCapture.Field field = RequestSessionCapture.field(rule, pathAndQuery, headers);
@@ -74,17 +75,23 @@ public record SessionTake(List<Value> values, AuthState taken, List<String> prob
                 }
                 default -> { }
             }
+            credentials(field, profile, warnings);
             if (session.isEmpty()) {
                 notes.add(label + " has nothing to take: Corestra fills it when it sends, not from {{auth.…}}.");
                 continue;
             }
+            if (field.problem() != RequestSessionCapture.Problem.UNREADABLE && twoValues(problems, field.place(),
+                    RequestSessionCapture.values(rule.location(), pathAndQuery, headers, rule.target()))) continue;
             switch (field.problem()) {
                 case UNREADABLE -> session.forEach(key -> unread.putIfAbsent(base(key), label
                         + " cannot be read back from a request"));
                 case MISSING -> {
-                    if (provider != null && session.stream().allMatch(key -> provider.liveExtractKeys().contains(variable(base(key)))
-                            && !loginOutputs.contains(variable(base(key))))) {
-                        notes.add(label + " is not in this request. Live extract reads it from the next response; until then it is not sent.");
+                    // Without a login a session token that is missing here never comes back: only a CSRF token may be.
+                    if (session.stream().allMatch(key -> provider.liveExtractKeys().contains(variable(base(key)))
+                            && !loginOutputs.contains(variable(base(key))) && (!AuthManager.neverLogsIn(provider)
+                            || AuthManager.csrfToken(provider, variable(base(key)))))) {
+                        later.add(field.place());
+                        warnings.add(label + " is not in this request. Live extract reads it from the next response; until then it is not sent.");
                     } else {
                         problems.add("The request has no " + field.place() + " (rule '" + rule.name()
                                 + "'). Pick a request that carries it, or disable the rule in Auth Provider '" + provider.name() + "'.");
@@ -104,9 +111,9 @@ public record SessionTake(List<Value> values, AuthState taken, List<String> prob
             }
         }
         old.headers().keySet().forEach(name -> own(values, stored, problems, "auth.header." + name,
-                RequestSessionCapture.header(headers, name), "header " + name));
+                RequestSessionCapture.values(AuthInjectionLocation.HEADER, "", headers, name), "header " + name));
         old.cookies().keySet().forEach(name -> own(values, stored, problems, "auth.cookie." + name,
-                RequestSessionCapture.cookie(headers, name), "cookie " + name));
+                RequestSessionCapture.values(AuthInjectionLocation.COOKIE, "", headers, name), "cookie " + name));
         unread.forEach((key, why) -> {
             if (values.containsKey(key)) return; // another rule gave it
             if (stored.getOrDefault(key, "").isBlank()) {
@@ -119,6 +126,7 @@ public record SessionTake(List<Value> values, AuthState taken, List<String> prob
             problems.add(provider == null
                     ? "'" + profile.name() + "' is a manual profile that stores no header or cookie, so nothing says where its session is."
                     + " Add the header or cookie " + IN_STATE + ", or use an Auth Provider with an injection rule such as cookie sid = {{auth.sid}}."
+                    : !later.isEmpty() ? "The request carries nothing of the session: it has no " + String.join(", no ", later) + ". Pick a request that carries it."
                     : "No enabled injection rule of Auth Provider '" + provider.name() + "' holds a session value."
                     + " Add one there, such as cookie sid = {{auth.sid}}.");
         }
@@ -159,7 +167,8 @@ public record SessionTake(List<Value> values, AuthState taken, List<String> prob
             return "Valid until " + time(expiresAt) + (renews ? checks(provider)
                     ? ", then Auth Provider '" + provider.name() + "' checks it with its keep-alive or validate flow."
                     : ", then Auth Provider '" + provider.name() + "' renews it."
-                    : logsIn ? ". Auth Provider '" + provider.name() + "' is Manual only: after that the session is still sent until you run a login or take one again."
+                    : logsIn ? ". Auth Provider '" + provider.name() + "' runs no flow by itself: after that live traffic and Access Testing still send it, a Manual"
+                    + " Testing actor needs a login or a session taken again."
                     : ", then it has to be taken again.");
         }
         if (renews) return checks(provider) ? "Checked by the Auth Provider's keep-alive or validate flow before it is used (state TTL 0)."
@@ -170,8 +179,29 @@ public record SessionTake(List<Value> values, AuthState taken, List<String> prob
                 : "");
     }
 
+    /** The request's credentials.* fields name the user too: another value than the profile's is another user's request. */
+    private static void credentials(RequestSessionCapture.Field field, AuthProfile profile, List<String> warnings) {
+        field.variables().forEach((key, value) -> {
+            String own = key.startsWith("credentials.") ? profile.credentials().getOrDefault(key.substring("credentials.".length()), "") : value;
+            if (!own.equals(value) && !value.contains("{{")) {
+                warnings.add("The request's " + field.place() + " has " + key + " '" + value + "', but '" + profile.name() + "' has "
+                        + (own.isBlank() ? "none" : "'" + own + "'") + ": it may be another user's request. " + key + " is not changed.");
+            }
+        });
+    }
+
+    private static boolean twoValues(List<String> problems, String place, List<String> found) {
+        if (found.size() < 2) return false;
+        String problem = "The request has " + found.size() + " different values for " + place + ": '" + String.join("', '", found)
+                + "'. Pick a request that has one.";
+        if (!problems.contains(problem)) problems.add(problem);
+        return true;
+    }
+
     private static void own(Map<String, Value> values, Map<String, String> stored, List<String> problems, String key,
-                            String value, String place) {
+                            List<String> found, String place) {
+        if (twoValues(problems, place, found)) return;
+        String value = found.isEmpty() ? null : found.getFirst();
         if (values.containsKey(key) && (value == null || value.isBlank())) return; // a rule read it from another field
         if (value == null || value.isBlank()) {
             problems.add("The request has no " + place + ", which this profile stores and sends. Pick a request that carries it,"
@@ -183,6 +213,11 @@ public record SessionTake(List<Value> values, AuthState taken, List<String> prob
 
     private static void put(Map<String, Value> values, Map<String, String> stored, List<String> problems, String key,
                             String value, String from) {
+        if (value.contains("{{")) {
+            problems.add("The request's " + from + " is the placeholder '" + value + "', not a session: Corestra fills it when it sends."
+                    + " Pick the request as it was sent, in Logger or Proxy history.");
+            return;
+        }
         Value earlier = values.putIfAbsent(key, new Value(key, value, stored.getOrDefault(key, ""), from));
         if (earlier != null && !earlier.value().equals(value)) {
             problems.add(key + " has two values in this request: '" + earlier.value() + "' (" + earlier.from() + ") and '" + value
@@ -244,6 +279,13 @@ public record SessionTake(List<Value> values, AuthState taken, List<String> prob
             else variables.put(key, value.value());
         }
         return new AuthState(variables, headers, cookies, 0L, 0L);
+    }
+
+    /** The same with {@code warning} first. */
+    public SessionTake withWarning(String warning) {
+        List<String> all = new ArrayList<>(warnings);
+        all.addFirst(warning);
+        return new SessionTake(values, taken, problems, List.copyOf(all), notes, expiresAt, expiry);
     }
 
     /** Never prints the values. */

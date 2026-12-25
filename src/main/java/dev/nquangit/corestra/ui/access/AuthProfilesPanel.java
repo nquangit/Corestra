@@ -356,18 +356,26 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
                 ? null
                 : AuthProfileFormModel.from(existing));
         String[] savedId = {existing == null ? "" : existing.id()};
-        AuthProfileFormModel opened = form.toModelOrNull();
-        List<Object> baseline = new ArrayList<>(List.of(fingerprint(opened)));
+        AuthProfileFormModel[] opened = {form.toModelOrNull()}; // the state tables as opened or last saved
+        List<Object> baseline = new ArrayList<>(List.of(fingerprint(opened[0])));
         RecordDrawer drawer = new RecordDrawer(controller,
                 () -> !fingerprint(form.toModelOrNull()).equals(baseline.getFirst()), () -> {
             try {
                 AuthProfileFormModel model = form.toModel();
                 // State tables the user did not touch take the latest stored state (logins may run meanwhile).
                 AuthProfile latest = savedId[0].isEmpty() ? null : controller.authProfile(savedId[0]).orElse(null);
-                if (latest != null && opened != null && sameState(model, opened)) model = withStateOf(model, latest);
+                boolean edited = latest == null || opened[0] == null || !sameState(model, opened[0]);
+                if (!edited) model = withStateOf(model, latest);
                 AuthProfile saved = controller.saveAuthProfile(savedId[0], model);
+                long expiry = saved.state().expiresAtEpochMillis();
+                if (edited && expiry != model.expiresAtEpochMillis()) {
+                    form.expiresAtEpochMillis = expiry; // a second save must not bring the old one back
+                    Toast.show(list, saved.name() + ": expiry of the new values "
+                            + (expiry == 0L ? "not known" : STATE_TIME.format(Instant.ofEpochMilli(expiry))));
+                }
                 savedId[0] = saved.id();
-                baseline.set(0, fingerprint(form.toModelOrNull()));
+                opened[0] = form.toModelOrNull();
+                baseline.set(0, fingerprint(opened[0]));
                 refresh();
                 return null;
             } catch (IllegalArgumentException | IllegalStateException exception) {
@@ -680,7 +688,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         private final KeyValueTablePanel cookies;
         private final JComboBox<String> totpReuse = new JComboBox<>(new String[]{
                 "Project default", "Wait for a fresh code", "Allow reuse"});
-        private final long expiresAtEpochMillis;
+        private long expiresAtEpochMillis;
         private final long lastUpdatedAtEpochMillis;
         private final List<Drawer.Section> sections;
         private final List<JComponent> pages = new ArrayList<>();

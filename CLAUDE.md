@@ -192,11 +192,14 @@ everything and registers tabs, context menus, the session-handling action and HT
   missing field in one `SessionBindingException`) and pinned by `SessionFlowBindingService.bindRequestSession` (rules with values in run metadata, no `SessionManager`).
 - **Take session for ▸ user** (Burp menu, one HTTP request; `ui.session.TakeSessionDialog`, `CorestraContextMenuProvider.setTakeSession`): `integration.SessionTake.read`
   = `RequestSessionCapture.field` per enabled provider rule + the headers/cookies the profile stores → values (new/current/read from), `problems` (any = nothing
-  stored: missing field, other shape, two values, a rule without a way back whose `auth.*` value is not stored), warnings (another profile's value, expired JWT, same
-  values, TTL 0), notes; one confirm (read again on OK, shown again when it changed) → `SessionManager.takeSession` → `AuthManager.takeSession` (counts as a login: epoch + generation advance, backoff/health
-  cleared, live-extract values dropped, the rest kept). `AuthManager.neverLogsIn(provider)` (no login or refresh flow and no keep-alive or validate the policy
-  runs): the provider TTL is not applied (JWT `exp` or 0 = until replaced), stored values are used without a login, an expired one = `takeAgainProblem` (no login try, no backoff) and a
-  matched failure rule warns once per session (state kept: a 401 may be a correct denial).
+  stored: missing field, other shape, two values, a `{{placeholder}}`, a rule without a way back whose `auth.*` value is not stored), warnings (another profile's value or `credentials.*`,
+  another user named by `X-Corestra-User`/PwnFox (`SessionManager.otherUserNamed`), a field only live extract brings (`neverLogsIn`: only `AuthManager.csrfToken`, by variable name or rule target, else a problem), expired JWT, same values, TTL 0), notes; one confirm (read again on OK, shown again when it changed) → `SessionManager.takeSession` → `AuthManager.takeSession` (counts as a login: epoch + generation advance, backoff/health
+  cleared, live-extract values dropped (`neverLogsIn`: only `csrfToken` ones), the rest kept). `AuthManager.neverLogsIn(provider)` (no login or refresh flow and no keep-alive or validate the policy
+  runs): the provider TTL is not applied (JWT `exp` or 0 = until replaced), stored values are used without a login; a JWT the rules send past its `exp` = `takeAgainProblem`
+  (stops, no login try, no backoff), any other passed expiry is sent with one WARN (`sentPastExpiry`/`warnPastExpiry`); a matched failure rule warns once per session (state kept: a 401 may be a correct denial), Access rows
+  skip the auth retry. `usedUntilReplaced` (`!renews`, also with a login flow the policy never runs) = sent while a failed re-login backs off. `policyRunsNothing` = SKIPPED, no generation advance. Hand edits that
+  leave the expiry alone get the new values' one (`editedExpiry`, State tab; the Auth Profile drawer shows no expiry, so always there); an ended JWT keeps its past expiry, only Take stores 0 ("sent anyway").
+  Not covered: `TriggerInputService` drops any expired state, Access sends a manual profile without `ensureAuth`.
 - **Shadow replay** (`shadow`, rail view `ui.shadow.ShadowPanel`, Autorize-style, off by default, settings `ProjectSettings.shadow`
   = `ShadowConfig`): `ShadowHttpHandler` is registered **last** among live handlers (notes chosen-tool message ids on the request
   side, skips Corestra-origin; response side → `ShadowDecider.skipReason` (tool, method, Burp scope or host list, static assets)

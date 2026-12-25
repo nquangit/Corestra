@@ -49,6 +49,8 @@ class TakeSessionDialogTest {
                 new AuthState(Map.of("sid", "2"), Map.of(), Map.of(), 0L, 1L), true));
         assertFalse(dialog.read("a", "/", List.of("Cookie: sid=1")).still(shown), "a login while the window was open is shown again");
         assertThrows(IllegalStateException.class, () -> dialog.read("c", "/", List.of()));
+        assertTrue(dialog.read("a", "/", List.of("X-Corestra-User: Bob", "Cookie: sid=1")).take().warnings().getFirst().contains("'Bob'"),
+                "Repeater shows the captured cookie, Corestra sends Bob's");
     }
 
     @Test

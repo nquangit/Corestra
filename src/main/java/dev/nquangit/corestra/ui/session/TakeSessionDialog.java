@@ -105,6 +105,11 @@ public final class TakeSessionDialog {
         SessionTake take = SessionTake.read(profile, provider, active.get(),
                 provider == null ? java.util.Set.of() : AuthProviderFlowAnalyzer.loginOutputs(provider, flows.get()), auth,
                 path, headers, System.currentTimeMillis());
+        String other = sessions.otherUserNamed(authProfileId, headers).orElse("");
+        if (!other.isEmpty()) {
+            take = take.withWarning("This request asks for " + other + ", not '" + profile.name() + "'. Corestra puts that user's session"
+                    + " in when it is sent, so the values here are of whoever was logged in when it was captured.");
+        }
         return new Preview(profile, take, useNotes(profile, sessions.linkedProfileOf(profile.id()).orElse(null)));
     }
 
