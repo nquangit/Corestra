@@ -19,6 +19,8 @@ import javax.swing.SwingUtilities;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Flow tabs render group labels and hide collapsed groups' flows (except the active one). */
 @ResourceLock("MontoyaObjectFactory")
@@ -77,6 +79,90 @@ class FlowTabsGroupTest {
             assertEquals("A", order().getLast());
             assertEquals(List.of("D", "C", "B"), controller.flows().subList(3, 6).stream().map(FlowDefinition::name).toList());
         });
+    }
+
+    @Test void aStepEditRebuildsNoTabAndReadsTheSettingsOnce() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            controller.replaceAll(java.util.stream.IntStream.range(0, 30).mapToObj(i -> FlowisePerformanceTest.flow("F" + i)).toList());
+            controller.setActiveFlow(flow("F3"));
+            ProjectSettingsRepository settings = new ProjectSettingsRepository(FlowisePerformanceTest.persistence());
+            settings.save(settings.load().withFlowGroups(List.of(new FlowGroup("g", "Login", 0, false, List.of("F1", "F2")))));
+            var tabs = tabs();
+            List<java.awt.Component> before = components(tabs);
+            FlowisePerformanceTest.reads = 0;
+            var step = flow("F3").steps().getFirst().withNotes("edited");
+            controller.updateFlow(with(flow("F3"), "F3", true, List.of(step)));
+            assertEquals(before, components(tabs), "no tab is rebuilt");
+            assertTrue(FlowisePerformanceTest.reads <= 5, "settings reads: " + FlowisePerformanceTest.reads);
+
+            // The strip still selects the flow as it is now, not the one it was built from.
+            controller.setActiveFlow(flow("F4"));
+            tabs.setSelectedIndex(4); // F0, [Login], F1, F2, F3
+            assertEquals("F3", controller.activeFlow().id());
+            assertEquals("edited", controller.selectedStep().notes());
+        });
+    }
+
+    @Test void renameColourGroupOrderAndEnabledStillUpdateTheStrip() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            for (String id : List.of("A", "B", "C")) controller.addFlow(FlowisePerformanceTest.flow(id));
+            controller.setActiveFlow(flow("A"));
+            ProjectSettingsRepository settings = new ProjectSettingsRepository(FlowisePerformanceTest.persistence());
+            var tabs = tabs();
+            controller.updateFlow(with(flow("B"), "Renamed", true, flow("B").steps()));
+            assertEquals("Renamed", name(tabs, 1));
+
+            java.awt.Component coloured = tabs.getTabComponentAt(1);
+            ((javax.swing.JMenu) item(tabs.tabMenu("B"), "Change Color")).getItem(3).doClick();
+            assertNotSame(coloured, tabs.getTabComponentAt(1));
+
+            controller.reorderFlows(List.of("C", "A", "B"));
+            assertEquals(List.of("C", "A", "Renamed"), List.of(name(tabs, 0), name(tabs, 1), name(tabs, 2)));
+
+            controller.updateFlow(with(flow("B"), "Renamed", false, flow("B").steps()));
+            item(tabs.tabMenu("B"), "Enable").doClick(); // the menu follows the flow although its tab was not rebuilt
+            assertTrue(flow("B").enabled());
+
+            settings.save(settings.load().withFlowGroups(List.of(new FlowGroup("g", "Login", 0, false, List.of("C")))));
+            controller.setLastExecutionResult(null);
+            assertEquals(5, tabs.getTabCount()); // label, C, A, B, +
+            java.awt.Component label = tabs.getTabComponentAt(0), member = tabs.getTabComponentAt(1);
+            settings.save(settings.load().withFlowGroups(List.of(new FlowGroup("g", "Login", 5, false, List.of("C")))));
+            controller.setLastExecutionResult(null);
+            assertNotSame(label, tabs.getTabComponentAt(0), "group colour");
+            assertNotSame(member, tabs.getTabComponentAt(1), "group colour on its flows");
+        });
+    }
+
+    @Test void duplicateFromTheMenuCopiesTheFlowAsItIsNow() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            controller.addFlow(FlowisePerformanceTest.flow("A"));
+            var tabs = tabs();
+            controller.updateFlow(with(flow("A"), "A", true, List.of(flow("A").steps().getFirst().withNotes("latest"))));
+            item(tabs.tabMenu("A"), "Duplicate").doClick();
+            assertEquals("latest", controller.flows().getLast().steps().getFirst().notes());
+        });
+    }
+
+    private FlowTabsPanel tabs() {
+        return new FlowTabsPanel(controller, FlowisePerformanceTest.api(FlowisePerformanceTest.persistence()), null, new FlowExecutionLog());
+    }
+
+    private static FlowDefinition with(FlowDefinition flow, String name, boolean enabled, List<dev.nquangit.corestra.flow.FlowStep> steps) {
+        return new FlowDefinition(flow.id(), name, flow.description(), enabled, steps, flow.rules(), flow.aggregation(), flow.triggerConfig());
+    }
+
+    private static List<java.awt.Component> components(FlowTabsPanel tabs) {
+        return java.util.stream.IntStream.range(0, tabs.getTabCount()).mapToObj(tabs::getTabComponentAt).toList();
+    }
+
+    private static String name(FlowTabsPanel tabs, int index) {
+        return ((javax.swing.JLabel) ((java.awt.Container) tabs.getTabComponentAt(index)).getComponent(0)).getText();
+    }
+
+    private static javax.swing.JMenuItem item(javax.swing.JPopupMenu menu, String label) {
+        for (java.awt.Component c : menu.getComponents()) if (c instanceof javax.swing.JMenuItem item && label.equals(item.getText())) return item;
+        throw new AssertionError(label);
     }
 
     @Test void collapsedGroupKeepsOnlyTheActiveFlowAndLabelSelectionIsIgnored() throws Exception {

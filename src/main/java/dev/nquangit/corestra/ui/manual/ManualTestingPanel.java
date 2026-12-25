@@ -137,7 +137,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private final List<Runnable> keyHints = new ArrayList<>();
     private final Runnable keyHintRefresh = () -> SwingUtilities.invokeLater(() -> keyHints.forEach(Runnable::run));
     private volatile boolean running, closed;
-    private boolean refreshing;
+    private boolean refreshing, committing;
     private String displayedFlow, displayedStep;
     private StoredRequestTemplate displayedTemplate;
     private final StepListPanel steps;
@@ -859,9 +859,11 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
             var updated = step.withRequestTemplate(template);
             // Set first: the refresh that updateSteps triggers must not rewrite the editor (caret, undo history).
             displayedTemplate = template;
+            committing = true;
             if (!updated.equals(step)) updateSteps(flow, flow.steps().stream().map(s -> s.id().equals(updated.id()) ? updated : s).toList());
             return true;
         } catch (RuntimeException e) { displayedTemplate = previous; status("Template not saved: " + e.getMessage()); if (show) error(e); return false; }
+        finally { committing = false; }
     }
 
     private Map<String, String> editedVariables() {
@@ -1153,7 +1155,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
             }
             displayedFlow = nextFlow; displayedStep = nextStep;
             if (selected == null) { request.setRequest(HttpRequest.httpRequest("")); response.setResponse(HttpResponse.httpResponse("")); displayedTemplate = null; target.setText(""); }
-            else if (changed || !Objects.equals(displayedTemplate, selected.requestTemplate())) {
+            else if (changed || !committing && !Objects.equals(displayedTemplate, selected.requestTemplate())) { // a failed save keeps the typed text
                 request.setRequest(HttpRequest.httpRequest(ManualRequestCodec.format(selected.requestTemplate())));
                 displayedTemplate = selected.requestTemplate(); target.setText(ManualRequestCodec.origin(displayedTemplate));
             }

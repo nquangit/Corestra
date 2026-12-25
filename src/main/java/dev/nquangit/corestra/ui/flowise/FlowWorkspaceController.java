@@ -1,6 +1,7 @@
 package dev.nquangit.corestra.ui.flowise;
 
 import burp.api.montoya.http.message.responses.HttpResponse;
+import dev.nquangit.corestra.diagnostics.CorestraLog;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.flow.TargetRule;
@@ -8,6 +9,7 @@ import dev.nquangit.corestra.flow.execution.ExecutionResult;
 import dev.nquangit.corestra.flow.execution.FlowEngine;
 import dev.nquangit.corestra.persistence.FlowRepository;
 import dev.nquangit.corestra.persistence.HttpSendMode;
+import dev.nquangit.corestra.ui.component.Toast;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -47,6 +49,7 @@ public final class FlowWorkspaceController {
     // The Flow settings overlay is open (UI state only; the step selection is kept).
     private boolean flowSettingsShown;
     private int flowSettingsReveals;
+    private boolean revertingViews;
     private ExecutionResult lastExecutionResult;
     // Transient per-step responses captured from Burp context menus (not persisted).
     private final Map<String, HttpResponse> capturedResponses = new HashMap<>();
@@ -244,11 +247,13 @@ public final class FlowWorkspaceController {
      *
      * @param flow the flow definition to add
      * @throws NullPointerException if {@code flow} is {@code null}
+     * @throws IllegalStateException if the project store refused the change (nothing changed, the user was told)
      */
     public void addFlow(FlowDefinition flow) {
         Objects.requireNonNull(flow, "flow");
-        flows = java.util.stream.Stream.concat(flows.stream(), java.util.stream.Stream.of(flow)).toList();
-        persist();
+        List<FlowDefinition> next = java.util.stream.Stream.concat(flows.stream(), java.util.stream.Stream.of(flow)).toList();
+        store(next, "Flow \"" + flow.name() + "\" was not added");
+        flows = next;
         notifyListeners();
     }
 
@@ -260,16 +265,18 @@ public final class FlowWorkspaceController {
      *
      * @param flow the flow definition to remove
      * @throws NullPointerException if {@code flow} is {@code null}
+     * @throws IllegalStateException if the project store refused the change (nothing changed, the user was told)
      */
     public void removeFlow(FlowDefinition flow) {
         Objects.requireNonNull(flow, "flow");
-        flows = flows.stream().filter(existing -> !existing.id().equals(flow.id())).toList();
+        List<FlowDefinition> next = flows.stream().filter(existing -> !existing.id().equals(flow.id())).toList();
+        store(next, "Flow \"" + flow.name() + "\" was not deleted");
+        flows = next;
         pruneCapturedResponses();
         if (activeFlow != null && activeFlow.id().equals(flow.id())) {
             activeFlow = null;
             selectedStep = null;
         }
-        persist();
         notifyListeners();
     }
 
@@ -282,6 +289,7 @@ public final class FlowWorkspaceController {
      * @param updated the updated flow definition
      * @throws NullPointerException     if {@code updated} is {@code null}
      * @throws IllegalArgumentException if no flow with the same id exists in the list
+     * @throws IllegalStateException    if the project store refused the change (nothing changed, the user was told)
      */
     public void updateFlow(FlowDefinition updated) {
         Objects.requireNonNull(updated, "updated");
@@ -291,6 +299,7 @@ public final class FlowWorkspaceController {
         }
         List<FlowDefinition> next = new ArrayList<>(flows);
         next.set(index, updated);
+        store(next, "Changes to flow \"" + updated.name() + "\" were not saved");
         flows = List.copyOf(next);
         pruneCapturedResponses();
         if (activeFlow != null && activeFlow.id().equals(updated.id())) {
@@ -303,7 +312,6 @@ public final class FlowWorkspaceController {
                         .findFirst().orElse(null);
             }
         }
-        persist();
         notifyListeners();
     }
 
@@ -315,8 +323,8 @@ public final class FlowWorkspaceController {
             return i < 0 ? Integer.MAX_VALUE : i;
         }));
         if (sorted.equals(flows)) return;
+        store(sorted, "The new flow order was not saved");
         flows = List.copyOf(sorted);
-        persist();
         notifyListeners();
     }
 
@@ -324,7 +332,7 @@ public final class FlowWorkspaceController {
     public void replaceAll(List<FlowDefinition> replacements) {
         List<FlowDefinition> snapshot = List.copyOf(replacements);
         if (snapshot.stream().map(FlowDefinition::id).distinct().count() != snapshot.size()) throw new IllegalArgumentException("Duplicate flow IDs");
-        flowRepository.saveAll(snapshot);
+        store(snapshot, "The flow list was not replaced");
         String selectedFlowId = activeFlow == null ? "" : activeFlow.id();
         String selectedStepId = selectedStep == null ? "" : selectedStep.id();
         flows = snapshot; pruneCapturedResponses();
@@ -402,13 +410,30 @@ public final class FlowWorkspaceController {
         capturedResponses.keySet().retainAll(stepIds);
     }
 
-    private void persist() {
-        flowRepository.saveAll(flows);
+    /** Saves before memory changes: when it fails, memory, store and views keep the stored flows and the user is told. */
+    private void store(List<FlowDefinition> next, String notSaved) {
+        try {
+            flowRepository.saveAll(next);
+        } catch (RuntimeException failure) {
+            String message = notSaved + ": " + Objects.requireNonNullElse(failure.getMessage(), failure.getClass().getSimpleName());
+            CorestraLog.error(CorestraLog.Area.STORAGE, "Flows", message, CorestraLog.describe(failure));
+            Toast.error(null, message);
+            if (!revertingViews) { // a listener that saves on refresh fails too: do not loop
+                revertingViews = true;
+                try { notifyListeners(); } finally { revertingViews = false; }
+            }
+            throw new IllegalStateException(message, failure);
+        }
     }
 
     private void notifyListeners() {
         for (Runnable listener : changeListeners) {
-            listener.run();
+            try {
+                listener.run();
+            } catch (RuntimeException failure) {
+                CorestraLog.error(CorestraLog.Area.FLOWISE, "Flow views", "A view could not show the latest flow change",
+                        CorestraLog.describe(failure));
+            }
         }
     }
 

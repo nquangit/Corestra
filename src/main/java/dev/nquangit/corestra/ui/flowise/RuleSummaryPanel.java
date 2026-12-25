@@ -504,8 +504,13 @@ public final class RuleSummaryPanel extends JPanel {
         }
         List<?> rules = session.extract() ? outcome.step().extractRules() : outcome.step().injectRules();
         Object saved = saveAsNewPending ? rules.getLast() : rule;
+        try {
+            controller.updateFlow(outcome.flow());
+        } catch (IllegalStateException notSaved) {
+            current.showProblem(notSaved.getMessage(), null);
+            return;
+        }
         closeEditor();
-        controller.updateFlow(outcome.flow());
         selectRule(saved instanceof ExtractRule e ? e.id() : ((InjectRule) saved).id());
     }
 

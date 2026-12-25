@@ -162,9 +162,9 @@ final class TargetRuleForm extends JPanel {
         if (error() != null) return false;
         TargetRule rule = ruleValue();
         if (rule.equals(saved)) return true;
+        onCommit.accept(rule); // throws when not saved: the edits then stay in the form, marked "Not saved yet"
         saved = rule;
         updatePreview();
-        onCommit.accept(rule);
         return true;
     }
 

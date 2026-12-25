@@ -87,6 +87,83 @@ class StepListTimelineTest {
         });
     }
 
+    @Test void oneStepEditReplacesOnlyItsRow() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            for (StepListPanel.Presentation presentation : StepListPanel.Presentation.values()) {
+                StepListPanel list = new StepListPanel(controller, null, presentation);
+                List<StepListPanel.StepRow> before = all(list, StepListPanel.StepRow.class);
+                update(controller.activeFlow().steps().get(1).withName("Renamed " + presentation), controller.activeFlow().rules());
+                List<StepListPanel.StepRow> after = all(list, StepListPanel.StepRow.class);
+                assertEquals(List.of(true, false, true, true), same(before, after), presentation.name());
+                assertTrue(after.get(1).getToolTipText().contains("Renamed " + presentation));
+                assertEquals(List.of("1", "2", "3", "4"),
+                        all(list, StepListPanel.StepMarker.class).stream().map(StepListPanel.StepMarker::getText).toList());
+            }
+        });
+    }
+
+    @Test void flowRulesShownOnRowsUpdateExactlyTheAffectedRows() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            StepListPanel list = new StepListPanel(controller, null, StepListPanel.Presentation.FLOWISE);
+            var prod = new dev.nquangit.corestra.flow.TargetRule("prod", "Prod", true, "*", "https://prod.test", false, null, "", null, "");
+            List<StepListPanel.StepRow> before = all(list, StepListPanel.StepRow.class);
+            controller.updateActiveFlowRules(controller.activeFlow().rules().withTargetRules(List.of(prod)));
+            List<StepListPanel.StepRow> targeted = all(list, StepListPanel.StepRow.class);
+            assertEquals(List.of(false, false, false, false), same(before, targeted));
+            assertTrue(targeted.stream().allMatch(row -> row.getToolTipText().contains("Target rule 'Prod' (flow)")));
+
+            controller.updateActiveFlowRules(controller.activeFlow().rules().withExcludedSteps("prod", List.of("c")));
+            List<StepListPanel.StepRow> skipped = all(list, StepListPanel.StepRow.class);
+            assertEquals(List.of(true, true, false, true), same(targeted, skipped));
+            assertFalse(skipped.get(2).getToolTipText().contains("Target rule"));
+
+            controller.updateActiveFlowRules(controller.activeFlow().rules().withOrganizerLog(dev.nquangit.corestra.flow.OrganizerLogMode.OFF));
+            assertEquals(List.of(false, false, false, false), same(skipped, all(list, StepListPanel.StepRow.class)));
+
+            List<StepListPanel.StepRow> unchanged = all(list, StepListPanel.StepRow.class);
+            controller.updateActiveFlowRules(controller.activeFlow().rules().withDefaultVariables(Map.of("id", "1")));
+            assertEquals(List.of(true, true, true, true), same(unchanged, all(list, StepListPanel.StepRow.class)));
+        });
+    }
+
+    @Test void anotherFlowWithEqualStepsRebuildsEveryRow() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            FlowDefinition a = controller.activeFlow();
+            FlowDefinition copy = new FlowDefinition("B", "B", "", true, a.steps(), a.rules(), a.aggregation(), a.triggerConfig());
+            controller.addFlow(copy);
+            StepListPanel list = new StepListPanel(controller, null, StepListPanel.Presentation.FLOWISE);
+            list.setExecutionStatuses("A", Map.of("a", status(ManualRunProgress.State.COMPLETED, 200)));
+            controller.setActiveFlow(copy);
+            assertEquals(null, all(list, StepListPanel.StepMarker.class).getFirst().tone, "flow A's run is not shown on flow B");
+        });
+    }
+
+    @Test void aRefusedSwitchGoesBackToTheStoredValue() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            StepListPanel list = new StepListPanel(controller);
+            FlowisePerformanceTest.storeFull = true;
+            try {
+                var box = all(list, javax.swing.JCheckBox.class).getFirst();
+                org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, box::doClick);
+                assertTrue(all(list, javax.swing.JCheckBox.class).getFirst().isSelected());
+                assertTrue(controller.activeFlow().steps().getFirst().enabled());
+            } finally {
+                FlowisePerformanceTest.storeFull = false;
+            }
+        });
+    }
+
+    private void update(FlowStep step, dev.nquangit.corestra.flow.FlowRuleSet rules) {
+        FlowDefinition flow = controller.activeFlow();
+        controller.updateFlow(new FlowDefinition(flow.id(), flow.name(), flow.description(), flow.enabled(),
+                flow.steps().stream().map(s -> s.id().equals(step.id()) ? step : s).toList(), rules, flow.aggregation(), flow.triggerConfig()));
+    }
+
+    private static List<Boolean> same(List<?> before, List<?> after) {
+        assertEquals(before.size(), after.size());
+        return java.util.stream.IntStream.range(0, before.size()).mapToObj(i -> before.get(i) == after.get(i)).toList();
+    }
+
     private static ManualRunProgress.Status status(ManualRunProgress.State state, int code) {
         return new ManualRunProgress.Status(state, 1, code, "");
     }

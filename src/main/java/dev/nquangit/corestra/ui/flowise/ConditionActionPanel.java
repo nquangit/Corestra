@@ -212,9 +212,14 @@ public final class ConditionActionPanel extends JPanel implements UnsavedChanges
         int index = -1;
         for (int i = 0; i < rules.size(); i++) if (rules.get(i).id().equals(rule.id())) index = i;
         if (index >= 0) rules.set(index, rule); else rules.add(rule);
+        try {
+            controller.updateFlow(step == null ? withRules(flow, flow.rules().withSharedConditionActionRules(rules))
+                    : withStep(flow, step.withConditionActionRules(rules)));
+        } catch (IllegalStateException notSaved) {
+            current.showError(notSaved.getMessage());
+            return;
+        }
         closeEditor();
-        controller.updateFlow(step == null ? withRules(flow, flow.rules().withSharedConditionActionRules(rules))
-                : withStep(flow, step.withConditionActionRules(rules)));
         int row = rules.indexOf(rule);
         if (row >= 0 && row < table.getRowCount()) table.setRowSelectionInterval(row, row);
     }

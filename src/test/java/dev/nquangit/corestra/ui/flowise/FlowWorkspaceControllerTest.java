@@ -239,6 +239,82 @@ class FlowWorkspaceControllerTest {
     }
 
     // -------------------------------------------------------------------------
+    // Failed saves and failing listeners
+    // -------------------------------------------------------------------------
+
+    @Test
+    void failedSaveKeepsMemoryEqualToTheStoreTellsViewsAndSaysWhy() {
+        FlowDefinition first = flow("f1", "Login", List.of(step("s1", "One"), step("s2", "Two")));
+        FlowDefinition second = flow("f2", "Order", List.of());
+        controller.addFlow(first);
+        controller.addFlow(second);
+        controller.setActiveFlow(first);
+        controller.setSelectedStep(first.steps().get(1));
+        FlowStep selected = controller.selectedStep();
+        List<FlowDefinition> stored = controller.flows();
+        AtomicInteger shown = new AtomicInteger();
+        controller.addFlowChangeListener(shown::incrementAndGet);
+        var log = new dev.nquangit.corestra.diagnostics.CorestraLog();
+        var previousLog = dev.nquangit.corestra.diagnostics.CorestraLog.installed().orElse(null);
+        dev.nquangit.corestra.diagnostics.CorestraLog.install(log);
+        try {
+            persistence.full = true;
+            List<Runnable> saves = List.of(
+                    () -> controller.updateFlow(flow("f1", "Renamed", List.of())),
+                    () -> controller.addFlow(flow("f3", "New", List.of())),
+                    () -> controller.removeFlow(first),
+                    () -> controller.reorderFlows(List.of("f2", "f1")),
+                    () -> controller.replaceAll(List.of(second)));
+            for (int i = 0; i < saves.size(); i++) {
+                var failure = assertThrows(IllegalStateException.class, saves.get(i)::run);
+                assertTrue(failure.getMessage().contains("project file is full"), failure.getMessage());
+                assertEquals(stored, controller.flows());
+                assertSame(first, controller.activeFlow());
+                assertSame(selected, controller.selectedStep());
+                assertEquals(i + 1, shown.get(), "views go back to the stored values");
+                assertEquals(failure.getMessage(), log.snapshot().getFirst().message());
+            }
+            assertTrue(log.snapshot().stream().anyMatch(entry -> entry.message().contains("\"Renamed\"")));
+            assertEquals(stored, flowRepository(persistence).loadAll());
+            persistence.full = false;
+            controller.updateFlow(flow("f1", "Renamed", List.of()));
+            assertEquals("Renamed", flowRepository(persistence).loadAll().getFirst().name());
+        } finally {
+            dev.nquangit.corestra.diagnostics.CorestraLog.install(previousLog);
+        }
+    }
+
+    @Test
+    void aListenerThatSavesOnRefreshDoesNotLoopWhenTheStoreIsFull() {
+        controller.addFlow(flow("f1", "Login", List.of()));
+        AtomicInteger calls = new AtomicInteger();
+        controller.addFlowChangeListener(() -> {
+            if (calls.incrementAndGet() < 50) controller.updateFlow(flow("f1", "Typed", List.of()));
+        });
+        persistence.full = true;
+        assertThrows(IllegalStateException.class, () -> controller.updateFlow(flow("f1", "Renamed", List.of())));
+        assertEquals(1, calls.get());
+    }
+
+    @Test
+    void aFailingListenerDoesNotStopTheOthersAndIsLogged() {
+        AtomicInteger after = new AtomicInteger();
+        controller.addFlowChangeListener(() -> { throw new IllegalArgumentException("broken view"); });
+        controller.addFlowChangeListener(after::incrementAndGet);
+        var log = new dev.nquangit.corestra.diagnostics.CorestraLog();
+        var previousLog = dev.nquangit.corestra.diagnostics.CorestraLog.installed().orElse(null);
+        dev.nquangit.corestra.diagnostics.CorestraLog.install(log);
+        try {
+            controller.addFlow(emptyFlow("f1", "Flow 1"));
+        } finally {
+            dev.nquangit.corestra.diagnostics.CorestraLog.install(previousLog);
+        }
+        assertEquals(1, after.get());
+        assertEquals(1, controller.flows().size());
+        assertTrue(log.snapshot().getFirst().details().contains("broken view"));
+    }
+
+    // -------------------------------------------------------------------------
     // setActiveFlow
     // -------------------------------------------------------------------------
 
@@ -312,6 +388,7 @@ class FlowWorkspaceControllerTest {
 
     private static final class InMemoryPersistence {
         private final Map<String, String> store = new HashMap<>();
+        private boolean full;
 
         Persistence asPersistence() {
             PersistedObject extensionData = (PersistedObject) Proxy.newProxyInstance(
@@ -320,6 +397,7 @@ class FlowWorkspaceControllerTest {
                     (proxy, method, args) -> switch (method.getName()) {
                         case "getString" -> store.get((String) args[0]);
                         case "setString" -> {
+                            if (full) throw new IllegalStateException("project file is full");
                             store.put((String) args[0], (String) args[1]);
                             yield null;
                         }

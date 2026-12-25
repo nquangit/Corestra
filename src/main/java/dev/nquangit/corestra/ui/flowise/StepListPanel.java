@@ -16,6 +16,7 @@ import dev.nquangit.corestra.flow.AggregationPlan;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.flow.FlowStepEffective;
+import dev.nquangit.corestra.flow.OrganizerLogMode;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
 import dev.nquangit.corestra.flow.TargetRule;
 import dev.nquangit.corestra.ui.access.AccessUiController;
@@ -86,7 +87,7 @@ public final class StepListPanel extends JPanel {
     private final JLabel settingsBadge = new JLabel();
     private final JButton addFooter = dev.nquangit.corestra.ui.component.StyledButton.ghost("+ Add step");
 
-    private List<FlowStep> renderedSteps;
+    private FlowDefinition renderedFlow; // null = rebuild every row
     private boolean renderedDark;
     private Color renderedBackground;
     private boolean executionProgressEnabled;
@@ -220,7 +221,7 @@ public final class StepListPanel extends JPanel {
         if (locked == value) return;
         locked = value;
         refreshAddFooter();
-        renderedSteps = null;
+        renderedFlow = null;
         refresh();
     }
 
@@ -229,7 +230,7 @@ public final class StepListPanel extends JPanel {
         breakpointGutterEnabled = enabled;
         this.isBreakpoint = enabled ? Objects.requireNonNull(isBreakpoint, "isBreakpoint") : ignored -> false;
         breakpointToggle = enabled ? Objects.requireNonNull(toggle, "toggle") : ignored -> { };
-        renderedSteps = null;
+        renderedFlow = null;
         refresh();
     }
 
@@ -241,7 +242,7 @@ public final class StepListPanel extends JPanel {
     public void setLaneExecutionStatuses(String flowId, Map<String, List<ManualRunProgress.Status>> statuses, List<Color> laneColors,
                                          List<String> laneNames, int focusLane) {
         if (!this.laneNames.equals(laneNames) || this.focusLane != focusLane) {
-            this.laneNames = List.copyOf(laneNames); this.focusLane = focusLane; renderedSteps = null;
+            this.laneNames = List.copyOf(laneNames); this.focusLane = focusLane; renderedFlow = null;
         }
         Map<String, ManualRunProgress.Status> summary = new java.util.HashMap<>();
         Map<String, List<ManualRunProgress.Status>> copy = new java.util.HashMap<>();
@@ -254,7 +255,7 @@ public final class StepListPanel extends JPanel {
                              Map<String, List<ManualRunProgress.Status>> lanes, List<Color> colors) {
         Map<String, ManualRunProgress.Status> previous = executionStatuses;
         boolean first = !executionProgressEnabled; executionProgressEnabled = true; executionFlowId = flowId;
-        executionStatuses = Map.copyOf(statuses); laneStatuses = lanes; laneColors = colors; if (first) renderedSteps = null;
+        executionStatuses = Map.copyOf(statuses); laneStatuses = lanes; laneColors = colors; if (first) renderedFlow = null;
         refresh();
         var active = controller.activeFlow();
         if (active == null || !active.id().equals(flowId)) return;
@@ -270,7 +271,7 @@ public final class StepListPanel extends JPanel {
 
     /** Rebuilds every row (theme change); call on the EDT. */
     void rebuildRows() {
-        renderedSteps = null;
+        renderedFlow = null;
         refresh();
     }
 
@@ -306,27 +307,30 @@ public final class StepListPanel extends JPanel {
         // Flowise rows show the last run's codes and durations: a new result of this flow rebuilds them.
         ExecutionResult result = controller.lastExecutionResult();
         if (presentation == Presentation.FLOWISE && result != renderedResult) {
-            if (result != null && active != null && result.flowId().equals(active.id())) renderedSteps = null;
+            if (result != null && active != null && result.flowId().equals(active.id())) renderedFlow = null;
             renderedResult = result;
         }
-        if (steps.equals(renderedSteps) && dark == renderedDark && Objects.equals(listBg, renderedBackground)) {
+        if (sameRows(renderedFlow, active) && dark == renderedDark && Objects.equals(listBg, renderedBackground)) {
             boolean selectionChanged = !Objects.equals(previousSelection, selectedStepId);
-            if (!selectionChanged && renderedStatuses.equals(executionStatuses) && renderedLaneStatuses.equals(laneStatuses)) return;
+            boolean replaced = false;
             for (int i = 0; i < steps.size(); i++) {
                 String id = steps.get(i).id();
                 if ((selectionChanged && (id.equals(previousSelection) || id.equals(selectedStepId)))
                         || !Objects.equals(renderedStatuses.get(id), executionStatuses.get(id))
-                        || !Objects.equals(renderedLaneStatuses.get(id), laneStatuses.get(id))) {
-                    listContainer.remove(i);
-                    listContainer.add(buildRow(steps.get(i), i, dark, listBg), i);
+                        || !Objects.equals(renderedLaneStatuses.get(id), laneStatuses.get(id))
+                        || rowChanged(renderedFlow, active, i)) {
+                    replaceRow(i, buildRow(steps.get(i), i, dark, listBg));
+                    replaced = true;
                 }
             }
+            renderedFlow = active;
             renderedStatuses = executionStatuses; renderedLaneStatuses = laneStatuses;
+            if (!replaced) return;
             listContainer.revalidate();
             listContainer.repaint();
             return;
         }
-        renderedSteps = steps;
+        renderedFlow = active;
         renderedDark = dark;
         renderedBackground = listBg;
         renderedStatuses = executionStatuses; renderedLaneStatuses = laneStatuses;
@@ -340,6 +344,38 @@ public final class StepListPanel extends JPanel {
         listContainer.add(Box.createVerticalGlue());
         listContainer.revalidate();
         listContainer.repaint();
+    }
+
+    /** Whether {@code now} is the flow already on screen with the same steps in the same order. */
+    private static boolean sameRows(FlowDefinition shown, FlowDefinition now) {
+        return shown != null && now != null && shown.id().equals(now.id())
+                && shown.steps().stream().map(FlowStep::id).toList().equals(now.steps().stream().map(FlowStep::id).toList());
+    }
+
+    /** Whether row {@code i} shows something else now: its step, or a flow setting named in its tooltip. */
+    private static boolean rowChanged(FlowDefinition shown, FlowDefinition now, int i) {
+        FlowStep before = shown.steps().get(i), after = now.steps().get(i);
+        if (!before.equals(after)) return true;
+        return !shown.rules().equals(now.rules())
+                && (OrganizerLogMode.effective(shown, before) != OrganizerLogMode.effective(now, after)
+                || !Objects.equals(FlowStepEffective.of(shown, before).targetRule(), FlowStepEffective.of(now, after).targetRule()));
+    }
+
+    /** Swaps the row at {@code i}; the control with the keyboard focus (enable switch, breakpoint) keeps it. */
+    private void replaceRow(int i, JPanel row) {
+        Component focused = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+        Class<?> control = focused instanceof javax.swing.AbstractButton
+                && SwingUtilities.isDescendingFrom(focused, listContainer.getComponent(i)) ? focused.getClass() : null;
+        listContainer.remove(i);
+        listContainer.add(row, i);
+        if (control != null) focusControl(row, control);
+    }
+
+    private static void focusControl(java.awt.Container root, Class<?> control) {
+        for (Component child : root.getComponents()) {
+            if (control.isInstance(child)) child.requestFocusInWindow();
+            else if (child instanceof java.awt.Container nested) focusControl(nested, control);
+        }
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -832,7 +868,10 @@ public final class StepListPanel extends JPanel {
         enableBox.setFocusPainted(false);
         enableBox.setToolTipText(Tooltips.text(step.enabled() ? "Step enabled — click to disable" : "Step disabled — click to enable"));
         enableBox.setEnabled(!locked);
-        enableBox.addActionListener(e -> toggleStepEnabled(step, enableBox.isSelected()));
+        enableBox.addActionListener(e -> {
+            try { toggleStepEnabled(step, enableBox.isSelected()); }
+            finally { enableBox.setSelected(latest(step).enabled()); } // a refused save keeps this row: show the stored value
+        });
         return enableBox;
     }
 
@@ -941,14 +980,14 @@ public final class StepListPanel extends JPanel {
 
     private void toggleBreakpoint(String stepId) {
         breakpointToggle.accept(stepId);
-        renderedSteps = null;
+        renderedFlow = null;
         refresh();
     }
 
     private void clearBreakpoints() {
         FlowDefinition active = controller.activeFlow();
         if (active != null) active.steps().stream().map(FlowStep::id).filter(isBreakpoint).toList().forEach(breakpointToggle);
-        renderedSteps = null;
+        renderedFlow = null;
         refresh();
     }
 
@@ -1513,7 +1552,7 @@ public final class StepListPanel extends JPanel {
     public void addAddAction(String label, Runnable action) {
         addActions.add(new AddAction(Objects.requireNonNull(label, "label"), Objects.requireNonNull(action, "action")));
         refreshAddFooter();
-        renderedSteps = null; refresh();
+        renderedFlow = null; refresh();
     }
 
     /** Text of the "+" link under the rows when there are several add actions (default "+ Add step"). */
@@ -1547,7 +1586,7 @@ public final class StepListPanel extends JPanel {
     public void addRowAction(String label, MenuGroup group, Consumer<FlowStep> action) {
         rowActions.add(new RowAction(Objects.requireNonNull(label, "label"), Objects.requireNonNull(group, "group"),
                 Objects.requireNonNull(action, "action")));
-        renderedSteps = null; refresh();
+        renderedFlow = null; refresh();
     }
     private record RowAction(String label, MenuGroup group, Consumer<FlowStep> action) { }
     private final List<RowAction> rowActions = new ArrayList<>();
