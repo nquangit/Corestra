@@ -437,6 +437,7 @@ public final class CorestraBootstrap {
         manualPanel.setThrottleStatus(hostThrottle::status);
         sessionManager.addProfileChangeListener(event -> manualPanel.authStateChanged());
         registry.registerCloseable(manualPanel);
+        var globalRetryPanel = new dev.nquangit.corestra.ui.retry.GlobalRetryPanel(settingsRepo);
         ProjectPanel projectPanel = new ProjectPanel(controller, metadataRepo, projectSerializer,
                 settingsRepo, accessRepository, sessionProfileRepository, () -> {
                     accessUiController.ensureAnonymousProfiles(); // an imported provider may come without its own
@@ -444,6 +445,7 @@ public final class CorestraBootstrap {
                     accessTestingPanel.refreshUi();
                     authenticationPanel.refreshUi();
                     sessionHandlerPanel.refreshProfiles();
+                    globalRetryPanel.reloadIfChanged();
                 }, new ProjectDataMaintenanceService(api.persistence()), () -> {
                     if (accessUiController.isPlanRunning()) {
                         throw new IllegalStateException("Stop the active Access Testing plan before cleaning project data");
@@ -503,7 +505,7 @@ public final class CorestraBootstrap {
         projectPanel.configureWatches(watchRepository);
         rootPanel.installWatch(watchPanel, api);
         watchPanel.setPollingListener(note -> rootPanel.viewRail().setAlert("Watch", note));
-        rootPanel.installGlobalRetry(new dev.nquangit.corestra.ui.retry.GlobalRetryPanel(settingsRepo), api);
+        rootPanel.installGlobalRetry(globalRetryPanel, api);
         var logPanel = new dev.nquangit.corestra.ui.log.LogPanel(errorLog,
                 level -> api.persistence().preferences().setString(logLevelPref, level.name()));
         registry.registerCloseable(logPanel);

@@ -87,6 +87,7 @@ class GlobalRetryPanelTest {
             GlobalRetryPanel panel = new GlobalRetryPanel(repository);
             assertEquals(config, panel.currentConfig(), "form round-trips every field");
             repository.save(settings.withRetry(RetryConfig.defaults()));
+            panel.setAsk((message, options) -> 0); // save mine
             assertTrue(panel.save(), "form still holds the configuration loaded at construction");
         });
         assertEquals(settings, repository.load());
@@ -175,5 +176,126 @@ class GlobalRetryPanelTest {
         assertEquals("502,503,504", draft.value());
         assertEquals(List.of("502", "503"), draft.withValue(" 502, ,503 ").values());
         assertEquals(draft, ConditionDraft.of(draft.toCondition()));
+    }
+
+    private static List<String> names(GlobalRetryPanel panel) {
+        return panel.workingProfiles().stream().map(RetryProfile::name).toList();
+    }
+
+    private static RetryConfig config(String name) {
+        return new RetryConfig(true, List.of(RetryProfile.standard(name)));
+    }
+
+    @Test
+    void defaultsAreAnEditAndAskBeforeReplacingOthers() throws Exception {
+        ProjectSettingsRepository repository = new ProjectSettingsRepository();
+        repository.save(ProjectSettings.defaults().withRetry(config("Mine")));
+        SwingUtilities.invokeAndWait(() -> {
+            GlobalRetryPanel panel = new GlobalRetryPanel(repository);
+            panel.setAsk((message, options) -> { throw new AssertionError("nothing to lose: " + message); });
+            panel.loadDefaults();
+            assertEquals(List.of("Default"), names(panel));
+            assertTrue(panel.hasUnsavedChanges(), "defaults are not stored yet");
+            panel.reloadIfChanged(); // what hide and show does
+            assertEquals(List.of("Default"), names(panel), "and stay on screen");
+
+            panel.load(repository.load().retry());
+            panel.addProfile();
+            panel.setAsk((message, options) -> 1);
+            panel.loadDefaults();
+            assertEquals(List.of("Mine", "Profile 1"), names(panel), "kept editing");
+            panel.setAsk((message, options) -> 0);
+            panel.loadDefaults();
+            assertEquals(List.of("Default"), names(panel));
+            assertTrue(panel.saveChanges());
+            assertFalse(panel.hasUnsavedChanges());
+        });
+        assertEquals(RetryConfig.defaults(), repository.load().retry());
+    }
+
+    @Test
+    void rulesStoredElsewhereReloadACleanViewAndAskBeforeAnEditReplacesThem() throws Exception {
+        ProjectSettingsRepository repository = new ProjectSettingsRepository(persistence(new java.util.concurrent.atomic.AtomicBoolean()));
+        SwingUtilities.invokeAndWait(() -> {
+            GlobalRetryPanel panel = new GlobalRetryPanel(repository);
+            repository.save(repository.load().withRetry(config("Imported")));
+            panel.reloadIfChanged();
+            assertEquals(List.of("Imported"), names(panel), "a clean view follows");
+
+            panel.addProfile();
+            repository.save(repository.load().withRetry(config("Undone")));
+            panel.reloadIfChanged();
+            assertEquals(List.of("Imported", "Profile 1"), names(panel), "edits stay");
+
+            List<String> asked = new java.util.ArrayList<>();
+            int[] answer = {2};
+            panel.setAsk((message, options) -> {
+                asked.add(message);
+                return answer[0];
+            });
+            assertFalse(panel.save(), "cancelled");
+            assertTrue(panel.hasUnsavedChanges());
+            assertEquals("Undone", repository.load().retry().profiles().getFirst().name());
+            answer[0] = 0;
+            assertTrue(panel.save());
+            assertEquals(List.of("Imported", "Profile 1"),
+                    repository.load().retry().profiles().stream().map(RetryProfile::name).toList());
+
+            panel.addProfile();
+            assertTrue(panel.save(), "its own save is not a change made elsewhere");
+            assertEquals(2, asked.size(), asked.toString());
+
+            panel.addProfile();
+            repository.save(repository.load().withRetry(config("Again")));
+            answer[0] = 1;
+            panel.save();
+            assertEquals(List.of("Again"), names(panel));
+            assertEquals("Again", repository.load().retry().profiles().getFirst().name());
+            assertFalse(panel.hasUnsavedChanges());
+        });
+    }
+
+    @Test
+    void aFailedStoreAndAHalfTypedNumberStayUnsaved() throws Exception {
+        var failing = new java.util.concurrent.atomic.AtomicBoolean();
+        ProjectSettingsRepository repository = new ProjectSettingsRepository(persistence(failing));
+        SwingUtilities.invokeAndWait(() -> {
+            GlobalRetryPanel panel = new GlobalRetryPanel(repository);
+            var spinner = new javax.swing.JSpinner[1];
+            findSpinner(panel, 60, spinner);
+            var field = ((javax.swing.JSpinner.DefaultEditor) spinner[0].getEditor()).getTextField();
+            field.setText("90");
+            assertTrue(panel.hasUnsavedChanges(), "typed, not entered");
+            assertEquals(60, spinner[0].getValue(), "asking commits nothing");
+            failing.set(true);
+            assertFalse(panel.saveChanges());
+            assertTrue(panel.hasUnsavedChanges());
+            failing.set(false);
+            assertTrue(panel.saveChanges());
+        });
+        assertEquals(90, repository.load().retry().profiles().getFirst().maxTotalWaitSeconds());
+    }
+
+    private static void findSpinner(java.awt.Container root, int value, javax.swing.JSpinner[] found) {
+        for (java.awt.Component child : root.getComponents()) {
+            if (child instanceof javax.swing.JSpinner spinner && spinner.getValue().equals(value)) found[0] = spinner;
+            else if (child instanceof java.awt.Container container) findSpinner(container, value, found);
+        }
+    }
+
+    /** Project data in memory; writes fail while {@code failing} is set. */
+    private static burp.api.montoya.persistence.Persistence persistence(java.util.concurrent.atomic.AtomicBoolean failing) {
+        var data = new java.util.HashMap<String, String>();
+        Object store = java.lang.reflect.Proxy.newProxyInstance(GlobalRetryPanelTest.class.getClassLoader(),
+                new Class<?>[]{burp.api.montoya.persistence.PersistedObject.class}, (proxy, method, args) -> switch (method.getName()) {
+                    case "getString" -> data.get((String) args[0]);
+                    case "setString" -> {
+                        if (failing.get()) throw new IllegalStateException("disk full");
+                        yield data.put((String) args[0], (String) args[1]);
+                    }
+                    default -> throw new UnsupportedOperationException(method.getName());
+                });
+        return (burp.api.montoya.persistence.Persistence) java.lang.reflect.Proxy.newProxyInstance(GlobalRetryPanelTest.class.getClassLoader(),
+                new Class<?>[]{burp.api.montoya.persistence.Persistence.class}, (proxy, method, args) -> store);
     }
 }
