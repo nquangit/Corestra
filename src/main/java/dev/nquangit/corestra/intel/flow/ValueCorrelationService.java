@@ -13,12 +13,14 @@ import dev.nquangit.corestra.flow.rule.RuleType;
 import dev.nquangit.corestra.http.extract.ExtractionResult;
 import dev.nquangit.corestra.http.extract.ExtractionService;
 import dev.nquangit.corestra.http.extract.HttpMessageSnapshot;
+import dev.nquangit.corestra.http.transform.ValueTransformService;
 import dev.nquangit.corestra.intel.RawHttpMessages;
 import dev.nquangit.corestra.intel.SuggestionConfidence;
 
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -28,6 +30,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -41,11 +44,20 @@ import java.util.regex.Pattern;
  * earlier step's request and repeated in a later request are proposed as request-side extractors,
  * so editing the first request propagates; response sources win when both match. Analysis is
  * offline: it only reads each step's captured {@code lastResponseRaw} and request template.</p>
+ *
+ * <p>Page values (HTML {@code <input>}/{@code <meta>}, {@code Location} parameters, URL-encoded
+ * cookies) rank after JSON, header and cookie values and before request values. They are only
+ * looked at when the target request sends them, so a page full of fields adds no noise.</p>
  */
 public final class ValueCorrelationService {
     private static final int MAX_VALUES_PER_STEP = 2_000;
     private static final int MAX_JSON_DEPTH = 32;
     private static final int MAX_JSON_BODY_CHARS = 1_048_576;
+    private static final int MAX_VALUE_CHARS = 4_096;
+    /** SAMLResponse and ASP.NET __VIEWSTATE are routinely tens of KB, so page values may be longer. */
+    private static final int MAX_PAGE_VALUE_CHARS = 262_144;
+    private static final Pattern PLAIN_NAME = Pattern.compile("[A-Za-z0-9_-]+");
+    private static final Pattern LOCATION_SEPARATOR = Pattern.compile("[?&#]");
     private static final Pattern JWT = Pattern.compile("eyJ[A-Za-z0-9_-]+\\.eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]*");
     private static final Pattern UUID_SHAPE = Pattern.compile(
             "(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
@@ -67,6 +79,7 @@ public final class ValueCorrelationService {
 
     private final ExtractionService extraction = new ExtractionService();
     private final ObjectMapper json = new ObjectMapper();
+    private final ValueTransformService transforms = new ValueTransformService();
 
     /**
      * Finds correlations for one step.
@@ -85,7 +98,10 @@ public final class ValueCorrelationService {
 
         Map<String, ValueSource> existing = new LinkedHashMap<>();
         Map<String, ValueSource> candidates = new LinkedHashMap<>();
+        Map<String, ValueSource> pageCandidates = new LinkedHashMap<>();
         Map<String, ValueSource> requestCandidates = new LinkedHashMap<>();
+        List<RequestValue> targets = requestValues(targetStep.requestTemplate());
+        Set<String> sentValues = new HashSet<>();
         List<String> allRequests = flow.steps().stream().filter(FlowStep::enabled)
                 .map(step -> requestText(step.requestTemplate())).toList();
         Set<String> takenVariables = new HashSet<>();
@@ -94,6 +110,8 @@ public final class ValueCorrelationService {
         StringBuilder requestsSoFar = new StringBuilder();
         for (FlowStep step : earlier) {
             requestsSoFar.append(requestText(step.requestTemplate())).append('\n');
+            // Decoded, because a typed e-mail address is percent-encoded in the raw request text.
+            requestValues(step.requestTemplate()).forEach(sent -> sentValues.add(sent.value()));
             HttpMessageSnapshot request = RawHttpMessages.request(step.requestTemplate());
             HttpMessageSnapshot response = RawHttpMessages.responseFromBase64(step.lastResponseRaw()).orElse(null);
             for (ExtractRule rule : step.extractRules()) {
@@ -101,9 +119,9 @@ public final class ValueCorrelationService {
                     continue;
                 }
                 ExtractionResult result = extraction.extract(rule, request, response);
-                if (result.isSuccess() && eligible(result.value())) {
+                if (result.isSuccess() && eligible(result.value(), MAX_PAGE_VALUE_CHARS)) {
                     existing.put(result.value(), new ValueSource(step, rule.targetVariableName(), null,
-                            echoed(result.value(), requestsSoFar), null));
+                            echoed(result.value(), requestsSoFar), null, null));
                 }
             }
             if (response != null) {
@@ -112,7 +130,17 @@ public final class ValueCorrelationService {
                         continue;
                     }
                     candidates.put(value.value(), new ValueSource(step, value.suggestedName(), value.rule(),
-                            echoed(value.value(), requestsSoFar), response));
+                            echoed(value.value(), requestsSoFar), response, null));
+                }
+                for (Map.Entry<String, ResponseValue> entry : pageValues(response, targets).entrySet()) {
+                    ResponseValue value = entry.getValue();
+                    boolean echoed = sentValues.contains(value.value()) || echoed(value.value(), requestsSoFar);
+                    ValueSource known = pageCandidates.get(entry.getKey());
+                    // A page or redirect that only passes a sent value on must not hide the response that created it.
+                    if (known == null || known.echoed() || !echoed) {
+                        pageCandidates.put(entry.getKey(), new ValueSource(step, value.suggestedName(), value.rule(),
+                                echoed, response, value.where()));
+                    }
                 }
             }
             for (ResponseValue value : requestSourceValues(step.requestTemplate(), request)) {
@@ -122,7 +150,7 @@ public final class ValueCorrelationService {
                 }
                 // The first request that sent the value is its origin.
                 requestCandidates.putIfAbsent(value.value(),
-                        new ValueSource(step, value.suggestedName(), value.rule(), false, request));
+                        new ValueSource(step, value.suggestedName(), value.rule(), false, request, null));
             }
         }
         List<Map<String, ValueSource>> sources = List.of(existing, candidates, requestCandidates);
@@ -132,8 +160,17 @@ public final class ValueCorrelationService {
         Map<String, String> allocatedNames = new LinkedHashMap<>();
         List<CorrelationSuggestion> suggestions = new ArrayList<>();
         Set<String> emitted = new HashSet<>();
-        for (RequestValue location : requestValues(targetStep.requestTemplate())) {
+        for (RequestValue location : targets) {
             Match match = match(location, sources);
+            if (match == null || match.source().fromRequest()) {
+                ValueSource sameName = pageCandidates.get(named(location.value(), location.name()));
+                Match page = sameName == null ? match(location, List.of(pageCandidates))
+                        : new Match(location.value(), sameName);
+                // A page that only repeats what an earlier request sent is not the origin of the value.
+                if (page != null && (match == null || !page.source().echoed())) {
+                    match = page;
+                }
+            }
             if (match == null) {
                 continue;
             }
@@ -146,10 +183,10 @@ public final class ValueCorrelationService {
             ValueSource source = match.source();
             String variable = source.newRule() == null
                     ? source.variable()
-                    : allocatedNames.computeIfAbsent(match.value(),
+                    : allocatedNames.computeIfAbsent(source.newRule().id(),
                     ignored -> uniqueName(source.variable(), takenVariables));
             ExtractRule newRule = source.newRule() == null ? null : withVariable(source.newRule(), variable);
-            if (newRule != null && !extractsExactly(newRule, source.snapshot(), match.value())) {
+            if (newRule != null && source.where() == null && !extractsExactly(newRule, source.snapshot(), match.value())) {
                 continue; // only propose extractors that reproduce the value with the runtime extractor
             }
             InjectRule inject = location.injectRule(match.value(), variable);
@@ -160,6 +197,10 @@ public final class ValueCorrelationService {
             // A request-sent word with no digit (route segment, "graphql", client name) is a constant, not state.
             if (newRule != null && newRule.sourceSide() == ExtractRule.SourceSide.REQUEST
                     && match.value().chars().noneMatch(Character::isDigit)) {
+                confidence = SuggestionConfidence.LOW;
+            }
+            if (source.where() != null && (looksConstant(match.value())
+                    || shortNumber(match.value()) && !location.name().equalsIgnoreCase(source.variable()))) {
                 confidence = SuggestionConfidence.LOW;
             }
             suggestions.add(new CorrelationSuggestion(
@@ -211,6 +252,184 @@ public final class ValueCorrelationService {
             }
         }
         return values;
+    }
+
+    /**
+     * Values of the page or redirect that the target request sends, each with a verified extractor. A regex over a
+     * large page is only run for those, so the cost follows the request, not the number of fields in the page.
+     * Keyed by value, and by {@link #named} for a field the request sends under the same name.
+     */
+    private Map<String, ResponseValue> pageValues(HttpMessageSnapshot response, List<RequestValue> targets) {
+        Set<String> sent = new HashSet<>();
+        Set<String> names = new HashSet<>();
+        List<String> headers = new ArrayList<>();
+        for (RequestValue target : targets) {
+            sent.add(target.value());
+            names.add(target.name());
+            if (target.kind() == RequestKind.HEADER) {
+                headers.add(target.value());
+            }
+        }
+        Predicate<String> wanted = value -> eligible(value, MAX_PAGE_VALUE_CHARS) && (sent.contains(value)
+                || value.length() >= 8 && headers.stream().anyMatch(header -> containsAsToken(header, value)));
+
+        Map<String, ResponseValue> values = new LinkedHashMap<>();
+        Set<String> cookies = new HashSet<>();
+        for (String line : response.headers()) {
+            int colon = line.indexOf(':');
+            String header = colon < 0 ? "" : line.substring(0, colon).strip();
+            String content = line.substring(colon + 1).strip();
+            if (header.equalsIgnoreCase("set-cookie")) {
+                String pair = content.split(";", 2)[0];
+                int equals = pair.indexOf('=');
+                if (equals > 0 && pair.indexOf('%', equals) > 0 && cookies.add(pair.substring(0, equals).strip())) {
+                    String cookie = pair.substring(0, equals).strip();
+                    ExtractRule rule = new ExtractRule(UUID.randomUUID().toString(), "Extract value", true,
+                            ExtractRule.SourceSide.RESPONSE, ExtractorType.COOKIE, cookie, "value", List.of("urldecode"));
+                    ExtractionResult decoded = extraction.extract(rule, null, response);
+                    if (decoded.isSuccess() && wanted.test(decoded.value())) {
+                        values.putIfAbsent(decoded.value(), new ResponseValue(decoded.value(), cookie + "_decoded", rule,
+                                "cookie '" + cookie + "', URL-decoded,"));
+                    }
+                }
+            } else if (header.equalsIgnoreCase("location")) {
+                addLocationParameters(content, response, wanted, names, values);
+            }
+        }
+        String body = response.body();
+        String start = body.length() > 64 ? body.substring(0, 64).stripLeading() : body.stripLeading();
+        if (!start.startsWith("{") && !start.startsWith("[")) {
+            addFields(body, response, wanted, names, values);
+        }
+        return values;
+    }
+
+    private void addLocationParameters(String location, HttpMessageSnapshot response, Predicate<String> wanted,
+                                       Set<String> names, Map<String, ResponseValue> values) {
+        String[] parts = LOCATION_SEPARATOR.split(location);
+        for (int index = 1; index < parts.length; index++) {
+            int equals = parts[index].indexOf('=');
+            if (equals <= 0) {
+                continue;
+            }
+            String rawName = parts[index].substring(0, equals);
+            String name = decode(rawName).orElse(rawName);
+            String value = decode(parts[index].substring(equals + 1)).orElse("");
+            String key = names.contains(name) ? named(value, name) : value;
+            if (!wanted.test(value) || values.containsKey(key)) {
+                continue;
+            }
+            ExtractRule rule = responseRegex("(?im)^Location:[^\\r\\n]*?[?&#]" + literal(rawName) + "=([^&#\\r\\n]+)",
+                    1, ExtractRule.RegexSource.HEADERS, "urldecode");
+            if (extractsExactly(rule, response, value)) {
+                ResponseValue found = new ResponseValue(value, name, rule, "redirect (Location) parameter '" + name + "'");
+                values.put(key, found);
+                values.putIfAbsent(value, found);
+            }
+        }
+    }
+
+    private void addFields(String body, HttpMessageSnapshot response, Predicate<String> wanted, Set<String> names,
+                           Map<String, ResponseValue> values) {
+        Map<String, HtmlFields.Field> sameName = new LinkedHashMap<>();
+        Map<String, HtmlFields.Field> anyName = new LinkedHashMap<>();
+        Map<String, HtmlFields.Field> firstByName = new HashMap<>();
+        Set<String> severalForms = new HashSet<>();
+        HtmlFields.scan(body, field -> {
+            String fieldKey = fieldKey(field);
+            HtmlFields.Field first = firstByName.putIfAbsent(fieldKey, field);
+            if (first != null && first.form() != field.form() && !first.value().equals(field.value())) {
+                severalForms.add(fieldKey);
+            }
+            String value = htmlDecode(field.value());
+            if (wanted.test(value)) {
+                String name = htmlDecode(field.name());
+                if (names.contains(name)) {
+                    sameName.putIfAbsent(named(value, name), field);
+                } else {
+                    anyName.putIfAbsent(value, field);
+                }
+            }
+        });
+        sameName.values().forEach(field -> addField(field, severalForms, response, true, values));
+        anyName.forEach((value, field) -> {
+            if (!values.containsKey(value)) {
+                addField(field, severalForms, response, false, values);
+            }
+        });
+    }
+
+    private void addField(HtmlFields.Field field, Set<String> severalForms, HttpMessageSnapshot response, boolean sameName,
+                          Map<String, ResponseValue> values) {
+        String value = htmlDecode(field.value());
+        String name = htmlDecode(field.name());
+        for (ExtractRule rule : fieldRules(field, severalForms.contains(fieldKey(field)))) {
+            if (extractsExactly(rule, response, value)) {
+                ResponseValue found = new ResponseValue(value, name, rule, "HTML " + field.tag() + " '" + name + "'");
+                if (sameName) {
+                    values.putIfAbsent(named(value, name), found);
+                }
+                values.putIfAbsent(value, found);
+                return;
+            }
+        }
+    }
+
+    /** Key of a page value that also carries the name of the request field, so equal values keep their own source. */
+    private static String named(String value, String name) {
+        return value + "\u0000" + name;
+    }
+
+    private static String fieldKey(HtmlFields.Field field) {
+        return field.tag() + " " + field.name().toLowerCase(Locale.ROOT);
+    }
+
+    /**
+     * Rules that read a field by its name whatever the attribute order and quotes. A name that several forms use with
+     * different values is only read inside the form with this action, id or name: anywhere in the page, a later
+     * response without the right form would silently yield the other form's value.
+     *
+     * <p>Every part stops at the next {@code <} or {@code >} and the walk through a form is possessive, so a scan
+     * reads each character a fixed number of times and never overflows the stack.</p>
+     */
+    private static List<ExtractRule> fieldRules(HtmlFields.Field field, boolean severalForms) {
+        String named = "<" + field.tag() + "\\b(?=" + attribute("name", field.name()) + "[\"'\\s/>])";
+        String value = "[^<>]*?\\s" + HtmlFields.Field.valueAttribute(field.tag())
+                + "\\s*+=\\s*+([\"']?)([^\"'<>]+?)\\1(?=\\s|/?>)";
+        if (!severalForms) {
+            return List.of(responseRegex("(?i)" + named + value, 2, ExtractRule.RegexSource.BODY, "htmlDecode"));
+        }
+        List<ExtractRule> rules = new ArrayList<>();
+        for (String key : List.of("action", "id", "name")) {
+            // The query of an action often holds per-visit values, so only its path identifies the form.
+            String anchor = field.form().getOrDefault(key, "");
+            if (key.equals("action")) {
+                anchor = anchor.split("[?#;]", 2)[0];
+            }
+            if (!anchor.isBlank()) {
+                rules.add(responseRegex("(?i)<form\\b(?=" + attribute(key, anchor) + "[\"'\\s>?#;])"
+                        + "(?:(?!</?form\\b|" + named + ")[\\s\\S])*+<" + field.tag() + "\\b" + value,
+                        2, ExtractRule.RegexSource.BODY, "htmlDecode"));
+            }
+        }
+        return rules;
+    }
+
+    private static String attribute(String name, String value) {
+        return "[^<>]*?\\s" + name + "\\s*+=\\s*+[\"']?" + literal(value);
+    }
+
+    private static String literal(String text) {
+        return PLAIN_NAME.matcher(text).matches() ? text : Pattern.quote(text);
+    }
+
+    private static ExtractRule responseRegex(String pattern, int group, ExtractRule.RegexSource source, String transform) {
+        return new ExtractRule(UUID.randomUUID().toString(), "Extract value", true, ExtractRule.SourceSide.RESPONSE,
+                ExtractorType.REGEX, pattern, "value", List.of(transform), source, group, RuleType.EXTRACT);
+    }
+
+    private String htmlDecode(String text) {
+        return text.indexOf('&') < 0 ? text : transforms.apply(text, List.of("htmlDecode")).value();
     }
 
     private void visitJson(JsonNode node, String pointer, List<String> names, List<ResponseValue> values,
@@ -435,7 +654,7 @@ public final class ValueCorrelationService {
     }
 
     private static Match lookup(String value, List<Map<String, ValueSource>> ordered) {
-        if (!eligible(value)) {
+        if (!eligible(value, MAX_PAGE_VALUE_CHARS)) {
             return null;
         }
         for (Map<String, ValueSource> sources : ordered) {
@@ -451,11 +670,15 @@ public final class ValueCorrelationService {
 
     /** True for a value specific enough to correlate: not blank, short, common or a bare decimal/date. */
     public static boolean eligible(String value) {
+        return eligible(value, MAX_VALUE_CHARS);
+    }
+
+    private static boolean eligible(String value, int maxChars) {
         if (value == null) {
             return false;
         }
         String trimmed = value.strip();
-        if (!trimmed.equals(value) || trimmed.isEmpty() || trimmed.length() > 4_096) {
+        if (!trimmed.equals(value) || trimmed.isEmpty() || trimmed.length() > maxChars) {
             return false;
         }
         if (trimmed.chars().anyMatch(Character::isWhitespace)) {
@@ -492,12 +715,24 @@ public final class ValueCorrelationService {
         return SuggestionConfidence.LOW;
     }
 
+    /** A word such as {@code Login}, {@code webapp} or a plain URL: the same on every visit, unlike a token. */
+    private static boolean looksConstant(String value) {
+        return value.chars().noneMatch(Character::isDigit) && (value.length() < 16
+                || value.equals(value.toLowerCase(Locale.ROOT)) || value.equals(value.toUpperCase(Locale.ROOT)));
+    }
+
+    /** Pages are full of small numbers (page sizes, years, prices); under another name they are coincidences. */
+    private static boolean shortNumber(String value) {
+        return value.length() < 8 && value.chars().allMatch(Character::isDigit);
+    }
+
     private static String reason(ValueSource source, String value) {
         String origin = source.newRule() == null
                 ? "extractor {{" + source.variable() + "}} of step '" + source.step().name() + "' yields this value"
                 : source.newRule().sourceSide() == ExtractRule.SourceSide.REQUEST
                 ? "request of step '" + source.step().name() + "' sends this value; editing it there propagates here"
-                : "captured response of step '" + source.step().name() + "' contains this value";
+                : (source.where() == null ? "" : source.where() + " in the ") + "captured response of step '"
+                + source.step().name() + "' contains this value";
         if (source.echoed()) {
             return origin + "; the value also appears in an earlier request, so it may be a fixed input";
         }
@@ -639,7 +874,8 @@ public final class ValueCorrelationService {
     }
 
     static String preview(String value) {
-        return value;
+        return value.length() <= MAX_VALUE_CHARS ? value
+                : value.substring(0, 200) + "… (" + value.length() + " chars)";
     }
 
     private static String escapePointer(String key) {
@@ -648,12 +884,21 @@ public final class ValueCorrelationService {
 
     // ------------------------------------------------------------------ records
 
-    /** {@code snapshot} is the message {@code newRule} reads (request or response side). */
+    /**
+     * {@code snapshot} is the message {@code newRule} reads (request or response side); {@code where} names the place
+     * of a page value and is null for every other source.
+     */
     private record ValueSource(FlowStep step, String variable, ExtractRule newRule, boolean echoed,
-                               HttpMessageSnapshot snapshot) {
+                               HttpMessageSnapshot snapshot, String where) {
+        boolean fromRequest() {
+            return newRule != null && newRule.sourceSide() == ExtractRule.SourceSide.REQUEST;
+        }
     }
 
-    private record ResponseValue(String value, String suggestedName, ExtractRule rule) {
+    private record ResponseValue(String value, String suggestedName, ExtractRule rule, String where) {
+        ResponseValue(String value, String suggestedName, ExtractRule rule) {
+            this(value, suggestedName, rule, null);
+        }
     }
 
     private record Match(String value, ValueSource source) {

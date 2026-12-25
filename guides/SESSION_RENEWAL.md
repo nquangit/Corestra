@@ -42,7 +42,8 @@ mới khi cần; không tái sử dụng scenario lấy từ authentication trư
 Với **Proxy/Scanner**, có thể dùng auto-trigger trên step action:
 
 1. Các step trước action mở lại trang cần kiểm tra, không login lại.
-2. Extract hidden field từ response của trang mới. Với regex, chọn Response/Body
+2. Extract hidden field từ response của trang mới. Bấm **Suggest** ở step action để Corestra tự tạo
+   các rule này ([cách hoạt động](AUTH_RECIPES.md#3-bearer--cookie--csrf)); nếu tự viết regex, chọn Response/Body
    và capture group 1; dùng **Test regex** để kiểm tra đúng giá trị trong form.
 3. Step action inject từng hidden field qua `REQUEST_FORM_FIELD`, chiến lược
    `OVERWRITE`, lấy biến do các prerequisite vừa extract.

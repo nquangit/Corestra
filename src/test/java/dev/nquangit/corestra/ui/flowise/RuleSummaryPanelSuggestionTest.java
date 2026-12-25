@@ -41,4 +41,42 @@ class RuleSummaryPanelSuggestionTest {
         assertEquals("X-Session", entries.get(1).byValue().injectRule().targetSelector());
         assertTrue(entries.stream().allMatch(RuleSummaryPanel.SuggestionEntry::preselected));
     }
+
+    @Test
+    void theFieldOfTheLatestPageWinsOverAnOlderExtractorWithTheSameName() {
+        ExtractRule older = new ExtractRule("x1", "State", true, ExtractRule.SourceSide.RESPONSE,
+                ExtractRule.ExtractorType.REGEX, "name=\"__VIEWSTATE\" value=\"([^\"]*)", "__VIEWSTATE", List.of(),
+                ExtractRule.RegexSource.BODY, 1);
+        FlowStep first = page("a", List.of(older), "/wEPfirst001AAAABBBB");
+        FlowStep second = page("b", List.of(), "/wEPsecond02AAAABBBB");
+        FlowStep third = new FlowStep("c", "Send", true, "",
+                new StoredRequestTemplate("POST", "https", "app.test", 443, "/home",
+                        List.of("Content-Type: application/x-www-form-urlencoded"), "__VIEWSTATE=%2FwEPsecond02AAAABBBB"),
+                List.of(), List.of(), List.of(), FlowStep.StepErrorStrategy.FAIL_FLOW);
+        FlowDefinition flow = new FlowDefinition("f", "F", "", true, List.of(first, second, third), null, null, null);
+
+        List<RuleSummaryPanel.SuggestionEntry> entries = RuleSummaryPanel.suggestionEntries(flow, third);
+
+        assertEquals(1, entries.size(), entries.toString());
+        assertNotNull(entries.getFirst().byValue(), "the name match would send the first page's value");
+        assertEquals("b", entries.getFirst().byValue().producerStepId());
+
+        ExtractRule newer = new ExtractRule("x2", "State 2", true, ExtractRule.SourceSide.RESPONSE,
+                ExtractRule.ExtractorType.REGEX, older.sourceSelector(), "__VIEWSTATE2", List.of(),
+                ExtractRule.RegexSource.BODY, 1);
+        FlowDefinition again = new FlowDefinition("f", "F", "", true,
+                List.of(first, page("b", List.of(newer), "/wEPsecond02AAAABBBB"), third), null, null, null);
+        entries = RuleSummaryPanel.suggestionEntries(again, third);
+        assertEquals(1, entries.size(), entries.toString());
+        assertEquals("__VIEWSTATE2", entries.getFirst().byValue().variableName(), "also once it is extracted");
+    }
+
+    private static FlowStep page(String id, List<ExtractRule> rules, String state) {
+        String response = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n"
+                + "<input type=\"hidden\" name=\"__VIEWSTATE\" value=\"" + state + "\" />";
+        return new FlowStep(id, id, true, "",
+                new StoredRequestTemplate("GET", "https", "app.test", 443, "/" + id, List.of(), ""),
+                rules, List.of(), List.of(), FlowStep.StepErrorStrategy.FAIL_FLOW,
+                java.util.Base64.getEncoder().encodeToString(response.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+    }
 }
