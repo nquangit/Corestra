@@ -771,7 +771,7 @@ class LiveAuthFailureRecoveryTest {
                     ? AuthFlowRunResult.executed(false, "bad credentials", 401, Map.of(), "", List.of())
                     : AuthFlowRunResult.executed(true, "ok", 200, Map.of("token", "new"), "", List.of());
         }, new AuthRuleEvaluator(), CLOCK);
-        manager = new SessionManager(repository, List::of,
+        manager = new SessionManager(repository, () -> List.of(LOGIN),
                 TestFlowEngineFactory.withHttpClient(r -> plainResponse(200, List.of(), "")), new ExtractionService(),
                 CLOCK, accessRepository, authManager, new AuthInjectionRuleRenderer());
         return handler(manager);
@@ -889,5 +889,117 @@ class LiveAuthFailureRecoveryTest {
 
     private static <T> T proxy(Class<T> type, InvocationHandler invocationHandler) {
         return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, invocationHandler));
+    }
+
+    // ── rolling tokens ──────────────────────────────────────────────────────
+
+    /** The login flow declares {@code token} only: a CSRF token is learned from traffic. */
+    private static final FlowDefinition LOGIN = new FlowDefinition("login", "Login", "", true, List.of(new FlowStep("s", "s", true, "",
+            new StoredRequestTemplate("POST", "https", "example.com", 443, "/login", List.of(), ""),
+            List.of(jsonRule("t", "token")), List.of(), List.of(), FlowStep.StepErrorStrategy.FAIL_FLOW)), null, null, null);
+
+    private static ExtractRule jsonRule(String field, String variable) {
+        return new ExtractRule(field, field, true, ExtractRule.SourceSide.RESPONSE, ExtractRule.ExtractorType.JSON_PATH,
+                field, variable, List.of());
+    }
+
+    private void provider(List<AuthInjectionRule> extra, List<ExtractRule> live, long ttlSeconds) {
+        AuthProvider base = accessRepository.authProvider("provider").orElseThrow();
+        List<AuthInjectionRule> rules = new ArrayList<>(base.injectionRules());
+        rules.addAll(extra);
+        accessRepository.saveAuthProvider(new AuthProvider(base.id(), base.name(), "", true, "login", "", "", rules, List.of(),
+                base.failureRules(), base.fallbackPolicy(), base.targetRetryPolicy(), ttlSeconds,
+                dev.nquangit.corestra.auth.AuthKeepAliveConfig.disabled(), live));
+    }
+
+    private static AuthInjectionRule headerRule(String header, String template, AuthInjectionMode mode) {
+        return new AuthInjectionRule(header, header, true, AuthInjectionLocation.HEADER, header, template, mode);
+    }
+
+    private long expiresAt() {
+        return accessRepository.authProfile("alice").orElseThrow().state().expiresAtEpochMillis();
+    }
+
+    @Test
+    void resendRendersThePlaceholdersOfTheOriginalRequestWithTheNewSession() {
+        CorestraSessionHttpHandler handler = linkedHandler(AuthRetryPolicy.LOGIN_AND_RETRY_ONCE);
+        HttpRequest sent = handler.handleHttpRequestToBeSent(request(1, List.of(header("X-CSRF-Token", "{{auth.token}}"),
+                header(SessionManager.PWNFOX_HEADER, "none")))).request();
+        assertEquals("old", sent.headerValue("X-CSRF-Token"));
+
+        handler.handleHttpResponseReceived(response(1, sent, 401, "denied"));
+
+        assertEquals("new", resent.getFirst().headerValue("X-CSRF-Token"));
+        assertFalse(resent.getFirst().hasHeader(SessionManager.PWNFOX_HEADER));
+    }
+
+    @Test
+    void resendAppendsTheNewValueOnceAndKeepsWhatLaterHandlersChanged() {
+        CorestraSessionHttpHandler handler = linkedHandler(AuthRetryPolicy.LOGIN_AND_RETRY_ONCE);
+        provider(List.of(headerRule("X-A", "[{{auth.token}}]", AuthInjectionMode.APPEND)), List.of(), 3_600L);
+        HttpRequest sent = handler.handleHttpRequestToBeSent(request(1, List.of(header("X-A", "base")))).request();
+        assertEquals(List.of("Cookie: token=old", "X-A: [old]", "X-A: base"), lines(sent));
+        HttpRequest later = sent.withAddedHeaders(List.of(header("X-Trigger", "by another handler")));
+
+        handler.handleHttpResponseReceived(response(1, later, 401, "denied"));
+
+        assertEquals(List.of("Cookie: token=new", "X-A: [new]", "X-A: base", "X-Trigger: by another handler"), lines(resent.getFirst()));
+    }
+
+    private static List<String> lines(HttpRequest request) {
+        return request.headers().stream().map(h -> h.name() + ": " + h.value()).sorted().toList();
+    }
+
+    @Test
+    void loginDropsTheCsrfTokenOfTheOldSessionAndTheNextResponseBringsANewOne() {
+        CorestraSessionHttpHandler handler = linkedHandler(AuthRetryPolicy.LOGIN_AND_RETRY_ONCE, new AuthState(
+                Map.of("token", "old", "csrf", "of-old-session", "typed", "by hand"), Map.of(), Map.of(), 10_000_000, 1_000));
+        provider(List.of(headerRule("X-CSRF", "{{auth.csrf}}", AuthInjectionMode.OVERRIDE)), List.of(jsonRule("c", "csrf")), 3_600L);
+        HttpRequest sent = handler.handleHttpRequestToBeSent(request(1, List.of())).request();
+        assertEquals("of-old-session", sent.headerValue("X-CSRF"));
+
+        handler.handleHttpResponseReceived(response(1, sent, 401, "denied"));
+
+        assertEquals("token=new", resent.getFirst().headerValue("Cookie"));
+        assertNull(resent.getFirst().headerValue("X-CSRF"));
+        assertEquals("by hand", accessRepository.authProfile("alice").orElseThrow().state().variables().get("typed"));
+
+        HttpRequest next = handler.handleHttpRequestToBeSent(request(2,
+                List.of(header("X-CSRF", "of-the-captured-user"), header("Authorization", "kept")))).request();
+        assertNull(next.headerValue("X-CSRF"), "the captured value must not stand in");
+        assertEquals("kept", next.headerValue("Authorization"), "only the field of the waiting rule is removed");
+        assertTrue(spoofed.isEmpty(), "a value only traffic can bring must not stop the traffic: " + spoofed);
+        handler.handleHttpResponseReceived(response(2, next, 200, "{\"c\":\"fresh\"}"));
+        assertEquals("fresh", handler.handleHttpRequestToBeSent(request(3, List.of())).request().headerValue("X-CSRF"));
+    }
+
+    @Test
+    void aMissingValueTheLoginShouldHaveReturnedStillStopsTheRequest() {
+        CorestraSessionHttpHandler handler = linkedHandler(AuthRetryPolicy.LOGIN_AND_RETRY_ONCE,
+                new AuthState(Map.of("other", "x"), Map.of(), Map.of(), 10_000_000, 1_000));
+        provider(List.of(), List.of(jsonRule("t", "token")), 3_600L);
+
+        handler.handleHttpRequestToBeSent(request(1, List.of()));
+
+        assertTrue(spoofed.getLast().contains("has no value"), spoofed.toString());
+    }
+
+    @Test
+    void aRolledSessionTokenRestartsTheTtlButACsrfTokenDoesNot() {
+        CorestraSessionHttpHandler handler = linkedHandler(AuthRetryPolicy.LOGIN_AND_RETRY_ONCE);
+        provider(List.of(headerRule("X-CSRF", "{{auth.csrf}}", AuthInjectionMode.OVERRIDE)),
+                List.of(jsonRule("t", "token"), jsonRule("c", "csrf")), 300);
+        now.set(9_999_000);
+        HttpRequest sent = handler.handleHttpRequestToBeSent(request(1, List.of())).request();
+        handler.handleHttpResponseReceived(response(1, sent, 200, "{\"c\":\"csrf\"}"));
+        assertEquals(10_000_000, expiresAt());
+
+        sent = handler.handleHttpRequestToBeSent(request(2, List.of())).request();
+        handler.handleHttpResponseReceived(response(2, sent, 200, "{\"t\":\"rolled\"}"));
+        assertEquals(9_999_000 + 300_000, expiresAt());
+
+        now.set(10_000_001);
+        assertEquals("token=rolled", handler.handleHttpRequestToBeSent(request(3, List.of())).request().headerValue("Cookie"));
+        assertEquals(0, loginRuns.get());
     }
 }

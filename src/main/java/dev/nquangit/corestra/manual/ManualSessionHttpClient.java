@@ -199,7 +199,7 @@ public final class ManualSessionHttpClient implements HttpClient {
         if (!exact && !run.binding.isEmpty()) sentPlan = bindings.validate(run.bound(context), request);
         else if (!exact && run.currentPlan != null && !run.currentPlan.rules().isEmpty()) {
             var actual = manager.prepareScopedSession(run.currentPlan.profileId(), SessionTrafficContexts.fromRequest(request, run.options.tool()));
-            if (!SessionInjectionFingerprint.of(actual).equals(SessionInjectionFingerprint.of(run.currentPlan)))
+            if (!SessionInjectionFingerprint.sameSession(SessionInjectionFingerprint.of(run.currentPlan), SessionInjectionFingerprint.of(actual)))
                 throw new SessionBindingException("Session changed while preparing the manual request");
         }
         run.check();
@@ -215,7 +215,7 @@ public final class ManualSessionHttpClient implements HttpClient {
                     if (rules.isEmpty() || Thread.currentThread().isInterrupted()) return response;
                     if (!plan.rules().isEmpty()) {
                         var current = manager.prepareScopedSession(plan.profileId(), SessionTrafficContexts.fromRequest(request, run.options.tool()));
-                        if (!SessionInjectionFingerprint.of(current).equals(SessionInjectionFingerprint.of(plan))) return response;
+                        if (!SessionInjectionFingerprint.sameSession(SessionInjectionFingerprint.of(plan), SessionInjectionFingerprint.of(current))) return response;
                     }
                     if (Thread.currentThread().isInterrupted()) return response;
                     manager.applyExtractionRulesIfCurrent(plan.profileId(), plan.authenticationGeneration(),

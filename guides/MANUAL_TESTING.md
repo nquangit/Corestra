@@ -94,7 +94,7 @@ Khi Edit/Add extractor **JSON_PATH**, có thể dùng JSONPath query như
 **Test / Preview JSON** dùng response đang hiển thị, chạy background và không gửi
 request. Xem [JSON extraction và ví dụ filter/regex](JSON_EXTRACTION.md).
 
-Rule đã có cùng nguồn sẽ được bỏ qua, kể cả khi tên variable khác. Không tạo hai extractor trong cùng request ghi đè vào một variable qua bảng Auto. Với nhiều header/cookie cùng tên, preview phản ánh **giá trị đầu tiên**, đúng logic runtime; không tự đoán Path/Domain. Phân tích giới hạn 500 gợi ý, 2.000 JSON node, 32 tầng và JSON body tối đa 1 Mi ký tự, có thông báo khi chạm giới hạn. Response binary vẫn dùng Raw body thủ công như mục 6.
+Rule đã có cùng nguồn sẽ được bỏ qua, kể cả khi tên variable khác. Không tạo hai extractor trong cùng request ghi đè vào một variable qua bảng Auto. Với nhiều header cùng tên, preview lấy **giá trị đầu tiên**; với cookie cùng tên, lấy `Set-Cookie` **cuối cùng** chưa bị xoá, đúng logic runtime. Phân tích giới hạn 500 gợi ý, 2.000 JSON node, 32 tầng và JSON body tối đa 1 Mi ký tự, có thông báo khi chạm giới hạn. Response binary vẫn dùng Raw body thủ công như mục 6.
 
 ## 3. Placeholder, biến và transform
 

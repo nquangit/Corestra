@@ -321,6 +321,12 @@ public final class AuthProvider {
         return liveExtractRules;
     }
 
+    /** State keys (without {@code auth.}) the enabled live extraction rules write. */
+    public java.util.Set<String> liveExtractKeys() {
+        return AuthState.normalizeVariables(liveExtractRules.stream().filter(ExtractRule::enabled)
+                .collect(java.util.stream.Collectors.toMap(ExtractRule::targetVariableName, rule -> "", (a, b) -> a))).keySet();
+    }
+
     /** Returns a copy with other live extraction rules. */
     public AuthProvider withLiveExtractRules(List<ExtractRule> rules) {
         return new AuthProvider(id, name, description, enabled, loginFlowId, refreshFlowId, validateFlowId,

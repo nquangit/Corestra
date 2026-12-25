@@ -4,7 +4,18 @@ import dev.nquangit.corestra.flow.rule.ExtractRule;
 import dev.nquangit.corestra.http.transform.ValueTransformResult;
 import dev.nquangit.corestra.http.transform.ValueTransformService;
 
+import java.time.DateTimeException;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Orchestrates value extraction by delegating to the appropriate extractor based on an
@@ -108,6 +119,13 @@ public final class ExtractionService {
     private ExtractionResult extractCookie(ExtractRule rule, HttpMessageSnapshot snapshot) {
         boolean isResponse = rule.sourceSide() == ExtractRule.SourceSide.RESPONSE;
         String cookieHeaderName = isResponse ? "Set-Cookie" : "Cookie";
+        if (isResponse) {
+            int line = setCookieLine(snapshot.headers(), rule.sourceSelector());
+            if (line >= 0) {
+                return cookieExtractor.extract(cookiePair(snapshot.headers().get(line)), rule.sourceSelector(),
+                        rule.targetVariableName());
+            }
+        }
         boolean matchingHeaderFound = false;
         for (String headerLine : snapshot.headers()) {
             int colonIndex = headerLine.indexOf(':');
@@ -116,12 +134,9 @@ public final class ExtractionService {
                 continue;
             }
             matchingHeaderFound = true;
-            String headerValue = headerLine.substring(colonIndex + 1).strip();
-            // Each Set-Cookie header defines one cookie. Only its first segment is the
-            // cookie name/value pair; later segments are attributes such as Path and SameSite.
-            String cookieSource = isResponse ? headerValue.split(";", 2)[0] : headerValue;
-            ExtractionResult result = cookieExtractor.extract(
-                    cookieSource, rule.sourceSelector(), rule.targetVariableName());
+            if (isResponse) continue; // setCookieLine found no live cookie of this name
+            ExtractionResult result = cookieExtractor.extract(headerLine.substring(colonIndex + 1).strip(),
+                    rule.sourceSelector(), rule.targetVariableName());
             if (result.isSuccess()) {
                 return result;
             }
@@ -131,7 +146,65 @@ public final class ExtractionService {
                     cookieHeaderName + " header not found");
         }
         return ExtractionResult.failure(rule.targetVariableName(),
-                "Cookie '" + rule.sourceSelector() + "' not found in " + cookieHeaderName + " headers");
+                "Cookie '" + rule.sourceSelector() + "' not found in " + cookieHeaderName + " headers"
+                        + (isResponse ? " (or the response deletes it)" : ""));
+    }
+
+    /**
+     * Index of the {@code Set-Cookie} header line whose value a browser would hold after this response, or -1: the last
+     * one of that name, where a deletion (Max-Age ≤ 0, Expires in the past) removes only the cookie of its Domain and Path.
+     */
+    public static int setCookieLine(List<String> headers, String name) {
+        LinkedHashMap<String, Integer> live = new LinkedHashMap<>();
+        Instant now = headers.stream().filter(line -> line.regionMatches(true, 0, "Date:", 0, 5)).findFirst()
+                .map(ExtractionService::httpDate).orElseGet(Instant::now); // a saved response is judged at its own time
+        for (int i = 0; i < headers.size(); i++) {
+            String line = headers.get(i);
+            int colon = line.indexOf(':');
+            if (colon < 0 || !line.substring(0, colon).strip().equalsIgnoreCase("Set-Cookie")) continue;
+            String pair = cookiePair(line);
+            int equals = pair.indexOf('=');
+            if (equals < 0 || !pair.substring(0, equals).strip().equals(name.strip())) continue;
+            Map<String, String> attributes = new HashMap<>();
+            for (String part : line.substring(colon + 1 + line.substring(colon + 1).indexOf(pair) + pair.length()).split(";")) {
+                String[] attribute = part.split("=", 2);
+                attributes.put(attribute[0].strip().toLowerCase(Locale.ROOT), attribute.length > 1 ? attribute[1].strip() : "");
+            }
+            String identity = attributes.getOrDefault("domain", "").toLowerCase(Locale.ROOT) + " " + attributes.getOrDefault("path", "");
+            live.remove(identity); // re-inserted last
+            if (!deletes(attributes, now)) live.put(identity, i);
+        }
+        return live.isEmpty() ? -1 : live.lastEntry().getValue();
+    }
+
+    /** The {@code name=value} part of a Set-Cookie line; what follows are attributes such as Path and SameSite. */
+    private static String cookiePair(String line) {
+        return line.substring(line.indexOf(':') + 1).split(";", 2)[0].strip();
+    }
+
+    private static boolean deletes(Map<String, String> attributes, Instant now) {
+        String maxAge = attributes.getOrDefault("max-age", "");
+        if (maxAge.matches("-?\\d+")) return maxAge.startsWith("-") || maxAge.matches("0+"); // wins over Expires
+        Instant expires = httpDate(attributes.getOrDefault("expires", ""));
+        return expires != null && !expires.isAfter(now);
+    }
+
+    private static final Pattern HTTP_DATE = Pattern.compile("(\\d{1,2})[ -]([A-Za-z]{3})[A-Za-z]*[ -](\\d{2,4}) (\\d{2}):(\\d{2}):(\\d{2})");
+    private static final List<String> MONTHS = List.of("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec");
+
+    /** The date in {@code text} in any of the forms servers use ({@code 01 Jan 1970}, {@code 01-Jan-70}), or null. */
+    private static Instant httpDate(String text) {
+        Matcher date = HTTP_DATE.matcher(text);
+        if (!date.find()) return null;
+        int year = Integer.parseInt(date.group(3));
+        if (year < 100) year += year < 70 ? 2000 : 1900;
+        try {
+            return LocalDateTime.of(year, MONTHS.indexOf(date.group(2).toLowerCase(Locale.ROOT)) + 1, Integer.parseInt(date.group(1)),
+                    Integer.parseInt(date.group(4)), Integer.parseInt(date.group(5)), Integer.parseInt(date.group(6)))
+                    .toInstant(ZoneOffset.UTC);
+        } catch (DateTimeException invalid) {
+            return null;
+        }
     }
 
     private ExtractionResult extractStatusCode(ExtractRule rule, HttpMessageSnapshot snapshot) {

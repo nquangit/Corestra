@@ -18,6 +18,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -78,7 +79,10 @@ public final class AuthFlowExecutor implements AuthFlowRunner {
         }
 
         try {
-            Map<String, String> variables = initialVariables(profile, env);
+            // VALIDATE/KEEP_ALIVE run inside the current session: its values stay usable when a step returns no new one.
+            Set<String> replaced = purpose == AuthFlowPurpose.LOGIN || purpose == AuthFlowPurpose.REFRESH
+                    ? FlowInputValidator.producedBeforeUse(flow.get(), "auth") : Set.of();
+            Map<String, String> variables = initialVariables(profile, env, replaced);
             List<String> missing = FlowInputValidator.missingExternalVariables(flow.get(), variables, "auth");
             if (!missing.isEmpty()) {
                 return AuthFlowRunResult.notExecuted("Auth " + purposeName(purpose)
@@ -153,14 +157,16 @@ public final class AuthFlowExecutor implements AuthFlowRunner {
                 FlowInputValidator.OUTPUT_SCOPE, "auth");
     }
 
-    private Map<String, String> initialVariables(AuthProfile profile, Map<String, String> env) {
+    private Map<String, String> initialVariables(AuthProfile profile, Map<String, String> env, Set<String> replaced) {
+        LinkedHashMap<String, String> state = new LinkedHashMap<>(profile.state().variables());
+        state.keySet().removeIf(key -> replaced.contains("auth." + key.strip()));
         LinkedHashMap<String, String> variables = new LinkedHashMap<>();
         addFlatAndPrefixed(variables, "", env);
         addFlatAndPrefixed(variables, "env.", env);
         addFlatAndPrefixed(variables, "", profile.credentials());
         addFlatAndPrefixed(variables, "credentials.", profile.credentials());
-        addFlatAndPrefixed(variables, "", profile.state().variables());
-        addFlatAndPrefixed(variables, "auth.", profile.state().variables());
+        addFlatAndPrefixed(variables, "", state);
+        addFlatAndPrefixed(variables, "auth.", state);
         addFlatAndPrefixed(variables, "auth.header.", profile.state().headers());
         addFlatAndPrefixed(variables, "auth.cookie.", profile.state().cookies());
         variables.put("authProfileId", profile.id());

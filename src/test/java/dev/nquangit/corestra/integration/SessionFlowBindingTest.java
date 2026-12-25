@@ -692,4 +692,29 @@ class SessionFlowBindingTest {
     private static HttpService service(String host, int port, boolean secure) { return proxy(HttpService.class, (p,m,a) -> switch(m.getName()) { case "host" -> host; case "port" -> port; case "secure" -> secure; default -> null; }); }
     private static HttpHeader header(String name, String value) { return proxy(HttpHeader.class, (p,m,a) -> switch(m.getName()) { case "name" -> name; case "value" -> value; case "toString" -> name + ": " + value; default -> null; }); }
     private static <T> T proxy(Class<T> type, InvocationHandler handler) { return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, handler)); }
+
+    @Test void aTokenRolledByTheLiveResponseDoesNotStopTheDownstreamSteps() throws Exception {
+        SessionProfile p = profile("x", "x");
+        repository.saveProfile(new SessionProfile(p.id(), p.name(), true, false, p.scope(), p.linkedAuthProfileId(), p.authConfig(),
+                p.scheduler(), p.state(), p.injectionRules(), List.of(new dev.nquangit.corestra.session.SessionExtractionRule("r", true,
+                dev.nquangit.corestra.flow.rule.ExtractRule.SourceSide.RESPONSE,
+                dev.nquangit.corestra.flow.rule.ExtractRule.ExtractorType.BODY_TEXT, "", "token", List.of("REPEATER")))));
+        flows.add(flow(live(), step("after", "api.test")));
+        RequestToBeSentAction action = dispatch(1, "x");
+        sessions.handleHttpResponseReceived(response(1, action.request()));
+        assertNotEquals("x", repository.profile("x").orElseThrow().state().values().get("token"), "the token rolled");
+        trigger.handleHttpResponseReceived(response(1, action.request()));
+        for (int i = 0; i < 60 && sent.isEmpty(); i++) Thread.sleep(50);
+        assertEquals(List.of("/after"), sent.stream().map(HttpRequest::path).toList());
+    }
+
+    @Test void aLoginAfterARolledTokenStillInvalidatesTheBinding() {
+        String before = SessionInjectionFingerprint.of(new SessionInjectionPlan("x", 1, List.of(), "a", "", 0));
+        assertTrue(SessionInjectionFingerprint.sameSession(before,
+                SessionInjectionFingerprint.of(new SessionInjectionPlan("x", 1, List.of(), "a", "", 1))));
+        assertFalse(SessionInjectionFingerprint.sameSession(before,
+                SessionInjectionFingerprint.of(new SessionInjectionPlan("x", 2, List.of(), "a", "", 1))));
+        assertFalse(SessionInjectionFingerprint.sameSession(before,
+                SessionInjectionFingerprint.of(new SessionInjectionPlan("x", 1, List.of(), "b", "", 1))));
+    }
 }

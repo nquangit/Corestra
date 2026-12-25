@@ -308,4 +308,15 @@ class AuthFlowInputSafetyTest {
     private interface Invocation {
         Object invoke(String method, Object[] args);
     }
+
+    @Test
+    void aValueAnEarlierStepShouldProduceNeverComesFromTheOldState() {
+        FlowStep producer = step("producer", List.of(), List.of(extract("nonexistent", "refresh_token")));
+        Fixture fixture = new Fixture(List.of(flow("refresh", producer,
+                step("refresh", List.of(variable("auth.refresh_token")), List.of())), login()));
+
+        fixture.ensure(Map.of("refresh_token", "value-of-old-session"));
+
+        assertFalse(fixture.sentBodies.contains("value-of-old-session"), fixture.sentLines + " " + fixture.sentBodies);
+    }
 }

@@ -688,7 +688,7 @@ public final class AuthManager {
         FlowAttempt login = attempt(provider.loginFlowId(), profile, provider, env, AuthFlowPurpose.LOGIN, renderMode);
         List<String> messages = combined(priorMessages, login.allMessages());
         if (login.success()) {
-            AuthProfile updated = updateAuthState(profile, provider, login.runResult());
+            AuthProfile updated = updateAuthState(withoutLiveValues(profile, provider), provider, login.runResult());
             accessRepository.saveAuthProfile(updated);
             return AuthEnsureResult.success(profile.id(), AuthEnsureStatus.LOGGED_IN,
                     login.reason(), updated, combined(priorMessages, login.warnings()));
@@ -744,6 +744,16 @@ public final class AuthManager {
                             "Triggered by", trigger.isEmpty() ? "(no trace: direct action)" : trigger,
                             "Duration", millis + " ms", "Reason", reason));
         } catch (RuntimeException ignored) { /* Logging must not change an authentication outcome. */ }
+    }
+
+    /** A login starts a new session: what live extraction read in the old one (CSRF tokens) must not follow into it. */
+    private static AuthProfile withoutLiveValues(AuthProfile profile, AuthProvider provider) {
+        AuthState old = profile.state();
+        LinkedHashMap<String, String> variables = new LinkedHashMap<>(old.variables());
+        variables.keySet().removeAll(provider.liveExtractKeys());
+        return new AuthProfile(profile.id(), profile.name(), profile.role(), profile.providerId(), profile.credentials(),
+                new AuthState(variables, old.headers(), old.cookies(), old.expiresAtEpochMillis(), old.lastUpdatedAtEpochMillis()),
+                profile.enabled(), profile.totpReuse(), profile.archived());
     }
 
     private AuthProfile updateAuthState(

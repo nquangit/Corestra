@@ -232,4 +232,18 @@ class ManualFlowExecutionTest {
         runner.run(flow(one), 0, 0, true, Map.of(), ManualTestRunner.State.empty(), fixed("x"), new AtomicBoolean(), events::add);
         assertEquals(2, events.size()); assertNotEquals(firstRun, events.getFirst().runId());
     }
+
+    private void rollingToken() {
+        SessionProfile p = profile("x");
+        profiles.saveProfile(new SessionProfile(p.id(), p.name(), true, false, p.scope(), p.linkedAuthProfileId(), p.authConfig(),
+                p.scheduler(), p.state(), p.injectionRules(), List.of(new dev.nquangit.corestra.session.SessionExtractionRule("r", true,
+                ExtractRule.SourceSide.RESPONSE, ExtractRule.ExtractorType.JSON_PATH, "token", "token", List.of("REPEATER")))));
+    }
+
+    @Test void aTokenRolledByAResponseIsUsedByTheNextStepOfAPinnedRun() {
+        rollingToken();
+        var out = run(flow(step("one", "/one", ""), step("two", "/two", "")), Map.of(), fixed("x"));
+        assertTrue(out.result().success(), sent.size() + " sent; " + out.result().failureMessage());
+        assertEquals("token=from-response", sent.get(1).headerValue("Cookie"));
+    }
 }

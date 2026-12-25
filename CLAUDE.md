@@ -282,6 +282,15 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
   adds `Host: authority` only when the template has none; proxy pipeline sends the request's own Host.
 - User regexes on live paths (Auto Trigger criteria, `RegexExtractor`, regex inject rules) go through `http.Regexes`:
   `compile` (cached) and `bounded(text)` (stops with `Regexes.Timeout` after 2 s or on interrupt = no match / skipped rule).
+- Rolling tokens: `SessionInjectionPlan.liveUpdates` (counted by `SessionManager.applyExtractionRules`) lets
+  `SessionInjectionFingerprint.sameSession` accept values live extraction replaced within the same generation + auth revision; compare
+  fingerprints only with it, never `equals`. A new session token (`AuthProviderFlowAnalyzer.loginOutputs` ∩ injected) restarts the
+  provider TTL (`rolledExpiry`; linked only, TTL 0 unchanged). LOGIN drops `AuthProvider.liveExtractKeys()` it did not return
+  (`AuthManager.withoutLiveValues`); a rule waiting for such a value (`awaitsLiveValue`) is rendered as `removeTargetRule`
+  (`IdentityScrubber.only`), not "not ready". LOGIN/REFRESH inputs omit `FlowInputValidator.producedBeforeUse`. A live resend starts from
+  `CorestraSessionHttpHandler.BeforeSession` (parts other handlers changed are kept).
+- Response cookies: `ExtractionService.setCookieLine` (last live `Set-Cookie`, deletions per Domain+Path, judged at the response's
+  `Date`) is the only picker; highlight and suggestions use it.
 - `HttpMessageSnapshot.regexInput(source)` is the single source of truth for the text a regex
   searches; `ExtractionService` and `RegexSuggestionService` must both use it.
 - Build snapshots from Montoya messages with `integration.HttpMessageSnapshots` so every path

@@ -50,13 +50,35 @@ public final class FlowInputValidator {
                     available.addAll(scopedOutputs(Map.of(rule.targetVariableName(), "produced"), outputScope).keySet());
                 }
             }
-            if (step.conditionActionRules().stream().filter(rule -> rule.enabled())
-                    .flatMap(rule -> rule.actions().stream())
-                    .anyMatch(action -> action.enabled() && action.type() == StepActionType.TRIGGER_FLOW)) {
-                break;
-            }
+            if (triggersFlow(step)) break;
         }
         return List.copyOf(missing);
+    }
+
+    /**
+     * Outputs (all aliases) the flow extracts before any step reads them: an older value under the same name must not
+     * stand in when that extractor fails. Steps with preconditions may be skipped, so they promise nothing; analysis
+     * stops at a trigger action as in {@link #missingExternalVariables}.
+     */
+    public static Set<String> producedBeforeUse(FlowDefinition flow, String outputScope) {
+        LinkedHashSet<String> read = new LinkedHashSet<>();
+        LinkedHashSet<String> produced = new LinkedHashSet<>();
+        for (FlowStep step : dev.nquangit.corestra.flow.FlowStepEffective.materialize(flow).steps()) {
+            if (!step.enabled()) continue;
+            referencedKeys(step).forEach(key -> read.addAll(scopedOutputs(Map.of(key, "read"), outputScope).keySet()));
+            if (step.preconditions().isEmpty()) {
+                step.extractRules().stream().filter(ExtractRule::enabled).forEach(rule ->
+                        scopedOutputs(Map.of(rule.targetVariableName(), "produced"), outputScope).keySet().stream()
+                                .filter(key -> !read.contains(key)).forEach(produced::add));
+            }
+            if (triggersFlow(step)) break;
+        }
+        return produced;
+    }
+
+    private static boolean triggersFlow(FlowStep step) {
+        return step.conditionActionRules().stream().filter(rule -> rule.enabled()).flatMap(rule -> rule.actions().stream())
+                .anyMatch(action -> action.enabled() && action.type() == StepActionType.TRIGGER_FLOW);
     }
 
     /** Returns missing or blank keys required by enabled injection rules of the current step. */
