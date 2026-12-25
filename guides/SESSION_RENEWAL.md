@@ -118,7 +118,7 @@ bạn gõ, response có thêm header `X-Corestra-Csrf: replaced _token from /for
 trong Proxy Intercept. Ở Repeater, Intruder và Manual Testing, header này cũng cho biết vì sao một field được giữ nguyên.
 Scanner không có header, hãy xem Log.
 
-**Test thiếu token, token rỗng hoặc gửi hai token:** xoá field, để trống giá trị, hoặc viết field hai lần với giá trị khác
+**Test thiếu token, token rỗng hoặc gửi hai token:** xoá field, để trống giá trị, hoặc viết field hai lần ở cùng một chỗ (query hoặc body) với giá trị khác
 nhau; Corestra không đụng vào.
 
 **Token dùng một lần trong Intruder:** Corestra không tự mở trang, nên từ request thứ hai trở đi token đã dùng rồi, trừ khi
@@ -131,10 +131,14 @@ song song thì nhiều request dùng chung một token.
 - Chỉ dùng cho profile Linked có Auth Provider. Không áp dụng cho Flowise, các step do Auto Trigger chạy, Access Testing (kể
   cả **Test this request as other actors…**), Shadow replay, WebSocket và profile Standalone. Ở đó request giữ token của user
   đã capture, nên 403/419 có thể do CSRF chứ không phải do phân quyền.
-- Không thấy token nằm trong `<script>` hoặc thuộc tính `data-*`, do JavaScript tạo ra, hoặc nằm trong path.
+- Không thấy token nằm trong `<script>`, link (`<a href>`) hoặc thuộc tính `data-*`, do JavaScript tạo ra, hoặc nằm trong path.
+  Token trong query của request trình duyệt được giữ nguyên; ở Repeater, token lấy từ link hoặc do JavaScript tạo có thể bị
+  thay bằng token cùng tên của trang: dùng `X-Corestra-Csrf: keep`.
+- Mỗi form có token riêng nhưng cùng gửi tới một path (WordPress `options.php`), hoặc hai app chạy chung một host: gửi lại lần
+  hai thì mở lại đúng trang chứa form trước. Header `X-Corestra-Csrf` cho biết token được lấy từ trang nào.
 - Trang HTML trên 5 MB và JSON trên 2 MB không được đọc; lý do được ghi cùng cảnh báo.
 - Chỉ nhận token từ chính host nhận request: form ở host khác gửi sang không được dùng.
-- Token lưu riêng theo từng host và port, và bị quên khi session đổi (login, refresh, Clear, Expire now, sửa state, keep-alive
+- Token lưu riêng theo từng host và port (80 và 443 tính là một), và bị quên khi session đổi (login, refresh, Clear, Expire now, sửa state, keep-alive
   lỗi) hoặc khởi động lại Burp.
 - Import file project cũ (trước khi có tính năng này) bằng Merge hoặc Replace sẽ tắt công tắc của các Auth Provider có trong
   file; chọn **Keep** để giữ.

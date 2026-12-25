@@ -539,6 +539,13 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
         return request;
     }
 
+    /** The target must not speak for Corestra: {@code response} without any copy of {@value SessionCsrf#KEEP_HEADER}. */
+    public static HttpResponse withoutCsrfHeader(HttpResponse response) {
+        for (int i = 0; i < 64 && response != null && response.hasHeader(SessionCsrf.KEEP_HEADER); i++)
+            response = response.withRemovedHeader(SessionCsrf.KEEP_HEADER);
+        return response;
+    }
+
     /** Rules that did not apply would otherwise leave the request going out with no session and no reason. */
     private void warnProblems(RequestMutationResult result, String profileId, int messageId) {
         List<String> problems = result.problems();
@@ -624,10 +631,9 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
         if (!ResponseDebugHeaders.isEnabled()) note = null;
         if (action == null || action.response() == null) return action;
         try {
-            boolean foreign = action.response().hasHeader(SessionCsrf.KEEP_HEADER); // the target must not speak for Corestra
-            if (note == null && csrf == null && !foreign) return action;
+            if (note == null && csrf == null && !action.response().hasHeader(SessionCsrf.KEEP_HEADER)) return action;
             HttpResponse decorated = note == null ? action.response() : ResponseDebugHeaders.apply(action.response(), note, relogin);
-            if (foreign) decorated = decorated.withRemovedHeader(SessionCsrf.KEEP_HEADER);
+            decorated = withoutCsrfHeader(decorated);
             if (csrf != null) decorated = decorated.withAddedHeader(SessionCsrf.KEEP_HEADER, csrf);
             return action.annotations() == null ? ResponseReceivedAction.continueWith(decorated)
                     : ResponseReceivedAction.continueWith(decorated, action.annotations());
@@ -768,7 +774,8 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                 return Optional.empty();
             }
             if (csrf != null) noteCsrf(live.messageId(), context.toolTypeName(), csrf); // the first send no longer counts
-            noteRelogin(live.messageId(), "session lost, re-login, resent" + (csrf == null || csrf.missing().isEmpty() ? ""
+            noteRelogin(live.messageId(), "session lost, re-login, resent" + (csrf == null || csrf.replaced().isEmpty() ? ""
+                    : "; CSRF this time: " + String.join("; ", csrf.replaced())) + (csrf == null || csrf.missing().isEmpty() ? ""
                     : "; CSRF field sent as written: " + String.join("; ", csrf.missing())));
             log(CorestraLog.Level.INFO, "Resent " + live.describe() + " after re-login: HTTP " + response.statusCode(),
                     () -> CorestraLog.details("Request", live.describe(), "Message", live.messageId(),

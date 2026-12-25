@@ -499,7 +499,8 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   session; not with `SEND_EXACT` or mode NONE. Pick (`use`/`newest`): received and unsent value stays (Proxy: any
   received value) → form posting to this path (best: same query, `_method`) → page token (meta/header/JSON) → other form (not Proxy, not
   `perForm`) → cookie; newest within each; a value seen in two places = one token per session → the newest wins. `perForm` = different tokens
-  of one name on one page, or an old value received again after another (`reusable`: a sent value then stays until its own page has a new one).
+  of one name on one page, or an old value received again after another (`reusable`: a sent value then stays until its own page has a new one;
+  `Issued.again` = the same for one value its page still showed after it was sent). A Proxy request's unknown query token stays (links' own tokens are not read).
   Only from the request's own host:port (`CsrfTokens.host`); values must be printable ASCII without `{{` (templates are rendered after). A
   replaced field also replaces the CSRF cookies its page had (`pairedCookie`; never added). Blank, or several different values = left (`kept`).
   Fields and cookies an OVERWRITE injection rule targets are left to it. Request header `X-Corestra-Csrf: keep` (`SessionCsrf.KEEP_HEADER`,

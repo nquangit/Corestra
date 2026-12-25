@@ -53,9 +53,9 @@ public final class CsrfTokens {
 
     /**
      * A value this session received: where first, on which page, under which names; {@code shared} = it was in two places, so it is
-     * one token for the whole session.
+     * one token for the whole session; {@code again} = a page still showed it after it was sent, so it is no one-time token.
      */
-    private record Issued(Key first, String page, Set<String> names, boolean shared, boolean sent) { }
+    private record Issued(Key first, String page, Set<String> names, boolean shared, boolean sent, boolean again) { }
 
     private record Page(String host, String target, Map<String, String> cookies, Map<String, String> values, Set<String> found) { }
 
@@ -299,9 +299,10 @@ public final class CsrfTokens {
         } else { // right when the browser sends it, but no page decides what another host is sent
             unread = key.host() + path(key.form()) + " has a form on " + page.host() + ", but a token is only taken from its own host";
         }
-        issued.put(value, known == null ? new Issued(key, page.target(), Set.of(field), false, false)
+        issued.put(value, known == null ? new Issued(key, page.target(), Set.of(field), false, false, false)
                 : new Issued(known.first(), known.page(), Stream.concat(known.names().stream(), Stream.of(field)).limit(20).collect(Collectors.toSet()),
-                        known.shared() || !known.first().equals(key), known.sent()));
+                        known.shared() || !known.first().equals(key), known.sent(),
+                        known.again() || known.sent() && known.names().contains(field)));
         if (issued.size() > MAX_ISSUED) issued.remove(issued.firstEntry().getKey());
         page.found().add(name);
     }
@@ -381,7 +382,7 @@ public final class CsrfTokens {
             }
         }
         if (sending) send.used().forEach(value -> issued.computeIfPresent(value,
-                (same, known) -> new Issued(known.first(), known.page(), known.names(), known.shared(), true)));
+                (same, known) -> new Issued(known.first(), known.page(), known.names(), known.shared(), true, known.again())));
         List<String> replaced = distinct(send.replaced()), kept = distinct(send.kept());
         if (send.rules().isEmpty() && multipart.equals(body)) return new Applied(request, replaced, kept, distinct(send.missing()));
         RequestMutationResult result = injections.apply(send.rules(), Map.of(),
@@ -430,11 +431,18 @@ public final class CsrfTokens {
         // A token this session received and has not sent yet belongs to the page it came with: a newer page must not replace it.
         if (known != null && (send.browser() || !known.sent())) {
             send.used().add(current);
+            Token newer = known.first().host().equals(send.host()) ? tokens.get(known.first()) : null;
+            if (!send.browser() && newer != null && !newer.value().equals(current))
+                send.kept().add(name + " kept: not sent yet, but " + path(newer.page()) + " brought a newer one; if this one is refused, send again");
+            return null;
+        }
+        if (send.browser() && where == InjectRule.Target.REQUEST_QUERY_PARAMETER) { // links carry tokens of their own, which are not read
+            send.kept().add(name + " in the query left as the browser wrote it");
             return null;
         }
         Token token;
-        if (known != null && any(reusable, send, name)) { // good for its action until its own page has a new one
-            token = tokens.get(known.first());
+        if (known != null && (any(reusable, send, name) || known.again() && !known.shared())) { // good for its action until its own page has a new one
+            token = known.first().host().equals(send.host()) ? tokens.get(known.first()) : null;
             if (token == null || !token.page().equals(known.page())) token = new Token(current, known.page(), Map.of());
         } else token = newest(send, name);
         String cookie = CsrfFields.cookie(name);
@@ -457,7 +465,7 @@ public final class CsrfTokens {
         send.used().add(value);
         boolean sentBefore = issued.containsKey(value) && issued.get(value).sent();
         if (value.equals(current)) {
-            if (sentBefore) send.kept().add(name + " kept: already sent once and no newer token was seen; reopen the page if it is one-time");
+            if (sentBefore) send.kept().add(name + " kept: already sent once and no newer token for this form was seen; reopen the page if it is one-time");
             return null;
         }
         send.replaced().add(name + " from " + path(token.page()) + (sentBefore ? " (already sent once; reopen the page if it is one-time)" : ""));

@@ -253,11 +253,9 @@ public final class ManualSessionHttpClient implements HttpClient {
             Run run = run(context);
             String csrf = run.csrf;
             run.csrf = "";
-            HttpResponse response = checkedSend(request, mode, context);
-            String header = dev.nquangit.corestra.session.SessionCsrf.KEEP_HEADER;
-            if (response != null && response.headers().stream().anyMatch(h -> h.name().equalsIgnoreCase(header)))
-                response = response.withRemovedHeader(header); // the target must not speak for Corestra
-            return csrf.isEmpty() || response == null ? response : response.withAddedHeader(header, csrf);
+            HttpResponse response = CorestraSessionHttpHandler.withoutCsrfHeader(checkedSend(request, mode, context));
+            return csrf.isEmpty() || response == null ? response
+                    : response.withAddedHeader(dev.nquangit.corestra.session.SessionCsrf.KEEP_HEADER, csrf);
         }
         catch (SessionBindingException refused) { throw refused(refused, request); }
     }

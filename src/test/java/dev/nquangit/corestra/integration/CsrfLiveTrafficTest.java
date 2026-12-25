@@ -178,6 +178,7 @@ class CsrfLiveTrafficTest {
 
     @Test
     void everyFieldTheRequestHasIsReplacedAndTheRestStaysByteForByte() {
+        tool = ToolType.REPEATER; // a browser's own query token stays
         visit("Alice", APP, "new");
 
         HttpRequest form = send("Alice", APP, "POST /save?a=%20x&_token=old&b HTTP/1.1\r\nX-CSRF-Token: old\r\n"
@@ -420,7 +421,7 @@ class CsrfLiveTrafficTest {
     void theTargetCannotSpeakForCorestra() {
         tool = ToolType.REPEATER;
         HttpRequest sent = send("Alice", APP, "GET / HTTP/1.1\r\n\r\n");
-        receive(lastId, sent, "HTTP/1.1 200 OK\r\nX-Corestra-Csrf: replaced _token\r\n\r\n");
+        receive(lastId, sent, "HTTP/1.1 200 OK\r\nX-Corestra-Csrf: replaced _token\r\nx-corestra-csrf: replaced _token\r\n\r\n");
         assertFalse(shown.hasHeader("X-Corestra-Csrf"));
     }
 

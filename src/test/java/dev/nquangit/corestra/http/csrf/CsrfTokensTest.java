@@ -228,6 +228,39 @@ class CsrfTokensTest {
     }
 
     @Test
+    void aTokenItsPageStillShowsAfterItWasSentIsNotReplacedByAnotherActions() {
+        page("/general", form("/options.php", "csrf_token", "g"));
+        assertEquals("csrf_token=g", post("/options.php", "csrf_token=g"));
+        page("/general", form("/options.php", "csrf_token", "g"));
+        page("/reading", form("/options.php", "csrf_token", "r"));
+        assertEquals("csrf_token=g", post("/options.php", "csrf_token=g"));
+    }
+
+    @Test
+    void theSameValueOnAnotherHostLetsThatHostChooseNothing() {
+        for (int i = 0; i < 2; i++) for (String value : List.of("V", "W")) {
+            tokens.learn(fields, "evil.test", "/f", List.of("Cookie: csrftoken=evil"), List.of(HTML), form("/f", "csrf_token", value));
+            page("/f", form("/f", "csrf_token", value));
+        }
+        page("/f", form("/f", "csrf_token", "V"));
+        post("/f", "csrf_token=V");
+        tokens.learn(fields, "evil.test", "/f", List.of("Cookie: csrftoken=evil"), List.of(HTML), form("/f", "csrf_token", "chosen"));
+        CsrfTokens.Applied applied = send("POST /f HTTP/1.1", "csrf_token=V", FORM, "Cookie: csrftoken=mine");
+        assertEquals("csrf_token=V Cookie: csrftoken=mine", applied.request().body() + " " + applied.request().headers().get(1));
+    }
+
+    @Test
+    void aLinksOwnTokenStaysInTheBrowserAndAnUnsentOldTokenIsExplained() {
+        page("/plugins.php", form("/plugins.php", "csrf_token", "bulk"));
+        MutableHttpRequest link = new MutableHttpRequest("GET /plugins.php?action=off&csrf_token=link HTTP/1.1", List.of(), "");
+        assertSame(link, tokens.apply(fields, "app.test", link, NO_RULES, true, true).request());
+        page("/plugins.php", form("/plugins.php", "csrf_token", "bulk2"));
+        assertEquals(List.of("csrf_token kept: not sent yet, but /plugins.php brought a newer one; if this one is refused, send again"),
+                send("POST /plugins.php HTTP/1.1", "csrf_token=bulk", FORM).kept());
+        assertEquals("csrf_token=bulk2", post("/plugins.php", "csrf_token=bulk"));
+    }
+
+    @Test
     void aFieldThereTwiceWithDifferentValuesIsATestAndStays() {
         page("/f", form("/f", "csrf_token", "new"));
         for (String body : List.of("csrf_token=&csrf_token=old", "csrf_token=a&csrf_token=b")) {
