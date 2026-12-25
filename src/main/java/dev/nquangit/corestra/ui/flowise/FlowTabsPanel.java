@@ -213,6 +213,8 @@ public final class FlowTabsPanel extends JTabbedPane {
 
         addChangeListener(onTabSelected());
         controller.addFlowChangeListener(this::refresh);
+        // Tabs bake their accent colour when built: rebuild them after Burp switches light/dark.
+        dev.nquangit.corestra.ui.component.ThemeChanges.onChange(this, this::rebuildTabs);
         refresh();
     }
 
@@ -269,7 +271,7 @@ public final class FlowTabsPanel extends JTabbedPane {
                 controller.setActiveFlow(active);
             }
             List<FlowGroups.Entry> layout = FlowGroups.layout(flows, groups(), active == null ? null : active.id());
-            boolean rebuild = getTabCount() == 0 || !entries.equals(layout);
+            boolean rebuild = getTabCount() == 0 || !shown(entries).equals(shown(layout));
             if (workspace == null && !flows.isEmpty() && !selectorOnly) {
                 workspace = new FlowWorkspacePanel(controller, api, accessController, executionLog);
                 if (rail != null) workspace.setViewRail(rail, railTab);
@@ -305,8 +307,8 @@ public final class FlowTabsPanel extends JTabbedPane {
                     }
                 });
                 setTabComponentAt(getTabCount() - 1, addLabel);
-                entries = layout;
             }
+            entries = layout; // also without a rebuild: a click selects the flow as it is now
 
             JPanel target = active == null ? null : panelCache.get(active.id());
             if (workspace != null && workspace.getParent() != target) {
@@ -329,6 +331,17 @@ public final class FlowTabsPanel extends JTabbedPane {
         } finally {
             refreshing = false;
         }
+    }
+
+    /** What the built tabs show of {@code layout}; menus, status and tooltips are read when they open. */
+    private static List<Object> shown(List<FlowGroups.Entry> layout) {
+        return layout.stream().map(entry -> entry instanceof FlowGroups.Tab tab
+                ? (Object) java.util.Arrays.asList(tab.flow().id(), tab.flow().name(), tab.group()) : entry).toList();
+    }
+
+    private void rebuildTabs() {
+        entries = List.of();
+        refresh();
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -392,15 +405,14 @@ public final class FlowTabsPanel extends JTabbedPane {
         panel.add(name);
         panel.add(close);
 
-        JPopupMenu menu = buildTabContextMenu(flow, group);
-        MouseAdapter handler = buildTabHandler(panel, menu, flow);
+        MouseAdapter handler = buildTabHandler(() -> buildTabContextMenu(currentFlow(flow).orElse(flow), group), flow);
         installHandler(panel, handler, close);
         installDrag(panel, new FlowGroups.Tab(flow, group), close);
 
         return panel;
     }
 
-    private MouseAdapter buildTabHandler(JPanel panel, JPopupMenu menu, FlowDefinition flow) {
+    private MouseAdapter buildTabHandler(java.util.function.Supplier<JPopupMenu> menu, FlowDefinition flow) {
         return new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
@@ -410,8 +422,8 @@ public final class FlowTabsPanel extends JTabbedPane {
                 if (i >= 0) setSelectedIndex(i);
                 if (e.getClickCount() == 2) SwingUtilities.invokeLater(() -> renameFlow(flow));
             }
-            @Override public void mousePressed(MouseEvent e)  { if (e.isPopupTrigger()) menu.show(e.getComponent(), e.getX(), e.getY()); }
-            @Override public void mouseReleased(MouseEvent e) { if (e.isPopupTrigger()) menu.show(e.getComponent(), e.getX(), e.getY()); }
+            @Override public void mousePressed(MouseEvent e)  { if (e.isPopupTrigger()) menu.get().show(e.getComponent(), e.getX(), e.getY()); }
+            @Override public void mouseReleased(MouseEvent e) { if (e.isPopupTrigger()) menu.get().show(e.getComponent(), e.getX(), e.getY()); }
         };
     }
 
@@ -442,7 +454,6 @@ public final class FlowTabsPanel extends JTabbedPane {
     /** Installs the copy action in flow tab context menus, without a workspace toolbar. */
     public void setManualTestingAction(java.util.function.Consumer<FlowDefinition> action) {
         manualTestingAction = Objects.requireNonNull(action, "action");
-        entries = List.of(); refresh();
     }
 
     private JPopupMenu buildTabContextMenu(FlowDefinition flow, FlowGroup group) {
@@ -456,10 +467,16 @@ public final class FlowTabsPanel extends JTabbedPane {
         } else {
             // A grouped flow takes its group's colour.
             items.add(new MenuGroup.Entry(MenuGroup.EDIT, colorMenu(resolveColorIndex(flow),
-                    i -> { saveColorIndex(flow.id(), i); entries = List.of(); refresh(); })));
+                    i -> { saveColorIndex(flow.id(), i); rebuildTabs(); })));
         }
         items.add(menuEntry(MenuGroup.DELETE, "Delete…", () -> { if (host.canEdit()) host.delete(flow); }));
         return MenuGroup.popup(items);
+    }
+
+    /** The context menu of a flow's tab as it opens now; for tests. */
+    JPopupMenu tabMenu(String flowId) {
+        FlowGroups.Tab tab = (FlowGroups.Tab) entries.get(indexOfFlowTab(flowId));
+        return buildTabContextMenu(currentFlow(tab.flow()).orElse(tab.flow()), tab.group());
     }
 
     /** Flowise menu items: analysis, enable toggle, copy to Manual Testing, Access Testing helpers. */
@@ -496,7 +513,6 @@ public final class FlowTabsPanel extends JTabbedPane {
     /** Adds "Copy group to Manual Testing" to group label menus; receives the group and its flows in strip order. */
     public void setManualGroupAction(java.util.function.BiConsumer<FlowGroup, List<FlowDefinition>> action) {
         manualGroupAction = Objects.requireNonNull(action, "action");
-        entries = List.of(); refresh();
     }
 
     /** The Flowise behaviour of the strip (groups in {@code ProjectSettings.flowGroups}). */
@@ -559,8 +575,7 @@ public final class FlowTabsPanel extends JTabbedPane {
         // Pruned only on explicit edits: an empty or failed flow load must never wipe stored groups.
         List<FlowGroup> pruned = FlowGroups.prune(groups, controller.flows().stream().map(FlowDefinition::id).toList());
         host.saveGroups(pruned);
-        entries = List.of();
-        refresh();
+        rebuildTabs();
     }
 
     private JMenu addToGroupMenu(FlowDefinition flow) {
@@ -598,7 +613,8 @@ public final class FlowTabsPanel extends JTabbedPane {
     }
 
     private List<FlowDefinition> members(FlowGroup group) {
-        return controller.flows().stream().filter(f -> FlowGroups.groupOf(groups(), f.id())
+        List<FlowGroup> groups = groups();
+        return controller.flows().stream().filter(f -> FlowGroups.groupOf(groups, f.id())
                 .map(g -> g.id().equals(group.id())).orElse(false)).toList();
     }
 
@@ -768,6 +784,20 @@ public final class FlowTabsPanel extends JTabbedPane {
         panel.setToolTipText(Tooltips.text(group.name() + " (" + label.size() + " flows) - click to "
                 + (group.collapsed() ? "expand" : "collapse")));
 
+        MouseAdapter handler = new MouseAdapter() {
+            @Override public void mouseClicked(MouseEvent e) {
+                if (SwingUtilities.isLeftMouseButton(e) && !refreshing && !suppressClick)
+                    updateGroup(group.id(), g -> g.withCollapsed(!g.collapsed()));
+            }
+            @Override public void mousePressed(MouseEvent e)  { if (e.isPopupTrigger()) buildGroupMenu(group, name).show(e.getComponent(), e.getX(), e.getY()); }
+            @Override public void mouseReleased(MouseEvent e) { if (e.isPopupTrigger()) buildGroupMenu(group, name).show(e.getComponent(), e.getX(), e.getY()); }
+        };
+        installHandler(panel, handler, null);
+        installDrag(panel, label, null);
+        return panel;
+    }
+
+    private JPopupMenu buildGroupMenu(FlowGroup group, JLabel name) {
         MenuGroup.Entry duplicate = menuEntry(MenuGroup.CREATE, "Duplicate group", () -> duplicateGroup(group.id()));
         duplicate.item().setToolTipText("Copies every flow of the group into a new group placed after it");
         MenuGroup.Entry ungroup = menuEntry(MenuGroup.DELETE, "Ungroup",
@@ -785,19 +815,7 @@ public final class FlowTabsPanel extends JTabbedPane {
                 new MenuGroup.Entry(MenuGroup.EDIT, colorMenu(group.color(), i -> updateGroup(group.id(), g -> g.withColor(i)))),
                 ungroup));
         groupItems.addAll(host.groupMenu(group, members(group)));
-        JPopupMenu menu = MenuGroup.popup(groupItems);
-
-        MouseAdapter handler = new MouseAdapter() {
-            @Override public void mouseClicked(MouseEvent e) {
-                if (SwingUtilities.isLeftMouseButton(e) && !refreshing && !suppressClick)
-                    updateGroup(group.id(), g -> g.withCollapsed(!g.collapsed()));
-            }
-            @Override public void mousePressed(MouseEvent e)  { if (e.isPopupTrigger()) menu.show(e.getComponent(), e.getX(), e.getY()); }
-            @Override public void mouseReleased(MouseEvent e) { if (e.isPopupTrigger()) menu.show(e.getComponent(), e.getX(), e.getY()); }
-        };
-        installHandler(panel, handler, null);
-        installDrag(panel, label, null);
-        return panel;
+        return MenuGroup.popup(groupItems);
     }
 
     private static Color[] palette() {
