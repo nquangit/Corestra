@@ -75,12 +75,16 @@ request đó rồi gửi vào Flowise trong một lần, hoặc nháy chuột ph
 
 - Chỉ đề xuất giá trị mà request sau **thật sự gửi**; hidden field khác trong trang không hiện ra. Corestra không gửi request nào.
 - Rule là rule thường trong tab **Rules**, sửa được. Regex bám theo tên field, không phụ thuộc thứ tự thuộc tính hay kiểu
-  dấu nháy. Hai form dùng cùng tên field (ví dụ `__RequestVerificationToken`): rule được gắn vào form theo path của `action`,
-  `id` hoặc `name`; không phân biệt chắc chắn được thì không đề xuất.
-- ASP.NET nhiều postback: mỗi trang có `__VIEWSTATE` riêng nên có `{{__VIEWSTATE}}`, `{{__VIEWSTATE2}}`…, mỗi step dùng của trang ngay trước nó.
-- Chữ hoặc URL không có chữ số (`Login`, tên client, `redirect_uri`) và số ngắn nằm ở field khác tên là **LOW**: không tự
-  áp, giữ nguyên trong request.
-- Chưa đọc: giá trị nằm trong link (`<a href>`), trong JavaScript, trong
+  dấu nháy. Hai form dùng cùng tên field nhưng khác giá trị (ví dụ `__RequestVerificationToken`): rule được gắn vào form
+  theo path của `action`, rồi `id`, rồi `name`, lấy cái đầu tiên mà form kia không có; không có cái nào thì không đề xuất.
+  Trang lúc capture chỉ có một form thì rule không gắn vào form đó: nếu lần sau trang có thêm form khác, hãy kiểm tra lại rule.
+- ASP.NET nhiều postback: mỗi trang có `__VIEWSTATE` riêng nên có `{{__VIEWSTATE}}`, `{{__VIEWSTATE2}}`…, mỗi step dùng của trang
+  đầy đủ gần nhất trước nó. Response UpdatePanel (`|hiddenField|__VIEWSTATE|…`) không được đọc: **Suggest** để dòng khớp theo tên
+  ở trạng thái không tick và nêu step đã trả giá trị mới hơn; hãy tự thêm extract rule cho step đó.
+- Chữ hoặc URL không có chữ số (`Login`, tên client, `redirect_uri`), số lấy từ trang (`id=100236`, lần sau có thể là
+  dòng khác) và, ở field khác tên, mọi giá trị không giống token (ngày, phiên bản) là **LOW**: vẫn liệt kê nhưng không tick, không tự áp.
+- Cookie được cấp lại ở response sau (`laravel_session`, `XSRF-TOKEN` xoay) có extract rule riêng cho từng lần (`{{laravel_session2}}`), không còn bị coi là xung đột.
+- Chưa đọc: response UpdatePanel của ASP.NET, field gửi trong form multipart, giá trị nằm trong link (`<a href>`), trong JavaScript, trong
   `<select>`/`<textarea>`, field đứng sau một thuộc tính có chứa `<` hoặc `>`, giá trị có khoảng trắng hoặc xuống dòng, và phần trang sau 2 MB đầu. Giá trị dài tối đa 256 K ký tự.
 
 ## 4. Hai cookie hoặc nhiều cookie

@@ -22,6 +22,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -57,6 +58,7 @@ public final class ValueCorrelationService {
     /** SAMLResponse and ASP.NET __VIEWSTATE are routinely tens of KB, so page values may be longer. */
     private static final int MAX_PAGE_VALUE_CHARS = 262_144;
     private static final Pattern PLAIN_NAME = Pattern.compile("[A-Za-z0-9_-]+");
+    private static final int MAX_ANCHOR_CHARS = 1_000;
     private static final Pattern LOCATION_SEPARATOR = Pattern.compile("[?&#]");
     private static final Pattern JWT = Pattern.compile("eyJ[A-Za-z0-9_-]+\\.eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]*");
     private static final Pattern UUID_SHAPE = Pattern.compile(
@@ -167,7 +169,8 @@ public final class ValueCorrelationService {
                 Match page = sameName == null ? match(location, List.of(pageCandidates))
                         : new Match(location.value(), sameName);
                 // A page that only repeats what an earlier request sent is not the origin of the value.
-                if (page != null && (match == null || !page.source().echoed())) {
+                // Nor does a doubtful one (a row id) hide the request where the user can edit it.
+                if (page != null && (match == null || !page.source().echoed() && doubt(page, location) == null)) {
                     match = page;
                 }
             }
@@ -199,8 +202,8 @@ public final class ValueCorrelationService {
                     && match.value().chars().noneMatch(Character::isDigit)) {
                 confidence = SuggestionConfidence.LOW;
             }
-            if (source.where() != null && (looksConstant(match.value(), location.name().equalsIgnoreCase(source.variable()))
-                    || shortNumber(match.value()) && !location.name().equalsIgnoreCase(source.variable()))) {
+            String doubt = doubt(match, location);
+            if (doubt != null) {
                 confidence = SuggestionConfidence.LOW;
             }
             suggestions.add(new CorrelationSuggestion(
@@ -212,7 +215,7 @@ public final class ValueCorrelationService {
                     location.description(),
                     preview(match.value()),
                     confidence,
-                    reason(source, match.value())));
+                    reason(source, match.value()) + (doubt == null ? "" : "; not ticked: " + doubt)));
         }
         suggestions.sort((left, right) -> Integer.compare(left.confidence().ordinal(), right.confidence().ordinal()));
         return List.copyOf(suggestions);
@@ -333,13 +336,16 @@ public final class ValueCorrelationService {
                            Map<String, ResponseValue> values) {
         Map<String, HtmlFields.Field> sameName = new LinkedHashMap<>();
         Map<String, HtmlFields.Field> anyName = new LinkedHashMap<>();
-        Map<String, HtmlFields.Field> firstByName = new HashMap<>();
-        Set<String> severalForms = new HashSet<>();
+        Map<Map<String, String>, List<Anchor>> anchorsByForm = new IdentityHashMap<>();
+        Map<FieldAnchor, HtmlFields.Field> holders = new HashMap<>();
+        Set<FieldAnchor> ambiguous = new HashSet<>();
         HtmlFields.scan(body, field -> {
-            String fieldKey = fieldKey(field);
-            HtmlFields.Field first = firstByName.putIfAbsent(fieldKey, field);
-            if (first != null && first.form() != field.form() && !first.value().equals(field.value())) {
-                severalForms.add(fieldKey);
+            for (Anchor anchor : anchorsByForm.computeIfAbsent(field.form(), ValueCorrelationService::anchors)) {
+                FieldAnchor key = new FieldAnchor(fieldKey(field), anchor.attribute(), anchor.key());
+                HtmlFields.Field other = holders.putIfAbsent(key, field);
+                if (other != null && other.form() != field.form() && !other.value().equals(field.value())) {
+                    ambiguous.add(key);
+                }
             }
             String value = decoded(field, field.value());
             if (wanted.test(value)) {
@@ -351,20 +357,20 @@ public final class ValueCorrelationService {
                 }
             }
         });
-        sameName.values().forEach(field -> addField(field, severalForms, response, true, values));
+        sameName.values().forEach(field -> addField(field, ambiguous, response, true, values));
         anyName.forEach((value, field) -> {
             if (!values.containsKey(value)) {
-                addField(field, severalForms, response, false, values);
+                addField(field, ambiguous, response, false, values);
             }
         });
     }
 
-    private void addField(HtmlFields.Field field, Set<String> severalForms, HttpMessageSnapshot response, boolean sameName,
+    private void addField(HtmlFields.Field field, Set<FieldAnchor> ambiguous, HttpMessageSnapshot response, boolean sameName,
                           Map<String, ResponseValue> values) {
         String value = decoded(field, field.value());
         String name = decoded(field, field.name());
         String where = (field.tag().equals("form") ? "form action parameter" : "HTML " + field.tag()) + " '" + name + "'";
-        for (ExtractRule rule : fieldRules(field, severalForms.contains(fieldKey(field)))) {
+        for (ExtractRule rule : fieldRules(field, ambiguous)) {
             if (extractsExactly(rule, response, value)) {
                 ResponseValue found = new ResponseValue(value, name, rule, where);
                 if (sameName) {
@@ -385,15 +391,31 @@ public final class ValueCorrelationService {
         return field.tag() + " " + field.name().toLowerCase(Locale.ROOT);
     }
 
+    /** The ways to say where a field is, widest first: anywhere in the page, then the form's action path, id and name. */
+    private static List<Anchor> anchors(Map<String, String> form) {
+        List<Anchor> anchors = new ArrayList<>(List.of(new Anchor("", "", "")));
+        for (String key : List.of("action", "id", "name")) {
+            // The query of an action often holds per-visit values, so only its path identifies the form.
+            String text = form.getOrDefault(key, "");
+            if (key.equals("action")) {
+                text = text.split("[?#;]", 2)[0];
+            }
+            if (!text.isBlank() && text.length() <= MAX_ANCHOR_CHARS) {
+                anchors.add(new Anchor(key, text, text.toLowerCase(Locale.ROOT))); // the rules ignore case
+            }
+        }
+        return anchors;
+    }
+
     /**
      * Rules that read a field by its name whatever the attribute order and quotes. A name that several forms use with
-     * different values is only read inside the form with this action, id or name: anywhere in the page, a later
-     * response without the right form would silently yield the other form's value.
+     * different values is only read inside its own form, found by the first of action, id and name that no other of
+     * those forms has: otherwise a later response would silently yield the other form's value.
      *
      * <p>Every part stops at the next {@code <} or {@code >} and the walk through a form is possessive, so a scan
      * reads each character a fixed number of times and never overflows the stack.</p>
      */
-    private static List<ExtractRule> fieldRules(HtmlFields.Field field, boolean severalForms) {
+    private static List<ExtractRule> fieldRules(HtmlFields.Field field, Set<FieldAnchor> ambiguous) {
         boolean parameter = field.tag().equals("form");
         // Followed by '&#' the value would go on with an entity: no match is better than half a value.
         String action = "[^<>]*?\\saction\\s*+=\\s*+[\"']?[^\"'<>\\s]*?[?&;#]" + literal(field.name())
@@ -401,25 +423,25 @@ public final class ValueCorrelationService {
         String named = "<" + field.tag() + "\\b(?=" + attribute("name", field.name()) + "[\"'\\s/>])";
         String value = "[^<>]*?\\s" + HtmlFields.Field.valueAttribute(field.tag())
                 + "\\s*+=\\s*+([\"']?)([^\"'<>]+?)\\1(?=\\s|/?>)";
-        if (!severalForms) {
+        List<Anchor> usable = anchors(field.form()).stream()
+                .filter(anchor -> !ambiguous.contains(new FieldAnchor(fieldKey(field), anchor.attribute(), anchor.key())))
+                .toList();
+        if (!usable.isEmpty() && usable.getFirst().attribute().isEmpty()) {
             return List.of(parameter
                     ? responseRegex("(?i)<form\\b" + action, 1, ExtractRule.RegexSource.BODY, "urldecode")
                     : responseRegex("(?i)" + named + value, 2, ExtractRule.RegexSource.BODY, "htmlDecode"));
         }
         List<ExtractRule> rules = new ArrayList<>();
-        for (String key : List.of("action", "id", "name")) {
-            // The query of an action often holds per-visit values, so only its path identifies the form.
-            String anchor = field.form().getOrDefault(key, "");
-            if (key.equals("action")) {
-                anchor = anchor.split("[?#;]", 2)[0];
-            }
-            if (!anchor.isBlank()) {
-                String form = "(?i)<form\\b(?=" + attribute(key, anchor) + "[\"'\\s>?#;])";
-                rules.add(parameter
-                        ? responseRegex(form + action, 1, ExtractRule.RegexSource.BODY, "urldecode")
-                        : responseRegex(form + "(?:(?!</?form\\b|" + named + ")[\\s\\S])*+<" + field.tag() + "\\b" + value,
-                        2, ExtractRule.RegexSource.BODY, "htmlDecode"));
-            }
+        for (Anchor anchor : usable) {
+            // Quoted, a blank does not end the value: name="login" is not name="login help".
+            String text = literal(anchor.text());
+            String query = anchor.attribute().equals("action") ? "?#;" : "";
+            String form = "(?i)<form\\b(?=[^<>]*?\\s" + anchor.attribute() + "\\s*+=\\s*+(?:[\"']" + text + "[\"'" + query + "]|"
+                    + text + "[\\s>" + query + "]))";
+            rules.add(parameter
+                    ? responseRegex(form + action, 1, ExtractRule.RegexSource.BODY, "urldecode")
+                    : responseRegex(form + "(?:(?!</?form\\b|" + named + ")[\\s\\S])*+<" + field.tag() + "\\b" + value,
+                    2, ExtractRule.RegexSource.BODY, "htmlDecode"));
         }
         return rules;
     }
@@ -739,9 +761,40 @@ public final class ValueCorrelationService {
                 || value.equals(value.toLowerCase(Locale.ROOT)) || value.equals(value.toUpperCase(Locale.ROOT)));
     }
 
-    /** Pages are full of small numbers (page sizes, years, prices); under another name they are coincidences. */
-    private static boolean shortNumber(String value) {
-        return value.length() < 8 && value.chars().allMatch(Character::isDigit);
+    /**
+     * Why a value of a page or redirect must not be applied unless the user ticks it, or null. A number in a page is
+     * often a row id: once the list changes, the rule would act on another object. Under another name only a token-like
+     * value counts, also once it is extracted; a decoded cookie always goes to another name.
+     */
+    private static String doubt(Match match, RequestValue location) {
+        ValueSource source = match.source();
+        String value = match.value();
+        ExtractRule rule = source.newRule() != null ? source.newRule() : source.step().extractRules().stream()
+                .filter(existing -> existing.targetVariableName().equals(source.variable())).findFirst().orElse(null);
+        if (rule == null || rule.sourceSide() == ExtractRule.SourceSide.REQUEST
+                || source.where() == null && (source.newRule() != null || rule.extractorType() != ExtractorType.REGEX)) {
+            return null;
+        }
+        boolean sameName = source.newRule() != null ? location.name().equalsIgnoreCase(source.variable())
+                : withoutSuffix(location.name()).equalsIgnoreCase(withoutSuffix(source.variable()));
+        if (source.newRule() != null) {
+            if (looksConstant(value, sameName)) {
+                return "it looks like a fixed word";
+            }
+            if (rule.extractorType() == ExtractorType.COOKIE) {
+                return null;
+            }
+            if (rule.regexSource() == ExtractRule.RegexSource.BODY && value.chars().allMatch(Character::isDigit)) {
+                return "a number read from a page may belong to another row next time";
+            }
+        }
+        return sameName || confidence(value, false) == SuggestionConfidence.HIGH ? null
+                : "the page has it under another name and it does not look like a token";
+    }
+
+    /** A name as {@link #uniqueName} spells it, without the number that tells later extractors apart. */
+    private static String withoutSuffix(String name) {
+        return name.replaceAll("[^A-Za-z0-9_-]", "_").replaceFirst("(?<=\\D)\\d+$", "");
     }
 
     private static String reason(ValueSource source, String value) {
@@ -911,6 +964,13 @@ public final class ValueCorrelationService {
         boolean fromRequest() {
             return newRule != null && newRule.sourceSide() == ExtractRule.SourceSide.REQUEST;
         }
+    }
+
+    /** Attribute of a form that tells it apart ({@code key} = text in lower case); empty for "anywhere in the page". */
+    private record Anchor(String attribute, String text, String key) {
+    }
+
+    private record FieldAnchor(String field, String attribute, String key) {
     }
 
     private record ResponseValue(String value, String suggestedName, ExtractRule rule, String where) {

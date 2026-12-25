@@ -174,12 +174,18 @@ public final class FlowRuleAutoApplier {
         return null;
     }
 
-    /** The next page's copy of a form field ({@code __VIEWSTATE2} after {@code __VIEWSTATE}): each page has its own value. */
+    /**
+     * The next page's copy of a form field ({@code __VIEWSTATE2} after {@code __VIEWSTATE}), or the same cookie issued
+     * again: each response has its own value. Both follow the capture, so a fresh token never goes with a stale cookie.
+     */
     private static boolean rereadsField(FlowDefinition flow, CorrelationSuggestion suggestion, String variable) {
-        return readsPage(suggestion.newExtractRule()) && flow.steps().stream()
+        ExtractRule next = suggestion.newExtractRule();
+        return next.sourceSide() == ExtractRule.SourceSide.RESPONSE && flow.steps().stream()
                 .filter(step -> !step.id().equals(suggestion.producerStepId()))
                 .flatMap(step -> step.extractRules().stream())
-                .anyMatch(rule -> key(rule).equals(variable.toLowerCase(Locale.ROOT)) && readsPage(rule));
+                .anyMatch(rule -> key(rule).equals(variable.toLowerCase(Locale.ROOT)) && (readsPage(next) && readsPage(rule)
+                        || next.extractorType() == ExtractRule.ExtractorType.COOKIE && rule.extractorType() == next.extractorType()
+                        && rule.sourceSelector().equals(next.sourceSelector())));
     }
 
     private static boolean readsPage(ExtractRule rule) {
