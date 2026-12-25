@@ -4,13 +4,30 @@ import burp.api.montoya.http.message.HttpRequestResponse;
 import burp.api.montoya.http.message.requests.HttpRequest;
 import burp.api.montoya.ui.contextmenu.ContextMenuEvent;
 import burp.api.montoya.ui.contextmenu.MessageEditorHttpRequestResponse;
+import dev.nquangit.corestra.access.repository.InMemoryAccessRepository;
+import dev.nquangit.corestra.auth.AuthProfile;
+import dev.nquangit.corestra.auth.AuthState;
+import dev.nquangit.corestra.auth.runtime.AuthInjectionRuleRenderer;
+import dev.nquangit.corestra.auth.runtime.AuthManager;
+import dev.nquangit.corestra.auth.runtime.AuthRuleEvaluator;
+import dev.nquangit.corestra.flow.execution.TestFlowEngineFactory;
+import dev.nquangit.corestra.http.extract.ExtractionService;
+import dev.nquangit.corestra.session.SessionManager;
+import dev.nquangit.corestra.session.SessionProfileRepository;
+import dev.nquangit.corestra.ui.session.TakeSessionDialog;
 import org.junit.jupiter.api.Test;
 
+import javax.swing.JMenu;
+import javax.swing.JMenuItem;
+
 import java.lang.reflect.Proxy;
+import java.time.Clock;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -58,6 +75,25 @@ class CorestraContextMenuProviderTest {
         ContextMenuEvent event = event(null, List.of());
 
         assertTrue(CorestraContextMenuProvider.collectRequestResponses(event).isEmpty());
+    }
+
+    @Test
+    void takeSessionNeedsOneRequestAndSomebodyToTakeItFor() {
+        InMemoryAccessRepository access = new InMemoryAccessRepository();
+        AuthManager auth = new AuthManager(access, (flow, actor, provider, env, purpose, mode) -> null, new AuthRuleEvaluator(), Clock.systemUTC());
+        SessionManager sessions = new SessionManager(new SessionProfileRepository(), List::of,
+                TestFlowEngineFactory.withHttpClient(request -> null), new ExtractionService(), Clock.systemUTC(), access, auth,
+                new AuthInjectionRuleRenderer());
+        var dialog = new TakeSessionDialog(sessions, auth, access::authProfiles, access::authProvider, List::of, () -> { });
+        List<HttpRequestResponse> one = List.of(pair(stubRequest()));
+
+        JMenuItem nobody = CorestraContextMenuProvider.takeSessionMenu(dialog, one, null);
+        assertFalse(nobody.isEnabled());
+        assertTrue(nobody.getToolTipText().contains("No Auth Profile"));
+
+        access.saveAuthProfile(new AuthProfile("a", "Alice", "USER", AuthProfile.MANUAL_PROVIDER_ID, Map.of(), AuthState.empty(), true));
+        assertEquals("Alice  —  Manual", ((JMenu) CorestraContextMenuProvider.takeSessionMenu(dialog, one, null)).getItem(0).getText());
+        assertFalse(CorestraContextMenuProvider.takeSessionMenu(dialog, List.of(one.getFirst(), one.getFirst()), null).isEnabled());
     }
 
     // ── proxy-based Montoya fakes ──────────────────────────────────────────────

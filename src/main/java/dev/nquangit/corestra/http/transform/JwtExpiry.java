@@ -100,16 +100,34 @@ public final class JwtExpiry {
                 : Math.min(currentExpiresAt, jwtRefreshAt.getAsLong());
     }
 
-    private static OptionalLong refreshAt(String rawValue, long nowMillis) {
-        if (rawValue == null) {
+    /** The {@code exp} of a JWT (a {@code Bearer } prefix is ignored) in epoch milliseconds; empty for any other value. */
+    public static OptionalLong expiresAt(String rawValue) {
+        try {
+            JsonNode payload = payload(rawValue);
+            return payload == null ? OptionalLong.empty() : expMillis(payload);
+        } catch (RuntimeException malformed) {
             return OptionalLong.empty();
+        }
+    }
+
+    private static OptionalLong expMillis(JsonNode payload) {
+        double exp = payload.get("exp").asDouble();
+        double expMillis = exp * 1_000D;
+        return exp <= 0D || !Double.isFinite(expMillis) || expMillis > Long.MAX_VALUE
+                ? OptionalLong.empty() : OptionalLong.of((long) expMillis);
+    }
+
+    /** The payload of a JWT that has a numeric {@code exp}, or null. */
+    private static JsonNode payload(String rawValue) {
+        if (rawValue == null) {
+            return null;
         }
         String token = rawValue.strip();
         if (token.regionMatches(true, 0, "Bearer ", 0, "Bearer ".length())) {
             token = token.substring("Bearer ".length()).strip();
         }
         if (token.isEmpty() || token.length() > MAX_VALUE_LENGTH || !JWT.matcher(token).matches()) {
-            return OptionalLong.empty();
+            return null;
         }
 
         JsonNode header = jsonPart(token, 0);
@@ -118,15 +136,17 @@ public final class JwtExpiry {
         JsonNode expiration = payload.get("exp");
         if (!header.isObject() || algorithm == null || !algorithm.isTextual()
                 || !payload.isObject() || expiration == null || !expiration.isNumber()) {
-            return OptionalLong.empty();
+            return null;
         }
+        return payload;
+    }
 
-        double exp = expiration.asDouble();
-        double expMillis = exp * 1_000D;
-        if (exp <= 0D || !Double.isFinite(expMillis) || expMillis > Long.MAX_VALUE) {
-            return OptionalLong.empty();
-        }
-        long expiry = (long) expMillis;
+    private static OptionalLong refreshAt(String rawValue, long nowMillis) {
+        JsonNode payload = payload(rawValue);
+        OptionalLong expires = payload == null ? OptionalLong.empty() : expMillis(payload);
+        if (expires.isEmpty()) return expires;
+        double exp = payload.get("exp").asDouble();
+        long expiry = expires.getAsLong();
         JsonNode issuedAt = payload.get("iat");
         if (issuedAt != null && issuedAt.isNumber()) {
             double iat = issuedAt.asDouble();

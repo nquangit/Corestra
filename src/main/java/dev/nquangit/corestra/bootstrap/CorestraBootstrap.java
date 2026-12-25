@@ -647,6 +647,9 @@ public final class CorestraBootstrap {
                 hotkeys::current, sessionHeaders, sessionManager::profilesAnonymousLast, sessionManager::authProfilesInUse,
                 sessionManager::requestTemplateValues);
         contextMenu.setActorTests(actorTests);
+        contextMenu.setTakeSession(new dev.nquangit.corestra.ui.session.TakeSessionDialog(sessionManager, authManager,
+                accessUiController::activeAuthProfiles, accessUiController::authProvider, controller::flows,
+                authenticationPanel::authStateChanged));
         api.userInterface().registerContextMenuItemsProvider(contextMenu);
 
         // Session-handling integration: run opted-in prerequisite flows before Burp's request.

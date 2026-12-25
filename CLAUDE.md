@@ -190,6 +190,13 @@ everything and registers tabs, context menus, the session-handling action and HT
 - Auto Trigger session source: `StepTriggerRule.sessionProviderId` (blank = the applied Session profile, `inheritsProfileSession()`); set = the
   request's own session, read by `integration.RequestSessionCapture` (provider injection rules run backwards: values + `auth.*` variables, every
   missing field in one `SessionBindingException`) and pinned by `SessionFlowBindingService.bindRequestSession` (rules with values in run metadata, no `SessionManager`).
+- **Take session for ▸ user** (Burp menu, one HTTP request; `ui.session.TakeSessionDialog`, `CorestraContextMenuProvider.setTakeSession`): `integration.SessionTake.read`
+  = `RequestSessionCapture.field` per enabled provider rule + the headers/cookies the profile stores → values (new/current/read from), `problems` (any = nothing
+  stored: missing field, other shape, two values, a rule without a way back whose `auth.*` value is not stored), warnings (another profile's value, expired JWT, same
+  values, TTL 0), notes; one confirm (read again on OK, shown again when it changed) → `SessionManager.takeSession` → `AuthManager.takeSession` (counts as a login: epoch + generation advance, backoff/health
+  cleared, live-extract values dropped, the rest kept). `AuthManager.neverLogsIn(provider)` (no login or refresh flow and no keep-alive or validate the policy
+  runs): the provider TTL is not applied (JWT `exp` or 0 = until replaced), stored values are used without a login, an expired one = `takeAgainProblem` (no login try, no backoff) and a
+  matched failure rule warns once per session (state kept: a 401 may be a correct denial).
 - **Shadow replay** (`shadow`, rail view `ui.shadow.ShadowPanel`, Autorize-style, off by default, settings `ProjectSettings.shadow`
   = `ShadowConfig`): `ShadowHttpHandler` is registered **last** among live handlers (notes chosen-tool message ids on the request
   side, skips Corestra-origin; response side → `ShadowDecider.skipReason` (tool, method, Burp scope or host list, static assets)

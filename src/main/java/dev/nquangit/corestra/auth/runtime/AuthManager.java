@@ -84,6 +84,8 @@ public final class AuthManager {
         }
         String archived = accessRepository.archivedReason(initialProfile);
         if (!archived.isEmpty()) return AuthEnsureResult.failed(normalizedId, archived, Optional.of(initialProfile), List.of());
+        Optional<String> ended = takeAgainProblem(normalizedId);
+        if (ended.isPresent()) return AuthEnsureResult.failed(normalizedId, ended.get(), Optional.of(initialProfile), List.of());
         if (isManual(initialProfile)) {
             return AuthEnsureResult.success(normalizedId, AuthEnsureStatus.MANUAL,
                     "Manual auth profile", initialProfile, List.of());
@@ -100,6 +102,11 @@ public final class AuthManager {
                     "Auth provider is disabled: " + initialProvider.name(),
                     Optional.of(initialProfile),
                     List.of());
+        }
+        if (neverLogsIn(initialProvider) && initialProvider.fallbackPolicy() != AuthFallbackPolicy.MANUAL_ONLY
+                && holdsValues(initialProfile.state())) {
+            return AuthEnsureResult.success(normalizedId, AuthEnsureStatus.VALID,
+                    "The stored session is used until it expires or the target refuses it", initialProfile, List.of());
         }
         if (stateFresh(initialProfile.state()) && !initialProvider.keepAlive().enabled()) {
             return AuthEnsureResult.success(normalizedId, AuthEnsureStatus.VALID,
@@ -254,6 +261,11 @@ public final class AuthManager {
                     evaluation.reason(), updated, evaluation.warnings());
         }
         if (evaluation.outcome() == AuthKeepAliveEvaluator.Outcome.EXPIRED) {
+            if (!canLogIn(provider)) { // no policy can bring another one
+                recordBackoff(profile, provider, true);
+                return AuthEnsureResult.failed(profile.id(), "Session expired: " + evaluation.reason() + "; " + TAKE_AGAIN,
+                        Optional.of(profile), evaluation.warnings());
+            }
             return authenticateForMaintenance(profile, provider, env, mode);
         }
         return deferred(profile, recordBackoff(profile, provider), evaluation.reason(), evaluation.warnings());
@@ -309,7 +321,8 @@ public final class AuthManager {
         long seconds = Math.max(0, (backoff.nextAttemptAt() - clock.millis() + 999) / 1_000);
         if (backoff.authenticationFailed() || !hasAcquiredState(profile.state())) {
             return AuthEnsureResult.failed(profile.id(), reason + "; retry in " + seconds
-                    + "s. Authentication has not been established.", Optional.of(profile), warnings);
+                    + "s. Authentication has not been established." + accessRepository.authProvider(profile.providerId())
+                    .filter(provider -> !canLogIn(provider)).map(provider -> " To replace the session, " + TAKE_AGAIN).orElse(""), Optional.of(profile), warnings);
         }
         return AuthEnsureResult.success(profile.id(), AuthEnsureStatus.DEFERRED,
                 reason + "; retry in " + seconds + "s. Existing auth state is unchanged.", profile, warnings);
@@ -423,6 +436,122 @@ public final class AuthManager {
         } finally {
             lock.unlock();
         }
+    }
+
+    /** What to do when no flow can bring a new session. */
+    private static final String TAKE_AGAIN = "log in with the browser, then right-click a request it sent > Corestra > Take session for";
+
+    /**
+     * Whether nothing ever authenticates this provider's users: no login or refresh flow, and no other flow its policy
+     * would run on an expired session. Their session is brought by hand, so the provider's TTL (when to log in again)
+     * says nothing.
+     */
+    public static boolean neverLogsIn(AuthProvider provider) {
+        return !canLogIn(provider) && !renews(provider);
+    }
+
+    /** Whether a flow of {@code provider} can bring a new session at all: by policy, on a lost session, or run by hand. */
+    public static boolean canLogIn(AuthProvider provider) {
+        return !(provider.loginFlowId() + provider.refreshFlowId()).isBlank();
+    }
+
+    /** Whether a flow of {@code provider} renews or checks the session by itself once it expired. */
+    public static boolean renews(AuthProvider provider) {
+        return provider.keepAlive().enabled() || switch (provider.fallbackPolicy()) {
+            case MANUAL_ONLY -> false;
+            case LOGIN_ONLY -> !provider.loginFlowId().isBlank();
+            case REFRESH_THEN_LOGIN -> !(provider.loginFlowId() + provider.refreshFlowId()).isBlank();
+            case VALIDATE_THEN_REFRESH_THEN_LOGIN ->
+                    !(provider.loginFlowId() + provider.refreshFlowId() + provider.validateFlowId()).isBlank();
+        };
+    }
+
+    private static boolean holdsValues(AuthState state) {
+        return !state.variables().isEmpty() || !state.headers().isEmpty() || !state.cookies().isEmpty();
+    }
+
+    /** Why the stored session of a user nothing can log in must be brought again: it expired. Empty while it is usable. */
+    public Optional<String> takeAgainProblem(String authProfileId) {
+        AuthProfile profile = accessRepository.authProfile(authProfileId).orElse(null);
+        if (profile == null || profile.anonymous() || !holdsValues(profile.state())) return Optional.empty();
+        long expiresAt = profile.state().expiresAtEpochMillis();
+        if (expiresAt <= 0L || expiresAt > clock.millis()) return Optional.empty();
+        AuthProvider provider = accessRepository.authProvider(profile.providerId()).orElse(null);
+        if (!isManual(profile) && (provider == null || !provider.enabled() || !neverLogsIn(provider))) return Optional.empty();
+        return Optional.of("the session of '" + profile.name() + "' expired at " + java.time.format.DateTimeFormatter
+                .ofPattern("yyyy-MM-dd HH:mm").withZone(java.time.ZoneId.systemDefault()).format(java.time.Instant.ofEpochMilli(expiresAt))
+                + " and " + (isManual(profile) ? "a manual Auth Profile" : "Auth Provider '" + provider.name() + "'")
+                + " cannot log in: " + TAKE_AGAIN);
+    }
+
+    /** What to do when the target refuses the session of a user nothing can log in; empty when a flow can. */
+    public Optional<String> takeAgainHint(String authProfileId) {
+        return accessRepository.authProfile(authProfileId).filter(profile -> !isManual(profile))
+                .flatMap(profile -> accessRepository.authProvider(profile.providerId())).filter(provider -> !canLogIn(provider))
+                .map(provider -> "Auth Provider '" + provider.name() + "' cannot log in: " + TAKE_AGAIN);
+    }
+
+    private static List<String> withTakeAgain(AuthProvider provider, List<String> messages) {
+        if (!provider.loginFlowId().isBlank()) return messages;
+        List<String> all = new ArrayList<>(messages);
+        all.add(TAKE_AGAIN);
+        return all;
+    }
+
+    /**
+     * Stores a session the user logged in elsewhere (read from one of its requests) as this actor's current one, under
+     * the actor lock. It counts as a login: the {@link #authenticationEpoch epoch} advances, keep-alive backoff ends.
+     *
+     * @param taken the values read; its expiry and update time are not used
+     * @param source where they were read, for "why did authentication change"
+     * @return the actor after the change, or empty when it does not exist
+     */
+    public Optional<AuthProfile> takeSession(String authProfileId, AuthState taken, String source) {
+        String id = normalizeRequiredText(authProfileId, "authProfileId");
+        ReentrantLock lock = locksByProfileId.computeIfAbsent(id, ignored -> new ReentrantLock());
+        lock.lock();
+        try {
+            AuthProfile profile = accessRepository.authProfile(id).orElse(null);
+            if (profile == null) return Optional.empty();
+            AuthProvider provider = accessRepository.authProvider(profile.providerId()).orElse(null);
+            authenticationEpochs.computeIfAbsent(id, ignored -> new AtomicLong()).incrementAndGet();
+            lastAuthentications.put(id, new dev.nquangit.corestra.session.AuthChangeCause(
+                    "session taken from " + source, LogTrace.current(), clock.millis()));
+            keepAliveBackoffs.remove(id);
+            return updateState(id, old -> afterTaking(old, taken, provider));
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * {@code old} once {@code taken} replaced its values. Like a login, values live extraction read in the old session
+     * are dropped and anything else the request did not carry is kept. {@code provider} is null for a manual profile.
+     */
+    public AuthState afterTaking(AuthState old, AuthState taken, AuthProvider provider) {
+        LinkedHashMap<String, String> variables = new LinkedHashMap<>(old.variables());
+        if (provider != null) variables.keySet().removeAll(provider.liveExtractKeys());
+        variables.putAll(taken.variables());
+        LinkedHashMap<String, String> headers = new LinkedHashMap<>(old.headers());
+        headers.putAll(taken.headers());
+        LinkedHashMap<String, String> cookies = new LinkedHashMap<>(old.cookies());
+        cookies.putAll(taken.cookies());
+        return new AuthState(variables, headers, cookies, takenExpiry(taken, provider), clock.millis());
+    }
+
+    /** The provider's TTL when a flow renews the session afterwards, never past a JWT's {@code exp}; 0 = not known. */
+    public long takenExpiry(AuthState taken, AuthProvider provider) {
+        boolean renewed = provider != null && renews(provider);
+        long expiresAt = renewed ? resolvedExpiresAt(Map.of(), provider.stateTtlSeconds()) : 0L;
+        if (!JwtExpiry.enabled() || (renewed && expiresAt == 0L)) return expiresAt; // TTL 0 = log in every time
+        List<String> values = new ArrayList<>(taken.headers().values());
+        values.addAll(taken.cookies().values());
+        if (provider != null) values.addAll(JwtExpiry.referencedValues(taken.variables(), enabledTemplates(provider)));
+        return JwtExpiry.combine(expiresAt, JwtExpiry.refreshAt(values, clock.millis()));
+    }
+
+    private static List<String> enabledTemplates(AuthProvider provider) {
+        return provider.injectionRules().stream().filter(rule -> rule.enabled()).map(rule -> rule.valueTemplate()).toList();
     }
 
     /** Why {@link #run} cannot run {@code purpose} for this actor now, or empty when it can. */
@@ -675,8 +804,7 @@ public final class AuthManager {
             return AuthEnsureResult.success(profile.id(), AuthEnsureStatus.REFRESHED,
                     refresh.reason(), updated, refresh.warnings());
         }
-        return AuthEnsureResult.failed(profile.id(), String.join("; ", messages),
-                Optional.of(profile), combined(priorMessages, refresh.warnings()));
+        return AuthEnsureResult.failed(profile.id(), String.join("; ", withTakeAgain(provider, messages)), Optional.of(profile), combined(priorMessages, refresh.warnings()));
     }
 
     private AuthEnsureResult login(
@@ -693,7 +821,7 @@ public final class AuthManager {
             return AuthEnsureResult.success(profile.id(), AuthEnsureStatus.LOGGED_IN,
                     login.reason(), updated, combined(priorMessages, login.warnings()));
         }
-        return AuthEnsureResult.failed(profile.id(), String.join("; ", messages),
+        return AuthEnsureResult.failed(profile.id(), String.join("; ", withTakeAgain(provider, messages)),
                 Optional.of(profile), combined(priorMessages, login.warnings()));
     }
 
@@ -764,13 +892,12 @@ public final class AuthManager {
         LinkedHashMap<String, String> variables = new LinkedHashMap<>(oldState.variables());
         Map<String, String> extracted = AuthState.normalizeVariables(runResult.extractedVariables());
         variables.putAll(extracted);
-        long expiresAt = resolvedExpiresAt(extracted, provider.stateTtlSeconds());
+        boolean byHand = neverLogsIn(provider); // only a validation gets here: its TTL would end a session nothing renews
+        long expiresAt = resolvedExpiresAt(extracted, byHand ? 0L : provider.stateTtlSeconds());
         // TTL 0 means "authenticate every target" here, so a JWT must never turn it into reuse.
-        if (JwtExpiry.enabled() && expiresAt > 0L) {
-            var templates = provider.injectionRules().stream().filter(rule -> rule.enabled())
-                    .map(rule -> rule.valueTemplate()).toList();
+        if (JwtExpiry.enabled() && (expiresAt > 0L || byHand)) {
             expiresAt = JwtExpiry.combine(expiresAt, JwtExpiry.refreshAt(
-                    JwtExpiry.referencedValues(variables, templates), clock.millis()));
+                    JwtExpiry.referencedValues(variables, enabledTemplates(provider)), clock.millis()));
         }
         AuthState updatedState = new AuthState(
                 variables,
