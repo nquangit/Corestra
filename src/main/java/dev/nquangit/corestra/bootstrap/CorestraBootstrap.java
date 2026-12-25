@@ -449,9 +449,8 @@ public final class CorestraBootstrap {
                         throw new IllegalStateException("Stop the active Access Testing plan before cleaning project data");
                     }
                     manualPanel.assertIdle();
-                    sessionManager.clearAllProfiles();
-                    manualPanel.clearWorkspace();
                 }, sessionSchedulerService);
+        projectPanel.configureCleanup(sessionManager::clearAllProfiles, manualPanel::clearWorkspace);
         projectPanel.configureManualWorkspace(manualController, () -> {
             if (accessUiController.isPlanRunning()) {
                 throw new IllegalStateException("Stop the active Access Testing plan before importing project data");
