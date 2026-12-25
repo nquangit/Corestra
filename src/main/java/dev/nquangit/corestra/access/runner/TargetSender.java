@@ -64,6 +64,7 @@ final class TargetSender {
                 && authProvider.enabled()
                 && !isManual(authProfile)
                 && authProvider.targetRetryPolicy() != AuthRetryPolicy.NO_RETRY
+                && AuthManager.canLogIn(authProvider) // nothing to retry with: the row keeps the target's answer
                 && targetAuthFailureDetector.isAuthFailure(
                         authProvider,
                         sent.response().statusCode(),

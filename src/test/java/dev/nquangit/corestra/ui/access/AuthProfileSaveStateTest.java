@@ -47,6 +47,37 @@ class AuthProfileSaveStateTest {
         assertEquals("Valid · expiry unknown", AuthProfilesPanel.authState(real, 1_000L).text());
     }
 
+    @Test
+    void aPastedValueDoesNotKeepTheOldValuesExpiry() {
+        AccessUiController controller = controller();
+        AuthProfile old = controller.saveAuthProfile("", withExpiry(Map.of("accessToken", "old"), 1_000L));
+        assertEquals(1_000L, controller.saveAuthProfile(old.id(), withExpiry(Map.of("accessToken", "old"), 1_000L)).state().expiresAtEpochMillis());
+        AuthProfile pasted = controller.saveAuthProfile(old.id(), withExpiry(Map.of("accessToken", "new"), 1_000L));
+        assertEquals(0L, pasted.state().expiresAtEpochMillis(), "the expiry belonged to the old value");
+        AuthProfile stale = controller.saveAuthProfile(old.id(), withExpiry(Map.of("accessToken", "newer"), 1_000L));
+        assertEquals(0L, stale.state().expiresAtEpochMillis(), "the drawer's expiry is not the user's: a session was taken while it was open");
+    }
+
+    @Test
+    void aNewProfileGetsItsJwtsExpiry() {
+        dev.nquangit.corestra.http.transform.JwtExpiry.setEnabled(true);
+        try {
+            long exp = System.currentTimeMillis() / 1_000 + 3_600;
+            var url = java.util.Base64.getUrlEncoder().withoutPadding();
+            String jwt = url.encodeToString("{\"alg\":\"HS256\"}".getBytes()) + "." + url.encodeToString(("{\"exp\":" + exp + "}").getBytes()) + ".s";
+            AuthProfile created = controller().saveAuthProfile("", new AuthProfileFormModel("Alice", "user", AuthProfile.MANUAL_PROVIDER_ID, true,
+                    Map.of(), Map.of(), Map.of("Authorization", "Bearer " + jwt), Map.of(), 0L, 0L, TotpReuse.PROJECT_DEFAULT));
+            assertEquals(exp * 1_000 - 30_000, created.state().expiresAtEpochMillis());
+        } finally {
+            dev.nquangit.corestra.http.transform.JwtExpiry.reset();
+        }
+    }
+
+    private static AuthProfileFormModel withExpiry(Map<String, String> variables, long expiresAt) {
+        return new AuthProfileFormModel("Alice", "user", AuthProfile.MANUAL_PROVIDER_ID, true, Map.of(), variables, Map.of(), Map.of(),
+                expiresAt, 42L, TotpReuse.PROJECT_DEFAULT);
+    }
+
     private static AuthProfileFormModel model(String name, Map<String, String> credentials, Map<String, String> variables,
                                               long lastUpdated) {
         return new AuthProfileFormModel(name, "user", "provider-1", true, credentials, variables, Map.of(), Map.of(),

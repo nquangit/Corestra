@@ -744,10 +744,33 @@ public final class SessionManager {
 
     /** The {@value #ACTOR_HEADER} value of a request, if it has one. */
     public static Optional<String> actorHeader(SessionTrafficContext context) {
-        String prefix = ACTOR_HEADER.toLowerCase(java.util.Locale.ROOT) + ":";
-        return context.headers().stream()
+        return headerValue(context.headers(), ACTOR_HEADER);
+    }
+
+    private static Optional<String> headerValue(List<String> headers, String name) {
+        String prefix = name.toLowerCase(java.util.Locale.ROOT) + ":";
+        return headers.stream()
                 .filter(line -> line.toLowerCase(java.util.Locale.ROOT).startsWith(prefix))
                 .map(line -> line.substring(prefix.length()).strip()).findFirst();
+    }
+
+    /**
+     * The user a request asks for ({@value #ACTOR_HEADER}, else a mapped PwnFox colour) when that is not
+     * {@code authProfileId}: "'Bob' (X-Corestra-User)". Corestra replaces such a request's session only when it is sent,
+     * so what an editor shows belongs to whoever was logged in when it was captured.
+     */
+    public Optional<String> otherUserNamed(String authProfileId, List<String> headers) {
+        Optional<String> named = headerValue(headers, ACTOR_HEADER);
+        if (named.isPresent()) {
+            List<String> own = new ArrayList<>();
+            if (accessRepository != null) accessRepository.authProfile(authProfileId).ifPresent(actor -> own.add(actorHeaderValue(actor.name())));
+            linkedProfileOf(authProfileId).ifPresent(profile -> own.add(actorHeaderValue(profile.name())));
+            return named.filter(name -> !own.contains(name)).map(name -> "'" + name + "' (" + ACTOR_HEADER + ")");
+        }
+        return headerValue(headers, PWNFOX_HEADER).map(colour -> colour.toLowerCase(java.util.Locale.ROOT))
+                .flatMap(colour -> Optional.ofNullable(pwnFoxColours.get().get(colour)).filter(id -> !id.equals(authProfileId))
+                        .flatMap(id -> accessRepository == null ? Optional.empty() : accessRepository.authProfile(id))
+                        .map(actor -> "'" + actor.name() + "' (PwnFox colour " + colour + ")"));
     }
 
     private static final String RESTORE_HINT = " (restore it in Authentication)";
@@ -979,6 +1002,12 @@ public final class SessionManager {
         return new Ensured(result.profile().orElseGet(SessionProfile::general), notReady);
     }
 
+    /** Whether the linked user's session is sent although its stored expiry passed ({@link AuthManager#sentPastExpiry}). */
+    public boolean sentPastExpiry(SessionProfile profile) {
+        return authManager != null && accessRepository != null && profile.usesLinkedAuthProfile()
+                && accessRepository.authProfile(profile.linkedAuthProfileId()).filter(authManager::sentPastExpiry).isPresent();
+    }
+
     /** Why a linked profile's user must not be used: their Auth Profile or its Auth Provider is archived or off. Blank otherwise. */
     private String offProblem(SessionProfile profile) {
         AuthProfile actor = !profile.usesLinkedAuthProfile() || accessRepository == null ? null
@@ -992,12 +1021,16 @@ public final class SessionManager {
                 .map(provider -> "Auth Provider '" + provider.name() + "' is off").orElse("");
     }
 
-    /** Whether the stored session is still valid by its expiry (linked: the actor's; an expiry of 0 never is). */
+    /**
+     * Whether the stored session may be sent without a login: still valid by its expiry (linked: the actor's; 0 = no
+     * expiry says nothing), or one that is used until it is replaced ({@link AuthManager#usedUntilReplaced}).
+     */
     private boolean usable(SessionProfile profile) {
         long now = clock.millis();
         if (!profile.usesLinkedAuthProfile()) return !profile.state().missingOrExpired(now);
         AuthProfile actor = accessRepository == null ? null : accessRepository.authProfile(profile.linkedAuthProfileId()).orElse(null);
-        return actor != null && (actor.manualAuth() || actor.state().expiresAtEpochMillis() > now);
+        return actor != null && (actor.manualAuth() || actor.state().expiresAtEpochMillis() > now
+                || authManager != null && authManager.usedUntilReplaced(actor));
     }
 
     /**
@@ -1264,6 +1297,9 @@ public final class SessionManager {
                             saved.usesLinkedAuthProfile() && authManager != null
                                     && authManager.takeAgainProblem(saved.linkedAuthProfileId()).isPresent()
                                     ? "State marked expired; matching requests stop until a session is taken again or the state is edited."
+                                    : saved.usesLinkedAuthProfile() && authManager != null
+                                    && accessRepository.authProfile(saved.linkedAuthProfileId()).filter(authManager::usedUntilReplaced).isPresent()
+                                    ? "State marked expired, but no flow logs this user in by itself: the session is still sent. Clear the state to stop using it."
                                     : "State marked expired; the next matching request authenticates again.", List.of()))
                     .orElseGet(() -> SessionAuthenticationResult.failed(profileId, "Session Profile not found (deleted)",
                             Optional.empty(), List.of()));
@@ -1301,7 +1337,8 @@ public final class SessionManager {
      * invalid or the state changed since {@code expectedUpdatedAt} (from {@link #stateSnapshot}). The next login or
      * extraction overwrites edited values as usual.
      *
-     * @param expiresAt new expiry, 0 = never
+     * @param expiresAt new expiry, 0 = never; left as it was with other values, it is worked out again when no flow
+     *                  renews the session ({@link AuthManager#editedExpiry}): see the returned profile
      */
     public SessionAuthenticationResult replaceState(String profileId, List<StateEntry> entries, long expiresAt,
                                                     long expectedUpdatedAt) {
@@ -1340,7 +1377,10 @@ public final class SessionManager {
                 if (problem.isPresent()) {
                     return SessionAuthenticationResult.failed(id, problem.get(), Optional.of(profile), List.of());
                 }
+                // an expiry that belonged to the old values was replaced
+                expiry = accessRepository.authProfile(profile.linkedAuthProfileId()).map(actor -> actor.state().expiresAtEpochMillis()).orElse(expiry);
             }
+            long stored = expiry;
             boolean[] stale = {false};
             Optional<SessionProfile> saved = repository.updateState(id, state -> {
                 if (!linked && state.lastUpdatedAtEpochMillis() != expectedUpdatedAt) {
@@ -1348,7 +1388,7 @@ public final class SessionManager {
                     return state;
                 }
                 return new SessionState(linked ? state.values() : bucket(buckets, StateEntry.Bucket.VALUE),
-                        state.lastAuthenticatedAtEpochMillis(), expiry, now);
+                        state.lastAuthenticatedAtEpochMillis(), stored, now);
             });
             if (stale[0]) {
                 return SessionAuthenticationResult.failed(id, "The state changed while you were editing it (login or"
@@ -1362,7 +1402,7 @@ public final class SessionManager {
             notifyProfileChanged(new SessionProfileChangeEvent(id, SessionProfileChangeType.STATE_UPDATED));
             CorestraLog.info(CorestraLog.Area.SESSION, profile.name(), "State of '" + profile.name() + "' edited by user",
                     CorestraLog.details("Keys", entries.stream().map(e -> e.bucket() + " " + e.key()).toList(),
-                            "Expires", expiry == 0L ? "never" : java.time.Instant.ofEpochMilli(expiry).toString()));
+                            "Expires", stored == 0L ? "never" : java.time.Instant.ofEpochMilli(stored).toString()));
             return SessionAuthenticationResult.succeeded(saved.get(), "State saved.", List.of());
         } finally {
             lock.unlock();
@@ -1585,6 +1625,7 @@ public final class SessionManager {
     }
 
     private SessionInjectionPlan boundPlan(SessionProfile profile, SessionTrafficContext context, AuthProfile actor, boolean binding) {
+        if (actor != null) authManager.warnPastExpiry(actor);
         ExistingSessionAssessment assessed = assessExistingSession(profile, context, actor, true, binding, false);
         ExistingSessionSnapshot snapshot = assessed.snapshot();
         if (snapshot == null) {
@@ -1654,7 +1695,8 @@ public final class SessionManager {
         long now = clock.millis();
         boolean expired = state.expiresAtEpochMillis() > 0L && state.expiresAtEpochMillis() <= now;
         boolean anonymous = actor != null && actor.anonymous(); // keeps no session: always ready
-        if (!anonymous && state.missingOrExpired(now) && (binding || hasAuthentication(profile) || !state.values().isEmpty())
+        boolean stillSent = expired && actor != null && authManager.sentPastExpiry(actor);
+        if (!anonymous && !stillSent && state.missingOrExpired(now) && (binding || hasAuthentication(profile) || !state.values().isEmpty())
                 && !(allowExpiredValues && expired && !state.values().isEmpty())) {
             return ExistingSessionAssessment.unavailable(state,
                     expired && !state.values().isEmpty() ? "expired" : "not logged in");
@@ -2463,7 +2505,9 @@ public final class SessionManager {
         AuthState beforeState = usesKeepAlive
                 ? accessRepository.authProfile(profile.linkedAuthProfileId()).map(AuthProfile::state).orElse(null)
                 : null;
-        boolean startsAuthentication = !usesKeepAlive && (mode != AuthRunMode.ON_DEMAND
+        boolean byPolicy = mode != AuthRunMode.LOGIN_ONLY && mode != AuthRunMode.REFRESH_ONLY; // the others run one named flow
+        boolean startsAuthentication = !usesKeepAlive && !(byPolicy && authManager.policyRunsNothing(profile.linkedAuthProfileId()))
+                && (mode != AuthRunMode.ON_DEMAND
                 // An empty marker over a valid actor (e.g. after an import) is only synchronized: no login runs.
                 || (profile.state().missingOrExpired(now) && !usable(profile)));
         if (startsAuthentication) {

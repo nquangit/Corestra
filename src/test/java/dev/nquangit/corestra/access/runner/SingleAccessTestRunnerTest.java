@@ -831,6 +831,28 @@ class SingleAccessTestRunnerTest {
     }
 
     @Test
+    void providerThatNeverLogsInKeepsTheRowsResult() {
+        CountingHttpClient httpClient = new CountingHttpClient(401);
+        AuthProvider provider = new AuthProvider("provider-1", "Provider", "", true, "", "", "",
+                List.of(headerRule("Authorization", "Bearer {{auth.accessToken}}")), List.of(), List.of(statusFailureRule(401)),
+                AuthFallbackPolicy.MANUAL_ONLY, AuthRetryPolicy.LOGIN_AND_RETRY_ONCE);
+        AuthProfile profile = configuredProfile(new AuthState(Map.of("accessToken", "taken"), Map.of(), Map.of(), 0, 1));
+        InMemoryAccessRepository repository = new InMemoryAccessRepository();
+        repository.saveAuthProvider(provider);
+        repository.saveAuthProfile(profile);
+        RecordingAuthFlowRunner flows = new RecordingAuthFlowRunner(
+                AuthFlowRunResult.executed(false, "no flow", 0, Map.of(), "", List.of()));
+
+        AccessRunResult result = runner(httpClient, authManager(repository, flows)).run(
+                testCase("template-1", "auth-1", "data-1", SetupConfig.none()), configuredWorkspace(provider, profile, true),
+                Map.of(), Map.of(), Map.of(), RenderMode.STRICT);
+
+        assertEquals(0, flows.count(), "there is no login to try");
+        assertEquals(RunStatus.COMPLETED, result.result().runStatus(), result.result().reason());
+        assertTrue(result.result().reason().contains("session invalid"), result.result().reason());
+    }
+
+    @Test
     void nonManualProviderEnsureAuthFailureDoesNotSendTargetRequest() {
         CountingHttpClient httpClient = new CountingHttpClient(403);
         InMemoryAccessRepository repository = new InMemoryAccessRepository();

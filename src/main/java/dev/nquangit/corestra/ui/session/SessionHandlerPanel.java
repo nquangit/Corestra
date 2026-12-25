@@ -670,7 +670,8 @@ public final class SessionHandlerPanel extends JPanel {
         never.setToolTipText("The values never expire");
         never.addActionListener(event -> setStateExpiry(0L));
         JButton now = StyledButton.ghost("Expire now");
-        now.setToolTipText("Keep the values but mark them expired: the next matching request authenticates again");
+        now.setToolTipText("Keep the values but mark them expired: the next matching request authenticates again (without a flow"
+                + " that logs in, they are still sent)");
         now.addActionListener(event -> setStateExpiry(System.currentTimeMillis()));
         JPanel expiry = flow(new JLabel("Expiry"), stateInfo, new JLabel("· expires in"), expirySeconds,
                 new JLabel("s"), setExpiry, never, now);
@@ -842,7 +843,10 @@ public final class SessionHandlerPanel extends JPanel {
                     if (result.succeeded()) {
                         undoSnapshot = undoing ? null : before;
                         undoProfileId = profile.id();
-                        setStatus(undoing ? "Edit undone." : "State saved. Undo reverts it.");
+                        long expiry = result.profile().map(saved -> saved.state().expiresAtEpochMillis()).orElse(expiresAt);
+                        setStatus(undoing ? "Edit undone." : (expiry == expiresAt ? "State saved." : "State saved. Expiry of the new values: "
+                                + (expiry == 0L ? "not known." : dev.nquangit.corestra.integration.SessionTake.time(expiry) + "."))
+                                + " Undo reverts it.");
                     } else {
                         setStatus("State not saved: " + result.reason());
                     }
@@ -1211,8 +1215,7 @@ public final class SessionHandlerPanel extends JPanel {
                 detailText = "Standalone";
             }
             if (state == State.OFF && !profile.idleLinked()) avatar = avatar.dimmed(); // a dimmed dashed slot vanishes
-            SessionQuickPanel.Status status = SessionQuickPanel.status(profile, sessionManager.effectivelyEnabled(profile),
-                    sessionManager.stateSnapshot(profile.id()), System.currentTimeMillis());
+            SessionQuickPanel.Status status = SessionQuickPanel.status(sessionManager, profile, System.currentTimeMillis());
             statusText = profile.idleLinked() ? "" : status.text(); // the "no user" chip already says it
             statusTone = status.tone();
         }
@@ -1596,8 +1599,10 @@ public final class SessionHandlerPanel extends JPanel {
             statePill.setText("valid · no expiry");
             statePill.setTone(UiPalette.Tone.OK);
         } else if (expiresAt <= now) {
-            statePill.setText("expired");
-            statePill.setTone(UiPalette.Tone.BAD);
+            SessionProfile shown = profileList.getSelectedValue();
+            boolean sent = shown != null && sessionManager.sentPastExpiry(shown);
+            statePill.setText(sent ? SessionQuickPanel.STILL_SENT.text() : "expired");
+            statePill.setTone(sent ? SessionQuickPanel.STILL_SENT.tone() : UiPalette.Tone.BAD);
         } else {
             long minutes = (expiresAt - now) / 60_000L;
             statePill.setText(minutes < 2 ? "expiring" : "valid · " + (minutes < 120 ? minutes + " min" : minutes / 60 + " h"));

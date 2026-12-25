@@ -85,7 +85,78 @@ class SessionTakeTest {
                         ExtractRule.ExtractorType.HEADER, "X-CSRF", "csrf", List.of())));
         SessionTake take = take(alice(state(Map.of("csrf", "old"))), provider, "Cookie: sid=1");
         assertEquals(List.of(), take.problems());
-        assertTrue(take.notes().stream().anyMatch(note -> note.contains("X-CSRF")), take.notes().toString());
+        assertTrue(take.warnings().stream().anyMatch(w -> w.contains("X-CSRF")), take.warnings().toString());
+    }
+
+    @Test
+    void halfASessionIsNotStoredWhenNothingLogsIn() {
+        ExtractRule live = new ExtractRule("c", "sid", true, ExtractRule.SourceSide.RESPONSE, ExtractRule.ExtractorType.COOKIE, "sid", "sid", List.of());
+        AuthProfile alice = alice(state(Map.of("sid", "OLD", "token", "OLDT")));
+        SessionTake take = take(alice, provider(SID, BEARER).withLiveExtractRules(List.of(live)), "Authorization: Bearer NEW");
+        assertEquals(1, take.problems().size(), take.problems().toString());
+        assertTrue(take.problems().getFirst().contains("no cookie sid"), take.problems().toString());
+
+        AuthProvider login = new AuthProvider("p", "Shop", "", true, "login", "", "", List.of(SID), List.of(), List.of(),
+                AuthFallbackPolicy.LOGIN_ONLY, AuthRetryPolicy.NO_RETRY, 300L).withLiveExtractRules(List.of(live));
+        SessionTake nothing = take(alice, login, "Accept: */*");
+        assertEquals(1, nothing.problems().size());
+        assertTrue(nothing.problems().getFirst().contains("cookie sid"), "the rule is there, the request lacks it: " + nothing.problems());
+    }
+
+    @Test
+    void oldCsrfTokenUnderAnotherNameIsDroppedAsTheWarningSays() {
+        ExtractRule live = new ExtractRule("c", "formToken", true, ExtractRule.SourceSide.RESPONSE, ExtractRule.ExtractorType.HEADER, "X", "formToken", List.of());
+        AuthProvider provider = provider(SID, rule("t", AuthInjectionLocation.HEADER, "X-CSRF-Token", "{{auth.formToken}}")).withLiveExtractRules(List.of(live));
+        AuthProfile alice = alice(state(Map.of("sid", "OLD", "formToken", "OLDCSRF")));
+        SessionTake take = take(alice, provider, "Cookie: sid=NEW");
+        assertEquals(List.of(), take.problems());
+        assertTrue(take.warnings().getFirst().contains("until then it is not sent"), take.warnings().toString());
+        assertEquals(Map.of("sid", "NEW"), auth.afterTaking(alice.state(), take.taken(), provider).variables());
+    }
+
+    @Test
+    void unreadableLiveValueIsReallyKept() {
+        ExtractRule live = new ExtractRule("c", "key", true, ExtractRule.SourceSide.RESPONSE, ExtractRule.ExtractorType.HEADER, "X-Key", "key", List.of());
+        AuthProvider provider = provider(SID, rule("enc", AuthInjectionLocation.HEADER, "X-Key", "{{auth.key | base64Encode}}"))
+                .withLiveExtractRules(List.of(live));
+        AuthProfile alice = alice(state(Map.of("key", "k")));
+        SessionTake take = take(alice, provider, "Cookie: sid=1", "X-Key: aw==");
+        assertTrue(take.warnings().stream().anyMatch(w -> w.contains("keeps its stored value")), take.warnings().toString());
+        assertEquals("k", auth.afterTaking(alice.state(), take.taken(), provider).variables().get("key"));
+    }
+
+    @Test
+    void oneFieldWithTwoValuesStops() {
+        for (List<String> headers : List.of(List.of("Cookie: sid=AAA; x=1; sid=BBB"), List.of("cookie: sid=AAA", "cookie: sid=BBB"))) {
+            SessionTake take = take(alice(AuthState.empty()), provider(SID), headers.toArray(String[]::new));
+            assertEquals(1, take.problems().size(), take.problems().toString());
+            assertTrue(take.problems().getFirst().contains("'AAA'") && take.problems().getFirst().contains("'BBB'"), take.problems().toString());
+        }
+        assertEquals(1, take(alice(AuthState.empty()), provider(BEARER), "authorization: Bearer A", "Authorization: Bearer B").problems().size());
+        assertEquals(1, read(alice(AuthState.empty()), provider(rule("q", AuthInjectionLocation.QUERY, "k", "{{auth.k}}")), List.of(), "/?k=1&k=2").problems().size());
+        assertEquals(List.of(), take(alice(AuthState.empty()), provider(SID), "Cookie: sid=A; sid=A").problems(), "the same twice is one value");
+        AuthProfile manual = new AuthProfile("m", "M", "USER", AuthProfile.MANUAL_PROVIDER_ID, Map.of(),
+                new AuthState(Map.of(), Map.of(), Map.of("sid", "s0"), 0L, 0L), true);
+        assertEquals(1, read(manual, null, List.of(manual), "/", "Cookie: sid=A; sid=B").problems().size());
+    }
+
+    @Test
+    void anotherUsersCredentialInTheRequestIsAWarning() {
+        AuthProvider provider = provider(SID, rule("k", AuthInjectionLocation.HEADER, "X-Auth", "{{credentials.user}}:{{auth.token}}"),
+                rule("id", AuthInjectionLocation.HEADER, "X-User", "{{credentials.user}}"));
+        AuthProfile alice = new AuthProfile("alice", "Alice", "USER", "p", Map.of("user", "alice"), AuthState.empty(), true);
+        SessionTake take = take(alice, provider, "Cookie: sid=1", "X-Auth: bob:T", "X-User: bob");
+        assertEquals(List.of(), take.problems());
+        assertEquals(2, take.warnings().stream().filter(w -> w.contains("'bob'") && w.contains("'alice'")).count(), take.warnings().toString());
+        assertEquals(List.of(), take(alice, provider, "Cookie: sid=1", "X-Auth: alice:T", "X-User: alice").warnings());
+        assertEquals(List.of(), take(alice, provider, "Cookie: sid=1", "X-Auth: alice:T", "X-User: {{credentials.user}}").warnings(), "a placeholder is nobody's");
+    }
+
+    @Test
+    void placeholderIsNotASession() {
+        SessionTake take = take(alice(AuthState.empty()), provider(SID), "Cookie: sid={{auth.sid}}");
+        assertEquals(1, take.problems().size());
+        assertTrue(take.problems().getFirst().contains("placeholder"), take.problems().toString());
     }
 
     @Test
@@ -126,7 +197,7 @@ class SessionTakeTest {
     void saysWhatHappensAfterTheExpiry() {
         JwtExpiry.setEnabled(true);
         AuthProvider manualOnly = withFlow(AuthFallbackPolicy.MANUAL_ONLY, 300L, AuthKeepAliveConfig.disabled());
-        assertTrue(take(alice(AuthState.empty()), manualOnly, "Authorization: Bearer " + jwt(2_000)).expiry().contains("still sent"));
+        assertTrue(take(alice(AuthState.empty()), manualOnly, "Authorization: Bearer " + jwt(2_000)).expiry().contains("still send it"));
         AuthProvider login = withFlow(AuthFallbackPolicy.LOGIN_ONLY, 0L, AuthKeepAliveConfig.disabled());
         assertTrue(take(alice(AuthState.empty()), login, "Authorization: Bearer x").warnings().getFirst().contains("TTL 0"));
         AuthProvider alive = withFlow(AuthFallbackPolicy.LOGIN_ONLY, 0L, new AuthKeepAliveConfig("ping", List.of(), List.of()));

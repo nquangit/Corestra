@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.integration;
 
+import dev.nquangit.corestra.auth.AuthInjectionLocation;
 import dev.nquangit.corestra.auth.AuthInjectionRule;
 import dev.nquangit.corestra.auth.AuthProvider;
 import dev.nquangit.corestra.flow.rule.InjectRule;
@@ -61,7 +62,7 @@ record RequestSessionCapture(List<InjectRule> rules, Map<String, String> variabl
         String value = switch (rule.location()) {
             case HEADER -> header(headers, name);
             case COOKIE -> cookie(headers, name);
-            default -> query(pathAndQuery, name);
+            default -> first(queryValues(pathAndQuery, name));
         };
         if (value == null || value.isBlank()) return new Field(rule, target, place, "", keys, Map.of(), Problem.MISSING);
         Map<String, String> variables = new LinkedHashMap<>();
@@ -138,34 +139,59 @@ record RequestSessionCapture(List<InjectRule> rules, Map<String, String> variabl
         return true;
     }
 
-    /** The first header of that name; every {@code Cookie} line joined, as HTTP/2 may split them. */
+    /** Every different value the request has where {@code location} and {@code name} point; {@link #field} reads the first. */
+    static List<String> values(AuthInjectionLocation location, String pathAndQuery, List<String> headers, String name) {
+        List<String> all = switch (location) {
+            case HEADER -> headerValues(headers, name);
+            case COOKIE -> cookieValues(headers, name);
+            case QUERY -> queryValues(pathAndQuery, name);
+            case BODY_JSON, BODY_FORM, PATH, AWS_SIGV4 -> List.of();
+        };
+        return all.stream().distinct().toList();
+    }
+
+    private static String first(List<String> values) {
+        return values.isEmpty() ? null : values.getFirst();
+    }
+
     static String header(List<String> headers, String name) {
+        return first(headerValues(headers, name));
+    }
+
+    /** Every {@code Cookie} line joined into one value, as HTTP/2 may split them. */
+    private static List<String> headerValues(List<String> headers, String name) {
         List<String> values = headers.stream().filter(line -> line.indexOf(':') > 0
                         && line.substring(0, line.indexOf(':')).strip().equalsIgnoreCase(name))
                 .map(line -> line.substring(line.indexOf(':') + 1).strip()).toList();
-        return values.isEmpty() ? null : name.equalsIgnoreCase("Cookie") ? String.join("; ", values) : values.getFirst();
+        return values.isEmpty() || !name.equalsIgnoreCase("Cookie") ? values : List.of(String.join("; ", values));
     }
 
     static String cookie(List<String> headers, String name) {
+        return first(cookieValues(headers, name));
+    }
+
+    private static List<String> cookieValues(List<String> headers, String name) {
+        List<String> values = new ArrayList<>();
         for (String line : headers) {
             int colon = line.indexOf(':');
             if (colon < 0 || !line.substring(0, colon).strip().equalsIgnoreCase("Cookie")) continue;
             for (String pair : line.substring(colon + 1).split(";")) {
                 int equals = pair.indexOf('=');
-                if (equals > 0 && pair.substring(0, equals).strip().equals(name)) return pair.substring(equals + 1).strip();
+                if (equals > 0 && pair.substring(0, equals).strip().equals(name)) values.add(pair.substring(equals + 1).strip());
             }
         }
-        return null;
+        return values;
     }
 
-    private static String query(String pathAndQuery, String name) {
+    private static List<String> queryValues(String pathAndQuery, String name) {
+        List<String> values = new ArrayList<>();
         int start = pathAndQuery == null ? -1 : pathAndQuery.indexOf('?');
-        if (start < 0) return null;
+        if (start < 0) return values;
         for (String pair : pathAndQuery.substring(start + 1).split("&")) {
             int equals = pair.indexOf('=');
-            if (equals > 0 && decode(pair.substring(0, equals)).equals(name)) return decode(pair.substring(equals + 1));
+            if (equals > 0 && decode(pair.substring(0, equals)).equals(name)) values.add(decode(pair.substring(equals + 1)));
         }
-        return null;
+        return values;
     }
 
     private static String decode(String text) {

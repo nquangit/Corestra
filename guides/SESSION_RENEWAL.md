@@ -163,7 +163,7 @@ profile standalone thì JWT tự quyết định; Auth Provider thì vẫn login
 làm mới trước khi token chết. Token còn dưới 10 giây bị bỏ qua để tránh vòng lặp login.
 Tắt ở **Project > General**.
 
-Provider không có login flow, refresh flow hay keep-alive (session lấy từ browser, xem [Lấy session từ một request của browser](ACCESS_AUTH_SETUP.md#lấy-session-từ-một-request-của-browser)): TTL không áp dụng, chỉ còn JWT `exp`; hết hạn thì request dừng với thông báo lấy lại session.
+Provider không có login flow, refresh flow hay keep-alive (session lấy từ browser, xem [Lấy session từ một request của browser](ACCESS_AUTH_SETUP.md#lấy-session-từ-một-request-của-browser)): TTL không áp dụng, chỉ còn JWT `exp`: qua `exp` thì request dừng với thông báo lấy lại session. Hạn đã lưu từ trước mà không phải của JWT thì session vẫn được gửi, kèm một cảnh báo trong Log.
 
 ## Đăng nhập lại khi traffic thật báo mất session
 
