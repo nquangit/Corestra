@@ -15,6 +15,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ActorSocketsTest {
@@ -27,6 +28,10 @@ class ActorSocketsTest {
     private final AtomicInteger closed = new AtomicInteger();
 
     private ActorSockets sockets() {
+        return sockets((actor, text, note) -> text);
+    }
+
+    private ActorSockets sockets(ActorSockets.Renderer renderer) {
         ActorSockets.Connector connector = (request, listener) -> {
             String actor = request.header("Cookie");
             openedWith.add(actor);
@@ -42,7 +47,7 @@ class ActorSocketsTest {
             List<String> headers = original.headers().stream().filter(h -> !h.startsWith("Cookie:")).collect(java.util.stream.Collectors.toCollection(ArrayList::new));
             headers.add("Cookie: sid=" + actorId);
             return original.with(original.requestLine(), headers, original.body());
-        }, connector, id -> "Name " + id, Clock.fixed(Instant.EPOCH, ZoneOffset.UTC));
+        }, connector, renderer, id -> "Name " + id, Clock.fixed(Instant.EPOCH, ZoneOffset.UTC));
     }
 
     @Test
@@ -59,7 +64,7 @@ class ActorSocketsTest {
         assertEquals("login failed: bad password", lanes.get(2).detail());
         assertEquals("upgrade refused: HTTP/1.1 403 Forbidden", lanes.get(3).detail());
 
-        assertEquals(2, sockets.send("{\"op\":\"me\"}"));
+        assertEquals(2, sockets.send("{\"op\":\"me\"}").to().size());
         assertEquals(List.of("{\"op\":\"me\"}"), sent.get("sid=alice"));
         assertEquals(List.of("{\"op\":\"me\"}"), sent.get("sid=bob"));
         listeners.get("sid=bob").text("{\"user\":\"bob\"}");
@@ -74,12 +79,12 @@ class ActorSocketsTest {
 
         listeners.get("sid=alice").closed();
         assertEquals(ActorSockets.State.CLOSED, lanes.get(0).state());
-        assertEquals(1, sockets.send("x"), "only bob is still open");
+        assertEquals(1, sockets.send("x").to().size(), "only bob is still open");
 
         sockets.close();
         assertEquals(ActorSockets.State.CLOSED, lanes.get(1).state());
         assertEquals(2, closed.get());
-        assertEquals(0, sockets.send("y"));
+        assertEquals(0, sockets.send("y").to().size());
     }
 
     @Test
@@ -114,13 +119,13 @@ class ActorSocketsTest {
                 @Override public void send(String text) { }
                 @Override public void close() { closes.incrementAndGet(); }
             };
-        }, id -> id, Clock.systemUTC());
+        }, (actor, text, note) -> text, id -> id, Clock.systemUTC());
         holder[0].connect(UPGRADE, List.of("alice", "bob"));
         assertEquals(1, opened.size(), "no further actor is opened after close");
         assertEquals(1, closes.get(), "the socket that opened after close is closed");
         assertTrue(holder[0].lanes().stream().allMatch(lane -> lane.state() == ActorSockets.State.CLOSED),
                 holder[0].lanes().stream().map(l -> l.state().toString()).toList().toString());
-        assertEquals(0, holder[0].send("x"));
+        assertEquals(0, holder[0].send("x").to().size());
     }
 
     @Test
@@ -131,10 +136,47 @@ class ActorSocketsTest {
                 @Override public void send(String text) { throw new AssertionError("closed socket used"); }
                 @Override public void close() { }
             };
-        }, id -> id, Clock.systemUTC());
+        }, (actor, text, note) -> text, id -> id, Clock.systemUTC());
         sockets.connect(UPGRADE, List.of("alice"));
         assertEquals(ActorSockets.State.CLOSED, sockets.lanes().getFirst().state());
-        assertEquals(0, sockets.send("x"));
+        assertEquals(0, sockets.send("x").to().size());
+    }
+
+    @Test
+    void sendsEachActorItsOwnTextAndSaysWhoDidNotGetIt() {
+        ActorSockets sockets = sockets((actor, text, note) -> {
+            if (actor.equals("anon")) throw new IllegalStateException("{{auth.token}}: an Anonymous profile has no values");
+            if (actor.equals("bob")) note.accept("Bob's login has expired");
+            return text.replace("{{auth.token}}", "T-" + actor);
+        });
+        sockets.connect(UPGRADE, List.of("alice", "anon", "bob", "broken"));
+        ActorSockets.Sent result = sockets.send("login {{auth.token}}");
+        assertEquals(List.of("Name alice", "Name bob"), result.to());
+        assertEquals(List.of("Name anon", "Name broken"), result.notTo());
+        assertEquals(List.of("login T-alice"), sent.get("sid=alice"));
+        assertEquals(List.of("login T-bob"), sent.get("sid=bob"));
+        assertNull(sent.get("sid=anon"));
+        assertEquals("not sent: the socket is not open", sockets.lanes().get(3).messages().getLast().text(), "every actor left out says why");
+        assertEquals("login T-alice", sockets.lanes().get(0).messages().getFirst().text(), "the log shows the text really sent");
+        ActorSockets.Message stopped = sockets.lanes().get(1).messages().getFirst();
+        assertEquals(ActorSockets.Direction.NOTE, stopped.direction());
+        assertEquals("not sent: {{auth.token}}: an Anonymous profile has no values", stopped.text());
+        assertEquals(ActorSockets.State.OPEN, sockets.lanes().get(1).state(), "the socket itself is fine");
+        assertEquals(List.of(ActorSockets.Direction.NOTE, ActorSockets.Direction.SENT),
+                sockets.lanes().get(2).messages().stream().map(ActorSockets.Message::direction).toList());
+    }
+
+    @Test
+    void aSocketClosedWhileItsMessageWasPreparedGetsNothing() {
+        ActorSockets[] holder = new ActorSockets[1];
+        holder[0] = sockets((actor, text, note) -> {
+            holder[0].close(); // e.g. Close sockets during the wait for a fresh TOTP code
+            return text;
+        });
+        holder[0].connect(UPGRADE, List.of("alice"));
+        assertEquals(List.of("Name alice"), holder[0].send("x").notTo());
+        assertNull(sent.get("sid=alice"));
+        assertEquals("not sent: the socket closed before the message was ready", holder[0].lanes().getFirst().messages().getFirst().text());
     }
 
     @Test

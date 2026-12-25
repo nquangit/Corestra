@@ -740,6 +740,7 @@ public final class CorestraBootstrap {
         registry.registerCloseable(() -> liveSockets.forEach(dev.nquangit.corestra.websocket.ActorSockets::close));
         contextMenu.setWebSocketActors((upgrade, anchor) -> javax.swing.SwingUtilities.invokeLater(() -> {
             var sockets = new dev.nquangit.corestra.websocket.ActorSockets(actorPreparer, webSocketConnector,
+                    new dev.nquangit.corestra.websocket.ActorMessages(accessRepository, Clock.systemUTC()),
                     id -> accessRepository.authProfile(id).map(dev.nquangit.corestra.auth.AuthProfile::name).orElse(null),
                     Clock.systemUTC());
             var service = upgrade.httpService();

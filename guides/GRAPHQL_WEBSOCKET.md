@@ -57,9 +57,27 @@ Giới hạn: alias variants cần field viết trực tiếp trong operation (k
 1. Chuột phải request upgrade WebSocket (Proxy HTTP history, Repeater…) hoặc một message trong **Proxy > WebSockets history** → **Corestra → Open this WebSocket as actors…**.
 2. Drawer mở ra (vẫn giữ khi đổi tab). Tick các actor (Auth Profile đang bật; profile Anonymous mặc định không tick) rồi nhấn **Connect**.
 3. Với mỗi actor, request upgrade được chuẩn bị như Shadow replay: login nếu cần, xoá identity đã capture, thêm auth của actor, xoá `X-Corestra-User`. Burp mở một socket bằng đúng request đó (`api.websockets().createWebSocket(HttpRequest)`: gửi cả header và cookie).
-4. Gõ message và nhấn **Send to all**: một text message tới mọi socket đang mở.
+4. Gõ message và nhấn **Send to all**: một text message tới mọi socket đang mở. Placeholder trong message được điền bằng giá trị riêng của từng actor (xem bên dưới).
 5. Mỗi actor một cột: `→` đã gửi, `←` đã nhận, kèm giờ; frame binary hiện dạng hex. Socket không mở được ghi lý do (login failed, `Burp could not open the WebSocket: connection failed (server answered 403 Forbidden)`…); tooltip ở tiêu đề cột hiện request đã gửi.
 6. **Reconnect** đóng rồi mở lại, log cũ được giữ và nối tiếp dưới dòng `reconnected`. Bấm ra ngoài khi socket còn mở chỉ cất tạm drawer; **Close sockets** hoặc nút **Close** mới đóng hết.
+
+### Giá trị riêng của từng actor trong message
+
+Nhiều app đăng nhập bằng message WebSocket đầu tiên. Nếu dán token của một user vào message, mọi socket đều thành user đó và kết quả so sánh sẽ sai. Hãy dùng placeholder:
+
+```json
+{"type":"auth","token":"{{auth.token}}"}
+```
+
+- Dùng được: `{{auth.*}}`, `{{credentials.*}}`, `{{totp:credentials.otp}}`, `{{runtime.*}}`, `{{profile.<tên>.<key>}}` và pipe transform, ví dụ `{{credentials.name | jsonEscape}}`. `{{profile.*}}` đọc đúng profile được nêu tên nên mọi actor nhận cùng một giá trị.
+- **Insert variable…** (hoặc hotkey Insert session variable, mặc định Ctrl+Alt+V khi con trỏ ở ô message) liệt kê các biến của những actor đang tick.
+- Giá trị được đọc lúc gửi, nên login lại xong thì lần gửi sau dùng token mới. Gửi message không tự login. Login đã hết hạn thì vẫn gửi, kèm một dòng ghi chú trong cột của actor.
+- Mã TOTP đã dùng trong cửa sổ hiện tại sẽ đợi mã kế tiếp (tối đa khoảng 30 giây), như các đường gửi khác.
+- Actor thiếu giá trị (kể cả giá trị rỗng), transform lỗi hoặc placeholder viết sai thì **không được gửi**: cột của actor có dòng `not sent: …` nêu placeholder nào và cần làm gì. Các actor khác vẫn được gửi. Dòng trạng thái dưới ô message ghi số actor đã gửi và chưa gửi.
+- Profile Anonymous không có `auth.*` hay `credentials.*`, nên message chứa chúng không được gửi cho Anonymous.
+- Ô message giữ nguyên template; mỗi cột hiện đúng nội dung đã gửi. Message không có `{{` được gửi y nguyên; `{{...}}` không phải của Corestra (ví dụ `{{7*7}}`) cũng được gửi như đã gõ. Chuỗi bắt đầu bằng `{{auth.`, `{{credentials.`, `{{runtime.`, `{{profile.`, `{{data.`, `{{session.` hoặc `{{totp:` luôn được hiểu là placeholder, nên payload như `{{session.clear()}}` không gửi được từ đây; `data.*` và `session.*` chỉ đọc qua `{{profile.<tên>.…}}`.
+
+Corestra không xử lý riêng giao thức Socket.IO, SignalR hay STOMP: hãy gõ cả frame như app gửi.
 
 Chỉ trong bộ nhớ (tối đa 2.000 message mỗi actor, 64K ký tự mỗi message). Log (area WebSocket): INFO khi mở, WARN khi không mở được.
 
@@ -70,4 +88,4 @@ Giới hạn của Montoya: handler nhận message chỉ gắn được sau khi 
 1. Session Handler: profile có điều kiện GraphQL operation `^mutation UpdateUser$` → chỉ request đó được inject (xem view Sessions > Why this session).
 2. Trigger GraphQL operation trên một step → gửi batch chứa operation đó qua Proxy → flow chạy.
 3. Templates: split một batch, tạo alias variants với key Data Profile, Preview template mới.
-4. WebSocket: mở một socket chat với hai actor, gửi `{"type":"whoami"}`, so hai cột; Logger thấy hai request upgrade với auth khác nhau.
+4. WebSocket: mở một socket chat với hai actor, gửi `{"type":"whoami"}`, so hai cột; gửi `{"token":"{{auth.token}}"}`, mỗi cột phải hiện token của đúng actor đó; Logger thấy hai request upgrade với auth khác nhau.
