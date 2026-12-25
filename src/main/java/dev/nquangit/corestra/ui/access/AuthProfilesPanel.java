@@ -601,7 +601,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         List<Object> rows = ProfileRows.rows(providers, profiles, collapsed);
         java.util.Map<String, String> archivedNotes = ProfileRows.archivedNotes(providers, profiles);
         list.putClientProperty(ProfileRowRenderer.ARCHIVED, archivedNotes);
-        rows.forEach(listModel::addElement);
+        listModel.addAll(rows);
         cards.rebuild(rows, archivedNotes);
         // Cards only when there is a profile to show: the row view carries the empty-state hint.
         layoutButton.setText(cardLayout ? "☰" : "▦");

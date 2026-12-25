@@ -1551,11 +1551,11 @@ public final class SessionHandlerPanel extends JPanel {
             archivedNote.setVisible(archived > 0);
             for (int i = 0; i < profiles.size(); i++) {
                 SessionProfile profile = profiles.get(i);
-                profileListModel.addElement(profile);
                 if (profile.id().equals(selectedId)) {
                     selectedIndex = i;
                 }
             }
+            profileListModel.addAll(profiles);
             if (!profileListModel.isEmpty()) {
                 profileList.setSelectedIndex(selectedIndex);
             }

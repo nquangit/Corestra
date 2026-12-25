@@ -138,7 +138,7 @@ final class SessionScopeEditorPanel extends JPanel {
         rebuilding = true;
         try {
             groups.clear();
-            names.forEach(groups::addElement);
+            groups.addAll(names);
             ruleList.setSelectedValue(names.contains(selected) ? selected : SessionScopeTableModel.COMMON, true);
         } finally {
             rebuilding = false;
