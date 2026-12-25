@@ -303,7 +303,7 @@ final class SessionScopeEditorPanel extends JPanel {
         JPanel form = new JPanel(new BorderLayout(6, 0));
         form.add(new JLabel("Move to"), BorderLayout.WEST);
         form.add(destination, BorderLayout.CENTER);
-        if (!FormDialogs.showForm(this, form, "Move condition")) return;
+        if (!FormDialogs.showForm(this, FormDialogs.pickOnly(form), "Move condition")) return;
         String target = (String) destination.getSelectedItem();
         mutate.accept(() -> {
             model.moveCondition(modelRow, target);
