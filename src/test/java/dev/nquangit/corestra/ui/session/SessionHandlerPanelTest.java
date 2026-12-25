@@ -18,6 +18,7 @@ import dev.nquangit.corestra.session.SessionProfileRepository;
 import dev.nquangit.corestra.session.SessionManager;
 import dev.nquangit.corestra.session.SessionSchedulerConfig;
 import dev.nquangit.corestra.session.SessionScope;
+import dev.nquangit.corestra.session.SessionScopeCriterion;
 import dev.nquangit.corestra.session.SessionScopeMode;
 import dev.nquangit.corestra.session.SessionState;
 import dev.nquangit.corestra.session.SessionTrafficContext;
@@ -30,6 +31,7 @@ import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JList;
+import javax.swing.JSpinner;
 import javax.swing.JTable;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
@@ -608,6 +610,149 @@ class SessionHandlerPanelTest {
         assertEquals(999L, ((Number) ttlField.getValue()).longValue());
         assertEquals(1, injectionTable.getRowCount());
         assertEquals(1, stateTable.getRowCount());
+    }
+
+    @Test
+    void selectingAnotherProfileWritesNothingWhenTheFormWasNotEdited() throws Exception {
+        SessionProfileRepository repository = new SessionProfileRepository();
+        repository.saveProfile(generalWithRules());
+        // Values the form cannot show as they are: a flow that no longer exists, a legacy trigger, an invalid pattern.
+        SessionProfile owner = profile("p1", "Owner", true).withConfig("Owner",
+                SessionScope.custom(List.of(new SessionScopeCriterion(SessionCriterionType.HOST, "", "("))),
+                new SessionAuthConfig("gone-flow", 60L,
+                        List.of(new SessionScopeCriterion(SessionCriterionType.PATH, "", "/login"))),
+                SessionSchedulerConfig.disabled(), List.of(), List.of());
+        repository.saveProfile(owner);
+        SessionManager manager = manager(repository);
+        SessionHandlerPanel panel = panel(manager);
+        JList<?> list = field(panel, "profileList", JList.class);
+        JTextField name = field(panel, "nameField", JTextField.class);
+        var saves = new java.util.concurrent.atomic.AtomicInteger();
+        manager.addProfileChangeListener(event -> saves.incrementAndGet());
+
+        for (int row : new int[] {1, 0, 1}) {
+            runOnEdt(() -> list.setSelectedIndex(row));
+            runOnEdt(() -> name.postActionEvent());
+        }
+
+        assertEquals(0, saves.get());
+        SessionProfile stored = repository.profile("p1").orElseThrow();
+        assertEquals(owner.scope(), stored.scope());
+        assertEquals(owner.authConfig(), stored.authConfig());
+        assertEquals("inject-1", repository.profile(SessionProfile.GENERAL_ID).orElseThrow().injectionRules().get(0).id());
+
+        runOnEdt(() -> { // one edited field: everything else keeps its stored value
+            name.setText("Admin");
+            name.postActionEvent();
+        });
+        stored = repository.profile("p1").orElseThrow();
+        assertEquals("Admin", stored.name());
+        assertEquals(owner.scope(), stored.scope());
+        assertEquals(owner.authConfig(), stored.authConfig());
+    }
+
+    @Test
+    void scopeSetElsewhereIsShownAndSurvivesLaterEditsAndSelections() throws Exception {
+        SessionProfileRepository repository = new SessionProfileRepository();
+        repository.saveProfile(profile("p1", "Owner", true));
+        SessionManager manager = manager(repository);
+        SessionHandlerPanel panel = panel(manager);
+        JList<?> list = field(panel, "profileList", JList.class);
+        JTextField name = field(panel, "nameField", JTextField.class);
+        JSpinner ttl = field(panel, "ttlSpinner", JSpinner.class);
+        runOnEdt(() -> list.setSelectedIndex(1));
+        SessionScope scope = SessionScope.custom(List.of(new SessionScopeCriterion(SessionCriterionType.HOST, "", "^api$")));
+
+        runOnEdt(() -> {
+            name.setText("Typing"); // not committed yet
+            manager.saveProfile(withScope(repository.profile("p1").orElseThrow(), "Renamed elsewhere", scope));
+        });
+        runOnEdt(() -> { });
+
+        assertEquals("Typing", name.getText());
+        assertEquals(SessionScopeMode.CUSTOM, field(panel, "scopeModeCombo", JComboBox.class).getSelectedItem());
+        assertEquals("^api$", field(panel, "criteriaModel", SessionScopeTableModel.class).getValueAt(0, 2));
+        assertTrue(field(panel, "criteriaTable", JTable.class).isEnabled());
+
+        runOnEdt(() -> ttl.setValue(120L));
+        SessionProfile stored = repository.profile("p1").orElseThrow();
+        assertEquals("Typing", stored.name());
+        assertEquals(120L, stored.authConfig().ttlSeconds());
+        assertEquals(scope, stored.scope());
+
+        // The save and the selection in one EDT event: the form has not caught up yet when it is left.
+        SessionScope newer = SessionScope.custom(List.of(new SessionScopeCriterion(SessionCriterionType.HOST, "", "^www$")));
+        runOnEdt(() -> {
+            manager.saveProfile(withScope(stored, "Bob", newer));
+            list.setSelectedIndex(0);
+        });
+        assertEquals(newer, repository.profile("p1").orElseThrow().scope());
+        assertEquals("Bob", repository.profile("p1").orElseThrow().name());
+    }
+
+    @Test
+    void refreshKeepsWhatIsBeingTypedAndACancelledCellCatchesUp() throws Exception {
+        SessionProfileRepository repository = new SessionProfileRepository();
+        SessionScope scope = SessionScope.custom(List.of(new SessionScopeCriterion(SessionCriterionType.HOST, "", "^a$")));
+        repository.saveProfile(withScope(profile("p1", "Owner", true), "Owner", scope));
+        SessionManager manager = manager(repository);
+        SessionHandlerPanel panel = panel(manager);
+        JList<?> list = field(panel, "profileList", JList.class);
+        JTextField name = field(panel, "nameField", JTextField.class);
+        JTable criteria = field(panel, "criteriaTable", JTable.class);
+        JSpinner ttl = field(panel, "ttlSpinner", JSpinner.class);
+        var ttlText = ((JSpinner.DefaultEditor) ttl.getEditor()).getTextField();
+        runOnEdt(() -> list.setSelectedIndex(1));
+
+        runOnEdt(() -> {
+            name.setText("Typ");
+            ttlText.setText("45");
+            assertTrue(criteria.editCellAt(0, 2));
+            manager.saveProfile(withScope(repository.profile("p1").orElseThrow(), "Owner",
+                    SessionScope.custom(List.of(new SessionScopeCriterion(SessionCriterionType.HOST, "", "^b$")))));
+            panel.refreshProfiles();
+        });
+        runOnEdt(() -> { });
+        assertEquals("Typ", name.getText());
+        assertEquals("45", ttlText.getText());
+        assertTrue(criteria.isEditing());
+
+        runOnEdt(() -> criteria.getCellEditor().cancelCellEditing());
+        runOnEdt(() -> { });
+        assertEquals("^b$", criteria.getValueAt(0, 2));
+
+        runOnEdt(() -> list.setSelectedIndex(0)); // leaving the profile saves both typed values
+        SessionProfile stored = repository.profile("p1").orElseThrow();
+        assertEquals("Typ", stored.name());
+        assertEquals(45L, stored.authConfig().ttlSeconds());
+        assertEquals("^b$", stored.scope().criteria().get(0).pattern());
+    }
+
+    @Test
+    void profileDeletedElsewhereIsNotWrittenBackAndLeavesTheList() throws Exception {
+        SessionProfileRepository repository = new SessionProfileRepository();
+        repository.saveProfile(profile("p1", "Owner", true));
+        SessionManager manager = manager(repository);
+        SessionHandlerPanel panel = panel(manager);
+        JList<?> list = field(panel, "profileList", JList.class);
+        JTextField name = field(panel, "nameField", JTextField.class);
+        runOnEdt(() -> list.setSelectedIndex(1));
+
+        runOnEdt(() -> {
+            name.setText("Edited");
+            manager.deleteProfile("p1");
+            name.postActionEvent();
+        });
+        runOnEdt(() -> { });
+
+        assertTrue(repository.profile("p1").isEmpty());
+        assertEquals(1, list.getModel().getSize());
+        assertEquals("General", name.getText());
+    }
+
+    private static SessionProfile withScope(SessionProfile profile, String name, SessionScope scope) {
+        return profile.withConfig(name, scope, profile.authConfig(), profile.scheduler(), profile.injectionRules(),
+                profile.extractionRules());
     }
 
     private static SessionHandlerPanel panel(SessionProfileRepository repository) throws Exception {
