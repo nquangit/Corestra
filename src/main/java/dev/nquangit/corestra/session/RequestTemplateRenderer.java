@@ -28,6 +28,12 @@ public final class RequestTemplateRenderer {
     /** The same, as a browser or form writes it: {@code %7B%7Bprofile.alice.auth.token%7D%7D}. */
     private static final Pattern ENCODED_PROFILE = Pattern.compile(
             "(?i)%7B%7B((?:[a-z0-9_.*+-]|%(?!7[BD])[0-9a-f]{2})+)%7D%7D");
+    /** Both kinds in one pass, so an inserted value is never read as a placeholder itself. */
+    private static final Pattern ANY = Pattern.compile("\\{\\{\\s*(totp:)?((?:auth|session|credentials|data|runtime)\\.[A-Za-z0-9_.-]+"
+            + "|profile\\.[^\\s|{}]+)\\s*(\\|[^{}]*)?\\}\\}");
+    /** How each of our placeholders starts. */
+    private static final Pattern OPENING = Pattern.compile(
+            "\\{\\{\\s*(?:totp:|(?:auth|session|credentials|data|runtime|profile)\\.)");
     private static final ValueTransformService TRANSFORMS = new ValueTransformService();
 
     private RequestTemplateRenderer() { }
@@ -80,6 +86,29 @@ public final class RequestTemplateRenderer {
             if (PROFILE.matcher(placeholder).matches()) return placeholder;
         }
         return null;
+    }
+
+    /** Renders owned and {@code {{profile.*}}} placeholders in one pass. */
+    public static Rendered renderAll(String text, Map<String, String> values, long epochMillis) {
+        return render(ANY, text, values, epochMillis);
+    }
+
+    /** Whether something in {@code text} starts like one of our placeholders, readable or not. */
+    public static boolean opensPlaceholder(String text) {
+        return OPENING.matcher(text).find();
+    }
+
+    /** Placeholders that start like one of ours but cannot be read ({@code {{auth.my token}}}): rendering leaves them as text. */
+    public static List<String> malformed(String text) {
+        Set<String> found = new LinkedHashSet<>();
+        Matcher opening = OPENING.matcher(text);
+        while (opening.find()) {
+            int start = opening.start();
+            if (ANY.matcher(text).region(start, text.length()).lookingAt()) continue;
+            int close = text.indexOf("}}", start);
+            found.add(text.substring(start, Math.min(close < 0 ? text.length() : close + 2, start + 80)));
+        }
+        return List.copyOf(found);
     }
 
     private static Rendered render(Pattern placeholders, String text, Map<String, String> values, long epochMillis) {

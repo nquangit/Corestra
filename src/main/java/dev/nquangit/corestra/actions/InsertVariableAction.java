@@ -62,7 +62,7 @@ public final class InsertVariableAction {
                 .stream().filter(c -> c.selectable() && c.headers().isEmpty() && c.profile().enabled())
                 .map(SessionTargeting.Candidate::profile).findFirst().orElse(null);
         List<Variable> variables = new ArrayList<>(matched != null ? variables(values.apply(matched), epochMillis)
-                : union(profiles, values));
+                : union(profiles.stream().map(p -> Map.entry(p.name(), values.apply(p))).toList()));
         if (!variables.isEmpty()) variables.addAll(RUNTIME); // runtime values also render only through a session
         return new Offer(matched, List.copyOf(variables));
     }
@@ -115,12 +115,13 @@ public final class InsertVariableAction {
         return List.copyOf(variables);
     }
 
-    private static List<Variable> union(List<SessionProfile> profiles, Function<SessionProfile, Map<String, String>> values) {
+    /** Every key of {@code valuesByName} (profile name → values) once, with the names offering it. */
+    private static List<Variable> union(List<Map.Entry<String, Map<String, String>>> valuesByName) {
         Map<String, List<String>> owners = new LinkedHashMap<>();
-        for (SessionProfile profile : profiles) {
-            values.apply(profile).forEach((key, value) -> owners.computeIfAbsent(
+        for (Map.Entry<String, Map<String, String>> profile : valuesByName) {
+            profile.getValue().forEach((key, value) -> owners.computeIfAbsent(
                     Totp.isUri(value) ? RequestTemplateRenderer.totpPlaceholder(key) : RequestTemplateRenderer.placeholder(key),
-                    ignored -> new ArrayList<>()).add(profile.name()));
+                    ignored -> new ArrayList<>()).add(profile.getKey()));
         }
         List<Variable> variables = new ArrayList<>();
         owners.forEach((placeholder, names) -> variables.add(new Variable(placeholder, String.join(", ", names))));
@@ -155,7 +156,7 @@ public final class InsertVariableAction {
     /**
      * Where a pick is written, captured when the picker opens (the picker then takes focus).
      *
-     * @param editor the Burp editor event
+     * @param editor the Burp editor event, or null for a text box of Corestra's own
      * @param text Burp's editor text component when the event came from one, else null
      * @param start selection start (caret when nothing is selected), in {@code text}'s characters or else raw bytes
      * @param end selection end (exclusive)
@@ -180,7 +181,7 @@ public final class InsertVariableAction {
 
     /** Writes {@code placeholder} over the captured selection, or at the captured caret. */
     public static void insert(Target target, String placeholder, Component anchor) {
-        if (target.editor().selectionContext() == MessageEditorHttpRequestResponse.SelectionContext.RESPONSE) {
+        if (target.editor() != null && target.editor().selectionContext() == MessageEditorHttpRequestResponse.SelectionContext.RESPONSE) {
             Toast.show(anchor, "Corestra: put the caret in the request, not the response");
             return;
         }
@@ -217,6 +218,18 @@ public final class InsertVariableAction {
             return;
         }
         ChooserPopup.show(anchor, TITLE, offer.subtitle(), options);
+    }
+
+    /**
+     * Shows the picker for a text box whose placeholders each actor fills with its own values.
+     *
+     * @param valuesByName actor name → its values
+     */
+    public static void choose(JTextComponent box, String subtitle, List<Map.Entry<String, Map<String, String>>> valuesByName) {
+        Target target = new Target(null, box, box.getSelectionStart(), box.getSelectionEnd());
+        List<Variable> variables = new ArrayList<>(union(valuesByName));
+        variables.addAll(RUNTIME);
+        ChooserPopup.show(box, "Insert variable", subtitle, options(new Offer(null, variables), v -> insert(target, v.placeholder(), box)));
     }
 
     /** Session variables first; the generated {@code {{runtime.*}}} templates folded into one drill-down row. */
