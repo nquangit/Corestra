@@ -15,6 +15,17 @@ Corestra đã tự làm. Không còn gì ghi ra Extensions > Output/Errors của
 **Record:** chọn mức thấp nhất được ghi (lưu trong preference của Burp, mặc định **Info**). Bật
 **Debug** khi cần tái hiện lỗi rồi tắt đi, vì nó ghi mọi request.
 
+## Khi giao diện Burp bị đứng
+
+Nếu luồng giao diện bị giữ quá 0,5 giây, Log ghi một dòng (area Extension, nguồn **Burp UI**) khi Burp chạy lại:
+
+- **WARN** `UI blocked 1.6 s · ChooserPopup.show (ChooserPopup.java:267)`: do Corestra, kèm tên hàm. Phần chi tiết có stack và khoá
+  đang chờ; hãy chép dòng này khi báo lỗi.
+- **DEBUG** `UI blocked 1.6 s, not by Corestra`: do Burp hoặc extension khác.
+
+Đứng quá 10 giây thì có thêm một dòng "still blocked"; cùng một hàm lặp lại trong một phút được gộp. Log chỉ nằm trong bộ nhớ: nếu
+phải tắt Burp khi đang đứng thì dòng này mất.
+
 ## Trace: từ hậu quả lần ra nguyên nhân
 
 Mỗi chuỗi sự kiện có một trace id:

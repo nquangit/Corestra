@@ -115,6 +115,12 @@ Corestra is shown, opens top-centre; also the search button at the top of the ra
   (INFO) and why it skipped (DEBUG), not only failures; no input-validation dialogs. Text shows names, never ids.
   `SessionManager.lastAuthChange(profileId)` (`AuthChangeCause`) is recorded at every generation advance; binding errors name it.
   `RowActions.shownAs(Supplier)` = menu label computed when the menu opens.
+- `diagnostics.UiWatchdog` (daemon thread, started last in bootstrap): an empty event every 250 ms; not run after 500 ms → EDT stack
+  sampled (100 ms, ≤ 20) → one WARN "UI blocked 1.6 s · Class.method (File:line)" (DEBUG "not by Corestra"), "still blocked" once at 10 s,
+  repeats of one method grouped per minute; machine sleep / JVM pause subtracted.
+- `diagnostics.UiThreadGuard.check(what)` at every network exit (`CorestraTrafficOrigin.send`, proxy pipeline, watch probe, WebSocket
+  message): on the EDT = ERROR once per caller, the send goes on; under Surefire (`corestra.strictUiThread`, `pom.xml`) = `AssertionError`.
+  A new sender that bypasses `CorestraTrafficOrigin` must call it.
 
 ## Wiring (read `bootstrap/CorestraBootstrap.java` first)
 
@@ -481,6 +487,18 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
 
 - `FlowWorkspaceController` owns active flow / selected step / results; publish via its listeners. `addSelectionVeto` checks run
   before `setActiveFlow`/`setSelectedStep`/`selectFlowSettings` (both return false when refused; the inline rule editor asks there).
+  It stores first, then changes memory, then notifies (one failing listener does not stop the others). A refused save logs, shows a toast
+  and throws `IllegalStateException`: editors catch it and stay open, switches go back to the stored value.
+- `FlowTabsPanel` rebuilds only when `shown(layout)` changes and `StepListPanel` replaces only changed rows: anything new painted on a tab
+  or a row must be added to `shown` / `rowChanged`. Tab and group menus are built when opened.
+- **State rules**: a form writes only what the user changed, on top of the record stored now; store first, then move the baseline.
+  Session Handler: one `FormField` per form part (a new field needs one in `formFields` and its line in `saveProfileFromUi`).
+  `RecordDrawer` saves through `RecordBase.merge`; the same field changed on both sides, or a deleted record, throws `ChangedElsewhere`
+  (asked on Ctrl+S/Close, kept with a toast on hide). `saveAuthProvider`/`saveAuthProfile` refuse an id that is no longer stored.
+  `AccessDrawers.editor(…, stored, save, …)`, Watch and Global Retry ask before replacing a record changed elsewhere.
+  `MatrixPanel.busy()` is the only source of run state: one plan, race or row at a time.
+- **Speed rules**: event coalescers use `Timer.start()`, never `restart()` (steady events would starve them); a hidden view updates only its
+  rail note; fill a shown list with `addAll`, never `addElement` in a loop. Danger Zone clean: `ProjectPanel.configureCleanup` (sessions off the EDT).
 - Flowise layout (`FlowWorkspacePanel`): toolbar (`FlowToolbar`: runs report live step state to the step rows through
   `ManualRunProgress`; the run status names the outcome and a click selects the failed step) over a left column (~450 px,
   `StableSidebarSplitPane`, « hides it) = timeline step rows (`StepListPanel.StepRow`, shared with Manual Testing: `StepMarker` =
@@ -620,7 +638,8 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   Flowise ⚙ Flow settings opens as a drawer (`showFlowSettings`); the Flowise request template stays read-only (steps come
   from capture, `AddStepActions` paste raw / Proxy history). Flowise toolbar = `ui.flowise.FlowToolbar`.
 - **One save model for drawer content**: a view with an explicit save implements `ui.component.UnsavedChanges`
-  (`hasUnsavedChanges()` side-effect free, polled every 500 ms while shown; `saveChanges()` = its Save). `Drawer` then
+  (`hasUnsavedChanges()` side-effect free, polled every 500 ms while shown: read open cells with `AccessTables.liveValue`, half-typed
+  numbers with `UnsavedChanges.typing`; `saveChanges()` = its Save). `Drawer` then
   stashes instead of closing on click-outside/Esc, shows a "Not saved" header pill and binds `DRAWER_SAVE` (Ctrl+S) to
   `saveChanges()` (action enabled only while something is unsaved). Global Retry adopts it; a new drawer view never adds
   its own Ctrl+S or pill. `OverlayHost.disposeAll` (unload, via `CorestraRootPanel.closeDrawers`) closes every drawer unasked.
@@ -645,7 +664,8 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   last live request context per watch (`watch.WatchProbeContexts`); `WatchSnapshot.probeBody` is capped at 256 KB.
 - Form dialogs: `ui.component.FormDialogs.showForm` (resizable, screen-bounded, commits cell edits, never shrinks a size the
   user chose; pass a `sizeKey` to remember it in pref `corestra.dialog.size.<key>`,
-  `autoFit` refits when fields show/hide: height follows content, width only grows),
+  `autoFit` refits when fields show/hide: height follows content, width only grows; Esc/✕ ask when an input changed since the form
+  first opened: wrap pick-only forms in `FormDialogs.pickOnly`, call `markChanged` on a form rebuilt with the user's edits),
   compact multi-field rows; target a ~1280x720 Burp window. Never show UUIDs: show names, and
   disambiguate duplicates with a position/suffix (`util.UniqueLabels`, `EmptyHint` for empty tables; `FlowLabels` for step positions).
 - Message/confirm/input dialogs: `ui.component.MessageDialogs.show*` (same signatures as `JOptionPane.show*`), never

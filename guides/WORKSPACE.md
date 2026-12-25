@@ -48,6 +48,9 @@ Auth Provider, Auth Profile, **⚙ Flow settings** của Flowise và các trình
 mở thành panel đè lên bên phải tab thay vì dialog (hiện đủ độ rộng ngay, không có hiệu ứng trượt):
 
 - Đóng drawer (Close hoặc Esc) là **lưu**; **Ctrl+S** lưu ngay mà không đóng.
+- Trong lúc bạn mở một record mà nó bị đổi ở nơi khác (login mới, import, danh sách), Corestra chỉ ghi những ô **bạn đã sửa** lên bản
+  mới nhất. Nếu cùng một ô bị đổi ở cả hai nơi, hoặc record đã bị xoá, nó hỏi bạn thay vì tự ghi đè.
+- Dialog có ô nhập (OK/Cancel): Esc hoặc ✕ sẽ hỏi trước khi bỏ nội dung bạn vừa nhập; **Cancel** bỏ ngay.
 - Bản ghi chưa hợp lệ (ví dụ Flow Contract còn lỗi) sẽ hỏi **Discard and close** hoặc
   **Keep editing**.
 - Menu bên trái là các mục; huy hiệu cạnh mục cho biết số lỗi/số rule.
