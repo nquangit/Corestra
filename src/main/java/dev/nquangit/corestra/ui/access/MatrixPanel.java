@@ -117,9 +117,11 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
     private final JLabel throttleLabel = new JLabel();
     private final javax.swing.Timer throttleTimer = new javax.swing.Timer(500, event -> showThrottle());
     private String lastSummaryText = "";
-    private boolean running;
+    // Set while that run goes on, null otherwise; only one at a time (see busy()).
     private SwingWorker<AccessPlanSummary, Void> planWorker;
     private SwingWorker<AccessTestResult, Void> selectedRunWorker;
+    private SwingWorker<RaceRunResult, Void> raceWorker;
+    private boolean stopping;
 
     MatrixPanel(AccessUiController controller) {
         this(controller, () -> { });
@@ -203,13 +205,8 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
     }
 
     private JPanel toolbar() {
-        generateButton.setToolTipText("Generate disabled rows from templates, data profiles and actors; previewed first.");
-        runSelectedButton.setToolTipText("Run the selected row (right-click a row for race runs and more).");
-        startPlanButton.setToolTipText("Run all enabled rows sequentially; a summary is confirmed first.");
-        stopButton.setToolTipText("Stop before the next row starts.");
         copySummaryButton.setToolTipText("Copy the most recent plan summary.");
-        stopButton.setEnabled(false);
-        copySummaryButton.setEnabled(false);
+        updateRunState();
         generateButton.addActionListener(event -> showGenerateDialog());
         runSelectedButton.addActionListener(event -> selectedTestCase().ifPresentOrElse(this::runSelected,
                 () -> Toast.info(this, "Select a Matrix row first.")));
@@ -218,7 +215,8 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
         stopButton.addActionListener(event -> {
             controller.requestStopPlan();
             progressLabel.setText("Stopping after current row...");
-            stopButton.setEnabled(false);
+            stopping = true;
+            updateRunState();
         });
         progressLabel.setForeground(dev.nquangit.corestra.ui.component.UiPalette.muted());
         JPanel panel = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
@@ -239,12 +237,9 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
     }
 
     private void runSelected(AccessTestCase testCase) {
-        if (selectedRunWorker != null && !selectedRunWorker.isDone()) {
-            return;
-        }
+        if (refuseWhileBusy()) return;
         String testCaseId = testCase.id();
         boolean dryRun = dryRun();
-        setRunningState(true);
         progressLabel.setText(dryRun ? "Rendering selected row..." : "Running selected row...");
         selectedRunWorker = new SwingWorker<>() {
             @Override
@@ -273,11 +268,12 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                     Toast.error(MatrixPanel.this, "Run failed: " + rootMessage(exception));
                 } finally {
                     selectedRunWorker = null;
-                    setRunningState(false);
+                    updateRunState();
                     refresh();
                 }
             }
         };
+        updateRunState();
         selectedRunWorker.execute();
     }
 
@@ -295,9 +291,7 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
     }
 
     private void startPlan() {
-        if (planWorker != null && !planWorker.isDone()) {
-            return;
-        }
+        if (refuseWhileBusy()) return;
         AccessPlanRunConfig config = new AccessPlanRunConfig(
                 RenderMode.STRICT,
                 Map.of(),
@@ -320,7 +314,7 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
         AccessPlanRunConfig runConfig = confirmed.throttle() == null ? config : new AccessPlanRunConfig(config.renderMode(),
                 config.env(), config.scenario(), config.legacy(), config.stopOnFirstError(), config.includeDisabledRows(),
                 config.dryRun(), confirmed.throttle());
-        setRunningState(true);
+        stopping = false;
         progressLabel.setText("Starting...");
         planWorker = new SwingWorker<>() {
             @Override
@@ -345,11 +339,13 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                     progressLabel.setText("Plan failed");
                     Toast.error(MatrixPanel.this, "Plan failed: " + rootMessage(exception));
                 } finally {
-                    setRunningState(false);
+                    planWorker = null;
+                    updateRunState();
                     refresh();
                 }
             }
         };
+        updateRunState();
         planWorker.execute();
     }
 
@@ -443,32 +439,50 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
         };
     }
 
-    /** Wraps a row action so it is ignored while a plan or selected-row run is in progress. */
+    /** Wraps a row action so it only says why it is refused while a plan, race or selected row runs. */
     private Runnable whenIdle(Runnable action) {
         return () -> {
-            if (!running) {
-                action.run();
-            }
+            if (!refuseWhileBusy()) action.run();
         };
     }
 
+    /** What runs now and what to do about it, or "" when nothing does: the one source of every run button's state. */
+    private String busy() {
+        return planWorker != null ? stopping ? "A plan is stopping after its current row." : "A plan is running. Press Stop or wait until it finishes."
+                : raceWorker != null ? "A race is running. Wait until it finishes."
+                : selectedRunWorker != null ? "A Matrix row is running. Wait until it finishes." : "";
+    }
+
+    private boolean refuseWhileBusy() {
+        String busy = busy();
+        if (!busy.isEmpty()) Toast.info(this, busy);
+        return !busy.isEmpty();
+    }
+
     private void showThrottle() {
-        String status = running ? controller.throttleStatus() : "";
+        String status = !busy().isEmpty() ? controller.throttleStatus() : "";
         throttleLabel.setForeground(Tone.WARN.foreground()); // per update: follows theme changes
         throttleLabel.setText(status);
         throttleLabel.setVisible(!status.isEmpty());
     }
 
-    private void setRunningState(boolean running) {
-        this.running = running;
-        if (running) throttleTimer.start(); else throttleTimer.stop();
+    /** Sets the whole toolbar from what really runs; call after a worker field or {@link #stopping} changed. */
+    private void updateRunState() {
+        String busy = busy();
+        boolean idle = busy.isEmpty();
+        if (idle) throttleTimer.stop(); else throttleTimer.start();
         showThrottle();
-        generateButton.setEnabled(!running);
-        runSelectedButton.setEnabled(!running);
-        startPlanButton.setEnabled(!running);
-        mode.setEnabled(!running);
-        copySummaryButton.setEnabled(!running && !lastSummaryText.isBlank());
-        stopButton.setEnabled(running);
+        generateButton.setEnabled(idle);
+        generateButton.setToolTipText(idle ? "Generate disabled rows from templates, data profiles and actors; previewed first." : busy);
+        runSelectedButton.setEnabled(idle);
+        runSelectedButton.setToolTipText(idle ? "Run the selected row (right-click a row for race runs and more)." : busy);
+        startPlanButton.setEnabled(idle);
+        startPlanButton.setToolTipText(idle ? "Run all enabled rows sequentially; a summary is confirmed first." : busy);
+        mode.setEnabled(idle);
+        copySummaryButton.setEnabled(idle && !lastSummaryText.isBlank());
+        stopButton.setEnabled(planWorker != null && !stopping);
+        stopButton.setToolTipText(planWorker != null ? "Stop before the next row starts."
+                : "Stops a running plan; a race or a single row cannot be stopped midway.");
     }
 
     private void showEditor(AccessTestCase existing) {
@@ -606,6 +620,12 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                 if (handle[0] != null) handle[0].dispose();
                 return;
             }
+            String busy = busy();
+            if (!busy.isEmpty()) { // this drawer may have been open or set aside since before that run started
+                error.setText(busy);
+                error.setToolTipText(busy);
+                return;
+            }
             RaceRunConfig config = confirmed[0];
             if (config == null) {
                 try {
@@ -628,10 +648,8 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
             run.setEnabled(false);
             back.setVisible(false);
             run.setText(toRun.dryRun() ? "Rendering…" : "Running…");
-            setRunningState(true);
-            stopButton.setEnabled(false); // race runs cannot be stopped midway
             progressLabel.setText(toRun.dryRun() ? "Rendering race..." : "Running race...");
-            new SwingWorker<RaceRunResult, Void>() {
+            raceWorker = new SwingWorker<>() {
                 @Override
                 protected RaceRunResult doInBackground() {
                     return controller.runRace(toRun);
@@ -639,7 +657,8 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
 
                 @Override
                 protected void done() {
-                    setRunningState(false);
+                    raceWorker = null;
+                    updateRunState();
                     run.setEnabled(true);
                     try {
                         RaceRunResult result = get();
@@ -663,7 +682,9 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                         error.setToolTipText(Tooltips.text(rootMessage(exception)));
                     }
                 }
-            }.execute();
+            };
+            updateRunState();
+            raceWorker.execute();
         });
         boolean[] changed = {false};
         AccessDrawers.watchChanges(options, () -> changed[0] = true);

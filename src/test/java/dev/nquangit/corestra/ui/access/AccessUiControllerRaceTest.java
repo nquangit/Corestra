@@ -32,22 +32,51 @@ import dev.nquangit.corestra.variable.VariableResolver;
 import dev.nquangit.corestra.variable.VariableScope;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
 import dev.nquangit.corestra.integration.HttpClient;
+import dev.nquangit.corestra.access.runner.AccessPlanRunner;
+import dev.nquangit.corestra.access.runner.SingleAccessTestRunner;
+import dev.nquangit.corestra.ui.component.OverlayHost;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
 
+import javax.swing.AbstractButton;
+import javax.swing.JDialog;
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.JMenuItem;
+import javax.swing.JOptionPane;
+import javax.swing.JPopupMenu;
+import javax.swing.JTable;
+import javax.swing.MenuSelectionManager;
+import javax.swing.SwingUtilities;
+import java.awt.Component;
+import java.awt.Container;
+import java.awt.GraphicsEnvironment;
+import java.awt.Rectangle;
+import java.awt.Window;
+import java.awt.event.MouseEvent;
 import java.lang.reflect.Proxy;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
+@ResourceLock("CorestraPromptDialogs")
 class AccessUiControllerRaceTest {
     @Test
     void raceOptionsPanelDefaultsToTwoTargetRequests() {
@@ -86,9 +115,169 @@ class AccessUiControllerRaceTest {
         }
     }
 
+    /** A race drawer left open could start a race during a plan: Stop went off and the toolbar unlocked at its end. */
+    @Test
+    void aPlanKeepsStopAndRefusesARaceStartedFromAnOpenDrawer() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        Run run = new Run();
+        try {
+            run.openRaceDrawer();
+            run.click("▶ Start plan");
+            run.confirmPlan();
+            assertTrue(run.sending.tryAcquire(5, TimeUnit.SECONDS), "the plan sends its row");
+
+            run.click("Run race"); // to the confirmation, or refused
+            assertTrue(run.enabled("Stop"), "Stop stays available while the plan runs");
+            assertFalse(run.enabled("▶ Start plan"));
+            assertTrue(run.shows("A plan is running. Press Stop or wait until it finishes."), "the drawer says why");
+            assertEquals(1, run.requests.get(), "no race request");
+
+            run.click("Stop");
+            assertFalse(run.enabled("Stop"), "stop was requested");
+            run.release.release(100);
+            run.awaitIdle();
+            assertFalse(run.enabled("Stop"));
+
+            run.click("Run race");
+            run.click("Send 2 requests"); // the same drawer works once the plan is over
+            assertTrue(run.sending.tryAcquire(5, TimeUnit.SECONDS));
+        } finally {
+            run.close();
+        }
+    }
+
+    @Test
+    void aRaceBlocksPlansWithTheReasonAndOffersNoStop() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        Run run = new Run();
+        try {
+            run.openRaceDrawer();
+            run.click("Run race");
+            run.click("Send 2 requests");
+            assertTrue(run.sending.tryAcquire(5, TimeUnit.SECONDS), "the race sends");
+            assertFalse(run.enabled("▶ Start plan"));
+            assertEquals("A race is running. Wait until it finishes.", run.button("▶ Start plan").getToolTipText());
+            assertFalse(run.enabled("Stop"), "a race cannot be stopped");
+            run.release.release(100);
+            run.awaitIdle();
+            assertEquals("Run all enabled rows sequentially; a summary is confirmed first.",
+                    run.button("▶ Start plan").getToolTipText());
+        } finally {
+            run.close();
+        }
+    }
+
+    /** The Matrix step in a frame, over a client whose sends wait for {@link #release}. */
+    private static final class Run {
+        final Semaphore sending = new Semaphore(0), release = new Semaphore(0);
+        final AtomicInteger requests = new AtomicInteger();
+        final ExecutorService executor = Executors.newFixedThreadPool(RaceRunConfig.MAX_CONCURRENCY);
+        JFrame frame;
+        JTable table;
+
+        Run() throws Exception {
+            HttpClient client = request -> {
+                requests.incrementAndGet();
+                sending.release();
+                release.acquireUninterruptibly();
+                return response();
+            };
+            SwingUtilities.invokeAndWait(() -> {
+                MatrixPanel panel = new MatrixPanel(controller(repository(), client, executor));
+                OverlayHost host = new OverlayHost(panel);
+                frame = new JFrame();
+                frame.add(host);
+                frame.setSize(1200, 700);
+                frame.setVisible(true);
+                table = all(panel, JTable.class).getFirst();
+                table.setRowSelectionInterval(0, 0);
+            });
+        }
+
+        void openRaceDrawer() throws Exception {
+            SwingUtilities.invokeAndWait(() -> {
+                Rectangle cell = table.getCellRect(0, 0, true);
+                table.dispatchEvent(new MouseEvent(table, MouseEvent.MOUSE_PRESSED, 0, 0, cell.x + 2, cell.y + 2, 1, true,
+                        MouseEvent.BUTTON3));
+                JPopupMenu menu = (JPopupMenu) MenuSelectionManager.defaultManager().getSelectedPath()[0];
+                all(menu, JMenuItem.class).stream().filter(item -> "Run race…".equals(item.getText())).findFirst()
+                        .orElseThrow().doClick();
+                MenuSelectionManager.defaultManager().clearSelectedPath();
+            });
+        }
+
+        /** Presses OK in the plan confirmation. */
+        void confirmPlan() throws Exception {
+            for (int i = 0; i < 500; i++) {
+                AtomicBoolean pressed = new AtomicBoolean();
+                SwingUtilities.invokeAndWait(() -> {
+                    for (Window window : Window.getWindows()) {
+                        if (window.isShowing() && window instanceof JDialog d && "Confirm Access Plan".equals(d.getTitle())) {
+                            all(d, JOptionPane.class).getFirst().setValue(JOptionPane.OK_OPTION);
+                            pressed.set(true);
+                        }
+                    }
+                });
+                if (pressed.get()) return;
+                Thread.sleep(10);
+            }
+            throw new AssertionError("no plan confirmation");
+        }
+
+        /** Posted, not waited for: a click may open a modal dialog. */
+        void click(String text) throws Exception {
+            AbstractButton button = button(text);
+            SwingUtilities.invokeLater(button::doClick);
+            Thread.sleep(50);
+        }
+
+        /** Waits for the button: an earlier click may not have renamed it yet. */
+        AbstractButton button(String text) throws Exception {
+            AtomicReference<AbstractButton> found = new AtomicReference<>();
+            for (int i = 0; i < 500 && found.get() == null; i++) {
+                SwingUtilities.invokeAndWait(() -> all(frame.getContentPane(), AbstractButton.class).stream()
+                        .filter(b -> text.equals(b.getText())).findFirst().ifPresent(found::set));
+                if (found.get() == null) Thread.sleep(10);
+            }
+            if (found.get() == null) throw new AssertionError("no button " + text);
+            return found.get();
+        }
+
+        boolean enabled(String text) throws Exception {
+            AtomicBoolean enabled = new AtomicBoolean();
+            AbstractButton button = button(text);
+            SwingUtilities.invokeAndWait(() -> enabled.set(button.isEnabled()));
+            return enabled.get();
+        }
+
+        boolean shows(String text) {
+            return all(frame.getContentPane(), JLabel.class).stream().anyMatch(label -> text.equals(label.getText()));
+        }
+
+        void awaitIdle() throws Exception {
+            for (int i = 0; i < 500 && !enabled("▶ Start plan"); i++) Thread.sleep(10);
+            assertTrue(enabled("▶ Start plan"), "idle again");
+        }
+
+        void close() throws Exception {
+            release.release(1000);
+            executor.shutdown();
+            SwingUtilities.invokeAndWait(() -> frame.dispose());
+        }
+
+        private static <T> List<T> all(Container root, Class<T> type) {
+            List<T> out = new ArrayList<>();
+            for (Component child : root.getComponents()) {
+                if (type.isInstance(child)) out.add(type.cast(child));
+                if (child instanceof Container container) out.addAll(all(container, type));
+            }
+            return out;
+        }
+    }
+
     private static AccessUiController controller(
             InMemoryAccessRepository repository,
-            CountingHttpClient httpClient,
+            HttpClient httpClient,
             ExecutorService executor) {
         TemplateRenderer templateRenderer = new TemplateRenderer(new VariableResolver(key -> Optional.empty()));
         AccessRequestTemplateRenderer requestRenderer = new AccessRequestTemplateRenderer(templateRenderer);
@@ -119,13 +308,15 @@ class AccessUiControllerRaceTest {
                 null,
                 Clock.fixed(Instant.ofEpochMilli(1000L), ZoneOffset.UTC),
                 executor);
+        SingleAccessTestRunner single = new SingleAccessTestRunner(requestRenderer, storeFactory, httpClient,
+                new BasicResultEvaluator(), new RedactionService(), new ManualAuthApplier(templateRenderer), adapter, ids);
         return new AccessUiController(
                 repository,
                 ids,
                 requestRenderer,
                 storeFactory,
-                null,
-                null,
+                single,
+                new AccessPlanRunner(repository, single),
                 List::of,
                 raceRunner);
     }
