@@ -246,12 +246,18 @@ class CsrfTokensTest {
     }
 
     @Test
-    void aFormTokenAScriptPostsElsewhereStaysWhileItsPageShowsIt() {
+    void theFormOfThisPathWinsOverATokenShownAgainOnAnotherPage() {
         page("/general", form("/general", "csrf_token", "g"));
-        assertEquals("csrf_token=g", post("/api/save", "csrf_token=g"));
+        post("/general", "csrf_token=g");
         page("/general", form("/general", "csrf_token", "g"));
         page("/reading", form("/reading", "csrf_token", "r"));
-        assertEquals("csrf_token=g", post("/api/save", "csrf_token=g"));
+        assertEquals("csrf_token=r", post("/reading", "csrf_token=g"), "path edited in Repeater");
+
+        for (String[] seen : new String[][]{{"/home", "T1"}, {"/home", "T1"}, {"/cart", "T2"}}) {
+            page(seen[0], "<meta name=\"csrf-token\" content=\"" + seen[1] + "\">");
+            if (seen[1].equals("T1")) send("POST /?wc-ajax=add HTTP/1.1", "{}", "X-CSRF-Token: T1");
+        }
+        assertEquals(List.of("X-CSRF-Token: T2"), send("POST /?wc-ajax=add HTTP/1.1", "{}", "X-CSRF-Token: T1").request().headers());
     }
 
     @Test

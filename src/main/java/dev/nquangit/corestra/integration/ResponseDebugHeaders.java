@@ -85,8 +85,9 @@ public final class ResponseDebugHeaders {
     /** {@code response} with the debug headers added (existing ones of the same name replaced). */
     public static HttpResponse apply(HttpResponse response, Note note, String relogin) {
         HttpResponse updated = response;
+        for (String name : List.of(SESSION, BOUND, DETAIL)) updated = without(updated, name);
         for (Map.Entry<String, String> header : headers(note, relogin).entrySet()) {
-            updated = without(updated, header.getKey()).withAddedHeader(header.getKey(), header.getValue());
+            updated = updated.withAddedHeader(header.getKey(), header.getValue());
         }
         return updated;
     }

@@ -134,8 +134,8 @@ song song thì nhiều request dùng chung một token.
 - Không thấy token nằm trong `<script>`, link (`<a href>`) hoặc thuộc tính `data-*`, do JavaScript tạo ra, hoặc nằm trong path.
   Token trong query của request trình duyệt được giữ nguyên; ở Repeater, token lấy từ link hoặc do JavaScript tạo có thể bị
   thay bằng token cùng tên của trang: dùng `X-Corestra-Csrf: keep`.
-- Mỗi form có token riêng nhưng cùng gửi tới một path (WordPress `options.php`), hoặc hai app chạy chung một host: gửi lại lần
-  hai thì mở lại đúng trang chứa form trước. Header `X-Corestra-Csrf` cho biết token được lấy từ trang nào.
+- Mỗi form có token riêng nhưng cùng gửi tới một path (WordPress `options.php`) hoặc được script gửi tới path khác, hoặc hai
+  app chạy chung một host: gửi lại lần hai thì mở lại đúng trang chứa form trước. Header `X-Corestra-Csrf` cho biết token được lấy từ trang nào.
 - Trang HTML trên 5 MB và JSON trên 2 MB không được đọc; lý do được ghi cùng cảnh báo.
 - Chỉ nhận token từ chính host nhận request: form ở host khác gửi sang không được dùng.
 - Token lưu riêng theo từng host và port (80 và 443 tính là một), và bị quên khi session đổi (login, refresh, **Take session for**, Clear, Expire now, sửa state, keep-alive

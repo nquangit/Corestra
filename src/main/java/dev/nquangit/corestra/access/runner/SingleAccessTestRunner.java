@@ -1031,6 +1031,11 @@ public final class SingleAccessTestRunner {
         return relogin.status() == AuthEnsureStatus.SKIPPED ? Optional.of(relogin.reason()) : Optional.empty();
     }
 
+    private static String afterRelogin(AuthEnsureResult relogin) {
+        return relogin.status() == AuthEnsureStatus.LOGGED_IN || relogin.status() == AuthEnsureStatus.REFRESHED
+                ? "after a fresh login" : "though the validate flow passed (so no login ran)";
+    }
+
     private Optional<String> actorProblem(AuthProfile actor, AuthProvider provider, String environmentId,
                                           Map<String, String> env, RenderMode mode) {
         String actorId = actor.id();
@@ -1049,7 +1054,7 @@ public final class SingleAccessTestRunner {
                 Optional<String> noLogin = noLogin(actorId, relogin);
                 if (noLogin.isPresent()) return Optional.of("whoami failed: " + first.reason() + ". " + noLogin.get());
                 WhoamiResult again = whoami(relogin.updatedProfile().orElse(actor), provider, env, mode);
-                return again.ok() ? Optional.empty() : Optional.of("whoami failed even after a fresh login: " + again.reason());
+                return again.ok() ? Optional.empty() : Optional.of("whoami failed even " + afterRelogin(relogin) + ": " + again.reason());
             }
             if (authManager.runProblem(actorId, AuthFlowPurpose.VALIDATE).isPresent()
                     || !authManager.run(actorId, AuthFlowPurpose.VALIDATE).failed()) {
@@ -1063,7 +1068,7 @@ public final class SingleAccessTestRunner {
             if (noLogin.isPresent()) return Optional.of("validation failed. " + noLogin.get());
             AuthEnsureResult validated = authManager.run(actorId, AuthFlowPurpose.VALIDATE);
             return validated.failed()
-                    ? Optional.of("validation failed even after a fresh login: " + validated.reason())
+                    ? Optional.of("validation failed even " + afterRelogin(relogin) + ": " + validated.reason())
                     : Optional.empty();
         } catch (RuntimeException failure) {
             return Optional.of("check failed: " + failure.getMessage());

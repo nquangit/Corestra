@@ -627,7 +627,8 @@ public final class AuthManager {
 
     /** What to tell a user who just stored {@code state} by hand: it holds a JWT that has ended and is sent anyway. Empty otherwise. */
     public static Optional<String> endedJwtNote(AuthState state, AuthProvider provider, long now) {
-        if (state.expiresAtEpochMillis() != 0L || provider != null && renews(provider)) return Optional.empty();
+        long expiresAt = state.expiresAtEpochMillis(); // past = requests stop; ahead = another JWT (a refresh token) still lives
+        if (expiresAt > 0L && expiresAt <= now || provider != null && renews(provider)) return Optional.empty();
         OptionalLong end = jwtEnd(state, provider);
         return end.isEmpty() || end.getAsLong() > now ? Optional.empty()
                 : Optional.of("a JWT in it ended at " + time(end.getAsLong()) + "; it is sent anyway");

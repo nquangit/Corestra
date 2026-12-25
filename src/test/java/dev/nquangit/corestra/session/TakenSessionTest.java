@@ -186,6 +186,9 @@ class TakenSessionTest {
             assertEquals(0L, paste(jwt(now / 1_000 - 500), null), "an ended JWT pasted on purpose is sent: does the server check exp?");
             assertTrue(manager.endedJwtNote(manager.profiles().stream().filter(p -> p.id().equals("s")).findFirst().orElseThrow()).orElse("").startsWith("a JWT in it ended at "));
             assertEquals("", plan().notReady());
+            assertTrue(AuthManager.endedJwtNote(new AuthState(Map.of(), Map.of(), Map.of("access", jwt(500), "refresh", jwt(9_000)), now + 60_000, 1L), null, now).isPresent(),
+                    "a live refresh token next to it does not hide the ended one");
+            assertTrue(AuthManager.endedJwtNote(new AuthState(Map.of(), Map.of(), Map.of("access", jwt(500)), 500_000L, 1L), null, now).isEmpty(), "stopped, not sent");
 
             setup("login", AuthFallbackPolicy.LOGIN_ONLY);
             access.saveAuthProfile(alice(new AuthState(Map.of("sid", "old"), Map.of(), Map.of(), now + 9_000, 1L)));

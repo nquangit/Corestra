@@ -441,12 +441,10 @@ public final class CsrfTokens {
             return null;
         }
         Token token;
-        boolean many = any(reusable, send, name);
-        if (known != null && (many || known.again() && !known.shared())) { // good for its action until its own page has a new one
+        if (known != null && (any(reusable, send, name) || known.again() && !known.shared()
+                && !known.first().form().isEmpty() && path(known.first().form()).equals(path(send.path())))) { // good for its action until its own page has a new one
             token = known.first().host().equals(send.host()) ? tokens.get(known.first()) : null;
-            // Another page's token is another form's when they share a path; a script's (whole page, or a form of another path) is not.
-            if (token == null || !token.page().equals(known.page()) && (many || path(known.first().form()).equals(path(send.path()))))
-                token = new Token(current, known.page(), Map.of());
+            if (token == null || !token.page().equals(known.page())) token = new Token(current, known.page(), Map.of());
         } else token = newest(send, name);
         String cookie = CsrfFields.cookie(name);
         if (token == null && cookie != null) token = tokens.get(new Key(send.host(), key(cookie), "", "", true));
