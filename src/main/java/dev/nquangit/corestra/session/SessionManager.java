@@ -72,6 +72,8 @@ public final class SessionManager {
     private final java.util.Set<String> warnedMultipleMatches = ConcurrentHashMap.newKeySet();
     /** Provider rules (provider id, rule id) already warned about as not applied to live traffic. */
     private final java.util.Set<String> warnedAccessOnlyRules = ConcurrentHashMap.newKeySet();
+    /** Session profile id → generation already warned about as refused by the target with nothing to log it in again. */
+    private final ConcurrentHashMap<String, Long> warnedLost = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, String> requestedWhileOff = new ConcurrentHashMap<>();
     private final dev.nquangit.corestra.auth.runtime.TargetAuthFailureDetector failureDetector =
             new dev.nquangit.corestra.auth.runtime.TargetAuthFailureDetector();
@@ -940,6 +942,13 @@ public final class SessionManager {
         if (!profile.usesLinkedAuthProfile() && !profile.state().missingOrExpired(clock.millis())) {
             return new Ensured(profile, "");
         }
+        if (profile.usesLinkedAuthProfile() && authManager != null) {
+            Optional<String> ended = authManager.takeAgainProblem(profile.linkedAuthProfileId());
+            if (ended.isPresent()) { // nothing to try: no login, no backoff
+                return new Ensured(profile, ended.get() + ". If Corestra stops the browser's own requests, pause Live session"
+                        + " handling (Sessions view) while you log in");
+            }
+        }
         Optional<SessionHealth.Status> blocked = health.blocking(profile.id(), clock.millis());
         if (blocked.isPresent()) {
             String label = blocked.get().label(clock.millis());
@@ -1252,7 +1261,10 @@ public final class SessionManager {
                         + "' marked expired by user", "");
             });
             return updated.map(saved -> SessionAuthenticationResult.succeeded(saved,
-                            "State marked expired; the next matching request authenticates again.", List.of()))
+                            saved.usesLinkedAuthProfile() && authManager != null
+                                    && authManager.takeAgainProblem(saved.linkedAuthProfileId()).isPresent()
+                                    ? "State marked expired; matching requests stop until a session is taken again or the state is edited."
+                                    : "State marked expired; the next matching request authenticates again.", List.of()))
                     .orElseGet(() -> SessionAuthenticationResult.failed(profileId, "Session Profile not found (deleted)",
                             Optional.empty(), List.of()));
         } finally {
@@ -1352,6 +1364,42 @@ public final class SessionManager {
                     CorestraLog.details("Keys", entries.stream().map(e -> e.bucket() + " " + e.key()).toList(),
                             "Expires", expiry == 0L ? "never" : java.time.Instant.ofEpochMilli(expiry).toString()));
             return SessionAuthenticationResult.succeeded(saved.get(), "State saved.", List.of());
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * Stores a session the user logged in elsewhere, read from one of its requests, as the Auth Profile's current one
+     * ({@link AuthManager#takeSession}). For its linked Session profile it is a new login: responses to requests sent with
+     * the old session are ignored, and a login backoff or pause ends.
+     *
+     * @param source the request the values were read from
+     * @return the Auth Profile after the change
+     * @throws IllegalStateException when nothing was stored
+     */
+    public AuthProfile takeSession(String authProfileId, AuthState taken, String source) {
+        if (!linkedAuthAvailable()) throw new IllegalStateException("Shared Authentication runtime is unavailable.");
+        SessionProfile linked = linkedProfileFor(authProfileId).orElse(null);
+        ReentrantLock lock = linked == null ? new ReentrantLock() : lockFor(linked.id());
+        lock.lock();
+        try {
+            AuthProfile saved = authManager.takeSession(authProfileId, taken, source)
+                    .orElseThrow(() -> new IllegalStateException("The Auth Profile no longer exists: nothing was stored"));
+            if (linked != null) {
+                advanceAuthenticationGeneration(linked.id(), "session taken from " + source);
+                repository.profile(linked.id()).ifPresent(current -> synchronizeLinkedStateMarker(current, true));
+                if (health.reset(linked.id())) notifyHealth(linked.id());
+                notifyProfileChanged(new SessionProfileChangeEvent(linked.id(), SessionProfileChangeType.STATE_UPDATED));
+            }
+            List<String> keys = new ArrayList<>(taken.variables().keySet().stream().map(key -> "auth." + key).toList());
+            taken.headers().keySet().forEach(key -> keys.add("header " + key));
+            taken.cookies().keySet().forEach(key -> keys.add("cookie " + key));
+            long expiry = saved.state().expiresAtEpochMillis();
+            log(CorestraLog.Level.INFO, saved.name(), "Session of '" + saved.name() + "' taken from " + source,
+                    () -> CorestraLog.details("Values", keys, "Expires",
+                            expiry == 0L ? "not known" : java.time.Instant.ofEpochMilli(expiry).toString()));
+            return saved;
         } finally {
             lock.unlock();
         }
@@ -1539,7 +1587,10 @@ public final class SessionManager {
     private SessionInjectionPlan boundPlan(SessionProfile profile, SessionTrafficContext context, AuthProfile actor, boolean binding) {
         ExistingSessionAssessment assessed = assessExistingSession(profile, context, actor, true, binding, false);
         ExistingSessionSnapshot snapshot = assessed.snapshot();
-        if (snapshot == null) throw new SessionBindingException("Session '" + profile.name() + "' cannot be used: " + assessed.note());
+        if (snapshot == null) {
+            throw new SessionBindingException("Session '" + profile.name() + "' cannot be used: " + (actor == null ? assessed.note()
+                    : authManager.takeAgainProblem(actor.id()).orElse(assessed.note())));
+        }
         if (binding && snapshot.rules().stream().anyMatch(rule -> rule.target() == InjectRule.Target.REQUEST_RAW_BODY_APPEND
                 || rule.target() == InjectRule.Target.REQUEST_REGEX_REPLACEMENT
                 || rule.target() == InjectRule.Target.REQUEST_FULL_REGEX_REPLACEMENT
@@ -1762,11 +1813,23 @@ public final class SessionManager {
             log(CorestraLog.Level.INFO, source, message, details);
             return new LiveAuthRecovery(LiveAuthRecovery.Outcome.IGNORED, false, message);
         }
-        if (policy == dev.nquangit.corestra.auth.AuthRetryPolicy.NO_RETRY) {
-            log(CorestraLog.Level.DEBUG, source, "Retry policy is NO_RETRY; response delivered unchanged", details);
+        String takeAgain = profile.usesLinkedAuthProfile() && authManager != null
+                ? authManager.takeAgainHint(profile.linkedAuthProfileId()).orElse("") : "";
+        if (!takeAgain.isEmpty() && before != expectedAuthenticationGeneration) {
+            String message = "Session '" + profile.name() + "': the refused request carried an earlier session";
+            log(CorestraLog.Level.DEBUG, source, message, details);
+            return new LiveAuthRecovery(LiveAuthRecovery.Outcome.POLICY_NO_RETRY, false, message);
+        }
+        // Without a login or refresh flow there is nothing to retry with, whatever the policy says.
+        if (policy == dev.nquangit.corestra.auth.AuthRetryPolicy.NO_RETRY || !takeAgain.isEmpty()) {
+            // Nothing else would tell the user; once per session, as every later response matches too.
+            boolean tell = !takeAgain.isEmpty() && !Long.valueOf(before).equals(warnedLost.put(profile.id(), before));
+            log(tell ? CorestraLog.Level.WARN : CorestraLog.Level.DEBUG, source, tell
+                    ? "Session '" + profile.name() + "' looks lost (failure rule '" + rule + "', HTTP " + statusCode + "). " + takeAgain
+                    : "Retry policy is NO_RETRY; response delivered unchanged", details);
             return new LiveAuthRecovery(LiveAuthRecovery.Outcome.POLICY_NO_RETRY, false,
                     "Session '" + profile.name() + "': failure rule matched (HTTP " + statusCode
-                            + "); retry policy is NO_RETRY");
+                            + (takeAgain.isEmpty() ? "); retry policy is NO_RETRY" : "). " + takeAgain));
         }
         boolean resend = live.policy().allowsResend(request.method());
         String notResent = "not resent: " + request.method() + " is not in the resend methods of " + live.owner();
@@ -2562,7 +2625,7 @@ public final class SessionManager {
             LinkedHashMap<String, String> variables = new LinkedHashMap<>(old.variables());
             variables.putAll(updates);
             return variables.equals(old.variables()) ? old : new AuthState(variables, old.headers(), old.cookies(),
-                    rolledExpiry(profile, old.expiresAtEpochMillis(), updates, now), now);
+                    rolledExpiry(profile, old.expiresAtEpochMillis(), updates, variables, now), now);
         });
     }
 
@@ -2571,9 +2634,15 @@ public final class SessionManager {
      * refresh flow returns) starts the provider's TTL again, never past its JWT {@code exp}. Any other value, and a
      * state without expiry (TTL 0), keeps what it had.
      */
-    private long rolledExpiry(SessionProfile profile, long current, Map<String, String> updates, long now) {
+    private long rolledExpiry(SessionProfile profile, long current, Map<String, String> updates, Map<String, String> merged, long now) {
         AuthProvider provider = linkedProvider(profile).orElse(null);
-        if (provider == null || current <= 0L || provider.stateTtlSeconds() <= 0L) return current;
+        if (provider == null || current <= 0L) return current;
+        if (authManager != null && AuthManager.neverLogsIn(provider)) { // no login names the tokens: any injected value may be one
+            return provider.injectionRules().stream().noneMatch(rule -> rule.enabled() && updates.keySet().stream()
+                    .anyMatch(key -> references(rule, key))) ? current
+                    : authManager.takenExpiry(new AuthState(merged, Map.of(), Map.of(), 0L, 0L), provider);
+        }
+        if (provider.stateTtlSeconds() <= 0L) return current;
         java.util.Set<String> returned = AuthProviderFlowAnalyzer.loginOutputs(provider, flowsSupplier.get());
         List<String> tokens = updates.entrySet().stream().filter(update -> returned.contains(update.getKey())
                         && provider.injectionRules().stream().anyMatch(rule -> rule.enabled() && references(rule, update.getKey())))

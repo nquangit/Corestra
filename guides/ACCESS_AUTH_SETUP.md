@@ -259,6 +259,25 @@ Tab **State** liệt kê mọi giá trị đã lưu kèm **Type** (`value` với
 - Nếu login, refresh hay live extract đổi state trong lúc đang sửa, lần lưu bị từ chối và bảng nạp lại.
 - Giá trị sửa tay giữ đến khi lần login, refresh hoặc extract tiếp theo ghi đè.
 
+### Lấy session từ một request của browser
+
+Dùng khi không có (hoặc không muốn viết) login flow: SSO, CAPTCHA, passkey, OTP… Bạn đăng nhập bằng browser, Corestra lấy session đó.
+
+1. Auth Provider cần injection rule nói session nằm ở đâu, ví dụ cookie `sid` = `{{auth.sid}}` hoặc header `Authorization` = `Bearer {{auth.token}}`. Không cần login flow.
+2. Đăng nhập bằng browser qua Burp, chuột phải **một** request đã đăng nhập (Proxy history, Repeater, Logger…) → **Corestra → Take session for ▸ user**.
+3. Hộp thoại hiện từng giá trị mới, giá trị đang lưu, chỗ đọc được, và hạn dùng. **OK** lưu tất cả; Session Handler, Manual Testing, Flowise và Access Testing dùng ngay.
+
+- Corestra đọc ngược các injection rule đang bật (header, cookie, query), cộng với header/cookie mà chính profile đang lưu. Nhờ vậy profile **Manual** cũng dùng được: thêm sẵn tên header/cookie trong **Session Handler → State**.
+- Thiếu một giá trị thì **không lưu gì cả**, thông báo nêu tên từng giá trị thiếu.
+- Rule không đọc ngược được (có transform, secret của AWS SigV4, tên trường là template) được nêu tên kèm lý do. Nếu profile chưa có giá trị đó, nhập nó trong **Session Handler → State** rồi lấy lại; nếu đã có, giá trị cũ được giữ và có cảnh báo.
+- Giá trị request không mang theo (ví dụ refresh token) được giữ nguyên và ghi rõ trong hộp thoại.
+- Cảnh báo "equals the current value of 'Bob'": browser có thể đang đăng nhập bằng Bob, không phải user bạn chọn.
+- Cảnh báo "These values are stored already": Session Handler có thể đã chèn session cũ vào chính request này; chọn request sau lần đăng nhập mới.
+
+**Hạn dùng.** Provider không có login flow, refresh flow hay keep-alive thì TTL không áp dụng: session dùng đến khi JWT hết hạn, đến khi bạn thay, hoặc đến khi target từ chối. Hãy thêm failure rule (ví dụ status 401) để Log báo một lần khi target từ chối; session vẫn được giữ vì 401 có thể là từ chối đúng quyền. Khi hết hạn, request bị dừng với thông báo lấy lại session. Provider có keep-alive nhưng không có login flow: keep-alive báo hết hạn thì cũng dừng như vậy. Provider **Manual only** có login flow: hết hạn thì session cũ vẫn được gửi cho đến khi bạn login hoặc lấy lại (hộp thoại ghi rõ). Nếu việc dừng đó chặn luôn lần đăng nhập của browser, tạm tắt **Live session handling** trong view **Sessions**.
+
+> **Session dùng chung với browser.** Đăng xuất trên browser là Corestra mất session. Ngược lại, nếu provider có login/refresh flow, lần Corestra login lại hoặc refresh sau đó có thể làm session trên browser hết hiệu lực. Corestra không tự đồng bộ từ browser: đăng nhập lại trên browser thì lấy session lại.
+
 ### Tạm dùng session của user khác (bind)
 
 Header debug trên response (mặc định tắt): Project > General > *Debug: add X-Corestra-Session headers to live responses* (preference của Burp, áp cho mọi project). Khi bật, mọi response live mà Session Handler xử lý sẽ có thêm (thấy trong Proxy history, Repeater, Logger): `X-Corestra-Session` (profile có session được dùng, hoặc `none (no session profile matched)`), `X-Corestra-Session-Bound` (`General -> Alice` khi profile được chọn đang bind) và `X-Corestra-Session-Detail` (`tool=…; selected-by=scope|choice; generation=…; rules=N applied, M skipped (tên rule); templates=rendered; relogin=…`). Chỉ response hiển thị trong Burp bị thêm header; request gửi tới target không đổi. Request do Corestra tự gửi (flow, Access run) không có header này.
