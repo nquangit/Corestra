@@ -103,7 +103,7 @@ class ActorMessagesTest {
     @Test
     void aPlaceholderThatCannotBeReadIsNeverSentAsText() {
         user("a", "Alice", Map.of(), Map.of("token", "A1"), 0);
-        for (String text : List.of("{{auth.my token}}", "{{auth.token | prefix:{x}}}", "{{totp:otp}}", "{{auth.token")) {
+        for (String text : List.of("{{auth.}}", "{{auth.token | prefix:{x}}}", "{{totp:otp}}", "{{auth.token")) {
             assertTrue(problem("a", text).contains("cannot be read"), text);
         }
     }
@@ -156,6 +156,24 @@ class ActorMessagesTest {
         });
         assertTrue(render("a", "{{totp:credentials.otp}} {{auth.token}}").endsWith(" new"));
         assertEquals(1, waits.size());
+    }
+
+    @Test
+    void aValueThatBreaksTheJsonIsSentWithANoteNamingTheCure() {
+        user("a", "Alice", Map.of("name", "a\"b\nc", "obj", "{\"k\":1}"), Map.of("token", "T1"), 0);
+        assertEquals("{\"n\":\"a\"b\nc\"}", render("a", "{\"n\":\"{{credentials.name}}\"}"));
+        assertEquals(1, notes.size());
+        assertTrue(notes.getFirst().contains("not valid JSON") && notes.getFirst().contains("| jsonEscape"), notes.getFirst());
+        notes.clear();
+        render("a", "{\"id\":{{auth.token}}}"); // no quotes around a text value
+        assertEquals(1, notes.size());
+        notes.clear();
+        for (String fine : List.of("{\"n\":\"{{credentials.name | jsonEscape}}\"}", "{\"o\":{{credentials.obj}},\"t\":{{runtime.epoch}}}",
+                "{\"t\":\"{{runtime.epoch | number}}\"}", // stays JSON
+                "{{credentials.name}}", "name={{credentials.name}}", "42[\"auth\",\"{{credentials.name}}\"]", "{\"n\": {{credentials.name}}")) { // never was
+            render("a", fine);
+            assertEquals(List.of(), notes, fine);
+        }
     }
 
     @Test

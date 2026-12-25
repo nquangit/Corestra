@@ -177,7 +177,8 @@ public final class WebSocketActorsView extends JPanel {
         if (text.isEmpty() || sending) return;
         sending = true;
         refresh();
-        status.setText("Sending…" + (text.contains("totp") ? " A TOTP code already used waits for the next one (up to 30 s)." : ""));
+        status.setText("Sending…" + (text.contains("totp") ? " A TOTP code already used waits for the next one (usually 30 s);"
+                + " actors sharing a secret wait one after another, one period each." : ""));
         new SwingWorker<ActorSockets.Sent, Void>() {
             @Override
             protected ActorSockets.Sent doInBackground() {

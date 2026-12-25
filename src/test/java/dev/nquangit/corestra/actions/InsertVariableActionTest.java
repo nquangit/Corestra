@@ -2,6 +2,7 @@ package dev.nquangit.corestra.actions;
 
 import dev.nquangit.corestra.http.transform.Totp;
 import burp.api.montoya.ui.contextmenu.MessageEditorHttpRequestResponse;
+import dev.nquangit.corestra.session.RequestTemplateRenderer;
 import org.junit.jupiter.api.Test;
 
 import javax.swing.JTextArea;
@@ -104,6 +105,22 @@ class InsertVariableActionTest {
 
     private static String text(byte[] bytes) {
         return new String(bytes, StandardCharsets.UTF_8);
+    }
+
+    @Test
+    void everyKeyOfferedForATextBoxCanBeReadWhenItIsFilled() {
+        Map<String, String> values = new java.util.LinkedHashMap<>();
+        for (String key : List.of("auth.token", "credentials.mật khẩu", "credentials.my key", "auth.cookie.a:b", "credentials.a|b", "credentials.{x}")) values.put(key, "v");
+        values.put("credentials.mã otp", "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP");
+        List<String> offered = InsertVariableAction.union(List.of(Map.entry("Alice", values))).stream()
+                .map(InsertVariableAction.Variable::placeholder).toList();
+        assertEquals(List.of("{{auth.token}}", "{{credentials.mật khẩu}}", "{{credentials.my key}}", "{{auth.cookie.a:b}}",
+                "{{totp:credentials.mã otp}}"), offered);
+        for (String placeholder : offered) {
+            assertEquals(List.of(), RequestTemplateRenderer.malformed(placeholder));
+            assertEquals(List.of(), RequestTemplateRenderer.renderAll(placeholder, values, 59_000).unresolved(), placeholder);
+        }
+        assertEquals("\"V\"", RequestTemplateRenderer.renderAll("\"{{ credentials.my key | uppercase }}\"", values, 0).text());
     }
 
     @Test
