@@ -138,7 +138,7 @@ song song thì nhiều request dùng chung một token.
   hai thì mở lại đúng trang chứa form trước. Header `X-Corestra-Csrf` cho biết token được lấy từ trang nào.
 - Trang HTML trên 5 MB và JSON trên 2 MB không được đọc; lý do được ghi cùng cảnh báo.
 - Chỉ nhận token từ chính host nhận request: form ở host khác gửi sang không được dùng.
-- Token lưu riêng theo từng host và port (80 và 443 tính là một), và bị quên khi session đổi (login, refresh, Clear, Expire now, sửa state, keep-alive
+- Token lưu riêng theo từng host và port (80 và 443 tính là một), và bị quên khi session đổi (login, refresh, **Take session for**, Clear, Expire now, sửa state, keep-alive
   lỗi) hoặc khởi động lại Burp.
 - Import file project cũ (trước khi có tính năng này) bằng Merge hoặc Replace sẽ tắt công tắc của các Auth Provider có trong
   file; chọn **Keep** để giữ.
