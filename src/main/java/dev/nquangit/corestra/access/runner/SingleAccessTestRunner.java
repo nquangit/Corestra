@@ -1025,6 +1025,12 @@ public final class SingleAccessTestRunner {
         return whoami(actor, provider, env, RenderMode.STRICT);
     }
 
+    /** Why {@code relogin} ran no login, or empty when one ran. */
+    private Optional<String> noLogin(String actorId, AuthEnsureResult relogin) {
+        if (relogin.status() == AuthEnsureStatus.MANUAL) return Optional.of(authManager.takeAgainHint(actorId).orElse(relogin.reason()));
+        return relogin.status() == AuthEnsureStatus.SKIPPED ? Optional.of(relogin.reason()) : Optional.empty();
+    }
+
     private Optional<String> actorProblem(AuthProfile actor, AuthProvider provider, String environmentId,
                                           Map<String, String> env, RenderMode mode) {
         String actorId = actor.id();
@@ -1040,7 +1046,8 @@ public final class SingleAccessTestRunner {
                 if (relogin.failed()) {
                     return Optional.of("whoami failed (" + first.reason() + ") and logging in again failed: " + relogin.reason());
                 }
-                if (relogin.status() == AuthEnsureStatus.SKIPPED) return Optional.of("whoami failed: " + first.reason() + ". " + relogin.reason());
+                Optional<String> noLogin = noLogin(actorId, relogin);
+                if (noLogin.isPresent()) return Optional.of("whoami failed: " + first.reason() + ". " + noLogin.get());
                 WhoamiResult again = whoami(relogin.updatedProfile().orElse(actor), provider, env, mode);
                 return again.ok() ? Optional.empty() : Optional.of("whoami failed even after a fresh login: " + again.reason());
             }
@@ -1052,7 +1059,8 @@ public final class SingleAccessTestRunner {
             if (relogin.failed()) {
                 return Optional.of("validation failed and logging in again failed: " + relogin.reason());
             }
-            if (relogin.status() == AuthEnsureStatus.SKIPPED) return Optional.of("validation failed. " + relogin.reason());
+            Optional<String> noLogin = noLogin(actorId, relogin);
+            if (noLogin.isPresent()) return Optional.of("validation failed. " + noLogin.get());
             AuthEnsureResult validated = authManager.run(actorId, AuthFlowPurpose.VALIDATE);
             return validated.failed()
                     ? Optional.of("validation failed even after a fresh login: " + validated.reason())

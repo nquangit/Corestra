@@ -412,6 +412,7 @@ public final class AuthManager {
             AuthState stored = new AuthState(next.variables(), next.headers(), next.cookies(), expiresAt, next.lastUpdatedAtEpochMillis());
             accessRepository.saveAuthProfile(new AuthProfile(profile.id(), profile.name(), profile.role(),
                     profile.providerId(), profile.credentials(), stored, profile.enabled(), profile.totpReuse(), profile.archived()));
+            warnEndedJwt(profile.name(), stored, accessRepository.authProvider(profile.providerId()).orElse(null), clock.millis());
             return Optional.empty();
         } finally {
             lock.unlock();
@@ -622,6 +623,20 @@ public final class AuthManager {
         if (!jwts.isEmpty() && jwts.equals(sentJwts(before, provider))) return before.expiresAtEpochMillis();
         long expiresAt = jwtExpiry(0L, edited, provider, now);
         return expiresAt <= now ? 0L : expiresAt;
+    }
+
+    /** What to tell a user who just stored {@code state} by hand: it holds a JWT that has ended and is sent anyway. Empty otherwise. */
+    public static Optional<String> endedJwtNote(AuthState state, AuthProvider provider, long now) {
+        if (state.expiresAtEpochMillis() != 0L || provider != null && renews(provider)) return Optional.empty();
+        OptionalLong end = jwtEnd(state, provider);
+        return end.isEmpty() || end.getAsLong() > now ? Optional.empty()
+                : Optional.of("a JWT in it ended at " + time(end.getAsLong()) + "; it is sent anyway");
+    }
+
+    /** Leaves {@link #endedJwtNote} in the Log: a 401 it causes would otherwise read as a correct denial. */
+    public static void warnEndedJwt(String name, AuthState state, AuthProvider provider, long now) {
+        endedJwtNote(state, provider, now).ifPresent(note -> CorestraLog.warn(CorestraLog.Area.AUTH, name,
+                "Session of '" + name + "' saved: " + note, ""));
     }
 
     private static List<String> sentJwts(AuthState state, AuthProvider provider) {

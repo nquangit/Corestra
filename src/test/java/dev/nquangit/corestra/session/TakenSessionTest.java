@@ -183,7 +183,8 @@ class TakenSessionTest {
             long exp = now / 1_000 + 5;
             assertEquals(exp * 1_000, paste(jwt(exp), null), "too short to plan a login, but its end is known");
             assertEquals(0L, paste(jwt(exp), 0L), "Never is kept");
-            assertEquals(0L, paste(jwt(now / 1_000 - 86_400), null), "an ended JWT pasted on purpose is sent: does the server check exp?");
+            assertEquals(0L, paste(jwt(now / 1_000 - 500), null), "an ended JWT pasted on purpose is sent: does the server check exp?");
+            assertTrue(manager.endedJwtNote(manager.profiles().stream().filter(p -> p.id().equals("s")).findFirst().orElseThrow()).orElse("").startsWith("a JWT in it ended at "));
             assertEquals("", plan().notReady());
 
             setup("login", AuthFallbackPolicy.LOGIN_ONLY);

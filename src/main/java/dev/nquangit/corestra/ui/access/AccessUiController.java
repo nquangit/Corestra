@@ -738,8 +738,10 @@ public final class AccessUiController {
         AuthProfile profile = previous.isPresent() || typed.state().expiresAtEpochMillis() == 0L
                 ? withExpiryOfItsValues(previous.map(AuthProfile::state).orElse(AuthState.empty()), typed) : typed;
         repository.saveAuthProfile(profile);
+        boolean newValues = previous.isEmpty() || !sameValues(previous.get().state(), profile.state());
+        if (newValues) AuthManager.warnEndedJwt(profile.name(), profile.state(), repository.authProvider(profile.providerId()).orElse(null), System.currentTimeMillis());
         if (previous.isEmpty()) notifyAuthProfileCreated(profile);
-        else if (!previous.get().name().equals(profile.name()) || !sameValues(previous.get().state(), profile.state())) {
+        else if (newValues || !previous.get().name().equals(profile.name())) {
             try {
                 authProfileEditedListener.accept(previous.get(), profile);
             } catch (RuntimeException ignored) {
@@ -747,6 +749,11 @@ public final class AccessUiController {
             }
         }
         return profile;
+    }
+
+    /** {@link AuthManager#endedJwtNote} for a stored profile. */
+    Optional<String> endedJwtNote(AuthProfile profile) {
+        return AuthManager.endedJwtNote(profile.state(), repository.authProvider(profile.providerId()).orElse(null), System.currentTimeMillis());
     }
 
     private static boolean sameValues(AuthState a, AuthState b) {

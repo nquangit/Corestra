@@ -246,6 +246,15 @@ class CsrfTokensTest {
     }
 
     @Test
+    void aFormTokenAScriptPostsElsewhereStaysWhileItsPageShowsIt() {
+        page("/general", form("/general", "csrf_token", "g"));
+        assertEquals("csrf_token=g", post("/api/save", "csrf_token=g"));
+        page("/general", form("/general", "csrf_token", "g"));
+        page("/reading", form("/reading", "csrf_token", "r"));
+        assertEquals("csrf_token=g", post("/api/save", "csrf_token=g"));
+    }
+
+    @Test
     void theSameValueOnAnotherHostLetsThatHostChooseNothing() {
         for (int i = 0; i < 2; i++) for (String value : List.of("V", "W")) {
             tokens.learn(fields, "evil.test", "/f", List.of("Cookie: csrftoken=evil"), List.of(HTML), form("/f", "csrf_token", value));

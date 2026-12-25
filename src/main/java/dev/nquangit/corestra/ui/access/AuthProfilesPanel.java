@@ -368,11 +368,13 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
                 if (!edited) model = withStateOf(model, latest);
                 AuthProfile saved = controller.saveAuthProfile(savedId[0], model);
                 long expiry = saved.state().expiresAtEpochMillis();
+                String ended = edited ? controller.endedJwtNote(saved).orElse("") : "";
                 if (edited && expiry != model.expiresAtEpochMillis()) {
                     form.expiresAtEpochMillis = expiry; // a second save must not bring the old one back
-                    Toast.show(list, saved.name() + ": expiry of the new values "
+                    if (ended.isEmpty()) Toast.show(list, saved.name() + ": expiry of the new values "
                             + (expiry == 0L ? "not known" : STATE_TIME.format(Instant.ofEpochMilli(expiry))));
                 }
+                if (!ended.isEmpty()) Toast.show(list, saved.name() + ": " + ended);
                 savedId[0] = saved.id();
                 opened[0] = form.toModelOrNull();
                 baseline.set(0, fingerprint(opened[0]));

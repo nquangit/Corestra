@@ -199,7 +199,7 @@ everything and registers tabs, context menus, the session-handling action and HT
   runs): the provider TTL is not applied (JWT `exp` or 0 = until replaced), stored values are used without a login; a JWT the rules send past its `exp` = `takeAgainProblem`
   (stops, no login try, no backoff), any other passed expiry is sent with one WARN (`sentPastExpiry`/`warnPastExpiry`); a matched failure rule warns once per session (state kept: a 401 may be a correct denial), Access rows
   skip the auth retry. `usedUntilReplaced` (`!renews`, also with a login flow the policy never runs) = sent while a failed re-login backs off. `policyRunsNothing` = SKIPPED, no generation advance. Hand edits that
-  leave the expiry alone get the new values' one (`editedExpiry`, State tab; the Auth Profile drawer shows no expiry, so always there); the JWTs sent unchanged = expiry kept; a pasted JWT that has ended stores 0 ("sent anyway"), as Take does.
+  leave the expiry alone get the new values' one (`editedExpiry`, State tab; the Auth Profile drawer shows no expiry, so always there); the JWTs sent unchanged = expiry kept; a pasted JWT that has ended stores 0 and says so (`endedJwtNote`: toast/status line + WARN).
   Not covered: `TriggerInputService` drops any expired state, Access sends a manual profile without `ensureAuth`.
 - **Shadow replay** (`shadow`, rail view `ui.shadow.ShadowPanel`, Autorize-style, off by default, settings `ProjectSettings.shadow`
   = `ShadowConfig`): `ShadowHttpHandler` is registered **last** among live handlers (notes chosen-tool message ids on the request

@@ -427,6 +427,26 @@ class AccessPlanRunnerTest {
                 && notRun.reason().contains("no whoami success rule matched"), notRun.reason());
     }
 
+    @Test
+    void whoamiOfASessionTakenByHandAsksForANewOneInsteadOfClaimingALogin() {
+        QueueHttpClient client = new QueueHttpClient(401);
+        InMemoryAccessRepository repository = repository();
+        repository.saveAuthProvider(new AuthProvider("provider-1", "Provider", "", true, "", "", "", List.of(), List.of(), List.of(),
+                AuthFallbackPolicy.MANUAL_ONLY, AuthRetryPolicy.NO_RETRY).withWhoami(whoami(List.of())));
+        repository.saveAuthProfile(new AuthProfile("auth-2", "Bob", "user", "provider-1", Map.of(),
+                new AuthState(Map.of("accessToken", "t"), Map.of(), Map.of(), 0, 1), true));
+        repository.saveTestCase(testCase("case-2", true, ExpectedResult.DENY, SetupConfig.none(), "data-1", "auth-2"));
+
+        runner(repository, client, authManager(repository, (flowId, profile, provider, env, purpose, mode) -> {
+            throw new AssertionError("no flow to run");
+        })).run(AccessPlanRunConfig.defaults(), null);
+
+        AccessTestResult notRun = repository.resultHistory("case-2").getFirst();
+        assertEquals(1, client.count(), notRun.reason());
+        assertEquals(Verdict.NOT_RUN, notRun.verdict());
+        assertTrue(!notRun.reason().contains("fresh login") && notRun.reason().contains("Take session"), notRun.reason());
+    }
+
     private static dev.nquangit.corestra.auth.AuthWhoami whoami(List<AuthSuccessRule> rules) {
         return new dev.nquangit.corestra.auth.AuthWhoami(new StoredRequestTemplate("GET", "https", "example.test", 443,
                 "/me", List.of("Authorization: Bearer {{auth.accessToken}}"), ""), rules);

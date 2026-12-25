@@ -1002,6 +1002,13 @@ public final class SessionManager {
         return new Ensured(result.profile().orElseGet(SessionProfile::general), notReady);
     }
 
+    /** {@link AuthManager#endedJwtNote} for the user {@code profile} is linked to. */
+    public Optional<String> endedJwtNote(SessionProfile profile) {
+        return accessRepository == null || !profile.usesLinkedAuthProfile() ? Optional.empty()
+                : accessRepository.authProfile(profile.linkedAuthProfileId()).flatMap(actor -> AuthManager.endedJwtNote(actor.state(),
+                        accessRepository.authProvider(actor.providerId()).orElse(null), clock.millis()));
+    }
+
     /** Whether the linked user's session is sent although its stored expiry passed ({@link AuthManager#sentPastExpiry}). */
     public boolean sentPastExpiry(SessionProfile profile) {
         return authManager != null && accessRepository != null && profile.usesLinkedAuthProfile()

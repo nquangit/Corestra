@@ -846,6 +846,7 @@ public final class SessionHandlerPanel extends JPanel {
                         long expiry = result.profile().map(saved -> saved.state().expiresAtEpochMillis()).orElse(expiresAt);
                         setStatus(undoing ? "Edit undone." : (expiry == expiresAt ? "State saved." : "State saved. Expiry of the new values: "
                                 + (expiry == 0L ? "not known." : dev.nquangit.corestra.integration.SessionTake.time(expiry) + "."))
+                                + sessionManager.endedJwtNote(profile).map(note -> " Note: " + note + ".").orElse("")
                                 + " Undo reverts it.");
                     } else {
                         setStatus("State not saved: " + result.reason());

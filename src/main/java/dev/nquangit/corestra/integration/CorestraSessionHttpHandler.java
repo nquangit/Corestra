@@ -539,15 +539,9 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
         return request;
     }
 
-    /**
-     * The target must not speak for Corestra: {@code response} without any copy of {@value SessionCsrf#KEEP_HEADER}. In a response Burp
-     * finds and removes only the exact spelling, one copy per call.
-     */
+    /** The target must not speak for Corestra: {@code response} without any copy of {@value SessionCsrf#KEEP_HEADER}. */
     public static HttpResponse withoutCsrfHeader(HttpResponse response) {
-        if (response == null) return null;
-        for (burp.api.montoya.http.message.HttpHeader header : response.headers())
-            if (header.name().equalsIgnoreCase(SessionCsrf.KEEP_HEADER)) response = response.withRemovedHeader(header.name());
-        return response;
+        return response == null ? null : ResponseDebugHeaders.without(response, SessionCsrf.KEEP_HEADER);
     }
 
     /** Rules that did not apply would otherwise leave the request going out with no session and no reason. */
@@ -635,8 +629,8 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
         if (!ResponseDebugHeaders.isEnabled()) note = null;
         if (action == null || action.response() == null) return action;
         try {
-            HttpResponse decorated = withoutCsrfHeader(action.response());
-            if (note == null && csrf == null && decorated == action.response()) return action;
+            HttpResponse received = action.response(), decorated = withoutCsrfHeader(received);
+            if (note == null && csrf == null && decorated == received) return action;
             if (note != null) decorated = ResponseDebugHeaders.apply(decorated, note, relogin);
             if (csrf != null) decorated = decorated.withAddedHeader(SessionCsrf.KEEP_HEADER, csrf);
             return action.annotations() == null ? ResponseReceivedAction.continueWith(decorated)
