@@ -11,11 +11,12 @@ import java.util.zip.InflaterInputStream;
 
 /** Reads a response body that Burp handed over still compressed. */
 public final class ContentDecoding {
-    private static final int MAX_BODY = 4 * 1024 * 1024;
+    /** One byte over the largest page a caller reads, so a longer one is seen to be too large. */
+    private static final int MAX_BODY = 5 * 1024 * 1024 + 1;
 
     private ContentDecoding() { }
 
-    /** {@code body} (one char per byte) decoded from a gzip/deflate {@code Content-Encoding}, at most 4 MB; else unchanged. */
+    /** {@code body} (one char per byte) decoded from a gzip/deflate {@code Content-Encoding}, at most 5 MB; else unchanged. */
     public static String text(String body, String contentEncoding) {
         String encoding = contentEncoding.toLowerCase(Locale.ROOT);
         if (body.isEmpty() || !(encoding.contains("gzip") || encoding.contains("deflate"))) {

@@ -642,10 +642,12 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                             + "path comes first, then the newest."),
                     Section.of("Token fields", "One list for the whole app.", csrfNames),
                     buttonRow(common),
-                    new WrappedText("Corestra never requests a page by itself: open the page or run the step that brings the token first, with this "
-                            + "user's session. Without a known token the request goes out as written and the Log says so. "
-                            + "To test a wrong token, add the header " + dev.nquangit.corestra.session.SessionCsrf.KEEP_HEADER + ": keep to that request; "
-                            + "an empty value always stays. Works in live traffic and Manual Testing."));
+                    new WrappedText("Corestra never requests a page by itself: first open the page, or run the step that brings the token, with the "
+                            + "same user's session. Without a known token the field goes out as written and the Log says so. Any other value "
+                            + "in these fields is replaced, Intruder and Scanner payloads included. To send your own (a wrong or another "
+                            + "user's token), add the request header " + dev.nquangit.corestra.session.SessionCsrf.KEEP_HEADER + ": keep; an "
+                            + "empty value always stays. Works in live traffic and Manual Testing, not in Access Testing, Flowise, Auto Trigger "
+                            + "steps or Shadow replay."));
         }
 
         /** The whoami check the page describes, or null when its request is empty. */

@@ -73,8 +73,9 @@ cần setup flow. Áp dụng cho traffic live qua Session Handler và Manual Tes
 2. Xem **Token fields**: tên field hoặc header mang token trong request. Tên phổ biến có sẵn (**Add common names**
    thêm lại chúng); app dùng tên riêng thì gõ thêm. Tên field phân biệt hoa thường, tên header thì không.
 3. Nhấn Ctrl+S.
-4. Dùng đúng session đó mở trang có token, hoặc chạy step trả về token, rồi mới gửi request. Corestra **không bao giờ**
-   tự mở trang. Token dùng một lần thì mở lại trang trước mỗi lần gửi.
+4. Dùng đúng session đó mở trang có token, hoặc chạy step trả về token, rồi mới gửi request. Trong Repeater: gửi GET trang
+   đó với header `X-Corestra-User: Alice` (hoặc Ctrl+Alt+S để chọn session), rồi gửi POST với cùng header. Corestra
+   **không bao giờ** tự mở trang. Token dùng một lần thì mở lại trang trước mỗi lần gửi.
 
 Token được đọc từ `<input>` và `<meta>` trong HTML, JSON, header của response, cookie `XSRF-TOKEN` và `csrftoken`.
 Nó được điền vào query, form, JSON, multipart (byte của file giữ nguyên) và header, chỉ khi request **đã có** field đó;
@@ -84,40 +85,58 @@ Corestra không thêm field.
 
 1. Token đang có trong request mà session này đã nhận và chưa gửi lần nào: giữ nguyên. Request của trình duyệt (Proxy)
    giữ mọi token mà session này từng nhận.
-2. Token của form gửi tới đúng path của request, và đúng `_method` (Rails, Laravel: form sửa và nút xoá chung một path).
+2. Token của form gửi tới đúng path của request, ưu tiên form có cùng query (`index.php?r=…`) và cùng `_method` (Rails,
+   Laravel: form sửa và nút xoá chung một path).
 3. Token chung của trang (meta, header, JSON).
-4. Token của form khác (không dùng cho request của trình duyệt).
+4. Token của form khác. Đây là phỏng đoán, nên không dùng cho request của trình duyệt và khi app cấp token riêng cho từng
+   form hoặc từng hành động.
 5. Cookie `XSRF-TOKEN` hoặc `csrftoken`, với field/header đi cùng cookie đó.
 
-Trong mỗi nhóm, token cùng tên được ưu tiên, rồi tới token mới nhất. Nếu cùng một token từng xuất hiện ở nhiều chỗ thì đó là
-token chung của cả session: Corestra luôn dùng cái mới nhất. Injection rule của Auth Provider ghi cùng field sẽ thắng. Trong
+Trong mỗi nhóm, token mới nhất được chọn. Hai trường hợp Corestra tự nhận ra từ các trang đã nhận:
+
+- Cùng một token xuất hiện ở nhiều chỗ: đó là token chung của cả session, nên luôn dùng cái mới nhất.
+- Một token quay lại sau khi đã thấy token khác (nonce của WordPress): token dùng lại được, nên giữ nguyên cho tới khi
+  chính trang của nó có token mới.
+
+Injection rule của Auth Provider ghi cùng field hoặc cùng cookie sẽ thắng; Auto Trigger chạy sau nên cũng thắng. Trong
 traffic live, giá trị viết `{{auth.…}}` cũng được giữ; `{{profile.…}}` thì không.
 
 **Cookie đi cùng token:** khi thay token, cookie CSRF có sẵn trong request (`csrftoken`, `XSRF-TOKEN`,
 `.AspNetCore.Antiforgery.*`, `__RequestVerificationToken`…) cũng được đổi sang cookie của trang đã cấp token. Request không có
 cookie đó thì Corestra không thêm.
 
-**Chưa có token:** request được gửi nguyên trạng. **Log** có WARN `CSRF token not replaced, request sent as written: …`;
-với traffic live, **Why this session** ghi thêm `1 not applied` và lý do trong phần chi tiết. Khi thay được, Log có INFO
+**Chưa có token:** field được gửi như bạn viết. **Log** có WARN `CSRF field sent as written: …` kèm lý do; với traffic live,
+**Why this session** ghi thêm `1 not applied` và lý do trong phần chi tiết. Khi thay được, Log có INFO
 `CSRF token replaced: …`. Request mang đúng token mới nhất nhưng token đó đã gửi một lần thì được giữ nguyên;
 **Why this session** ghi `CSRF … kept: already sent once`, nên nếu server từ chối thì mở lại trang.
 
 **Test token sai hoặc token của user khác:** thêm header `X-Corestra-Csrf: keep` vào request. Các field CSRF được gửi đúng như
 bạn viết, header này bị xoá trước khi gửi. Không có `keep` thì giá trị sai, và cả payload Intruder/Scanner trong field CSRF, bị
-thay bằng token hợp lệ, nên dễ kết luận nhầm là server không kiểm tra token. Vì Repeater và Intruder vẫn hiện request như bạn gõ,
-response của chúng có thêm header `X-Corestra-Csrf: replaced _token; …` mỗi khi token đã bị thay.
+thay bằng token hợp lệ, nên dễ kết luận nhầm là server không kiểm tra token. Vì Burp và Manual Testing vẫn hiện request như
+bạn gõ, response có thêm header `X-Corestra-Csrf: replaced _token from /form; …` mỗi khi token bị thay, kể cả token bạn sửa
+trong Proxy Intercept. Ở Repeater, Intruder và Manual Testing, header này cũng cho biết vì sao một field được giữ nguyên.
+Scanner không có header, hãy xem Log.
 
-**Test thiếu token hoặc token rỗng:** xoá field hoặc để trống giá trị; Corestra không điền vào.
+**Test thiếu token, token rỗng hoặc gửi hai token:** xoá field, để trống giá trị, hoặc viết field hai lần với giá trị khác
+nhau; Corestra không đụng vào.
 
 **Token dùng một lần trong Intruder:** Corestra không tự mở trang, nên từ request thứ hai trở đi token đã dùng rồi, trừ khi
-response trả token mới. Trường hợp này dùng Auto Trigger: step GET trang → extract token → gửi.
+response trả token mới. Trường hợp này dùng Auto Trigger: step GET trang → extract token → gửi
+([Auto Trigger inputs](AUTO_TRIGGER_INPUTS.md)). Nếu response có trả token mới, đặt resource pool 1 request đồng thời: chạy
+song song thì nhiều request dùng chung một token.
 
 **Giới hạn:**
 
-- Chỉ dùng cho profile Linked có Auth Provider. Không áp dụng cho Flowise, các step do Auto Trigger chạy, Access Testing và
-  profile Standalone.
-- Không thấy token do JavaScript tạo ra hoặc nằm trong path.
-- Token lưu riêng theo từng host, và bị quên khi login, refresh hoặc khởi động lại Burp.
+- Chỉ dùng cho profile Linked có Auth Provider. Không áp dụng cho Flowise, các step do Auto Trigger chạy, Access Testing (kể
+  cả **Test this request as other actors…**), Shadow replay, WebSocket và profile Standalone. Ở đó request giữ token của user
+  đã capture, nên 403/419 có thể do CSRF chứ không phải do phân quyền.
+- Không thấy token nằm trong `<script>` hoặc thuộc tính `data-*`, do JavaScript tạo ra, hoặc nằm trong path.
+- Trang HTML trên 5 MB và JSON trên 2 MB không được đọc; lý do được ghi cùng cảnh báo.
+- Chỉ nhận token từ chính host nhận request: form ở host khác gửi sang không được dùng.
+- Token lưu riêng theo từng host và port, và bị quên khi session đổi (login, refresh, Clear, Expire now, sửa state, keep-alive
+  lỗi) hoặc khởi động lại Burp.
+- Import file project cũ (trước khi có tính năng này) bằng Merge hoặc Replace sẽ tắt công tắc của các Auth Provider có trong
+  file; chọn **Keep** để giữ.
 
 ## Tiêu chí login thành công
 

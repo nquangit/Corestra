@@ -14,14 +14,15 @@ import java.util.stream.Stream;
  * neither read nor replaced.
  */
 public record CsrfFields(@JsonProperty("enabled") boolean enabled, @JsonProperty("names") List<String> names) {
-    /** Names common frameworks use (Laravel, Rails, Django, Spring, ASP.NET, Angular, SAP). */
-    public static final List<String> COMMON = List.of("_token", "csrf_token", "_csrf", "authenticity_token", "csrfmiddlewaretoken",
-            "__RequestVerificationToken", "RequestVerificationToken", "X-CSRF-Token", "X-CSRFToken", "X-XSRF-TOKEN");
+    /** Names common frameworks use (Laravel, Rails, Django, Spring, Symfony, Phoenix, ASP.NET, Angular, SAP). */
+    public static final List<String> COMMON = List.of("_token", "csrf_token", "_csrf", "_csrf_token", "csrfToken",
+            "authenticity_token", "csrfmiddlewaretoken", "__RequestVerificationToken", "RequestVerificationToken", "X-CSRF-Token", "X-CSRFToken", "X-XSRF-TOKEN");
     /** Other names the same token is published under, tried after the field's own name. */
     private static final Map<String, List<String>> ALSO = Map.of(
             "_token", List.of("csrf-token"),
             "csrf_token", List.of("csrf-token", "csrftoken"),
             "_csrf", List.of("csrf-token", "csrftoken"),
+            "_csrf_token", List.of("csrf-token"),
             "authenticity_token", List.of("csrf-token"),
             "requestverificationtoken", List.of("__requestverificationtoken"),
             "x-csrf-token", List.of("csrf-token", "_csrf", "csrf_token", "csrftoken", "_token"),

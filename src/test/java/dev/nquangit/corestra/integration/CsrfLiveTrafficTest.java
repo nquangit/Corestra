@@ -405,12 +405,49 @@ class CsrfLiveTrafficTest {
         assertFalse(shown.hasHeader("X-Corestra-Csrf"));
         HttpRequest sent = save("Alice", APP, "_token=wrong");
         receive(lastId, sent, "HTTP/1.1 200 OK\r\n\r\n");
-        assertTrue(shown.headerValue("X-Corestra-Csrf").startsWith("replaced _token;"), shown.toString());
+        assertTrue(shown.headerValue("X-Corestra-Csrf").startsWith("replaced _token from "), shown.toString());
 
         tool = ToolType.PROXY;
         sent = save("Alice", APP, "_token=other");
         receive(lastId, sent, "HTTP/1.1 200 OK\r\n\r\n");
-        assertFalse(shown.hasHeader("X-Corestra-Csrf"), "the browser's response stays as it is");
+        assertTrue(shown.headerValue("X-Corestra-Csrf").startsWith("replaced _token from "), "an edit in Intercept is replaced as well");
+        sent = save("Alice", APP, "_token=learned");
+        receive(lastId, sent, "HTTP/1.1 200 OK\r\n\r\n");
+        assertFalse(shown.hasHeader("X-Corestra-Csrf"), "the browser's own token: nothing to say");
+    }
+
+    @Test
+    void theTargetCannotSpeakForCorestra() {
+        tool = ToolType.REPEATER;
+        HttpRequest sent = send("Alice", APP, "GET / HTTP/1.1\r\n\r\n");
+        receive(lastId, sent, "HTTP/1.1 200 OK\r\nX-Corestra-Csrf: replaced _token\r\n\r\n");
+        assertFalse(shown.hasHeader("X-Corestra-Csrf"));
+    }
+
+    @Test
+    void afterAReloginTheResponseTellsWhatTheSecondSendCarried() {
+        access.saveAuthProvider(access.authProvider("provider").orElseThrow().withLiveResend(new LiveResendPolicy(List.of("*"), "/logout")));
+        tool = ToolType.REPEATER;
+        visit("Alice", APP, "t1");
+        HttpRequest sent = save("Alice", APP, "_token=typed");
+        assertEquals("_token=t1", sent.bodyToString());
+        receive(lastId, sent, "HTTP/1.1 401 Unauthorized\r\n\r\n");
+        assertEquals("_token=typed", resent.getFirst().bodyToString());
+        assertTrue(shown.headerValue("X-Corestra-Csrf").startsWith("sent as written: _token: no token seen yet"), shown.toString());
+        assertTrue(decisions.snapshot().getFirst().relogin().contains("resent; CSRF field sent as written: _token"), decisions.snapshot().toString());
+    }
+
+    @Test
+    void aRuleForTheCookieOfTheSameNameLeavesTheFieldToTheToken() {
+        provider(List.of(rule(AuthInjectionLocation.COOKIE, "__RequestVerificationToken", "{{auth.token}}")), List.of(), on());
+        HttpRequest get = send("Alice", APP, "GET /form HTTP/1.1\r\nCookie: __RequestVerificationToken=x\r\n\r\n");
+        receive(lastId, get, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nSet-Cookie: __RequestVerificationToken=of-page\r\n\r\n"
+                + "<form action=/save><input name=__RequestVerificationToken value=fresh></form>");
+        HttpRequest sent = send("Alice", APP, "POST /save HTTP/1.1\r\nCookie: __RequestVerificationToken=x\r\n"
+                + "Content-Type: application/x-www-form-urlencoded\r\n\r\n__RequestVerificationToken=old");
+        assertEquals("__RequestVerificationToken=fresh", sent.bodyToString());
+        assertTrue(sent.headerValue("Cookie").startsWith("__RequestVerificationToken=alice;"), sent.toString());
+        assertFalse(decisions.snapshot().getFirst().rules().toString().contains("which goes with"), "the rule writes that cookie");
     }
 
     @Test

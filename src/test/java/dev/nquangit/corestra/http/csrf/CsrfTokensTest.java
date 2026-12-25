@@ -2,6 +2,7 @@ package dev.nquangit.corestra.http.csrf;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.nquangit.corestra.auth.AuthProvider;
+import dev.nquangit.corestra.flow.rule.InjectRule;
 import dev.nquangit.corestra.http.inject.InjectionService;
 import dev.nquangit.corestra.http.inject.InjectionService.MutableHttpRequest;
 import org.junit.jupiter.api.Test;
@@ -9,12 +10,14 @@ import org.junit.jupiter.api.Test;
 import java.time.Duration;
 import java.util.List;
 import java.util.Set;
+import java.util.function.BiPredicate;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class CsrfTokensTest {
+    private static final BiPredicate<InjectRule.Target, String> NO_RULES = (where, name) -> false;
     private static final String HTML = "Content-Type: text/html; charset=utf-8";
     private static final String FORM = "Content-Type: application/x-www-form-urlencoded";
     private final CsrfFields fields = new CsrfFields(true, CsrfFields.COMMON);
@@ -25,7 +28,7 @@ class CsrfTokensTest {
     }
 
     private CsrfTokens.Applied send(String line, String body, String... headers) {
-        return tokens.apply(fields, "app.test", new MutableHttpRequest(line, List.of(headers), body), false, true);
+        return tokens.apply(fields, "app.test", new MutableHttpRequest(line, List.of(headers), body), NO_RULES, false, true);
     }
 
     private String post(String path, String body) {
@@ -74,7 +77,7 @@ class CsrfTokensTest {
     void aRequestThatIsOnlyShownUsesNoToken() {
         page("/f", "<form action=/f><input name=_token value=tab1></form>");
         MutableHttpRequest open = new MutableHttpRequest("POST /f HTTP/1.1", List.of(FORM), "_token=tab1");
-        assertEquals("_token=tab1", tokens.apply(fields, "app.test", open, false, false).request().body());
+        assertEquals("_token=tab1", tokens.apply(fields, "app.test", open, NO_RULES, false, false).request().body());
         page("/f", "<form action=/f><input name=_token value=tab2></form>");
         assertEquals("_token=tab1", post("/f", "_token=tab1"), "still the unsent token of the open page");
         assertEquals(List.of("_token from /f"), send("POST /f HTTP/1.1", "_token=old", FORM).replaced());
@@ -113,12 +116,12 @@ class CsrfTokensTest {
     @Test
     void withoutAKnownTokenTheRequestStaysAndSaysWhy() {
         MutableHttpRequest request = new MutableHttpRequest("POST /f HTTP/1.1", List.of(FORM), "_token=old");
-        CsrfTokens.Applied applied = tokens.apply(fields, "app.test", request, false, true);
+        CsrfTokens.Applied applied = tokens.apply(fields, "app.test", request, NO_RULES, false, true);
         assertSame(request, applied.request());
         assertTrue(applied.missing().getFirst().contains("no token seen yet on app.test"), applied.toString());
 
         page("/f", "<input name=_token value=mine>");
-        assertEquals("_token=old", tokens.apply(fields, "evil.test", request, false, true).request().body(), "never sent to another host");
+        assertEquals("_token=old", tokens.apply(fields, "evil.test", request, NO_RULES, false, true).request().body(), "never sent to another host");
         assertEquals("_token={{auth.csrf}}", post("/f", "_token={{auth.csrf}}"), "a typed placeholder wins");
     }
 
@@ -193,7 +196,120 @@ class CsrfTokensTest {
         tokens.learn(nonce, "app.test", "/a", List.of(), List.of(HTML), "<form action=/x><input name=_wpnonce value=x></form>"
                 + "<form action=/x2><input name=_wpnonce value=x></form><form action=/y><input name=_wpnonce value=y></form>");
         assertEquals("_wpnonce=x", tokens.apply(nonce, "app.test", new MutableHttpRequest("POST /x HTTP/1.1", List.of(FORM), "_wpnonce=old"),
-                false, true).request().body());
+                NO_RULES, false, true).request().body());
+    }
+
+    private static String form(String action, String name, String value) {
+        return "<form action='" + action + "'><input name=" + name + " value=" + value + "></form>";
+    }
+
+    @Test
+    void aFrontControllersActionsKeepTheirTokensHoweverOftenTheyAreSent() {
+        page("/index.php?r=mail", form("/index.php?r=mail", "csrf_token", "mail"));
+        page("/index.php?r=pw", form("?r=pw", "csrf_token", "pw"));
+        for (int i = 0; i < 2; i++) assertEquals("csrf_token=mail", post("/index.php?r=mail", "csrf_token=mail"));
+        assertEquals("csrf_token=pw", post("/index.php?r=pw", "csrf_token=old"));
+    }
+
+    @Test
+    void aTokenThatCameBackAfterAnotherOneIsReusableAndStaysUntilItsOwnPageHasANewOne() {
+        for (int i = 0; i < 2; i++) { // two WordPress settings pages post to one script, each with its own nonce
+            page("/general", form("/options.php", "csrf_token", "g"));
+            page("/reading", form("/options.php", "csrf_token", "r"));
+        }
+        post("/options.php", "option_page=general&csrf_token=g");
+        assertEquals("option_page=general&csrf_token=g", post("/options.php", "option_page=general&csrf_token=g"));
+        page("/general", form("/options.php", "csrf_token", "g2"));
+        assertEquals("csrf_token=g2", post("/options.php", "csrf_token=g"));
+
+        CsrfTokens.Applied elsewhere = send("POST /pay HTTP/1.1", "csrf_token=captured", FORM);
+        assertEquals("csrf_token=captured", elsewhere.request().body(), "a token per action is no guess for another one");
+        assertTrue(elsewhere.missing().getFirst().contains("belong to other forms; open the page whose form posts to /pay"), elsewhere.toString());
+    }
+
+    @Test
+    void aFieldThereTwiceWithDifferentValuesIsATestAndStays() {
+        page("/f", form("/f", "csrf_token", "new"));
+        for (String body : List.of("csrf_token=&csrf_token=old", "csrf_token=a&csrf_token=b")) {
+            CsrfTokens.Applied applied = send("POST /f HTTP/1.1", body, FORM);
+            assertEquals(body, applied.request().body());
+            assertEquals(List.of("csrf_token is there 2 times with different values, left as written"), applied.kept());
+        }
+        String json = "{\"a\":{\"csrf_token\":7},\"b\":{\"csrf_token\":\"old\"}}";
+        assertEquals(json, send("POST /f HTTP/1.1", json, "Content-Type: application/json").request().body());
+        assertEquals("csrf_token=new&csrf_token=new", post("/f", "csrf_token=old&csrf_token=old"));
+        String part = "\r\nContent-Disposition: form-data; name=\"csrf_token\"\r\n\r\n%s\r\n--b";
+        assertEquals("--b" + part.formatted("new") + part.formatted("new") + "--",
+                send("POST /f HTTP/1.1", "--b" + part.formatted("old") + part.formatted("old") + "--", MULTIPART).request().body());
+        String mixed = "--b" + part.formatted("old") + part.formatted("x") + "--";
+        assertEquals(mixed, send("POST /f HTTP/1.1", mixed, MULTIPART).request().body());
+    }
+
+    @Test
+    void theMethodFieldOfAnUploadPicksTheForm() {
+        page("/posts/1/edit", "<form action=/posts/1><input name=_method value=patch><input name=authenticity_token value=edit></form>"
+                + "<form action=/posts/1><input name=_method value=delete><input name=authenticity_token value=remove></form>");
+        String body = "--b\r\nContent-Disposition: form-data; name=\"_method\"\r\n\r\npatch\r\n--b\r\n"
+                + "Content-Disposition: form-data; name=\"authenticity_token\"\r\n\r\n%s\r\n--b--\r\n";
+        assertEquals(body.formatted("edit"), send("POST /posts/1 HTTP/1.1", body.formatted("old"), MULTIPART).request().body());
+    }
+
+    @Test
+    void anotherPortIsAnotherAppAndAnEncodedPathIsTheSame() {
+        assertEquals("app.test", CsrfTokens.host("app.test", 443));
+        tokens.learn(fields, CsrfTokens.host("app.test", 8443), "/f", List.of(), List.of(HTML), form("/f", "_token", "of-8443"));
+        assertEquals("_token=mine", post("/f", "_token=mine"));
+        page("/f", form("/caf\u00e9", "_token", "encoded") + form("/other", "_token", "other"));
+        assertEquals("_token=encoded", post("/caf%C3%A9", "_token=old"));
+    }
+
+    @Test
+    void anotherHostNeverDecidesWhatThisOneIsSent() {
+        page("/pay", form("/pay", "csrfmiddlewaretoken", "good"));
+        tokens.learn(fields, "evil.test", "/", List.of("Cookie: csrftoken=evil"), List.of(HTML), form("https://app.test/pay", "csrfmiddlewaretoken", "chosen"));
+        CsrfTokens.Applied applied = send("POST /pay HTTP/1.1", "csrfmiddlewaretoken=old", FORM, "Cookie: csrftoken=mine");
+        assertEquals("csrfmiddlewaretoken=good Cookie: csrftoken=mine", applied.request().body() + " " + applied.request().headers().get(1));
+        page("/", form("https://pay.test/x", "_token", "cross"));
+        MutableHttpRequest cross = new MutableHttpRequest("POST /x HTTP/1.1", List.of(FORM), "_token=cross");
+        assertSame(cross, tokens.apply(fields, "pay.test", cross, NO_RULES, true, true).request(), "the browser's own is right");
+        assertTrue(tokens.apply(fields, "pay.test", new MutableHttpRequest("POST /x HTTP/1.1", List.of(FORM), "_token=old"), NO_RULES, false, true)
+                .missing().getFirst().endsWith("(pay.test/x has a form on app.test, but a token is only taken from its own host)"));
+    }
+
+    @Test
+    void aValueNoServerUsesAsATokenIsNotTaken() {
+        for (String value : List.of("'{{credentials.password}}'", "'x&#13;&#10;--b'", "'x&#8364;'", "x".repeat(9_000)))
+            page("/f", form("/f", "_token", value));
+        assertEquals("_token=old", post("/f", "_token=old"));
+        tokens.learn(fields, "app.test", "/", List.of(), List.of(HTML, "Set-Cookie: XSRF-TOKEN={{credentials.password}}"),
+                form("/g", "_token", "ok"));
+        assertEquals("[X-XSRF-TOKEN: old, Cookie: XSRF-TOKEN=old]", send("POST /g HTTP/1.1", "", "X-XSRF-TOKEN: old", "Cookie: XSRF-TOKEN=old")
+                .request().headers().toString());
+        assertEquals("Cookie: XSRF-TOKEN=old", send("POST /g HTTP/1.1", "_token=old", FORM, "Cookie: XSRF-TOKEN=old").request().headers().get(1));
+    }
+
+    @Test
+    void aHeaderThatRepeatsItsCookieNeedsNoTokenAndAnEncodedCookieIsRecognised() {
+        CsrfTokens.Applied pair = send("POST /a HTTP/1.1", "", "Cookie: XSRF-TOKEN=v%3D+", "X-XSRF-TOKEN: v=+");
+        assertEquals("[] [X-XSRF-TOKEN left as written: it equals the request's own XSRF-TOKEN cookie and no token was seen yet]", pair.missing() + " " + pair.kept());
+        for (String value : List.of("v1%3D", "v2%3D")) tokens.learn(fields, "app.test", "/", List.of(), List.of("Set-Cookie: XSRF-TOKEN=" + value), "");
+        assertEquals("[Cookie: XSRF-TOKEN=v1%3D, X-XSRF-TOKEN: v1=]", tokens.apply(fields, "app.test", new MutableHttpRequest("POST /x HTTP/1.1",
+                List.of("Cookie: XSRF-TOKEN=v1%3D", "X-XSRF-TOKEN: v1="), ""), NO_RULES, true, true).request().headers().toString());
+    }
+
+    @Test
+    void theNewestPageTokenWinsWhateverItsName() {
+        tokens.learn(fields, "app.test", "/api", List.of(), List.of("X-CSRF-Token: first"), "");
+        page("/home", "<meta name=csrf-token content=second>");
+        assertEquals("second", header(send("POST /api HTTP/1.1", "", "X-CSRF-Token: old"), "X-CSRF-Token"));
+    }
+
+    @Test
+    void aPageCompressedInAWayCorestraCannotReadIsNamed() {
+        tokens.learn(fields, "app.test", "/f", List.of(), List.of(HTML, "Content-Encoding: br"), "\u001b\u0003binary");
+        assertTrue(send("POST /f HTTP/1.1", "_token=old", FORM).missing().getFirst().endsWith("(app.test/f was br-compressed and could not be read)"));
+        tokens.learn(fields, "app.test", "/f", List.of(), List.of(HTML, "Content-Encoding: br"), form("/f", "_token", "decoded-by-burp"));
+        assertEquals("_token=decoded-by-burp", post("/f", "_token=old"));
     }
 
     @Test
@@ -216,7 +332,7 @@ class CsrfTokensTest {
     }
 
     private String browser(String path, String body) {
-        return tokens.apply(fields, "app.test", new MutableHttpRequest("POST " + path + " HTTP/1.1", List.of(FORM), body), true, true).request().body();
+        return tokens.apply(fields, "app.test", new MutableHttpRequest("POST " + path + " HTTP/1.1", List.of(FORM), body), NO_RULES, true, true).request().body();
     }
 
     @Test
@@ -287,6 +403,8 @@ class CsrfTokensTest {
             String page = junk.repeat(2_000_000 / junk.length());
             assertTimeoutPreemptively(Duration.ofSeconds(10), () -> page("/f", page), junk);
         }
+        String climb = "<form action='" + "a/".repeat(500_000) + "../".repeat(500_000) + "'><input name=_token value=x></form>";
+        assertTimeoutPreemptively(Duration.ofSeconds(10), () -> page("/f", climb));
         String nested = "{\"a\":".repeat(400_000);
         assertTimeoutPreemptively(Duration.ofSeconds(10), () -> tokens.learn(fields, "app.test", "/f", List.of(),
                 List.of("Content-Type: application/json"), nested));

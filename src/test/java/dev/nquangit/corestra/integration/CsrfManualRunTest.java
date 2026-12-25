@@ -209,6 +209,13 @@ class CsrfManualRunTest {
     }
 
     @Test
+    void theAnswerSaysWhenAnotherTokenWasSentThanTheStepShows() {
+        server = request -> page("/confirm", "fresh");
+        String answer = run(wizard(), Mode.FIXED, "alice").result().stepRecords().getLast().receivedResponse();
+        assertTrue(answer.contains("X-Corestra-Csrf: replaced _token from /start"), answer);
+    }
+
+    @Test
     void withTheProviderSwitchOffTheFieldIsSentAsWrittenAndNothingIsLogged() {
         access.saveAuthProvider(access.authProvider("shop").orElseThrow().withCsrf(new CsrfFields(false, CsrfFields.COMMON)));
         server = request -> page("/confirm", "fresh");
@@ -228,7 +235,7 @@ class CsrfManualRunTest {
         CorestraLog.Entry warning = csrfEntries().getFirst();
         assertEquals(CorestraLog.Level.WARN, warning.level());
         assertEquals("alice", warning.source());
-        assertEquals("CSRF token not replaced, request sent as written: _token: no token seen yet on api.test; "
+        assertEquals("CSRF field sent as written: _token: no token seen yet on api.test; "
                 + "open the page that has it with this session first", warning.message());
     }
 

@@ -179,7 +179,7 @@ class HttpRequestMutationAdapterTest {
                     List.of(header("Content-Type", "multipart/form-data; boundary=b"), header("Content-Length", "" + body.length)))), body, sent);
 
             var applied = tokens.apply(fields, "example.test",
-                    new InjectionService.MutableHttpRequest("POST /up HTTP/1.1", headers, original.bodyToString()), false, true).request();
+                    new InjectionService.MutableHttpRequest("POST /up HTTP/1.1", headers, original.bodyToString()), (where, name) -> false, false, true).request();
             HttpRequest updated = HttpRequestMutationAdapter.apply(original,
                     RequestMutationResult.of(applied.requestLine(), applied.headers(), applied.body(), List.of()));
 

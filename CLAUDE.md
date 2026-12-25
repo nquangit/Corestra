@@ -475,12 +475,15 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   JSON, multipart, header; only fields already there). `session.SessionCsrf` (`SessionManager.csrf()`) holds one per Session profile (bind =
   target) and auth generation, keyed by host, runtime only. Live order (`CorestraSessionHttpHandler`, also resend and `probe`): `{{profile.*}}` →
   CSRF (a value with `{{` stays) → `{{…}}` → injection rules (win on the same field). `ManualSessionHttpClient`: rendered template → CSRF →
-  session; not with `SEND_EXACT` or mode NONE. Pick (`newest`): received and unsent value stays (Proxy: any
-  received value) → form posting to this path + `_method` → page token (meta/header/JSON) → other form (not Proxy) → cookie; own name before
-  aliases, then newest; a value seen in two places = one token per session → the newest wins, unless one page had different tokens of that name
-  (`perForm`). A replaced field also replaces the CSRF cookies its page had (`pairedCookie`; never added). Blank values stay. Fields an
-  OVERWRITE injection rule targets are left to it. Request header `X-Corestra-Csrf: keep` (`SessionCsrf.KEEP_HEADER`, stripped with
-  `X-Corestra-User`) = send as written; Repeater/Intruder responses get `X-Corestra-Csrf: replaced …`. Learned after the failure rules. `apply(…, sending=false)` (Manual render) uses up no token and logs
+  session; not with `SEND_EXACT` or mode NONE. Pick (`use`/`newest`): received and unsent value stays (Proxy: any
+  received value) → form posting to this path (best: same query, `_method`) → page token (meta/header/JSON) → other form (not Proxy, not
+  `perForm`) → cookie; newest within each; a value seen in two places = one token per session → the newest wins. `perForm` = different tokens
+  of one name on one page, or an old value received again after another (`reusable`: a sent value then stays until its own page has a new one).
+  Only from the request's own host:port (`CsrfTokens.host`); values must be printable ASCII without `{{` (templates are rendered after). A
+  replaced field also replaces the CSRF cookies its page had (`pairedCookie`; never added). Blank, or several different values = left (`kept`).
+  Fields and cookies an OVERWRITE injection rule targets are left to it. Request header `X-Corestra-Csrf: keep` (`SessionCsrf.KEEP_HEADER`,
+  stripped with `X-Corestra-User`) = send as written; responses get `X-Corestra-Csrf: <SessionCsrf.shown>` (Repeater, Intruder, Manual: all
+  notes; Proxy: replaced only; Scanner none; the target's own copy is removed). Learned after the failure rules. `apply(…, sending=false)` (Manual render) uses up no token and logs
   nothing. Compressed bodies are read through `http.extract.ContentDecoding`. Replaced = INFO + `decision.rules`; already sent, nothing newer = `kept`, DEBUG + `decision.rules`; no token = sent as written, WARN + `decision.skipped`. Not Flowise, Auto Trigger steps, Access, Shadow, WebSocket, standalone.
 - Auth success/failure/keep-alive rules (Auth Provider, Session Handler standalone): `auth.runtime.AuthRuleMatcher` is the
   only matcher (login/refresh/validate via `AuthRuleEvaluator.firstMatch`, keep-alive, `TargetAuthFailureDetector`). It maps each rule

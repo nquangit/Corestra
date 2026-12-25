@@ -263,7 +263,7 @@ Template {{variables}} → retained inject rules → CSRF token (nếu bật) �
 
 Session injection chạy cuối cùng. Muốn thử sửa chính token/cookie bằng tay mà không bị profile ghi đè, chọn **No session injection**.
 
-Khi Auth Provider của actor bật **Keep CSRF tokens fresh**, token CSRF trong request được thay bằng token mà session đó đã nhận, kể cả khi giá trị đến từ bảng Variables. Chạy step trả về token trước. Xem [CSRF token tự cập nhật](SESSION_RENEWAL.md#csrf-token-tự-cập-nhật).
+Khi Auth Provider của actor bật **Keep CSRF tokens fresh**, token CSRF trong request được thay bằng token mà session đó đã nhận, kể cả khi giá trị đến từ bảng Variables. Chạy step trả về token trước. Response của step có header `X-Corestra-Csrf` khi token bị thay hoặc được giữ. Muốn gửi token sai hoặc token của user khác mà vẫn giữ session: thêm header `X-Corestra-Csrf: keep` vào request của step. Ở breakpoint, sửa token trong tab **Request** hoặc **Body** thì được gửi đúng như viết; sửa trong tab **Variables** vẫn bị thay. Xem [CSRF token tự cập nhật](SESSION_RENEWAL.md#csrf-token-tự-cập-nhật).
 
 Đổi session của actor (nháy đúp chip) hoặc Rule tool mặc định xoá runtime để tránh dùng biến thuộc actor cũ. Session được chọn trong chip actor và lưu theo actor. Nếu có chủ ý test X-owned data bằng session Y, bật **Keep variables when changing session** trước khi đổi. Ràng buộc session vẫn được xoá; chỉ biến được giữ theo lựa chọn rõ ràng của bạn. Review các giá trị auth/form trước khi gửi.
 

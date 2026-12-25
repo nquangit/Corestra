@@ -1013,7 +1013,7 @@ class LiveAuthFailureRecoveryTest {
 
         HttpRequest sent = handler.handleHttpRequestToBeSent(request(1, captured)).request();
         assertEquals("captured", sent.headerValue("X-CSRF-Token"), "nothing known yet: sent as written");
-        assertEquals(1, entries(CorestraLog.Level.WARN, "CSRF token not replaced").size(), log.snapshot().toString());
+        assertEquals(1, entries(CorestraLog.Level.WARN, "CSRF field sent as written").size(), log.snapshot().toString());
         handler.handleHttpResponseReceived(response(1, sent, 200, "<meta name=\"csrf-token\" content=\"t1\">"));
 
         sent = handler.handleHttpRequestToBeSent(request(2, captured)).request();

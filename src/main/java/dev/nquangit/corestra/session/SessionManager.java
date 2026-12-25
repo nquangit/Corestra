@@ -2465,7 +2465,7 @@ public final class SessionManager {
     }
 
     private final SessionCsrf csrf = new SessionCsrf(
-            id -> profileById(id).filter(SessionProfile::usesLinkedAuthProfile).flatMap(this::linkedProvider).filter(AuthProvider::enabled)
+            id -> profileById(resolve(id)).filter(SessionProfile::usesLinkedAuthProfile).flatMap(this::linkedProvider).filter(AuthProvider::enabled)
                     .map(AuthProvider::csrf).orElseGet(dev.nquangit.corestra.http.csrf.CsrfFields::disabled),
             this::authenticationGeneration, id -> profileById(id).map(SessionProfile::name).orElse("Session Handler"));
 
