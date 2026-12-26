@@ -427,6 +427,8 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
 - Access runs strip captured identity first (`http.inject.IdentityScrubber` via `AuthInjectionRuleRenderer.identityScrubber`); JSON paths
   in evaluation use `http.json.JsonPathSelector`; `BaselineVerdictReconciler` downgrades
   DENY→OK rows whose ALLOW baseline failed in the same plan run.
+- Access tables update in place by id (`AccessTables.sync`: selection, scroll and equal cells untouched), never `setRowCount(0)` + refill. Matrix: Stop takes
+  Start Plan's place while something runs; Results: Status column, evidence editors are created with the first evidence shown; stepper badge "!" = look at it.
 - Owner diff (display only, never a verdict): `access.evaluate.OwnerDiff` (owner = ALLOW row with the same
   `BaselineVerdictReconciler.baselineKey`; `automatic` = DENY row with 2xx; `summary` "same as owner"/"differs in N fields";
   `noisyRules` from repeated identical responses) on `http.diff.ResponseDiff`. UI `ui.access.OwnerDiffView` (Results "Vs owner"
@@ -733,6 +735,9 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   disambiguate duplicates with a position/suffix (`util.UniqueLabels`, `EmptyHint` for empty tables; `FlowLabels` for step positions).
 - Subclasses of Swing components (anonymous `JOptionPane`, `JTable`…) get their FlatLaf UI only because `ThemeCoordinator.loadUiClasses()`
   runs at bootstrap: the extension's class loader cannot find those classes (symptom: an empty dialog, in real Burp only).
+- Questions: `MessageDialogs.confirm(parent, message, title, verb, keep)` ("Delete 3 rows" · "Keep"; Enter, Esc, ✕ = keep), only for what cannot be
+  undone, sending to the target or records in use; a harmless creation answers with a `Toast`. `ui.UiContractTest` forbids `showConfirmDialog` and
+  titled borders outside the kit and holds falling ceilings for `new JButton(` / `new Color(`.
 - Message/confirm/input dialogs: `ui.component.MessageDialogs.show*` (same signatures as `JOptionPane.show*`), never
   `JOptionPane.show*` directly: long text (URLs, step names) wraps/scrolls and inputs have a bounded width, so buttons stay
   on screen. Menu items built from names are clipped with `ChooserPopup.clip` (full text in the tooltip).
