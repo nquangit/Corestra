@@ -167,6 +167,15 @@ class ActorSocketsTest {
     }
 
     @Test
+    void theLogShowsAValueTakenFromAResponseAsText() {
+        String stored = new String("Quế".getBytes(StandardCharsets.UTF_8), StandardCharsets.ISO_8859_1); // as Burp reads it
+        ActorSockets sockets = sockets((actor, text, note) -> text.replace("{{auth.name}}", stored));
+        sockets.connect(UPGRADE, List.of("alice"));
+        sockets.send("Tú {{auth.name}}");
+        assertEquals("Tú Quế", sockets.lanes().getFirst().messages().getFirst().text());
+    }
+
+    @Test
     void aSocketClosedWhileItsMessageWasPreparedGetsNothing() {
         ActorSockets[] holder = new ActorSockets[1];
         holder[0] = sockets((actor, text, note) -> {

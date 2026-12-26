@@ -1,9 +1,11 @@
 package dev.nquangit.corestra.websocket;
 
 import dev.nquangit.corestra.diagnostics.CorestraLog;
+import dev.nquangit.corestra.http.WireText;
 import dev.nquangit.corestra.shadow.ShadowEngine;
 import dev.nquangit.corestra.shadow.ShadowRequest;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -160,7 +162,8 @@ public final class ActorSockets implements AutoCloseable {
             }
             String text;
             try {
-                text = renderer.render(actorId, template, this::note);
+                // Stored values may be one char per byte: read back the bytes that go out, so the log shows what was sent.
+                text = new String(WireText.bytes(WireText.of(renderer.render(actorId, template, this::note))), StandardCharsets.UTF_8);
             } catch (RuntimeException problem) {
                 String reason = Objects.requireNonNullElse(problem.getMessage(), problem.getClass().getSimpleName());
                 note("not sent: " + reason);
@@ -257,7 +260,7 @@ public final class ActorSockets implements AutoCloseable {
             }
             try {
                 ShadowRequest prepared = preparer.prepare(lane.actorId, upgrade);
-                lane.detail = new String(prepared.raw(), java.nio.charset.StandardCharsets.ISO_8859_1);
+                lane.detail = WireText.readable(new String(prepared.raw(), StandardCharsets.ISO_8859_1));
                 lane.connection = connector.open(prepared, lane);
                 if (generation.get() != run) {
                     lane.shut(); // close() ran while this upgrade was in flight: nobody owns the socket any more

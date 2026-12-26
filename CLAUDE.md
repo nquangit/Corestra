@@ -295,6 +295,7 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
   (binary parts keep every byte), `readable` before URL encoding. `StoredRequestTemplate.wireBody()` = a template's body to send or sign. SigV4 signs the
   same bytes. Known limit: a header, path or binary-upload value with only chars ≤ U+00FF ("ú") stays one byte. `ManualTestMessages` encodes as Burp does.
   `ValueTransformService.apply` decodes such text (value and arguments), so transforms see characters, and returns the same form.
+  WebSocket text is the same: `MontoyaSocketConnector` sends `of` and hands on `readable`; `ActorSockets` logs readable text.
 - Debug response headers (`integration.ResponseDebugHeaders`, pref `corestra.debug.responseHeaders`, default off, Project >
   General): `CorestraSessionHttpHandler` notes profile/bind/rules per messageId and adds `X-Corestra-Session[-Bound|-Detail]`
   to the live response only (never to the request); values are single-line.
