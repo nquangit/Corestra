@@ -139,10 +139,10 @@ public final class FlowSettingsPanel extends JPanel {
                 .clearAll("target rules", () -> saveTargets(List.of())).install()
                 .headerBar("Target rules");
 
-        injectModel.addTableModelListener(event -> { if (!refreshing && event.getColumn() == 0) toggle(false, event.getFirstRow()); });
-        extractModel.addTableModelListener(event -> { if (!refreshing && event.getColumn() == 0) toggle(true, event.getFirstRow()); });
-        variablesModel.addTableModelListener(event -> { if (!refreshing) saveVariablesFromTable(); });
-        targetModel.addTableModelListener(event -> { if (!refreshing && event.getColumn() == 0) toggleTarget(event.getFirstRow()); });
+        injectModel.addTableModelListener(event -> { if (!refreshing && event.getColumn() == 0) saveCell(() -> toggle(false, event.getFirstRow())); });
+        extractModel.addTableModelListener(event -> { if (!refreshing && event.getColumn() == 0) saveCell(() -> toggle(true, event.getFirstRow())); });
+        variablesModel.addTableModelListener(event -> { if (!refreshing) saveCell(this::saveVariablesFromTable); });
+        targetModel.addTableModelListener(event -> { if (!refreshing && event.getColumn() == 0) saveCell(() -> toggleTarget(event.getFirstRow())); });
 
         JSplitPane rulesSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT,
                 page(injectBar, "Applied to every step before the step's own rules; a step rule with the same target and selector wins.",
@@ -389,6 +389,15 @@ public final class FlowSettingsPanel extends JPanel {
         return flow == null ? FlowRuleSet.empty() : flow.rules();
     }
 
+    /** Saves a cell edit; when it is not saved (the controller said why) the edit still ends and the stored value is shown. */
+    private void saveCell(Runnable save) {
+        try {
+            save.run();
+        } catch (IllegalStateException notSaved) {
+            javax.swing.SwingUtilities.invokeLater(this::refresh); // refresh skips a table still in its cell edit
+        }
+    }
+
     private void saveRules(List<ExtractRule> extract, List<InjectRule> inject) {
         controller.updateActiveFlowRules(rules().withSharedRules(extract, inject));
     }
@@ -518,9 +527,14 @@ public final class FlowSettingsPanel extends JPanel {
                 else if (inject.stream().noneMatch(r -> r.id().equals(session.ruleId()))) { gone(current); return; }
                 else inject = replace(inject, session.ruleId(), rule, InjectRule::id);
             }
+            try {
+                controller.updateFlow(new FlowDefinition(flow.id(), flow.name(), flow.description(), flow.enabled(), flow.steps(),
+                        now.withSharedRules(extract, inject), flow.aggregation(), flow.triggerConfig()));
+            } catch (IllegalStateException notSaved) {
+                current.showProblem(notSaved.getMessage(), null);
+                return;
+            }
             close();
-            controller.updateFlow(new FlowDefinition(flow.id(), flow.name(), flow.description(), flow.enabled(), flow.steps(),
-                    now.withSharedRules(extract, inject), flow.aggregation(), flow.triggerConfig()));
         }
 
         /** After a flow change (import, undo, another view): the open page reacts now, not on its next Save. */
@@ -906,6 +920,7 @@ public final class FlowSettingsPanel extends JPanel {
             if (ruleId == null) return;
             if (flow == null || !flow.id().equals(flowId) || !hasRule(flow.rules(), ruleId)) close();
             else if (!stepIds.equals(flow.steps().stream().map(FlowStep::id).toList())) open(flow, ruleId, ruleName);
+            else form.boxes.forEach((id, box) -> box.setSelected(!flow.rules().excludedSteps(ruleId).contains(id)));
         }
     }
 

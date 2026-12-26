@@ -505,8 +505,13 @@ public final class RuleSummaryPanel extends JPanel {
         }
         List<?> rules = session.extract() ? outcome.step().extractRules() : outcome.step().injectRules();
         Object saved = saveAsNewPending ? rules.getLast() : rule;
+        try {
+            controller.updateFlow(outcome.flow());
+        } catch (IllegalStateException notSaved) {
+            current.showProblem(notSaved.getMessage(), null);
+            return;
+        }
         closeEditor();
-        controller.updateFlow(outcome.flow());
         selectRule(saved instanceof ExtractRule e ? e.id() : ((InjectRule) saved).id());
     }
 
@@ -866,7 +871,7 @@ public final class RuleSummaryPanel extends JPanel {
         }.execute();
     }
 
-    private void showSuggestions(String flowId, String stepId, List<SuggestionEntry> entries) {
+    void showSuggestions(String flowId, String stepId, List<SuggestionEntry> entries) {
         if (entries.isEmpty()) {
             MessageDialogs.showMessageDialog(this,
                     "No new correlations were found. Suggestions need an earlier enabled step whose captured "
@@ -903,16 +908,17 @@ public final class RuleSummaryPanel extends JPanel {
             row.add(label, BorderLayout.CENTER);
             return row;
         });
+        JPanel content = new JPanel(new BorderLayout(0, 6));
         list.addMouseListener(new java.awt.event.MouseAdapter() {
             @Override public void mousePressed(java.awt.event.MouseEvent event) {
                 int index = list.locationToIndex(event.getPoint());
                 java.awt.Rectangle cell = index < 0 ? null : list.getCellBounds(index, index);
                 if (cell == null || !cell.contains(event.getPoint())) return;
                 checked[index] = !checked[index];
+                FormDialogs.markChanged(content); // painted ticks: the dialog cannot see them itself
                 list.repaint(cell);
             }
         });
-        JPanel content = new JPanel(new BorderLayout(0, 6));
         JLabel hint = new JLabel("Tick the correlations to apply. New extractors are added to their producer step.");
         hint.setToolTipText(Tooltips.text("Matched by value against earlier steps' captured responses and by name. "
                 + "LOW items are not pre-selected; point at one to see why."));

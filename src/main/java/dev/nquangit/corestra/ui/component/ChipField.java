@@ -407,7 +407,7 @@ public final class ChipField extends JPanel {
         }
         DefaultListModel<String> model = (DefaultListModel<String>) suggestionList.getModel();
         model.clear();
-        matches.forEach(model::addElement);
+        model.addAll(matches);
         suggestionList.setVisibleRowCount(Math.min(10, matches.size()));
         suggestionList.setSelectedIndex(0);
         popup.pack();

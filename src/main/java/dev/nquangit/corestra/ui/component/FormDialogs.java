@@ -1,13 +1,17 @@
 package dev.nquangit.corestra.ui.component;
 
 import javax.swing.BorderFactory;
+import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.JOptionPane;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.JPopupMenu;
+import javax.swing.JToggleButton;
 import javax.swing.SwingUtilities;
+import javax.swing.table.TableModel;
+import javax.swing.text.JTextComponent;
 import java.awt.AWTEvent;
 import java.awt.Component;
 import java.awt.Container;
@@ -22,6 +26,9 @@ import java.awt.event.AWTEventListener;
 import java.awt.event.ComponentEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
 
@@ -63,6 +70,8 @@ public final class FormDialogs {
     /**
      * Shows {@code content} in a modal OK/Cancel dialog that reopens at the size the user last gave dialogs of
      * {@code sizeKey} (a stable code constant such as {@code "access.authProvider"}; {@code null} = not remembered).
+     * Esc and ✕ ask first when the user changed an input (see {@link #pickOnly}); Cancel closes at once. The same
+     * {@code content} shown again (after an invalid OK) is still compared with its first opening.
      *
      * @return {@code true} when the user pressed OK
      */
@@ -79,8 +88,16 @@ public final class FormDialogs {
                     Math.min(preferred.height + 4, screen.height - 140)));
             body = scroll;
         }
-        JOptionPane pane = new JOptionPane(body, JOptionPane.PLAIN_MESSAGE, JOptionPane.OK_CANCEL_OPTION);
+        if (content.getClientProperty(OPENED_WITH) == null) content.putClientProperty(OPENED_WITH, inputs(content));
+        JOptionPane pane = new JOptionPane(body, JOptionPane.PLAIN_MESSAGE, JOptionPane.OK_CANCEL_OPTION) {
+            @Override public void setValue(Object value) {
+                boolean closed = value == null || Integer.valueOf(CLOSED_OPTION).equals(value); // ✕ or Esc
+                if (closed && changed(content) && !confirmDiscard(this, title)) return;
+                super.setValue(closed ? CLOSED_OPTION : value); // null would leave the dialog open
+            }
+        };
         JDialog dialog = pane.createDialog(parent, title);
+        dialog.setDefaultCloseOperation(JDialog.DO_NOTHING_ON_CLOSE); // setValue above decides
         dialog.setResizable(true);
         if (screen != null) {
             dialog.setSize(Math.min(dialog.getWidth(), screen.width), Math.min(dialog.getHeight(), screen.height));
@@ -92,6 +109,78 @@ public final class FormDialogs {
         Object value = pane.getValue();
         commitEdits(content);
         return value instanceof Integer option && option == JOptionPane.OK_OPTION;
+    }
+
+    private static final String OPENED_WITH = "corestra.form.openedWith", PICK_ONLY = "corestra.form.pickOnly";
+
+    /** Marks a form (or a part, such as a filter) whose inputs only pick something: Esc and ✕ never ask about it. */
+    public static <T extends JComponent> T pickOnly(T part) {
+        part.putClientProperty(PICK_ONLY, true);
+        return part;
+    }
+
+    /** Marks a rebuilt form that already holds the user's edits: Esc and ✕ ask even when nothing changed since it opened. */
+    public static void markChanged(JComponent content) {
+        content.putClientProperty(OPENED_WITH, List.of("edited before"));
+    }
+
+    /** Whether the inputs below {@code content} differ from those it first opened with. */
+    static boolean changed(JComponent content) {
+        return !inputs(content).equals(content.getClientProperty(OPENED_WITH));
+    }
+
+    private static boolean confirmDiscard(Component dialogContent, String title) {
+        Object[] options = {"Discard", "Keep editing"};
+        return MessageDialogs.showOptionDialog(dialogContent, "Discard what you entered?", title, JOptionPane.YES_NO_OPTION,
+                JOptionPane.WARNING_MESSAGE, null, options, options[1]) == 0;
+    }
+
+    /** What the user entered below {@code root}, in component order; ends no edit and changes nothing. */
+    static List<Object> inputs(Component root) {
+        List<Object> values = new ArrayList<>();
+        collectInputs(root, values);
+        return values;
+    }
+
+    private static void collectInputs(Component part, List<Object> values) {
+        if (part instanceof JComponent component && component.getClientProperty(PICK_ONLY) != null) return;
+        switch (part) {
+            case JTextComponent text -> {
+                if (text.isEditable()) values.add(text.getText());
+            }
+            case JToggleButton toggle -> values.add(toggle.isSelected());
+            case JComboBox<?> combo -> values.add(combo.isEditable() ? combo.getEditor().getItem() : combo.getSelectedItem());
+            case ChipField chips -> {
+                values.add(chips.getValues());
+                if (chips.input() != null) values.add(chips.input().getText());
+            }
+            case JTable table -> collectCells(table, values);
+            case Container container -> {
+                for (Component child : container.getComponents()) collectInputs(child, values);
+            }
+            default -> { }
+        }
+    }
+
+    private static void collectCells(JTable table, List<Object> values) {
+        TableModel model = table.getModel();
+        int editedRow = table.isEditing() ? table.convertRowIndexToModel(table.getEditingRow()) : -1;
+        int editedColumn = table.isEditing() ? table.convertColumnIndexToModel(table.getEditingColumn()) : -1;
+        for (int row = 0; row < model.getRowCount(); row++) {
+            List<Object> cells = new ArrayList<>();
+            for (int column = 0; column < model.getColumnCount(); column++) {
+                Object value = model.getValueAt(row, column);
+                if (row == editedRow && column == editedColumn) {
+                    List<Object> typed = inputs(table.getEditorComponent());
+                    // An open editor nobody typed in is no change.
+                    if (typed.size() == 1 && !Objects.toString(typed.getFirst(), "").equals(Objects.toString(value, ""))) {
+                        value = typed.getFirst();
+                    }
+                }
+                cells.add(value);
+            }
+            values.add(cells);
+        }
     }
 
     /** {@link #autoFit(Window, String)} without remembering the size. */

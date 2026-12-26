@@ -73,9 +73,10 @@ class AuthProviderTemplateDialogTest {
                 new AccessScopedVariableStoreFactory());
         assertFalse(controller.canAddFlows());
         List<FlowDefinition> added = new ArrayList<>();
-        controller.setFlowAdder(flow -> {
+        controller.setFlowAdder(flows -> {
             assertTrue(controller.authProviders().isEmpty(), "flows come first");
-            added.add(flow);
+            assertTrue(added.isEmpty(), "one save");
+            added.addAll(flows);
         });
         OAuthTemplates.Result result = OAuthTemplates.generate(new OAuthTemplates.Inputs("Api",
                 OAuthTemplates.Grant.PASSWORD, "https://idp/token", "app", "", "", "", null, "", "", null),

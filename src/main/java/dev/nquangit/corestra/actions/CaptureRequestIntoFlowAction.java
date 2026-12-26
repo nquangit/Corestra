@@ -53,8 +53,36 @@ public final class CaptureRequestIntoFlowAction {
         Objects.requireNonNull(targetFlowId, "targetFlowId");
         Objects.requireNonNull(requestResponse, "requestResponse");
 
+        return add(findFlow(targetFlowId), List.of(requestResponse)).getFirst();
+    }
+
+    /** Appends one step per pair to {@code target} (added when the workspace does not hold it) in one save; returns the step ids. */
+    List<String> add(FlowDefinition target, List<HttpRequestResponse> pairs) {
+        List<FlowStep> added = pairs.stream().map(CaptureRequestIntoFlowAction::step).toList();
+        FlowDefinition updated = withSteps(target, added);
+        if (controller.flows().stream().anyMatch(flow -> flow.id().equals(target.id()))) controller.updateFlow(updated);
+        else controller.addFlow(updated);
+        // Also keep an in-memory copy so the editor shows it immediately in this session.
+        for (int i = 0; i < added.size(); i++) controller.setCapturedResponse(added.get(i).id(), pairs.get(i).response());
+        controller.setActiveFlow(updated);
+        controller.setSelectedStep(added.getLast());
+        return added.stream().map(FlowStep::id).toList();
+    }
+
+    /** {@link #capture} for several pairs in one save: every step is added, or none. */
+    public List<String> captureAll(String targetFlowId, List<HttpRequestResponse> pairs) {
+        return add(findFlow(targetFlowId), pairs);
+    }
+
+    static FlowDefinition withSteps(FlowDefinition target, List<FlowStep> added) {
+        List<FlowStep> steps = new ArrayList<>(target.steps());
+        steps.addAll(added);
+        return new FlowDefinition(target.id(), target.name(), target.description(), target.enabled(), steps, target.rules(),
+                target.aggregation(), target.triggerConfig());
+    }
+
+    static FlowStep step(HttpRequestResponse requestResponse) {
         HttpRequest request = requestResponse.request();
-        FlowDefinition target = findFlow(targetFlowId);
         StoredRequestTemplate template = toTemplate(request);
         String stepName = defaultName(request);
 
@@ -62,7 +90,7 @@ public final class CaptureRequestIntoFlowAction {
         HttpResponse resp = requestResponse.response();
         String responseRaw = encodeResponse(resp);
 
-        FlowStep newStep = new FlowStep(
+        return new FlowStep(
                 UUID.randomUUID().toString(),
                 stepName,
                 true,
@@ -74,26 +102,6 @@ public final class CaptureRequestIntoFlowAction {
                 FlowStep.StepErrorStrategy.FAIL_FLOW,
                 responseRaw,
                 StepTriggerRule.fromTemplate(template));
-
-        List<FlowStep> updatedSteps = new ArrayList<>(target.steps());
-        updatedSteps.add(newStep);
-
-        FlowDefinition updated = new FlowDefinition(
-                target.id(),
-                target.name(),
-                target.description(),
-                target.enabled(),
-                updatedSteps,
-                target.rules(),
-                target.aggregation(),
-                target.triggerConfig());
-
-        controller.updateFlow(updated);
-        // Also keep an in-memory copy so the editor shows it immediately in this session.
-        controller.setCapturedResponse(newStep.id(), resp);
-        controller.setActiveFlow(updated);
-        controller.setSelectedStep(newStep);
-        return newStep.id();
     }
 
     // -------------------------------------------------------------------------

@@ -63,6 +63,29 @@ final class AccessDrawers {
     }
 
     /**
+     * Opens an editor filled from a stored record: when {@code stored} is no longer what it was on opening, Save asks
+     * before it replaces the newer record or stores a deleted one again.
+     */
+    static Drawer.Handle editor(Component anchor, String title, Component body, List<Drawer.Section> sections,
+                                java.util.function.Supplier<? extends java.util.Optional<?>> stored, Save save, Runnable afterSave) {
+        java.util.Optional<?> opened = stored.get();
+        return editor(anchor, title, body, sections, () -> {
+            java.util.Optional<?> now = stored.get();
+            if (!now.equals(opened)) {
+                String what = now.isEmpty() ? "deleted" : "changed elsewhere";
+                String[] options = {"Save anyway", "Keep editing"};
+                if (MessageDialogs.showOptionDialog(anchor, "\"" + title.replaceFirst("^Edit ", "") + "\" was " + what
+                                + " while it was open here.\n" + (now.isEmpty() ? "Saving stores it again."
+                                : "Saving replaces that with what this form shows."), "Not saved yet",
+                        JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, options, options[1]) != 0) {
+                    throw new IllegalStateException("Not saved: it was " + what);
+                }
+            }
+            save.run();
+        }, afterSave);
+    }
+
+    /**
      * Opens a drawer whose orange {@code buttonLabel} button runs {@code run} (which returns the toast text, or
      * throws with a readable message), then closes it and calls {@code after}.
      */

@@ -789,19 +789,56 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
             refreshProjectDataUsage();
             return;
         }
+        cleanProjectData();
+    }
+
+    /** Idle checks, sessions (off the EDT: they wait for running logins), flows, then the stored documents. */
+    void cleanProjectData() {
+        cleanButton.setEnabled(false);
         try {
-            // Idle checks and the flow list (its listeners update Swing) stay on the EDT.
             beforeProjectDataClear.run();
+        } catch (RuntimeException exception) {
+            cleanupFailed(exception.getMessage());
+            return;
+        }
+        storageUsageLabel.setText("Deleting Corestra data…");
+        new javax.swing.SwingWorker<Void, Void>() {
+            @Override protected Void doInBackground() {
+                clearSessions.run();
+                return null;
+            }
+            @Override protected void done() {
+                try {
+                    get();
+                } catch (Exception exception) {
+                    cleanupFailed((exception.getCause() == null ? exception : exception.getCause()).getMessage());
+                    return;
+                }
+                clearFlowsAndDocuments();
+            }
+        }.execute();
+    }
+
+    private void cleanupFailed(String reason) {
+        cleanButton.setEnabled(true);
+        showError("Cleanup failed: " + reason);
+        refreshProjectDataUsage();
+    }
+
+    private void clearFlowsAndDocuments() {
+        if (closed) return;
+        try {
+            beforeProjectDataClear.run(); // a run may have started while the sessions waited for a login
+            clearManual.run();
+            // The flow list's listeners update Swing: on the EDT.
             for (FlowDefinition flow : new ArrayList<>(controller.flows())) {
                 controller.removeFlow(flow);
             }
         } catch (RuntimeException exception) {
-            cleanButton.setEnabled(true);
-            showError("Cleanup failed: " + exception.getMessage());
-            refreshProjectDataUsage();
+            cleanupFailed(exception.getMessage() + "\n\nSession Handler profiles are already deleted."
+                    + " Clean again to delete the rest.");
             return;
         }
-        storageUsageLabel.setText("Deleting Corestra data…");
         new javax.swing.SwingWorker<Void, Void>() {
             @Override protected Void doInBackground() {
                 accessRepository.replaceWith(AccessWorkspaceDocument.empty());
@@ -836,6 +873,15 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
     }
 
     // ── Export project ────────────────────────────────────────────────────────
+
+    private Runnable clearSessions = () -> { };
+    private Runnable clearManual = () -> { };
+
+    /** Runtime data the cleanup clears first: {@code sessions} runs off the EDT, then {@code manual} on it. */
+    public void configureCleanup(Runnable sessions, Runnable manual) {
+        clearSessions = Objects.requireNonNull(sessions, "sessions");
+        clearManual = Objects.requireNonNull(manual, "manual");
+    }
 
     private FlowWorkspaceController manualController;
     private Runnable manualIdleCheck = () -> { };

@@ -161,7 +161,7 @@ class FlowSenderCollectTest {
 
     private static SentOrder handedOver(List<HttpRequestResponse> selected, java.util.function.Supplier<List<ProxyHttpRequestResponse>> history)
             throws Exception {
-        var sender = new FlowSender(FlowSenderGroupTest.controller(), null, null, null, List::of, groups -> { }, history);
+        var sender = new FlowSender(new FlowSenderGroupTest().controller(), null, null, null, List::of, groups -> { }, history);
         var result = new java.util.concurrent.CompletableFuture<SentOrder>();
         sender.inSentOrder(selected, order -> {
             assertTrue(javax.swing.SwingUtilities.isEventDispatchThread());

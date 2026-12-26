@@ -103,6 +103,7 @@ public final class CorestraBootstrap {
         String logLevelPref = dev.nquangit.corestra.config.CorestraSettingsKeys.LOG_LEVEL_PREFERENCE;
         errorLog.setRecordLevel(recordLevel(api.persistence().preferences().getString(logLevelPref)));
         CorestraLog.install(errorLog);
+        dev.nquangit.corestra.ui.ThemeCoordinator.loadUiClasses(); // before any Corestra component is built
         // Persistence layer
         FlowSerializer serializer = new FlowSerializer();
         PersistenceMigrationService migration = new PersistenceMigrationService();
@@ -342,7 +343,7 @@ public final class CorestraBootstrap {
                 controller::updateFlow);
         accessUiController.setRequestPreparer(raceRequestPreparer); // Send to Repeater as …: render only, no TOTP wait
         accessUiController.setThrottle(hostThrottle::status, () -> settingsRepo.load().throttle());
-        accessUiController.setFlowAdder(controller::addFlow); // Auth Provider templates add their flows to Flowise
+        accessUiController.setFlowAdder(controller::addFlows); // Auth Provider templates add their flows to Flowise
         MontoyaHttpClient discoveryClient = new MontoyaHttpClient(api, trafficOrigin);
         accessUiController.setUrlFetcher(url -> {
             var response = discoveryClient.send(burp.api.montoya.http.message.requests.HttpRequest.httpRequestFromUrl(url));
@@ -439,6 +440,7 @@ public final class CorestraBootstrap {
         manualPanel.setThrottleStatus(hostThrottle::status);
         sessionManager.addProfileChangeListener(event -> manualPanel.authStateChanged());
         registry.registerCloseable(manualPanel);
+        var globalRetryPanel = new dev.nquangit.corestra.ui.retry.GlobalRetryPanel(settingsRepo);
         ProjectPanel projectPanel = new ProjectPanel(controller, metadataRepo, projectSerializer,
                 settingsRepo, accessRepository, sessionProfileRepository, () -> {
                     accessUiController.ensureAnonymousProfiles(); // an imported provider may come without its own
@@ -446,14 +448,14 @@ public final class CorestraBootstrap {
                     accessTestingPanel.refreshUi();
                     authenticationPanel.refreshUi();
                     sessionHandlerPanel.refreshProfiles();
+                    globalRetryPanel.reloadIfChanged();
                 }, new ProjectDataMaintenanceService(api.persistence()), () -> {
                     if (accessUiController.isPlanRunning()) {
                         throw new IllegalStateException("Stop the active Access Testing plan before cleaning project data");
                     }
                     manualPanel.assertIdle();
-                    sessionManager.clearAllProfiles();
-                    manualPanel.clearWorkspace();
                 }, sessionSchedulerService);
+        projectPanel.configureCleanup(sessionManager::clearAllProfiles, manualPanel::clearWorkspace);
         projectPanel.configureManualWorkspace(manualController, () -> {
             if (accessUiController.isPlanRunning()) {
                 throw new IllegalStateException("Stop the active Access Testing plan before importing project data");
@@ -505,7 +507,7 @@ public final class CorestraBootstrap {
         projectPanel.configureWatches(watchRepository);
         rootPanel.installWatch(watchPanel, api);
         watchPanel.setPollingListener(note -> rootPanel.viewRail().setAlert("Watch", note));
-        rootPanel.installGlobalRetry(new dev.nquangit.corestra.ui.retry.GlobalRetryPanel(settingsRepo), api);
+        rootPanel.installGlobalRetry(globalRetryPanel, api);
         var logPanel = new dev.nquangit.corestra.ui.log.LogPanel(errorLog,
                 level -> api.persistence().preferences().setString(logLevelPref, level.name()));
         registry.registerCloseable(logPanel);
@@ -791,6 +793,7 @@ public final class CorestraBootstrap {
         rootPanel.installShadow(shadowPanel, api);
 
         registry.registerCloseable(prompts);
+        registry.registerCloseable(dev.nquangit.corestra.diagnostics.UiWatchdog.start());
         return registry;
     }
 

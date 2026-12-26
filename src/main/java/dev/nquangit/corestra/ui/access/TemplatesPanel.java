@@ -205,13 +205,18 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
 
     private void showTemplateDialog(AccessRequestTemplate existing) {
         ManualTemplatePanel form = new ManualTemplatePanel(existing, api);
-        AccessDrawers.editor(this, existing == null ? "Add Manual Template" : "Edit " + existing.name(), form, () -> {
-            if (existing == null) {
+        AccessDrawers.editor(this, existing == null ? "Add Manual Template" : "Edit " + existing.name(), form, List.of(), () -> existing == null
+                ? java.util.Optional.empty() : stored(existing.id()), () -> {
+            if (existing == null || stored(existing.id()).isEmpty()) {
                 controller.saveManualTemplate(form.name(), form.request(), form.metadata());
             } else {
                 controller.updateTemplate(existing.id(), form.name(), form.request(), form.metadata());
             }
         }, this::refresh);
+    }
+
+    private java.util.Optional<AccessRequestTemplate> stored(String id) {
+        return controller.templates().stream().filter(template -> template.id().equals(id)).findFirst();
     }
 
     /** Import as one drawer: Options → Preview → saved. Nothing is stored before "Save selected". */

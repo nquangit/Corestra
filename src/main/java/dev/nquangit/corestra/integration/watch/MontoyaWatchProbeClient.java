@@ -6,6 +6,7 @@ import burp.api.montoya.http.RequestOptions;
 import burp.api.montoya.http.message.HttpRequestResponse;
 import burp.api.montoya.http.message.requests.HttpRequest;
 import burp.api.montoya.http.message.responses.HttpResponse;
+import dev.nquangit.corestra.diagnostics.UiThreadGuard;
 import dev.nquangit.corestra.integration.CorestraTrafficOrigin;
 import dev.nquangit.corestra.watch.WatchDefinition;
 import dev.nquangit.corestra.watch.WatchProbeClient;
@@ -105,6 +106,7 @@ public final class MontoyaWatchProbeClient implements WatchProbeClient, AutoClos
 
     private ProbeResponse send(WatchDefinition definition, Map<String, String> variables, List<String> inheritedHeaders,
                                java.util.function.UnaryOperator<HttpRequest> session, long timeoutMillis) {
+        UiThreadGuard.check("Watch probe sent"); // here, not in the worker: the caller waits for the answer
         try {
             if (definition == null || definition.probe() == null || !definition.probe().configured()) {
                 return ProbeResponse.failure("probe request is not configured");

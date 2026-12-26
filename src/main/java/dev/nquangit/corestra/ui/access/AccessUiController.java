@@ -109,7 +109,7 @@ public final class AccessUiController {
     private final AccessTemplateImportService importService;
     private final Supplier<List<FlowDefinition>> flowSupplier;
     private final Consumer<FlowDefinition> flowUpdater;
-    private volatile Consumer<FlowDefinition> flowAdder;
+    private volatile Consumer<List<FlowDefinition>> flowAdder;
     private volatile java.util.function.Function<String, String> urlFetcher;
     private final FlowTargetHasher flowTargetHasher = new FlowTargetHasher();
     private volatile Consumer<AuthProfile> authProfileCreatedListener = ignored -> { };
@@ -475,8 +475,8 @@ public final class AccessUiController {
         return runner.checkWhoami(profileId, provider, repository.snapshot(), Map.of());
     }
 
-    /** Installs how a new Flowise flow is added (bootstrap: the Flowise controller); null = templates unavailable. */
-    public void setFlowAdder(Consumer<FlowDefinition> adder) {
+    /** Installs how new Flowise flows are added, all or none (bootstrap: the Flowise controller); null = templates unavailable. */
+    public void setFlowAdder(Consumer<List<FlowDefinition>> adder) {
         this.flowAdder = adder;
     }
 
@@ -485,11 +485,11 @@ public final class AccessUiController {
         return flowAdder != null;
     }
 
-    /** Adds a new flow to Flowise. */
-    public void addFlow(FlowDefinition flow) {
+    /** Adds new flows to Flowise in one save. */
+    public void addFlows(List<FlowDefinition> flows) {
         ensureEditable();
         if (flowAdder == null) throw new IllegalStateException("Flowise is not available in this UI context");
-        flowAdder.accept(Objects.requireNonNull(flow, "flow"));
+        flowAdder.accept(List.copyOf(flows));
     }
 
     /** Installs the one-shot GET used by OIDC discovery (url → response body); null = discovery unavailable. */
@@ -629,6 +629,7 @@ public final class AccessUiController {
     public AuthProvider saveAuthProvider(String existingId, AuthProviderFormModel form) {
         ensureEditable();
         Objects.requireNonNull(form, "form");
+        requireStored(existingId, repository::authProvider, "Auth Provider");
         String id = normalizeExistingOrNew(existingId, "provider");
         AuthProvider provider = form.toAuthProvider(id)
                 .withArchived(repository.authProvider(id).map(AuthProvider::archived).orElse(false)); // not a form field
@@ -730,6 +731,7 @@ public final class AccessUiController {
     public AuthProfile saveAuthProfile(String existingId, AuthProfileFormModel form) {
         ensureEditable();
         Objects.requireNonNull(form, "form");
+        requireStored(existingId, repository::authProfile, "Auth Profile");
         String id = normalizeExistingOrNew(existingId, "auth");
         Optional<AuthProfile> previous = repository.authProfile(id);
         previous.ifPresent(profile -> requireNotAnonymous(profile, "edited"));
@@ -2282,6 +2284,13 @@ public final class AccessUiController {
         }
     }
 
+    /** Call when the user starts a plan, before its worker runs: a stop meant for the last plan must not end this one. */
+    public void clearPlanStop() {
+        if (planRunner != null) {
+            planRunner.clearStopRequest();
+        }
+    }
+
     /**
      * Returns whether a plan is currently running.
      *
@@ -2845,6 +2854,13 @@ public final class AccessUiController {
                 original.enabled(),
                 status,
                 lastRunAtEpochMillis);
+    }
+
+    /** An edit of a record deleted meanwhile must not store it again under its old id. */
+    private static void requireStored(String existingId, java.util.function.Function<String, ? extends Optional<?>> find, String kind) {
+        if (existingId != null && !existingId.isBlank() && find.apply(existingId.strip()).isEmpty()) {
+            throw new IllegalArgumentException("This " + kind + " was deleted");
+        }
     }
 
     private String normalizeExistingOrNew(String existingId, String prefix) {

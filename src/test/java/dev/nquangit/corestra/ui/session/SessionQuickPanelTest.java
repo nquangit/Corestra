@@ -195,6 +195,26 @@ class SessionQuickPanelTest {
     }
 
     @Test
+    void hiddenViewKeepsTheRowsAndSteadyEventsStillUpdateTheRailNote() throws Exception {
+        SessionManager manager = manager(repository());
+        SessionQuickPanel panel = panel(manager, new ProjectSettingsRepository(), new ArrayList<>());
+        List<String> notes = java.util.Collections.synchronizedList(new ArrayList<>());
+        onEdt(() -> panel.setAlertListener(notes::add));
+        var row = panel.enabledBox("alice");
+        int before = notes.size();
+
+        // Events closer together than the 250 ms wait: each one used to put the refresh off.
+        for (int i = 0; i < 300 && notes.size() == before; i++) {
+            manager.saveProfile(manager.profiles().get(0));
+            Thread.sleep(10);
+        }
+
+        assertTrue(notes.size() > before, "refreshed while the events kept coming");
+        onEdt(() -> assertSame(row, panel.enabledBox("alice"), "rows of a hidden view are not rebuilt"));
+        panel.close();
+    }
+
+    @Test
     void detailNamesTheSourceAndTheLastChange() {
         assertEquals("Standalone", SessionQuickPanel.detail("", false, Optional.empty()));
         assertEquals("Okta", SessionQuickPanel.detail("Okta", true, Optional.empty()));

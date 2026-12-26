@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.session;
 
+import dev.nquangit.corestra.diagnostics.CorestraLog;
 import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
@@ -20,6 +21,7 @@ import dev.nquangit.corestra.ui.component.Drawer;
 import dev.nquangit.corestra.ui.component.Section;
 import dev.nquangit.corestra.ui.component.StatusPill;
 import dev.nquangit.corestra.ui.component.UiPalette;
+import dev.nquangit.corestra.ui.component.UnsavedChanges;
 import dev.nquangit.corestra.ui.component.ActorAvatar;
 import dev.nquangit.corestra.session.SessionScheduledJob;
 import dev.nquangit.corestra.session.SessionSchedulerSnapshot;
@@ -115,7 +117,9 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.ExecutionException;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
@@ -212,6 +216,50 @@ public final class SessionHandlerPanel extends JPanel {
     private boolean saving;
     private final WrappedText archivedNote = new WrappedText("");
     private String loadedProfileId = "";
+    private final FormField nameForm = new FormField(SessionProfile::name, nameField::getText,
+            profile -> nameField.setText(profile.name()));
+    private final FormField enabledForm = new FormField(SessionProfile::enabled, enabledCheck::isSelected,
+            profile -> enabledCheck.setSelected(profile.enabled()));
+    private final FormField linkForm = new FormField(profile -> List.of(profile.linkedMode(), profile.linkedAuthProfileId()),
+            () -> List.of(linkedSource(), selectedLinkedAuthProfileId()), profile -> {
+                authSourceCombo.setSelectedItem(profile.linkedMode()
+                        ? AuthSourceMode.LINKED_AUTH_PROFILE : AuthSourceMode.STANDALONE_FLOW);
+                refreshLinkedAuthProfileOptions(profile.linkedAuthProfileId());
+            });
+    private final FormField flowForm = new FormField(profile -> profile.authConfig().mainAuthFlowId(), this::selectedFlowId,
+            profile -> refreshFlowOptions(profile.authConfig().mainAuthFlowId()));
+    private final FormField ttlForm = new FormField(profile -> profile.authConfig().ttlSeconds(), ttlSpinner::getValue,
+            profile -> ttlSpinner.setValue(profile.authConfig().ttlSeconds()), () -> UnsavedChanges.typing(ttlSpinner));
+    private final FormField failureRulesForm = new FormField(profile -> profile.authConfig().failureRules(),
+            failureRulesTable::failureRules, profile -> failureRulesTable.setRules(profile.authConfig().failureRules()));
+    private final FormField liveForm = new FormField(
+            profile -> List.of(profile.authConfig().retryPolicy(), profile.authConfig().liveResend()), this::liveTrafficValue,
+            profile -> liveTraffic.load(profile.authConfig().retryPolicy() != AuthRetryPolicy.NO_RETRY,
+                    profile.authConfig().liveResend()));
+    private final FormField scopeModeForm = new FormField(profile -> profile.scope().mode(), scopeModeCombo::getSelectedItem,
+            profile -> scopeModeCombo.setSelectedItem(profile.scope().mode()));
+    private final FormField criteriaForm = new FormField(
+            profile -> List.of(profile.scope().criteria(), profile.scope().rules()), () -> cells(criteriaModel),
+            this::fillCriteria, criteriaTable::isEditing);
+    private final FormField toolsForm = new FormField(profile -> profile.scope().tools(), toolSourcesPanel::sources, profile -> {
+        toolSourcesPanel.setSources(profile.scope().tools());
+        scopeEditor.setSources(profile.scope().tools());
+    });
+    private final FormField schedulerForm = new FormField(profile -> profile.scheduler().enabled(),
+            schedulerEnabledCheck::isSelected, profile -> schedulerEnabledCheck.setSelected(profile.scheduler().enabled()));
+    private final FormField intervalForm = new FormField(profile -> profile.scheduler().intervalSeconds(),
+            schedulerIntervalSpinner::getValue,
+            profile -> schedulerIntervalSpinner.setValue(profile.scheduler().intervalSeconds()),
+            () -> UnsavedChanges.typing(schedulerIntervalSpinner));
+    private final FormField startupForm = new FormField(profile -> profile.scheduler().runAtStartup(),
+            schedulerStartupCheck::isSelected, profile -> schedulerStartupCheck.setSelected(profile.scheduler().runAtStartup()));
+    private final FormField injectionForm = new FormField(SessionProfile::injectionRules, () -> cells(injectionModel),
+            this::fillInjectionRules, injectionTable::isEditing);
+    private final FormField extractionForm = new FormField(SessionProfile::extractionRules, () -> cells(extractionModel),
+            this::fillExtractionRules, extractionTable::isEditing);
+    private final List<FormField> formFields = List.of(nameForm, enabledForm, linkForm, flowForm, ttlForm, failureRulesForm,
+            liveForm, scopeModeForm, toolsForm, criteriaForm, schedulerForm, intervalForm, startupForm, injectionForm,
+            extractionForm);
     private volatile String queuedStateRefreshProfileId = "";
 
     /**
@@ -892,7 +940,7 @@ public final class SessionHandlerPanel extends JPanel {
         });
         nameField.addActionListener(event -> saveCurrentProfileAfterStoppingEditors());
         nameField.addFocusListener(onFocusLost(this::saveCurrentProfileAfterStoppingEditors));
-        ttlSpinner.addChangeListener(event -> saveCurrentProfileAfterStoppingEditors());
+        ttlSpinner.addChangeListener(event -> saveCurrentProfileFromUi());
         failureRulesTable.addChangeListener(failureRulesSave::restart); // typing saves once it pauses
         enabledCheck.addActionListener(event -> saveCurrentProfileAfterStoppingEditors());
         authSourceCombo.addActionListener(event -> {
@@ -917,7 +965,7 @@ public final class SessionHandlerPanel extends JPanel {
             saveCurrentProfileAfterStoppingEditors();
             updateNextRun();
         });
-        schedulerIntervalSpinner.addChangeListener(event -> saveCurrentProfileAfterStoppingEditors());
+        schedulerIntervalSpinner.addChangeListener(event -> saveCurrentProfileFromUi());
         schedulerStartupCheck.addActionListener(event -> saveCurrentProfileAfterStoppingEditors());
 
         criteriaModel.addTableModelListener(event -> {
@@ -927,6 +975,12 @@ public final class SessionHandlerPanel extends JPanel {
         });
         injectionModel.addTableModelListener(event -> saveCurrentProfileFromUi());
         extractionModel.addTableModelListener(event -> saveCurrentProfileFromUi());
+        // A table is left alone while a cell is edited: a cancelled edit catches up with what was stored meanwhile.
+        for (JTable table : List.of(criteriaTable, injectionTable, extractionTable)) {
+            table.addPropertyChangeListener("tableCellEditor", event -> {
+                if (event.getNewValue() == null) SwingUtilities.invokeLater(() -> syncSavedElsewhere(loadedProfileId));
+            });
+        }
     }
 
     /** Switching to Linked deletes local rules (linked profiles never keep them); false when the user cancels. */
@@ -1390,9 +1444,8 @@ public final class SessionHandlerPanel extends JPanel {
             });
             return;
         }
-        if (event != null && event.type() == SessionProfileChangeType.PROFILE_SAVED && !saving) {
-            // Saved elsewhere (e.g. the Sessions view's switch): keep the row and the Enabled box current, or the next
-            // save from this form would write the old value back.
+        if (event != null && (event.type() == SessionProfileChangeType.PROFILE_SAVED
+                || event.type() == SessionProfileChangeType.PROFILE_DELETED)) {
             String id = event.profileId();
             SwingUtilities.invokeLater(() -> syncSavedElsewhere(id));
             return;
@@ -1406,18 +1459,54 @@ public final class SessionHandlerPanel extends JPanel {
     }
 
     private void syncSavedElsewhere(String profileId) {
-        if (saving || profileId == null) return;
-        SessionProfile latest = sessionManager.profiles().stream().filter(p -> p.id().equals(profileId)).findFirst().orElse(null);
-        if (latest == null) return;
+        if (profileId == null) return;
+        SessionProfile latest = storedProfile(profileId);
+        if (latest == null) { // deleted: rebuild the list once, for the first event that finds its row
+            if (java.util.Collections.list(profileListModel.elements()).stream().anyMatch(p -> p.id().equals(profileId))) {
+                refreshProfiles();
+            }
+            return;
+        }
         updateProfileListElement(latest);
-        if (!profileId.equals(loadedProfileId)) return;
+        if (profileId.equals(loadedProfileId)) showStored(latest, false);
+    }
+
+    private SessionProfile storedProfile(String profileId) {
+        return sessionManager.profiles().stream().filter(p -> p.id().equals(profileId)).findFirst().orElse(null);
+    }
+
+    /**
+     * Shows what the store holds now in every field the user has not edited.
+     *
+     * @param optionLists also rebuild the flow and Auth Profile choices and the state
+     */
+    private void showStored(SessionProfile latest, boolean optionLists) {
+        boolean wasRefreshing = refreshing;
+        boolean changed = optionLists;
         refreshing = true;
         try {
-            enabledCheck.setSelected(latest.enabled());
+            for (FormField field : formFields) {
+                boolean stale = !Objects.equals(field.stored.apply(latest), field.shownStored)
+                        || optionLists && (field == linkForm || field == flowForm);
+                if (!stale || field.typing.getAsBoolean() || field.edited()) continue;
+                field.load(latest);
+                changed = true;
+            }
+            if (changed) {
+                fillState(latest);
+                updateFormControls();
+            }
         } finally {
-            refreshing = false;
+            refreshing = wasRefreshing;
         }
         updateStatePill();
+    }
+
+    private void updateFormControls() {
+        updateAuthSourceControls();
+        updateBindStrip();
+        updateCriteriaEditingState();
+        updateNextRun();
     }
 
     private void scheduleSelectedStateRefresh(String profileId) {
@@ -1470,8 +1559,6 @@ public final class SessionHandlerPanel extends JPanel {
     private void refreshProfiles(String selectedId) {
         refreshing = true;
         try {
-            refreshFlowOptions("");
-            refreshLinkedAuthProfileOptions("");
             profileListModel.clear();
             int selectedIndex = 0;
             List<SessionProfile> profiles = sessionManager.listedProfiles();
@@ -1481,18 +1568,20 @@ public final class SessionHandlerPanel extends JPanel {
             archivedNote.setVisible(archived > 0);
             for (int i = 0; i < profiles.size(); i++) {
                 SessionProfile profile = profiles.get(i);
-                profileListModel.addElement(profile);
                 if (profile.id().equals(selectedId)) {
                     selectedIndex = i;
                 }
             }
+            profileListModel.addAll(profiles);
             if (!profileListModel.isEmpty()) {
                 profileList.setSelectedIndex(selectedIndex);
             }
         } finally {
             refreshing = false;
         }
-        loadSelectedProfile();
+        SessionProfile selected = profileList.getSelectedValue();
+        if (selected != null && selected.id().equals(loadedProfileId)) showStored(selected, true);
+        else loadSelectedProfile();
     }
 
     /** Selects the profile with {@code profileId} as a click would (saves the open one first); unknown ids are ignored. */
@@ -1634,7 +1723,8 @@ public final class SessionHandlerPanel extends JPanel {
                 return;
             }
         }
-        authFlowCombo.setSelectedIndex(0);
+        authFlowCombo.addItem(new FlowOption(id, "Missing flow (deleted)")); // still stored: "(none)" clears it
+        authFlowCombo.setSelectedIndex(authFlowCombo.getItemCount() - 1);
     }
 
     private void refreshLinkedAuthProfileOptions(String selectedProfileId) {
@@ -1690,46 +1780,27 @@ public final class SessionHandlerPanel extends JPanel {
         if (refreshing) {
             return;
         }
-        SessionProfile profile = profileList.getSelectedValue();
-        if (profile == null) {
+        SessionProfile selected = profileList.getSelectedValue();
+        if (selected == null) {
             return;
         }
+        SessionProfile stored = storedProfile(selected.id()); // the row may lag behind a save from elsewhere
+        SessionProfile profile = stored == null ? selected : stored;
         refreshing = true;
         try {
-            nameField.setText(profile.name());
             nameField.setEnabled(!profile.isGeneral());
-            enabledCheck.setSelected(profile.enabled());
-            AuthSourceMode sourceMode = profile.linkedMode()
-                    ? AuthSourceMode.LINKED_AUTH_PROFILE : AuthSourceMode.STANDALONE_FLOW;
-            authSourceCombo.setSelectedItem(sourceMode);
-            refreshLinkedAuthProfileOptions(profile.linkedAuthProfileId());
-            refreshFlowOptions(profile.authConfig().mainAuthFlowId());
             failureRulesSave.stop(); // the previous profile was saved by the selection listener
-            ttlSpinner.setValue(profile.authConfig().ttlSeconds());
-            failureRulesTable.setRules(profile.authConfig().failureRules());
-            liveTraffic.load(profile.authConfig().retryPolicy() != AuthRetryPolicy.NO_RETRY, profile.authConfig().liveResend());
-            scopeModeCombo.setSelectedItem(profile.scope().mode());
-            schedulerEnabledCheck.setSelected(profile.scheduler().enabled());
-            schedulerIntervalSpinner.setValue(profile.scheduler().intervalSeconds());
-            schedulerStartupCheck.setSelected(profile.scheduler().runAtStartup());
-            fillCriteria(profile);
-            fillInjectionRules(profile);
-            fillExtractionRules(profile);
+            formFields.forEach(field -> field.load(profile));
             fillState(profile);
             loadedProfileId = profile.id();
-            updateAuthSourceControls();
-            updateBindStrip();
-            updateCriteriaEditingState();
+            updateFormControls();
             statusText = " ";
-            updateNextRun();
         } finally {
             refreshing = false;
         }
     }
 
     private void fillCriteria(SessionProfile profile) {
-        toolSourcesPanel.setSources(profile.scope().tools());
-        scopeEditor.setSources(profile.scope().tools());
         criteriaModel.load(profile.scope());
         updateScopeRuleChoices();
         scopeEditor.selectFirstRule();
@@ -1877,36 +1948,46 @@ public final class SessionHandlerPanel extends JPanel {
         if (refreshing || saving || profileId == null || profileId.isBlank()) {
             return true;
         }
-        SessionProfile existing = sessionManager.profiles().stream()
-                .filter(profile -> profile.id().equals(profileId))
-                .findFirst()
-                .orElse(null);
-        if (existing == null) {
+        SessionProfile latest = storedProfile(profileId);
+        if (latest == null) {
+            return true; // deleted elsewhere: nothing to save into
+        }
+        showStored(latest, false);
+        boolean linked = linkedSource();
+        // Hidden while linked (the provider's rules and policy apply): they must never block or change saves.
+        List<FormField> hidden = linked ? List.of(liveForm, injectionForm, extractionForm) : List.of();
+        List<FormField> edited = formFields.stream().filter(field -> field.edited() && !hidden.contains(field)).toList();
+        if (edited.isEmpty()) {
             return true;
         }
         saving = true;
         try {
-            SessionProfile saved = new SessionProfile(
-                    existing.id(),
-                    existing.isGeneral() ? "General" : nameField.getText(),
-                    enabledCheck.isSelected(),
-                    existing.systemProfile(),
-                    readScope(),
-                    authSourceCombo.getSelectedItem() == AuthSourceMode.LINKED_AUTH_PROFILE
-                            ? SessionAuthSource.LINKED : SessionAuthSource.STANDALONE,
-                    selectedLinkedAuthProfileId(),
-                    readAuthConfig(existing),
-                    readSchedulerConfig(),
-                    existing.state(),
-                    readInjectionRules(),
-                    readExtractionRules());
-            sessionManager.saveProfile(saved);
+            SessionProfile saved = sessionManager.saveProfile(new SessionProfile(
+                    latest.id(),
+                    nameForm.edited() ? nameField.getText() : latest.name(),
+                    enabledForm.edited() ? enabledCheck.isSelected() : latest.enabled(),
+                    latest.systemProfile(),
+                    readScope(latest.scope()),
+                    linkForm.edited() ? (linked ? SessionAuthSource.LINKED : SessionAuthSource.STANDALONE) : latest.authSource(),
+                    linkForm.edited() ? selectedLinkedAuthProfileId() : latest.linkedAuthProfileId(),
+                    readAuthConfig(latest.authConfig(), linked),
+                    readSchedulerConfig(latest.scheduler()),
+                    latest.state(),
+                    !linked && injectionForm.edited() ? readInjectionRules() : latest.injectionRules(),
+                    !linked && extractionForm.edited() ? readExtractionRules() : latest.extractionRules()));
+            boolean replaced = edited.stream().anyMatch(field -> field.replaces(latest, saved));
+            edited.forEach(field -> field.accept(saved));
+            // Switching to Linked empties the rule tables; load them so rules restored later (undo import) are shown again.
+            if (saved.linkedMode()) List.of(injectionForm, extractionForm).forEach(field -> field.load(saved));
             updateProfileListElement(saved);
             updateBindStrip(); // the list update above fires no selection event, so the strip would keep the old mode
             updateStatePill();
-            setStatus(saved.linkedMode() ? "Saved" : AuthProviderFlowAnalyzer
+            String done = replaced ? "Saved over a newer value set elsewhere" : "Saved";
+            if (replaced) CorestraLog.info(CorestraLog.Area.SESSION, saved.name(),
+                    "The form's value replaced one changed elsewhere while it was open", "");
+            setStatus(saved.linkedMode() ? done : AuthProviderFlowAnalyzer
                     .liveResendRisk(saved.authConfig().retryPolicy(), saved.authConfig().liveResend())
-                    .map(risk -> "Saved. Warning: " + risk).orElse("Saved"));
+                    .map(risk -> done + ". Warning: " + risk).orElse(done));
             return true;
         } catch (RuntimeException exception) {
             setStatus("Not saved: " + exception.getMessage());
@@ -1916,10 +1997,15 @@ public final class SessionHandlerPanel extends JPanel {
         }
     }
 
-    private SessionScope readScope() {
-        SessionScopeMode mode = (SessionScopeMode) scopeModeCombo.getSelectedItem();
-        return criteriaModel.scope(mode == null ? SessionScopeMode.BURP_TARGET_SCOPE : mode)
-                .withTools(toolSourcesPanel.sources());
+    /** The stored scope with the edited parts on top; Custom conditions are checked when they or the mode change. */
+    private SessionScope readScope(SessionScope stored) {
+        SessionScope scope = stored;
+        if (scopeModeForm.edited() || criteriaForm.edited()) {
+            SessionScope form = criteriaModel.scope((SessionScopeMode) scopeModeCombo.getSelectedItem());
+            SessionScope conditions = criteriaForm.edited() ? form : stored;
+            scope = new SessionScope(form.mode(), conditions.criteria(), conditions.rules(), stored.tools());
+        }
+        return toolsForm.edited() ? scope.withTools(toolSourcesPanel.sources()) : scope;
     }
 
     private void toolSourcesChanged() {
@@ -1927,14 +2013,33 @@ public final class SessionHandlerPanel extends JPanel {
         saveCurrentProfileFromUi();
     }
 
-    private SessionAuthConfig readAuthConfig(SessionProfile existing) {
+    private SessionAuthConfig readAuthConfig(SessionAuthConfig stored, boolean linked) {
+        boolean live = !linked && liveForm.edited();
+        return new SessionAuthConfig(
+                flowForm.edited() ? selectedFlowId() : stored.mainAuthFlowId(),
+                ttlForm.edited() ? ((Number) ttlSpinner.getValue()).longValue() : stored.ttlSeconds(),
+                stored.triggerCriteria(),
+                failureRulesForm.edited() ? failureRulesTable.failureRules() : stored.failureRules(),
+                live ? selectedReloginPolicy() : stored.retryPolicy(),
+                live ? liveTraffic.policy() : stored.liveResend());
+    }
+
+    private String selectedFlowId() {
         FlowOption option = (FlowOption) authFlowCombo.getSelectedItem();
-        boolean linked = authSourceCombo.getSelectedItem() == AuthSourceMode.LINKED_AUTH_PROFILE;
-        // Linked profiles use the provider's policy; their hidden standalone fields must never block or change saves.
-        return new SessionAuthConfig(option == null ? "" : option.id(), ((Number) ttlSpinner.getValue()).longValue(),
-                List.of(), failureRulesTable.failureRules(),
-                linked ? existing.authConfig().retryPolicy() : selectedReloginPolicy(),
-                linked ? existing.authConfig().liveResend() : liveTraffic.policy());
+        return option == null ? "" : option.id();
+    }
+
+    /** The live re-login editor's value; an invalid pattern counts as its error text, so it can be told from a valid one. */
+    private Object liveTrafficValue() {
+        try {
+            return List.of(liveTraffic.mode(), liveTraffic.policy());
+        } catch (IllegalArgumentException invalid) {
+            return List.of(liveTraffic.mode(), String.valueOf(invalid.getMessage()));
+        }
+    }
+
+    private boolean linkedSource() {
+        return authSourceCombo.getSelectedItem() == AuthSourceMode.LINKED_AUTH_PROFILE;
     }
 
     /** Standalone profiles have one re-login flow: Off = no retry, otherwise re-login (and resend per methods). */
@@ -1950,11 +2055,11 @@ public final class SessionHandlerPanel extends JPanel {
         return option == null ? "" : option.id(); // blank = idle linked slot
     }
 
-    private SessionSchedulerConfig readSchedulerConfig() {
+    private SessionSchedulerConfig readSchedulerConfig(SessionSchedulerConfig stored) {
         return new SessionSchedulerConfig(
-                schedulerEnabledCheck.isSelected(),
-                ((Number) schedulerIntervalSpinner.getValue()).longValue(),
-                schedulerStartupCheck.isSelected());
+                schedulerForm.edited() ? schedulerEnabledCheck.isSelected() : stored.enabled(),
+                intervalForm.edited() ? ((Number) schedulerIntervalSpinner.getValue()).longValue() : stored.intervalSeconds(),
+                startupForm.edited() ? schedulerStartupCheck.isSelected() : stored.runAtStartup());
     }
 
     private List<SessionInjectionRule> readInjectionRules() {
@@ -2060,7 +2165,7 @@ public final class SessionHandlerPanel extends JPanel {
                                 "Clear state failed", dev.nquangit.corestra.diagnostics.CorestraLog.describe(cause));
                         dev.nquangit.corestra.ui.component.Toast.error(SessionHandlerPanel.this, "Clear state failed: " + cause.getMessage());
                     }
-                    refreshProfiles(profile.id());
+                    refreshProfiles(); // the user may have moved to another profile meanwhile
                 }
             }.execute();
         }
@@ -2107,23 +2212,27 @@ public final class SessionHandlerPanel extends JPanel {
             protected void done() {
                 try {
                     SessionAuthenticationResult result = get();
-                    refreshProfiles(profile.id());
-                    setStatus(action == SessionAction.AUTO ? formatAuthenticationResult(result)
+                    refreshProfiles(); // the user may have moved to another profile meanwhile
+                    status(action == SessionAction.AUTO ? formatAuthenticationResult(result)
                             : SessionActionMenu.describe(action, result));
                 } catch (InterruptedException exception) {
                     Thread.currentThread().interrupt();
-                    setStatus("Authentication was interrupted.");
+                    status("Authentication was interrupted.");
                 } catch (ExecutionException exception) {
                     Throwable cause = exception.getCause() == null ? exception : exception.getCause();
                     String detail = cause.getMessage() == null || cause.getMessage().isBlank()
                             ? cause.getClass().getSimpleName() : cause.getMessage();
-                    setStatus("Authentication failed: " + detail);
+                    status("Authentication failed: " + detail);
                 } finally {
                     runAuthButton.setEnabled(true);
                     actionsButton.setEnabled(true);
                     running.remove(profile.id());
                     updateStatePill();
                 }
+            }
+
+            private void status(String text) {
+                setStatus(profile.id().equals(loadedProfileId) ? text : profile.name() + ": " + text);
             }
         }.execute();
     }
@@ -2154,6 +2263,65 @@ public final class SessionHandlerPanel extends JPanel {
         stopEditing(injectionTable);
         stopEditing(extractionTable);
         failureRulesTable.stopEditing();
+        for (JSpinner spinner : List.of(ttlSpinner, schedulerIntervalSpinner)) {
+            if (!UnsavedChanges.typing(spinner)) continue;
+            try {
+                spinner.commitEdit();
+            } catch (java.text.ParseException notANumber) {
+                // the spinner restores its last number when it loses the focus
+            }
+        }
+    }
+
+    private static List<?> cells(DefaultTableModel model) {
+        return model.getDataVector().stream().map(ArrayList::new).toList();
+    }
+
+    /**
+     * One part of the form. Edited = the editor no longer holds what it held right after loading; comparing the raw
+     * editor value keeps normalised or unreadable stored values from counting as an edit.
+     */
+    private static final class FormField {
+        private final Function<SessionProfile, Object> stored;
+        private final Supplier<Object> editor;
+        private final Consumer<SessionProfile> show;
+        private final BooleanSupplier typing;
+        private Object shownStored;
+        private Object shownEditor;
+
+        FormField(Function<SessionProfile, Object> stored, Supplier<Object> editor, Consumer<SessionProfile> show) {
+            this(stored, editor, show, () -> false);
+        }
+
+        /** {@code typing}: text not in the editor's value yet, which showing a stored value would wipe. */
+        FormField(Function<SessionProfile, Object> stored, Supplier<Object> editor, Consumer<SessionProfile> show,
+                  BooleanSupplier typing) {
+            this.stored = stored;
+            this.editor = editor;
+            this.show = show;
+            this.typing = typing;
+        }
+
+        void load(SessionProfile profile) {
+            show.accept(profile);
+            accept(profile);
+        }
+
+        /** The editor and {@code profile} agree from now on. */
+        void accept(SessionProfile profile) {
+            shownStored = stored.apply(profile);
+            shownEditor = editor.get();
+        }
+
+        boolean edited() {
+            return !Objects.equals(editor.get(), shownEditor);
+        }
+
+        /** The stored value moved on since it was shown, and the saved one is another. */
+        boolean replaces(SessionProfile latest, SessionProfile saved) {
+            Object now = stored.apply(latest);
+            return !Objects.equals(now, shownStored) && !Objects.equals(now, stored.apply(saved));
+        }
     }
 
     private static void stopEditing(JTable table) {

@@ -128,6 +128,12 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>${maven.surefire.plugin.version}</version>
+                <configuration>
+                    <systemPropertyVariables>
+                        <!-- A request sent on the UI thread fails the test (UiThreadGuard). -->
+                        <corestra.strictUiThread>true</corestra.strictUiThread>
+                    </systemPropertyVariables>
+                </configuration>
             </plugin>
 
             <!-- Coverage report only (target/site/jacoco/index.html), no threshold: prepare-agent sets surefire's argLine. -->

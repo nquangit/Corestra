@@ -21,7 +21,7 @@ import java.util.Map;
 import java.util.function.Supplier;
 
 /** Table helpers shared by the Authentication / Access editors: empty hints, safe inline editing, readable labels. */
-final class AccessTables {
+public final class AccessTables {
     private AccessTables() {
     }
 
@@ -96,7 +96,7 @@ final class AccessTables {
      * Returns the model value, or the text currently typed into the cell editor when that cell is
      * being edited. Reading never stops the editor, so it is safe from model listeners.
      */
-    static Object liveValue(JTable table, int modelRow, int modelColumn) {
+    public static Object liveValue(JTable table, int modelRow, int modelColumn) {
         TableCellEditor editor = table.getCellEditor();
         if (table.isEditing() && editor != null
                 && table.convertRowIndexToModel(table.getEditingRow()) == modelRow

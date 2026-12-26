@@ -18,6 +18,7 @@ import dev.nquangit.corestra.ui.component.ChipValues;
 import dev.nquangit.corestra.ui.component.ConditionGroups;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 import dev.nquangit.corestra.ui.component.EmptyStateCard;
+import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.RecordTabs;
 import dev.nquangit.corestra.util.Duplicates;
 import dev.nquangit.corestra.ui.component.RegexEval;
@@ -28,6 +29,7 @@ import dev.nquangit.corestra.ui.component.SegmentedControl;
 import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.component.SwitchBox;
 import dev.nquangit.corestra.ui.component.UiPalette;
+import dev.nquangit.corestra.ui.component.UnsavedChanges;
 import dev.nquangit.corestra.ui.component.WrapLayout;
 import dev.nquangit.corestra.ui.component.WrappedText;
 
@@ -40,6 +42,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.ToIntBiFunction;
 
 /**
  * Root "Global Retry" tab. Edits ordered retry profiles (which requests they cover and how long to
@@ -48,7 +51,7 @@ import java.util.Objects;
  * Save: a rule is often briefly incomplete while it is edited, and the whole configuration is validated together.
  * All guidance is plain text; Burp's look-and-feel does not render HTML labels reliably.
  */
-public final class GlobalRetryPanel extends JPanel implements dev.nquangit.corestra.ui.component.UnsavedChanges {
+public final class GlobalRetryPanel extends JPanel implements UnsavedChanges {
     private final ProjectSettingsRepository repository;
     private final RetryRuleTester tester = new RetryRuleTester(Clock.systemUTC());
 
@@ -145,18 +148,24 @@ public final class GlobalRetryPanel extends JPanel implements dev.nquangit.cores
         add(body, BorderLayout.CENTER);
         load(repository.load().retry());
         addHierarchyListener(event -> {
-            if ((event.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0 && isShowing()
-                    && storedMatchesLoaded()) {
-                load(repository.load().retry());
-            }
+            if ((event.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0 && isShowing()) reloadIfChanged();
         });
     }
 
+    /** The stored rules the form was filled from; {@link #hasUnsavedChanges} compares with it. */
     private RetryConfig loaded;
+    /** Message and buttons (the last one changes nothing) to the index of the button pressed. */
+    private ToIntBiFunction<String, String[]> ask = (message, options) -> MessageDialogs.showOptionDialog(this, message, "Global Retry",
+            JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, options, options[options.length - 1]);
 
-    /** Reloads only when the form has no unsaved edits, so switching tabs never discards work. */
-    private boolean storedMatchesLoaded() {
-        return !hasUnsavedChanges();
+    void setAsk(ToIntBiFunction<String, String[]> ask) {
+        this.ask = Objects.requireNonNull(ask);
+    }
+
+    /** Shows rules stored elsewhere (project import, undo, clean-up). Unsaved edits stay; Save then asks. EDT. */
+    public void reloadIfChanged() {
+        RetryConfig stored = repository.load().retry();
+        if (!stored.equals(loaded) && !hasUnsavedChanges()) load(stored);
     }
 
     /**
@@ -165,6 +174,8 @@ public final class GlobalRetryPanel extends JPanel implements dev.nquangit.cores
      */
     @Override
     public boolean hasUnsavedChanges() {
+        if (profileSpinners().stream().anyMatch(UnsavedChanges::typing) || UnsavedChanges.typing(ruleDelay)
+                || UnsavedChanges.typing(ruleMaxRetries)) return true;
         try {
             List<RetryRule> formRules = new ArrayList<>(rules);
             RetryRule rule = formRule();
@@ -197,10 +208,7 @@ public final class GlobalRetryPanel extends JPanel implements dev.nquangit.cores
             load(repository.load().retry());
             showStatus("Reverted to the saved configuration.", false);
         });
-        defaults.addActionListener(event -> {
-            load(RetryConfig.defaults());
-            showStatus("Defaults loaded. Press Save to keep them.", false);
-        });
+        defaults.addActionListener(event -> loadDefaults());
         JPanel bar = new JPanel(new WrapLayout(FlowLayout.LEFT, 6, 0));
         bar.add(masterEnabled);
         bar.add(save);
@@ -414,11 +422,24 @@ public final class GlobalRetryPanel extends JPanel implements dev.nquangit.cores
 
     // ── Loading and committing ──────────────────────────────────────────────
 
-    /** Replaces the working copy with a configuration. */
+    /** Fills the form with the defaults; like any edit, they are stored by Save only. */
+    void loadDefaults() {
+        if (hasUnsavedChanges() && ask.applyAsInt("Global Retry has unsaved changes. Loading the defaults replaces them.",
+                new String[]{"Load defaults", "Keep editing"}) != 0) return;
+        fill(RetryConfig.defaults());
+        showStatus("Defaults loaded. Press Save to keep them.", false);
+    }
+
+    /** Shows a stored configuration: the form has no unsaved edits afterwards. */
     void load(RetryConfig config) {
+        loaded = config;
+        fill(config);
+    }
+
+    /** Replaces the working copy with a configuration. */
+    private void fill(RetryConfig config) {
         updating = true;
         try {
-            loaded = config;
             masterEnabled.setSelected(config.enabled());
             profiles.clear();
             profiles.addAll(config.profiles());
@@ -436,11 +457,25 @@ public final class GlobalRetryPanel extends JPanel implements dev.nquangit.cores
     boolean save() {
         try {
             RetryConfig config = currentConfig();
+            RetryConfig stored = repository.load().retry();
+            if (!stored.equals(loaded) && !stored.equals(config)) {
+                int choice = ask.applyAsInt("The saved rules changed since you opened this view (project import, undo or clean-up)."
+                        + " Saving replaces them with yours.", new String[]{"Save mine", "Use the saved rules", "Cancel"});
+                if (choice == 1) {
+                    load(stored);
+                    showStatus("Showing the saved rules. Your edits were dropped.", false);
+                    return true;
+                }
+                if (choice != 0) {
+                    showStatus("Not saved: your edits are still here.", true);
+                    return false;
+                }
+            }
             repository.save(repository.load().withRetry(config));
             loaded = config;
             showStatus("Saved. " + config.summary(), false);
             return true;
-        } catch (IllegalArgumentException exception) {
+        } catch (RuntimeException exception) { // an invalid form, or a store that failed: still unsaved
             showStatus(message(exception), true);
             return false;
         }
@@ -582,11 +617,15 @@ public final class GlobalRetryPanel extends JPanel implements dev.nquangit.cores
         }
     }
 
+    private List<JSpinner> profileSpinners() {
+        return List.of(maxRetries, baseDelay, maxDelay, multiplier, budget);
+    }
+
     private void commitProfile() {
         commitRule();
         if (profileIndex < 0 || profileIndex >= profiles.size()) return;
         try {
-            for (JSpinner spinner : List.of(maxRetries, baseDelay, maxDelay, multiplier, budget)) spinner.commitEdit();
+            for (JSpinner spinner : profileSpinners()) spinner.commitEdit();
         } catch (java.text.ParseException exception) {
             throw new IllegalArgumentException("Check the numeric waiting fields");
         }
@@ -751,7 +790,7 @@ public final class GlobalRetryPanel extends JPanel implements dev.nquangit.cores
         status.setForeground(error ? UiPalette.Tone.BAD.foreground() : UiPalette.text());
     }
 
-    private static String message(IllegalArgumentException exception) {
+    private static String message(RuntimeException exception) {
         return exception.getMessage() == null ? "Check the retry settings." : exception.getMessage();
     }
 

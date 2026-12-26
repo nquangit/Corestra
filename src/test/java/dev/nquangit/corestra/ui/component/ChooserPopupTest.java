@@ -1,10 +1,25 @@
 package dev.nquangit.corestra.ui.component;
 
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
+import javax.swing.JFrame;
+import javax.swing.JList;
+import javax.swing.JPopupMenu;
+import javax.swing.JTextField;
+import javax.swing.ListCellRenderer;
+import javax.swing.MenuSelectionManager;
+import javax.swing.SwingUtilities;
+import java.awt.Component;
+import java.awt.Container;
+import java.awt.Dimension;
+import java.awt.GraphicsEnvironment;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ChooserPopupTest {
     private static final ChooserPopup.Option LOGIN = new ChooserPopup.Option("Login", "3 steps", true, false, () -> { });
@@ -58,6 +73,96 @@ class ChooserPopupTest {
         assertEquals(List.of("username"), ChooserPopup.level(top, List.of("alice")).stream().map(ChooserPopup.Option::label).toList());
         assertEquals(top, ChooserPopup.level(top, List.of("gone")));
         assertEquals(1, ChooserPopup.validPath(top, List.of("alice", "nope")).size());
+    }
+
+    /** Rows added one by one each moved the selection and measured every row: 1.4-2 s per letter at 150 rows. */
+    @Test
+    void aFilterKeyNeitherMeasuresNorSelectsPerRow() throws Exception {
+        Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+        List<ChooserPopup.Option> options = new ArrayList<>();
+        for (int i = 0; i < 500; i++) options.add(new ChooserPopup.Option("Flow " + i, "x".repeat(80), i == 3, false, () -> { }));
+        options.add(option("Flow in a group with a name far too long for the popup ".repeat(3)).inGroup("Group"));
+        options.add(ChooserPopup.Option.folder("Folder", "", List.of(option("Flow inside"))));
+        AtomicInteger rendered = new AtomicInteger(), selections = new AtomicInteger();
+        JFrame[] frame = new JFrame[1];
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                frame[0] = new JFrame();
+                frame[0].setSize(900, 700);
+                frame[0].setVisible(true);
+                assertTrue(ChooserPopup.show(frame[0].getRootPane(), "Send to flow", "", options));
+                JPopupMenu popup = (JPopupMenu) MenuSelectionManager.defaultManager().getSelectedPath()[0];
+                JList<ChooserPopup.Row> list = find(popup, JList.class);
+                JTextField search = find(popup, JTextField.class);
+                assertEquals(503, list.getModel().getSize(), "500 rows, the header, the grouped row and the folder");
+                ListCellRenderer<? super ChooserPopup.Row> original = list.getCellRenderer();
+                list.setCellRenderer((l, row, index, selected, focus) -> {
+                    rendered.incrementAndGet();
+                    return original.getListCellRendererComponent(l, row, index, selected, focus);
+                });
+                list.addListSelectionListener(event -> selections.incrementAndGet());
+                rendered.set(0);
+                search.setText("f");
+                popup.validate();
+                list.getPreferredSize();
+                assertEquals("Flow 0", list.getSelectedValue().option().label(), "the first row is selected");
+                assertTrue(rendered.get() < 50, "renderer calls: " + rendered);
+                assertTrue(selections.get() < 10, "selection events: " + selections);
+
+                search.setText("");
+                for (int i : new int[]{0, 3, 500, 501, 502}) {
+                    Dimension needed = list.getCellRenderer().getListCellRendererComponent(list,
+                            list.getModel().getElementAt(i), i, false, false).getPreferredSize();
+                    assertTrue(needed.height <= list.getFixedCellHeight(), "row " + i + " fits: " + needed);
+                }
+                popup.validate();
+            });
+        } finally {
+            SwingUtilities.invokeAndWait(() -> {
+                MenuSelectionManager.defaultManager().clearSelectedPath();
+                if (frame[0] != null) frame[0].dispose();
+            });
+        }
+    }
+
+    @Test
+    void aLongDetailNeverCutsTheName() throws Exception {
+        Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+        JFrame[] frame = new JFrame[1];
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                frame[0] = new JFrame();
+                frame[0].setSize(900, 700);
+                frame[0].setVisible(true);
+                String name = "{{credentials.refresh_token_of_the_admin}}";
+                assertTrue(ChooserPopup.show(frame[0].getRootPane(), "Insert variable", "",
+                        List.of(new ChooserPopup.Option(name, "W".repeat(60), false, false, () -> { }))));
+                JPopupMenu popup = (JPopupMenu) MenuSelectionManager.defaultManager().getSelectedPath()[0];
+                popup.validate();
+                JList<ChooserPopup.Row> list = find(popup, JList.class);
+                Container row = (Container) list.getCellRenderer().getListCellRendererComponent(list,
+                        list.getModel().getElementAt(0), 0, false, false);
+                row.setSize(list.getCellBounds(0, 0).getSize());
+                row.doLayout();
+                javax.swing.JLabel shown = find(row, javax.swing.JLabel.class);
+                assertTrue(shown.getText().endsWith(name), shown.getText());
+                assertTrue(shown.getWidth() >= shown.getPreferredSize().width, shown.getWidth() + " of " + shown.getPreferredSize());
+            });
+        } finally {
+            SwingUtilities.invokeAndWait(() -> {
+                MenuSelectionManager.defaultManager().clearSelectedPath();
+                if (frame[0] != null) frame[0].dispose();
+            });
+        }
+    }
+
+    private static <T> T find(Container root, Class<T> type) {
+        for (Component child : root.getComponents()) {
+            if (type.isInstance(child)) return type.cast(child);
+            T nested = child instanceof Container container ? find(container, type) : null;
+            if (nested != null) return nested;
+        }
+        return null;
     }
 
     private static ChooserPopup.Option option(String label) {

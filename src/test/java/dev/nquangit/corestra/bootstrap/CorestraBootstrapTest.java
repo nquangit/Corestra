@@ -171,6 +171,8 @@ class CorestraBootstrapTest {
                     case "http" -> http;
                     case "persistence" -> persistence;
                     case "userInterface" -> userInterface;
+                    case "websockets" -> proxy(burp.api.montoya.websocket.WebSockets.class,
+                            (p, m, x) -> objectMethod(p, m.getName(), x));
                     default -> objectMethod(proxy, method.getName(), args);
                 });
     }

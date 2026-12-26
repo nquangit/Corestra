@@ -51,6 +51,18 @@ class FlowRepositoryTest {
     }
 
     @Test
+    void aNewSavedResponseAloneIsWritten() {
+        FakePersistence persistence = new FakePersistence();
+        FlowRepository repository = repository(persistence);
+        FlowDefinition flow = sampleFlowDefinition();
+        repository.saveAll(List.of(flow));
+        var steps = flow.steps().stream().map(step -> step.withLastResponseRaw("bmV3")).toList();
+        repository.saveAll(List.of(new FlowDefinition(flow.id(), flow.name(), flow.description(), flow.enabled(), steps,
+                flow.rules(), flow.aggregation(), flow.triggerConfig())));
+        assertEquals("bmV3", repository(persistence).loadAll().getFirst().steps().getFirst().lastResponseRaw());
+    }
+
+    @Test
     void loadAllReturnsEmptyWhenStorageMissingWithoutWritingDefaults() {
         FakePersistence persistence = new FakePersistence();
         FlowRepository repository = repository(persistence);

@@ -40,6 +40,8 @@ class ManualTestingPanelTest {
                 new FlowDefinition("uuid-b", "Login", "", true, List.of(), null, null, null));
         assertEquals(List.of("Login #1", "Login #2"), ((List<?>) items.invoke(null, flows)).stream().map(Object::toString).toList());
     }
+    private boolean storeFull;
+    private String refusedKey;
     private final Map<String,String> saved=new HashMap<>();
     private final Map<String,String> prefs=new HashMap<>();
     private final List<List<byte[]>> comparerCalls=new java.util.concurrent.CopyOnWriteArrayList<>();
@@ -58,7 +60,7 @@ class ManualTestingPanelTest {
         old=ObjectFactoryLocator.FACTORY;ObjectFactoryLocator.FACTORY=factory();
         SwingUtilities.invokeAndWait(()->{
             var data=proxy(PersistedObject.class,(p,m,a)->switch(m.getName()){
-                case "getString"->saved.get(a[0]);case "setString"->{saved.put((String)a[0],(String)a[1]);yield null;}
+                case "getString"->saved.get(a[0]);case "setString"->{if(storeFull||a[0].equals(refusedKey))throw new IllegalStateException("project file is full");saved.put((String)a[0],(String)a[1]);yield null;}
                 case "deleteString"->{saved.remove(a[0]);yield null;}case "stringKeys"->Set.copyOf(saved.keySet());default->null;
             });
             var preferences=proxy(burp.api.montoya.persistence.Preferences.class,(p,m,a)->switch(m.getName()){
@@ -235,6 +237,26 @@ class ManualTestingPanelTest {
             var tabs=field("flowTabs",dev.nquangit.corestra.ui.flowise.FlowTabsPanel.class);
             assertEquals(5,tabs.getTabCount()); // group label, three flows, "+"
             assertEquals(0,sends.get());
+        });
+    }
+    @Test void aRefusedDeleteKeepsWhatIsTypedAndARefusedGroupCopyLeavesNoGroup() throws Exception {
+        SwingUtilities.invokeAndWait(()->{
+            copy(); var second=validFlow("source2"); source.addFlow(second); panel.copyFrom(second);
+            var variables=field("variables",javax.swing.table.DefaultTableModel.class);
+            int rows=variables.getRowCount();
+            variables.addRow(new Object[]{"typed","value"});
+            refusedKey="corestra.manual.flows.document";
+            assertThrows(IllegalStateException.class,()->manual.removeFlow(manual.activeFlow()));
+            assertEquals(rows+1,variables.getRowCount());
+
+            var settings=new ProjectSettingsRepository(persistence);
+            assertThrows(IllegalStateException.class,()->panel.copyGroupFrom(new FlowGroup("g","Login",4,false,List.of("source")),List.of(source.flows().getFirst())));
+            assertEquals(List.of(),settings.load().manualFlowGroups());
+            assertEquals(2,manual.flows().size());
+
+            refusedKey=null;
+            manual.removeFlow(manual.activeFlow()); // the editor shows it: nothing of it is kept or written back
+            assertEquals(1,manual.flows().size());
         });
     }
     @Test void duplicateCopiesSavedEditsAndProfileSelectionUnderUniqueNameAfterOriginal() throws Exception {
@@ -416,6 +438,15 @@ class ManualTestingPanelTest {
             panel.focusMoved(field("target",JTextField.class),elsewhere); // no dialog: headless would throw
             assertEquals("saved-on-blur",manualRepo.loadAll().getFirst().steps().getFirst().requestTemplate().body());
             assertTrue(field("status",JTextField.class).getText().startsWith("Template not saved"));assertEquals(0,sends.get());});
+    }
+    @Test void aRequestThatCannotBeStoredStaysInTheEditorAndIsSavedLater() throws Exception {
+        SwingUtilities.invokeAndWait(()->{copy();String stored=manual.selectedStep().requestTemplate().body();var editor=field("target",JTextField.class);
+            edit("typed-text");storeFull=true;panel.focusMoved(editor,null);
+            assertEquals(stored,manual.selectedStep().requestTemplate().body(),"memory is what is stored");
+            assertTrue(edited.get().contains("typed-text"),"the typed request stays in the editor");
+            assertTrue(field("status",JTextField.class).getText().contains("project file is full"));
+            storeFull=false;panel.focusMoved(editor,null);
+            assertEquals("typed-text",manualRepo.loadAll().getFirst().steps().getFirst().requestTemplate().body());assertEquals(0,sends.get());});
     }
     @Test void flowTabsReorderByDropPersistTheOrderAndLockDuringRuns() throws Exception {
         SwingUtilities.invokeAndWait(()->{copy();var first=manual.activeFlow();

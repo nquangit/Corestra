@@ -84,7 +84,8 @@ public final class SessionDecisionsPanel extends JPanel implements AutoCloseable
         split.setBorder(BorderFactory.createEmptyBorder());
         add(split, BorderLayout.CENTER);
 
-        removeListener = decisions.addListener(() -> SwingUtilities.invokeLater(refreshSoon::restart));
+        // start(), not restart(): steady traffic must not put the refresh off.
+        removeListener = decisions.addListener(() -> SwingUtilities.invokeLater(refreshSoon::start));
         addHierarchyListener(event -> {
             if ((event.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0 && isShowing()) refresh();
         });

@@ -39,6 +39,33 @@ class SessionDecisionsPanelTest {
     }
 
     @Test
+    void steadyTrafficDoesNotPutTheRefreshOff() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(java.awt.GraphicsEnvironment.isHeadless());
+        SessionDecisions log = new SessionDecisions();
+        SessionDecisionsPanel[] panel = new SessionDecisionsPanel[1];
+        javax.swing.JFrame[] frame = new javax.swing.JFrame[1];
+        SwingUtilities.invokeAndWait(() -> {
+            panel[0] = new SessionDecisionsPanel(log, null);
+            frame[0] = new javax.swing.JFrame();
+            frame[0].add(panel[0]);
+            frame[0].pack();
+            frame[0].setVisible(true);
+        });
+        try {
+            int[] rows = new int[1];
+            for (int i = 1; i <= 300 && rows[0] == 0; i++) {
+                log.record(decision(i, "Alice", null));
+                Thread.sleep(10);
+                SwingUtilities.invokeAndWait(() -> rows[0] = panel[0].rowCount());
+            }
+            assertTrue(rows[0] > 0, "refreshed while requests kept coming");
+        } finally {
+            panel[0].close();
+            SwingUtilities.invokeAndWait(frame[0]::dispose);
+        }
+    }
+
+    @Test
     void whyTextNamesEveryPart() {
         String text = SessionDecisionsPanel.describe(decision(2, "Bob", "Alice"));
         assertTrue(text.contains("Session: Alice ⇄ Bob"), text);

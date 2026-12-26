@@ -141,7 +141,7 @@ final class RuleTransfer {
             return;
         }
         CopyForm form = new CopyForm(flow, others, extract, inject);
-        if (!FormDialogs.showForm(parent, form.panel, "Copy " + count(extract, inject) + " to steps")) return;
+        if (!FormDialogs.showForm(parent, FormDialogs.pickOnly(form.panel), "Copy " + count(extract, inject) + " to steps")) return;
         FlowDefinition current = controller.flows().stream().filter(candidate -> candidate.id().equals(flow.id())).findFirst().orElse(null);
         if (current == null) return;
         RuleCopy.Result result = RuleCopy.apply(current, form.targets(), extract, inject, form.policy());

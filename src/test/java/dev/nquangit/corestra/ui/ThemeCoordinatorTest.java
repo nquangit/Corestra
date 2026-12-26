@@ -11,15 +11,41 @@ import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.JTextArea;
 import javax.swing.ListCellRenderer;
+import javax.swing.UIDefaults;
+import javax.swing.UIManager;
 import java.awt.Font;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ThemeCoordinatorTest {
+
+    @Test
+    void corestraSubclassesGetTheirUiThoughTheExtensionCannotLoadBurpsLookAndFeel() {
+        UIDefaults defaults = UIManager.getDefaults();
+        ClassLoader extension = new ClassLoader(null) { // like Burp's extension loader: no look and feel classes in it
+            @Override protected Class<?> findClass(String name) throws ClassNotFoundException {
+                throw new ClassNotFoundException(name);
+            }
+
+            @Override public Class<?> loadClass(String name) throws ClassNotFoundException {
+                return findClass(name);
+            }
+        };
+        String uiClass = defaults.getString("OptionPaneUI");
+        defaults.put(uiClass, null); // as before the first option pane of the session
+        assertNull(defaults.getUIClass("OptionPaneUI", extension));
+
+        ThemeCoordinator.loadUiClasses();
+
+        assertNotNull(defaults.getUIClass("OptionPaneUI", extension));
+        assertNotNull(defaults.getUIClass("ToolTipUI", extension));
+    }
 
     @Test
     void burpThemingKeepsWhatCorestraSet() {

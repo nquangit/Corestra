@@ -236,7 +236,7 @@ final class AddStepActions {
                 apply.run();
             }
         }.execute();
-        if (!FormDialogs.showForm(anchor, form, "Add steps · from Proxy history", "flowise.proxyHistory")) return;
+        if (!FormDialogs.showForm(anchor, FormDialogs.pickOnly(form), "Add steps · from Proxy history", "flowise.proxyHistory")) return;
         List<Row> picked = new ArrayList<>();
         for (int index : table.getSelectedRows()) if (index < shown.size()) picked.add(shown.get(index));
         if (picked.isEmpty()) return;
@@ -255,9 +255,7 @@ final class AddStepActions {
 
     private void add(Component anchor, String flowId, List<HttpRequestResponse> pairs) {
         try {
-            CaptureRequestIntoFlowAction capture = new CaptureRequestIntoFlowAction(controller);
-            List<String> stepIds = new ArrayList<>();
-            for (HttpRequestResponse pair : pairs) stepIds.add(capture.capture(flowId, pair));
+            List<String> stepIds = new CaptureRequestIntoFlowAction(controller).captureAll(flowId, pairs);
             Toast.success(anchor, "Added " + stepIds.size() + (stepIds.size() == 1 ? " step" : " steps"));
             if (stepIds.size() >= 2) FlowRuleAnalysisAction.autoApply(null, controller, flowId, stepIds);
         } catch (RuntimeException failure) {

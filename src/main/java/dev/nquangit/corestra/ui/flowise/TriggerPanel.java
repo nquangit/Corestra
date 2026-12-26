@@ -541,8 +541,8 @@ public final class TriggerPanel extends JPanel {
     }
 
     private void commitCriteria(FlowStep step, List<MatchCriterion> newCriteria) {
-        closeCriterionEditor(); // row positions change
         commitRule(step, step.triggerRule().withCriteria(List.copyOf(newCriteria)));
+        closeCriterionEditor(); // row positions changed; a failed save threw and keeps the typed rule open
     }
 
     /** Criterion editor: method chips for METHOD, a selector only where needed, NOT / ignore case. */

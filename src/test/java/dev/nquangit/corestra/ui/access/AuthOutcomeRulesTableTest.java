@@ -11,6 +11,7 @@ import dev.nquangit.corestra.ui.access.AuthOutcomeRows.Row;
 import org.junit.jupiter.api.Test;
 
 import javax.swing.JTextField;
+import javax.swing.JToggleButton;
 import javax.swing.SwingUtilities;
 import java.awt.Component;
 import java.awt.Container;
@@ -114,11 +115,51 @@ class AuthOutcomeRulesTableTest {
         });
     }
 
+    @Test
+    void aaIsNotOfferedForANumber() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var rules = new AuthOutcomeRulesTable("Failure Rules", List.of(
+                    new AuthFailureRule("a", "A", true, AuthRuleType.STATUS_CODE, "", "400",
+                            new AuthRuleOptions(StepConditionOperator.NUMERIC_GTE, 0, false, false, AuthRuleScope.ANY)),
+                    new AuthFailureRule("b", "B", true, AuthRuleType.BODY_CONTAINS, "expired", "")), false);
+            assertEquals(List.of(false, true), all(rules, JToggleButton.class).stream()
+                    .filter(b -> "Aa".equals(b.getText())).map(java.awt.Component::isVisible).toList());
+        });
+    }
+
+    @Test
+    void aaMeansMatchCaseAsInTheOtherEditorsAndTheStoredFlagKeepsItsMeaning() throws Exception {
+        AuthFailureRule legacy = new AuthFailureRule("a", "A", true, AuthRuleType.BODY_CONTAINS, "expired", "");
+        AuthFailureRule ignoring = new AuthFailureRule("b", "B", true, AuthRuleType.BODY, "", "expired",
+                new AuthRuleOptions(StepConditionOperator.CONTAINS, 0, false, true, AuthRuleScope.ANY));
+        SwingUtilities.invokeAndWait(() -> {
+            var rules = new AuthOutcomeRulesTable("Failure Rules", List.of(legacy, ignoring), false);
+            List<JToggleButton> aa = all(rules, JToggleButton.class).stream().filter(b -> "Aa".equals(b.getText())).toList();
+            assertTrue(aa.get(0).isSelected(), "a rule from before the option matches case");
+            assertFalse(aa.get(1).isSelected(), "ignoreCase = Aa off");
+            assertSame(legacy, rules.failureRules().get(0));
+            assertSame(ignoring, rules.failureRules().get(1));
+
+            aa.get(0).doClick();
+            aa.get(1).doClick();
+            assertTrue(rules.failureRules().get(0).options().ignoreCase(), "Aa off is stored as ignoreCase");
+            assertFalse(rules.failureRules().get(1).options().ignoreCase(), "Aa on is stored as case-sensitive");
+            aa.get(0).doClick();
+            aa.get(1).doClick();
+            assertSame(legacy, rules.failureRules().get(0), "back to what was stored");
+            assertSame(ignoring, rules.failureRules().get(1));
+        });
+    }
+
     private static List<JTextField> fields(Container root) {
-        List<JTextField> out = new ArrayList<>();
+        return all(root, JTextField.class);
+    }
+
+    private static <T> List<T> all(Container root, Class<T> type) {
+        List<T> out = new ArrayList<>();
         for (Component child : root.getComponents()) {
-            if (child instanceof JTextField field) out.add(field);
-            if (child instanceof Container container) out.addAll(fields(container));
+            if (type.isInstance(child)) out.add(type.cast(child));
+            if (child instanceof Container container) out.addAll(all(container, type));
         }
         return out;
     }
