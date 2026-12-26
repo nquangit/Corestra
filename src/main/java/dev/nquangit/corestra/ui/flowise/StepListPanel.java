@@ -1649,7 +1649,12 @@ public final class StepListPanel extends JPanel {
     // Step actions
     // ─────────────────────────────────────────────────────────────────────────
 
-    private void removeStep(FlowStep step) {
+    /** Hook run before a step is deleted (Manual Testing saves its editor, so Undo brings the typed request back). */
+    public void setBeforeRemove(Runnable hook) { beforeRemove = java.util.Objects.requireNonNull(hook); }
+    private Runnable beforeRemove = () -> { };
+
+    void removeStep(FlowStep step) {
+        beforeRemove.run();
         FlowDefinition active = controller.activeFlow();
         if (active == null || indexOf(active, step.id()) < 0) return;
         List<FlowStep> updated = new ArrayList<>(active.steps());
@@ -1661,7 +1666,7 @@ public final class StepListPanel extends JPanel {
         try {
             next = new FlowDefinition(active.id(), active.name(), active.description(), active.enabled(), updated, active.rules(), agg, active.triggerConfig());
         } catch (IllegalArgumentException needed) {
-            Toast.warn(this, "\"" + ChooserPopup.clip(step.name(), 40) + "\" was not deleted: another step or the flow's trigger requires it");
+            RemovalUndo.refused(this, "\"" + ChooserPopup.clip(step.name(), 40) + "\" was not deleted: another step or the flow's trigger requires it");
             return;
         }
         controller.updateFlow(next);

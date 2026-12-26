@@ -34,6 +34,7 @@ class BackgroundSaveTest {
             assertEquals(List.of("last"), written);
             assertNotSame(Thread.currentThread(), writers.getFirst());
         }
+        writers.getFirst().join(1_000L); // the pool counts as ended just before its thread is
         assertFalse(writers.getFirst().isAlive(), "no thread outlives close()");
     }
 
@@ -99,5 +100,17 @@ class BackgroundSaveTest {
         assertEquals(Arrays.asList("project file busy", "project file busy", "project file busy", null), problems);
         save.close();
         assertEquals(List.of("value"), written);
+    }
+
+    @Test void transientFailureOnUnloadIsTriedAgain() {
+        List<String> written = new ArrayList<>();
+        java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+        BackgroundSave<String> save = new BackgroundSave<>("Test", v -> {
+            if (calls.incrementAndGet() == 1) throw new IllegalStateException("busy once");
+            written.add(v);
+        }, 60_000L);
+        save.accept("edit");
+        save.close();
+        assertEquals(List.of("edit"), written);
     }
 }

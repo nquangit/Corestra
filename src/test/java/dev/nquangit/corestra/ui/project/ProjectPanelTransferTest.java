@@ -187,4 +187,37 @@ class ProjectPanelTransferTest {
             return result.isInterface() && result.getName().startsWith("burp.") ? empty(result) : null;
         }));
     }
+
+    @Test
+    void aTokenStoredWhileTheImportWritesIsKept() throws Exception {
+        var f = ProjectPanel.class.getDeclaredField("sessionRepository");
+        f.setAccessible(true);
+        SessionProfileRepository sessions = (SessionProfileRepository) f.get(panel);
+        sessions.saveProfile(session("alice"));
+        sessions.updateState("alice", s -> s.withExtractedValues(java.util.Map.of("token", "old"), 1L));
+        var other = new dev.nquangit.corestra.persistence.ProjectDocument(1, dev.nquangit.corestra.persistence.ProjectMetadata.createNew(),
+                dev.nquangit.corestra.persistence.ProjectSettings.defaults(), List.of(flow("new", "From file")),
+                dev.nquangit.corestra.access.workspace.AccessWorkspace.empty(), List.of(), null, java.util.Map.of(), List.of(session("bob")));
+        Path file = Files.writeString(folder.resolve("shop.json"), serializer.serializeProject(other));
+        SwingUtilities.invokeAndWait(() -> panel.importFrom("Import Project", file.toFile()));
+        JDialog preview = dialog();
+        boolean[] once = {false};
+        flows.addFlowChangeListener(() -> { // flow views rebuild; meanwhile a proxy response brings a new token
+            if (once[0]) return;
+            once[0] = true;
+            Thread proxy = new Thread(() -> sessions.updateState("alice", s -> s.withExtractedValues(java.util.Map.of("token", "newest"), 2L)));
+            proxy.start();
+            try { proxy.join(); } catch (InterruptedException e) { throw new IllegalStateException(e); }
+        });
+        SwingUtilities.invokeLater(() -> find(preview, "OK").doClick());
+        await(() -> flows.flows().size() == 2 && enabled("Export Project"));
+        assertEquals("newest", sessions.profile("alice").orElseThrow().state().values().get("token"));
+    }
+
+    private static dev.nquangit.corestra.session.SessionProfile session(String id) {
+        return new dev.nquangit.corestra.session.SessionProfile(id, id, true, false,
+                dev.nquangit.corestra.session.SessionScope.burpTargetScope(), dev.nquangit.corestra.session.SessionAuthConfig.defaults(),
+                dev.nquangit.corestra.session.SessionSchedulerConfig.disabled(), dev.nquangit.corestra.session.SessionState.empty(),
+                List.of(), List.of());
+    }
 }

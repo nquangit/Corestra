@@ -1234,6 +1234,7 @@ class SessionHandlerPanelTest {
         assertFalse(f.stored("alice").linkedMode());
         assertEquals(1, f.stored("alice").injectionRules().size());
         f.answer = "Save and delete";
+        runOnEdt(() -> f.spinnerText("ttlSpinner").setText("abc")); // greyed out while Linked: no reason to refuse
         runOnEdt(() -> assertTrue(f.panel.saveChanges()));
         assertTrue(f.stored("alice").linkedMode());
         assertTrue(f.stored("alice").injectionRules().isEmpty());
@@ -1479,5 +1480,52 @@ class SessionHandlerPanelTest {
                         default -> throw new UnsupportedOperationException(method.getName());
                     });
         }
+    }
+
+    @Test
+    void aChangeElsewhereWhileTheQuestionWaitsIsKept() throws Exception {
+        Fixture f = new Fixture();
+        runOnEdt(() -> {
+            f.panel.setAsk((message, buttons) -> { // a background job saves while the question is open
+                SessionProfile now = f.stored("alice");
+                f.manager.saveProfile(withScope(now, "Renamed", now.scope()).withEnabled(false));
+                return 0;
+            });
+            f.criteria.setValueAt("^mine$", 0, 2);
+            f.manager.saveProfile(withScope(f.stored("alice"), "Alice", Fixture.host("^theirs$")));
+            assertTrue(f.panel.saveChanges());
+        });
+        assertEquals("Renamed", f.stored("alice").name());
+        assertFalse(f.stored("alice").enabled());
+    }
+
+    @Test
+    void clearAllDeletesOnlyTheProfilesTheFilterShows() throws Exception {
+        SessionProfileRepository repository = new SessionProfileRepository();
+        for (int i = 1; i <= 20; i++) repository.saveProfile(profile("p" + i, "User " + i, true));
+        SessionHandlerPanel panel = panel(manager(repository));
+        var filter = field(panel, "filterField", dev.nquangit.corestra.ui.component.FilterField.class);
+        runOnEdt(() -> {
+            panel.selectProfile(SessionProfile.GENERAL_ID);
+            filter.setText("User 1");
+            panel.deleteAllProfiles();
+        });
+        assertEquals(List.of("General", "User 2", "User 3", "User 4", "User 5", "User 6", "User 7", "User 8", "User 9", "User 20"),
+                repository.loadProfiles().stream().map(SessionProfile::name).toList());
+    }
+
+    @Test
+    void aDeletedConditionIsNotOfferedBackAfterItsRuleWasRenamed() throws Exception {
+        SessionScopeTableModel model = new SessionScopeTableModel();
+        model.load(new SessionScope(SessionScopeMode.CUSTOM, List.of(), List.of(new dev.nquangit.corestra.session.SessionScopeRule("Rule 1",
+                List.of(new SessionScopeCriterion(SessionCriterionType.HOST, "", "^api$"), new SessionScopeCriterion(SessionCriterionType.PATH, "", "^/admin"))))));
+        var undo = new dev.nquangit.corestra.ui.component.UndoSlot();
+        runOnEdt(() -> {
+            SessionScopeEditorPanel editor = new SessionScopeEditorPanel(model, new JTable(model), Runnable::run, undo);
+            editor.setCustomEnabled(true);
+            undo.offer(editor, "Deleted 1 condition", () -> { });
+            editor.addRuleAction(); // rename and move forget it the same way: a rule is known by its name only
+        });
+        assertFalse(undo.available());
     }
 }

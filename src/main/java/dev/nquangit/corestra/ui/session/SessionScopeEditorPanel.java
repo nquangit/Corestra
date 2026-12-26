@@ -45,6 +45,7 @@ final class SessionScopeEditorPanel extends JPanel {
     private final SessionScopeTableModel model;
     private final JTable table;
     private final Consumer<Runnable> mutate;
+    private final UndoSlot undo;
     private final DefaultListModel<String> groups = new DefaultListModel<>();
     private final JList<String> ruleList = new JList<>(groups);
     private final TableRowSorter<SessionScopeTableModel> sorter;
@@ -65,6 +66,7 @@ final class SessionScopeEditorPanel extends JPanel {
         this.model = model;
         this.table = table;
         this.mutate = mutate;
+        this.undo = undo;
         sorter = new TableRowSorter<>(model);
         for (int column = 0; column < model.getColumnCount(); column++) sorter.setSortable(column, false);
         table.setRowSorter(sorter);
@@ -229,7 +231,13 @@ final class SessionScopeEditorPanel extends JPanel {
         summary.setEnabled(enabled);
     }
 
+    /** Rules are told apart by name: after a rename, a move or a new rule, Undo could put a condition into the wrong one. */
+    private void forgetUndo() {
+        if (undo != null) undo.clear();
+    }
+
     private void addRule() {
+        forgetUndo();
         int row = model.addRule();
         refresh();
         selectGroup(model.ruleAt(row));
@@ -284,6 +292,7 @@ final class SessionScopeEditorPanel extends JPanel {
         try {
             model.validateRuleName(original, replacement);
             mutate.accept(() -> {
+                forgetUndo();
                 model.renameRule(original, replacement.strip());
                 refresh();
                 selectGroup(replacement.strip());
@@ -320,6 +329,7 @@ final class SessionScopeEditorPanel extends JPanel {
         if (!FormDialogs.showForm(this, FormDialogs.pickOnly(form), "Move condition")) return;
         String target = (String) destination.getSelectedItem();
         mutate.accept(() -> {
+            forgetUndo();
             model.moveCondition(modelRow, target);
             refresh();
             selectGroup(target);

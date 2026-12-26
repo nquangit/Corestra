@@ -189,7 +189,7 @@ final class ManualVariablesView {
     boolean filtering() { return !filter.filter().isEmpty(); }
 
     /** The value of view row {@code row} is not editable in its cell. */
-    boolean tooLong(int row) { return Objects.toString(model.getValueAt(table.convertRowIndexToModel(row), 1), "").length() > SHOWN; }
+    boolean tooLong(int row) { return row >= 0 && Objects.toString(model.getValueAt(table.convertRowIndexToModel(row), 1), "").length() > SHOWN; }
 
     /** Empties the filter (e.g. before adding a blank row, which a filter would hide). */
     void clearFilter() { filter.setText(""); }

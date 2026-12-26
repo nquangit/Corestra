@@ -1189,4 +1189,35 @@ class ManualTestingPanelTest {
         }
         fail("Manual run did not finish");
     }
+
+    @Test void aDeletedStepComesBackAsTyped() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            copy();
+            var step = manual.activeFlow().steps().getFirst();
+            manual.setSelectedStep(step);
+            edit("typed-by-user");
+            var steps = field("steps", dev.nquangit.corestra.ui.flowise.StepListPanel.class);
+            try {
+                Method remove = steps.getClass().getDeclaredMethod("removeStep", FlowStep.class); remove.setAccessible(true);
+                remove.invoke(steps, step);
+                Field undo = steps.getClass().getDeclaredField("undo"); undo.setAccessible(true);
+                ((dev.nquangit.corestra.ui.component.UndoSlot) undo.get(steps)).run();
+            } catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+            assertEquals("typed-by-user", manual.activeFlow().steps().getFirst().requestTemplate().body());
+        });
+    }
+    @Test void removeAllVariablesLeavesTheOnesTheFilterHides() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            copy();
+            var model = field("variables", DefaultTableModel.class); model.setRowCount(0);
+            for (String key : List.of("token", "id", "token2")) model.addRow(new String[]{key, "v"});
+            var table = field("variableTable", JTable.class);
+            assertFalse(table.editCellAt(-1, 1, null)); // F2 with nothing selected
+            field("variablesView", ManualVariablesView.class).filterField().setText("token");
+            assertEquals(2, table.getRowCount());
+            panel.removeShownVariables();
+            assertEquals(1, model.getRowCount());
+            assertEquals("id", model.getValueAt(0, 0));
+        });
+    }
 }

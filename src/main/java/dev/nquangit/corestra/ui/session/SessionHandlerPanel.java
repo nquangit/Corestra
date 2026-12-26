@@ -460,7 +460,7 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
                 .item("Move up", dev.nquangit.corestra.actions.HotkeyAction.MOVE_UP, () -> moveSelectedProfile(-1))
                 .item("Move down", dev.nquangit.corestra.actions.HotkeyAction.MOVE_DOWN, () -> moveSelectedProfile(1))
                 .remove("Delete profile", this::deleteSelectedProfile)
-                .clearAll("session profiles", this::deleteAllProfiles)
+                .clearAll("session profiles", () -> listedForDelete().size(), this::deleteAllProfiles)
                 .install();
         EnabledToggle.install(profileList, "Session profile", () -> true, "",
                 index -> index < 0 || index >= profileListModel.getSize() ? java.util.Optional.empty()
@@ -2172,13 +2172,18 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
         refreshProfiles(SessionProfile.GENERAL_ID);
     }
 
-    /** Clear all: deletes every profile like Delete profile does; General and Anonymous profiles are kept. */
+    /** What Clear all deletes: the profiles on screen, so never one the filter hides, nor General. */
+    private List<SessionProfile> listedForDelete() {
+        return java.util.Collections.list(profileListModel.elements()).stream().filter(profile -> !profile.isGeneral()).toList();
+    }
+
+    /** Clear all: deletes the listed profiles like Delete profile does; General and Anonymous profiles are kept. */
     void deleteAllProfiles() {
-        boolean dropsEdits = hasUnsavedChanges() && !SessionProfile.GENERAL_ID.equals(loadedProfileId);
-        if (dropsEdits && ask.applyAsInt("Delete all profiles?" + unsavedWarning(),
+        List<SessionProfile> listed = listedForDelete();
+        boolean dropsEdits = hasUnsavedChanges() && listed.stream().anyMatch(profile -> profile.id().equals(loadedProfileId));
+        if (dropsEdits && ask.applyAsInt("Delete all " + listed.size() + " listed profiles?" + unsavedWarning(),
                 new String[]{"Delete all profiles", "Keep"}) != 0) return;
-        BulkDelete.each(this, "Session Handler",
-                sessionManager.listedProfiles().stream().filter(profile -> !profile.isGeneral()).toList(),
+        BulkDelete.each(this, "Session Handler", listed,
                 SessionProfile::name, profile -> sessionManager.deleteProfile(profile.id()));
         if (dropsEdits && storedProfile(loadedProfileId) == null) loadedProfileId = "";
         refreshProfiles(SessionProfile.GENERAL_ID);
@@ -2293,7 +2298,7 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
     private List<Problem> problems() {
         List<Problem> found = new ArrayList<>();
         if (nameForm.edited() && nameField.getText().isBlank()) found.add(new Problem(GENERAL_TAB, nameField, -1, "Name: enter a name"));
-        if (unreadable(ttlSpinner)) found.add(new Problem(GENERAL_TAB, ttlSpinner, -1, "TTL: enter a number of seconds, 0 or more"));
+        if (!linkedSource() && unreadable(ttlSpinner)) found.add(new Problem(GENERAL_TAB, ttlSpinner, -1, "TTL: enter a number of seconds, 0 or more"));
         if (!linkedSource()) {
             if (liveForm.edited()) {
                 List<PathPatterns.Row> patterns = liveTraffic.patternRows();
@@ -2451,6 +2456,8 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
             if (answer != 0) return false;
         }
         if (linked && !confirmDroppedParts()) return false;
+        SessionProfile now = storedProfile(loadedProfileId);
+        if (now == null || !now.withState(latest.state()).equals(latest)) return save(); // changed while a question was open
         SessionProfile saved;
         try {
             saved = sessionManager.saveProfile(new SessionProfile(
