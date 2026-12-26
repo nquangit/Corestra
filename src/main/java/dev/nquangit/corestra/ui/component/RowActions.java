@@ -4,7 +4,6 @@ import javax.swing.AbstractAction;
 import javax.swing.JComponent;
 import javax.swing.JList;
 import javax.swing.JMenuItem;
-import javax.swing.JOptionPane;
 import javax.swing.JPopupMenu;
 import javax.swing.JTable;
 import javax.swing.KeyStroke;
@@ -259,8 +258,7 @@ public final class RowActions {
     java.util.function.Predicate<String> confirmClear = this::askClear;
 
     private boolean askClear(String items) {
-        return MessageDialogs.showConfirmDialog(target, "Remove all " + items + "? This cannot be undone.", "Clear all",
-                JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.OK_OPTION;
+        return MessageDialogs.confirm(target, "Remove all " + items + "? This cannot be undone.", "Clear all", "Remove all " + items, "Keep");
     }
 
     /** Installs mouse and keyboard bindings on the component; returns this (e.g. for {@link #headerBar}). */

@@ -53,6 +53,15 @@ public final class MessageDialogs {
         return JOptionPane.showConfirmDialog(parent, fit(message), title, optionType, messageType);
     }
 
+    /**
+     * Asks before something that cannot be taken back. {@code verb} is the button that does it ("Delete 3 rows"),
+     * {@code keep} the one that leaves everything as it is; Enter, Esc and ✕ mean {@code keep}. True = go ahead.
+     */
+    public static boolean confirm(Component parent, Object message, String title, String verb, String keep) {
+        return showOptionDialog(parent, message, title, JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null,
+                new Object[]{verb, keep}, keep) == 0;
+    }
+
     public static int showOptionDialog(Component parent, Object message, String title, int optionType, int messageType,
                                        Icon icon, Object[] options, Object initialValue) {
         return JOptionPane.showOptionDialog(parent, fit(message), title, optionType, messageType, icon, options, initialValue);

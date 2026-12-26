@@ -205,8 +205,7 @@ public final class Drawer {
         public Spec draft(String key, BooleanSupplier dirty, String question) {
             draftQuestion = question;
             return key(key).dirty(dirty).onCloseRequest(() -> !dirty.getAsBoolean()
-                    || MessageDialogs.showConfirmDialog(body, question, title, javax.swing.JOptionPane.YES_NO_OPTION,
-                    javax.swing.JOptionPane.WARNING_MESSAGE) == javax.swing.JOptionPane.YES_OPTION);
+                    || MessageDialogs.confirm(body, question, title, "Discard", "Keep editing"));
         }
 
         /** Runs once after the drawer closed. */
