@@ -8,6 +8,8 @@ import javax.swing.JList;
 import javax.swing.JTable;
 import javax.swing.JTextArea;
 import javax.swing.ListCellRenderer;
+import javax.swing.UIDefaults;
+import javax.swing.UIManager;
 import javax.swing.plaf.UIResource;
 import java.awt.Component;
 import java.awt.Container;
@@ -15,6 +17,7 @@ import java.awt.Font;
 import java.awt.event.ContainerAdapter;
 import java.awt.event.ContainerEvent;
 import java.beans.PropertyChangeEvent;
+import java.util.Collections;
 import java.util.Objects;
 import java.util.function.BiPredicate;
 import java.util.function.Consumer;
@@ -48,6 +51,20 @@ public final class ThemeCoordinator {
         Objects.requireNonNull(api, "api");
         keepCorestraUi(component);
         api.userInterface().applyThemeToComponent(component);
+    }
+
+    /**
+     * Loads every UI class of the current look and feel with that look and feel's own class loader. Swing loads the UI of a
+     * Corestra subclass (such as the form dialogs' option pane) with the extension's class loader, which cannot see Burp's look
+     * and feel: unless Burp had already shown such a component, it stayed without a UI and the dialog opened empty.
+     * Swing keeps loaded classes for the whole session, theme changes included. Call before the first component is built.
+     */
+    public static void loadUiClasses() {
+        UIDefaults defaults = UIManager.getDefaults();
+        ClassLoader loader = UIManager.getLookAndFeel().getClass().getClassLoader();
+        for (Object key : Collections.list(UIManager.getLookAndFeelDefaults().keys())) {
+            if (key instanceof String id && id.endsWith("UI") && defaults.get(id) instanceof String) defaults.getUIClass(id, loader);
+        }
     }
 
     private static final String GUARDED = "corestra.themeGuard";

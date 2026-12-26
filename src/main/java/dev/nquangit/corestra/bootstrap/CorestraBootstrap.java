@@ -103,6 +103,7 @@ public final class CorestraBootstrap {
         String logLevelPref = dev.nquangit.corestra.config.CorestraSettingsKeys.LOG_LEVEL_PREFERENCE;
         errorLog.setRecordLevel(recordLevel(api.persistence().preferences().getString(logLevelPref)));
         CorestraLog.install(errorLog);
+        dev.nquangit.corestra.ui.ThemeCoordinator.loadUiClasses(); // before any Corestra component is built
         // Persistence layer
         FlowSerializer serializer = new FlowSerializer();
         PersistenceMigrationService migration = new PersistenceMigrationService();
