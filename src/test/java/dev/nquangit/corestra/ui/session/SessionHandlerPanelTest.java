@@ -1234,6 +1234,7 @@ class SessionHandlerPanelTest {
         assertFalse(f.stored("alice").linkedMode());
         assertEquals(1, f.stored("alice").injectionRules().size());
         f.answer = "Save and delete";
+        runOnEdt(() -> f.spinnerText("ttlSpinner").setText("abc")); // greyed out while Linked: no reason to refuse
         runOnEdt(() -> assertTrue(f.panel.saveChanges()));
         assertTrue(f.stored("alice").linkedMode());
         assertTrue(f.stored("alice").injectionRules().isEmpty());
@@ -1479,5 +1480,22 @@ class SessionHandlerPanelTest {
                         default -> throw new UnsupportedOperationException(method.getName());
                     });
         }
+    }
+
+    @Test
+    void aChangeElsewhereWhileTheQuestionWaitsIsKept() throws Exception {
+        Fixture f = new Fixture();
+        runOnEdt(() -> {
+            f.panel.setAsk((message, buttons) -> { // a background job saves while the question is open
+                SessionProfile now = f.stored("alice");
+                f.manager.saveProfile(withScope(now, "Renamed", now.scope()).withEnabled(false));
+                return 0;
+            });
+            f.criteria.setValueAt("^mine$", 0, 2);
+            f.manager.saveProfile(withScope(f.stored("alice"), "Alice", Fixture.host("^theirs$")));
+            assertTrue(f.panel.saveChanges());
+        });
+        assertEquals("Renamed", f.stored("alice").name());
+        assertFalse(f.stored("alice").enabled());
     }
 }

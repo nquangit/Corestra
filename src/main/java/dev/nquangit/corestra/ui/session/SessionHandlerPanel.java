@@ -2293,7 +2293,7 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
     private List<Problem> problems() {
         List<Problem> found = new ArrayList<>();
         if (nameForm.edited() && nameField.getText().isBlank()) found.add(new Problem(GENERAL_TAB, nameField, -1, "Name: enter a name"));
-        if (unreadable(ttlSpinner)) found.add(new Problem(GENERAL_TAB, ttlSpinner, -1, "TTL: enter a number of seconds, 0 or more"));
+        if (!linkedSource() && unreadable(ttlSpinner)) found.add(new Problem(GENERAL_TAB, ttlSpinner, -1, "TTL: enter a number of seconds, 0 or more"));
         if (!linkedSource()) {
             if (liveForm.edited()) {
                 List<PathPatterns.Row> patterns = liveTraffic.patternRows();
@@ -2451,6 +2451,8 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
             if (answer != 0) return false;
         }
         if (linked && !confirmDroppedParts()) return false;
+        SessionProfile now = storedProfile(loadedProfileId);
+        if (now == null || !now.withState(latest.state()).equals(latest)) return save(); // changed while a question was open
         SessionProfile saved;
         try {
             saved = sessionManager.saveProfile(new SessionProfile(

@@ -352,4 +352,30 @@ class ProjectImportServiceTest {
             }
         }
     }
+
+    @Test void undoCopyIsKeptWhenPuttingBackFailsWithAnError() {
+        ProjectSerializer serializer = new ProjectSerializer(new FlowSerializer());
+        ProjectImportService service = new ProjectImportService(serializer, () -> 42L, () -> "copy");
+        ProjectDocument local = new ProjectDocument(1, ProjectMetadata.createNew(),
+                ProjectSettings.defaults().withProxyHost("10.9.9.9"), List.of(),
+                dev.nquangit.corestra.access.workspace.AccessWorkspace.empty(), List.of(), null, Map.of(), List.of());
+        ProjectDocument other = new ProjectDocument(1, ProjectMetadata.createNew(),
+                ProjectSettings.defaults().withProxyHost("1.1.1.1"), List.of(),
+                dev.nquangit.corestra.access.workspace.AccessWorkspace.empty(), List.of(), null, Map.of(), List.of());
+        ProjectDocument[] live = {local};
+        int[] writes = {0};
+        var workspace = new ProjectImportService.Workspace() {
+            @Override public ProjectDocument current() { return live[0]; }
+            @Override public void write(ProjectDocument document, Set<ProjectSection> sections) {
+                if (writes[0]++ == 0) live[0] = document; // written, then a later section fails
+                throw new OutOfMemoryError("Java heap space");
+            }
+        };
+        var undo = ProjectImportService.memoryStore();
+        var plan = service.plan(serializer.readProject(serializer.serializeProject(other)), local,
+                Map.of(ProjectSection.SETTINGS, ProjectImportService.Mode.REPLACE));
+        Throwable failed = assertThrows(Throwable.class, () -> service.apply(plan, workspace, undo));
+        assertEquals("1.1.1.1", live[0].settings().proxyHost(), "the imported data is still there");
+        assertTrue(service.lastImport(undo).isPresent(), "undo copy must be kept");
+    }
 }

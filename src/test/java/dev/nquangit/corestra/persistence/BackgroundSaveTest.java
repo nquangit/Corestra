@@ -100,4 +100,16 @@ class BackgroundSaveTest {
         save.close();
         assertEquals(List.of("value"), written);
     }
+
+    @Test void transientFailureOnUnloadIsTriedAgain() {
+        List<String> written = new ArrayList<>();
+        java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+        BackgroundSave<String> save = new BackgroundSave<>("Test", v -> {
+            if (calls.incrementAndGet() == 1) throw new IllegalStateException("busy once");
+            written.add(v);
+        }, 60_000L);
+        save.accept("edit");
+        save.close();
+        assertEquals(List.of("edit"), written);
+    }
 }
