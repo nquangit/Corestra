@@ -71,7 +71,7 @@ class FlowSenderGroupTest {
     @Test void aRefusedSaveLeavesNoHalfDoneGroupOrFlow() {
         var manual = controller();
         AtomicReference<List<FlowGroup>> groups = new AtomicReference<>(List.of());
-        var sender = new FlowSender(controller(), manual, null, null, groups::get, groups::set);
+        var sender = new FlowSender(controller(), manual, null, null, groups::get, groups::set, List::of);
         writesLeft = 0;
         assertThrows(IllegalStateException.class, () -> sender.addAsGroup("IDOR", List.of(pair("/a"), pair("/b"))));
         assertEquals(List.of(), groups.get());
