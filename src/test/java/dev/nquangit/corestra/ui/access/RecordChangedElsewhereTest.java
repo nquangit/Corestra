@@ -121,6 +121,51 @@ class RecordChangedElsewhereTest {
     }
 
     @Test
+    void anOpenDrawerSaysThatItShowsOlderValuesAndLoadsTheStoredOnesOnClick() throws Exception {
+        AuthProfile alice = profile("Alice");
+        open(alice);
+        Thread.sleep(700); // one tick of the drawer's 500 ms timer
+        assertTrue(edt(() -> outdatedPill() == null));
+        store(alice, "Alice", "admin", NEW);
+        Thread.sleep(700);
+        assertEquals("user", field("Role").getText(), "never reloaded under the user's hands");
+        edt(() -> {
+            Component pill = outdatedPill();
+            pill.dispatchEvent(new java.awt.event.MouseEvent(pill, java.awt.event.MouseEvent.MOUSE_CLICKED, 0L, 0, 3, 3, 1, false));
+            return null;
+        });
+        assertEquals("admin", field("Role").getText());
+        assertEquals("new", table("accessToken").getValueAt(0, 1));
+        assertTrue(edt(() -> outdatedPill() == null));
+    }
+
+    private Component outdatedPill() {
+        return find(host, dev.nquangit.corestra.ui.component.StatusPill.class,
+                pill -> pill.isShowing() && "Changed elsewhere".equals(pill.getText()));
+    }
+
+    @Test
+    void theMatrixButtonsWrapSoThatStopStaysOnScreen() throws Exception {
+        MatrixPanel matrix = edt(() -> {
+            MatrixPanel created = new MatrixPanel(controller);
+            tabs.setComponentAt(0, created);
+            frame.setSize(1200, 700);
+            frame.validate();
+            frame.setSize(560, 700);
+            frame.validate();
+            return created;
+        });
+        edt(() -> null);
+        Thread.sleep(300); // the resize event and the second layout
+        edt(() -> {
+            AbstractButton stop = find(matrix, AbstractButton.class, button -> String.valueOf(button.getText()).contains("Stop"));
+            assertEquals(new java.awt.Rectangle(stop.getSize()), stop.getVisibleRect());
+            assertTrue(stop.getWidth() > 0);
+            return null;
+        });
+    }
+
+    @Test
     void anEditKeepsWhatChangedElsewhereInOtherFields() throws Exception {
         AuthProfile alice = profile("Alice");
         open(alice);
