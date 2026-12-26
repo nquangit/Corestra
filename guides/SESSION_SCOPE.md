@@ -2,6 +2,10 @@
 
 Scope quyết định **Session Profile nào được chọn cho một request**. Một profile vẫn dùng một flow login hoặc một linked Auth Profile; scope rule không tự đổi actor.
 
+> **Lưu:** mọi thay đổi trong Session Handler chỉ áp vào traffic live sau khi bấm **Save** (Ctrl+S). Trước đó thanh dưới cùng ghi phần nào chưa lưu và
+> nhắc rằng traffic live vẫn dùng bản đã lưu; **Revert** bỏ các thay đổi. Có hiệu lực ngay: công tắc Enabled, **⇄ Session**, các lệnh login, tab
+> **State** và thứ tự danh sách.
+
 ## 1. Vì sao cấu hình nhiều host trước đây không chạy?
 
 Scope Custom cũ là một danh sách điều kiện nối bằng **AND**. Hai dòng `HOST = api.example.test` và `HOST = admin.example.test` buộc request khớp cả hai host, nên không có request nào khớp nếu dùng hai pattern chính xác khác nhau.
