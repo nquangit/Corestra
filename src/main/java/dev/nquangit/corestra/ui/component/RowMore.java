@@ -108,6 +108,11 @@ public final class RowMore {
         row = bounds == null ? -1 : next;
         button.setVisible(bounds != null);
         if (bounds != null) button.setBounds(bounds);
+        if (bounds != null && owner instanceof JTable table) { // the text of a full last cell must not shine through
+            int column = Math.max(0, table.columnAtPoint(new Point(bounds.x, bounds.y)));
+            button.setBackground(table.prepareRenderer(table.getCellRenderer(next, column), next, column).getBackground());
+            button.setOpaque(true);
+        }
         if (before != row) { // renderers that make room (covers) paint both rows again
             repaintRow(before, rows);
             repaintRow(row, rows);

@@ -132,6 +132,10 @@ public final class StyledButton extends JButton {
             boolean hover = enabled && getModel().isRollover();
 
             Color fill = fill(pressed, hover);
+            if (isOpaque()) { // over a cell's text ({@link RowMore})
+                g2.setColor(getBackground());
+                g2.fillRect(0, 0, w, h);
+            }
             if (fill != null) {
                 g2.setColor(fill);
                 g2.fillRoundRect(0, 0, w, h, arc, arc);

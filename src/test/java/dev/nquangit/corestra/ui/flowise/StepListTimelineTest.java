@@ -173,12 +173,14 @@ class StepListTimelineTest {
         });
     }
 
-    @Test void aRunDoesNotFillFlowiseRows() throws Exception {
+    @Test void aRunDoesNotFillTheRows() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
-            StepListPanel list = new StepListPanel(controller, null, StepListPanel.Presentation.FLOWISE);
-            var before = all(list, StepListPanel.StepRow.class).getFirst().getBackground();
-            list.setExecutionStatuses("A", Map.of("a", status(ManualRunProgress.State.FAILED, 403)));
-            assertEquals(before, all(list, StepListPanel.StepRow.class).getFirst().getBackground());
+            for (StepListPanel.Presentation presentation : StepListPanel.Presentation.values()) {
+                StepListPanel list = new StepListPanel(controller, null, presentation);
+                var before = all(list, StepListPanel.StepRow.class).getFirst().getBackground();
+                list.setExecutionStatuses("A", Map.of("a", status(ManualRunProgress.State.FAILED, 403)));
+                assertEquals(before, all(list, StepListPanel.StepRow.class).getFirst().getBackground());
+            }
         });
     }
 

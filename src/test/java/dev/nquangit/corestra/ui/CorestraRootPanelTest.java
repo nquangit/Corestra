@@ -122,7 +122,7 @@ class CorestraRootPanelTest {
     private static <C> C find(java.awt.Container root, Class<C> type) {
         for (java.awt.Component child : root.getComponents()) {
             // An empty message box is one that has nothing to say (Session Handler keeps such a one).
-            if (type.isInstance(child) && !(child instanceof dev.nquangit.corestra.ui.component.InlineMessage box && box.message().isEmpty())) return type.cast(child);
+            if (type.isInstance(child) && !(child instanceof dev.nquangit.corestra.ui.component.InlineMessage box && box.message().isBlank())) return type.cast(child);
             if (child instanceof java.awt.Container container) {
                 C found = find(container, type);
                 if (found != null) return found;
