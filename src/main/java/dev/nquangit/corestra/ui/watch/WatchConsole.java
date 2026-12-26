@@ -318,12 +318,9 @@ final class WatchConsole extends JPanel implements AutoCloseable {
         actions.add(snapshotButton);
         actions.add(checkButton);
         actions.add(gap());
-        actions.add(new JLabel("Poll"));
-        actions.add(poll);
+        actions.add(labelled("Poll", poll));
         actions.add(gap());
-        actions.add(new JLabel("Compare"));
-        actions.add(mode);
-
+        actions.add(labelled("Compare", mode));
 
         timeline.setOnSelect(entry -> {
             selectedSeq = entry.seq();
@@ -430,7 +427,7 @@ final class WatchConsole extends JPanel implements AutoCloseable {
         diffBody.add(EmptyHint.wrap(jsonTable, "No JSON differences between the two observations."), "json");
         diffBody.add(EmptyHint.wrap(rawTable, "No body to compare."), "raw");
 
-        JPanel tools = new JPanel(new WrapLayout(FlowLayout.RIGHT, 4, 0));
+        JPanel tools = new JPanel(new WrapLayout(FlowLayout.LEFT, 4, 0));
         diffAccount.setName("watchDiffAccount");
         diffAccount.setVisible(false);
         diffAccount.setToolTipText("The account whose probe response is compared");
@@ -443,13 +440,22 @@ final class WatchConsole extends JPanel implements AutoCloseable {
         tools.add(diffMode);
         tools.add(watchPath);
         tools.add(toComparer);
-        JPanel header = new JPanel(new BorderLayout(6, 0));
-        header.add(diffTitle, BorderLayout.WEST);
+        JPanel header = new JPanel(new BorderLayout(0, 4)); // a long title above the buttons, never under them
+        header.add(diffTitle, BorderLayout.NORTH);
         header.add(tools, BorderLayout.CENTER);
         JPanel panel = new JPanel(new BorderLayout(0, 4));
         panel.add(header, BorderLayout.NORTH);
         panel.add(diffBody, BorderLayout.CENTER);
         return panel;
+    }
+
+    /** A label that wraps to the next line together with its control. */
+    private static JComponent labelled(String label, JComponent control) {
+        JPanel pair = new JPanel(new BorderLayout(6, 0));
+        pair.setOpaque(false);
+        pair.add(new JLabel(label), BorderLayout.WEST);
+        pair.add(control, BorderLayout.CENTER);
+        return pair;
     }
 
     private static JComponent gap() {

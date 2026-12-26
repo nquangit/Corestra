@@ -564,7 +564,7 @@ public final class FlowSettingsPanel extends JPanel {
         }
 
         /** Asks before leaving a page with unsaved changes; true when the page is closed (saved, discarded or clean). */
-        boolean confirmLeave() {
+        @Override public boolean confirmLeave() {
             RuleEditorPage current = page;
             if (current == null) return true;
             if (!current.dirty()) {

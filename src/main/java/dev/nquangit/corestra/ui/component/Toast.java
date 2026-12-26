@@ -170,7 +170,11 @@ public final class Toast {
     }
 
     private static Rectangle bounds(Component host) {
-        if (host != null && host.isShowing()) return new Rectangle(host.getLocationOnScreen(), host.getSize());
+        if (host != null && host.isShowing()) {
+            int footer = host instanceof CorestraRootPanel root && root.drawerAnchor() instanceof OverlayHost overlay
+                    ? overlay.footerHeight() : 0;
+            return new Rectangle(host.getLocationOnScreen(), new Dimension(host.getWidth(), host.getHeight() - footer));
+        }
         return GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
     }
 

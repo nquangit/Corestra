@@ -281,6 +281,12 @@ public final class OverlayHost extends JLayeredPane {
         return live == null || live.stashed ? null : live;
     }
 
+    /** Height of the shown drawer's footer, or 0: toasts stay above its Close button. */
+    int footerHeight() {
+        Drawer.Live live = shownDrawer();
+        return live != null && live.panel.isVisible() ? live.panel.footerHeight() : 0;
+    }
+
     /** The drawer held with {@code key} (shown or stashed), or null. */
     Drawer.Live byKey(String key) {
         if (key == null) return null;

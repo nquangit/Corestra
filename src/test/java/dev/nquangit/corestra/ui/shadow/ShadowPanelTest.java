@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
+import javax.swing.JTextField;
 import javax.swing.JComboBox;
 import javax.swing.SwingUtilities;
 import javax.swing.JToggleButton;
@@ -135,6 +136,38 @@ class ShadowPanelTest {
         assertTrue(panel.hasUnsavedChanges());
         assertTrue(panel.saveChanges());
         assertEquals(List.of("api.example.com", "*.internal.test"), config.get().hosts());
+        panel.close();
+    }
+
+    @Test
+    void aHalfTypedNumberIsUnsavedAndSaveNamesWhatIsWrong() throws Exception {
+        ShadowPanel panel = panel();
+        SwingUtilities.invokeAndWait(() -> {
+            JTextField queue = findAll(panel, javax.swing.JSpinner.class).stream()
+                    .filter(spinner -> Integer.valueOf(config.get().queueSize()).equals(spinner.getValue()))
+                    .map(spinner -> ((javax.swing.JSpinner.DefaultEditor) spinner.getEditor()).getTextField()).findFirst().orElseThrow();
+            queue.setText("-5");
+            assertTrue(panel.hasUnsavedChanges(), "typed, not entered");
+            assertFalse(panel.saveChanges());
+            var message = findAll(panel, dev.nquangit.corestra.ui.component.InlineMessage.class).getFirst();
+            assertTrue(message.isVisible() && message.message().contains("\"-5\" is not a number from 1"), message.message());
+            queue.setText("50");
+            assertTrue(panel.saveChanges());
+            assertFalse(message.isVisible());
+            assertFalse(panel.hasUnsavedChanges());
+        });
+        assertEquals(50, config.get().queueSize());
+        panel.close();
+    }
+
+    @Test
+    void switchingOnWithoutActorsSaysWhyItStaysOff() throws Exception {
+        config.set(new ShadowConfig(false, List.of(), null, null, null, null, null, null, List.of(), 60, 200, 2, 0));
+        ShadowPanel panel = panel();
+        SwingUtilities.invokeAndWait(() -> find(panel, "Shadow replay", JCheckBox.class).doClick());
+        assertFalse(config.get().enabled());
+        assertTrue(findAll(panel, dev.nquangit.corestra.ui.component.InlineMessage.class).stream()
+                .anyMatch(message -> message.isVisible() && message.message().contains("at least one actor")));
         panel.close();
     }
 

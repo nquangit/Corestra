@@ -57,6 +57,13 @@ public final class EmptyHint {
     /** Like {@link #table(TableModel, String)} with a hint that depends on why the table is empty. */
     public static JTable table(TableModel model, java.util.function.Supplier<String> hint) {
         return new JTable(model) {
+            /** Fills the view; once the columns' minimum widths do not fit, it scrolls instead of cutting them. */
+            @Override
+            public boolean getScrollableTracksViewportWidth() {
+                return super.getScrollableTracksViewportWidth()
+                        && (getParent() == null || getMinimumSize().width <= getParent().getWidth());
+            }
+
             @Override
             protected void paintComponent(Graphics graphics) {
                 super.paintComponent(graphics);

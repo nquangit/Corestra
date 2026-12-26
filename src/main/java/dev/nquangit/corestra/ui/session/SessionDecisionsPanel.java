@@ -8,6 +8,7 @@ import burp.api.montoya.ui.editor.EditorOptions;
 import burp.api.montoya.ui.editor.HttpRequestEditor;
 import burp.api.montoya.ui.editor.HttpResponseEditor;
 import dev.nquangit.corestra.integration.SessionDecisions;
+import dev.nquangit.corestra.ui.component.EmptyHint;
 import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.component.UiPalette;
 import dev.nquangit.corestra.ui.component.WrappedText;
@@ -38,7 +39,7 @@ public final class SessionDecisionsPanel extends JPanel implements AutoCloseable
     private final SessionDecisions decisions;
     private final JComboBox<String> filter = new JComboBox<>(new String[]{ALL});
     private final Model model = new Model();
-    private final JTable table = new JTable(model);
+    private final JTable table = EmptyHint.table(model, this::emptyHint);
     private final WrappedText details = new WrappedText("", 520);
     private final HttpRequestEditor requestEditor;
     private final HttpResponseEditor responseEditor;
@@ -69,8 +70,13 @@ public final class SessionDecisionsPanel extends JPanel implements AutoCloseable
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.setAutoCreateRowSorter(false);
         table.getTableHeader().setToolTipText("Newest first. Select a row for the reason, the rules and the messages.");
-        int[] widths = {64, 70, 220, 120, 220, 220};
-        for (int i = 0; i < widths.length; i++) table.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
+        java.awt.FontMetrics font = table.getFontMetrics(table.getFont());
+        int[] least = {font.stringWidth("00:00:00") + 14, font.stringWidth("Extensions") + 14, 150, 80, 110, 110};
+        int[] widths = {least[0], least[1], 220, 120, 220, 220};
+        for (int i = 0; i < widths.length; i++) {
+            table.getColumnModel().getColumn(i).setMinWidth(least[i]);
+            table.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
+        }
         table.getSelectionModel().addListSelectionListener(event -> {
             if (!event.getValueIsAdjusting()) showSelected();
         });
@@ -90,6 +96,11 @@ public final class SessionDecisionsPanel extends JPanel implements AutoCloseable
             if ((event.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0 && isShowing()) refresh();
         });
         refresh();
+    }
+
+    private String emptyHint() {
+        return decisions.snapshot().isEmpty() ? "No live request yet. Send one from Proxy or Repeater: this page then says which session it got and why."
+                : "No request with this session. Pick \"" + ALL + "\" above to see the others.";
     }
 
     private void refreshIfShowing() {

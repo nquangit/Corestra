@@ -11,14 +11,17 @@ import dev.nquangit.corestra.ui.component.EmptyStateCard;
 import dev.nquangit.corestra.ui.component.RecordTabs;
 import dev.nquangit.corestra.ui.component.SegmentedControl;
 import javax.swing.BorderFactory;
+import dev.nquangit.corestra.ui.component.MenuGroup;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.RegexField;
+import dev.nquangit.corestra.ui.component.SaveBar;
 import dev.nquangit.corestra.ui.component.Section;
 import dev.nquangit.corestra.ui.component.StatusPill;
 import dev.nquangit.corestra.ui.component.SwitchBox;
 import dev.nquangit.corestra.ui.component.TableHeaderBar;
 import dev.nquangit.corestra.ui.component.Toast;
 import dev.nquangit.corestra.ui.component.UiPalette;
+import dev.nquangit.corestra.ui.component.UndoSlot;
 import dev.nquangit.corestra.ui.component.WrappedText;
 import dev.nquangit.corestra.watch.WatchEngine;
 import burp.api.montoya.MontoyaApi;
@@ -27,9 +30,7 @@ import burp.api.montoya.ui.editor.HttpRequestEditor;
 import dev.nquangit.corestra.flow.rule.ExtractRule;
 import dev.nquangit.corestra.ui.component.ConditionalCells;
 import dev.nquangit.corestra.ui.component.EmptyHint;
-import dev.nquangit.corestra.ui.component.BulkDelete;
 import dev.nquangit.corestra.ui.component.RowActions;
-import dev.nquangit.corestra.ui.component.StableSidebarSplitPane;
 import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.component.WrapLayout;
 import dev.nquangit.corestra.watch.WatchDefinition;
@@ -80,7 +81,6 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Function;
-import java.util.function.Predicate;
 import java.util.function.ToIntBiFunction;
 
 /**
@@ -99,8 +99,6 @@ public final class WatchPanel extends JPanel implements AutoCloseable, UnsavedCh
     private final WatchRepository repository;
     private final Function<WatchDefinition, WatchProbeContexts.ProbeTest> probeTester;
     private final Runnable repositoryListener = () -> SwingUtilities.invokeLater(this::reloadList);
-    private Predicate<String> confirm = message -> MessageDialogs.showConfirmDialog(this, message, "Watch",
-            JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.YES_OPTION;
     /** Message and buttons (the last one changes nothing) to the index of the button pressed. */
     private ToIntBiFunction<String, String[]> ask = (message, options) -> MessageDialogs.showOptionDialog(this, message, "Watch",
             JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, options, options[options.length - 1]);
@@ -161,7 +159,10 @@ public final class WatchPanel extends JPanel implements AutoCloseable, UnsavedCh
     private final JSpinner stableCount = spinner(2, 1, 10, 1);
     private final JSpinner settleMax = spinner(6_000, 0, 300_000, 500);
     private final JSpinner flowWait = spinner(60_000, 1_000, 600_000, 1_000);
-    private final JTextArea messages = new JTextArea(3, 40);
+    private final JTextArea messages = new JTextArea(1, 40);
+    private final SaveBar saveBar = new SaveBar(this, this::revert, this::save);
+    /** The last Save was refused: {@link #messages} says why. */
+    private boolean refused;
     private final JTabbedPane sections = new JTabbedPane();
     private final WatchConsole console;
     private SwingWorker<WatchProbeContexts.ProbeTest, Void> probeWorker;
@@ -169,7 +170,7 @@ public final class WatchPanel extends JPanel implements AutoCloseable, UnsavedCh
     // Results
     private final WatchResultHistory history = new WatchResultHistory(WatchResultHistory.DEFAULT_CAPACITY);
     private final ResultsModel resultsModel = new ResultsModel();
-    private final JTable resultsTable = new JTable(resultsModel);
+    private final JTable resultsTable = EmptyHint.table(resultsModel, "");
     private final WatchRunViews runViews = new WatchRunViews();
     private JComponent historyPanel;
     /** Seq of the History row the user picked (Run shows it), -1 = Run follows the newest request. */
@@ -410,10 +411,6 @@ public final class WatchPanel extends JPanel implements AutoCloseable, UnsavedCh
 
     // ── Package-private hooks for tests ─────────────────────────────────────
 
-    void setConfirm(Predicate<String> confirm) {
-        this.confirm = Objects.requireNonNull(confirm);
-    }
-
     void setAsk(ToIntBiFunction<String, String[]> ask) {
         this.ask = Objects.requireNonNull(ask);
     }
@@ -430,6 +427,9 @@ public final class WatchPanel extends JPanel implements AutoCloseable, UnsavedCh
         return messages.getText();
     }
 
+    SaveBar saveBar() {
+        return saveBar;
+    }
 
     JTable resultsTable() {
         return resultsTable;
@@ -469,24 +469,22 @@ public final class WatchPanel extends JPanel implements AutoCloseable, UnsavedCh
                         + "JSON_PATH: $.amount · REGEX: amount=(\\d+) · HEADER/COOKIE: name."));
         editorTabs.addTab("Observations", tableTab(observationsTable, observationsModel, "Observations", "Add observation", "observations",
                 () -> WatchEditorModel.newObservation(UUID.randomUUID().toString()),
-                "JSON_SELECTOR/REGEX: one key = name. JSON_COLLECTION: items path ($.accounts) + element key/value dot paths "
-                        + "(accountNo, balance.available) → name[key]. REGEX_COLLECTION: regex with (?<key>…) and (?<value>…)."
+                "JSON selector / Regex: one key = name. JSON collection: items path ($.accounts) + element key/value dot paths "
+                        + "(accountNo, balance.available) → name[key]. Regex collection: regex with (?<key>…) and (?<value>…)."
                         + " Tip: Console › diff › \"Watch this JSON path\" adds one from a real response."));
         editorTabs.addTab("Expectations", expectationsTab());
         editorTabs.addTab("Display & timing", displayTimingTab());
         configureEnumEditors();
 
-        JPanel actions = new JPanel(new WrapLayout(FlowLayout.LEFT, 4, 2));
-        actions.add(button(StyledButton.primary("Save"), this::save));
-        actions.add(button(StyledButton.neutral("Revert"), this::revert));
-        messages.setRows(1);
         messages.setEditable(false);
         messages.setLineWrap(true);
         messages.setWrapStyleWord(true);
         messages.setOpaque(false);
+        messages.setBorder(BorderFactory.createEmptyBorder(4, 12, 4, 12));
         JPanel south = new JPanel(new BorderLayout());
-        south.add(actions, BorderLayout.NORTH);
         south.add(messages, BorderLayout.CENTER);
+        south.add(saveBar, BorderLayout.SOUTH);
+        saveBar.refreshWhileShown(this::refreshSaveState);
 
         JPanel panel = new JPanel(new BorderLayout(2, 2));
         panel.add(editorTabs, BorderLayout.CENTER);
@@ -636,6 +634,8 @@ public final class WatchPanel extends JPanel implements AutoCloseable, UnsavedCh
             int last = model.getRowCount() - 1;
             table.setRowSelectionInterval(last, last);
         };
+        UndoSlot undo = new UndoSlot();
+        model.addTableModelListener(event -> undo.clear()); // any other change, another watch included
         TableHeaderBar bar = RowActions.on(table)
                 .add(addLabel, add)
                 .item("Move up", () -> move(table, model, -1))
@@ -643,12 +643,18 @@ public final class WatchPanel extends JPanel implements AutoCloseable, UnsavedCh
                 .remove(() -> {
                     stopEditing(table);
                     int row = table.getSelectedRow();
-                    if (row >= 0) model.remove(row);
+                    if (row < 0) return;
+                    List<T> before = model.rows();
+                    model.remove(row);
+                    undo.offer(table, "Deleted " + addLabel.substring("Add ".length()), () -> model.setRows(before));
                 })
-                .clearAll(plural, () -> {
+                .add("Clear all " + plural, () -> {
                     stopEditing(table);
+                    List<T> before = model.rows();
                     model.setRows(List.of());
-                })
+                    undo.offer(table, "Deleted " + before.size() + " " + plural, () -> model.setRows(before));
+                }).group(MenuGroup.DELETE).hiddenWhen(() -> model.getRowCount() == 0)
+                .undo(undo)
                 .install()
                 .headerBar(title);
         JPanel panel = new JPanel(new BorderLayout(0, 2));
@@ -662,7 +668,12 @@ public final class WatchPanel extends JPanel implements AutoCloseable, UnsavedCh
 
     private JComponent resultsPanel() {
         resultsTable.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
-        resultsTable.getColumnModel().getColumn(0).setMaxWidth(80);
+        int time = resultsTable.getFontMetrics(resultsTable.getFont()).stringWidth("00:00:00") + 16;
+        resultsTable.getColumnModel().getColumn(0).setMinWidth(time);
+        resultsTable.getColumnModel().getColumn(0).setMaxWidth(time + 20);
+        resultsTable.getColumnModel().getColumn(1).setMinWidth(80);
+        resultsTable.getColumnModel().getColumn(2).setMinWidth(110);
+        resultsTable.getColumnModel().getColumn(4).setMinWidth(180);
         resultsTable.getColumnModel().getColumn(1).setPreferredWidth(110);
         resultsTable.getColumnModel().getColumn(3).setMinWidth(90);
         resultsTable.getColumnModel().getColumn(3).setMaxWidth(120);
@@ -683,15 +694,18 @@ public final class WatchPanel extends JPanel implements AutoCloseable, UnsavedCh
             }
         });
         RowActions.on(resultsTable)
-                .item("Compare the two selected in Console", this::compareSelected).group(dev.nquangit.corestra.ui.component.MenuGroup.RUN)
+                .item("Compare the two selected in Console", this::compareSelected).group(MenuGroup.RUN)
                 .add("Clear results", () -> {
+                    if (history.size() == 0 || ask.applyAsInt("Clear the " + history.size() + " results of every watch? They are only kept in"
+                            + " memory: baselines, runs and transfers go too and cannot be brought back.",
+                            new String[]{"Clear results", "Keep"}) != 0) return;
                     history.clear();
                     pickedSeq = -1;
                     resultsModel.fireTableDataChanged();
                     updateHistoryTitle();
                     showResultDetail();
                     console.historyCleared();
-                }).group(dev.nquangit.corestra.ui.component.MenuGroup.DELETE).install();
+                }).group(MenuGroup.DELETE).install();
         resultsTable.setPreferredScrollableViewportSize(new Dimension(300, 120));
         JTable detailTable = new JTable(detailModel);
         detailTable.setPreferredScrollableViewportSize(new Dimension(300, 80));
@@ -702,7 +716,7 @@ public final class WatchPanel extends JPanel implements AutoCloseable, UnsavedCh
         JPanel detail = new JPanel(new BorderLayout(2, 2));
         detail.add(new JScrollPane(detailTable), BorderLayout.CENTER);
         detail.add(new JScrollPane(notesArea), BorderLayout.SOUTH);
-        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT,
+        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, // each table gets the full width: nothing it compares is cut
                 EmptyHint.wrap(resultsTable, "Results of watched Repeater and Manual Testing requests, baselines and checks appear here."),
                 detail);
         split.setResizeWeight(0.45);
@@ -758,19 +772,20 @@ public final class WatchPanel extends JPanel implements AutoCloseable, UnsavedCh
     /** Shows {@code watchId} in the editor and the console; false when the user kept unsaved edits of another watch. */
     boolean selectWatch(String watchId) {
         if (current != null && current.id().equals(watchId)) return true;
-        int index = indexOf(watches, watchId);
-        if (index < 0) return false;
-        if (isDirty() && !confirm.test("Discard unsaved changes to \"" + current.name() + "\"?")) {
+        if (indexOf(watches, watchId) < 0) return false;
+        if (!confirmLeave()) {
             syncTabs();
             return false;
         }
+        int index = indexOf(watches, watchId); // leaving may have reloaded the list
+        if (index < 0) return false;
         showDefinition(watches.get(index));
         syncTabs();
         return true;
     }
 
     private void addWatch() {
-        if (isDirty() && !confirm.test("Discard unsaved changes to \"" + current.name() + "\"?")) return;
+        if (!confirmLeave()) return;
         WatchDefinition created = WatchDefinition.empty(UUID.randomUUID().toString(), "Watch " + (watches.size() + 1));
         repository.upsert(created);
         watches = repository.load();
@@ -790,11 +805,8 @@ public final class WatchPanel extends JPanel implements AutoCloseable, UnsavedCh
     }
 
     private void duplicateWatch(WatchDefinition watch) {
-        WatchDefinition stored = repository.find(watch.id()).orElse(watch);
-        if (current != null && current.id().equals(watch.id()) && isDirty()
-                && !confirm.test("Duplicate the last saved version? Unsaved edits are discarded.")) return;
-        if (current != null && !current.id().equals(watch.id()) && isDirty()
-                && !confirm.test("Discard unsaved changes to \"" + current.name() + "\"?")) return;
+        if (!confirmLeave()) return;
+        WatchDefinition stored = repository.find(watch.id()).orElse(watch); // after a Save asked for just now
         WatchDefinition copy = WatchEditorModel.duplicate(stored, UUID.randomUUID().toString());
         List<WatchDefinition> next = new ArrayList<>(watches);
         next.add(indexOf(next, watch.id()) + 1, copy);
@@ -843,6 +855,7 @@ public final class WatchPanel extends JPanel implements AutoCloseable, UnsavedCh
         boolean present = watch != null;
         setEditorEnabled(present);
         snapshotModel.setRowCount(0);
+        refused = false;
         showMessage("", false);
         WatchEditorModel.EditorState state = WatchEditorModel.toState(
                 present ? watch : WatchDefinition.empty("", ""));
@@ -865,12 +878,13 @@ public final class WatchPanel extends JPanel implements AutoCloseable, UnsavedCh
         textBlockBox.setSelected(display.textBlock());
         annotationsBox.setSelected(display.annotations());
         WatchTiming timing = state.timing();
-        show(probeTimeout, (int) timing.probeTimeoutMillis());
-        show(settleInterval, (int) timing.settleIntervalMillis());
-        show(stableCount, timing.settleStableCount());
-        show(settleMax, (int) timing.settleMaxMillis());
-        show(flowWait, (int) timing.flowWaitMillis());
+        UnsavedChanges.show(probeTimeout, (int) timing.probeTimeoutMillis());
+        UnsavedChanges.show(settleInterval, (int) timing.settleIntervalMillis());
+        UnsavedChanges.show(stableCount, timing.settleStableCount());
+        UnsavedChanges.show(settleMax, (int) timing.settleMaxMillis());
+        UnsavedChanges.show(flowWait, (int) timing.flowWaitMillis());
         renderActors(); // after setEditorEnabled: unticked boxes stay disabled at the account limit
+        refreshSaveState();
     }
 
     private List<JTable> editorTables() {
@@ -883,12 +897,6 @@ public final class WatchPanel extends JPanel implements AutoCloseable, UnsavedCh
 
     private static JFormattedTextField textField(JSpinner spinner) {
         return ((JSpinner.DefaultEditor) spinner.getEditor()).getTextField();
-    }
-
-    /** Sets the value and replaces typed text, which a spinner keeps when its value does not change. */
-    private static void show(JSpinner spinner, int value) {
-        spinner.setValue(value);
-        textField(spinner).setValue(value);
     }
 
     /** A cell or a number is being typed and differs from the value it had. Only reads: the edit goes on. */
@@ -948,6 +956,25 @@ public final class WatchPanel extends JPanel implements AutoCloseable, UnsavedCh
         return isDirty();
     }
 
+    /** Asks about unsaved edits before another watch, a new one or the closed drawer would drop them. */
+    @Override
+    public boolean confirmLeave() {
+        if (!isDirty()) return true;
+        int choice = ask.applyAsInt("\"" + current.name() + "\" has unsaved changes.", new String[]{"Save", "Discard", "Keep editing"});
+        if (choice == 0) return saveChanges();
+        if (choice == 1) revert();
+        return choice == 1;
+    }
+
+    private void refreshSaveState() {
+        if (!isDirty()) {
+            if (refused) showMessage("", false); // the refused edit was taken back by hand
+            refused = false;
+            saveBar.saved("Saved");
+        } else if (refused) saveBar.invalid("Not saved: see the message above");
+        else saveBar.edited("Not saved: live requests still use the saved watch");
+    }
+
     /** Ctrl+S in the drawer = the Save button; its message says what is wrong when nothing was stored. */
     @Override
     public boolean saveChanges() {
@@ -971,29 +998,36 @@ public final class WatchPanel extends JPanel implements AutoCloseable, UnsavedCh
 
     private void save() {
         if (current == null) return;
+        refused = !store();
+        refreshSaveState();
+    }
+
+    /** Validates and stores the edited watch; false = not stored, the message says why. */
+    private boolean store() {
         WatchDefinition built;
         try {
             built = build(true);
         } catch (IllegalArgumentException exception) {
             showMessage(exception.getMessage(), true);
-            return;
+            return false;
         }
         WatchDefinitionValidator.Result result = WatchDefinitionValidator.validate(built, accounts == null ? null : this::accountName);
         if (!result.valid()) {
             showMessage("Not saved:\n" + String.join("\n", result.errors()), true);
-            return;
+            return false;
         }
-        if (!mayReplaceStored(built)) return;
+        if (!mayReplaceStored(built)) return !isDirty(); // "Drop my edits" leaves nothing to save
         try {
             repository.upsert(built);
             current = built; // only once stored: a failed save stays unsaved
             console.setWatch(built); // same watch: keeps the console's history, refreshes its status (probe now set)
         } catch (RuntimeException exception) {
             showMessage("Save failed: " + exception.getMessage(), true);
-            return;
+            return false;
         }
-        showMessage(result.warnings().isEmpty() ? "Saved." : "Saved with warnings:\n" + String.join("\n", result.warnings()),
+        showMessage(result.warnings().isEmpty() ? "" : "Saved with warnings:\n" + String.join("\n", result.warnings()),
                 !result.warnings().isEmpty());
+        return true;
     }
 
     /**
@@ -1143,6 +1177,7 @@ public final class WatchPanel extends JPanel implements AutoCloseable, UnsavedCh
 
     private void showMessage(String text, boolean problem) {
         messages.setText(text);
+        messages.setVisible(!text.isBlank());
         messages.setForeground((problem ? UiPalette.Tone.BAD : UiPalette.Tone.OK).foreground());
     }
 

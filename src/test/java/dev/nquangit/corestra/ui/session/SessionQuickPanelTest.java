@@ -95,6 +95,38 @@ class SessionQuickPanelTest {
     }
 
     @Test
+    void theBarsLeaveNoGapAboveTheRows() throws Exception {
+        SessionQuickPanel panel = panel(manager(repository()), new ProjectSettingsRepository(), new ArrayList<>());
+        onEdt(() -> panel.addDecisionsView(new javax.swing.JPanel()));
+        for (int width : new int[] {420, 970, 600, 1400}) {
+            for (int pass = 0; pass < 3; pass++) onEdt(() -> { panel.setSize(width, 500); layoutTree(panel); });
+            onEdt(() -> {
+                java.awt.Component line = panel.variableSwitch.getParent(), bar = line.getParent(), bars = bar.getParent();
+                assertEquals(line.getHeight() + 1, bar.getHeight(), "variables bar at " + width);
+                assertEquals(bars.getHeight(), bar.getY() + bar.getHeight(), "bars at " + width);
+            });
+        }
+    }
+
+    @Test
+    void theFilterAppearsWithALongListAndSaysHowManyMatch() throws Exception {
+        SessionProfileRepository repository = repository();
+        SessionManager manager = manager(repository);
+        SessionQuickPanel panel = panel(manager, new ProjectSettingsRepository(), new ArrayList<>());
+        assertFalse(panel.filter.getParent().isVisible(), "a short list needs none");
+        for (int i = 0; i < 15; i++) repository.saveProfile(new SessionProfile("p" + i, "Tenant " + i, false, false,
+                SessionScope.burpTargetScope(), "", SessionAuthConfig.defaults(), SessionSchedulerConfig.disabled(), SessionState.empty(),
+                List.of(), List.of()));
+        onEdt(() -> {
+            panel.refresh();
+            assertTrue(panel.filter.getParent().isVisible());
+            panel.filter.setText("tenant 14");
+        });
+        assertEquals(List.of("Tenant 14"), panel.rowNames());
+        assertEquals("1 of " + manager.listedProfiles().size(), panel.filter.countText());
+    }
+
+    @Test
     void longTextsNeverPushTheControlsOutOfAnyWidth() throws Exception {
         SessionProfileRepository repository = repository();
         repository.saveProfile(repository.profile("alice").orElseThrow().withEnabled(true).withConfig(

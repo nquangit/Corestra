@@ -162,6 +162,11 @@ public final class ConditionActionPanel extends JPanel implements UnsavedChanges
         return page != null && page.dirty();
     }
 
+    @Override
+    public boolean confirmLeave() {
+        return confirmLeaveEditor();
+    }
+
     /** An action enabled only while the page is open, so the keys reach the list otherwise. */
     private javax.swing.Action pageAction(Runnable action) {
         return new AbstractAction() {
