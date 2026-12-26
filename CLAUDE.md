@@ -298,7 +298,7 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
   `FlowSender.collect` keeps the listed order (it runs on every menu opening); once a destination is picked,
   `FlowSender.inSentOrder` (off the EDT, used by every action on several requests) hands over a `SentOrder`: by
   `timingData().timeRequestSent()` when every entry has it, else (Burp gives Proxy history selections none) by the `id()` of the
-  `api.proxy().history()` entry with the same target + request + response. Not exactly as many matches as selected = kept as
+  `api.proxy().history()` entry with the same target + request + response. No match, or an unselected identical pair sent between them = kept as
   listed; `SentOrder.note()` says so to the user (summary dialog or toast, plus WARN).
 - Host: capture keeps a Host line only when it differs from the service authority (virtual host); every request builder
   adds `Host: authority` only when the template has none; proxy pipeline sends the request's own Host.

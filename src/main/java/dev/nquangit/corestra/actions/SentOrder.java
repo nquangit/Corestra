@@ -30,7 +30,8 @@ record SentOrder(List<HttpRequestResponse> pairs, String problem) {
     /** What makes two messages the same one. */
     private record Message(String target, String request, String response) { }
 
-    private record Placed(int id, HttpRequestResponse pair) { }
+    /** A selected pair and the Proxy history ids it can have: one, or a range when the same pair was also sent unselected. */
+    private record Placed(int first, int last, Message message, int selected, int sent, HttpRequestResponse pair) { }
 
     /** Reads {@code history} (slow: keep it off the EDT) only when the send times do not settle the order. */
     static SentOrder of(List<HttpRequestResponse> selected, Supplier<List<ProxyHttpRequestResponse>> history) {
@@ -64,16 +65,28 @@ record SentOrder(List<HttpRequestResponse> pairs, String problem) {
         List<Placed> placed = new ArrayList<>();
         for (Map.Entry<Message, List<HttpRequestResponse>> entry : wanted.entrySet()) {
             List<HttpRequestResponse> same = entry.getValue();
-            Set<Integer> ids = found.getOrDefault(entry.getKey(), new TreeSet<>());
-            if (ids.size() != same.size()) {
-                String name = ChooserPopup.clip(CaptureRequestIntoFlowAction.defaultName(same.getFirst().request()), 60);
-                return new SentOrder(selected, ids.isEmpty() ? name + " is not in Proxy history"
-                        : name + " is " + ids.size() + " times in Proxy history, " + same.size() + " selected");
+            List<Integer> ids = List.copyOf(found.getOrDefault(entry.getKey(), new TreeSet<>()));
+            int spare = ids.size() - same.size();
+            if (spare < 0) return new SentOrder(selected, name(same.getFirst()) + " is not in Proxy history");
+            for (int i = 0; i < same.size(); i++) {
+                placed.add(new Placed(ids.get(i), ids.get(i + spare), entry.getKey(), same.size(), ids.size(), same.get(i)));
             }
-            int next = 0;
-            for (int id : ids) placed.add(new Placed(id, same.get(next++)));
         }
-        return new SentOrder(placed.stream().sorted(Comparator.comparingInt(Placed::id)).map(Placed::pair).toList(), "");
+        placed.sort(Comparator.comparingInt(Placed::first));
+        for (int i = 0; i < placed.size(); i++) {
+            Placed earlier = placed.get(i);
+            for (Placed later : placed.subList(i + 1, placed.size())) {
+                if (earlier.last() >= later.first() && !earlier.message().equals(later.message())) {
+                    return new SentOrder(selected, name(earlier.pair()) + " with the same response is " + earlier.sent()
+                            + " times in Proxy history, " + earlier.selected() + " selected");
+                }
+            }
+        }
+        return new SentOrder(placed.stream().map(Placed::pair).toList(), "");
+    }
+
+    private static String name(HttpRequestResponse pair) {
+        return ChooserPopup.clip(CaptureRequestIntoFlowAction.defaultName(pair.request()), 60);
     }
 
     /** What to tell the user when the order is not known, else empty. */

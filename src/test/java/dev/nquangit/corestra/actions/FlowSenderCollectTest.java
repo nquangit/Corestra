@@ -114,7 +114,14 @@ class FlowSenderCollectTest {
     @Test void anIdenticalPairThatIsNotSelectedLeavesTheOrderUnknown() {
         var history = List.of(entry(1, "/poll", "same"), entry(2, "/login", "in"), entry(3, "/poll", "same"));
         var selected = List.of(selected("/poll", "same"), selected("/login", "in"));
-        assertKept("GET /poll is 2 times in Proxy history", selected, SentOrder.of(selected, () -> history));
+        assertKept("GET /poll with the same response is 2 times in Proxy history, 1 selected", selected, SentOrder.of(selected, () -> history));
+    }
+
+    @Test void anIdenticalPairThatIsNotSelectedDoesNotMatterWhenEveryPlaceItCanHaveIsOnOneSide() {
+        var history = List.of(entry(1, "/login", "in"), entry(2, "/login", "in"), entry(3, "/me", "m"), entry(4, "/poll", "same"),
+                entry(5, "/poll", "same"), entry(6, "/poll", "same"));
+        assertOrder(List.of("/login", "/me", "/poll", "/poll"), SentOrder.of(List.of(selected("/poll", "same"), selected("/poll", "same"),
+                selected("/me", "m"), selected("/login", "in")), () -> history));
     }
 
     @Test void aRequestThatIsNotInTheHistoryLeavesTheOrderUnknown() {
