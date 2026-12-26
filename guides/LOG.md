@@ -68,5 +68,5 @@ trước, mới sau) thành văn bản để gửi đi. Bấm vào chip trace tr
 ## Giới hạn
 
 Chỉ giữ trong bộ nhớ: tối đa 5.000 dòng mới nhất, thông điệp tối đa 16 KB, chi tiết tối đa
-32 KB; không lưu vào project, mất khi unload extension. **Clear** xoá toàn bộ. Log không ghi
+32 KB; không lưu vào project, mất khi unload extension. **Clear** hỏi lại rồi xoá toàn bộ. Log không ghi
 body request/response: xem chúng trong Logger/HTTP history của Burp.

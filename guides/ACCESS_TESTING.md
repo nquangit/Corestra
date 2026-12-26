@@ -225,7 +225,7 @@ Target Step mặc định của dialog là step enabled cuối, vì vậy hãy c
 | `STOP_AT_STEP` | Step enabled từ đầu đến target, bao gồm target | Target Step đã chọn |
 | `FULL_FLOW_EVALUATE_STEP` | Toàn bộ các step enabled | Vẫn là Target Step đã chọn, không phải response cuối flow |
 
-Để chọn mode thứ hai, dùng **Create Matrix Rows from Flow**: chọn Flow/Target Auth/Data, bỏ Use ở các step không cần, đặt Expected và Run Mode cho từng dòng step. Chọn nhiều step tạo nhiều Matrix rows độc lập, không phải một lần chạy chung rồi đánh giá mọi step.
+Để chọn mode thứ hai, dùng **Create Matrix rows from flow…**: chọn Flow/Target Auth/Data, bỏ Use ở các step không cần, đặt Expected và Run Mode cho từng dòng step. Chọn nhiều step tạo nhiều Matrix rows độc lập, không phải một lần chạy chung rồi đánh giá mọi step.
 
 Ví dụ tick step 2 và 3 với STOP_AT_STEP: row thứ nhất chạy 1→2; row thứ hai lại chạy 1→2→3. Nếu bước prepare tạo object, có thể tạo nhiều object trong các lần chạy này.
 
@@ -410,7 +410,7 @@ Với Flow Target, request/response chính là step được chọn làm target.
 
 Generator đề xuất bài test, không biết toàn bộ business policy. ADMIN không luôn được phép đọc mọi object; giữ Expected REVIEW nếu chưa xác minh.
 
-**Templates > chuột phải > Create Owner-vs-Others Matrix Rows** là shortcut cho template đang chọn. Generate Matrix dùng danh sách Templates; với flow nhiều bước dùng **Flow Targets > Create Matrix Rows from Flow**, không mong generator tự chuyển Flow Target thành request đơn.
+**Templates > chuột phải > Create Owner-vs-Others Matrix Rows** là shortcut cho template đang chọn. Generate Matrix dùng danh sách Templates; với flow nhiều bước dùng **Flow Targets > Create Matrix rows from flow…**, không mong generator tự chuyển Flow Target thành request đơn.
 
 ### 9.2. Start Plan
 
@@ -446,7 +446,7 @@ Các cấu hình đầy đủ và ví dụ có ở [ACCESS_ADVANCED.md](ACCESS_A
 | --- | --- |
 | Đổi Data Profile nhưng URL vẫn là ID cũ | Request có placeholder/data inject chưa; convert step không mang Inject Rules |
 | Test sai request trong flow | Target Step của snapshot; dấu `*` trong Executed Steps Preview; không dùng shortcut Last Step khi cần step ở giữa |
-| Source flow đổi nhưng run vẫn dùng request cũ | Stale = Yes; tạo snapshot mới và đổi Flow Target trong Matrix row |
+| Source flow đổi nhưng run vẫn dùng request cũ | Snapshot = Stale; tạo snapshot mới và đổi Flow Target trong Matrix row |
 | Bob đọc được object của Bob, không phải Alice | Data Profile của row có bị đổi sang Bob cùng lúc đổi actor không |
 | 401/302 nhưng Expected DENY lại có vẻ ổn | Kiểm tra actor có auth hợp lệ; token hết hạn chưa chứng minh authorization đúng |
 | Dry Run thiếu biến do step trước tạo | Dry Run không gửi prerequisites; dùng cached/mẫu cho template hoặc kiểm tra một live run có kiểm soát |

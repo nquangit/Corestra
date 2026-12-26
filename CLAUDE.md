@@ -558,7 +558,7 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   `RecordDrawer` saves through `RecordBase.merge`; the same field changed on both sides, or a deleted record, throws `ChangedElsewhere`
   (asked on Ctrl+S/Close, kept with a toast on hide). `saveAuthProvider`/`saveAuthProfile` refuse an id that is no longer stored.
   `AccessDrawers.editor(…, stored, save, …)`, Watch and Global Retry ask before replacing a record changed elsewhere.
-  `MatrixPanel.busy()` is the only source of run state: one plan, race or row at a time.
+  `MatrixPanel.busy()` (`claim`/`release`) is the only source of run state: one plan, race, row, Retest or "Test as other actors" at a time.
 - **Speed rules**: event coalescers use `Timer.start()`, never `restart()` (steady events would starve them); a hidden view updates only its
   rail note; fill a shown list with `addAll`, never `addElement` in a loop. Danger Zone clean: `ProjectPanel.configureCleanup` (sessions off the EDT).
 - Flowise layout (`FlowWorkspacePanel`): one bar (`FlowToolbar`: Run flow · Run step · Run from here, Stop in Run flow's place while running; Render, Strict, Context, Send via
@@ -618,7 +618,7 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   `installOnTree(c, ma, excluded)`.
 - Record tables/lists: no Add/Edit/Remove button bars. A "⋯" on the hovered or selected row (`RowMore`, Shift+F10) opens the same menu; removed rows come
   back through `UndoSlot` (`RowActions.undo(slot)`, Ctrl+Z), a question stays for evidence, results and records in use (`ui.access.Deletions`). Lists filter from
-  15 items (`FilterField`), many choices = `CheckList`. Use `ui.component.RowActions`
+  15 items (`FilterField`; Access tables `AccessTables.filter`/`filteredRows`, removal with Undo `removeSelected`), many choices = `CheckList`. Use `ui.component.RowActions`
   (right-click menu, double-click/Enter = edit, Delete = remove) plus a one-line empty hint.
   Record tables offer Duplicate (`util.Duplicates` for unique "(copy)" names/placement); Auth/Data
   Profiles also "Duplicate as blank template" (keys kept, values cleared, saved disabled).
@@ -690,7 +690,8 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   `neutral`/`danger` (bordered; danger = loss of data, Stop is neutral), `ghost`, `icon`; `Section`, `SegmentedControl`, `StatusPill`, `Toast` (stacked,
   bottom-right), `TableHeaderBar` (`RowActions.install().headerBar(title)`), `EnumLabels` (never show raw enum names),
   `ChipField`/`ChipValues`, `RegexField` (+ `RegexTester`), `ConditionGroups` (OR of AND cards; Global Retry, auth outcome rules).
-  `EmptyHint.wrap(table, hint, actions…)` = hint + up to 3 buttons below the header; it replaces the table's own painted hint.
+  `EmptyHint.wrap(table, hint, actions…)` = hint + up to 3 buttons below the header; it replaces the table's own painted hint; "empty" = the model has no rows (a filter
+  that hides everything is not empty); `EmptyHint.table` scrolls sideways once the columns' minimum widths do not fit.
 - Detail panes: `CollapsibleTabs` (⤢ maximize / ▾ collapse, double-click a tab, `HotkeyAction.TOGGLE_DETAILS` Ctrl+Alt+D);
   sidebars collapse to a 28 px strip (`StableSidebarSplitPane`; `rememberWidth(key)` keeps the dragged width in the FormDialogs size store,
   Session Handler list 300 px by default).
@@ -699,15 +700,17 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   (centred block, guidance ≤ 620 px).
 - Overlays: `Drawer.open(anchor, Spec)` → `Handle` inside the root `OverlayHost` (one drawer on screen, one stash per key aside, hidden while another
   root tab is shown unless `Spec.global`, Esc/Close run the close veto). Nav: category titles are muted with a rule, items indented with hover; badges are coloured by text (`Drawer.badgeTone`: error red, warning amber, on/OK green). Record editors use `ui.access.RecordDrawer` (Auth Provider/Profile:
-  save on close, Ctrl+S `DRAWER_SAVE` via `Spec.onSave` (works wherever the focus is in the drawer, header included), invalid → "Discard and close / Keep editing"); Access setup uses `AccessDrawers`.
+  save on close, Ctrl+S `DRAWER_SAVE` via `Spec.onSave` (works wherever the focus is in the drawer, header included), invalid → "Discard / Keep editing"); Access setup uses `AccessDrawers` (unsaved record: Save · Discard · Keep editing).
   Flowise ⚙ Flow settings opens as a drawer (`showFlowSettings`); the Flowise request template stays read-only (steps come
   from capture, `AddStepActions` paste raw / Proxy history). Flowise toolbar = `ui.flowise.FlowToolbar`.
 - **One save model for drawer content**: a view with an explicit save implements `ui.component.UnsavedChanges`
   (`hasUnsavedChanges()` side-effect free, polled every 500 ms while shown: read open cells with `AccessTables.liveValue`, half-typed
   numbers with `UnsavedChanges.typing`; `saveChanges()` = its Save). `Drawer` then
   stashes instead of closing on click-outside/Esc, shows a "Not saved" header pill and binds `DRAWER_SAVE` (Ctrl+S) to
-  `saveChanges()` (action enabled only while something is unsaved). Global Retry adopts it; a new drawer view never adds
-  its own Ctrl+S or pill. `OverlayHost.disposeAll` (unload, via `CorestraRootPanel.closeDrawers`) closes every drawer unasked.
+  `saveChanges()` (action enabled only while something is unsaved). Global Retry, Watch and Shadow settings adopt it, with a `SaveBar`
+  (`refreshWhileShown` = 500 ms refresh only while shown); a new drawer view never adds its own Ctrl+S, pill or "Saved" toast. ✕/Close calls
+  `confirmLeave()` (Save · Discard · Keep editing); `Spec.draft(key, dirty, question, close, keep)` = own button verbs. `UnsavedChanges.show(spinner, value)`
+  also replaces typed text. Toasts stay above the drawer footer. `OverlayHost.disposeAll` (unload, via `CorestraRootPanel.closeDrawers`) closes every drawer unasked.
 - Watch view (rail, `ui.watch.WatchPanel`): `SegmentedControl` Board | Configure (no watch = `EmptyStateCard` "+ New watch" →
   Configure). Configure = `RecordTabs` (one tab per watch, order = match order) over the definition editor. Board =
   `WatchBoard` rows built by the pure `WatchBoardModel` from the History (no polling of its own; ▶ / ⟳ drive the console of the
