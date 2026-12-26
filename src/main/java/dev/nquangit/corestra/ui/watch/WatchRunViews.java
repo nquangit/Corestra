@@ -26,6 +26,7 @@ import java.awt.Color;
 import java.awt.Component;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.FontMetrics;
 import java.awt.Toolkit;
 import java.awt.datatransfer.StringSelection;
 import java.util.ArrayList;
@@ -37,11 +38,11 @@ import java.util.List;
  */
 final class WatchRunViews {
     private final RunModel runModel = new RunModel();
-    private final JTable runTable = new JTable(runModel);
+    private final JTable runTable = EmptyHint.table(runModel, "");
     private final JPanel runHeader = new JPanel(new WrapLayout(FlowLayout.LEFT, 4, 2));
     private final JPanel runPanel = new JPanel(new BorderLayout(2, 2));
     private final LedgerModel ledgerModel = new LedgerModel();
-    private final JTable ledgerTable = new JTable(ledgerModel);
+    private final JTable ledgerTable = EmptyHint.table(ledgerModel, "");
     private final JCheckBox hideUnchanged = new JCheckBox("Hide unchanged columns", true);
     private final JPanel ledgerPanel = new JPanel(new BorderLayout(2, 2));
     private WatchDefinition watch;
@@ -127,6 +128,7 @@ final class WatchRunViews {
         } else {
             WatchRuns.RunTable table = WatchRuns.runTable(watch, entry);
             runModel.set(table);
+            fit(runTable, 0);
             JLabel title = new JLabel(table.request() + (table.sender().isEmpty() ? "" : " · from ➜ " + table.sender())
                     + " · " + table.time());
             title.setFont(title.getFont().deriveFont(Font.BOLD));
@@ -144,11 +146,24 @@ final class WatchRunViews {
 
     private void refreshLedger() {
         ledgerModel.set(watch == null ? null : WatchRuns.ledger(watch, timeline, hideUnchanged.isSelected()));
-        int[] widths = {64, 200, 70, 300}; // Time, Request, From, Parameters; change columns keep the default
-        for (int c = 0; c < Math.min(widths.length, ledgerTable.getColumnCount()); c++) {
-            ledgerTable.getColumnModel().getColumn(c).setPreferredWidth(widths[c]);
+        fit(ledgerTable, LedgerModel.FIXED);
+    }
+
+    /**
+     * Columns as wide as their title and values: "x before" and "x after" differ only at the end. The first {@code texts}
+     * columns (request, parameters) stay short so that the changes beside them are in sight.
+     */
+    private static void fit(JTable table, int texts) {
+        FontMetrics metrics = table.getFontMetrics(table.getFont());
+        for (int c = 0; c < table.getColumnCount(); c++) {
+            int width = metrics.stringWidth(table.getColumnName(c)) + 14; // room for the sort arrow
+            for (int r = 0; r < table.getRowCount(); r++) {
+                width = Math.max(width, metrics.stringWidth(String.valueOf(table.getValueAt(r, c))) * 11 / 10); // changed values are bold
+            }
+            int fitted = Math.min(width, c < texts ? 140 : 260) + 14;
+            table.getColumnModel().getColumn(c).setMinWidth(fitted);
+            table.getColumnModel().getColumn(c).setPreferredWidth(fitted);
         }
-        if (ledgerTable.getColumnCount() > 0) ledgerTable.getColumnModel().getColumn(0).setMaxWidth(90);
     }
 
     private void copyCsv() {

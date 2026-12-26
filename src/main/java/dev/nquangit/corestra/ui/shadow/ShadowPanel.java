@@ -13,19 +13,22 @@ import dev.nquangit.corestra.shadow.ShadowEngine;
 import dev.nquangit.corestra.shadow.ShadowStore;
 import dev.nquangit.corestra.ui.component.ChooserPopup;
 import dev.nquangit.corestra.ui.component.EmptyHint;
+import dev.nquangit.corestra.ui.component.FilterField;
+import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.SegmentedControl;
 import dev.nquangit.corestra.ui.component.StatusPill;
 import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.component.SwitchBox;
-import dev.nquangit.corestra.ui.component.Toast;
 import dev.nquangit.corestra.ui.component.UiPalette;
 import dev.nquangit.corestra.ui.component.UnsavedChanges;
+import dev.nquangit.corestra.ui.component.WrapLayout;
 
 import javax.swing.*;
 import javax.swing.table.AbstractTableModel;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.TableCellRenderer;
+import javax.swing.table.TableColumn;
 import java.awt.*;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -74,7 +77,7 @@ public final class ShadowPanel extends JPanel implements UnsavedChanges, AutoClo
     private final SegmentedControl<String> mode = new SegmentedControl<>();
     private final CardLayout cards = new CardLayout();
     private final JPanel body = new JPanel(cards);
-    private final JTextField hostFilter = new JTextField(16);
+    private final FilterField hostFilter = new FilterField("Filter hosts", this, text -> refresh());
     private final JComboBox<String> actorFilter = new JComboBox<>();
     private final SegmentedControl<String> resultFilter = new SegmentedControl<String>()
             .addSegment(FILTER_ALL, "All", "All replay results")
@@ -125,7 +128,7 @@ public final class ShadowPanel extends JPanel implements UnsavedChanges, AutoClo
         mode.setSelected(RESULTS);
         mode.addChangeListener(this::showMode);
         JPanel header = new JPanel(new BorderLayout(8, 0));
-        JPanel left = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        JPanel left = new JPanel(new WrapLayout(FlowLayout.LEFT, 8, 4));
         left.add(enabled);
         left.add(pause);
         left.add(stats);
@@ -160,15 +163,9 @@ public final class ShadowPanel extends JPanel implements UnsavedChanges, AutoClo
 
     private JComponent results() {
         hostFilter.setToolTipText("Show rows whose host contains this text");
-        hostFilter.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
-            @Override public void insertUpdate(javax.swing.event.DocumentEvent e) { refresh(); }
-            @Override public void removeUpdate(javax.swing.event.DocumentEvent e) { refresh(); }
-            @Override public void changedUpdate(javax.swing.event.DocumentEvent e) { refresh(); }
-        });
         actorFilter.addActionListener(e -> { if (!fillingFilter) refresh(); });
         resultFilter.addChangeListener(value -> refresh());
-        JPanel filters = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
-        filters.add(new JLabel("Host"));
+        JPanel filters = new JPanel(new WrapLayout(FlowLayout.LEFT, 6, 2));
         filters.add(hostFilter);
         filters.add(new JLabel("Actor"));
         filters.add(actorFilter);
@@ -196,7 +193,9 @@ public final class ShadowPanel extends JPanel implements UnsavedChanges, AutoClo
                 })
                 .remove("Remove", () -> {
                     ShadowStore.Row row = selected();
-                    if (row != null) store.remove(row.id());
+                    if (row != null && MessageDialogs.confirm(this, "Remove the replays of " + row.method() + " " + row.url()
+                            + "? Their requests and responses are only kept in memory: they cannot be brought back.",
+                            "Remove replays", "Remove", "Keep")) store.remove(row.id());
                 })
                 .clearAll("rows", model::getRowCount, store::clear)
                 .install();
@@ -245,8 +244,8 @@ public final class ShadowPanel extends JPanel implements UnsavedChanges, AutoClo
         ShadowConfig current = load.get();
         if (on && current.actors().isEmpty()) {
             enabled.setSelected(false);
-            Toast.warn(this, "Switch at least one actor on in Settings first");
             mode.setSelected(SETTINGS);
+            settings.showError("Shadow replay is still off: switch at least one actor on first.");
             return;
         }
         save.accept(current.withEnabled(on));
@@ -286,7 +285,7 @@ public final class ShadowPanel extends JPanel implements UnsavedChanges, AutoClo
             model.columnNames(columnActors.stream().map(id -> names.getOrDefault(id, "(deleted profile)")).toList());
         }
         ShadowStore.Row keep = selected();
-        String host = hostFilter.getText().strip().toLowerCase(Locale.ROOT);
+        String host = hostFilter.filter();
         int actorIndex = actorFilter.getSelectedIndex() - 1;
         String actor = actorIndex >= 0 && actorIndex < columnActors.size() ? columnActors.get(actorIndex) : null;
         List<ShadowStore.Row> shown = new ArrayList<>();
@@ -401,6 +400,17 @@ public final class ShadowPanel extends JPanel implements UnsavedChanges, AutoClo
     }
 
     @Override
+    public boolean confirmLeave() {
+        if (!settings.dirty()) return true;
+        String[] options = {"Save", "Discard", "Keep editing"};
+        int choice = MessageDialogs.showOptionDialog(this, "The Shadow settings have unsaved changes.", "Shadow",
+                JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, options, options[2]);
+        if (choice == 0) return saveChanges();
+        if (choice == 1) settings.reload();
+        return choice == 1;
+    }
+
+    @Override
     public void close() {
         statsTimer.stop();
     }
@@ -427,9 +437,14 @@ public final class ShadowPanel extends JPanel implements UnsavedChanges, AutoClo
             actorColumns = List.copyOf(names);
             fireTableStructureChanged();
             if (table.getColumnModel().getColumnCount() >= FIXED_COLUMNS) {
-                table.getColumnModel().getColumn(0).setPreferredWidth(40);
-                table.getColumnModel().getColumn(1).setPreferredWidth(60);
-                table.getColumnModel().getColumn(2).setPreferredWidth(360);
+                FontMetrics font = table.getFontMetrics(table.getFont());
+                int[] wanted = {font.stringWidth("0000"), font.stringWidth("OPTIONS"), 170, font.stringWidth("403 · 00000")};
+                for (int column = 0; column < table.getColumnModel().getColumnCount(); column++) { // never cut what is compared
+                    TableColumn shown = table.getColumnModel().getColumn(column);
+                    int width = (column < FIXED_COLUMNS ? wanted[column] : font.stringWidth("≠ 403 · 00000") + 18) + 12;
+                    shown.setMinWidth(width);
+                    shown.setPreferredWidth(width);
+                }
             }
         }
 

@@ -24,10 +24,13 @@ public final class WrapLayout extends FlowLayout {
     }
 
     private int answeredHeight, refitWidth;
+    /** Parents were told different heights: one further up may have kept the older, larger one. */
+    private boolean answersDiffer;
 
     @Override
     public Dimension preferredLayoutSize(Container target) {
         Dimension size = layoutSize(target, true);
+        answersDiffer |= answeredHeight != 0 && answeredHeight != size.height;
         answeredHeight = size.height;
         return size;
     }
@@ -39,7 +42,9 @@ public final class WrapLayout extends FlowLayout {
         int width = target.getWidth();
         if (width == refitWidth || !(target instanceof JComponent component)) return;
         refitWidth = width;
-        if (layoutSize(target, true).height != answeredHeight) SwingUtilities.invokeLater(component::revalidate);
+        boolean stale = answersDiffer || layoutSize(target, true).height != answeredHeight;
+        answersDiffer = false;
+        if (stale) SwingUtilities.invokeLater(component::revalidate);
     }
 
     @Override

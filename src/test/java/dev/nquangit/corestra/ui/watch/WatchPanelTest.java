@@ -292,12 +292,46 @@ class WatchPanelTest {
     }
 
     @Test
+    void theSaveBarFollowsTheEditAndLeavingItOffersSaveDiscardOrKeepEditing() throws Exception {
+        WatchRepository repository = new WatchRepository();
+        repository.save(List.of(WatchConfigFixtures.fullWatch("w1"), WatchConfigFixtures.fullWatch("w2")));
+        onEdt(() -> {
+            WatchPanel panel = new WatchPanel(repository, null, null);
+            assertEquals("Saved", panel.saveBar().stateText());
+            String[] answer = {"Keep editing"};
+            panel.setAsk((message, options) -> {
+                assertEquals(List.of("Save", "Discard", "Keep editing"), List.of(options));
+                return List.of(options).indexOf(answer[0]);
+            });
+            panel.nameField().setText("Renamed");
+            assertFalse(panel.selectWatch("w2"));
+            assertEquals("Renamed", panel.nameField().getText());
+            assertFalse(panel.confirmLeave(), "the drawer stays open");
+            answer[0] = "Save";
+            assertTrue(panel.selectWatch("w2"));
+            assertEquals("Renamed", repository.find("w1").orElseThrow().name());
+            assertEquals("w2", panel.currentDefinition().id());
+
+            var settleMax = numberField(panel, 9_000);
+            settleMax.setText("-5");
+            assertFalse(panel.saveChanges());
+            assertTrue(panel.saveBar().stateText().contains("message above"), panel.saveBar().stateText());
+            assertFalse(panel.confirmLeave(), "Save was refused: the edit stays on screen");
+            answer[0] = "Discard";
+            assertTrue(panel.confirmLeave());
+            assertFalse(panel.hasUnsavedChanges());
+            assertEquals("", panel.messageText());
+            panel.close();
+        });
+    }
+
+    @Test
     void anOpenCellIsNotWrittenIntoTheNextWatch() throws Exception {
         WatchRepository repository = new WatchRepository();
         repository.save(List.of(WatchConfigFixtures.fullWatch("w1"), WatchConfigFixtures.fullWatch("w2")));
         onEdt(() -> {
             WatchPanel panel = new WatchPanel(repository, null, null);
-            panel.setConfirm(message -> true); // discard
+            panel.setAsk((message, options) -> List.of(options).indexOf("Discard"));
             javax.swing.JTable observations = table(panel, "Source");
             typeInCell(observations, 0, 0, "typed in w1");
             var settleMax = numberField(panel, 9_000);

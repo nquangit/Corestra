@@ -4,6 +4,8 @@ import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.diagnostics.CorestraLog;
 import dev.nquangit.corestra.diagnostics.CorestraLog.Level;
 import dev.nquangit.corestra.ui.component.EmptyHint;
+import dev.nquangit.corestra.ui.component.FilterField;
+import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.SegmentedControl;
 import dev.nquangit.corestra.ui.component.StatusPill;
 import dev.nquangit.corestra.ui.component.MenuGroup;
@@ -40,8 +42,6 @@ import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
 import javax.swing.Timer;
-import javax.swing.event.DocumentEvent;
-import javax.swing.event.DocumentListener;
 import javax.swing.table.AbstractTableModel;
 
 /**
@@ -68,7 +68,7 @@ public final class LogPanel extends JPanel implements AutoCloseable {
             .addSegment(Level.INFO, "Info+", "Show info, warnings and errors (hide debug)");
     private final StyledButton recordButton = StyledButton.icon("⚙", "");
     private final JComboBox<Object> areaFilter = new JComboBox<>();
-    private final JTextField search = new JTextField(18);
+    private final FilterField search = new FilterField("Filter text", this, text -> refresh());
     private final JButton traceChip = StyledButton.neutral("");
     private final JTextArea detail = new JTextArea();
     private final JLabel countLabel = new JLabel();
@@ -126,11 +126,6 @@ public final class LogPanel extends JPanel implements AutoCloseable {
         for (CorestraLog.Area area : CorestraLog.Area.values()) areaFilter.addItem(area);
         areaFilter.addActionListener(event -> refresh());
         search.setToolTipText("Filter by text in source, message, details or trace");
-        search.getDocument().addDocumentListener(new DocumentListener() {
-            @Override public void insertUpdate(DocumentEvent e) { refresh(); }
-            @Override public void removeUpdate(DocumentEvent e) { refresh(); }
-            @Override public void changedUpdate(DocumentEvent e) { refresh(); }
-        });
         traceChip.setToolTipText("Showing one trace; click to show every entry again");
         traceChip.setVisible(false);
         traceChip.addActionListener(event -> setTraceFilter(""));
@@ -144,13 +139,15 @@ public final class LogPanel extends JPanel implements AutoCloseable {
         });
         StyledButton clear = StyledButton.danger("Clear");
         clear.setToolTipText("Remove every entry (the log is never saved with the project)");
-        clear.addActionListener(event -> log.clear());
+        clear.addActionListener(event -> {
+            if (MessageDialogs.confirm(this, "Remove every log entry? They are kept in memory only and cannot be brought back.",
+                    "Clear the log", "Clear the log", "Keep")) log.clear();
+        });
 
         JPanel toolbar = new JPanel(new WrapLayout(FlowLayout.LEFT, 6, 3)); // wraps instead of clipping on narrow windows
         toolbar.add(showLevel);
-        toolbar.add(new JLabel("Area:"));
+        toolbar.add(new JLabel("Area"));
         toolbar.add(areaFilter);
-        toolbar.add(new JLabel("Search:"));
         toolbar.add(search);
         toolbar.add(traceChip);
         toolbar.add(copyTrace);
@@ -163,8 +160,13 @@ public final class LogPanel extends JPanel implements AutoCloseable {
         table.getSelectionModel().addListSelectionListener(event -> {
             if (!event.getValueIsAdjusting()) showDetail();
         });
-        int[] widths = {90, 70, 100, 180, 545, 60, 40};
-        for (int i = 0; i < widths.length; i++) table.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
+        java.awt.FontMetrics font = table.getFontMetrics(table.getFont());
+        int[] least = {font.stringWidth("00:00:00.000") + 14, font.stringWidth("ERROR") + 30, 80, 100, 220, 60, 36}; // time and level never cut
+        int[] widths = {least[0], least[1], 100, 180, 545, 60, 40};
+        for (int i = 0; i < widths.length; i++) {
+            table.getColumnModel().getColumn(i).setMinWidth(least[i]);
+            table.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
+        }
         table.getColumnModel().getColumn(LEVEL_COLUMN).setCellRenderer(StatusPill.renderer(LogPanel::tone, value -> value.toString()));
         rowActions = RowActions.on(table)
                 .item("Show trace", this::showSelectedTrace).group(MenuGroup.EDIT)
@@ -300,7 +302,7 @@ public final class LogPanel extends JPanel implements AutoCloseable {
         CorestraLog.Entry selected = selectedEntry();
         Object area = areaFilter.getSelectedItem();
         Object shown = showLevel.getSelected();
-        String needle = search.getText().strip().toLowerCase(Locale.ROOT);
+        String needle = search.filter();
         List<CorestraLog.Entry> all = log.snapshot();
         List<CorestraLog.Entry> rows = new ArrayList<>();
         java.util.Map<CorestraLog.Entry, String> text = new java.util.IdentityHashMap<>();

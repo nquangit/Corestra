@@ -10,9 +10,11 @@ import javax.swing.BoxLayout;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.Timer;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.event.ActionEvent;
+import java.awt.event.HierarchyEvent;
 
 /** Bottom bar of an explicitly saved form: state at the left, Revert and Save at the right, Ctrl+S in {@code scope}. */
 public final class SaveBar extends JPanel {
@@ -42,6 +44,18 @@ public final class SaveBar extends JPanel {
             @Override public boolean isEnabled() { return save.isEnabled(); }
         });
         saved("Saved");
+    }
+
+    /** Runs {@code refresh} every half second while the bar is on screen, for forms whose edits have no single event. */
+    public void refreshWhileShown(Runnable refresh) {
+        Timer timer = new Timer(500, event -> refresh.run());
+        addHierarchyListener(event -> {
+            if ((event.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) == 0) return;
+            if (isShowing()) {
+                refresh.run();
+                timer.start();
+            } else timer.stop();
+        });
     }
 
     public void saved(String text) {
