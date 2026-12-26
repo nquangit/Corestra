@@ -73,10 +73,11 @@ class StepListTimelineTest {
         SwingUtilities.invokeAndWait(() -> {
             StepListPanel list = new StepListPanel(controller);
             list.addNotify(); // validate() only lays out what has a peer
-            list.setSize(320, 150); // about two rows
+            list.setSize(320, 100); // the first two rows at most, never "c"
             layoutTree(list);
             javax.swing.JViewport view = all(list, javax.swing.JViewport.class).getFirst();
             list.setExecutionStatuses("A", Map.of("a", status(ManualRunProgress.State.RUNNING, 0)));
+            list.setExecutionStatuses("A", Map.of("a", status(ManualRunProgress.State.COMPLETED, 200))); // an event of its own, as in a real run
             list.setExecutionStatuses("A", Map.of("a", status(ManualRunProgress.State.COMPLETED, 200), "d", status(ManualRunProgress.State.RUNNING, 0)));
             assertTrue(view.getViewPosition().y > 0, "follows the running step");
             view.setViewPosition(new java.awt.Point(0, 0)); // the user looks at the first step

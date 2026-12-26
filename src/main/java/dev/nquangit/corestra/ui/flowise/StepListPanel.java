@@ -317,6 +317,7 @@ public final class StepListPanel extends JPanel {
     private boolean followedOnScreen() {
         var active = controller.activeFlow();
         if (followedStepId == null || active == null) return true;
+        listContainer.validate(); // its row was just replaced by "completed": without a layout it would seem scrolled away
         for (int i = 0; i < active.steps().size() && i < listContainer.getComponentCount(); i++) {
             if (active.steps().get(i).id().equals(followedStepId)) {
                 return listContainer.getVisibleRect().intersects(listContainer.getComponent(i).getBounds());
