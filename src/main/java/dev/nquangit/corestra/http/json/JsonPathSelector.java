@@ -47,7 +47,7 @@ public final class JsonPathSelector {
             .jsonProvider(new JacksonJsonNodeJsonProvider(MAPPER))
             .mappingProvider(new JacksonMappingProvider(MAPPER)).build();
     private static final Configuration PATHS = JAYWAY.addOptions(Option.AS_PATH_LIST, Option.SUPPRESS_EXCEPTIONS);
-    private static final Pattern NORMALIZED_STEP = Pattern.compile("\\['((?:[^'\\\\]|\\\\.)*)'\\]|\\[(\\d+)\\]");
+    private static final Pattern NORMALIZED_STEP = Pattern.compile("\\['((?:[^'\\\\]|\\\\.)*+)'\\]|\\[(\\d+)\\]");
 
     /** Where a JSONPath match lives: its container and field name, or array index (field null). */
     public record Location(JsonNode parent, String field, int index) { }

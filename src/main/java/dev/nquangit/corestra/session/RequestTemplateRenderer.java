@@ -26,9 +26,9 @@ public final class RequestTemplateRenderer {
             "\\{\\{\\s*(totp:)?((?:auth|session|credentials|data|runtime)\\.[A-Za-z0-9_.-]+)\\s*(\\|[^{}]*)?\\}\\}");
     /** Named profiles, filled from {@link dev.nquangit.corestra.http.transform.ProfileValues} whatever the session. */
     private static final Pattern PROFILE = Pattern.compile("\\{\\{\\s*(totp:)?(profile\\.[^\\s|{}]+)\\s*(\\|[^{}]*)?\\}\\}");
-    /** Any of ours, as a browser or form writes it: {@code %7B%7Bprofile.alice.auth.token%7D%7D}. */
+    /** Any of ours, as a browser or form writes it: {@code %7B%7Bprofile.alice.auth.token%7D%7D}. Possessive: a long run must not recurse. */
     private static final Pattern ENCODED = Pattern.compile(
-            "(?i)%7B%7B((?:[a-z0-9_.*+-]|%(?!7[BD])[0-9a-f]{2})+)%7D%7D");
+            "(?i)%7B%7B((?:[a-z0-9_.*+-]|%(?!7[BD])[0-9a-f]{2})++)%7D%7D");
     /** Both kinds in one pass, so an inserted value is never read as a placeholder itself; a key may hold spaces and accents. */
     private static final Pattern ANY = Pattern.compile(
             "\\{\\{\\s*(totp:)?((?:auth|session|credentials|data|runtime|profile)\\.[^|{}]++)(\\|[^{}]*)?\\}\\}");

@@ -181,7 +181,7 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
             log.record(new SessionDecisions.Decision(0, clock.millis(), request.messageId(),
                     request.toolSource().toolType().toolName(), request.method() + " " + requestPath(request),
                     request.httpService() == null ? "" : request.httpService().host(), profile, selected, pending.why,
-                    outcome, pending.rules, pending.skipped, null,
+                    outcome, pending.rules, kind == RequestAction.CONTINUE ? pending.skipped : List.of(), null,
                     kind == RequestAction.CONTINUE ? SessionDecisions.capped(() -> action.request().toByteArray()) : null,
                     pending.response == null ? null : SessionDecisions.capped(pending.response::toByteArray),
                     pending.response == null ? 0 : statusOf(pending.response)));

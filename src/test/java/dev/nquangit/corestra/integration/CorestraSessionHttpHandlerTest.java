@@ -627,6 +627,10 @@ class CorestraSessionHttpHandlerTest {
         assertEquals("/api?a=old&b=%7B%7Bruntime.uuid%7D%7D", handler.handleHttpRequestToBeSent(request(345, typed, List.of())).request().path());
         assertEquals(typed, handler.handleHttpRequestToBeSent(request(346, typed, List.of(), ToolType.REPEATER)).request().path());
 
+        // An opening nothing closes, long enough to overflow the stack of a recursive pattern.
+        String open = "/api?a=%7B%7B" + "a".repeat(200_000);
+        assertEquals(open, handler.handleHttpRequestToBeSent(request(348, open, List.of())).request().path());
+
         // {{profile.…}} left as written is listed next to the session's own.
         handler.handleHttpRequestToBeSent(request(347, "/api", List.of(header("X-P", "{{profile.nobody.auth.token}}"), header("X-Id", "{{runtime.uuid}}"))));
         assertEquals(List.of("{{profile.nobody.auth.token}} sent as written: Profile variables are off in Proxy",
