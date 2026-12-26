@@ -66,11 +66,11 @@ public class StatusPill extends JComponent {
         repaint();
     }
 
-    /** Bold and one point smaller than the component font. */
+    /** Plain (its colour already stands out) and one point smaller than the component font. */
     private Font pillFont() {
         Font font = getFont();
         if (font == null) font = UIManager.getFont("Label.font");
-        return font == null ? null : font.deriveFont(Font.BOLD, Math.max(9f, font.getSize2D() - 1f));
+        return font == null ? null : font.deriveFont(Font.PLAIN, Math.max(9f, font.getSize2D() - 1f));
     }
 
     @Override

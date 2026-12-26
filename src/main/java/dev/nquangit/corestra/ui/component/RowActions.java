@@ -248,6 +248,13 @@ public final class RowActions {
         return this;
     }
 
+    /** Adds the undo of the last removal ("Undo: Deleted 3 rules", Ctrl+Z), shown while there is one. */
+    public RowActions undo(UndoSlot slot) {
+        Runnable run = () -> { if (slot.available()) slot.run(); };
+        return add("Undo", dev.nquangit.corestra.actions.HotkeyAction.UNDO_REMOVE, run).group(MenuGroup.EDIT)
+                .shownAs(slot::label).hiddenWhen(() -> !slot.available());
+    }
+
     /** Asks before clearing; replaceable in tests. */
     java.util.function.Predicate<String> confirmClear = this::askClear;
 
@@ -275,6 +282,10 @@ public final class RowActions {
         if (edit != null) bindKey(KeyEvent.VK_ENTER, "corestra.rowEdit", edit);
         if (remove != null) bindKey(KeyEvent.VK_DELETE, "corestra.rowRemove", remove);
         for (Item item : keyed) bindKey(item, "corestra.row." + item.label());
+        for (KeyStroke key : new KeyStroke[]{KeyStroke.getKeyStroke(KeyEvent.VK_F10, InputEvent.SHIFT_DOWN_MASK), KeyStroke.getKeyStroke(KeyEvent.VK_CONTEXT_MENU, 0)}) {
+            bindKey(key, "corestra.rowMenu", this::showMenuAtSelection, false);
+        }
+        if (items.stream().anyMatch(Item::needsSelection)) installMore();
         if (copy != null) {
             // The look and feel maps Ctrl+C / Cmd+C / COPY to "copy" and Ctrl+X / Shift+Delete / CUT to "cut";
             // replacing both keeps raw (possibly secret) cells off the clipboard.
@@ -288,6 +299,25 @@ public final class RowActions {
         return this;
     }
 
+    private void installMore() {
+        StyledButton[] more = new StyledButton[1];
+        more[0] = RowMore.install(target, row -> {
+            if (!isSelected.test(row)) select.accept(row);
+            JPopupMenu menu = isSelected.test(row) ? menu() : new JPopupMenu();
+            if (menu.getComponentCount() > 0) menu.show(more[0], 0, more[0].getHeight());
+        });
+    }
+
+    private void showMenuAtSelection() {
+        JPopupMenu menu = menu();
+        if (menu.getComponentCount() == 0) return;
+        java.awt.Rectangle seen = target.getVisibleRect();
+        java.awt.Rectangle row = null;
+        if (target instanceof JTable table && table.getSelectedRow() >= 0) row = table.getCellRect(table.getSelectedRow(), 0, true);
+        if (target instanceof JList<?> list && list.getSelectedIndex() >= 0) row = list.getCellBounds(list.getSelectedIndex(), list.getSelectedIndex());
+        menu.show(target, seen.x + 8, row == null ? seen.y : row.y + row.height);
+    }
+
     /**
      * A {@link TableHeaderBar} titled {@code title} for this table or list: "+" runs the first add action (a
      * {@link MenuGroup#CREATE} item that needs no selection), "⋯" opens the same menu as a right-click.
@@ -299,8 +329,15 @@ public final class RowActions {
         Runnable runAdd = add == null ? null : () -> {
             if (target.isEnabled()) add.action().run();
         };
-        return new TableHeaderBar(title, add == null ? null : add.label(), runAdd,
+        TableHeaderBar bar = new TableHeaderBar(title, add == null ? null : add.label(), runAdd,
                 () -> items.isEmpty() || !target.isEnabled() ? new JPopupMenu() : menu());
+        Runnable count = () -> {
+            int rows = selectedModelRows.get().length;
+            bar.setNote(rows > 1 ? rows + " selected" : "");
+        };
+        if (target instanceof JTable table) table.getSelectionModel().addListSelectionListener(event -> count.run());
+        if (target instanceof JList<?> list) list.addListSelectionListener(event -> count.run());
+        return bar;
     }
 
     /** Builds the context menu as it would appear with the current selection. */

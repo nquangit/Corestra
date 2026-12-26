@@ -92,7 +92,7 @@ final class ProfileRows {
     }
 
     /** Selection model that walks past group headers instead of selecting them. */
-    static final class SelectionModel extends DefaultListSelectionModel {
+    static final class SelectionModel extends DefaultListSelectionModel implements dev.nquangit.corestra.ui.component.RowMore.Headings {
         private final ListModel<?> model;
 
         SelectionModel(ListModel<?> model) {
@@ -109,6 +109,11 @@ final class ProfileRows {
         @Override
         public void addSelectionInterval(int index0, int index1) {
             setSelectionInterval(index0, index1);
+        }
+
+        @Override
+        public boolean heading(int index) {
+            return !(model.getElementAt(index) instanceof AuthProfile);
         }
 
         private int selectable(int requested) {

@@ -50,7 +50,7 @@ final class ToastStack<T> {
 
     /** How long a toast stays: errors and toasts with an action (e.g. Undo) stay longer. */
     static int visibleMillis(UiPalette.Tone tone, boolean hasAction) {
-        if (hasAction) return 6000;
+        if (hasAction) return 8000;
         return tone == UiPalette.Tone.BAD || tone == UiPalette.Tone.WARN ? 4500 : 2500;
     }
 }

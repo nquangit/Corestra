@@ -1,0 +1,98 @@
+package dev.nquangit.corestra.ui.component;
+
+import org.junit.jupiter.api.Test;
+
+import javax.swing.JCheckBox;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import java.awt.Component;
+import java.awt.Container;
+import java.awt.FontMetrics;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.IntStream;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** FilterField, CheckList, SaveBar and PathText. */
+class ListPartsTest {
+    @Test
+    void selectAllActsOnTheRowsShownAndKeepsHiddenTicks() {
+        List<String> items = IntStream.range(0, 20).mapToObj(i -> "Item " + i).toList();
+        List<List<String>> heard = new ArrayList<>();
+        CheckList<String> list = new CheckList<>(items, List.of("Item 3"), item -> item, heard::add);
+        JCheckBox all = find(list, JCheckBox.class);
+        assertEquals("Select all 20", all.getText());
+
+        list.filter().setText("item 1"); // 1, 10..19
+        assertEquals("Select 11 shown", all.getText());
+        all.doClick(0);
+        assertEquals("Clear 11 shown", all.getText());
+        assertEquals(12, list.ticked().size());
+        assertTrue(list.ticked().contains("Item 3"), "a hidden tick stays");
+        assertEquals("Item 1", list.ticked().getFirst(), "list order");
+        assertEquals("11 of 20", list.filter().countText());
+        all.doClick(0);
+        assertEquals(List.of("Item 3"), list.ticked());
+        assertEquals(List.of("Item 3"), heard.getLast());
+    }
+
+    @Test
+    void aShortListHasNoFilter() {
+        assertEquals(null, new CheckList<>(List.of("a", "b"), List.of(), item -> item, ticked -> { }).filter());
+    }
+
+    @Test
+    void escapeClearsTheFilterFirst() {
+        List<String> heard = new ArrayList<>();
+        FilterField filter = new FilterField("Filter", new JPanel(), heard::add);
+        filter.setText("  AbC ");
+        assertEquals("abc", heard.getLast());
+        filter.getActionMap().get("corestra.filterEscape").actionPerformed(null);
+        assertEquals("", filter.getText());
+        assertEquals("", heard.getLast());
+    }
+
+    @Test
+    void saveWorksOnlyWhileSomethingIsUnsavedAlsoWhenInvalid() {
+        JPanel form = new JPanel();
+        AtomicInteger saves = new AtomicInteger();
+        SaveBar bar = new SaveBar(form, () -> { }, saves::incrementAndGet);
+        javax.swing.Action key = form.getActionMap().get("corestra.save");
+        assertFalse(key.isEnabled());
+        bar.edited("Not saved: Name");
+        assertTrue(key.isEnabled());
+        bar.invalid("Not saved: TTL is not a number");
+        assertTrue(key.isEnabled());
+        key.actionPerformed(null);
+        assertEquals(1, saves.get());
+        bar.saved("Saved");
+        assertFalse(key.isEnabled());
+        assertEquals("Saved", bar.stateText());
+    }
+
+    @Test
+    void aLongPathLosesItsMiddle() {
+        FontMetrics metrics = new JLabel().getFontMetrics(new java.awt.Font("Dialog", java.awt.Font.PLAIN, 12));
+        String path = "/api/v2/accounts/4411/orders/88214/vouchers";
+        assertEquals(path, PathText.middle(metrics, path, 2000));
+        String cut = PathText.middle(metrics, path, 150);
+        assertTrue(cut.startsWith("/a") && cut.contains("…") && cut.endsWith("/vouchers"), cut);
+        assertTrue(metrics.stringWidth(cut) <= 150);
+        assertEquals("…", PathText.middle(metrics, path, 3));
+    }
+
+    private static <T extends Component> T find(Container root, Class<T> type) {
+        for (Component child : root.getComponents()) {
+            if (type.isInstance(child)) return type.cast(child);
+            if (child instanceof Container container) {
+                T found = find(container, type);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+}
