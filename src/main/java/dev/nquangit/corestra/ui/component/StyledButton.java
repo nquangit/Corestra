@@ -23,6 +23,7 @@ import java.awt.RenderingHints;
  *   <li>{@link #primary(String)}: filled Burp orange, white bold text. The one main action of a screen.</li>
  *   <li>{@link #neutral(String)}: hairline border on the field background. Text is plain: only the main action is bold.</li>
  *   <li>{@link #danger(String)}: like neutral with red text (border too on hover); only for loss of data.</li>
+ *   <li>{@link #confirmDanger(String)}: filled red, the button of a question that goes ahead with the loss.</li>
  *   <li>{@link #ghost(String)}: no border until hovered (toolbar and inline actions).</li>
  *   <li>{@link #icon(String, String)}: square button showing one glyph, no border until hovered; the tooltip is its accessible name.</li>
  *   <li>{@link #chip(String)}: a setting that is not at its default, said next to the action it changes; a click opens its choice.</li>
@@ -30,7 +31,7 @@ import java.awt.RenderingHints;
  * Height follows the font (about 24 px at Burp's default font).
  */
 public final class StyledButton extends JButton {
-    private enum Kind { PRIMARY, NEUTRAL, DANGER, GHOST, ICON, CHIP }
+    private enum Kind { PRIMARY, CONFIRM_DANGER, NEUTRAL, DANGER, GHOST, ICON, CHIP }
 
     private static final int ARC = 8; // diameter: radius 4 px
 
@@ -75,6 +76,9 @@ public final class StyledButton extends JButton {
     /** Red text, red border on hover: destructive actions such as Delete. */
     public static StyledButton danger(String text)  { return new StyledButton(text, Kind.DANGER); }
 
+    /** Filled red: goes ahead with a loss of data in {@link MessageDialogs#confirm}. */
+    static StyledButton confirmDanger(String text) { return new StyledButton(text, Kind.CONFIRM_DANGER); }
+
     /** Bordered: every other action. */
     public static StyledButton neutral(String text) { return new StyledButton(text, Kind.NEUTRAL); }
 
@@ -98,25 +102,29 @@ public final class StyledButton extends JButton {
     @Override
     public Color getForeground() {
         if (kind == null) return super.getForeground(); // called from super() before the field is set
-        if (!isEnabled()) return kind == Kind.PRIMARY ? UiPalette.onAccent() : UiPalette.disabled();
+        if (!isEnabled()) return filled() ? UiPalette.onAccent() : UiPalette.disabled();
         return switch (kind) {
-            case PRIMARY -> UiPalette.onAccent();
+            case PRIMARY, CONFIRM_DANGER -> UiPalette.onAccent();
             case DANGER -> UiPalette.Tone.BAD.foreground();
             default -> UiPalette.text();
         };
     }
 
-    /** Only primary text is bold (Burp's button font is bold); derived on read so a font reset on a theme change keeps it. */
+    /** Only text on a filled button is bold (Burp's button font is bold); derived on read so a font reset on a theme change keeps it. */
     @Override
     public Font getFont() {
         Font font = super.getFont();
-        if (font == null || font.isBold() == (kind == Kind.PRIMARY)) return font;
-        int style = kind == Kind.PRIMARY ? font.getStyle() | Font.BOLD : font.getStyle() & ~Font.BOLD;
+        if (font == null || font.isBold() == filled()) return font;
+        int style = filled() ? font.getStyle() | Font.BOLD : font.getStyle() & ~Font.BOLD;
         if (font != styledSource || styled.getStyle() != style) {
             styledSource = font;
             styled = font.deriveFont(style);
         }
         return styled;
+    }
+
+    private boolean filled() {
+        return kind == Kind.PRIMARY || kind == Kind.CONFIRM_DANGER;
     }
 
     @Override
@@ -136,20 +144,21 @@ public final class StyledButton extends JButton {
                 g2.setColor(getBackground());
                 g2.fillRect(0, 0, w, h);
             }
+            int in = 0;
+            if (hasFocus() && enabled) {
+                FocusRing.paint(g2, 0, 0, w, h, arc);
+                in = FocusRing.SPACE;
+                arc = Math.max(0, arc - 2 * in);
+            }
             if (fill != null) {
                 g2.setColor(fill);
-                g2.fillRoundRect(0, 0, w, h, arc, arc);
+                g2.fillRoundRect(in, in, w - 2 * in, h - 2 * in, arc, arc);
             }
             Color border = border(hover, enabled);
             if (border != null) {
                 g2.setColor(border);
                 g2.setStroke(new BasicStroke(1f));
-                g2.drawRoundRect(0, 0, w - 1, h - 1, arc, arc);
-            }
-            if (hasFocus() && enabled) {
-                g2.setColor(kind == Kind.PRIMARY ? UiPalette.onAccent() : UiPalette.selectionBar());
-                g2.setStroke(new BasicStroke(1.5f));
-                g2.drawRoundRect(1, 1, Math.max(0, w - 3), Math.max(0, h - 3), arc, arc);
+                g2.drawRoundRect(in, in, w - 1 - 2 * in, h - 1 - 2 * in, arc, arc);
             }
             paintLabel(g2);
         } finally {
@@ -182,9 +191,12 @@ public final class StyledButton extends JButton {
     }
 
     private Color fill(boolean pressed, boolean hover) {
-        if (kind == Kind.PRIMARY) {
-            Color accent = isEnabled() ? UiPalette.accentFill() : UiTheme.blend(UiPalette.accentFill(), UiPalette.panel(), 0.5f);
-            return pressed ? UiPalette.accentHover().darker() : hover ? UiPalette.accentHover() : accent;
+        if (filled()) {
+            boolean danger = kind == Kind.CONFIRM_DANGER;
+            Color solid = danger ? UiPalette.dangerFill() : UiPalette.accentFill();
+            Color darker = danger ? UiPalette.dangerHover() : UiPalette.accentHover();
+            if (!isEnabled()) return UiTheme.blend(solid, UiPalette.panel(), 0.5f);
+            return pressed ? darker.darker() : hover ? darker : solid;
         }
         boolean bare = baseKind == Kind.GHOST || kind == Kind.ICON;
         Color base = kind == Kind.CHIP ? UiPalette.selectionBackground() : bare ? UiPalette.panel() : UiPalette.surface();
@@ -195,7 +207,7 @@ public final class StyledButton extends JButton {
 
     private Color border(boolean hover, boolean enabled) {
         return switch (kind) {
-            case PRIMARY -> null;
+            case PRIMARY, CONFIRM_DANGER -> null;
             case GHOST, ICON -> hover ? UiPalette.line() : null;
             case CHIP -> UiPalette.selectionBar();
             case DANGER -> hover ? UiPalette.Tone.BAD.foreground() : baseKind == Kind.GHOST ? null : UiPalette.line();

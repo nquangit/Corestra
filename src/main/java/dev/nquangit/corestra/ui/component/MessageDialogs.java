@@ -42,12 +42,32 @@ public final class MessageDialogs {
     }
 
     /**
-     * Asks before something that cannot be taken back. {@code verb} is the button that does it ("Delete 3 rows"),
-     * {@code keep} the one that leaves everything as it is; Enter, Esc and ✕ mean {@code keep}. True = go ahead.
+     * Asks before a loss of data. {@code verb} is the red button that does it ("Delete 3 rows"), {@code keep} the one
+     * that leaves everything as it is; Enter, Esc and ✕ mean {@code keep}. True = go ahead.
      */
     public static boolean confirm(Component parent, Object message, String title, String verb, String keep) {
-        return showOptionDialog(parent, message, title, JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null,
-                new Object[]{verb, keep}, keep) == 0;
+        return choose(parent, message, title, StyledButton.confirmDanger(verb), StyledButton.neutral(keep));
+    }
+
+    /** Like {@link #confirm} for a step that loses no data (sending to the target, copying a secret): no red button. */
+    public static boolean ask(Component parent, Object message, String title, String verb, String keep) {
+        return choose(parent, message, title, StyledButton.neutral(verb), StyledButton.neutral(keep));
+    }
+
+    private static boolean choose(Component parent, Object message, String title, StyledButton go, StyledButton stay) {
+        JOptionPane pane = question(message, go, stay);
+        JDialog dialog = pane.createDialog(parent, title);
+        dialog.setVisible(true);
+        dialog.dispose();
+        return pane.getValue() == go;
+    }
+
+    /** The pane of a question: its value is the button pressed, {@code stay} has the focus. */
+    static JOptionPane question(Object message, StyledButton go, StyledButton stay) {
+        JOptionPane pane = new JOptionPane(fit(message), JOptionPane.WARNING_MESSAGE, JOptionPane.DEFAULT_OPTION, null,
+                new Object[]{go, stay}, stay);
+        for (StyledButton button : new StyledButton[]{go, stay}) button.addActionListener(event -> pane.setValue(button));
+        return pane;
     }
 
     public static int showOptionDialog(Component parent, Object message, String title, int optionType, int messageType,

@@ -79,7 +79,7 @@ mở thành panel đè lên bên phải tab thay vì dialog (hiện đủ độ 
 
 ## Flowise: step, rule và trạng thái chạy
 
-- Một thanh công cụ: **Run flow**, **Run step**, **Run from here**, rồi trạng thái chạy. Menu **⋯** có **Render**, **Strict**, **Context**
+- Một thanh công cụ: **Run flow**, **Run step** (**Ctrl+Enter**), **Run from here**, rồi trạng thái chạy; **Ctrl+Alt+X** dừng lần chạy. Menu **⋯** có **Render**, **Strict**, **Context**
   (Auth Profile, Data Profile, Custom variables… cho lần chạy bấm tay) và **Send via**. Cài đặt nào khác mặc định thì hiện thành chip cạnh nút
   Run (`as Bob`, `step 4 via Proxy`); bấm chip để đổi. Step lỗi: bấm
   vào trạng thái để chọn step đó. Không còn tab Execution và Notes.

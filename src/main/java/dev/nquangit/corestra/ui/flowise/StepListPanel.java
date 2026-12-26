@@ -1128,7 +1128,7 @@ public final class StepListPanel extends JPanel {
                 int size = 7, x = (getWidth() - size) / 2, y = (getHeight() - size) / 2;
                 g.setColor(active ? on : off);
                 if (active) g.fillOval(x, y, size, size); else g.drawOval(x, y, size, size);
-                if (isFocusOwner()) g.drawRect(1, 1, getWidth() - 3, getHeight() - 3);
+                if (isFocusOwner()) dev.nquangit.corestra.ui.component.FocusRing.paint(g, 0, 0, getWidth(), getHeight(), 4);
                 g.dispose();
             }
         };

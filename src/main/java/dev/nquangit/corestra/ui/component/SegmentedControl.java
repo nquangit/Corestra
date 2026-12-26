@@ -218,20 +218,17 @@ public final class SegmentedControl<T> extends JPanel {
                 Color fill = on ? UiPalette.selectionBackground() : UiPalette.surface();
                 if (isEnabled() && getModel().isPressed()) fill = UiPalette.shade(fill, 0.12f);
                 else if (isEnabled() && getModel().isRollover() && !on) fill = UiPalette.shade(fill, 0.06f);
+                int in = hasFocus() ? 1 + FocusRing.SPACE : 0; // the ring stands inside the outline of the whole control
+                if (in > 0) FocusRing.paint(g2, 1, 1, w - 2, h - 2, ARC);
                 g2.setColor(fill);
-                g2.fillRect(0, 0, w, h);
+                g2.fillRect(in, in, w - 2 * in, h - 2 * in);
                 if (on) {
                     g2.setColor(UiPalette.selectionBar());
-                    g2.fillRect(0, h - 2, w, 2);
+                    g2.fillRect(in, h - in - 2, w - 2 * in, 2);
                 }
                 if (segments.indexOf(this) < segments.size() - 1) {
                     g2.setColor(UiPalette.line());
                     g2.drawLine(w - 1, 0, w - 1, h);
-                }
-                if (hasFocus()) {
-                    g2.setColor(UiPalette.selectionBar());
-                    g2.setStroke(new BasicStroke(1.5f));
-                    g2.drawRoundRect(2, 2, w - 5, h - 6, ARC, ARC);
                 }
                 g2.setFont(getFont());
                 FontMetrics metrics = g2.getFontMetrics();

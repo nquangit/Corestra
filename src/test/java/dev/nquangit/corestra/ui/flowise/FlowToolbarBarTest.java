@@ -1,40 +1,56 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import burp.api.montoya.internal.MontoyaObjectFactory;
+import burp.api.montoya.internal.ObjectFactoryLocator;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.flow.execution.ExecutionResult;
+import dev.nquangit.corestra.flow.execution.FlowEngine;
 import dev.nquangit.corestra.flow.execution.StepExecutionRecord;
+import dev.nquangit.corestra.http.extract.ExtractionService;
+import dev.nquangit.corestra.http.inject.InjectionService;
+import dev.nquangit.corestra.integration.ManualTestMessages;
 import dev.nquangit.corestra.persistence.FlowRepository;
 import dev.nquangit.corestra.persistence.FlowSerializer;
 import dev.nquangit.corestra.persistence.HttpSendMode;
 import dev.nquangit.corestra.persistence.PersistenceMigrationService;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
 
 import javax.swing.JLabel;
 import javax.swing.JMenuItem;
+import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
+import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 import java.awt.Component;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** One bar: what changes a run is said beside Run, Stop stands where Run flow was, the status keeps its room. */
+@ResourceLock("MontoyaObjectFactory")
 class FlowToolbarBarTest {
     private FlowWorkspaceController controller;
     private FlowToolbar bar;
 
     @BeforeEach void setUp() throws Exception {
+        open(null);
+    }
+
+    private void open(FlowEngine engine) throws Exception {
         FlowisePerformanceTest.store = new java.util.concurrent.ConcurrentHashMap<>();
         SwingUtilities.invokeAndWait(() -> {
             controller = new FlowWorkspaceController(new FlowRepository(FlowisePerformanceTest.persistence(),
-                    new FlowSerializer(), new PersistenceMigrationService()));
+                    new FlowSerializer(), new PersistenceMigrationService()), engine);
             FlowDefinition base = FlowisePerformanceTest.flow("A");
             List<FlowStep> steps = new ArrayList<>();
             for (int i = 1; i <= 5; i++) steps.add(StepListPanel.copyOf(base.steps().getFirst(), "s" + i).withSendModeOverride(null));
@@ -116,6 +132,58 @@ class FlowToolbarBarTest {
         }
         assertTrue(back[0]);
         assertTrue(System.currentTimeMillis() - bar.runEndedAt < 5_000, "a Stop aimed at the ended run must not start a new one");
+    }
+
+    private final MontoyaObjectFactory previous = ObjectFactoryLocator.FACTORY;
+
+    @AfterEach void restoreFactory() {
+        ObjectFactoryLocator.FACTORY = previous;
+    }
+
+    @Test void keysRunTheSelectedStepAndStopTheRun() throws Exception {
+        CountDownLatch sent = new CountDownLatch(1), release = new CountDownLatch(1);
+        JPanel scope = new JPanel();
+        ObjectFactoryLocator.FACTORY = ManualTestMessages.factory();
+        open(new FlowEngine(new ExtractionService(), new InjectionService(), request -> {
+            sent.countDown();
+            try {
+                release.await(10, TimeUnit.SECONDS);
+            } catch (InterruptedException stop) {
+                Thread.currentThread().interrupt();
+            }
+            throw new IllegalStateException("stopped");
+        }));
+        SwingUtilities.invokeAndWait(() -> {
+            bar.bindKeys(scope);
+            controller.setSelectedStep(null);
+            press(scope, "ctrl ENTER");
+            assertEquals("Select a step to run", bar.status.getText(), "a key that can do nothing says why");
+            press(scope, "ctrl alt X"); // nothing runs: nothing happens
+            assertTrue(bar.runFlow.isVisible());
+            controller.setSelectedStep(controller.activeFlow().steps().get(1));
+            assertTrue(bar.runStep.getToolTipText().contains("Ctrl+Enter"), bar.runStep.getToolTipText());
+            press(scope, "ctrl ENTER");
+            assertTrue(bar.stop.isVisible());
+            assertTrue(bar.stop.getToolTipText().contains("Ctrl+Alt+X"), bar.stop.getToolTipText());
+        });
+        assertTrue(sent.await(10, TimeUnit.SECONDS));
+        SwingUtilities.invokeAndWait(() -> {
+            press(scope, "ctrl alt X");
+            assertEquals("Stopping…", bar.stop.getText());
+        });
+        boolean[] back = {false};
+        for (int i = 0; i < 150 && !back[0]; i++) {
+            Thread.sleep(20);
+            SwingUtilities.invokeAndWait(() -> back[0] = bar.runFlow.isVisible());
+        }
+        release.countDown();
+        assertTrue(back[0], "Stop ends the wait for the response");
+    }
+
+    private static void press(JPanel scope, String key) {
+        Object name = scope.getInputMap(JPanel.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).get(KeyStroke.getKeyStroke(key));
+        assertTrue(name != null, key + " is not bound");
+        scope.getActionMap().get(name).actionPerformed(new java.awt.event.ActionEvent(scope, 0, key));
     }
 
     @Test void theStatusTakesTheFreeRoomAndItsFullTextIsInTheTooltip() throws Exception {

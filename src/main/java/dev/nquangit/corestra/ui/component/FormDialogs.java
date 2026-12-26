@@ -184,9 +184,7 @@ public final class FormDialogs {
     }
 
     private static boolean confirmDiscard(Component dialogContent, String title) {
-        Object[] options = {"Discard", "Keep editing"};
-        return MessageDialogs.showOptionDialog(dialogContent, "Discard what you entered?", title, JOptionPane.YES_NO_OPTION,
-                JOptionPane.WARNING_MESSAGE, null, options, options[1]) == 0;
+        return MessageDialogs.confirm(dialogContent, "Discard what you entered?", title, "Discard", "Keep editing");
     }
 
     /** What the user entered below {@code root}, in component order; ends no edit and changes nothing. */

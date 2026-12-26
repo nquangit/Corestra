@@ -572,7 +572,7 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   `MatrixPanel.busy()` (`claim`/`release`) is the only source of run state: one plan, race, row, Retest or "Test as other actors" at a time.
 - **Speed rules**: event coalescers use `Timer.start()`, never `restart()` (steady events would starve them); a hidden view updates only its
   rail note; fill a shown list with `addAll`, never `addElement` in a loop. Danger Zone clean: `ProjectPanel.configureCleanup` (sessions off the EDT).
-- Flowise layout (`FlowWorkspacePanel`): one bar (`FlowToolbar`: Run flow · Run step · Run from here, Stop in Run flow's place while running; Render, Strict, Context, Send via
+- Flowise layout (`FlowWorkspacePanel`): one bar (`FlowToolbar`: Run flow · Run step (`FLOWISE_RUN_STEP` Ctrl+Enter) · Run from here, Stop (`FLOWISE_STOP` Ctrl+Alt+X) in Run flow's place while running; Render, Strict, Context, Send via
   in "⋯" (`flowRunMore`), and as a chip beside Run when not at the default (`flowRunContext/flowRunVia/flowRunStrict`); runs report live step state to the step rows through
   `ManualRunProgress`; the run status names the outcome and a click selects the failed step) over a left column (420 px, min 340,
   `StableSidebarSplitPane`, « hides it) = timeline step rows (`StepListPanel.StepRow`, shared with Manual Testing: `StepMarker` =
@@ -698,8 +698,8 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   → `ui.access.AuthProviderEditor.createFromFlow` (flow preselected as login flow; Access `TemplateRenderer` keeps a lone `}}` literal); the marker is stripped in `RoutingHttpClient` and
   `CorestraSessionHttpHandler` so it never reaches the target.
 - UI kit (`ui.component`, gallery `ComponentGalleryMain` / `UiKitDemoMain` in test sources): colours only via `UiPalette`
-  (`accentFill` = orange under white text, `accent` = orange line "you are here", blue = chosen/on/focused: `switchOn`, `selectionBar`; `Tone` = results only, `muted`, `disabled`, surfaces; `UiPolishTest` checks 4.5:1) or `UiTheme.pick`; lines in borders via `ThemeBorder` (colour read per paint; `BorderFactory` matte/line borders keep the old theme's colour); `StyledButton.primary` (filled orange, the only bold button, one per screen),
-  `neutral`/`danger` (bordered; danger = loss of data, Stop is neutral), `ghost`, `icon`; `Section`, `SegmentedControl`, `StatusPill`, `Toast` (stacked,
+  (`accentFill` = orange under white text, `accent` = orange line "you are here", blue = chosen/on/focused: `switchOn`, `selectionBar`; `Tone` = results only, `muted`, `disabled`, surfaces; `UiPolishTest` checks 4.5:1) or `UiTheme.pick`; lines in borders via `ThemeBorder` (colour read per paint; `BorderFactory` matte/line borders keep the old theme's colour); `StyledButton.primary` (filled orange, bold, one per screen; the red confirming button of a question is the only other filled one),
+  `neutral`/`danger` (bordered; danger = loss of data, Stop is neutral), `ghost`, `icon`; `FocusRing.paint` = the one focus mark (2 px blue ring; a filled part keeps `SPACE` free); `Section`, `SegmentedControl`, `StatusPill`, `Toast` (stacked,
   bottom-right), `TableHeaderBar` (`RowActions.install().headerBar(title)`), `EnumLabels` (never show raw enum names),
   `ChipField`/`ChipValues`, `RegexField` (+ `RegexTester`), `ConditionGroups` (OR of AND cards; Global Retry, auth outcome rules).
   `EmptyHint.wrap(table, hint, actions…)` = hint + up to 3 buttons below the header; it replaces the table's own painted hint; "empty" = the model has no rows (a filter
@@ -750,8 +750,8 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   disambiguate duplicates with a position/suffix (`util.UniqueLabels`, `EmptyHint` for empty tables; `FlowLabels` for step positions).
 - Subclasses of Swing components (anonymous `JOptionPane`, `JTable`…) get their FlatLaf UI only because `ThemeCoordinator.loadUiClasses()`
   runs at bootstrap: the extension's class loader cannot find those classes (symptom: an empty dialog, in real Burp only).
-- Questions: `MessageDialogs.confirm(parent, message, title, verb, keep)` ("Delete 3 rows" · "Keep"; Enter, Esc, ✕ = keep), only for what cannot be
-  undone, sending to the target or records in use; a harmless creation answers with a `Toast`. `ui.UiContractTest` forbids `JOptionPane.show*` and
+- Questions: `MessageDialogs.confirm(parent, message, title, verb, keep)` ("Delete 3 rows" · "Keep"; Enter, Esc, ✕ = keep; red `StyledButton.confirmDanger`), only for what cannot be
+  undone or records in use; `MessageDialogs.ask(…)` = the same without red, for sending to the target and other steps that lose no data; a harmless creation answers with a `Toast`. `ui.UiContractTest` forbids `JOptionPane.show*` and
   titled borders outside the kit and holds falling ceilings for `new JButton(` / `new Color(`.
 - Message/confirm/input dialogs: `ui.component.MessageDialogs.show*` (same signatures as `JOptionPane.show*`), never
   `JOptionPane.show*` directly: long text (URLs, step names) wraps/scrolls and inputs have a bounded width, so buttons stay

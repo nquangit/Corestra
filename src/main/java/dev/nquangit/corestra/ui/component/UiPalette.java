@@ -58,6 +58,16 @@ public final class UiPalette {
         return new Color(0xB33D14);
     }
 
+    /** Red fill under white text (6.5:1), both themes: only the button that confirms a loss of data. */
+    public static Color dangerFill() {
+        return new Color(0xB32424);
+    }
+
+    /** {@link #dangerFill()} while hovered. */
+    public static Color dangerHover() {
+        return new Color(0x961D1D);
+    }
+
     /** Track of a switch that is on. */
     public static Color switchOn() {
         return UiTheme.pick(new Color(0x26649D), new Color(0x5384B2));

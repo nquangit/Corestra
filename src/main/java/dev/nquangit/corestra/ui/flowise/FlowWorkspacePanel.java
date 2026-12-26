@@ -14,6 +14,7 @@ import dev.nquangit.corestra.ui.component.PopOutWindow;
 import dev.nquangit.corestra.ui.component.StableSidebarSplitPane;
 import dev.nquangit.corestra.ui.component.ViewRail;
 
+import javax.swing.JComponent;
 import javax.swing.JPanel;
 import javax.swing.JTabbedPane;
 import java.awt.BorderLayout;
@@ -48,6 +49,7 @@ public final class FlowWorkspacePanel extends JPanel {
     java.util.function.Supplier<PopOutWindow> popOutFactory; // tests: a headless window
     private final JTabbedPane detailTabs;
     private final CollapsibleTabs leftSplit;
+    private final FlowToolbar toolbar;
     private final StableSidebarSplitPane mainSplit;
     private final FlowEditorLogPanel editorLog;
     private final FlowWorkspaceController controller;
@@ -134,8 +136,15 @@ public final class FlowWorkspacePanel extends JPanel {
         stepList.setConditionHintAction(step -> { if (rail != null) rail.show(IF_THEN_VIEW); });
 
         add(mainSplit, BorderLayout.CENTER); // first child: tests and callers read the split at index 0
-        add(new FlowToolbar(controller, accessController, mainSplit.collapseButton(),
-                editorLog.viewSwitch(), stepList::setExecutionStatuses), BorderLayout.NORTH);
+        toolbar = new FlowToolbar(controller, accessController, mainSplit.collapseButton(),
+                editorLog.viewSwitch(), stepList::setExecutionStatuses);
+        toolbar.bindKeys(this);
+        add(toolbar, BorderLayout.NORTH);
+    }
+
+    /** Run step and Stop also work while focus is in {@code scope} outside this panel (the flow tabs). */
+    void bindRunKeys(JComponent scope) {
+        toolbar.bindKeys(scope);
     }
 
     private JPanel emptyFlowCard(AddStepActions addStep) {

@@ -31,6 +31,8 @@ public enum HotkeyAction {
     FILTER_LIST("list.filter", "Go to the filter of the list", "Lists", Kind.LOCAL, MenuShortcut.VALUE + "+F"),
     UNDO_REMOVE("list.undo", "Undo the last removal", "Lists", Kind.LOCAL, MenuShortcut.VALUE + "+Z"),
     TOGGLE_DETAILS("workspace.toggleDetails", "Collapse / restore detail tabs", "Flowise & Manual Testing", Kind.LOCAL, "Ctrl+Alt+D"),
+    FLOWISE_RUN_STEP("flowise.runStep", "Run the selected step", "Flowise", Kind.LOCAL, "Ctrl+Enter"),
+    FLOWISE_STOP("flowise.stop", "Stop the run", "Flowise", Kind.LOCAL, "Ctrl+Alt+X"),
     FLOWISE_HIGHLIGHT("flowise.highlight", "Toggle the extract/inject Highlight view", "Flowise", Kind.LOCAL, "Ctrl+Alt+I"),
     COMMAND_PALETTE("palette.open", "Open command palette (go to / run)", "Corestra tab", Kind.LOCAL, "Ctrl+Alt+K"),
     WATCH_CHECK_NOW("watch.checkNow", "Check now (capture the probe and compare)", "Watch", Kind.LOCAL, "F5"),

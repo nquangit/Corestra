@@ -103,8 +103,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     /** The last removed actor, and the last removed variables, that can be put back. */
     final UndoSlot laneUndo = new UndoSlot(), variableUndo = new UndoSlot();
     /** Asks "message" with {the action, "Keep"}; replaced in headless tests. */
-    java.util.function.BiPredicate<String, String> confirm = (message, verb) -> MessageDialogs.showOptionDialog(this, message, verb,
-            JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, new Object[]{verb, "Keep"}, "Keep") == 0;
+    java.util.function.BiPredicate<String, String> confirm = (message, verb) -> MessageDialogs.confirm(this, message, verb, verb, "Keep");
     /** Saves the request when focus leaves the request editor or Target origin; removed on close. */
     private final java.beans.PropertyChangeListener focusSaver = e -> focusMoved((Component) e.getOldValue(), (Component) e.getNewValue());
     private static final String IDLE = "Requests are sent only by Run buttons.";

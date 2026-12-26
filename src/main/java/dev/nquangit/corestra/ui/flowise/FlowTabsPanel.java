@@ -277,6 +277,7 @@ public final class FlowTabsPanel extends JTabbedPane {
             boolean rebuild = getTabCount() == 0 || !shown(entries).equals(shown(layout));
             if (workspace == null && !flows.isEmpty() && !selectorOnly) {
                 workspace = new FlowWorkspacePanel(controller, api, accessController, executionLog);
+                workspace.bindRunKeys(this); // switching flows leaves the focus on the tabs
                 if (rail != null) workspace.setViewRail(rail, railTab);
             }
             if (rebuild) {

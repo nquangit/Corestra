@@ -541,10 +541,12 @@ public final class ChipField extends JPanel {
                 text = KitColors.muted();
                 fill = KitColors.bar();
             }
+            int in = isFocusOwner() ? FocusRing.SPACE : 0;
+            if (in > 0) FocusRing.paint(g2, 0, 0, getWidth(), getHeight(), ARC);
             g2.setColor(fill);
-            g2.fillRoundRect(0, 0, w, h, ARC, ARC);
+            g2.fillRoundRect(in, in, w - 2 * in, h - 2 * in, ARC - 2 * in, ARC - 2 * in);
             g2.setColor(border);
-            g2.drawRoundRect(0, 0, w, h, ARC, ARC);
+            g2.drawRoundRect(in, in, w - 2 * in, h - 2 * in, ARC - 2 * in, ARC - 2 * in);
             g2.setFont(chipFont());
             FontMetrics fm = g2.getFontMetrics();
             int baseline = (getHeight() - fm.getHeight()) / 2 + fm.getAscent();
@@ -557,11 +559,6 @@ public final class ChipField extends JPanel {
                 g2.setStroke(new BasicStroke(1.4f));
                 g2.drawLine(cx - 3, cy - 3, cx + 3, cy + 3);
                 g2.drawLine(cx - 3, cy + 3, cx + 3, cy - 3);
-            }
-            if (isFocusOwner()) {
-                g2.setColor(KitColors.focus());
-                g2.setStroke(new BasicStroke(1.5f));
-                g2.drawRoundRect(2, 2, w - 4, h - 4, ARC - 4, ARC - 4);
             }
             g2.dispose();
         }
