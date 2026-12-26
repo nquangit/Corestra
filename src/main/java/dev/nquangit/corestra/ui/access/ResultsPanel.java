@@ -325,6 +325,11 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
         }
     }
 
+    /** Retests take the Matrix step's run slot, so nothing else runs meanwhile. */
+    void setMatrix(MatrixPanel matrix) {
+        retest.setMatrix(matrix);
+    }
+
     /** Opens the Matrix step from the empty state. */
     void setMatrixNavigator(Runnable openMatrix) {
         this.openMatrix = openMatrix;

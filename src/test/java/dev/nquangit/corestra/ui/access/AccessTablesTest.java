@@ -1,10 +1,14 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.EmptyHint;
+import dev.nquangit.corestra.ui.component.FilterField;
+import dev.nquangit.corestra.ui.component.UndoSlot;
 import org.junit.jupiter.api.Test;
 
 import javax.swing.JTable;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
+import javax.swing.table.DefaultTableModel;
 import java.awt.Component;
 import java.awt.Container;
 import java.util.List;
@@ -52,6 +56,67 @@ class AccessTablesTest {
         });
         assertEquals(Map.of("user", "bob"), values.get());
         assertEquals(Boolean.TRUE, table.getClientProperty("terminateEditOnFocusLost"));
+    }
+
+    @Test
+    void removedRowsComeBackWhereTheyWere() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            JTable table = new JTable(new DefaultTableModel(new Object[][]{{"a", 1}, {"b", 2}, {"c", 3}, {"d", 4}}, new Object[]{"Key", "Id"}));
+            UndoSlot slot = new UndoSlot();
+            table.setRowSelectionInterval(1, 1);
+            table.addRowSelectionInterval(3, 3);
+
+            AccessTables.removeSelected(table, slot, "value", 0);
+            assertEquals(List.of("a", "c"), keys(table));
+            assertEquals("Undo: Removed 2 values", slot.label());
+
+            slot.run();
+            assertEquals(List.of("a", "b", "c", "d"), keys(table));
+            assertEquals(4, table.getValueAt(3, 1));
+        });
+    }
+
+    @Test
+    void aFilterCountsWhatItHidesAndGivesWayToARowThatMustShow() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            DefaultTableModel model = new DefaultTableModel(new Object[]{"Name", "Id"}, 0);
+            for (int i = 0; i < 20; i++) model.addRow(new Object[]{"order " + i, "id" + i});
+            JTable table = new JTable(model);
+            table.getColumnModel().removeColumn(table.getColumnModel().getColumn(1));
+            FilterField filter = AccessTables.filter(table, new javax.swing.JPanel(), "Filter");
+            javax.swing.JComponent area = AccessTables.filteredRows(table, new javax.swing.JPanel());
+
+            filter.setText("ORDER 1");
+            assertEquals(11, table.getRowCount());
+            assertEquals("11 of 20", filter.countText());
+            filter.setText("id3"); // a hidden column is not searched: nobody could see why it matched
+            assertEquals(0, table.getRowCount());
+            assertTrue(area.getComponent(1).isVisible(), "20 hidden by the filter · Show all, not the empty hint");
+
+            AccessTables.selectId(table, 1, "id3");
+            assertEquals("", filter.getText());
+            assertEquals(3, table.getSelectedRow());
+            assertTrue(area.getComponent(0).isVisible());
+        });
+    }
+
+    @Test
+    void theEmptyHintOfAFilteredListShowsAsSoonAsTheLastRowIsGone() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            DefaultTableModel model = new DefaultTableModel(new Object[][]{{"a"}}, new Object[]{"Name"});
+            JTable table = new JTable(model);
+            FilterField filter = AccessTables.filter(table, new javax.swing.JPanel(), "Filter");
+            javax.swing.JLayer<?> rows = (javax.swing.JLayer<?>) EmptyHint.wrap(table, "Nothing yet.", EmptyHint.action("+ Add", () -> { }));
+            filter.setText("zzz");
+            assertFalse(rows.getGlassPane().isVisible(), "hidden by the filter is not empty");
+            filter.setText("");
+            model.removeRow(0);
+            assertTrue(rows.getGlassPane().isVisible());
+        });
+    }
+
+    private static List<Object> keys(JTable table) {
+        return java.util.stream.IntStream.range(0, table.getRowCount()).mapToObj(row -> table.getValueAt(row, 0)).toList();
     }
 
     private static JTable table(Container root) {

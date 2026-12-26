@@ -58,6 +58,7 @@ final class EvaluationProfilesPanel extends JPanel implements AccessTabPanel {
         this.table = AccessTables.table(tableModel, null);
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.getColumnModel().removeColumn(table.getColumnModel().getColumn(6));
+        AccessTables.widths(table, 400, 80, 80, 80, 80, 90);
         var actions = RowActions.on(table)
                 .add("Add evaluation profile", () -> showEditor(null))
                 .edit(() -> selectedProfile().ifPresent(this::showEditor))
@@ -69,9 +70,10 @@ final class EvaluationProfilesPanel extends JPanel implements AccessTabPanel {
                 .clearAll("evaluation profiles", this::deleteAllProfiles)
                 .install();
 
-        add(actions.headerBar("Evaluation profiles"), BorderLayout.NORTH);
-        add(EmptyHint.wrap(table, "No evaluation profiles. They add allow/deny indicators and sensitive-field checks"
-                        + " to verdicts.", EmptyHint.action("+ Add evaluation profile", () -> showEditor(null))),
+        add(actions.headerBar("Evaluation profiles").addTrailing(AccessTables.filter(table, this, "Filter evaluation profiles")),
+                BorderLayout.NORTH);
+        add(AccessTables.filteredRows(table, EmptyHint.wrap(table, "No evaluation profiles. They add allow/deny indicators and sensitive-field checks"
+                        + " to verdicts.", EmptyHint.action("+ Add evaluation profile", () -> showEditor(null)))),
                 BorderLayout.CENTER);
         refresh();
     }
@@ -113,17 +115,14 @@ final class EvaluationProfilesPanel extends JPanel implements AccessTabPanel {
     }
 
     private void refresh() {
-        tableModel.setRowCount(0);
-        for (EvaluationProfile profile : controller.evaluationProfiles()) {
-            tableModel.addRow(new Object[]{
-                    profile.name(),
-                    profile.allowIndicators().size(),
-                    profile.denyIndicators().size(),
-                    profile.sensitiveFieldRules().size(),
-                    profile.maskedFieldRules().size(),
-                    profile.enabled(),
-                    profile.id()});
-        }
+        AccessTables.sync(tableModel, 6, controller.evaluationProfiles().stream().map(profile -> new Object[]{
+                profile.name(),
+                profile.allowIndicators().size(),
+                profile.denyIndicators().size(),
+                profile.sensitiveFieldRules().size(),
+                profile.maskedFieldRules().size(),
+                profile.enabled(),
+                profile.id()}).toList());
     }
 
     /** The drawer form: General plus one structured rule table per list. */
@@ -152,8 +151,8 @@ final class EvaluationProfilesPanel extends JPanel implements AccessTabPanel {
             JPanel enabledBox = new JPanel(new BorderLayout());
             enabledBox.add(enabled, BorderLayout.WEST);
             return List.of(
-                    new Drawer.Section("General", null, page(Section.of("General", null,
-                            AccessUi.grid(1, "Name", name, "", enabledBox)))),
+                    new Drawer.Section("General", null, page(Section.stack(Section.of("General", null,
+                            AccessUi.grid(1, "Name", name, "", enabledBox))))),
                     new Drawer.Section("Indicators", "Allow", () -> count(allowIndicators), page(Section.of(
                             "Allow indicators", "A response matching these looks like access was granted.", allowIndicators))),
                     new Drawer.Section("Indicators", "Deny", () -> count(denyIndicators), page(Section.of(

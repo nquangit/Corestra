@@ -10,7 +10,6 @@ import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.Toast;
 import dev.nquangit.corestra.ui.component.UndoSlot;
 
-import javax.swing.JOptionPane;
 import javax.swing.JTable;
 import java.awt.Component;
 import java.util.ArrayList;
@@ -26,8 +25,7 @@ final class Deletions {
         boolean ask(Component anchor, String message, String verb);
     }
 
-    static Confirm confirm = (anchor, message, verb) -> MessageDialogs.showOptionDialog(anchor, message, verb,
-            JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, new Object[]{verb, "Keep"}, "Keep") == 0;
+    static Confirm confirm = (anchor, message, verb) -> MessageDialogs.confirm(anchor, message, verb, verb, "Keep");
 
     private Deletions() {
     }

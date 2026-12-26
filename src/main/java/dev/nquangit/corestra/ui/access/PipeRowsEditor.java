@@ -7,6 +7,7 @@ import dev.nquangit.corestra.ui.component.FormDialogs;
 import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.component.UiPalette;
+import dev.nquangit.corestra.ui.component.UndoSlot;
 import dev.nquangit.corestra.ui.component.WrappedText;
 
 import javax.swing.BorderFactory;
@@ -52,6 +53,7 @@ final class PipeRowsEditor extends JPanel {
         }
     };
     private final List<Runnable> listeners = new ArrayList<>();
+    private final UndoSlot removed = new UndoSlot();
     private boolean textMode;
     private boolean loading;
 
@@ -71,9 +73,7 @@ final class PipeRowsEditor extends JPanel {
                 };
             }
         };
-        table = EnumLabels.install(new JTable(model));
-        table.setFillsViewportHeight(true);
-        table.putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
+        table = AccessTables.table(model, null);
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         for (int column = 0; column < columns.size(); column++) {
             PipeRows.Column spec = columns.get(column);
@@ -99,7 +99,7 @@ final class PipeRowsEditor extends JPanel {
                 }))
                 .item("Move up", () -> withRow(row -> moveRow(row, -1)))
                 .item("Move down", () -> withRow(row -> moveRow(row, 1)))
-                .remove(() -> withRow(model::removeRow))
+                .remove(() -> AccessTables.removeSelected(table, removed, "row", 0)).undo(removed)
                 .clearAll("rows", () -> {
                     FormDialogs.commitEdits(table);
                     model.setRowCount(0);
@@ -215,6 +215,7 @@ final class PipeRowsEditor extends JPanel {
     }
 
     private void loadRows(List<List<String>> rows) {
+        removed.clear(); // it belonged to the rows shown before
         model.setRowCount(0);
         for (List<String> row : rows) {
             Object[] cells = new Object[format.columns().size()];

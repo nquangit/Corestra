@@ -3,6 +3,7 @@ package dev.nquangit.corestra.ui.access;
 import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.flow.rule.ExtractRule;
 import dev.nquangit.corestra.ui.component.RowActions;
+import dev.nquangit.corestra.ui.component.UndoSlot;
 import dev.nquangit.corestra.ui.component.WrappedText;
 
 import javax.swing.BorderFactory;
@@ -39,17 +40,18 @@ final class LiveExtractRulesTable extends JPanel {
                 return columnIndex == 0 ? Boolean.class : Object.class;
             }
         };
-        table = AccessTables.table(model, "Right-click to add a rule. Example: RESPONSE · COOKIE · session → session");
+        table = AccessTables.table(model, null);
         table.getColumnModel().getColumn(1)
                 .setCellEditor(new DefaultCellEditor(EnumLabels.combo(ExtractRule.SourceSide.values())));
         table.getColumnModel().getColumn(2)
                 .setCellEditor(new DefaultCellEditor(EnumLabels.combo(ExtractRule.ExtractorType.values())));
         table.getColumnModel().removeColumn(table.getColumnModel().getColumn(ID_COLUMN));
+        UndoSlot removed = new UndoSlot();
         RowActions actions = RowActions.on(table)
                 .add("Add rule", () -> addRow(ExtractRule.ExtractorType.COOKIE))
                 .add("Add header rule", () -> addRow(ExtractRule.ExtractorType.HEADER))
                 .add("Add JSON path rule", () -> addRow(ExtractRule.ExtractorType.JSON_PATH))
-                .remove(this::removeSelectedRow)
+                .remove(() -> AccessTables.removeSelected(table, removed, "rule", 3)).undo(removed)
                 .clearAll("live extract rules", () -> {
                     AccessTables.commit(table);
                     model.setRowCount(0);
@@ -62,7 +64,7 @@ final class LiveExtractRulesTable extends JPanel {
         north.add(intro, BorderLayout.NORTH);
         north.add(actions.headerBar("Live extract rules"), BorderLayout.SOUTH);
         add(north, BorderLayout.NORTH);
-        add(dev.nquangit.corestra.ui.component.EmptyHint.wrap(table, "No live extract rules.",
+        add(dev.nquangit.corestra.ui.component.EmptyHint.wrap(table, "No live extract rules. Example: response cookie session → auth.session",
                 dev.nquangit.corestra.ui.component.EmptyHint.action("+ Cookie rule", () -> addRow(ExtractRule.ExtractorType.COOKIE)),
                 dev.nquangit.corestra.ui.component.EmptyHint.action("+ Header rule", () -> addRow(ExtractRule.ExtractorType.HEADER))),
                 BorderLayout.CENTER);
@@ -107,14 +109,6 @@ final class LiveExtractRulesTable extends JPanel {
         AccessTables.commit(table);
         // A stable id now, so reading the rules twice (dirty check, save) gives the same rule.
         model.addRow(new Object[]{true, ExtractRule.SourceSide.RESPONSE, type, "", "", "live-" + UUID.randomUUID()});
-    }
-
-    private void removeSelectedRow() {
-        int row = table.getSelectedRow();
-        if (row >= 0) {
-            AccessTables.commit(table);
-            model.removeRow(table.convertRowIndexToModel(row));
-        }
     }
 
     private String text(int row, int column) {

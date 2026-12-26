@@ -186,7 +186,7 @@ final class RecordDrawer {
         try {
             error = locked ? AuthenticationPanel.LOCKED : saver.save(false);
         } catch (RecordBase.ChangedElsewhere changed) {
-            int choice = ask(changed, changed.anyway, "Discard and close", "Keep editing");
+            int choice = ask(changed, changed.anyway, "Discard", "Keep editing");
             if (choice == 1) return true;
             if (choice != 0) {
                 showError(changed.getMessage());
@@ -196,7 +196,7 @@ final class RecordDrawer {
         }
         showError(error);
         if (error == null) return true;
-        String[] options = {"Discard and close", "Keep editing"};
+        String[] options = {"Discard", "Keep editing"};
         int choice = MessageDialogs.showOptionDialog(anchor, "Changes were not saved:\n" + error, "Not saved",
                 JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, options, options[1]);
         return choice == 0;
