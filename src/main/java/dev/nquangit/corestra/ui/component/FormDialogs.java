@@ -96,6 +96,7 @@ public final class FormDialogs {
                 super.setValue(closed ? CLOSED_OPTION : value); // null would leave the dialog open
             }
         };
+        acceptOnEnter(content, pane);
         JDialog dialog = pane.createDialog(parent, title);
         dialog.setDefaultCloseOperation(JDialog.DO_NOTHING_ON_CLOSE); // setValue above decides
         dialog.setResizable(true);
@@ -109,6 +110,18 @@ public final class FormDialogs {
         Object value = pane.getValue();
         commitEdits(content);
         return value instanceof Integer option && option == JOptionPane.OK_OPTION;
+    }
+
+    /** Enter in a text field means OK; left to the option pane it closed the dialog and dropped what was typed. */
+    private static void acceptOnEnter(JComponent content, JOptionPane pane) {
+        content.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
+                .put(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ENTER, 0), "corestra.accept");
+        content.getActionMap().put("corestra.accept", new javax.swing.AbstractAction() {
+            @Override public boolean isEnabled() { // buttons, lists and tables keep their own Enter
+                return java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner() instanceof javax.swing.JTextField;
+            }
+            @Override public void actionPerformed(java.awt.event.ActionEvent event) { pane.setValue(JOptionPane.OK_OPTION); }
+        });
     }
 
     private static final String OPENED_WITH = "corestra.form.openedWith", PICK_ONLY = "corestra.form.pickOnly";
