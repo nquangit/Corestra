@@ -3,6 +3,7 @@ package dev.nquangit.corestra.ui.component;
 import javax.swing.BorderFactory;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
+import javax.swing.JLabel;
 import javax.swing.JList;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
@@ -11,6 +12,7 @@ import javax.swing.JTable;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.UIManager;
+import javax.swing.SwingConstants;
 import javax.swing.table.JTableHeader;
 import java.awt.Component;
 import java.awt.Container;
@@ -58,8 +60,9 @@ public final class UiPolish {
                 header.setReorderingAllowed(false);
                 Font font = header.getFont();
                 if (font != null) {
-                    header.setFont(font.deriveFont(Font.BOLD));
+                    header.setFont(font.deriveFont(Font.PLAIN));
                 }
+                if (header.getDefaultRenderer() instanceof JLabel label) label.setHorizontalAlignment(SwingConstants.LEADING);
             }
         } else if (component instanceof JTabbedPane tabs) {
             tabs.putClientProperty("JTabbedPane.tabHeight", TAB_HEIGHT);

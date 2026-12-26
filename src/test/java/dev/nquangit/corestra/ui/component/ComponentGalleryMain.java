@@ -74,7 +74,7 @@ public final class ComponentGalleryMain {
         JPanel buttons = row();
         buttons.add(StyledButton.primary("▶ Run flow"));
         buttons.add(StyledButton.neutral("+ New Flow"));
-        buttons.add(StyledButton.success("▶ Run step"));
+        buttons.add(StyledButton.neutral("▶ Run step"));
         buttons.add(StyledButton.danger("Delete"));
         buttons.add(StyledButton.ghost("Reset"));
         buttons.add(StyledButton.icon("⋯", "More actions"));

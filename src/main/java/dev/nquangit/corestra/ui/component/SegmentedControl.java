@@ -249,7 +249,7 @@ public final class SegmentedControl<T> extends JPanel {
                 Font font = on ? boldFont() : getFont();
                 g2.setFont(font);
                 FontMetrics metrics = g2.getFontMetrics();
-                g2.setColor(isEnabled() ? UiPalette.text() : UiPalette.muted());
+                g2.setColor(isEnabled() ? UiPalette.text() : UiPalette.disabled());
                 int x = (w - metrics.stringWidth(getText())) / 2;
                 int y = (h - metrics.getHeight()) / 2 + metrics.getAscent();
                 g2.drawString(getText(), x, y);

@@ -1,5 +1,7 @@
 package dev.nquangit.corestra.ui.component;
 
+import javax.swing.JComponent;
+import javax.swing.SwingUtilities;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.Dimension;
@@ -21,9 +23,23 @@ public final class WrapLayout extends FlowLayout {
         super(align, hgap, vgap);
     }
 
+    private int answeredHeight, refitWidth;
+
     @Override
     public Dimension preferredLayoutSize(Container target) {
-        return layoutSize(target, true);
+        Dimension size = layoutSize(target, true);
+        answeredHeight = size.height;
+        return size;
+    }
+
+    /** A new width can need another number of rows than the height the parent asked for: have it ask again, once per width. */
+    @Override
+    public void layoutContainer(Container target) {
+        super.layoutContainer(target);
+        int width = target.getWidth();
+        if (width == refitWidth || !(target instanceof JComponent component)) return;
+        refitWidth = width;
+        if (layoutSize(target, true).height != answeredHeight) SwingUtilities.invokeLater(component::revalidate);
     }
 
     @Override

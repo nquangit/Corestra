@@ -56,7 +56,7 @@ public final class WebSocketActorsView extends JPanel {
     private final JPanel columns = new JPanel(new GridLayout(1, 0, 6, 0));
     private final JTextArea message = new JTextArea(4, 40);
     private final JButton connect = StyledButton.primary("Connect");
-    private final JButton send = StyledButton.success("Send to all");
+    private final JButton send = StyledButton.neutral("Send to all");
     /** What the last Send to all did; before that, what the box accepts. */
     private final WrappedText status = new WrappedText("{{auth.token}}, {{credentials.user}}, {{totp:credentials.otp}}…"
             + " become each actor's own value when sent; an actor without that value is not sent the message.", 620);

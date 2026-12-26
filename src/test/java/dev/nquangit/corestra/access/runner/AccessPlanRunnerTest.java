@@ -382,6 +382,31 @@ class AccessPlanRunnerTest {
     }
 
     @Test
+    void stopDuringTheActorCheckLogsNobodyElseIn() {
+        QueueHttpClient client = new QueueHttpClient();
+        InMemoryAccessRepository repository = repository();
+        repository.saveAuthProvider(provider(""));
+        repository.saveAuthProfile(providerActor());
+        repository.saveAuthProfile(new AuthProfile("auth-3", "Carol", "user", "provider-1", Map.of(),
+                new AuthState(Map.of(), Map.of(), Map.of(), 0, 0), true));
+        repository.saveTestCase(testCase("case-1", true, ExpectedResult.DENY, SetupConfig.none(), "data-1", "auth-2"));
+        repository.saveTestCase(testCase("case-2", true, ExpectedResult.DENY, SetupConfig.none(), "data-1", "auth-3"));
+        List<String> logins = new ArrayList<>();
+        java.util.concurrent.atomic.AtomicReference<AccessPlanRunner> plan = new java.util.concurrent.atomic.AtomicReference<>();
+        plan.set(runner(repository, client, authManager(repository, (flowId, profile, provider, env, purpose, mode) -> {
+            logins.add(profile.id());
+            plan.get().requestStop();
+            return AuthFlowRunResult.notExecuted("login server down");
+        })));
+
+        AccessPlanSummary summary = plan.get().run(AccessPlanRunConfig.defaults(), null);
+
+        assertEquals(List.of("auth-2"), logins);
+        assertTrue(summary.stopped());
+        assertEquals(0, summary.attempted());
+    }
+
+    @Test
     void actorWhoseValidateFlowStillFailsAfterAFreshLoginIsNotRun() {
         QueueHttpClient client = new QueueHttpClient();
         InMemoryAccessRepository repository = repository();

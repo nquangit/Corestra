@@ -102,7 +102,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
             "Remove actor", JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION;
     /** Saves the request when focus leaves the request editor or Target origin; removed on close. */
     private final java.beans.PropertyChangeListener focusSaver = e -> focusMoved((Component) e.getOldValue(), (Component) e.getNewValue());
-    private final JTextField status = new JTextField("Copy a Flowise flow or create a manual flow. Requests are sent only by Run buttons.");
+    private final JTextField status = new JTextField("Requests are sent only by Run buttons.");
     private final DefaultTableModel variables = new DefaultTableModel(new String[]{"Variable", "Value"}, 0);
     private final JTable variableTable = new JTable(variables);
     private ManualVariablesView variablesView;
@@ -416,7 +416,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         runStop.setIcon(running ? (stopping ? null : RunIcon.STOP) : RunIcon.PLAY);
         Dimension pref = runStop.getPreferredSize();
         runStop.setPreferredSize(new Dimension(Math.max(width, pref.width), pref.height)); // the bar never jumps
-        runStop.setDanger(running);
+        runStop.setRunning(running);
         runStop.setEnabled(!stopping);
         String tip = running ? "Stop the run (a request already sent cannot be recalled)" + dev.nquangit.corestra.actions.Hotkeys.hint(HotkeyAction.MANUAL_CANCEL)
                 : "Run the selected request" + dev.nquangit.corestra.actions.Hotkeys.hint(HotkeyAction.MANUAL_RUN_SELECTED);

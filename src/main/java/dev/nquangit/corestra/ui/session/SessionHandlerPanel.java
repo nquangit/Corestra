@@ -208,8 +208,8 @@ public final class SessionHandlerPanel extends JPanel {
     private final List<JButton> linkedRuleButtons = new ArrayList<>();
     private final JSpinner expirySeconds = new JSpinner(new SpinnerNumberModel(3600L, 1L, 31_536_000L, 60L));
     private final JButton undoButton = StyledButton.ghost("↶ Undo");
-    private final JButton runAuthButton = StyledButton.success("Run Auth Now");
-    private final JButton actionsButton = StyledButton.success("▾");
+    private final JButton runAuthButton = StyledButton.neutral("Run Auth Now");
+    private final JButton actionsButton = StyledButton.neutral("▾");
     private final Consumer<SessionProfileChangeEvent> profileChangeListener = this::handleProfileChange;
     private final AtomicBoolean stateRefreshQueued = new AtomicBoolean();
     private boolean refreshing;

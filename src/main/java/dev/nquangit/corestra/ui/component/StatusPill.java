@@ -7,6 +7,7 @@ import javax.swing.JList;
 import javax.swing.JTable;
 import javax.swing.ListCellRenderer;
 import javax.swing.UIManager;
+import javax.swing.plaf.UIResource;
 import javax.swing.table.TableCellRenderer;
 import java.awt.Color;
 import java.awt.Component;
@@ -163,12 +164,13 @@ public class StatusPill extends JComponent {
             this.tone = Objects.requireNonNull(tone, "tone");
             this.text = Objects.requireNonNull(text, "text");
             setOpaque(true);
+            setAlignment(0f); // below its header, which starts at the left too
         }
 
         @Override
         public Component getTableCellRendererComponent(JTable table, Object value, boolean selected, boolean focus,
                                                        int row, int column) {
-            configure(value, table.getFont(), selected ? table.getSelectionBackground() : table.getBackground());
+            configure(value, table.getFont(), rowBackground(table, row, selected));
             setToolTipText(null);
             return this;
         }
@@ -177,6 +179,13 @@ public class StatusPill extends JComponent {
         public Component getListCellRendererComponent(JList<?> list, Object value, int index, boolean selected, boolean focus) {
             configure(value, list.getFont(), selected ? list.getSelectionBackground() : list.getBackground());
             return this;
+        }
+
+        /** The colour the look and feel gives this row's text cells, so that no column breaks the striped rows. */
+        static Color rowBackground(JTable table, int row, boolean selected) {
+            if (selected) return table.getSelectionBackground();
+            Color striped = UIManager.getColor("Table.alternateRowColor");
+            return striped != null && row % 2 != 0 && table.getBackground() instanceof UIResource ? striped : table.getBackground();
         }
 
         private void configure(Object value, Font font, Color background) {

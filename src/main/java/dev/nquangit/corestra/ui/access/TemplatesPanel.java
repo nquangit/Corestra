@@ -161,7 +161,7 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
     }
 
     private JTabbedPane detailTabs() {
-        JButton preview = StyledButton.success("Preview");
+        JButton preview = StyledButton.neutral("Preview");
         preview.setToolTipText("Render the selected template as the chosen actor and data profile. No HTTP is sent.");
         preview.addActionListener(event -> renderPreview());
         compatibility.setToolTipText("Render unresolved variables leniently instead of failing.");

@@ -185,7 +185,7 @@ class ViewRailTest {
         rail.click(item("Log"));
         var open = picture(item("Log"));
         assertTrue(paints(open, UiPalette.onAccent()) && paints(open, KitColors.railSelected()));
-        assertFalse(paints(open, KitColors.railGlyph()));
+        assertFalse(paints(open, KitColors.railTile()));
     }
 
     @Test

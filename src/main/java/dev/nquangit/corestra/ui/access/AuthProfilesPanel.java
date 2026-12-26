@@ -389,7 +389,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         }, form::setLocked).reloading(base, () -> controller.authProfile(savedId[0])
                 .ifPresent(profile -> openEditor(profile, RecordDrawer.shownSection(form.sections()))));
         Drawer.Handle[] handle = new Drawer.Handle[1];
-        JButton authActions = StyledButton.success("Auth actions ▾");
+        JButton authActions = StyledButton.neutral("Auth actions ▾");
         authActions.setToolTipText("Login, refresh, validate, keep-alive or expire this user's session (saves first)");
         authActions.setEnabled(existing != null);
         authActions.addActionListener(event -> {

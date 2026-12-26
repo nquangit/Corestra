@@ -14,11 +14,11 @@ public final class UiPalette {
 
     /** Status tones for pills, toasts, empty states and coloured text. */
     public enum Tone {
-        OK(0xE2F4E7, 0x1A7F37, 0x173524, 0x6FD08C),
-        BAD(0xFDEAEA, 0xC62828, 0x3B1F1C, 0xF2948A),
-        WARN(0xFFF2D2, 0x8F5B00, 0x3A2F14, 0xF2C661),
-        INFO(0xE7EDFD, 0x2F5BD3, 0x1F2A47, 0x9DB6FF),
-        MUTED(0xE7E9EC, 0x646B75, 0x33363B, 0x9AA0A8);
+        OK(0xE2F4E7, 0x176B2F, 0x173524, 0x6FD08C),
+        BAD(0xFDEAEA, 0xB32424, 0x3B1F1C, 0xF5A39A),
+        WARN(0xFFF2D2, 0x855400, 0x3A2F14, 0xF2C661),
+        INFO(0xE7EDFD, 0x26649D, 0x1F2A47, 0x9DB6FF),
+        MUTED(0xE7E9EC, 0x5F5F5F, 0x33363B, 0xA8A8A8);
 
         private final int backgroundLight;
         private final int foregroundLight;
@@ -43,14 +43,24 @@ public final class UiPalette {
         }
     }
 
-    /** Burp orange: the one main action per screen, active tab bars. */
+    /** Burp orange as a line or glyph: where you are (tabs, open view). Fills that carry text use {@link #accentFill()}. */
     public static Color accent() {
-        return UiTheme.pick(new Color(0xFF6633), new Color(0xFF7A4D));
+        return new Color(0xDB612F);
     }
 
-    /** Accent while hovered (light: a little darker; dark: a little lighter). */
+    /** Orange fill under white text (4.7:1), both themes: the one main action per screen, the open rail view. */
+    public static Color accentFill() {
+        return new Color(0xCC4719);
+    }
+
+    /** {@link #accentFill()} while hovered: darker in both themes, so white text stays readable. */
     public static Color accentHover() {
-        return UiTheme.pick(new Color(0xF0551F), new Color(0xFF9670));
+        return new Color(0xB33D14);
+    }
+
+    /** Track of a switch that is on. */
+    public static Color switchOn() {
+        return UiTheme.pick(new Color(0x26649D), new Color(0x5384B2));
     }
 
     /** Text on an accent fill. */
@@ -60,12 +70,12 @@ public final class UiPalette {
 
     /** Selected row / segment background (same as the Flowise step list). */
     public static Color selectionBackground() {
-        return UiTheme.pick(new Color(0xD0E3FF), new Color(0x173D66));
+        return UiTheme.pick(new Color(0xCADAF0), new Color(0x173D66));
     }
 
     /** Selection bar and keyboard focus ring. */
     public static Color selectionBar() {
-        return UiTheme.pick(new Color(0x2563BE), new Color(0x79B8FF));
+        return UiTheme.pick(new Color(0x26649D), new Color(0x79B8FF));
     }
 
     /** Borders of buttons, fields and segmented controls. */
@@ -97,10 +107,14 @@ public final class UiPalette {
         return color != null ? color : UiTheme.pick(new Color(0x1F2328), new Color(0xDFE1E5));
     }
 
-    /** Secondary text: descriptions, hints, counts. */
+    /** Secondary text: descriptions, hints, counts. Not Burp's colour, which is almost body text in the light theme. */
     public static Color muted() {
-        Color color = UIManager.getColor("Label.disabledForeground");
-        return color != null ? color : Tone.MUTED.foreground();
+        return Tone.MUTED.foreground();
+    }
+
+    /** Text of a control that cannot be used now: fainter than {@link #muted()}. */
+    public static Color disabled() {
+        return UiTheme.blend(muted(), panel(), 0.35f);
     }
 
     /** {@code base} moved toward the text colour by {@code ratio}: hover and pressed fills that work in both themes. */

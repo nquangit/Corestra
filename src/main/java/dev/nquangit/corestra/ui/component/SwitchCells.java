@@ -32,7 +32,7 @@ public final class SwitchCells {
             if (!isSwitchColumn(t, column)) return fallback.getTableCellRendererComponent(t, value, selected, focus, row, column);
             box.setSelected(Boolean.TRUE.equals(value));
             box.setEnabled(t.isEnabled());
-            box.setBackground(selected ? t.getSelectionBackground() : t.getBackground());
+            box.setBackground(StatusPill.Renderer.rowBackground(t, row, selected));
             return box;
         });
         // The editor shows between press and release: without its own switch the cell flashed a check box.
@@ -48,7 +48,7 @@ public final class SwitchCells {
                 super.getTableCellEditorComponent(t, value, selected, row, column);
                 JCheckBox editor = isSwitchColumn(t, column) ? editorSwitch : editorCheck;
                 if (editor == editorCheck) editor.updateUI(); // the table only refreshes the switch on a theme change
-                editor.setBackground(t.isRowSelected(row) ? t.getSelectionBackground() : t.getBackground());
+                editor.setBackground(StatusPill.Renderer.rowBackground(t, row, t.isRowSelected(row)));
                 return editor;
             }
         });

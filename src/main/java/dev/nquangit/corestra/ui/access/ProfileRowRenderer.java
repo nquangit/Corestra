@@ -407,9 +407,16 @@ public final class ProfileRowRenderer extends JComponent implements ListCellRend
         if (AuthProfile.MANUAL_PROVIDER_ID.equals(profile.providerId())
                 || profile.state().lastUpdatedAtEpochMillis() == 0L || expiresAt == 0L
                 || state.tone() == UiPalette.Tone.WARN) return state.text();
-        long minutes = Math.abs(expiresAt - now) / 60_000L;
-        String span = minutes < 1 ? "< 1 min" : minutes < 120 ? minutes + " min" : (minutes / 60) + " h";
+        String span = span(Math.abs(expiresAt - now));
         return expiresAt > now ? "Valid · " + span + " left" : "Expired " + span + " ago";
+    }
+
+    /** A length of time in its largest useful unit: "< 1 min", "12 min", "3 h", "87 days". */
+    public static String span(long millis) {
+        long minutes = millis / 60_000L;
+        if (minutes < 1) return "< 1 min";
+        if (minutes < 120) return minutes + " min";
+        return minutes < 48 * 60 ? minutes / 60 + " h" : minutes / (24 * 60) + " days";
     }
 
     // Renderer performance: configuration does not need a component-tree layout pass.

@@ -76,7 +76,7 @@ public class SwitchBox extends JCheckBox {
             Rectangle track = track(fh);
             ActorAvatar.paintSwitch(g, isSelected(), isEnabled(), track);
             if (isFocusOwner()) { // keyboard users need to see where Space goes
-                g.setColor(UiPalette.accent());
+                g.setColor(UiPalette.selectionBar());
                 g.setStroke(new BasicStroke(1f));
                 g.drawRoundRect(track.x - 2, track.y - 2, track.width + 3, track.height + 3, track.height + 4,
                         track.height + 4);
@@ -85,7 +85,7 @@ public class SwitchBox extends JCheckBox {
             if (text != null && !text.isEmpty()) {
                 g.setFont(getFont());
                 FontMetrics metrics = g.getFontMetrics();
-                g.setColor(isEnabled() ? getForeground() : UiPalette.muted());
+                g.setColor(isEnabled() ? getForeground() : UiPalette.disabled());
                 int x = track.x + track.width + Math.max(4, fh / 3);
                 g.drawString(text, x, (getHeight() - metrics.getHeight()) / 2 + metrics.getAscent());
             }

@@ -58,7 +58,7 @@ final class FlowToolbar extends JPanel {
     private final FlowWorkspaceController controller;
     private final AccessUiController accessController;
     final JButton runFlow = StyledButton.primary("▶ Run flow");
-    final JButton runStep = StyledButton.success("▶ Run step");
+    final JButton runStep = StyledButton.neutral("▶ Run step");
     final JButton runFromHere = StyledButton.neutral("Run from here");
     final JButton render = StyledButton.neutral("Render");
     final JButton stop = StyledButton.danger("■ Stop");
@@ -121,13 +121,11 @@ final class FlowToolbar extends JPanel {
         render.addActionListener(e -> renderStep());
         context.addActionListener(e -> contextMenu().show(context, 0, context.getHeight()));
 
-        JPanel left = row();
-        if (collapse != null) { left.add(collapse); left.add(Box.createHorizontalStrut(6)); }
-        for (JComponent c : new JComponent[]{runFlow, runStep, runFromHere, render, stop, strict, context}) {
-            left.add(c); left.add(Box.createHorizontalStrut(4));
-        }
-        left.add(Box.createHorizontalStrut(4));
-        left.add(status);
+        // Wraps: Strict and the run context must stay in reach when Burp fills only half the screen.
+        JPanel left = new JPanel(new dev.nquangit.corestra.ui.component.WrapLayout(java.awt.FlowLayout.LEFT, 4, 2));
+        left.setOpaque(false);
+        if (collapse != null) left.add(collapse);
+        for (JComponent c : new JComponent[]{runFlow, runStep, runFromHere, render, stop, strict, context, status}) left.add(c);
         JPanel right = row();
         if (sendVia != null) { right.add(sendVia); right.add(Box.createHorizontalStrut(10)); }
         if (viewSwitch != null) right.add(viewSwitch);

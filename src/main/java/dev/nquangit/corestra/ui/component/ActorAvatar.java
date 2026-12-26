@@ -168,13 +168,13 @@ public final class ActorAvatar implements Icon {
 
     private static void paintSwitch(Graphics2D graphics, boolean enabled, Rectangle bounds) {
         int arc = bounds.height;
-        graphics.setColor(enabled ? UiPalette.accent() : UiPalette.Tone.MUTED.background());
+        graphics.setColor(enabled ? UiPalette.switchOn() : UiPalette.Tone.MUTED.background());
         graphics.fillRoundRect(bounds.x, bounds.y, bounds.width, bounds.height, arc, arc);
         int inset = Math.max(2, bounds.height / 6);
         int dot = Math.max(2, bounds.height - inset * 2);
         int x = enabled ? bounds.x + bounds.width - inset - dot : bounds.x + inset;
-        if (!enabled) { // the muted track alone vanishes on Burp's dark panels: outline it, light knob
-            graphics.setColor(UiPalette.muted());
+        if (!enabled || UiTheme.isDark()) { // 3:1 on dark panels, selected and hovered rows; the muted track alone vanishes
+            graphics.setColor(enabled ? UiPalette.selectionBar() : UiPalette.muted());
             graphics.drawRoundRect(bounds.x, bounds.y, bounds.width - 1, bounds.height - 1, arc, arc);
         }
         graphics.setColor(enabled ? UiPalette.onAccent() : UiPalette.muted());
