@@ -1,5 +1,7 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.CheckList;
+import dev.nquangit.corestra.ui.component.RowMore;
 import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
@@ -52,19 +54,18 @@ import dev.nquangit.corestra.ui.component.Section;
 import dev.nquangit.corestra.ui.component.SegmentedControl;
 import dev.nquangit.corestra.ui.component.StatusPill;
 import dev.nquangit.corestra.ui.component.Toast;
+import dev.nquangit.corestra.ui.component.UndoSlot;
 import dev.nquangit.corestra.ui.component.WrappedText;
 import dev.nquangit.corestra.ui.component.UiPalette.Tone;
 import dev.nquangit.corestra.access.matrix.RunStatus;
 
 import javax.swing.JButton;
-import javax.swing.Box;
 import javax.swing.BorderFactory;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.DefaultCellEditor;
 import javax.swing.JLabel;
-import javax.swing.JList;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
@@ -85,8 +86,8 @@ import java.awt.FlowLayout;
 import java.awt.GridLayout;
 import java.awt.Toolkit;
 import java.awt.datatransfer.StringSelection;
+import java.awt.event.HierarchyEvent;
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -107,12 +108,15 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
     private final JButton generateButton = StyledButton.neutral("Generate Matrix…");
     private final JButton runSelectedButton = StyledButton.neutral("Run selected");
     private final JButton startPlanButton = StyledButton.primary("▶ Start plan");
-    private final JButton stopButton = StyledButton.danger("Stop");
+    private final JButton stopButton = StyledButton.neutral("Stop");
     private final JButton copySummaryButton = StyledButton.neutral("Copy summary");
     private final SegmentedControl<Boolean> mode = new SegmentedControl<Boolean>()
             .addSegment(Boolean.TRUE, "Dry run", "Render target, setup and post-check requests without sending HTTP")
             .addSegment(Boolean.FALSE, "Live", "Send the requests");
-    private final JLabel progressLabel = new JLabel("Idle");
+    /** What Start plan does now: how many rows it sends (or only renders) and a throttle that is not the default. */
+    private final JLabel settingsLabel = new JLabel();
+    private final JLabel progressLabel = new JLabel();
+    private final UndoSlot removed = new UndoSlot();
     /** "throttled: N waiting" while a run waits for the per-host request throttle. */
     private final JLabel throttleLabel = new JLabel();
     private final javax.swing.Timer throttleTimer = new javax.swing.Timer(500, event -> showThrottle());
@@ -152,6 +156,18 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.getColumnModel().getColumn(6).setCellRenderer(StatusPill.renderer(MatrixPanel::statusTone, EnumLabels::label));
         table.getColumnModel().getColumn(5).setMaxWidth(70);
+        for (int column : new int[]{0, 1}) {
+            table.getColumnModel().getColumn(column).setCellRenderer(AccessTables.cutText(true));
+            table.getColumnModel().getColumn(column).setPreferredWidth(220);
+        }
+        for (int column : new int[]{2, 3}) table.getColumnModel().getColumn(column).setCellRenderer(AccessTables.cutText(false));
+        table.getColumnModel().getColumn(4).setMaxWidth(100);
+        int status = 0;
+        for (RunStatus value : RunStatus.values()) {
+            status = Math.max(status, new StatusPill(EnumLabels.label(value), Tone.MUTED).getPreferredSize().width);
+        }
+        table.getColumnModel().getColumn(6).setMinWidth(status + RowMore.ROOM + 14); // never cut, also beside the row's ⋯
+        table.getColumnModel().getColumn(6).setMaxWidth(status + RowMore.ROOM + 50);
         table.getColumnModel().removeColumn(table.getColumnModel().getColumn(7));
         rowActions = RowActions.on(table)
                 .add("Add row…", whenIdle(() -> showEditor(null)))
@@ -162,6 +178,7 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                 .item("Run", whenIdle(() -> selectedTestCase().ifPresent(this::runSelected))).group(dev.nquangit.corestra.ui.component.MenuGroup.RUN)
                 .item("Run race…", whenIdle(() -> selectedTestCase().ifPresent(this::showRaceDialog))).group(dev.nquangit.corestra.ui.component.MenuGroup.RUN)
                 .remove("Delete", whenIdle(() -> selectedTestCase().ifPresent(this::deleteTestCase)))
+                .undo(removed)
                 .clearAll("Matrix rows", whenIdle(this::deleteAllTestCases))
                 .install();
 
@@ -207,19 +224,31 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
             stopping = true;
             updateRunState();
         });
-        progressLabel.setForeground(dev.nquangit.corestra.ui.component.UiPalette.muted());
+        mode.addChangeListener(value -> showSettings());
+        addHierarchyListener(event -> { // the throttle is set in the Project tab
+            if ((event.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0 && isShowing()) showSettings();
+        });
+        for (JLabel label : List.of(progressLabel, settingsLabel)) label.setForeground(dev.nquangit.corestra.ui.component.UiPalette.muted());
         // Wraps: Stop must stay on screen beside a pinned drawer.
         JPanel panel = new JPanel(new dev.nquangit.corestra.ui.component.WrapLayout(FlowLayout.LEFT, 6, 2));
-        panel.add(generateButton);
-        panel.add(runSelectedButton);
-        panel.add(Box.createHorizontalStrut(10));
-        panel.add(mode);
         panel.add(startPlanButton);
         panel.add(stopButton);
+        panel.add(mode);
+        panel.add(runSelectedButton);
+        panel.add(generateButton);
         panel.add(copySummaryButton);
+        panel.add(settingsLabel);
         panel.add(progressLabel);
         panel.add(throttleLabel);
         return panel;
+    }
+
+    private void showSettings() {
+        long enabled = controller.testCases().stream().filter(AccessTestCase::enabled).count();
+        String rows = enabled + (enabled == 1 ? " enabled row" : " enabled rows");
+        var throttle = controller.projectThrottle();
+        settingsLabel.setText(enabled == 0 ? "No enabled rows" : dryRun() ? "Renders " + rows + ", sends nothing"
+                : "Sends " + rows + (throttle.off() ? "" : " · " + throttle.describe()));
     }
 
     private boolean dryRun() {
@@ -351,15 +380,12 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
     }
 
     private PlanConfirmationPanel confirmPlanStart(AccessPlanRunConfig config, AccessPlanPreview preview) {
+        int rows = preview.summary().enabledRows();
+        String[] options = {(config.dryRun() ? "Render " : "Run ") + rows + (rows == 1 ? " row" : " rows"), "Cancel"};
         PlanConfirmationPanel panel = new PlanConfirmationPanel(preview, config.dryRun(),
                 AccessUi.namesById(controller), controller.projectThrottle());
-        int result = MessageDialogs.showConfirmDialog(
-                this,
-                panel,
-                config.dryRun() ? "Confirm Dry Run" : "Confirm Access Plan",
-                JOptionPane.OK_CANCEL_OPTION,
-                JOptionPane.WARNING_MESSAGE);
-        return result == JOptionPane.OK_OPTION ? panel : null;
+        return MessageDialogs.showOptionDialog(this, panel, config.dryRun() ? "Confirm Dry Run" : "Confirm Access Plan",
+                JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, options, options[0]) == 0 ? panel : null;
     }
 
     private void copySummary() {
@@ -471,9 +497,10 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
         startPlanButton.setToolTipText(idle ? "Run all enabled rows sequentially; a summary is confirmed first." : busy);
         mode.setEnabled(idle);
         copySummaryButton.setEnabled(idle && !lastSummaryText.isBlank());
+        startPlanButton.setVisible(planWorker == null); // Stop takes its place
+        stopButton.setVisible(planWorker != null);
         stopButton.setEnabled(planWorker != null && !stopping);
-        stopButton.setToolTipText(planWorker != null ? "Stop before the next row starts."
-                : "Stops a running plan; a race or a single row cannot be stopped midway.");
+        stopButton.setToolTipText(stopping ? "Stopping after the current row." : "Stop before the next row starts.");
     }
 
     private void showEditor(AccessTestCase existing) {
@@ -491,7 +518,8 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
 
     /** Generate Matrix as one drawer: Options → Preview → Done. Nothing is stored before "Add selected rows". */
     private void showGenerateDialog() {
-        MatrixGenerationOptionsPanel options = new MatrixGenerationOptionsPanel(controller);
+        boolean[] changed = {false};
+        MatrixGenerationOptionsPanel options = new MatrixGenerationOptionsPanel(controller, () -> changed[0] = true);
         CardLayout cards = new CardLayout();
         JPanel body = new JPanel(cards);
         WrappedText info = new WrappedText(" ", 520);
@@ -559,7 +587,6 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                 error.setToolTipText(Tooltips.text(AccessDrawers.rootMessage(exception)));
             }
         });
-        boolean[] changed = {false};
         AccessDrawers.watchChanges(options, () -> changed[0] = true);
         handle[0] = Drawer.open(this, new Drawer.Spec("Generate Matrix")
                 .header(step)
@@ -737,13 +764,11 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                     RenderMode.STRICT);
             SetupSuggestionDetailsPanel details = new SetupSuggestionDetailsPanel(suggestion,
                     AccessUi.namesById(controller));
-            int detailsResult = MessageDialogs.showConfirmDialog(
-                    this,
-                    details,
+            String[] choices = suggestion.success() ? new String[]{"Apply setup", "Cancel"} : new String[]{"Close"};
+            int picked = MessageDialogs.showOptionDialog(this, details,
                     suggestion.success() ? "Apply Setup Suggestion" : "Setup Suggestion",
-                    suggestion.success() ? JOptionPane.OK_CANCEL_OPTION : JOptionPane.DEFAULT_OPTION,
-                    JOptionPane.PLAIN_MESSAGE);
-            if (suggestion.success() && detailsResult == JOptionPane.OK_OPTION) {
+                    JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, choices, choices[0]);
+            if (suggestion.success() && picked == 0) {
                 controller.applySetupSuggestion(testCase.id(), suggestion);
                 return "Setup applied to \"" + testCase.name() + "\"";
             }
@@ -862,16 +887,7 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
     }
 
     private void deleteTestCase(AccessTestCase testCase) {
-        int result = MessageDialogs.showConfirmDialog(
-                this,
-                "Delete matrix row \"" + testCase.name() + "\"?",
-                "Delete Matrix Row",
-                JOptionPane.OK_CANCEL_OPTION,
-                JOptionPane.WARNING_MESSAGE);
-        if (result == JOptionPane.OK_OPTION) {
-            controller.deleteTestCase(testCase.id());
-            refresh();
-        }
+        Deletions.delete(table, 7, removed, controller, List.of(testCase), this::refresh);
     }
 
     /** Clear all: deletes every Matrix row like Delete does, skipping refused ones. */
@@ -897,11 +913,10 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
     }
 
     private void refresh() {
-        String selected = selectedTestCase().map(AccessTestCase::id).orElse("");
-        tableModel.setRowCount(0);
         Map<String, String> names = AccessUi.namesById(controller);
+        List<Object[]> rows = new ArrayList<>();
         for (AccessTestCase testCase : controller.testCases()) {
-            tableModel.addRow(new Object[]{
+            rows.add(new Object[]{
                     testCase.name(),
                     testCase.targetType() == AccessTargetType.FLOW_TARGET
                             ? "Flow: " + AccessUi.name(names, testCase.flowTargetId())
@@ -912,11 +927,9 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                     testCase.enabled(),
                     testCase.status(),
                     testCase.id()});
-            if (testCase.id().equals(selected)) {
-                int row = tableModel.getRowCount() - 1;
-                table.setRowSelectionInterval(row, row);
-            }
         }
+        AccessTables.sync(tableModel, 7, rows);
+        showSettings();
     }
 
     private java.util.Optional<AccessRequestTemplate> templateFor(AccessTestCase testCase) {
@@ -1162,25 +1175,21 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
         private final JCheckBox sameBranchOnly = new JCheckBox("Same branch only");
         private final JCheckBox includeCrossTenant = new JCheckBox("Cross-tenant pairs");
         private final JCheckBox includeCrossBranch = new JCheckBox("Cross-branch pairs");
-        private final JList<AccessUi.Option> templates;
-        private final JList<AccessUi.Option> dataProfiles;
-        private final JList<AccessUi.Option> authProfiles;
+        private final CheckList<AccessUi.Option> templates;
+        private final CheckList<AccessUi.Option> dataProfiles;
+        private final CheckList<AccessUi.Option> authProfiles;
 
-        MatrixGenerationOptionsPanel(AccessUiController controller) {
+        MatrixGenerationOptionsPanel(AccessUiController controller, Runnable picked) {
             super(new BorderLayout(8, 8));
-            templates = new JList<>(AccessUi.templateOptions(controller).toArray(AccessUi.Option[]::new));
-            dataProfiles = new JList<>(AccessUi.dataProfileOptions(controller).toArray(AccessUi.Option[]::new));
-            authProfiles = new JList<>(AccessUi.authProfileOptions(controller).toArray(AccessUi.Option[]::new));
-            templates.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
-            dataProfiles.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
-            authProfiles.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
-            selectAll(templates);
-            selectAll(dataProfiles);
-            java.util.Set<String> anonymous = controller.authProfiles().stream().filter(dev.nquangit.corestra.auth.AuthProfile::anonymous)
-                    .map(dev.nquangit.corestra.auth.AuthProfile::id).collect(java.util.stream.Collectors.toSet());
-            for (int i = 0; i < authProfiles.getModel().getSize(); i++) { // Anonymous ones only when picked
-                if (!anonymous.contains(authProfiles.getModel().getElementAt(i).id())) authProfiles.addSelectionInterval(i, i);
-            }
+            List<AccessUi.Option> all = AccessUi.templateOptions(controller);
+            templates = new CheckList<>(all, all, AccessUi.Option::label, ticked -> picked.run());
+            all = AccessUi.dataProfileOptions(controller);
+            dataProfiles = new CheckList<>(all, all, AccessUi.Option::label, ticked -> picked.run());
+            Set<String> anonymous = controller.authProfiles().stream().filter(AuthProfile::anonymous)
+                    .map(AuthProfile::id).collect(java.util.stream.Collectors.toSet());
+            all = AccessUi.authProfileOptions(controller);
+            authProfiles = new CheckList<>(all, all.stream().filter(option -> !anonymous.contains(option.id())).toList(), // Anonymous ones only when picked
+                    AccessUi.Option::label, ticked -> picked.run());
 
             JPanel expected = AccessUi.grid(4,
                     "Admin", adminExpected, "Role escalation", roleEscalationExpected,
@@ -1199,9 +1208,9 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
             filters.add(includeCrossBranch);
 
             JPanel lists = new JPanel(new GridLayout(1, 3, 6, 6));
-            lists.add(labeledList("Templates", templates));
-            lists.add(labeledList("Data Profiles", dataProfiles));
-            lists.add(labeledList("Auth Profiles", authProfiles));
+            lists.add(labeled("Templates", templates));
+            lists.add(labeled("Data Profiles", dataProfiles));
+            lists.add(labeled("Auth Profiles", authProfiles));
 
             strategy.addActionListener(event -> updateStrategyDefaults());
             updateStrategyDefaults();
@@ -1247,26 +1256,15 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
             includeCrossBranch.setSelected(selectedStrategy == MatrixGenerationStrategy.CROSS_BRANCH);
         }
 
-        private static JPanel labeledList(String label, JList<AccessUi.Option> list) {
+        private static JPanel labeled(String label, CheckList<AccessUi.Option> list) {
             JPanel panel = new JPanel(new BorderLayout(4, 4));
             panel.add(new JLabel(label), BorderLayout.NORTH);
-            list.setVisibleRowCount(6);
-            panel.add(new JScrollPane(list), BorderLayout.CENTER);
+            panel.add(list, BorderLayout.CENTER);
             return panel;
         }
 
-        private static void selectAll(JList<AccessUi.Option> list) {
-            if (list.getModel().getSize() > 0) {
-                list.setSelectionInterval(0, list.getModel().getSize() - 1);
-            }
-        }
-
-        private static Set<String> selectedIds(JList<AccessUi.Option> list) {
-            LinkedHashSet<String> ids = new LinkedHashSet<>();
-            for (AccessUi.Option item : list.getSelectedValuesList()) {
-                ids.add(item.id());
-            }
-            return Set.copyOf(ids);
+        private static Set<String> selectedIds(CheckList<AccessUi.Option> list) {
+            return list.ticked().stream().map(AccessUi.Option::id).collect(java.util.stream.Collectors.toUnmodifiableSet());
         }
     }
 

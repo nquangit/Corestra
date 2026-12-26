@@ -220,7 +220,7 @@ public final class ManualSwapDialog extends JPanel {
         right.add(skip); right.add(go);
         if (lanes.size() > 1) {
             JPanel actors = new JPanel(new WrapLayout(FlowLayout.LEFT, 8, 2));
-            actors.add(new JLabel("Keep running:"));
+            actors.add(new JLabel("Keep running"));
             for (String lane : lanes) {
                 String name = laneName.apply(lane);
                 JCheckBox box = new JCheckBox(ChooserPopup.clip(name, 40), true);
@@ -228,7 +228,10 @@ public final class ManualSwapDialog extends JPanel {
                 box.setToolTipText(Tooltips.text("Untick: " + name + " stops here and sends nothing more in this run"));
                 box.addActionListener(e -> {
                     boolean any = keepRunning.values().stream().anyMatch(JCheckBox::isSelected);
-                    skip.setEnabled(any); go.setEnabled(any);
+                    for (JButton next : List.of(skip, go)) {
+                        next.setEnabled(any);
+                        next.setToolTipText(any ? null : "Tick at least one actor under Keep running, or use Stop");
+                    }
                 });
                 keepRunning.put(lane, box); actors.add(box);
             }
@@ -500,6 +503,7 @@ public final class ManualSwapDialog extends JPanel {
         if (pair) {
             JButton swapAll = StyledButton.neutral("⇄ Swap all");
             swapAll.setEnabled(!a.equals(b));
+            if (a.equals(b)) swapAll.setToolTipText(SAME_ACTOR);
             swapAll.addActionListener(e -> { model.swapAll(rows(), a, b); refresh(); });
             c.anchor = GridBagConstraints.CENTER; add(c, 2, 0, swapAll); c.anchor = GridBagConstraints.NORTHWEST;
             add(c, 3, 1, laneLabel(b));
@@ -546,8 +550,10 @@ public final class ManualSwapDialog extends JPanel {
         return label;
     }
 
+    private static final String SAME_ACTOR = "Both sides show the same actor: pick another one";
+
     private JButton op(String text, String tip, Runnable action, String a, String b) {
-        JButton button = StyledButton.icon(text, tip); // 24x24 hit area
+        JButton button = StyledButton.icon(text, a.equals(b) ? SAME_ACTOR : tip); // 24x24 hit area
         button.setEnabled(!a.equals(b));
         button.addActionListener(e -> { action.run(); refresh(); });
         return button;

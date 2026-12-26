@@ -197,6 +197,10 @@ public final class CorestraBootstrap {
 
         ServiceRegistry registry = new ServiceRegistry(api, flowRepository, flowEngine);
         registry.registerCloseable(() -> CorestraLog.install(null));
+        // Large documents: memory at once, the project file at most 1 s later. Registered early = closed late, so unload
+        // writes what is pending after everything that might still save.
+        var flowSaves = flowRepository.saveInBackground(1_000L);
+        registry.registerCloseable(flowSaves);
         registry.registerCloseable(TransformGroups::reset);
         registry.registerCloseable(dev.nquangit.corestra.http.transform.ProfileValues::reset);
         registry.registerCloseable(dev.nquangit.corestra.ui.component.PopOutWindow::disposeAll);
@@ -226,7 +230,7 @@ public final class CorestraBootstrap {
         AccessWorkspaceProjectRepository accessProjectRepository = new AccessWorkspaceProjectRepository(api.persistence());
         // Plans and races save many times: write the Access document once per burst, off the repository lock.
         // Registered here so unload closes (= writes what is pending) after everything that might still save.
-        var accessSaves = new dev.nquangit.corestra.access.persistence.DebouncedAccessPersistence(
+        var accessSaves = new dev.nquangit.corestra.persistence.BackgroundSave<>("Authentication and Access Testing",
                 accessProjectRepository::save, 1_000L);
         registry.registerCloseable(accessSaves);
         InMemoryAccessRepository accessRepository = new InMemoryAccessRepository(
@@ -357,6 +361,7 @@ public final class CorestraBootstrap {
         sessionHandlerPanel.setAuthProviderOpener(providerId -> dev.nquangit.corestra.ui.access.AuthProviderEditor
                 .open(sessionHandlerPanel, accessUiController, providerId));
         sessionHandlerPanel.setSchedulerSnapshot(sessionSchedulerService::snapshot);
+        registry.registerCloseable(sessionHandlerPanel::logUnsavedOnUnload);
         // Authentication: Auth Profiles layout/folds remembered per user; Auth Profile <-> Session profile links.
         authenticationPanel.usePreferences(api.persistence().preferences()::getString,
                 api.persistence().preferences()::setString);
@@ -421,6 +426,8 @@ public final class CorestraBootstrap {
         }
         FlowRepository manualRepository = new FlowRepository(api.persistence(), serializer, migration,
                 dev.nquangit.corestra.config.CorestraSettingsKeys.MANUAL_FLOWS_DOCUMENT);
+        var manualSaves = manualRepository.saveInBackground(1_000L);
+        registry.registerCloseable(manualSaves);
         var manualTransport = new dev.nquangit.corestra.manual.ManualSessionHttpClient(
                 new dev.nquangit.corestra.integration.ThrottledHttpClient(routingHttpClient, hostThrottle, true), sessionManager,
                 new SessionSelectionService(sessionManager, () -> settingsRepo.load().sessionSelection(), prompts), injectionService);
@@ -441,6 +448,12 @@ public final class CorestraBootstrap {
         sessionManager.addProfileChangeListener(event -> manualPanel.authStateChanged());
         registry.registerCloseable(manualPanel);
         var globalRetryPanel = new dev.nquangit.corestra.ui.retry.GlobalRetryPanel(settingsRepo);
+        ProjectDataMaintenanceService projectData = new ProjectDataMaintenanceService(api.persistence());
+        projectData.setPendingSaves(() -> {
+            flowSaves.flush();
+            manualSaves.flush();
+            accessSaves.flush();
+        });
         ProjectPanel projectPanel = new ProjectPanel(controller, metadataRepo, projectSerializer,
                 settingsRepo, accessRepository, sessionProfileRepository, () -> {
                     accessUiController.ensureAnonymousProfiles(); // an imported provider may come without its own
@@ -449,11 +462,12 @@ public final class CorestraBootstrap {
                     authenticationPanel.refreshUi();
                     sessionHandlerPanel.refreshProfiles();
                     globalRetryPanel.reloadIfChanged();
-                }, new ProjectDataMaintenanceService(api.persistence()), () -> {
+                }, projectData, () -> {
                     if (accessUiController.isPlanRunning()) {
                         throw new IllegalStateException("Stop the active Access Testing plan before cleaning project data");
                     }
                     manualPanel.assertIdle();
+                    sessionHandlerPanel.requireSaved();
                 }, sessionSchedulerService);
         projectPanel.configureCleanup(sessionManager::clearAllProfiles, manualPanel::clearWorkspace);
         projectPanel.configureManualWorkspace(manualController, () -> {
@@ -461,11 +475,15 @@ public final class CorestraBootstrap {
                 throw new IllegalStateException("Stop the active Access Testing plan before importing project data");
             }
             manualPanel.assertIdle();
+            sessionHandlerPanel.requireSaved();
         }, manualPanel::resetRuntimeExcept);
         registry.registerCloseable(projectPanel);
         CorestraRootPanel rootPanel = new CorestraRootPanel(
                 flowisePanel, projectPanel, authenticationPanel, sessionHandlerPanel, accessTestingPanel, api);
 
+        flowSaves.setProblemListener(reason -> rootPanel.showSaveProblem("Flowise flows", reason, flowSaves::retry));
+        manualSaves.setProblemListener(reason -> rootPanel.showSaveProblem("Manual Testing flows", reason, manualSaves::retry));
+        accessSaves.setProblemListener(reason -> rootPanel.showSaveProblem("Authentication and Access Testing", reason, accessSaves::retry));
         registry.registerCloseable(rootPanel::closeDrawers); // no drawer (or its timers, forms) outlives unload
         // "Test this request as other actors…" (Burp context menu, palette): rows, runs and a results drawer in Access.
         var actorTests = new dev.nquangit.corestra.ui.access.ActorTestShortcut(accessUiController, accessTestingPanel, () -> {

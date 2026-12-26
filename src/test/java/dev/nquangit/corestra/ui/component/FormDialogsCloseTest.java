@@ -128,6 +128,24 @@ class FormDialogsCloseTest {
         assertTrue(result.get(5, TimeUnit.SECONDS));
     }
 
+    @Test
+    void okIsOffWithAReasonWhileTheFormBlocksIt() throws Exception {
+        FormDialogs.blockOk(form, "Updating…");
+        CompletableFuture<Boolean> result = show(form);
+        JDialog dialog = dialog(1);
+        AbstractButton ok = find(dialog, AbstractButton.class).stream().filter(b -> okText().equals(b.getText())).findFirst().orElseThrow();
+        onEdt(() -> {
+            assertFalse(ok.isEnabled());
+            assertEquals("Updating…", ok.getToolTipText());
+            form.getActionMap().get("corestra.accept").actionPerformed(null); // Enter in a text field
+        });
+        assertSame(dialog, dialog(1));
+        assertFalse(result.isDone());
+        onEdt(() -> FormDialogs.blockOk(form, null));
+        press(dialog, okText());
+        assertTrue(result.get(5, TimeUnit.SECONDS));
+    }
+
     private static void focus(Component part) throws Exception {
         long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
         while (System.nanoTime() < end) {

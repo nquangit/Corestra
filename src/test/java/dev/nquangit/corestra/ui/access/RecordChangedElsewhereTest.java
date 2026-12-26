@@ -145,7 +145,7 @@ class RecordChangedElsewhereTest {
     }
 
     @Test
-    void theMatrixButtonsWrapSoThatStopStaysOnScreen() throws Exception {
+    void theMatrixButtonsWrapSoThatTheRunButtonStaysOnScreen() throws Exception {
         MatrixPanel matrix = edt(() -> {
             MatrixPanel created = new MatrixPanel(controller);
             tabs.setComponentAt(0, created);
@@ -158,9 +158,11 @@ class RecordChangedElsewhereTest {
         edt(() -> null);
         Thread.sleep(300); // the resize event and the second layout
         edt(() -> {
-            AbstractButton stop = find(matrix, AbstractButton.class, button -> String.valueOf(button.getText()).contains("Stop"));
-            assertEquals(new java.awt.Rectangle(stop.getSize()), stop.getVisibleRect());
-            assertTrue(stop.getWidth() > 0);
+            for (String text : List.of("▶ Start plan", "Copy summary")) { // Stop takes the place of Start plan
+                AbstractButton button = find(matrix, AbstractButton.class, b -> text.equals(b.getText()));
+                assertEquals(new java.awt.Rectangle(button.getSize()), button.getVisibleRect());
+                assertTrue(button.getWidth() > 0);
+            }
             return null;
         });
     }

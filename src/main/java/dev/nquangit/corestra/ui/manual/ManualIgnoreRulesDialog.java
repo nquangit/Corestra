@@ -5,6 +5,7 @@ import dev.nquangit.corestra.manual.ManualIgnoreRules;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 import dev.nquangit.corestra.ui.component.FormDialogs;
 import dev.nquangit.corestra.ui.component.RowActions;
+import dev.nquangit.corestra.ui.component.UndoSlot;
 import dev.nquangit.corestra.ui.component.WrappedText;
 
 import javax.swing.*;
@@ -30,6 +31,7 @@ public final class ManualIgnoreRulesDialog {
         Model model = new Model(rules, hits);
         JTable table = EmptyHint.table(model, "No rules.");
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        UndoSlot undo = new UndoSlot();
         RowActions.on(table)
                 .add("Add rule…", () -> edit(table, null).ifPresent(model::add))
                 .edit("Edit…", () -> {
@@ -43,8 +45,12 @@ public final class ManualIgnoreRulesDialog {
                 })
                 .remove(() -> {
                     int row = table.getSelectedRow();
-                    if (row >= 0 && !model.rows.get(row).builtIn()) model.remove(row);
+                    if (row < 0 || model.rows.get(row).builtIn()) return;
+                    var rule = model.rows.get(row); var count = model.hits.get(row);
+                    model.remove(row);
+                    undo.offer(table, "Removed ignore rule " + rule.pattern(), () -> model.insert(Math.min(row, model.rows.size()), rule, count));
                 })
+                .undo(undo)
                 .install();
         JPanel content = new JPanel(new BorderLayout(0, 4));
         JScrollPane scroll = new JScrollPane(table);
@@ -84,7 +90,8 @@ public final class ManualIgnoreRulesDialog {
             rows = new ArrayList<>(rules);
             for (int i = 0; i < rules.size(); i++) hits.add(i < counts.length ? counts[i] : null);
         }
-        void add(ManualIgnoreRules.Rule rule) { rows.add(rule); hits.add(null); fireTableDataChanged(); }
+        void add(ManualIgnoreRules.Rule rule) { insert(rows.size(), rule, null); }
+        void insert(int row, ManualIgnoreRules.Rule rule, Integer count) { rows.add(row, rule); hits.add(row, count); fireTableDataChanged(); }
         void replace(int row, ManualIgnoreRules.Rule rule) { rows.set(row, rule); hits.set(row, null); fireTableRowsUpdated(row, row); }
         void remove(int row) { rows.remove(row); hits.remove(row); fireTableDataChanged(); }
 

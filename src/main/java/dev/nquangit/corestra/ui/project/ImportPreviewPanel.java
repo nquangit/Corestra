@@ -5,6 +5,7 @@ import dev.nquangit.corestra.persistence.ProjectImportService.Mode;
 import dev.nquangit.corestra.persistence.ProjectSection;
 import dev.nquangit.corestra.persistence.ProjectSerializer;
 import dev.nquangit.corestra.ui.component.EnumLabels;
+import dev.nquangit.corestra.ui.component.FormDialogs;
 import dev.nquangit.corestra.ui.component.UiPalette;
 import dev.nquangit.corestra.ui.component.WrappedText;
 
@@ -12,6 +13,7 @@ import javax.swing.BorderFactory;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.SwingWorker;
 import java.awt.BorderLayout;
 import java.awt.Font;
 import java.awt.GridBagConstraints;
@@ -23,8 +25,9 @@ import java.util.Map;
 import java.util.function.Function;
 
 /**
- * Import preview: one row per section with Keep / Merge / Replace and what that choice does, recomputed on every change.
- * Sections the file lacks, or cannot read, are shown and kept.
+ * Import preview: one row per section with Keep / Merge / Replace and what that choice does, recomputed off the EDT on
+ * every change; OK is off until the plan shown is the one for the choices shown. Sections the file lacks, or cannot
+ * read, are shown and kept.
  */
 final class ImportPreviewPanel extends JPanel {
     private final ProjectSerializer.ParsedProject parsed;
@@ -33,9 +36,12 @@ final class ImportPreviewPanel extends JPanel {
     private final Map<ProjectSection, WrappedText> outcomes = new EnumMap<>(ProjectSection.class);
     private final WrappedText problem = new WrappedText("", 620);
     private ProjectImportService.Plan plan;
+    private boolean computing, choicesChanged;
 
+    /** @param first the plan for the default choices when it is known already, else null (computed in the background) */
     ImportPreviewPanel(String fileName, ProjectSerializer.ParsedProject parsed,
-            Function<Map<ProjectSection, Mode>, ProjectImportService.Plan> planner, String olderUndo) {
+            Function<Map<ProjectSection, Mode>, ProjectImportService.Plan> planner,
+            ProjectImportService.Plan first, String olderUndo) {
         super(new BorderLayout(0, 10));
         this.parsed = parsed;
         this.planner = planner;
@@ -82,10 +88,10 @@ final class ImportPreviewPanel extends JPanel {
         south.add(problem, BorderLayout.NORTH);
         south.add(footer, BorderLayout.SOUTH);
         add(south, BorderLayout.SOUTH);
-        recompute();
+        if (first == null) recompute(); else show(first, "");
     }
 
-    /** The plan for the choices shown, or null when it could not be computed (the reason is shown). */
+    /** The plan for the choices shown, or null while it is computed or when it could not be (the reason is shown). */
     ProjectImportService.Plan plan() {
         return plan;
     }
@@ -96,14 +102,43 @@ final class ImportPreviewPanel extends JPanel {
         return modes;
     }
 
+    /** One computation at a time; choices changed meanwhile are computed next and the older answer is dropped. */
     private void recompute() {
-        try {
-            plan = planner.apply(modes());
-            problem.setText("");
-        } catch (RuntimeException failed) {
-            plan = null;
-            problem.setText("This import cannot be applied: " + failed.getMessage());
+        show(null, "");
+        FormDialogs.blockOk(this, "Updating what this import does…");
+        if (computing) {
+            choicesChanged = true;
+            return;
         }
+        computing = true;
+        choicesChanged = false;
+        Map<ProjectSection, Mode> choices = modes();
+        new SwingWorker<ProjectImportService.Plan, Void>() {
+            @Override protected ProjectImportService.Plan doInBackground() {
+                return planner.apply(choices);
+            }
+
+            @Override protected void done() {
+                computing = false;
+                if (choicesChanged) {
+                    recompute();
+                    return;
+                }
+                try {
+                    show(get(), "");
+                } catch (Exception failed) {
+                    String reason = "This import cannot be applied: " + ProjectPanel.reason(failed);
+                    show(null, reason);
+                    FormDialogs.blockOk(ImportPreviewPanel.this, reason);
+                }
+            }
+        }.execute();
+    }
+
+    private void show(ProjectImportService.Plan shown, String trouble) {
+        plan = shown;
+        problem.setText(trouble);
+        if (shown != null) FormDialogs.blockOk(this, null);
         for (ProjectSection section : ProjectSection.values()) {
             WrappedText outcome = outcomes.get(section);
             String error = parsed.errors().get(section);
@@ -118,7 +153,8 @@ final class ImportPreviewPanel extends JPanel {
         if (error != null) return "Cannot be read, so it is kept as it is: " + error;
         if (!parsed.present().contains(section)) return "Not in this file.";
         Mode mode = (Mode) choices.get(section).getSelectedItem();
-        if (mode == Mode.KEEP || plan == null) return mode == Mode.KEEP ? "Left as it is." : "";
+        if (mode == Mode.KEEP || plan == null) return mode == Mode.KEEP ? "Left as it is."
+                : problem.getText().isEmpty() ? "Updating…" : "";
         ProjectImportService.SectionResult result = plan.results().get(section);
         String what = section == ProjectSection.SETTINGS
                 ? (mode == Mode.MERGE ? "Keeps send mode, proxy and switches; merges transform groups, flow groups and "

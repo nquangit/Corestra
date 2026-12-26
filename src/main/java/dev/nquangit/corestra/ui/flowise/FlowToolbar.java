@@ -49,21 +49,22 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * Flow-level toolbar above the Flowise workspace: sidebar collapse, ▶ Run flow (the one primary action), Run step,
- * Run from here, Stop, the Run Context selector, then Send via and the Editor / Flow Log switch on the right.
+ * The one 36 px bar above the Flowise workspace: sidebar collapse, Run flow (Stop takes its place during a run), Run step,
+ * Run from here, a chip per setting that changes what a run sends (user, route, Strict), the run status, then the
+ * Editor / Flow Log switch and "⋯" (Render, Strict, Context, Send via).
  * Runs go through {@link RunFlowAction} off the EDT; each step's live state goes to {@code progressSink} (step rows) and
  * the result lands in the controller. The status after a run names its outcome; clicking it selects the failed step.
  */
 final class FlowToolbar extends JPanel {
     private final FlowWorkspaceController controller;
     private final AccessUiController accessController;
-    final JButton runFlow = StyledButton.primary("▶ Run flow");
-    final JButton runStep = StyledButton.neutral("▶ Run step");
+    final JButton runFlow = StyledButton.primary("Run flow");
+    final JButton runStep = StyledButton.neutral("Run step");
     final JButton runFromHere = StyledButton.neutral("Run from here");
-    final JButton render = StyledButton.neutral("Render");
-    final JButton stop = StyledButton.danger("■ Stop");
-    final javax.swing.JCheckBox strict = new dev.nquangit.corestra.ui.component.SwitchBox("Strict");
-    final JButton context = StyledButton.neutral("Context: none ▾");
+    final JButton stop = StyledButton.neutral("Stop");
+    final JButton context = StyledButton.chip("");
+    final JButton via = StyledButton.chip("");
+    final JButton strictChip = StyledButton.chip("Strict");
     final StyledButton status = StyledButton.ghost("");
     private final java.util.function.BiConsumer<String, Map<String, ManualRunProgress.Status>> progressSink;
     private String failedStepId;
@@ -72,7 +73,7 @@ final class FlowToolbar extends JPanel {
     private String statusFlowId;
     private String runningFlowId;
 
-    private record Outcome(String text, String tooltip, boolean bad, String stepId) { }
+    private record Outcome(String text, String detail, boolean bad, String stepId) { }
     private SwingWorker<ExecutionResult, Void> running;
     private volatile boolean stopRequested;
     private final Object workerLock = new Object();
@@ -80,17 +81,16 @@ final class FlowToolbar extends JPanel {
     private String authProfileId = "";
     private String dataProfileId = "";
     private String customVariablesText = "";
-    /** Strict on/off per flow id (runtime only, like the Highlight switch); off for a flow not seen yet. */
-    private final Map<String, Boolean> strictByFlow = new java.util.HashMap<>();
-    private String strictFlowId;
+    /** Flows with Strict on (runtime only, like the Highlight switch). */
+    private final java.util.Set<String> strictFlows = new java.util.HashSet<>();
+    private boolean rendering;
+    long lastRunStopClick, runEndedAt;
 
-    FlowToolbar(FlowWorkspaceController controller, AccessUiController accessController, JComponent collapse,
-                JComponent sendVia, JComponent viewSwitch) {
-        this(controller, accessController, collapse, sendVia, viewSwitch, (flowId, statuses) -> { });
+    FlowToolbar(FlowWorkspaceController controller, AccessUiController accessController, JComponent collapse, JComponent viewSwitch) {
+        this(controller, accessController, collapse, viewSwitch, (flowId, statuses) -> { });
     }
 
-    FlowToolbar(FlowWorkspaceController controller, AccessUiController accessController, JComponent collapse,
-                JComponent sendVia, JComponent viewSwitch,
+    FlowToolbar(FlowWorkspaceController controller, AccessUiController accessController, JComponent collapse, JComponent viewSwitch,
                 java.util.function.BiConsumer<String, Map<String, ManualRunProgress.Status>> progressSink) {
         super(new BorderLayout(8, 0));
         this.progressSink = Objects.requireNonNull(progressSink, "progressSink");
@@ -98,42 +98,80 @@ final class FlowToolbar extends JPanel {
         this.accessController = accessController;
         setName("flowToolbar");
         runFlow.setName(FlowWorkspaceController.RUN_FLOW_BUTTON);
-        setBorder(BorderFactory.createEmptyBorder(3, 4, 4, 6));
+        setBorder(BorderFactory.createEmptyBorder(4, 6, 6, 12));
 
-        runStep.setToolTipText("Execute only the selected step (for debugging)");
+        runStep.setToolTipText("Execute only the selected step (for debugging), reusing values extracted by the last run");
         runFromHere.setToolTipText("Execute from the selected step to the end, reusing values extracted by the last run");
-        render.setToolTipText("Show the request this step builds (target rule, inject rules, SigV4), without sending it."
-                + " A Session Handler session that Run step adds when it sends is not shown");
-        strict.setToolTipText("Strict inputs: refuse to start when a referenced variable has no value, and stop at the first "
-                + "inject rule that cannot be applied, instead of sending the request without it");
-        strict.setOpaque(false);
-        strict.addItemListener(e -> { if (strictFlowId != null) strictByFlow.put(strictFlowId, strict.isSelected()); });
         stop.setToolTipText("Stop the running flow; no further step is sent after the request in flight");
-        context.setToolTipText("Auth/Data Profile and custom variables for runs started here");
-        context.setVisible(accessController != null);
+        strictChip.setToolTipText(STRICT_TIP);
+        context.setName("flowRunContext");
+        via.setName("flowRunVia");
+        strictChip.setName("flowRunStrict");
         status.setName("flowRunStatus");
         status.setVisible(false);
         status.addActionListener(e -> selectFailedStep());
-        runFlow.addActionListener(e -> runFlow());
+        runFlow.addActionListener(e -> { if (!tooSoon() && System.currentTimeMillis() - runEndedAt >= 700) runFlow(); });
         runStep.addActionListener(e -> runStep());
         runFromHere.addActionListener(e -> runFromHere());
-        stop.addActionListener(e -> stopRun());
-        render.addActionListener(e -> renderStep());
+        stop.addActionListener(e -> { if (!tooSoon()) stopRun(); });
+        StyledButton more = StyledButton.icon("⋯", "More: Render, Strict, Context, Send via");
+        more.setName("flowRunMore");
+        more.addActionListener(e -> moreMenu().show(more, 0, more.getHeight()));
         context.addActionListener(e -> contextMenu().show(context, 0, context.getHeight()));
+        via.addActionListener(e -> viaMenu().show(via, 0, via.getHeight()));
+        strictChip.addActionListener(e -> moreMenu().show(strictChip, 0, strictChip.getHeight()));
 
-        // Wraps: Strict and the run context must stay in reach when Burp fills only half the screen.
-        JPanel left = new JPanel(new dev.nquangit.corestra.ui.component.WrapLayout(java.awt.FlowLayout.LEFT, 4, 2));
-        left.setOpaque(false);
-        if (collapse != null) left.add(collapse);
-        for (JComponent c : new JComponent[]{runFlow, runStep, runFromHere, render, stop, strict, context, status}) left.add(c);
+        // Stop stands where Run flow was, as wide as its longest text, so nothing beside it moves.
+        java.awt.Dimension place = runFlow.getPreferredSize();
+        for (String text : new String[]{"Stopping…", "Stop"}) {
+            stop.setText(text);
+            place.width = Math.max(place.width, stop.getPreferredSize().width);
+        }
+        for (JButton b : new JButton[]{runFlow, stop}) { b.setPreferredSize(place); b.setMinimumSize(place); b.setMaximumSize(place); }
+
+        // The status asks for little and takes all the room that is left; in a narrow window it and the chips give way first.
+        JPanel room = row();
+        status.setMinimumSize(new java.awt.Dimension(0, place.height));
+        room.add(status);
+        room.setAlignmentY(CENTER_ALIGNMENT);
+        room.setMinimumSize(new java.awt.Dimension(80, place.height));
+        room.setPreferredSize(new java.awt.Dimension(160, place.height));
+        room.setMaximumSize(new java.awt.Dimension(Integer.MAX_VALUE, place.height));
+        JPanel left = row();
+        if (collapse != null) { left.add(collapse); left.add(Box.createHorizontalStrut(6)); }
+        left.add(runFlow);
+        left.add(stop);
+        for (JButton b : new JButton[]{runStep, runFromHere, context, via, strictChip}) left.add(gap(b));
+        left.add(Box.createHorizontalStrut(4));
+        left.add(room);
         JPanel right = row();
-        if (sendVia != null) { right.add(sendVia); right.add(Box.createHorizontalStrut(10)); }
-        if (viewSwitch != null) right.add(viewSwitch);
+        if (viewSwitch != null) { right.add(viewSwitch); right.add(Box.createHorizontalStrut(8)); }
+        right.add(more);
         add(left, BorderLayout.CENTER);
         add(right, BorderLayout.EAST);
 
         controller.addFlowChangeListener(this::updateButtons);
         updateButtons();
+    }
+
+    /** {@code button} with the bar's 8 px before it; both go when it is hidden. A chip may be cut in a narrow window. */
+    private static JComponent gap(JButton button) {
+        JPanel cell = new JPanel(new BorderLayout()) {
+            @Override public boolean isVisible() { return button.isVisible(); }
+            @Override public java.awt.Dimension getMaximumSize() { return getPreferredSize(); }
+        };
+        cell.setOpaque(false);
+        cell.setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 0));
+        cell.add(button);
+        return cell;
+    }
+
+    /** Run flow and Stop share one place: a double-click must not start a run and stop it at once. */
+    private boolean tooSoon() {
+        long now = System.currentTimeMillis();
+        if (now - lastRunStopClick < 400) return true;
+        lastRunStopClick = now;
+        return false;
     }
 
     private static JPanel row() {
@@ -195,7 +233,7 @@ final class FlowToolbar extends JPanel {
 
     private RunFlowAction action(FlowEngine engine) {
         Map<String, String> metadata = new LinkedHashMap<>(Map.of(OrganizerLog.AREA, OrganizerLog.FLOWISE));
-        if (strict.isSelected()) metadata.put(dev.nquangit.corestra.flow.execution.FlowInputValidator.REQUIRE_INPUTS, "true");
+        if (strict()) metadata.put(dev.nquangit.corestra.flow.execution.FlowInputValidator.REQUIRE_INPUTS, "true");
         return new RunFlowAction(engine, metadata);
     }
 
@@ -210,11 +248,11 @@ final class FlowToolbar extends JPanel {
         Map<String, String> carried = carryOver(controller.lastExecutionResult(), active.id(), variables);
         RunFlowAction action = new RunFlowAction(engine, Map.of(OrganizerLog.AREA, OrganizerLog.FLOWISE,
                 dev.nquangit.corestra.flow.execution.StepExecutor.RENDER_ONLY_STEP, step.id()));
-        render.setEnabled(false);
+        rendering = true;
         new SwingWorker<ExecutionResult, Void>() {
             @Override protected ExecutionResult doInBackground() { return action.runSingleStep(active, step, carried); }
             @Override protected void done() {
-                render.setEnabled(true);
+                rendering = false;
                 try {
                     StepExecutionRecord record = get().stepRecords().stream().reduce((a, b) -> b).orElse(null);
                     if (record == null || record.renderedRequest().isEmpty()) {
@@ -303,6 +341,7 @@ final class FlowToolbar extends JPanel {
                     }
                 } finally {
                     running = null;
+                    runEndedAt = System.currentTimeMillis();
                     paintStatus(); // the open flow may be another one, still saying "Running"
                     // After the queued progress events, so a late event cannot repaint a finished run.
                     SwingUtilities.invokeLater(() -> {
@@ -325,7 +364,7 @@ final class FlowToolbar extends JPanel {
             String reason = completionText(result.completionReason());
             int steps = result.stepRecords().size();
             showStatus(flowId, "Last run: OK · " + java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
-                    + " · " + steps + (steps == 1 ? " step" : " steps") + (reason.isEmpty() ? "" : " · " + reason), result.flowName(), false, null);
+                    + " · " + steps + (steps == 1 ? " step" : " steps") + (reason.isEmpty() ? "" : " · " + reason), null, false, null);
             return;
         }
         StepExecutionRecord failed = result.stepRecords().stream().filter(record -> !record.success()).reduce((a, b) -> b)
@@ -333,8 +372,8 @@ final class FlowToolbar extends JPanel {
         String message = java.util.Objects.requireNonNullElse(result.failureMessage(), "failed");
         FlowDefinition ran = controller.flows().stream().filter(flow -> flow.id().equals(result.flowId())).findFirst().orElse(null);
         String where = failed == null || ran == null ? "" : " at " + FlowLabels.stepLabel(ran, failed.stepId());
-        showStatus(flowId, ChooserPopup.clip("Failed" + where + ": " + message.replaceAll("\\R", " "), 90),
-                message + (failed == null ? "" : " · click to select the step"), true,
+        showStatus(flowId, ChooserPopup.clip("Failed" + where + ": " + message.replaceAll("\\R", " "), 300),
+                failed == null ? "" : "click to select the step", true,
                 failed == null ? null : failed.stepId());
     }
 
@@ -344,8 +383,8 @@ final class FlowToolbar extends JPanel {
         return reason.strip().toLowerCase(java.util.Locale.ROOT).replace('_', ' ');
     }
 
-    private void showStatus(String flowId, String text, String tooltip, boolean bad, String stepId) {
-        outcomes.put(flowId, new Outcome(text, tooltip, bad, stepId));
+    private void showStatus(String flowId, String text, String detail, boolean bad, String stepId) {
+        outcomes.put(flowId, new Outcome(text, detail, bad, stepId));
         paintStatus();
     }
 
@@ -362,7 +401,7 @@ final class FlowToolbar extends JPanel {
         if (shown == null) shown = new Outcome("", null, false, null);
         String text = shown.text(), stepId = shown.stepId();
         status.setText(text);
-        status.setToolTipText(Tooltips.text(shown.tooltip()));
+        status.setToolTipText(Tooltips.text(shown.detail() == null || shown.detail().isBlank() ? text : text + " · " + shown.detail())); // the bar may cut the text
         status.setDanger(shown.bad());
         failedStepId = stepId;
         status.setEnabled(true);
@@ -388,11 +427,6 @@ final class FlowToolbar extends JPanel {
     private void updateButtons() {
         FlowDefinition active = controller.activeFlow();
         String activeId = active == null ? null : active.id();
-        if (!Objects.equals(activeId, strictFlowId)) {
-            strictFlowId = null; // setSelected below must not be recorded for the previous flow
-            strict.setSelected(activeId != null && strictByFlow.getOrDefault(activeId, false));
-            strictFlowId = activeId;
-        }
         if (!Objects.equals(activeId, statusFlowId) || running != null) paintStatus();
         statusFlowId = activeId;
         boolean busy = running != null;
@@ -404,8 +438,119 @@ final class FlowToolbar extends JPanel {
                 : "Execute the active flow from the first to the last enabled step");
         runStep.setEnabled(canRun && hasStep);
         runFromHere.setEnabled(hasEnabledStep && hasStep);
-        render.setEnabled(canRun && hasStep);
         stop.setEnabled(busy && !stopRequested);
+        stop.setText(busy && stopRequested ? "Stopping…" : "Stop");
+        JButton shown = busy ? stop : runFlow, hidden = busy ? runFlow : stop;
+        boolean focused = hidden.isFocusOwner();
+        shown.setVisible(true);
+        hidden.setVisible(false);
+        if (focused) shown.requestFocusInWindow();
+        updateChips();
+    }
+
+    // -------------------------------------------------------------------------
+    // Settings of a run: chips while they are not at their default, all of them in "⋯"
+    // -------------------------------------------------------------------------
+
+    private static final String STRICT_TIP = "Strict inputs: refuse to start when a referenced variable has no value, and stop at the first "
+            + "inject rule that cannot be applied, instead of sending the request without it";
+    static final String RENDER_TIP = "Show the request this step builds (target rule, inject rules, SigV4), without sending it."
+            + " A Session Handler session that Run step adds when it sends is not shown";
+
+    boolean strict() {
+        FlowDefinition active = controller.activeFlow();
+        return active != null && strictFlows.contains(active.id());
+    }
+
+    void setStrict(boolean on) {
+        FlowDefinition active = controller.activeFlow();
+        if (active == null) return;
+        if (on) strictFlows.add(active.id()); else strictFlows.remove(active.id());
+        updateChips();
+    }
+
+    private void updateChips() {
+        strictChip.setVisible(strict());
+        String route = routeText(controller.activeFlow());
+        via.setText(route);
+        via.setToolTipText(Tooltips.text(route + ": set on the step itself; other steps follow Project settings. Click to change."));
+        via.setVisible(!route.isEmpty());
+        updateContextLabel();
+    }
+
+    /** Which steps leave the project's route and how: "step 4 via Proxy"; empty when all follow Project settings. */
+    static String routeText(FlowDefinition flow) {
+        List<Integer> own = new ArrayList<>();
+        java.util.Set<String> modes = new java.util.LinkedHashSet<>();
+        List<FlowStep> steps = flow == null ? List.of() : flow.steps();
+        for (int i = 0; i < steps.size(); i++) {
+            if (steps.get(i).sendModeOverride() == null) continue;
+            own.add(i + 1);
+            modes.add(RequestSendModeControl.shortLabel(steps.get(i).sendModeOverride()));
+        }
+        if (own.isEmpty()) return "";
+        if (modes.size() > 1) return own.size() + " steps with own route";
+        String to = "via " + modes.iterator().next();
+        if (own.size() == steps.size()) return to;
+        return (own.size() == 1 ? "step " + own.getFirst() : own.size() <= 3
+                ? "steps " + own.stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(", ")) : own.size() + " steps") + " " + to;
+    }
+
+    /** Send via of every step with a route of its own; just the choices when it is one step. */
+    JPopupMenu viaMenu() {
+        JPopupMenu menu = new JPopupMenu();
+        List<FlowStep> steps = controller.activeFlow() == null ? List.of() : controller.activeFlow().steps();
+        List<FlowStep> own = steps.stream().filter(step -> step.sendModeOverride() != null).toList();
+        for (FlowStep step : own) {
+            JMenu route = RequestSendModeControl.menu(controller, step);
+            String name = "Step " + (steps.indexOf(step) + 1) + ": " + ChooserLabel.of(step.name());
+            if (own.size() == 1) {
+                menu.add(title(name + " · send via"));
+                for (java.awt.Component choice : route.getMenuComponents()) menu.add(choice);
+            } else {
+                route.setText(name);
+                menu.add(route);
+            }
+        }
+        return menu;
+    }
+
+    /** What a run seldom changes. Anything here that is not at its default is also said by a chip. */
+    JPopupMenu moreMenu() {
+        JPopupMenu menu = new JPopupMenu();
+        FlowDefinition active = controller.activeFlow();
+        FlowStep step = selectedStepOf(active);
+        String noStep = active == null ? "Open a flow first" : "Select a step first";
+        JMenuItem render = new JMenuItem("Render");
+        render.setEnabled(step != null && running == null && !rendering && controller.flowEngine() != null);
+        render.setToolTipText(Tooltips.text(step == null ? noStep : running != null ? "Wait until the run has ended" : RENDER_TIP));
+        render.addActionListener(e -> renderStep());
+        menu.add(render);
+        JMenuItem strict = new javax.swing.JCheckBoxMenuItem("Strict", strict());
+        strict.setToolTipText(Tooltips.text(STRICT_TIP));
+        strict.setEnabled(active != null);
+        strict.addActionListener(e -> setStrict(!strict()));
+        menu.add(strict);
+        menu.addSeparator();
+        if (accessController != null) {
+            JMenu context = new JMenu("Context: " + ChooserLabel.of(contextText()));
+            context.setToolTipText("Auth/Data Profile and custom variables for runs started here");
+            fillContext(context.getPopupMenu());
+            menu.add(context);
+        }
+        JMenu route = step == null ? new JMenu("Send via") : RequestSendModeControl.menu(controller, step);
+        if (step == null) {
+            route.setEnabled(false);
+            route.setToolTipText(noStep);
+        } else route.setText("Send via (step " + (active.steps().indexOf(step) + 1) + ")");
+        menu.add(route);
+        return menu;
+    }
+
+    private static JLabel title(String text) {
+        JLabel title = new JLabel("  " + text);
+        dev.nquangit.corestra.ui.component.ThemeChanges.foreground(title, UiPalette::muted);
+        return title;
     }
 
     // -------------------------------------------------------------------------
@@ -419,7 +564,7 @@ final class FlowToolbar extends JPanel {
             validateOwnership(auth, data);
             Map<String, String> variables = FlowRunContext.variables(
                     auth, data, FlowRunContext.parseCustomVariables(customVariablesText));
-            List<String> missing = FlowRunContext.missingVariables(flow, onlyStep, variables, strict.isSelected());
+            List<String> missing = FlowRunContext.missingVariables(flow, onlyStep, variables, strict());
             if (!missing.isEmpty()) {
                 MessageDialogs.showMessageDialog(this, "Run Context cannot resolve: " + String.join(", ", missing)
                                 + "\nSelect the required profile or provide the key under Custom variables.",
@@ -456,10 +601,12 @@ final class FlowToolbar extends JPanel {
     /** Auth radio items, a Data submenu, custom variables and Clear. */
     JPopupMenu contextMenu() {
         JPopupMenu menu = new JPopupMenu();
-        if (accessController == null) return menu;
-        JLabel authTitle = new JLabel("  Auth Profile");
-        dev.nquangit.corestra.ui.component.ThemeChanges.foreground(authTitle, () -> UiPalette.muted());
-        menu.add(authTitle);
+        if (accessController != null) fillContext(menu);
+        return menu;
+    }
+
+    private void fillContext(JPopupMenu menu) {
+        menu.add(title("Auth Profile"));
         ButtonGroup auths = new ButtonGroup();
         menu.add(radio(auths, "No Auth Profile", authProfileId.isBlank(), () -> pickAuth("")));
         List<AuthProfile> choices = AuthProfile.anonymousLast(accessController.activeAuthProfiles()).stream()
@@ -494,7 +641,6 @@ final class FlowToolbar extends JPanel {
         JMenuItem clear = new JMenuItem("Clear context");
         clear.addActionListener(e -> { authProfileId = ""; dataProfileId = ""; customVariablesText = ""; updateContextLabel(); });
         menu.add(clear);
-        return menu;
     }
 
     private static JRadioButtonMenuItem radio(ButtonGroup group, String label, boolean selected, Runnable pick) {
@@ -548,15 +694,21 @@ final class FlowToolbar extends JPanel {
         return accessController.dataProfile(dataProfileId).map(DataProfile::name).map(ChooserLabel::of).orElse("missing");
     }
 
-    private void updateContextLabel() {
+    private String contextText() {
         List<String> parts = new ArrayList<>();
         if (!authProfileId.isBlank()) parts.add(accessController.authProfile(authProfileId).map(accessController::label).orElse("missing"));
         if (!dataProfileId.isBlank()) parts.add(dataName());
         int custom = customCount();
         if (custom > 0) parts.add(custom + " custom");
-        String text = parts.isEmpty() ? "none" : String.join(" · ", parts);
-        context.setText("Context: " + ChooserLabel.of(text) + " ▾");
-        context.setToolTipText(Tooltips.text("Run Context: " + text));
+        return parts.isEmpty() ? "none" : String.join(" · ", parts);
+    }
+
+    /** "as Bob · order 88214 · 2 custom": who and what every run started here uses; no chip while there is nothing. */
+    private void updateContextLabel() {
+        String text = contextText();
+        context.setText((authProfileId.isBlank() ? "with " : "as ") + ChooserLabel.of(text));
+        context.setToolTipText(Tooltips.text("Run Context of every run started here: " + text + ". Click to change."));
+        context.setVisible(!text.equals("none"));
     }
 
     /** Menu/button text clipped like other name-based labels. */

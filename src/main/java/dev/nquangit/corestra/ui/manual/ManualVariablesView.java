@@ -4,21 +4,23 @@ import dev.nquangit.corestra.ui.component.Tooltips;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
+import dev.nquangit.corestra.ui.component.FilterField;
+import dev.nquangit.corestra.ui.component.InlineMessage;
+import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.component.UiPalette;
 import dev.nquangit.corestra.ui.component.UiTheme;
 
 import javax.swing.BorderFactory;
 import javax.swing.Icon;
+import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
 import javax.swing.JTable;
 import javax.swing.JTextArea;
-import javax.swing.JTextField;
 import javax.swing.RowFilter;
-import javax.swing.event.DocumentEvent;
-import javax.swing.event.DocumentListener;
+import javax.swing.SwingWorker;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.table.TableColumn;
@@ -40,7 +42,7 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.regex.Pattern;
+import java.util.function.IntConsumer;
 
 /**
  * The Manual Testing "Variables" table helpers: source badge (Credentials / Auth / Data / Session / Variable) with
@@ -118,30 +120,39 @@ final class ManualVariablesView {
         return Math.max(140, Math.min(wanted, cap));
     }
 
+    /** A wrapping text area freezes on one long line, so the detail shows this much at most. */
+    static final int SHOWN = 64 * 1024;
+    /** Longer JSON is not decoded for display. */
+    static final int DECODED = 1024 * 1024;
+
     private static String clip(String text, int max) { return text.length() <= max ? text : text.substring(0, max) + "…"; }
 
     private final JTable table;
     private final DefaultTableModel model;
-    private final JTextField filter = new JTextField(8);
+    private final FilterField filter;
+    private final StyledButton showAll = StyledButton.ghost("");
+    private final JPanel head = new JPanel(new BorderLayout());
+    private long shown; // a slow decode of an earlier selection must not land on a later one
     private final JLabel detailTitle = new JLabel(" ");
     private final JTextArea detail = new JTextArea();
+    private final IntConsumer openFull;
     private final Map<String, String> previous = new HashMap<>();
     private boolean userSizedKey, headerPressed, refreshQueued;
     private int fittedWidth = -1;
 
-    ManualVariablesView(JTable table, DefaultTableModel model) {
+    /** {@code scope}: where Ctrl+F reaches the filter; {@code openFull} opens the whole value of a model row. */
+    ManualVariablesView(JTable table, DefaultTableModel model, JComponent scope, IntConsumer openFull) {
         this.table = table;
         this.model = model;
         TableRowSorter<DefaultTableModel> sorter = new TableRowSorter<>(model);
         table.setRowSorter(sorter);
+        this.openFull = openFull;
+        filter = new FilterField("Filter variables", scope, text -> applyFilter(sorter));
         filter.setName("manualVariableFilter");
-        filter.putClientProperty("JTextField.placeholderText", "Filter variables");
         filter.setToolTipText("Shows rows whose name or value contains this text");
-        filter.getDocument().addDocumentListener(new DocumentListener() {
-            @Override public void insertUpdate(DocumentEvent e) { applyFilter(sorter); }
-            @Override public void removeUpdate(DocumentEvent e) { applyFilter(sorter); }
-            @Override public void changedUpdate(DocumentEvent e) { applyFilter(sorter); }
-        });
+        showAll.setName("manualVariableShowAll");
+        showAll.addActionListener(e -> clearFilter());
+        updateFilter();
         table.getColumnModel().getColumn(0).setCellRenderer(new KeyRenderer());
         table.getColumnModel().getColumn(1).setCellRenderer(new ValueRenderer());
         if (table.getTableHeader() != null) table.getTableHeader().addMouseListener(new java.awt.event.MouseAdapter() {
@@ -156,7 +167,7 @@ final class ManualVariablesView {
         model.addTableModelListener(e -> {
             if (refreshQueued) return;
             refreshQueued = true;
-            javax.swing.SwingUtilities.invokeLater(() -> { refreshQueued = false; fitKeyColumn(); showSelected(); });
+            javax.swing.SwingUtilities.invokeLater(() -> { refreshQueued = false; updateFilter(); fitKeyColumn(); showSelected(); });
         });
         table.addComponentListener(new ComponentAdapter() {
             @Override public void componentResized(ComponentEvent e) { fitKeyColumn(); }
@@ -173,7 +184,12 @@ final class ManualVariablesView {
         showSelected();
     }
 
-    JTextField filterField() { return filter; }
+    FilterField filterField() { return filter; }
+
+    boolean filtering() { return !filter.filter().isEmpty(); }
+
+    /** The value of view row {@code row} is not editable in its cell. */
+    boolean tooLong(int row) { return row >= 0 && Objects.toString(model.getValueAt(table.convertRowIndexToModel(row), 1), "").length() > SHOWN; }
 
     /** Empties the filter (e.g. before adding a blank row, which a filter would hide). */
     void clearFilter() { filter.setText(""); }
@@ -194,10 +210,14 @@ final class ManualVariablesView {
     /** Table with the detail pane beside it (wide) or under it (narrow, e.g. the ~450 px left column). */
     JSplitPane withDetail(Component tableView) {
         JPanel right = new JPanel(new BorderLayout());
-        right.add(detailTitle, BorderLayout.NORTH);
+        head.add(detailTitle, BorderLayout.NORTH);
+        right.add(head, BorderLayout.NORTH);
         right.add(new JScrollPane(detail), BorderLayout.CENTER);
         right.setMinimumSize(new java.awt.Dimension(120, MIN_DETAIL));
-        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, tableView, right);
+        JPanel list = new JPanel(new BorderLayout());
+        list.add(tableView, BorderLayout.CENTER);
+        list.add(showAll, BorderLayout.SOUTH);
+        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, list, right);
         split.setResizeWeight(0.65);
         split.setBorder(BorderFactory.createEmptyBorder());
         split.setName("manualVariableSplit");
@@ -243,8 +263,22 @@ final class ManualVariablesView {
     boolean changed(String key) { return previous.containsKey(key); }
 
     private void applyFilter(TableRowSorter<DefaultTableModel> sorter) {
-        String text = filter.getText().strip();
-        sorter.setRowFilter(text.isEmpty() ? null : RowFilter.regexFilter("(?i)" + Pattern.quote(text), 0, 1));
+        String text = filter.filter();
+        sorter.setRowFilter(text.isEmpty() ? null : new RowFilter<>() {
+            @Override public boolean include(Entry<? extends DefaultTableModel, ? extends Integer> row) {
+                return row.getStringValue(0).toLowerCase(Locale.ROOT).contains(text) || row.getStringValue(1).toLowerCase(Locale.ROOT).contains(text);
+            }
+        });
+        updateFilter();
+    }
+
+    /** The field appears with enough rows to need it; what it hides is counted and one click away. */
+    private void updateFilter() {
+        int total = model.getRowCount(), visible = table.getRowCount();
+        filter.setVisible(total >= FilterField.FROM || filtering());
+        filter.setCount(visible, total);
+        showAll.setText((total - visible) + " hidden · Show all");
+        showAll.setVisible(filtering() && visible < total);
     }
 
     private void fitKeyColumn() {
@@ -266,6 +300,8 @@ final class ManualVariablesView {
     }
 
     private void showSelected() {
+        shown++;
+        clearNote();
         int view = table.getSelectedRow();
         if (view < 0 || view >= table.getRowCount()) {
             detailTitle.setText("Select a variable");
@@ -276,8 +312,42 @@ final class ManualVariablesView {
         if (row < 0 || row >= model.getRowCount()) return;
         String key = Objects.toString(model.getValueAt(row, 0), ""), value = Objects.toString(model.getValueAt(row, 1), "");
         detailTitle.setText(key.isEmpty() ? "(new variable)" : key);
-        detail.setText(inspect(key, value, previous.get(key)));
+        if (value.length() <= SHOWN) { show(inspect(key, value, previous.get(key))); return; }
+        String size = ManualCompareView.size(value.length()), lead = inspect(key, "", previous.get(key));
+        cutNote(value.length() > DECODED ? "Showing the first 64 KB of " + size + ", not decoded" : "Showing the first 64 KB of " + size, row);
+        show(lead + value.substring(0, SHOWN));
+        if (value.length() > DECODED) return;
+        long mine = shown;
+        new SwingWorker<String, Void>() {
+            @Override protected String doInBackground() { return decode(value); }
+            @Override protected void done() {
+                String decoded;
+                try { decoded = get(); } catch (Exception failed) { return; } // the raw text stays
+                if (decoded == null || mine != shown) return;
+                cutNote("Showing the first 64 KB of " + size + ", decoded", row);
+                show(lead + clip(decoded, SHOWN));
+            }
+        }.execute();
+    }
+
+    private void show(String text) {
+        detail.setText(text);
         detail.setCaretPosition(0);
+    }
+
+    private void cutNote(String text, int row) {
+        clearNote();
+        InlineMessage note = new InlineMessage(UiPalette.Tone.INFO, text, "Open full value", () -> openFull.accept(row));
+        note.setName("manualVariableCut");
+        head.add(note, BorderLayout.CENTER);
+        head.revalidate();
+    }
+
+    private void clearNote() {
+        if (head.getLayout() instanceof BorderLayout layout && layout.getLayoutComponent(BorderLayout.CENTER) != null) {
+            head.remove(layout.getLayoutComponent(BorderLayout.CENTER));
+            head.revalidate();
+        }
     }
 
     /** Key cell: coloured source badge, key, left bar when the last run changed it. */
@@ -309,8 +379,8 @@ final class ManualVariablesView {
     private static final class ValueRenderer extends DefaultTableCellRenderer {
         @Override
         public Component getTableCellRendererComponent(JTable t, Object value, boolean selected, boolean focus, int row, int column) {
-            super.getTableCellRendererComponent(t, value, selected, focus, row, column);
-            String text = Objects.toString(value, "");
+            String text = clip(Objects.toString(value, ""), 1000); // measuring megabytes on every paint freezes the table
+            super.getTableCellRendererComponent(t, text, selected, focus, row, column);
             int width = t.getColumnModel().getColumn(column).getWidth();
             setToolTipText(Tooltips.text(getFontMetrics(getFont()).stringWidth(text) > width - 8 ? clip(text, 300) : null));
             return this;

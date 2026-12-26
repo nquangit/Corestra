@@ -234,10 +234,11 @@ final class OwnerDiffView extends JPanel {
         AccessTestCase owner = row == null ? null : OwnerDiff.ownerRow(row, controller.testCases()).orElse(null);
         if (owner == null) return;
         Optional<AccessEvidence> kept = controller.latestResponseEvidence(owner.id());
-        if (MessageDialogs.showConfirmDialog(this, "Send the request of " + owner.name() + " " + LEARN_SENDS
+        String[] options = {"Send " + LEARN_SENDS + " requests", "Cancel"};
+        if (MessageDialogs.showOptionDialog(this, "Send the request of " + owner.name() + " " + LEARN_SENDS
                         + " more times? Fields that change between these identical requests are added to the ignore rules. "
                         + "The row's setup, post-checks and teardown run too, if it has any; the runs are not kept as results.",
-                "Learn noisy fields", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return;
+                "Learn noisy fields", JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, options, options[0]) != 0) return;
         learn.setEnabled(false);
         DiffIgnoreRules current = rules;
         new SwingWorker<OwnerDiff.Learned, Void>() {
@@ -283,7 +284,11 @@ final class OwnerDiffView extends JPanel {
         private static final String[] COLUMNS = {"Where", "Field", "Owner", "This result", "Change"};
         private List<Line> lines = List.of();
 
-        void set(List<Line> lines) { this.lines = lines; fireTableDataChanged(); }
+        void set(List<Line> lines) {
+            if (lines.equals(this.lines)) return; // a refresh keeps the scroll position
+            this.lines = lines;
+            fireTableDataChanged();
+        }
         boolean ignored(int row) { return lines.get(row).ignored(); }
         @Override public int getRowCount() { return lines.size(); }
         @Override public int getColumnCount() { return COLUMNS.length; }

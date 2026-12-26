@@ -16,6 +16,7 @@ import dev.nquangit.corestra.ui.component.Section;
 import dev.nquangit.corestra.ui.component.TableHeaderBar;
 import dev.nquangit.corestra.ui.component.MenuGroup;
 import dev.nquangit.corestra.ui.component.RowActions;
+import dev.nquangit.corestra.ui.component.UndoSlot;
 import dev.nquangit.corestra.ui.component.Toast;
 import dev.nquangit.corestra.ui.component.WrappedText;
 import dev.nquangit.corestra.util.Duplicates;
@@ -92,6 +93,8 @@ public final class FlowSettingsPanel extends JPanel {
     private String targetFormFlowId;
     private String selectedTargetId;
 
+    private final UndoSlot injectUndo = new UndoSlot(), extractUndo = new UndoSlot(), targetUndo = new UndoSlot(), variablesUndo = new UndoSlot();
+
     public FlowSettingsPanel(FlowWorkspaceController controller, AccessUiController accessController) {
         super(new BorderLayout());
         this.controller = Objects.requireNonNull(controller, "controller");
@@ -110,7 +113,8 @@ public final class FlowSettingsPanel extends JPanel {
                 .add("Paste rules", dev.nquangit.corestra.actions.HotkeyAction.PASTE_RULES, () -> transfer.pasteToSettings(this, false)).group(MenuGroup.CLIPBOARD)
                 .item("Duplicate", () -> duplicate(false))
                 .remove(() -> remove(false))
-                .clearAll("shared inject rules", () -> saveRules(rules().sharedExtractRules(), List.of())).install()
+                .add("Clear all", () -> removing(injectUndo, rules().sharedInjectRules().size(), "shared inject rule", () -> saveRules(rules().sharedExtractRules(), List.of()))).group(MenuGroup.DELETE).hiddenWhen(() -> rules().sharedInjectRules().isEmpty())
+                .undo(injectUndo).install()
                 .headerBar("Inject rules");
         TableHeaderBar extractBar = RowActions.on(extractTable).add("Add extract rule", this::addExtract).edit(this::editExtract)
                 .item("Exclude steps…", () -> excludeSteps(true))
@@ -120,13 +124,15 @@ public final class FlowSettingsPanel extends JPanel {
                 .add("Paste rules", dev.nquangit.corestra.actions.HotkeyAction.PASTE_RULES, () -> transfer.pasteToSettings(this, true)).group(MenuGroup.CLIPBOARD)
                 .item("Duplicate", () -> duplicate(true))
                 .remove(() -> remove(true))
-                .clearAll("shared extract rules", () -> saveRules(List.of(), rules().sharedInjectRules())).install()
+                .add("Clear all", () -> removing(extractUndo, rules().sharedExtractRules().size(), "shared extract rule", () -> saveRules(List.of(), rules().sharedInjectRules()))).group(MenuGroup.DELETE).hiddenWhen(() -> rules().sharedExtractRules().isEmpty())
+                .undo(extractUndo).install()
                 .headerBar("Extract rules");
         TableHeaderBar variablesBar = RowActions.on(variablesTable).add("Add variable", this::addVariable)
                 .copy("Copy placeholder", row -> "{{" + cell(variablesModel, row, 0) + "}}")
                 .copyValue("Copy value", row -> cell(variablesModel, row, 1))
                 .remove(this::removeVariables)
-                .clearAll("default variables", () -> saveVariables(Map.of())).install()
+                .add("Clear all", () -> removing(variablesUndo, rules().defaultVariables().size(), "default variable", () -> saveVariables(Map.of()))).group(MenuGroup.DELETE).hiddenWhen(() -> rules().defaultVariables().isEmpty())
+                .undo(variablesUndo).install()
                 .headerBar("Default variables");
         TableHeaderBar targetBar = RowActions.on(targetTable).add("Add target rule", this::addTarget).edit(this::editTarget)
                 .item("Exclude steps…", this::excludeTargetSteps)
@@ -136,7 +142,8 @@ public final class FlowSettingsPanel extends JPanel {
                 .item("Move up", () -> moveTarget(-1)).group(MenuGroup.EDIT)
                 .item("Move down", () -> moveTarget(1)).group(MenuGroup.EDIT)
                 .remove(this::removeTargets)
-                .clearAll("target rules", () -> saveTargets(List.of())).install()
+                .add("Clear all", () -> removing(targetUndo, rules().targetRules().size(), "target rule", () -> saveTargets(List.of()))).group(MenuGroup.DELETE).hiddenWhen(() -> rules().targetRules().isEmpty())
+                .undo(targetUndo).install()
                 .headerBar("Target rules");
 
         injectModel.addTableModelListener(event -> { if (!refreshing && event.getColumn() == 0) saveCell(() -> toggle(false, event.getFirstRow())); });
@@ -643,6 +650,14 @@ public final class FlowSettingsPanel extends JPanel {
         else saveRules(rules.sharedExtractRules(), RuleDuplicates.inject(rules.sharedInjectRules(), row));
     }
 
+    /** Runs a removal of {@code count} Flow settings records and offers its undo. */
+    private void removing(UndoSlot slot, int count, String one, Runnable save) {
+        FlowDefinition before = controller.activeFlow();
+        if (before == null) return;
+        save.run();
+        RemovalUndo.offer(slot, this, controller, RemovalUndo.deleted(count, one, ""), before);
+    }
+
     void remove(boolean extract) {
         FlowRuleSet rules = rules();
         Set<Integer> rows = new LinkedHashSet<>();
@@ -651,11 +666,11 @@ public final class FlowSettingsPanel extends JPanel {
         if (extract) {
             List<ExtractRule> kept = new ArrayList<>();
             for (int i = 0; i < rules.sharedExtractRules().size(); i++) if (!rows.contains(i)) kept.add(rules.sharedExtractRules().get(i));
-            saveRules(kept, rules.sharedInjectRules());
+            removing(extractUndo, rules.sharedExtractRules().size() - kept.size(), "shared extract rule", () -> saveRules(kept, rules.sharedInjectRules()));
         } else {
             List<InjectRule> kept = new ArrayList<>();
             for (int i = 0; i < rules.sharedInjectRules().size(); i++) if (!rows.contains(i)) kept.add(rules.sharedInjectRules().get(i));
-            saveRules(rules.sharedExtractRules(), kept);
+            removing(injectUndo, rules.sharedInjectRules().size() - kept.size(), "shared inject rule", () -> saveRules(rules.sharedExtractRules(), kept));
         }
     }
 
@@ -790,7 +805,7 @@ public final class FlowSettingsPanel extends JPanel {
         List<TargetRule> kept = new ArrayList<>();
         for (int i = 0; i < rules().targetRules().size(); i++)
             if (!rows.contains(i)) kept.add(rules().targetRules().get(i));
-        saveTargets(kept);
+        removing(targetUndo, rules().targetRules().size() - kept.size(), "target rule", () -> saveTargets(kept));
     }
 
     private void toggleTarget(int row) {
@@ -954,7 +969,7 @@ public final class FlowSettingsPanel extends JPanel {
         if (rows.length == 0) return;
         LinkedHashMap<String, String> next = new LinkedHashMap<>(rules().defaultVariables());
         for (int row : rows) next.remove(cell(variablesModel, row, 0));
-        saveVariables(next);
+        removing(variablesUndo, rules().defaultVariables().size() - next.size(), "default variable", () -> saveVariables(next));
     }
 
     /** Saves the table as typed; blank keys are dropped, a repeated key keeps its first value. */

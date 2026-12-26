@@ -11,7 +11,6 @@ import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Cursor;
 import java.awt.Dimension;
-import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
@@ -174,8 +173,6 @@ public final class SegmentedControl<T> extends JPanel {
     private final class Segment extends JToggleButton {
         private final T value;
         private boolean allowed = true;
-        private Font boldSource;
-        private Font bold;
 
         Segment(T value, String label) {
             super(label);
@@ -191,22 +188,12 @@ public final class SegmentedControl<T> extends JPanel {
             });
         }
 
-        private Font boldFont() {
-            Font font = getFont();
-            if (font != boldSource) {
-                boldSource = font;
-                bold = font.deriveFont(Font.BOLD);
-            }
-            return bold;
-        }
-
         @Override
         public Dimension getPreferredSize() {
             if (isPreferredSizeSet()) return super.getPreferredSize();
             FontMetrics plain = getFontMetrics(getFont());
-            FontMetrics strong = getFontMetrics(boldFont()); // sized for bold so selecting never shifts the row
             int pad = Math.max(8, Math.round(getFont().getSize2D() * 0.8f));
-            return new Dimension(strong.stringWidth(getText()) + 2 * pad, StyledButton.heightFor(plain));
+            return new Dimension(plain.stringWidth(getText()) + 2 * pad, StyledButton.heightFor(plain));
         }
 
         @Override
@@ -246,8 +233,7 @@ public final class SegmentedControl<T> extends JPanel {
                     g2.setStroke(new BasicStroke(1.5f));
                     g2.drawRoundRect(2, 2, w - 5, h - 6, ARC, ARC);
                 }
-                Font font = on ? boldFont() : getFont();
-                g2.setFont(font);
+                g2.setFont(getFont());
                 FontMetrics metrics = g2.getFontMetrics();
                 g2.setColor(isEnabled() ? UiPalette.text() : UiPalette.disabled());
                 int x = (w - metrics.stringWidth(getText())) / 2;

@@ -58,7 +58,7 @@ class StepListPanelBreakpointTest {
         SwingUtilities.invokeAndWait(() -> {
             try {
                 StepListPanel panel = new StepListPanel(controller);
-                Method menuFor = StepListPanel.class.getDeclaredMethod("buildRowContextMenu", dev.nquangit.corestra.flow.FlowStep.class);
+                Method menuFor = StepListPanel.class.getDeclaredMethod("rowMenu", dev.nquangit.corestra.flow.FlowStep.class);
                 menuFor.setAccessible(true);
                 assertNull(item((JPopupMenu) menuFor.invoke(panel, controller.activeFlow().steps().getFirst()), "Toggle breakpoint"));
 

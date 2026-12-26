@@ -1,24 +1,35 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.EmptyHint;
 import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
-import dev.nquangit.corestra.ui.component.EmptyHint;
+import dev.nquangit.corestra.ui.component.PathText;
+import dev.nquangit.corestra.ui.component.Tooltips;
 
 import javax.swing.DefaultCellEditor;
 import javax.swing.JComboBox;
 import javax.swing.JOptionPane;
 import javax.swing.JTable;
 import javax.swing.UIManager;
-import javax.swing.text.JTextComponent;
+import javax.swing.table.DefaultTableCellRenderer;
+import javax.swing.table.DefaultTableModel;
 import javax.swing.table.TableCellEditor;
 import javax.swing.table.TableModel;
+import javax.swing.text.JTextComponent;
+
 import java.awt.Color;
+import java.awt.Component;
+import java.awt.FontMetrics;
 import java.awt.Graphics;
+import java.awt.Insets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 /** Table helpers shared by the Authentication / Access editors: empty hints, safe inline editing, readable labels. */
 public final class AccessTables {
@@ -49,6 +60,48 @@ public final class AccessTables {
             MessageDialogs.showMessageDialog(table, exception.getMessage(), "Cannot duplicate " + what,
                     JOptionPane.ERROR_MESSAGE);
         }
+    }
+
+    /**
+     * Makes {@code model} show {@code rows}, told apart by {@code idColumn}, touching only what changed: the selection,
+     * the scroll position and cells that stayed the same are left alone.
+     */
+    static void sync(DefaultTableModel model, int idColumn, List<Object[]> rows) {
+        Set<Object> ids = rows.stream().map(row -> row[idColumn]).collect(Collectors.toSet());
+        for (int row = model.getRowCount() - 1; row >= 0; row--) {
+            if (!ids.contains(model.getValueAt(row, idColumn))) model.removeRow(row);
+        }
+        for (int row = 0; row < rows.size(); row++) {
+            Object[] wanted = rows.get(row);
+            if (row >= model.getRowCount() || !wanted[idColumn].equals(model.getValueAt(row, idColumn))) {
+                for (int old = model.getRowCount() - 1; old > row; old--) {
+                    if (wanted[idColumn].equals(model.getValueAt(old, idColumn))) model.removeRow(old);
+                }
+                model.insertRow(row, wanted);
+                continue;
+            }
+            for (int column = 0; column < wanted.length; column++) {
+                if (!Objects.equals(wanted[column], model.getValueAt(row, column))) model.setValueAt(wanted[column], row, column);
+            }
+        }
+    }
+
+    /** A cell whose cut text is in its tooltip; {@code middle} cuts the middle, because the end tells two paths apart. */
+    static DefaultTableCellRenderer cutText(boolean middle) {
+        return new DefaultTableCellRenderer() {
+            @Override
+            public Component getTableCellRendererComponent(JTable table, Object value, boolean selected, boolean focus,
+                                                           int row, int column) {
+                String text = EnumLabels.label(value);
+                super.getTableCellRendererComponent(table, text, selected, focus, row, column);
+                Insets insets = getInsets();
+                int room = table.getColumnModel().getColumn(column).getWidth() - insets.left - insets.right;
+                FontMetrics metrics = getFontMetrics(getFont());
+                setToolTipText(metrics.stringWidth(text) > room ? Tooltips.text(text) : null);
+                if (middle) setText(PathText.middle(metrics, text, room));
+                return this;
+            }
+        };
     }
 
     /** Selects and scrolls to the row whose (possibly hidden) model column {@code idColumn} equals {@code id}. */

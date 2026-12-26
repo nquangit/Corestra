@@ -28,6 +28,8 @@ public enum HotkeyAction {
     PASTE_RULES("rules.paste", "Paste rules", "Flowise rules", Kind.LOCAL, MenuShortcut.VALUE + "+V"),
     MOVE_UP("list.moveUp", "Move up", "Lists", Kind.LOCAL, "Alt+Up"),
     MOVE_DOWN("list.moveDown", "Move down", "Lists", Kind.LOCAL, "Alt+Down"),
+    FILTER_LIST("list.filter", "Go to the filter of the list", "Lists", Kind.LOCAL, MenuShortcut.VALUE + "+F"),
+    UNDO_REMOVE("list.undo", "Undo the last removal", "Lists", Kind.LOCAL, MenuShortcut.VALUE + "+Z"),
     TOGGLE_DETAILS("workspace.toggleDetails", "Collapse / restore detail tabs", "Flowise & Manual Testing", Kind.LOCAL, "Ctrl+Alt+D"),
     FLOWISE_HIGHLIGHT("flowise.highlight", "Toggle the extract/inject Highlight view", "Flowise", Kind.LOCAL, "Ctrl+Alt+I"),
     COMMAND_PALETTE("palette.open", "Open command palette (go to / run)", "Corestra tab", Kind.LOCAL, "Ctrl+Alt+K"),

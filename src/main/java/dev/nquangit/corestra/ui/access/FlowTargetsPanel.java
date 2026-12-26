@@ -20,6 +20,7 @@ import dev.nquangit.corestra.ui.component.BulkDelete;
 import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.Section;
 import dev.nquangit.corestra.ui.component.StyledButton;
+import dev.nquangit.corestra.ui.component.UndoSlot;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
@@ -48,6 +49,7 @@ import java.util.Optional;
 final class FlowTargetsPanel extends JPanel implements AccessTabPanel {
     private final AccessUiController controller;
     private final DefaultTableModel tableModel;
+    private final UndoSlot removed = new UndoSlot();
     private final JTable table;
     private final JTextArea preview = new JTextArea();
     private final FlowTargetHasher hasher = new FlowTargetHasher();
@@ -88,6 +90,7 @@ final class FlowTargetsPanel extends JPanel implements AccessTabPanel {
                         () -> controller.duplicateFlowTarget(target.id()).id(), this::refresh)))
                 .item("Add as Matrix row…", () -> selectedTarget().ifPresent(this::showMatrixDialog)).group(dev.nquangit.corestra.ui.component.MenuGroup.SUGGEST)
                 .remove("Delete", () -> selectedTarget().ifPresent(this::deleteTarget))
+                .undo(removed)
                 .clearAll("flow targets", this::deleteAllTargets)
                 .install();
         EnabledToggle.install(table, 6, "flow target", () -> true, "",
@@ -281,16 +284,7 @@ final class FlowTargetsPanel extends JPanel implements AccessTabPanel {
     }
 
     private void deleteTarget(AccessFlowTarget target) {
-        int result = MessageDialogs.showConfirmDialog(
-                this,
-                "Delete flow target \"" + target.name() + "\"?",
-                "Delete Flow Target",
-                JOptionPane.YES_NO_OPTION,
-                JOptionPane.WARNING_MESSAGE);
-        if (result == JOptionPane.YES_OPTION) {
-            controller.deleteFlowTarget(target.id());
-            refresh();
-        }
+        Deletions.delete(table, 7, removed, controller, List.of(target), this::refresh);
     }
 
     /** Clear all: deletes every flow target like Delete does, skipping refused ones. */

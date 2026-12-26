@@ -62,6 +62,12 @@ public final class ProjectImportService {
 
         /** Writes {@code sections} of {@code document} over the live data. */
         void write(ProjectDocument document, Set<ProjectSection> sections);
+
+        /** Runs {@code check} (throws to refuse) and {@code write} as one step no other change can come between. */
+        default void inOneStep(Runnable check, Runnable write) {
+            check.run();
+            write.run();
+        }
     }
 
     /** Where the snapshot taken before the last import is kept. */
@@ -104,8 +110,8 @@ public final class ProjectImportService {
         }
     }
 
-    /** The merged project and what each section does. */
-    public record Plan(ProjectDocument merged, Map<ProjectSection, Mode> modes, Map<ProjectSection, SectionResult> results) {
+    /** The merged project, the {@code local} data it was computed from and what each section does. */
+    public record Plan(ProjectDocument local, ProjectDocument merged, Map<ProjectSection, Mode> modes, Map<ProjectSection, SectionResult> results) {
         /** Sections the import writes. */
         public Set<ProjectSection> changed() {
             EnumSet<ProjectSection> written = EnumSet.noneOf(ProjectSection.class);
@@ -154,37 +160,111 @@ public final class ProjectImportService {
         }
         Map<ProjectSection, SectionResult> results = new EnumMap<>(ProjectSection.class);
         counters.forEach((section, counter) -> results.put(section, counter.result()));
-        return new Plan(merged.document(), Map.copyOf(modes), Map.copyOf(results));
+        return new Plan(local, merged.document(), Map.copyOf(modes), Map.copyOf(results));
+    }
+
+    /** The data the plan was computed from changed before it could be written; nothing was written. */
+    public static final class ChangedMeanwhile extends IllegalStateException {
+        private ChangedMeanwhile(Set<ProjectSection> sections) {
+            super("Nothing was imported: " + labels(sections) + " kept changing while the import was prepared"
+                    + " (a run or live traffic). Stop it, then import again.");
+        }
+    }
+
+    private static final int TRIES = 3;
+
+    /**
+     * Applies {@code plan}; when the current data changed since it was computed, computes it again with the same choices
+     * and tries again. Blocks: call it off the EDT.
+     */
+    public void apply(ProjectSerializer.ParsedProject parsed, Plan plan, Workspace workspace, UndoStore undo) {
+        for (int tries = 1; ; tries++) {
+            try {
+                apply(plan, workspace, undo);
+                return;
+            } catch (ChangedMeanwhile changed) {
+                if (tries == TRIES) throw changed;
+                plan = plan(parsed, workspace.current(), plan.modes());
+            }
+        }
     }
 
     /**
      * Writes the plan's sections. The current data of those sections is saved to {@code undo} first; when writing fails
      * half-way it is written back and the error is rethrown.
+     *
+     * @throws ChangedMeanwhile when a section to write is not what the plan was computed from any more
      */
-    public void apply(Plan plan, Workspace workspace, UndoStore undo) {
+    void apply(Plan plan, Workspace workspace, UndoStore undo) {
         Set<ProjectSection> sections = plan.changed();
         if (sections.isEmpty()) return;
-        ProjectDocument before = workspace.current();
         String previousUndo = undo.load();
-        undo.save(snapshot(before, sections));
+        undo.save(snapshot(plan.local(), sections));
+        boolean[] writing = {false};
         try {
-            workspace.write(plan.merged(), sections);
-        } catch (RuntimeException failed) {
-            try {
-                workspace.write(before, sections);
-            } catch (RuntimeException restoreFailed) {
-                failed.addSuppressed(restoreFailed);
-                CorestraLog.error(CorestraLog.Area.STORAGE, "Project import", "Import failed and the previous data could "
-                        + "not be written back; use Undo last import", CorestraLog.details("Cause", CorestraLog.describe(failed)));
-                throw new IllegalStateException("Import failed and the previous data could not be written back ("
-                        + restoreFailed.getMessage() + "). Use Undo last import.", failed);
-            }
+            workspace.inOneStep(() -> {
+                Set<ProjectSection> changed = differing(plan.local(), workspace.current(), sections);
+                if (!changed.isEmpty()) throw new ChangedMeanwhile(changed);
+            }, () -> {
+                writing[0] = true;
+                writeOrPutBack(workspace, plan.merged(), sections, "Import failed");
+            });
+        } catch (NotPutBack failed) {
+            throw failed; // the new snapshot is the way back
+        } catch (RuntimeException | Error failed) {
             if (previousUndo == null) undo.clear(); else undo.save(previousUndo);
+            if (!writing[0]) throw failed;
             CorestraLog.error(CorestraLog.Area.STORAGE, "Project import", "Import failed; the previous data was written back",
                     CorestraLog.details("Cause", CorestraLog.describe(failed)));
             throw new IllegalStateException("Import failed; your data was restored. " + failed.getMessage(), failed);
         }
         CorestraLog.info(CorestraLog.Area.STORAGE, "Project import", "Imported " + describe(plan), "");
+    }
+
+    private static final class NotPutBack extends IllegalStateException {
+        private NotPutBack(String message, Throwable cause) {
+            super(message, cause);
+        }
+    }
+
+    /** Writes {@code sections}; on failure writes back what they held, so the caller sees all or nothing. */
+    private static void writeOrPutBack(Workspace workspace, ProjectDocument document, Set<ProjectSection> sections, String what) {
+        ProjectDocument before = workspace.current();
+        try {
+            workspace.write(document, sections);
+        } catch (RuntimeException | Error failed) {
+            try {
+                workspace.write(before, sections);
+            } catch (RuntimeException | Error restoreFailed) {
+                failed.addSuppressed(restoreFailed);
+                CorestraLog.error(CorestraLog.Area.STORAGE, "Project import", what + " and the previous data could "
+                        + "not be written back; use Undo last import", CorestraLog.details("Cause", CorestraLog.describe(failed)));
+                throw new NotPutBack(what + " and the previous data could not be written back ("
+                        + restoreFailed.getMessage() + "). Use Undo last import.", failed);
+            }
+            throw failed;
+        }
+    }
+
+    /** The {@code sections} whose content differs between two documents, saved responses included. */
+    private static Set<ProjectSection> differing(ProjectDocument left, ProjectDocument right, Set<ProjectSection> sections) {
+        EnumSet<ProjectSection> differing = EnumSet.noneOf(ProjectSection.class);
+        for (ProjectSection section : sections) {
+            boolean same = switch (section) {
+                case SETTINGS -> left.settings().equals(right.settings());
+                case FLOWS -> FlowRepository.same(left.flows(), right.flows());
+                case MANUAL_FLOWS -> FlowRepository.same(left.manualFlows(), right.manualFlows());
+                case ACCESS -> left.accessWorkspace().equals(right.accessWorkspace())
+                        && left.accessEvidence().equals(right.accessEvidence())
+                        && left.accessDocument().latestSummary().equals(right.accessDocument().latestSummary())
+                        && left.accessReportDrafts().equals(right.accessReportDrafts());
+                case SESSIONS -> left.sessionProfiles().equals(right.sessionProfiles());
+                case WATCHES -> left.watches().equals(right.watches());
+                case EXTRAS -> left.extras().equals(right.extras());
+            };
+            if (!same) differing.add(section);
+        }
+        return differing;
     }
 
     /** The last import that can be undone, if any. */
@@ -199,7 +279,7 @@ public final class ProjectImportService {
         }
     }
 
-    /** Writes back the sections saved before the last import, then forgets the snapshot. */
+    /** Writes back the sections saved before the last import, then forgets the snapshot. Blocks: call it off the EDT. */
     public void undo(Workspace workspace, UndoStore undo) {
         String stored = undo.load();
         if (stored == null || stored.isBlank()) throw new IllegalStateException("There is no import to undo");
@@ -218,11 +298,16 @@ public final class ProjectImportService {
             throw new IllegalStateException("Undo refused: the saved copy of " + labels(unreadable)
                     + " cannot be read, so nothing was changed and the snapshot is kept.");
         }
-        ProjectDocument before = workspace.current();
+        boolean[] writing = {false};
         try {
-            workspace.write(saved.document(), sections);
-        } catch (RuntimeException failed) {
-            workspace.write(before, sections);
+            workspace.inOneStep(() -> { }, () -> {
+                writing[0] = true;
+                writeOrPutBack(workspace, saved.document(), sections, "Undo failed");
+            });
+        } catch (NotPutBack failed) {
+            throw failed;
+        } catch (RuntimeException | Error failed) {
+            if (!writing[0]) throw failed;
             throw new IllegalStateException("Undo failed; nothing was changed. " + failed.getMessage(), failed);
         }
         undo.clear();
@@ -234,7 +319,9 @@ public final class ProjectImportService {
         root.put("at", clock.getAsLong());
         ArrayNode names = root.putArray("sections");
         sections.forEach(section -> names.add(section.name()));
-        root.set("project", serializer.toTree(before));
+        List<String> kept = new ArrayList<>(List.of("schemaVersion", "metadata"));
+        sections.forEach(section -> kept.add(section.field()));
+        root.set("project", serializer.toTree(before).retain(kept)); // the other sections are never put back
         return root.toString();
     }
 

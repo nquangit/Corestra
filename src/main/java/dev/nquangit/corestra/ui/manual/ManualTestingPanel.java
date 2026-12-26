@@ -22,6 +22,7 @@ import dev.nquangit.corestra.ui.component.FormDialogs;
 import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.component.UiTheme;
+import dev.nquangit.corestra.ui.component.UndoSlot;
 import dev.nquangit.corestra.ui.component.WrappedText;
 import dev.nquangit.corestra.ui.component.StableSidebarSplitPane;
 import dev.nquangit.corestra.ui.flowise.*;
@@ -49,11 +50,12 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     /** Which message each side shows: left Template/Rendered, right Response/Rendered (remembered in preferences). */
     private final JComboBox<String> leftView = new JComboBox<>(new String[]{"Template", "Rendered"});
     private final JComboBox<String> rightView = new JComboBox<>(new String[]{"Response", "Rendered"});
+    private final JLabel rightTitle = new JLabel("Response");
     private final JLabel renderedInfoLeft = new JLabel(), renderedInfoRight = new JLabel();
     private final JPanel leftCards = new JPanel(new CardLayout()), rightCards = new JPanel(new CardLayout());
     private final JButton targetButton = StyledButton.neutral("Target…");
     /** Shown while a manual send waits for a fresh TOTP code; sends now with the current code instead. */
-    private final JButton totpSendNow = StyledButton.primary("Send now");
+    private final JButton totpSendNow = StyledButton.neutral("Send now");
     private int totpWaits;
     private final Runnable removeTotpListener;
     private final burp.api.montoya.persistence.Preferences prefs;
@@ -97,18 +99,31 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private final Map<LaneKey, Map<String, String>> profileKeys = new HashMap<>();
     /** Shows the Options form and returns true on OK; replaced in headless tests. */
     java.util.function.Predicate<JComponent> optionsForm = form -> FormDialogs.showForm(this, form, "Manual run options");
-    /** Asks before removing an actor; replaced in headless tests. */
-    java.util.function.Predicate<String> confirmRemove = name -> MessageDialogs.showConfirmDialog(this, "Remove actor ‘" + name + "’ and its runtime?",
-            "Remove actor", JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION;
+    /** The last removed actor, and the last removed variables, that can be put back. */
+    final UndoSlot laneUndo = new UndoSlot(), variableUndo = new UndoSlot();
+    /** Asks "message" with {the action, "Keep"}; replaced in headless tests. */
+    java.util.function.BiPredicate<String, String> confirm = (message, verb) -> MessageDialogs.showOptionDialog(this, message, verb,
+            JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, new Object[]{verb, "Keep"}, "Keep") == 0;
     /** Saves the request when focus leaves the request editor or Target origin; removed on close. */
     private final java.beans.PropertyChangeListener focusSaver = e -> focusMoved((Component) e.getOldValue(), (Component) e.getNewValue());
-    private final JTextField status = new JTextField("Requests are sent only by Run buttons.");
+    private static final String IDLE = "Requests are sent only by Run buttons.";
+    private final JTextField status = new RunBar.Status(IDLE);
+    /** The flow whose run result the status shows; null = it shows something else. */
+    private String resultFlow;
     private final DefaultTableModel variables = new DefaultTableModel(new String[]{"Variable", "Value"}, 0);
-    private final JTable variableTable = new JTable(variables);
+    private final JTable variableTable = new JTable(variables) {
+        /** A value too long for one line is edited whole, in Burp's editor. */
+        @Override public boolean editCellAt(int row, int column, java.util.EventObject e) {
+            if (variablesView == null || convertColumnIndexToModel(column) != 1 || !variablesView.tooLong(row)) return super.editCellAt(row, column, e);
+            boolean asked = e == null || e instanceof java.awt.event.ActionEvent || e instanceof java.awt.event.MouseEvent mouse && mouse.getClickCount() >= 2;
+            int at = convertRowIndexToModel(row);
+            if (asked) SwingUtilities.invokeLater(() -> openFullValue(at));
+            return false;
+        }
+    };
     private ManualVariablesView variablesView;
     private final Map<LaneKey, ManualTestRunner.State> states = new HashMap<>();
     private final Map<LaneKey, ManualRunProgress> progressByLane = new HashMap<>();
-    private final JLabel progressLabel = new JLabel("Run progress");
     private final ExecutorService executor = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "corestra-manual-test"); t.setDaemon(true); return t; });
     private final AtomicReference<Thread> activeThread = new AtomicReference<>();
     private final AtomicBoolean cancelled = new AtomicBoolean();
@@ -149,7 +164,9 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private final StepDetailColumn leftColumn;
     private final Map<String, StepDetailColumn.ViewState> viewStates = new HashMap<>();
     java.util.function.Supplier<dev.nquangit.corestra.ui.component.PopOutWindow> popOutFactory; // tests: a headless window
-    static final int LEFT_COLUMN_WIDTH = 450;
+    static final int LEFT_COLUMN_WIDTH = 420;
+    private RunBar bar;
+    private JComponent editorSwitch, collapseList;
     static final String POP_OUT_BOUNDS_KEY = "corestra.manual.detailWindow.bounds";
     private final ManualCompareView compareView;
     static final String IF_THEN_VIEW = "Manual If/Then"; // rail names are unique; Flowise owns "If/Then"
@@ -157,7 +174,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private JComponent railRegion;
     private ConditionActionPanel ifThenView;
 
-    // "throttled: N waiting" beside the status line while a run waits for the per-host request throttle.
+    // "throttled: N waiting" before the status text while a run waits for the per-host request throttle.
     private final JLabel throttleLabel = new JLabel();
     private final javax.swing.Timer throttleTimer = new javax.swing.Timer(500, e -> showThrottle());
     private volatile java.util.function.Supplier<String> throttleStatus = () -> "";
@@ -213,14 +230,16 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     public ManualTestingPanel(FlowWorkspaceController controller, FlowWorkspaceController source, ManualTestRunner runner,
                               SessionManager sessions, AccessUiController access, FlowExecutionLog log, MontoyaApi api,
                               java.util.function.Consumer<List<byte[]>> comparer) {
-        super(new BorderLayout(4, 4));
+        super(new BorderLayout());
         this.controller = Objects.requireNonNull(controller); this.source = Objects.requireNonNull(source);
         this.runner = Objects.requireNonNull(runner); this.sessions = Objects.requireNonNull(sessions); this.access = Objects.requireNonNull(access); this.log = Objects.requireNonNull(log);
         request = api.userInterface().createHttpRequestEditor(); response = api.userInterface().createHttpResponseEditor(EditorOptions.READ_ONLY);
         renderedLeft = api.userInterface().createHttpRequestEditor(EditorOptions.READ_ONLY);
         renderedRight = api.userInterface().createHttpRequestEditor(EditorOptions.READ_ONLY);
         prefs = api.persistence().preferences();
+        fullValueEditor = (key, value) -> editFullValue(api, key, value);
         compareView = new ManualCompareView(comparer, stepId -> guarded(() -> promoteStep(stepId)).run(), api.persistence().extensionData());
+        compareView.setEmptyActions(guarded(this::newDraft), guarded(this::addLane), guarded(() -> run(2)));
         compareView.setTestAsOthers((stepId, laneId) -> guarded(() -> testAsOtherActors(stepId, laneId)).run());
         laneStore = new ManualLaneStore(api.persistence().extensionData());
         markStore = new ManualMarkStore(api.persistence().extensionData());
@@ -232,6 +251,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         copyVariables.setToolTipText("Copy this actor's variables into another actor (credentials.* / auth.* stay with their actor)");
         steps = new StepListPanel(controller);
         steps.setBreakpointGutter(true, this::isBreakpoint, this::toggleBreakpoint);
+        steps.setBeforeRemove(() -> commitDisplayed(false)); // Undo brings the step back as typed
         steps.setBeforeDuplicate(() -> commitDisplayed(true)); // the copy must include unsaved editor text
         steps.setAddAction("Add request", guarded(this::addRequest));
         steps.addRowAction("Promote to Access Testing…", dev.nquangit.corestra.ui.component.MenuGroup.SUGGEST, step -> guarded(this::promote).run());
@@ -242,13 +262,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         flowTabs.setName("manualFlowTabs");
         hinted(flowTabs, "Manual flows: drag to reorder or group, double-click to rename. Switch flow from anywhere in this tab", dev.nquangit.corestra.actions.HotkeyAction.MANUAL_QUICK_SWITCH);
         stepLayer = new JLayer<>(steps);
-        JComponent toolbar = toolbar();
         JPanel stepPane = new JPanel(new BorderLayout()); stepPane.add(stepLayer, BorderLayout.CENTER);
-        progressLabel.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 4));
-        progressLabel.setToolTipText("Latest run: green = done, yellow = running/preparing, red = failed, gray = not run/skipped/stopped. HTTP status is shown in row tooltips.");
-        JPanel stepHeader = new JPanel(new BorderLayout());
-        stepHeader.add(progressLabel, BorderLayout.CENTER);
-        stepPane.add(stepHeader, BorderLayout.NORTH);
         JPanel left = stepPane; stepPane.setMinimumSize(new Dimension(0, 80));
         installQuickSwitch();
         JPanel editors = new JPanel(new BorderLayout());
@@ -260,6 +274,11 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         hinted(leftView, "Left side: the editable template, or the latest prepared request (all {{variables}}, rules and session applied). Cycle layouts", dev.nquangit.corestra.actions.HotkeyAction.MANUAL_CYCLE_VIEW);
         hinted(rightView, "Right side: the latest response, or the latest prepared request. Cycle layouts", dev.nquangit.corestra.actions.HotkeyAction.MANUAL_CYCLE_VIEW);
         leftView.setSelectedItem(Objects.requireNonNullElse(prefs.getString(LEFT_VIEW_PREF), "Template"));
+        rightView.setRenderer(new DefaultListCellRenderer() { // the title beside it already says Response
+            @Override public Component getListCellRendererComponent(JList<?> list, Object value, int index, boolean selected, boolean focus) {
+                return super.getListCellRendererComponent(list, "Response".equals(value) ? "Last run" : value, index, selected, focus);
+            }
+        });
         rightView.setSelectedItem(Objects.requireNonNullElse(prefs.getString(RIGHT_VIEW_PREF), "Response"));
         if ("Rendered".equals(leftView.getSelectedItem()) && "Rendered".equals(rightView.getSelectedItem())) rightView.setSelectedItem("Response");
         // Rendered is shown on one side only: picking it on one side puts the other side back on its own message.
@@ -269,8 +288,8 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         leftCards.add(request.uiComponent(), "Template"); leftCards.add(renderedLeft.uiComponent(), "Rendered");
         rightCards.add(response.uiComponent(), "Response"); rightCards.add(renderedRight.uiComponent(), "Rendered");
         JPanel leftHeader = new JPanel(new BorderLayout());
-        JPanel leftViewRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 1)); leftViewRow.add(leftView); leftViewRow.add(renderedInfoLeft);
-        JPanel targetRow = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 1)); targetRow.add(targetButton);
+        JPanel leftViewRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0)); leftViewRow.add(new JLabel("Request")); leftViewRow.add(leftView); leftViewRow.add(renderedInfoLeft);
+        JPanel targetRow = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0)); targetRow.add(targetButton);
         leftHeader.add(leftViewRow, BorderLayout.CENTER); leftHeader.add(targetRow, BorderLayout.EAST);
         JPanel requestView = new JPanel(new BorderLayout()); requestView.add(leftCards, BorderLayout.CENTER); requestView.add(leftHeader, BorderLayout.NORTH);
         JPanel responseView = new JPanel(new BorderLayout()); responseView.add(rightCards, BorderLayout.CENTER);
@@ -291,9 +310,12 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         });
         responseLaneRow.add(new JLabel("Actor")); responseLaneRow.add(responseLane); responseLaneRow.setVisible(false);
         JPanel rightHeader = new JPanel(new BorderLayout());
-        JPanel rightViewRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 1)); rightViewRow.add(rightView); rightViewRow.add(renderedInfoRight);
+        JPanel rightViewRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0)); rightViewRow.add(rightTitle); rightViewRow.add(rightView); rightViewRow.add(renderedInfoRight);
         rightHeader.add(rightViewRow, BorderLayout.CENTER); rightHeader.add(responseLaneRow, BorderLayout.EAST);
         responseView.add(rightHeader, BorderLayout.NORTH);
+        for (JPanel header : List.of(leftHeader, rightHeader)) { // the same over both, so the editors start on one line
+            header.setBorder(BorderFactory.createEmptyBorder(4, 0, 4, 8)); header.setPreferredSize(new Dimension(100, 36));
+        }
         viewChanged();
         for (JPanel view : List.of(requestView, responseView)) { view.setMinimumSize(new Dimension(0, 0)); view.setPreferredSize(new Dimension(100, 100)); }
         // Keeps its ratio when a pinned drawer or a theme change resizes the area (a plain JSplitPane drifts to one side).
@@ -325,21 +347,20 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         leftColumn = new StepDetailColumn("manual", controller, left, details, "Manual",
                 () -> popOutFactory != null ? popOutFactory.get() : StepDetailColumn.window(api, POP_OUT_BOUNDS_KEY));
         leftColumn.bindToggleKey(this);
+        FlowEditorLogPanel editorLog = new FlowEditorLogPanel(editors, flowLog = new FlowLogPanel(controller, log, api), null, false);
+        editorSwitch = editorLog.viewSwitch();
         JComponent editorArea = dev.nquangit.corestra.ui.flowise.FlowSettingsPanel.withStepDetail(controller,
-                new FlowEditorLogPanel(editors, flowLog = new FlowLogPanel(controller, log, api), new RequestSendModeControl(controller)),
+                editorLog,
                 new dev.nquangit.corestra.ui.flowise.FlowSettingsPanel(controller, access));
         railRegion = editorArea; // rail views (root rail, right edge) float over the request | response area
         var split = new StableSidebarSplitPane(leftColumn, editorArea, LEFT_COLUMN_WIDTH);
-        split.setMaxSidebarRatio(0.45); // the editors keep at least 55% of the width
+        split.setMinSidebarWidth(340); split.setMaxSidebarRatio(0.45); // the editors keep at least 55% of the width
         split.setName("manualRequestListSplit");
-        stepHeader.add(split.collapseButton(), BorderLayout.EAST); // top row of the sidebar, like Flowise's toolbar toggle
-        JPanel body = new JPanel(new BorderLayout(4, 4)); body.setName("manualBody"); body.add(toolbar, BorderLayout.NORTH); body.add(split, BorderLayout.CENTER);
+        collapseList = split.collapseButton();
+        JPanel body = new JPanel(new BorderLayout()); body.setName("manualBody"); body.add(bar = toolbar(), BorderLayout.NORTH); body.add(split, BorderLayout.CENTER);
         JPanel work = new JPanel(new BorderLayout()); work.add(flowTabs, BorderLayout.NORTH); work.add(body, BorderLayout.CENTER);
         cards.add(work, "work"); cards.add(emptyState(), "empty");
-        add(cards, BorderLayout.CENTER); status.setEditable(false);
-        JPanel statusRow = new JPanel(new BorderLayout(4, 0)); statusRow.add(status, BorderLayout.CENTER); statusRow.add(totpSendNow, BorderLayout.EAST);
-        throttleLabel.setVisible(false); statusRow.add(throttleLabel, BorderLayout.WEST);
-        add(statusRow, BorderLayout.SOUTH);
+        add(cards, BorderLayout.CENTER);
         totpSendNow.setName("manualTotpSendNow"); totpSendNow.setVisible(false);
         totpSendNow.setToolTipText("Stop waiting and send with the TOTP code that is valid now (the server may reject a reused code)");
         totpSendNow.addActionListener(e -> dev.nquangit.corestra.http.transform.TotpReplayGuard.sendNow());
@@ -431,7 +452,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         rangeButton.setText(range.label);
         rangeButton.setIcon(range.icon); rangeButton.setDisabledIcon(range.icon);
         rangeButton.setPreferredSize(new Dimension(width, rangeButton.getPreferredSize().height)); // other buttons never shift
-        hintedOnce(rangeButton, range.tip + (runMode.isVisible() ? " · " + runMode.getSelectedItem() : ""), range.key);
+        if (!running) hintedOnce(rangeButton, range.tip + (runMode.isVisible() ? " · " + runMode.getSelectedItem() : ""), range.key);
     }
 
     private void hintedOnce(JComponent c, String text, HotkeyAction key) { c.setToolTipText(Tooltips.text(text + dev.nquangit.corestra.actions.Hotkeys.hint(key))); }
@@ -440,20 +461,42 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         if (running) return;
         JPopupMenu menu = new JPopupMenu();
         menu.add(menuItem("Run selected request" + dev.nquangit.corestra.actions.Hotkeys.hint(HotkeyAction.MANUAL_RUN_SELECTED), () -> run(0)));
-        menu.add(menuItem("Render (prepare, don't send)" + dev.nquangit.corestra.actions.Hotkeys.hint(HotkeyAction.MANUAL_RENDER), () -> run(4)));
-        menu.addSeparator();
+        menu.add(renderItem());
+        menu.show(runMenuButton, 0, runMenuButton.getHeight());
+    }
+    private JMenuItem renderItem() {
+        JMenuItem render = menuItem("Render (prepare, don't send)" + dev.nquangit.corestra.actions.Hotkeys.hint(HotkeyAction.MANUAL_RENDER), () -> run(4));
+        render.setToolTipText("Prepares the selected request as it would be sent; earlier requests of the flow are sent first");
+        return render;
+    }
+
+    /** "⋯": everything the bar has no button for. */
+    JPopupMenu moreMenu() {
+        JPopupMenu menu = new JPopupMenu();
+        if (laneUndo.available()) { menu.add(menuItem(laneUndo.label(), laneUndo::run)); menu.addSeparator(); }
+        menu.add(renderItem());
         JMenuItem reset = menuItem("Reset runtime…", this::confirmResetRuntime);
         reset.setToolTipText("Clear variables, session binding and progress of every actor (templates and rules are kept)");
         menu.add(reset);
-        menu.show(runMenuButton, 0, runMenuButton.getHeight());
+        menu.addSeparator();
+        if (controller.selectedStep() != null) {
+            JMenu via = RequestSendModeControl.menu(controller, controller.selectedStep());
+            via.setText("Send this request via");
+            menu.add(via);
+        }
+        JMenuItem options = menuItem("Options…", this::showOptions);
+        options.setName("manualOptions");
+        options.setToolTipText("Rule tool, extra origins, keep variables and the breakpoint tab");
+        menu.add(options);
+        return menu;
     }
 
     private void confirmResetRuntime() {
-        if (MessageDialogs.showConfirmDialog(this, "Reset the runtime of every actor? Variables, session binding and progress are cleared; templates and rules are kept.",
-                "Reset runtime", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.OK_OPTION) resetRuntime();
+        if (confirm.test("Reset the runtime of every actor? Variables, session binding and progress are cleared; templates and rules are kept.",
+                "Reset runtime")) resetRuntime();
     }
 
-    private void showRangeMenu() {
+    private void showRangeMenu(Component at) {
         if (running) return;
         JPopupMenu menu = new JPopupMenu();
         for (Range r : Range.values()) {
@@ -468,40 +511,116 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
             for (int i = 0; i < runMode.getItemCount(); i++) {
                 int index = i;
                 JRadioButtonMenuItem mode = new JRadioButtonMenuItem(runMode.getItemAt(i), runMode.getSelectedIndex() == i);
-                mode.addActionListener(e -> { runMode.setSelectedIndex(index); applyRange(); });
+                mode.addActionListener(e -> runMode.setSelectedIndex(index));
                 menu.add(mode);
             }
         }
-        menu.show(rangeMenuButton, 0, rangeMenuButton.getHeight());
+        menu.show(at, 0, at.getHeight());
     }
 
-    /** Run group (WEST), actor chips on one line with a "+N" overflow menu (CENTER), Options (EAST, never cut off). */
-    private JPanel toolbar() {
-        JPanel all = new JPanel(new BorderLayout(4, 0));
-        JPanel run = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
+    /** The page bar: « · Run · Run all · actors · settings not at their default · status · Editor/Flow Log · ⋯. */
+    private RunBar toolbar() {
+        JPanel run = row();
         runMenuButton.setName("manualRunMenu");
         runMenuButton.setToolTipText("More: run the selected request, or render it without sending");
         runMenuButton.addActionListener(e -> showRunMenu());
-        run.add(split(runStop, runMenuButton));
         range = Range.parse(prefs.getString(RANGE_PREF));
         rangeButton.setName("manualRange");
         rangeButton.addActionListener(e -> guarded(() -> run(range.mode)).run());
         rangeMenuButton.setName("manualRangeMenu");
         rangeMenuButton.setToolTipText("Choose what the button runs (nothing is sent until you click it)");
-        rangeMenuButton.addActionListener(e -> showRangeMenu());
-        idleButtons.add(rangeButton); idleButtons.add(rangeMenuButton); idleButtons.add(runMenuButton);
+        rangeMenuButton.addActionListener(e -> showRangeMenu(rangeMenuButton));
+        runMode.addActionListener(e -> { applyRange(); refreshSettings(); });
         applyRange();
-        run.add(split(rangeButton, rangeMenuButton));
-        // runMode is not on the bar: it holds the actor mode chosen in the Run all ▾ menu (shown with 2+ actors).
-        all.add(run, BorderLayout.WEST);
-        all.add(laneBar, BorderLayout.CENTER);
-        JButton optionsButton = button("⚙ Options…", this::showOptions);
-        optionsButton.setName("manualOptions");
-        optionsButton.setToolTipText("Rule tool, extra origins and keep-variables options for this runtime");
-        JPanel east = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 2)); east.add(optionsButton);
-        all.add(east, BorderLayout.EAST);
-        return all;
+        run.add(collapseList); run.add(Box.createHorizontalStrut(4));
+        run.add(split(runStop, runMenuButton)); run.add(Box.createHorizontalStrut(6)); run.add(split(rangeButton, rangeMenuButton));
+        StyledButton more = StyledButton.icon("⋯", "More: Render, Reset runtime, Send via, Options");
+        more.setName("manualMore");
+        more.addActionListener(e -> { if (!running) moreMenu().show(more, 0, more.getHeight()); });
+        for (JButton button : List.of(rangeButton, rangeMenuButton, runMenuButton, more)) idleButtons.add(button);
+        JPanel end = row(); end.add(editorSwitch); end.add(Box.createHorizontalStrut(8)); end.add(more);
+        throttleLabel.setVisible(false);
+        JPanel statusArea = new JPanel(new BorderLayout(8, 0)); statusArea.setOpaque(false);
+        statusArea.add(throttleLabel, BorderLayout.WEST); statusArea.add(status, BorderLayout.CENTER); statusArea.add(totpSendNow, BorderLayout.EAST);
+        laneBar.getActionMap().put("laneUndo", new AbstractAction() {
+            @Override public void actionPerformed(java.awt.event.ActionEvent e) { if (laneUndo.available()) laneUndo.run(); }
+        });
+        dev.nquangit.corestra.ui.component.HotkeyBinder.bind(laneBar, WHEN_ANCESTOR_OF_FOCUSED_COMPONENT, HotkeyAction.UNDO_REMOVE, "laneUndo");
+        return new RunBar(run, laneBar, statusArea, end);
     }
+    private static JPanel row() {
+        JPanel row = new JPanel(); row.setLayout(new BoxLayout(row, BoxLayout.X_AXIS)); row.setOpaque(false);
+        return row;
+    }
+
+    /** One chip per setting that changes what a run sends and is not at its default. */
+    private void refreshSettings() {
+        if (bar == null) return;
+        var flow = controller.activeFlow();
+        List<FlowStep> list = flow == null ? List.of() : flow.steps();
+        List<RunBar.Setting> out = new ArrayList<>();
+        if (flow != null && lanes(flow.id()).size() > 1 && runMode.getSelectedIndex() > 0)
+            out.add(new RunBar.Setting(runMode.getSelectedIndex() == 1 ? "In parallel" : "Selected actor only",
+                    runMode.getSelectedIndex() == 1 ? "All actors run at the same time. Click to change." : "A run sends the selected actor's requests only. Click to change.", this::showRangeMenu));
+        var paused = positions(list, step -> isBreakpoint(step.id()));
+        if (!paused.isEmpty()) out.add(new RunBar.Setting(paused.size() == 1 ? "1 breakpoint" : paused.size() + " breakpoints",
+                "A run pauses before " + stepsText(paused) + ". Click to remove.", at -> showBreakpointMenu(at, list)));
+        var off = positions(list, step -> !step.manualInjectRulesEnabled());
+        if (!off.isEmpty()) out.add(new RunBar.Setting("No inject rules: " + stepsText(off),
+                "Inject rules are paused for " + stepsText(off) + "; each rule keeps its own switch. Click to apply them again.", at -> showInjectMenu(at, list)));
+        var routed = positions(list, step -> step.sendModeOverride() != null);
+        if (!routed.isEmpty()) {
+            var modes = list.stream().map(FlowStep::sendModeOverride).filter(Objects::nonNull).distinct().toList();
+            String way = modes.size() > 1 ? "own route" : modes.getFirst() == dev.nquangit.corestra.persistence.HttpSendMode.PROXY_PIPELINE ? "via Proxy" : "via Standard";
+            out.add(new RunBar.Setting((routed.size() == list.size() ? "" : stepsText(routed) + " ") + way,
+                    "Set on the step itself; other steps follow Project settings. Click to change.", at -> showRouteMenu(at, list)));
+        }
+        String options = "Set in Options, for every actor of this flow. Click to change.";
+        if (!"REPEATER".equals(tool.getSelectedItem())) out.add(new RunBar.Setting("Rules as " + tool.getSelectedItem(),
+                "Session Handler rules see these sends as " + tool.getSelectedItem() + " traffic. " + options, at -> guarded(this::showOptions).run()));
+        var extra = originList(origins.getText());
+        if (!extra.isEmpty()) out.add(new RunBar.Setting(extra.size() == 1 ? "1 extra origin" : extra.size() + " extra origins",
+                "A session may also be sent to " + String.join(", ", extra) + ". " + options, at -> guarded(this::showOptions).run()));
+        if (keepVariables.isSelected()) out.add(new RunBar.Setting("Keeps variables",
+                "Variables stay when an actor's session changes. " + options, at -> guarded(this::showOptions).run()));
+        bar.setSettings(out);
+    }
+    private static List<Integer> positions(List<FlowStep> steps, java.util.function.Predicate<FlowStep> which) {
+        List<Integer> out = new ArrayList<>();
+        for (int i = 0; i < steps.size(); i++) if (which.test(steps.get(i))) out.add(i + 1);
+        return out;
+    }
+    /** "step 4", "steps 2, 4" or "5 steps". */
+    static String stepsText(List<Integer> positions) {
+        return positions.size() == 1 ? "step " + positions.getFirst() : positions.size() > 3 ? positions.size() + " steps"
+                : "steps " + String.join(", ", positions.stream().map(String::valueOf).toList());
+    }
+    private void showBreakpointMenu(Component at, List<FlowStep> list) {
+        JPopupMenu menu = new JPopupMenu();
+        var marked = list.stream().filter(step -> isBreakpoint(step.id())).toList();
+        for (var step : marked) menu.add(menuItem("Remove breakpoint: " + stepLabel(list, step), () -> { toggleBreakpoint(step.id()); steps.repaint(); }));
+        if (marked.size() > 1) menu.add(menuItem("Remove all breakpoints", () -> { marked.forEach(step -> toggleBreakpoint(step.id())); steps.repaint(); }));
+        menu.show(at, 0, at.getHeight());
+    }
+    private void showInjectMenu(Component at, List<FlowStep> list) {
+        JPopupMenu menu = new JPopupMenu();
+        for (var step : list) if (!step.manualInjectRulesEnabled()) menu.add(menuItem("Apply inject rules again: " + stepLabel(list, step), () -> {
+            if (!commitDisplayed(true)) return;
+            var flow = controller.activeFlow();
+            updateSteps(flow, flow.steps().stream().map(s -> s.id().equals(step.id()) ? s.withManualInjectRulesEnabled(true) : s).toList());
+        }));
+        menu.show(at, 0, at.getHeight());
+    }
+    private void showRouteMenu(Component at, List<FlowStep> list) {
+        JPopupMenu menu = new JPopupMenu();
+        for (var step : list) if (step.sendModeOverride() != null) {
+            JMenu via = RequestSendModeControl.menu(controller, step);
+            via.setText(ChooserPopup.clip(stepLabel(list, step), 60));
+            menu.add(via);
+        }
+        menu.show(at, 0, at.getHeight());
+    }
+    private static String stepLabel(List<FlowStep> list, FlowStep step) { return ChooserPopup.clip("step " + (list.indexOf(step) + 1) + " · " + step.name(), 60); }
 
     /** ⚙ Options…: edits copies; on OK applies once, and resets the flow's session bindings only if tool or origins changed. */
     void showOptions() {
@@ -533,7 +652,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         prefs.setString(BREAKPOINT_TAB_PREF, ((ManualSwapDialog.OpenTab) tabChoice.getSelectedItem()).name());
         String originText = String.join(", ", originChoice.getValues());
         boolean changed = !Objects.equals(toolChoice.getSelectedItem(), tool.getSelectedItem()) || !originList(originText).equals(originList(origins.getText()));
-        keepVariables.setSelected(keepChoice.isSelected());
+        keepVariables.setSelected(keepChoice.isSelected()); refreshSettings();
         if (!changed) { status("Options saved. No request was sent."); return; }
         tool.setSelectedItem(toolChoice.getSelectedItem()); origins.setText(originText);
         optionsChanged();
@@ -601,16 +720,20 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private JPanel variablePanel() {
         variableTable.setAutoResizeMode(JTable.AUTO_RESIZE_LAST_COLUMN);
         variableTable.putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
-        variablesView = new ManualVariablesView(variableTable, variables);
+        JPanel panel = new JPanel(new BorderLayout());
+        variablesView = new ManualVariablesView(variableTable, variables, panel, this::openFullValue);
         RowActions.on(variableTable)
                 .add("Add variable", guarded(() -> { variablesView.clearFilter(); variables.addRow(new String[]{"", ""}); }))
                 .copy("Copy placeholder", row -> { String key = Objects.toString(variables.getValueAt(row, 0), "").strip(); return key.isEmpty() ? null : "{{" + key + "}}"; })
                 .copyValue("Copy value", row -> Objects.toString(variables.getValueAt(row, 1), ""))
                 .clipboard(text -> clipboard.accept(text))
-                .remove(guarded(() -> { int row = variableTable.getSelectedRow(); if (row >= 0) variables.removeRow(variableTable.convertRowIndexToModel(row)); }))
-                .clearAll("variables", guarded(() -> { FormDialogs.commitEdits(variableTable); variables.setRowCount(0); }))
+                .item("Open full value…", () -> openFullValue(variableTable.convertRowIndexToModel(variableTable.getSelectedRow())))
+                .remove(guarded(() -> removeVariables(Arrays.stream(variableTable.getSelectedRows()).map(variableTable::convertRowIndexToModel).sorted().boxed().toList())))
+                .item("Remove all", guarded(this::removeShownVariables))
+                .shownAs(() -> variablesView.filtering() ? "Remove all shown" : "Remove all")
+                .group(dev.nquangit.corestra.ui.component.MenuGroup.DELETE)
+                .undo(variableUndo)
                 .install();
-        JPanel panel = new JPanel(new BorderLayout());
         JPanel lane = new JPanel(new BorderLayout(6, 0));
         lane.setBorder(BorderFactory.createEmptyBorder(3, 6, 3, 4));
         laneSummary.setName("manualLaneSummary");
@@ -619,10 +742,83 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         laneEast.add(variablesView.filterField()); laneEast.add(copyVariables);
         lane.add(laneSummary, BorderLayout.CENTER); lane.add(laneEast, BorderLayout.EAST);
         panel.add(lane, BorderLayout.NORTH);
-        panel.add(variablesView.withDetail(EmptyHint.wrap(variableTable, "No variables. Double-click the actor chip to pick a profile, or right-click to add.")), BorderLayout.CENTER);
+        panel.add(variablesView.withDetail(EmptyHint.wrap(variableTable, () -> variablesView.filtering() ? "No variable matches the filter."
+                : "No variables. Double-click the actor chip to pick a profile, or right-click to add.")), BorderLayout.CENTER);
         variables.addTableModelListener(e -> updateSuggestions());
         earlierVariables.setVisible(false);
         panel.add(earlierVariables, BorderLayout.SOUTH); return panel;
+    }
+
+    /** Never the ones a filter hides. */
+    void removeShownVariables() {
+        removeVariables(java.util.stream.IntStream.range(0, variableTable.getRowCount()).map(variableTable::convertRowIndexToModel).sorted().boxed().toList());
+    }
+
+    /** Removes variable rows (model rows, ascending) of the displayed actor; Undo puts them back where they were. */
+    private void removeVariables(List<Integer> rows) {
+        var key = displayedKey();
+        if (rows.isEmpty() || key == null) return;
+        if (variableTable.isEditing()) variableTable.getCellEditor().cancelCellEditing(); // the row goes with its half-typed text
+        SortedMap<Integer, String[]> removed = new TreeMap<>();
+        for (int row : rows) removed.put(row, new String[]{Objects.toString(variables.getValueAt(row, 0), ""), Objects.toString(variables.getValueAt(row, 1), "")});
+        for (int row : rows.reversed()) variables.removeRow(row);
+        String what = removed.size() == 1 ? removed.get(removed.firstKey())[0].isBlank() ? "an unnamed variable" : "variable " + removed.get(removed.firstKey())[0] : removed.size() + " variables";
+        offerUndo(variableUndo, "Removed " + what + " of " + lane(key.flowId(), key.laneId()).map(ManualLane::name).orElse("this actor"), () -> {
+            showActor(key);
+            var present = tableValues().keySet();
+            List<String> kept = new ArrayList<>();
+            removed.forEach((row, cells) -> {
+                if (!cells[0].isBlank() && present.contains(cells[0].strip())) kept.add(cells[0]);
+                else variables.insertRow(Math.min(row, variables.getRowCount()), cells);
+            });
+            status("Put back " + (removed.size() - kept.size()) + (removed.size() - kept.size() == 1 ? " variable." : " variables.")
+                    + (kept.isEmpty() ? "" : " Set again meanwhile, so left as they are now: " + String.join(", ", kept) + "."));
+        });
+    }
+    /** Opens the flow and actor of {@code key}; throws when either is gone. */
+    private void showActor(LaneKey key) {
+        if (controller.flows().stream().noneMatch(f -> f.id().equals(key.flowId()))) throw new IllegalStateException("Its manual flow was deleted.");
+        if (!key.flowId().equals(displayedFlow)) selectFlow(key.flowId());
+        if (!key.flowId().equals(displayedFlow) || lane(key.flowId(), key.laneId()).isEmpty()) throw new IllegalStateException("Its actor is no longer there.");
+        selectLane(key.laneId());
+    }
+    /** A refused undo says why and stays on offer. */
+    private void offerUndo(UndoSlot slot, String done, Runnable restore) {
+        status(done + ".");
+        slot.offer(this, done, () -> {
+            try { assertIdle(); restore.run(); }
+            catch (RuntimeException refused) { offerUndo(slot, done, restore); error(refused); }
+        });
+    }
+
+    /** Shows and edits a value of any length; replaced in headless tests. Empty = closed without a change. */
+    java.util.function.BiFunction<String, String, Optional<String>> fullValueEditor;
+    /** Burp's raw editor over the UTF-8 bytes of {@code value}; read-only while a run uses the variables. */
+    private Optional<String> editFullValue(MontoyaApi api, String key, String value) {
+        var bytes = burp.api.montoya.core.ByteArray.byteArray(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        var editor = running ? api.userInterface().createRawEditor(EditorOptions.READ_ONLY) : api.userInterface().createRawEditor();
+        editor.setContents(bytes);
+        JPanel form = new JPanel(new BorderLayout(0, 6));
+        form.add(editor.uiComponent(), BorderLayout.CENTER);
+        form.add(new WrappedText(running ? "Read-only while a run is active." : "OK saves your change to this actor's variable."), BorderLayout.SOUTH);
+        form.setPreferredSize(new Dimension(820, 480));
+        boolean saved = FormDialogs.showForm(this, form, key.isBlank() ? "Full value" : "Full value of " + key, "manual.fullValue");
+        return saved && editor.isModified() ? Optional.of(new String(editor.getContents().getBytes(), java.nio.charset.StandardCharsets.UTF_8)) : Optional.empty();
+    }
+    private void openFullValue(int row) {
+        if (row < 0 || row >= variables.getRowCount()) return;
+        String key = Objects.toString(variables.getValueAt(row, 0), ""), value = Objects.toString(variables.getValueAt(row, 1), "");
+        var actor = displayedKey();
+        fullValueEditor.apply(key, value).ifPresent(edited -> {
+            try {
+                assertIdle();
+                if (actor != null) showActor(actor);
+                // A login may have rebuilt the rows meanwhile: the variable is found again by its name.
+                int at = row < variables.getRowCount() && key.equals(variables.getValueAt(row, 0)) ? row : -1;
+                for (int i = 0; at < 0 && i < variables.getRowCount(); i++) if (key.equals(variables.getValueAt(i, 0))) at = i;
+                if (at >= 0) variables.setValueAt(edited, at, 1); else variables.addRow(new String[]{key, edited});
+            } catch (RuntimeException refused) { error(refused); }
+        });
     }
 
     /** Shown instead of the workspace while there is no manual flow (like Flowise's first-flow screen). */
@@ -833,9 +1029,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     }
     private void deleteDraft(FlowDefinition flow) {
         var f = current(flow).orElse(null); if (f == null) return;
-        if (MessageDialogs.showConfirmDialog(this, "Delete manual flow ‘" + f.name() + "’?", "Delete manual flow", JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION) {
-            controller.removeFlow(f);
-        }
+        if (confirm.test("Delete manual flow ‘" + f.name() + "’ with its actors, variables and marks? This cannot be undone.", "Delete flow")) controller.removeFlow(f);
     }
     private void addRequest() {
         var f = controller.activeFlow(); if (f == null || !commitDisplayed(true)) return; f = controller.activeFlow();
@@ -938,7 +1132,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
                     if (renderStep != null && rendered(outcomes) && !"Rendered".equals(leftView.getSelectedItem()) && !"Rendered".equals(rightView.getSelectedItem()))
                         setView("Rendered", "Response");
                 });
-            } catch (Exception e) { SwingUtilities.invokeLater(() -> { afterRun = null; if (!closed) { progress.values().forEach(p -> p.finish(cancelled.get())); showProgress(); status("Stopped: " + e.getMessage()); } }); }
+            } catch (Exception e) { SwingUtilities.invokeLater(() -> { afterRun = null; if (!closed) { progress.values().forEach(p -> p.finish(cancelled.get())); showProgress(); status("Stopped: " + e.getMessage(), true); } }); }
             finally { activeThread.set(null); Thread.interrupted(); SwingUtilities.invokeLater(() -> { if (!closed) { returnVariables(); setRunning(false); if (!variableTable.isEditing()) followLogins(); } }); }
         });
     }
@@ -1002,12 +1196,13 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         return flow != null && breakpointsByFlow.getOrDefault(flow.id(), Set.of()).contains(stepId);
     }
 
-    private void toggleBreakpoint(String stepId) {
+    void toggleBreakpoint(String stepId) {
         FlowDefinition flow = controller.activeFlow();
         if (flow == null || flow.steps().stream().noneMatch(step -> step.id().equals(stepId))) return;
         Set<String> breakpoints = breakpointsByFlow.computeIfAbsent(flow.id(), ignored -> ConcurrentHashMap.newKeySet());
         if (!breakpoints.add(stepId)) breakpoints.remove(stepId);
         if (breakpoints.isEmpty()) breakpointsByFlow.remove(flow.id());
+        refreshSettings();
     }
 
     private Color laneColor(String flowId, String laneId) {
@@ -1018,11 +1213,11 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
 
     private void finishRun(FlowDefinition flow, List<ManualLaneRunner.LaneOutcome> outcomes, Map<String, ManualRunProgress> progress,
                            Map<String, String> names, boolean multi) {
-        List<String> parts = new ArrayList<>();
+        Map<String, List<String>> texts = new LinkedHashMap<>(); // what happened → the actors it happened to
         for (var o : outcomes) {
             var key = new LaneKey(flow.id(), o.laneId()); runLanes.put(o.runId(), key);
             String text;
-            if (o.outcome() == null) text = "Stopped: " + o.failure().getMessage();
+            if (o.outcome() == null) text = "Stopped: " + Objects.requireNonNullElse(o.failure().getMessage(), o.failure().toString());
             else {
                 states.put(key, o.outcome().state());
                 if (key.equals(displayedKey())) {
@@ -1033,23 +1228,29 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
                 boolean failedSteps = records.stream().anyMatch(r -> !r.success());
                 boolean rendered = !records.isEmpty() && records.getLast().failureType() == ExecutionFailureType.RENDERED;
                 String stoppedBefore = progress.get(o.laneId()).stoppedBefore();
-                text = stoppedBefore != null ? "Stopped at breakpoint before ‘" + stoppedBefore + "’ — " + records.size() + " request(s)"
-                        : rendered ? "Rendered, not sent" + (records.size() > 1 ? " — after " + (records.size() - 1) + " earlier request(s)" : "") + "; see Rendered view"
-                        : o.outcome().result().success() ? "Completed" + (failedSteps ? " with failed steps" : "") + " — " + o.outcome().result().stepRecords().size() + " request(s); inspect responses in Flow Log"
-                        : "FAILED — " + o.outcome().result().failureMessage();
+                text = stoppedBefore != null ? "Stopped at breakpoint before ‘" + stoppedBefore + "’ after " + requests(records.size())
+                        : rendered ? "Rendered, not sent" + (records.size() > 1 ? " (after " + requests(records.size() - 1) + ")" : "") + "; see Rendered view"
+                        : o.outcome().result().success() ? DONE + (failedSteps ? " with failed steps" : "") + ", " + requests(records.size())
+                        : "FAILED: " + o.outcome().result().failureMessage();
             }
-            parts.add(multi ? names.get(o.laneId()) + ": " + text : text);
+            texts.computeIfAbsent(text, t -> new ArrayList<>()).add(names.get(o.laneId()));
         }
         // An actor stopped before its first request has no outcome.
         progress.forEach((lane, p) -> {
             if (p.stoppedBefore() != null && outcomes.stream().noneMatch(o -> o.laneId().equals(lane)))
-                parts.add(names.get(lane) + ": Stopped at breakpoint before ‘" + p.stoppedBefore() + "’ — nothing sent");
+                texts.computeIfAbsent("Stopped at breakpoint before ‘" + p.stoppedBefore() + "’, nothing sent", t -> new ArrayList<>()).add(names.get(lane));
         });
+        List<String> parts = new ArrayList<>();
+        texts.forEach((text, who) -> parts.add(multi ? String.join(", ", who) + ": " + text : text));
+        parts.sort(Comparator.comparing(part -> part.contains(DONE + ", "))); // what needs a look comes first
         progress.values().forEach(p -> p.finish(cancelled.get()));
         showProgress(); showResponse(); refreshLanes();
         status(cancelled.get() && outcomes.stream().allMatch(o -> o.outcome() != null) ? "Stopped. Review the log; a request already sent cannot be recalled."
-                : String.join(" | ", parts));
+                : String.join(" · ", parts), outcomes.stream().anyMatch(o -> o.outcome() == null || progress.get(o.laneId()) != null && progress.get(o.laneId()).overall() == ManualRunProgress.State.FAILED));
+        resultFlow = flow.id();
     }
+    private static final String DONE = "Completed";
+    private static String requests(int count) { return count == 1 ? "1 request" : count + " requests"; }
 
     /**
      * Hands the displayed flow's retained exchanges to the Compare tab. Cheap: no parsing or diffing here; the view
@@ -1154,6 +1355,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
                 if (displayedFlow != null) viewStates.put(displayedFlow, leftColumn.viewState());
                 leftColumn.restoreViewState(nextFlow == null ? null : viewStates.get(nextFlow));
                 displayedFlow = nextFlow; showLane();
+                if (resultFlow != null && !resultFlow.equals(nextFlow)) status(IDLE); // another flow's result; its chips keep it
             }
             displayedFlow = nextFlow; displayedStep = nextStep;
             if (selected == null) { request.setRequest(HttpRequest.httpRequest("")); response.setResponse(HttpResponse.httpResponse("")); displayedTemplate = null; target.setText(""); }
@@ -1260,6 +1462,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private void viewChanged() {
         String left = (String) leftView.getSelectedItem(), right = (String) rightView.getSelectedItem();
         ((CardLayout) leftCards.getLayout()).show(leftCards, left); ((CardLayout) rightCards.getLayout()).show(rightCards, right);
+        rightTitle.setText("Rendered".equals(right) ? "Request" : "Response");
         renderedInfoLeft.setVisible("Rendered".equals(left)); renderedInfoRight.setVisible("Rendered".equals(right));
         prefs.setString(LEFT_VIEW_PREF, left); prefs.setString(RIGHT_VIEW_PREF, right);
     }
@@ -1387,7 +1590,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         boolean was = refreshing; refreshing = true;
         try {
             var lanes = displayedFlow == null ? List.<ManualLane>of() : lanes(displayedFlow);
-            laneBar.setLanes(lanes, displayedLane, this::sessionLabel, this::laneDescription);
+            laneBar.setLanes(lanes, displayedLane, this::chipSession, this::laneDescription);
             boolean multi = lanes.size() > 1;
             runMode.setVisible(multi); applyRange(); responseLaneRow.setVisible(multi); copyVariables.setVisible(multi);
             responseLane.removeAllItems();
@@ -1404,6 +1607,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
                     : Tooltips.text(lane.name() + " — " + laneDescription(lane) + "\nDouble-click the actor chip to change it."));
             flowLog.setLaneFilter(choices, runId -> { var k = runLanes.get(runId); return k == null ? null : k.laneId(); });
             refreshCompare();
+            refreshSettings();
         } finally { refreshing = was; }
     }
     /** Short session text shown on chips. */
@@ -1414,6 +1618,12 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
             case NONE -> "no session";
             case FIXED -> sessions.profiles().stream().filter(p -> p.id().equals(lane.sessionProfileId())).map(SessionProfile::displayName).findFirst().orElse("missing session");
         };
+    }
+    /** Empty when the actor sends with its own user's session: the name on the chip already says it. */
+    private String chipSession(ManualLane lane) {
+        boolean own = lane.sessionMode() == ManualRunOptions.Mode.FIXED && !lane.authProfileId().isEmpty() && sessions.profiles().stream()
+                .anyMatch(p -> p.id().equals(lane.sessionProfileId()) && p.linkedAuthProfileId().equals(lane.authProfileId()) && p.displayName().equals(p.name()));
+        return own ? "" : sessionLabel(lane);
     }
     /** One compact line for the Variables tab: "A1 · Auth none · Data none · Session —". */
     private String laneSummaryText(ManualLane lane) {
@@ -1517,7 +1727,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     void testAsOtherActors(String stepId, String referenceLaneId) {
         if (running || displayedFlow == null) return;
         var lanes = lanes(displayedFlow);
-        if (lanes.size() < 2) throw new IllegalArgumentException("Add another actor first (＋ on the actor bar)");
+        if (lanes.size() < 2) throw new IllegalArgumentException("Add another actor first (+ on the actor bar)");
         var flow = controller.activeFlow();
         var step = flow == null ? null : flow.steps().stream().filter(s -> s.id().equals(stepId)).findFirst().orElse(null);
         if (step == null) return;
@@ -1595,15 +1805,32 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         selectLane(lane.id()); refreshLanes(); showProgress();
         status(verb + " actor ‘" + lane.name() + "’. Runtime variables and session binding are not copied." + note);
     }
+    /** Undo puts the actor back in its place with everything it had: variables, session binding, progress and responses. */
     void removeLane(String laneId) {
         var lanes = lanes(displayedFlow);
         if (lanes.size() <= 1) throw new IllegalArgumentException("A manual flow needs at least one actor");
         var lane = lane(displayedFlow, laneId).orElseThrow();
+        if (laneId.equals(displayedLane)) stashDisplayedLane(); // the table's edits belong to what is kept
+        var key = new LaneKey(displayedFlow, laneId); int index = lanes.indexOf(lane);
+        var state = states.get(key); var progress = progressByLane.get(key); var loaded = profileKeys.get(key);
+        var runs = runLanes.entrySet().stream().filter(e -> e.getValue().equals(key)).map(Map.Entry::getKey).toList();
         saveLanes(displayedFlow, lanes.stream().filter(l -> !l.id().equals(laneId)).toList());
-        dropRuntime(new LaneKey(displayedFlow, laneId));
+        dropRuntime(key);
         if (laneId.equals(displayedLane)) { selectedLanes.remove(displayedFlow); displayedLane = null; showLane(); }
         refreshLanes(); showProgress(); showResponse();
-        status("Removed actor ‘" + lane.name() + "’.");
+        offerUndo(laneUndo, "Removed actor " + lane.name(), () -> {
+            var current = controller.flows().stream().anyMatch(f -> f.id().equals(key.flowId())) ? new ArrayList<>(lanes(key.flowId())) : null;
+            if (current == null) throw new IllegalStateException("Its manual flow was deleted.");
+            if (current.size() >= ManualLane.MAX_LANES) throw new IllegalStateException("At most " + ManualLane.MAX_LANES + " actors per flow: remove one first.");
+            current.add(Math.min(index, current.size()), lane);
+            saveLanes(key.flowId(), current); // refuses a session another actor took meanwhile
+            if (state != null) states.put(key, state);
+            if (progress != null) progressByLane.put(key, progress);
+            if (loaded != null) profileKeys.put(key, loaded);
+            runs.forEach(run -> runLanes.put(run, key));
+            showActor(key); refreshLanes(); showProgress(); showResponse();
+            status("Actor ‘" + lane.name() + "’ is back with its variables, session and results.");
+        });
     }
     /** Clears only this lane's variables, session binding, progress and responses. */
     void resetLane(String laneId) {
@@ -1774,15 +2001,22 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         } catch (RuntimeException e) { status(e.getMessage()); }
     }
     private void setRunning(boolean value) {
-        running = value; if (value) throttleTimer.start(); else throttleTimer.stop(); showThrottle(); idleButtons.forEach(b -> b.setEnabled(!value)); flowTabs.repaint();
-        laneBar.setEditable(!value); runMode.setEnabled(!value);
+        running = value; if (value) throttleTimer.start(); else throttleTimer.stop(); showThrottle(); idleButtons.forEach(b -> lock(b, value)); flowTabs.repaint();
+        laneBar.setEditable(!value); bar.setEditable(!value); compareView.setRunning(value); runMode.setEnabled(!value);
         // Requests stay selectable and the response actor switchable during a run (view only); the list itself is locked.
-        target.setEnabled(!value); targetButton.setEnabled(!value); variableTable.setEnabled(!value); steps.setLocked(value);
+        target.setEnabled(!value); lock(targetButton, value); variableTable.setEnabled(!value); steps.setLocked(value);
         if (!value) { stopping = false; runEndedAt = System.currentTimeMillis(); }
         applyRunState();
         refreshInjectionGate();
         showProgress();
         // Editing the native template is allowed while a run uses its immutable snapshot; it is saved before the next run.
+    }
+    /** Disabled buttons say why. */
+    private static void lock(JButton button, boolean locked) {
+        if (locked == !button.isEnabled()) return;
+        button.setEnabled(!locked);
+        if (locked) { button.putClientProperty("manualTip", button.getToolTipText()); button.setToolTipText("Locked while a run is active: stop it first"); }
+        else button.setToolTipText((String) button.getClientProperty("manualTip"));
     }
     private void cancel() { stopping = true; applyRunState(); cancelled.set(true); Thread thread = activeThread.get(); if (thread != null) thread.interrupt(); status("Stopping… waiting for the current send to return; no further manual request will be sent."); }
     /** Rejects project cleanup/import while a request may still be in flight. */
@@ -1807,8 +2041,12 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         showLane(); showProgress(); showResponse();
         if (!unread.isEmpty()) status("Unfinished edits in Variables were dropped: " + unread);
     }
-    private void status(String text) { status.setText(text); status.setCaretPosition(0); status.setToolTipText(Tooltips.text(text.length() > 140 ? text : null)); } // tooltip only when the line is likely cut
-    private void error(RuntimeException e) { status(e.getMessage()); MessageDialogs.showMessageDialog(this, e.getMessage(), "Manual Testing", JOptionPane.ERROR_MESSAGE); }
+    private void status(String text) { status(text, false); }
+    private void status(String text, boolean bad) { resultFlow = null; ((RunBar.Status) status).show(text, bad); }
+    private void error(RuntimeException e) {
+        String message = Objects.requireNonNullElse(e.getMessage(), e.toString());
+        status(message, true); MessageDialogs.showMessageDialog(this, message, "Manual Testing", JOptionPane.ERROR_MESSAGE);
+    }
     @Override public void close() {
         closed = true; dev.nquangit.corestra.actions.Hotkeys.removeListener(keyHintRefresh); removeTotpListener.run(); cancelled.set(true); Thread active = activeThread.get(); if (active != null) active.interrupt(); executor.shutdownNow(); compareView.close();
         KeyboardFocusManager.getCurrentKeyboardFocusManager().removePropertyChangeListener("permanentFocusOwner", focusSaver);
@@ -1822,8 +2060,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         if (lanes.size() <= 1) {
             var progress = lanes.isEmpty() ? null : progressByLane.get(new LaneKey(flow.id(), lanes.getFirst().id()));
             steps.setExecutionStatuses(flow == null ? null : flow.id(), progress == null ? Map.of() : progress.snapshot());
-            progressLabel.setText(progress == null ? "Run progress · not run" : (running ? "Running · " : "Last run · ") + progress.summary());
-            laneBar.setSummaries(Map.of());
+            laneBar.setSummaries(progress == null ? Map.of() : Map.of(lanes.getFirst().id(), progress));
         } else {
             List<ManualRunProgress> perLane = lanes.stream().map(l -> progressByLane.get(new LaneKey(flow.id(), l.id()))).toList();
             Map<String, List<ManualRunProgress.Status>> statuses = new HashMap<>();
@@ -1838,9 +2075,6 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
             Map<String, ManualRunProgress> byLane = new HashMap<>();
             for (int i = 0; i < lanes.size(); i++) if (perLane.get(i) != null) byLane.put(lanes.get(i).id(), perLane.get(i));
             laneBar.setSummaries(byLane);
-            List<String> parts = new ArrayList<>();
-            for (int i = 0; i < lanes.size(); i++) if (perLane.get(i) != null) parts.add(lanes.get(i).name() + " " + perLane.get(i).summary());
-            progressLabel.setText(parts.isEmpty() ? "Run progress · not run" : (running ? "Running · " : "Last run · ") + String.join(" · ", parts));
         }
         flowTabs.repaint(); // the tab dots read the latest progress at paint time
     }
@@ -1892,8 +2126,8 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         @Override public void reset(String laneId) { guarded(() -> resetLane(laneId)).run(); }
         @Override public void remove(String laneId) {
             guarded(() -> {
-                var lane = lane(displayedFlow, laneId).orElse(null); if (lane == null) return;
-                if (confirmRemove.test(lane.name())) removeLane(laneId);
+                if (lane(displayedFlow, laneId).isEmpty()) return;
+                removeLane(laneId);
             }).run();
         }
         @Override public void add() { guarded(ManualTestingPanel.this::addLane).run(); }

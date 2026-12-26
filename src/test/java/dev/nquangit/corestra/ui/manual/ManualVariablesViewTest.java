@@ -37,7 +37,7 @@ class ManualVariablesViewTest {
     @Test void longValueTooltipIsCapped() {
         var model = new javax.swing.table.DefaultTableModel(new Object[]{"Key", "Value"}, 0);
         var table = new javax.swing.JTable(model);
-        new ManualVariablesView(table, model);
+        new ManualVariablesView(table, model, new javax.swing.JPanel(), row -> { });
         String jwt = "eyJ" + "a".repeat(5000);
         model.addRow(new Object[]{"auth.token", jwt});
         table.getColumnModel().getColumn(1).setWidth(120);
@@ -75,7 +75,7 @@ class ManualVariablesViewTest {
         var frame = new javax.swing.JFrame();
         javax.swing.SwingUtilities.invokeAndWait(() -> {
             table.setAutoResizeMode(javax.swing.JTable.AUTO_RESIZE_LAST_COLUMN);
-            var view = new ManualVariablesView(table, model);
+            var view = new ManualVariablesView(table, model, new javax.swing.JPanel(), row -> { });
             frame.add(view.withDetail(new javax.swing.JScrollPane(table)));
             frame.setSize(1000, 300); frame.setVisible(true);
         });
@@ -98,13 +98,68 @@ class ManualVariablesViewTest {
         assertEquals(wide, stale, "a stale resizing mark does not squeeze the key column");
     }
 
+    @Test void aLongValueIsCutWithANoteAndOpensWhole() throws Exception {
+        var model = new javax.swing.table.DefaultTableModel(new Object[]{"Variable", "Value"}, 0);
+        var table = new javax.swing.JTable(model);
+        var opened = new java.util.ArrayList<Integer>();
+        javax.swing.JTextArea[] detail = new javax.swing.JTextArea[1];
+        javax.swing.JComponent[] root = new javax.swing.JComponent[1];
+        String big = "x".repeat(2 * ManualVariablesView.DECODED);
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            var view = new ManualVariablesView(table, model, new javax.swing.JPanel(), opened::add);
+            root[0] = view.withDetail(new javax.swing.JScrollPane(table));
+            model.addRow(new Object[]{"small", "1"}); model.addRow(new Object[]{"page", big});
+            table.setRowSelectionInterval(1, 1);
+            detail[0] = find(root[0], javax.swing.JTextArea.class, null);
+            assertTrue(detail[0].getText().length() < ManualVariablesView.SHOWN + 200, "cut: " + detail[0].getText().length());
+            assertFalse(detail[0].isEditable());
+            var note = find(root[0], javax.swing.JComponent.class, "manualVariableCut");
+            assertNotNull(note);
+            find(note, javax.swing.JButton.class, null).doClick();
+            assertEquals(List.of(1), opened);
+            assertTrue(view.tooLong(1)); assertFalse(view.tooLong(0));
+            assertEquals(big, model.getValueAt(1, 1), "the row keeps the whole value");
+            table.setRowSelectionInterval(0, 0);
+            assertNull(find(root[0], javax.swing.JComponent.class, "manualVariableCut"));
+        });
+    }
+
+    @Test void theFilterAppearsWithManyRowsAndSaysWhatItHides() throws Exception {
+        var model = new javax.swing.table.DefaultTableModel(new Object[]{"Variable", "Value"}, 0);
+        var table = new javax.swing.JTable(model);
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            var view = new ManualVariablesView(table, model, new javax.swing.JPanel(), row -> { });
+            var root = view.withDetail(new javax.swing.JScrollPane(table));
+            model.addRow(new Object[]{"one", "1"});
+            assertFalse(view.filterField().isVisible());
+            for (int i = 0; i < 20; i++) model.addRow(new Object[]{"key" + i, "v"});
+            view.filterField().setText("ONE");
+            assertEquals(1, table.getRowCount());
+            assertEquals("1 of 21", view.filterField().countText());
+            var all = find(root, javax.swing.JButton.class, "manualVariableShowAll");
+            assertEquals("20 hidden · Show all", all.getText());
+            all.doClick();
+            assertEquals(21, table.getRowCount());
+        });
+        flush();
+        javax.swing.SwingUtilities.invokeAndWait(() -> { });
+    }
+
+    private static <T extends java.awt.Component> T find(java.awt.Container root, Class<T> type, String name) {
+        for (var c : root.getComponents()) {
+            if (type.isInstance(c) && (name == null || name.equals(c.getName()))) return type.cast(c);
+            if (c instanceof java.awt.Container k) { T hit = find(k, type, name); if (hit != null) return hit; }
+        }
+        return null;
+    }
+
     @Test void clearingRowsWhileOneIsSelectedDoesNotThrow() throws Exception {
         org.junit.jupiter.api.Assumptions.assumeFalse(java.awt.GraphicsEnvironment.isHeadless());
         var model = new javax.swing.table.DefaultTableModel(new Object[]{"Variable", "Value"}, 0);
         var table = new javax.swing.JTable(model);
         var errors = new java.util.ArrayList<Throwable>();
         javax.swing.SwingUtilities.invokeAndWait(() -> {
-            new ManualVariablesView(table, model);
+            new ManualVariablesView(table, model, new javax.swing.JPanel(), row -> { });
             model.addRow(new Object[]{"auth.a", "1"}); model.addRow(new Object[]{"auth.b", "2"});
             table.setRowSelectionInterval(1, 1);
             try { model.setRowCount(0); model.addRow(new Object[]{"data.x", "3"}); } catch (Throwable t) { errors.add(t); }

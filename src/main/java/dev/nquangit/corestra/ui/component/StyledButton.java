@@ -24,12 +24,13 @@ import java.awt.RenderingHints;
  *   <li>{@link #neutral(String)}: hairline border on the field background. Text is plain: only the main action is bold.</li>
  *   <li>{@link #danger(String)}: like neutral with red text (border too on hover); only for loss of data.</li>
  *   <li>{@link #ghost(String)}: no border until hovered (toolbar and inline actions).</li>
- *   <li>{@link #icon(String, String)}: square bordered button showing one glyph; the tooltip is its accessible name.</li>
+ *   <li>{@link #icon(String, String)}: square button showing one glyph, no border until hovered; the tooltip is its accessible name.</li>
+ *   <li>{@link #chip(String)}: a setting that is not at its default, said next to the action it changes; a click opens its choice.</li>
  * </ul>
  * Height follows the font (about 24 px at Burp's default font).
  */
 public final class StyledButton extends JButton {
-    private enum Kind { PRIMARY, NEUTRAL, DANGER, GHOST, ICON }
+    private enum Kind { PRIMARY, NEUTRAL, DANGER, GHOST, ICON, CHIP }
 
     private static final int ARC = 8; // diameter: radius 4 px
 
@@ -80,7 +81,10 @@ public final class StyledButton extends JButton {
     /** Borderless until hovered: low-emphasis actions in toolbars and headers. */
     public static StyledButton ghost(String text) { return new StyledButton(text, Kind.GHOST); }
 
-    /** Square bordered button showing {@code glyph} (e.g. "+", "⋯", "⚙"); {@code tooltip} is also its accessible name. */
+    /** Blue pill: an active setting beside the action it changes. */
+    public static StyledButton chip(String text) { return new StyledButton(text, Kind.CHIP); }
+
+    /** Square button showing {@code glyph} (e.g. "+", "⋯", "⚙"); {@code tooltip} is also its accessible name. */
     public static StyledButton icon(String glyph, String tooltip) {
         StyledButton button = new StyledButton(glyph, Kind.ICON);
         button.setToolTipText(Tooltips.text(tooltip));
@@ -122,25 +126,30 @@ public final class StyledButton extends JButton {
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             int w = getWidth();
             int h = getHeight();
+            int arc = kind == Kind.CHIP ? h : ARC;
             boolean enabled = isEnabled();
             boolean pressed = enabled && getModel().isArmed() && getModel().isPressed();
             boolean hover = enabled && getModel().isRollover();
 
             Color fill = fill(pressed, hover);
+            if (isOpaque()) { // over a cell's text ({@link RowMore})
+                g2.setColor(getBackground());
+                g2.fillRect(0, 0, w, h);
+            }
             if (fill != null) {
                 g2.setColor(fill);
-                g2.fillRoundRect(0, 0, w, h, ARC, ARC);
+                g2.fillRoundRect(0, 0, w, h, arc, arc);
             }
             Color border = border(hover, enabled);
             if (border != null) {
                 g2.setColor(border);
                 g2.setStroke(new BasicStroke(1f));
-                g2.drawRoundRect(0, 0, w - 1, h - 1, ARC, ARC);
+                g2.drawRoundRect(0, 0, w - 1, h - 1, arc, arc);
             }
             if (hasFocus() && enabled) {
                 g2.setColor(kind == Kind.PRIMARY ? UiPalette.onAccent() : UiPalette.selectionBar());
                 g2.setStroke(new BasicStroke(1.5f));
-                g2.drawRoundRect(1, 1, Math.max(0, w - 3), Math.max(0, h - 3), ARC, ARC);
+                g2.drawRoundRect(1, 1, Math.max(0, w - 3), Math.max(0, h - 3), arc, arc);
             }
             paintLabel(g2);
         } finally {
@@ -150,6 +159,15 @@ public final class StyledButton extends JButton {
 
     /** Icon and text in {@link #getForeground()}: the look and feel would use its own hover and pressed text colours (dark on orange). */
     private void paintLabel(Graphics2D g2) {
+        if (kind == Kind.ICON && ("⋯".equals(getText()) || "+".equals(getText()))) { // the fonts draw these two thin and off centre
+            g2.setColor(getForeground());
+            double x = getWidth() / 2.0, y = getHeight() / 2.0;
+            if ("+".equals(getText())) {
+                g2.fill(new java.awt.geom.Rectangle2D.Double(x - 5.5, y - 0.75, 11, 1.5));
+                g2.fill(new java.awt.geom.Rectangle2D.Double(x - 0.75, y - 5.5, 1.5, 11));
+            } else for (int i = -1; i <= 1; i++) g2.fill(new java.awt.geom.Ellipse2D.Double(x + i * 5 - 1.25, y - 1.25, 2.5, 2.5));
+            return;
+        }
         g2.setFont(getFont());
         FontMetrics metrics = g2.getFontMetrics();
         Rectangle icon = new Rectangle();
@@ -168,17 +186,19 @@ public final class StyledButton extends JButton {
             Color accent = isEnabled() ? UiPalette.accentFill() : UiTheme.blend(UiPalette.accentFill(), UiPalette.panel(), 0.5f);
             return pressed ? UiPalette.accentHover().darker() : hover ? UiPalette.accentHover() : accent;
         }
-        Color base = kind == Kind.GHOST ? UiPalette.panel() : UiPalette.surface();
+        boolean bare = baseKind == Kind.GHOST || kind == Kind.ICON;
+        Color base = kind == Kind.CHIP ? UiPalette.selectionBackground() : bare ? UiPalette.panel() : UiPalette.surface();
         if (pressed) return UiPalette.shade(base, 0.14f);
         if (hover) return UiPalette.shade(base, 0.07f);
-        return kind == Kind.GHOST ? null : base;
+        return bare ? null : base;
     }
 
     private Color border(boolean hover, boolean enabled) {
         return switch (kind) {
             case PRIMARY -> null;
-            case GHOST -> hover ? UiPalette.line() : null;
-            case DANGER -> hover ? UiPalette.Tone.BAD.foreground() : UiPalette.line();
+            case GHOST, ICON -> hover ? UiPalette.line() : null;
+            case CHIP -> UiPalette.selectionBar();
+            case DANGER -> hover ? UiPalette.Tone.BAD.foreground() : baseKind == Kind.GHOST ? null : UiPalette.line();
             default -> enabled ? UiPalette.line() : UiPalette.hairline();
         };
     }

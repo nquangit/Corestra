@@ -50,6 +50,7 @@ public final class ConditionActionPanel extends JPanel implements UnsavedChanges
     private final FlowWorkspaceController controller;
     /** True on the Flow settings page: the list holds the flow's shared rules, not a step's. */
     private final boolean flowSettings;
+    private final dev.nquangit.corestra.ui.component.UndoSlot undo = new dev.nquangit.corestra.ui.component.UndoSlot();
     private final java.util.function.Consumer<StepConditionActionRule> excludeSteps;
     private final DefaultTableModel model;
     private final JTable table;
@@ -122,7 +123,8 @@ public final class ConditionActionPanel extends JPanel implements UnsavedChanges
         bar = actions.item("Move up", dev.nquangit.corestra.actions.HotkeyAction.MOVE_UP, () -> moveRule(-1))
                 .item("Move down", dev.nquangit.corestra.actions.HotkeyAction.MOVE_DOWN, () -> moveRule(1))
                 .remove(this::removeRule)
-                .clearAll("rules", this::clearAllRules).install().headerBar("If / Then · 0");
+                .add("Clear all", this::clearAllRules).group(dev.nquangit.corestra.ui.component.MenuGroup.DELETE).hiddenWhen(() -> own().isEmpty())
+                .undo(undo).install().headerBar("If / Then · 0");
         bar.setToolTipText(Tooltips.text(flowSettings
                 ? "Rules run after every step's response, after the step's own If/Then rules. Untick one in a step's If/Then "
                 + "view (or Exclude steps…) to skip it there."
@@ -428,7 +430,7 @@ public final class ConditionActionPanel extends JPanel implements UnsavedChanges
         if (row < 0 || row >= own.size()) {
             return;
         }
-        saveOwn(remove(own, row));
+        removeOwn(remove(own, row));
     }
 
     /** Clear all: saves with no rules, like removing each one. */
@@ -436,7 +438,16 @@ public final class ConditionActionPanel extends JPanel implements UnsavedChanges
         if (own().isEmpty()) {
             return;
         }
-        saveOwn(List.of());
+        removeOwn(List.of());
+    }
+
+    /** Saves only the rules {@code left} and offers the undo. */
+    private void removeOwn(List<StepConditionActionRule> left) {
+        FlowDefinition before = controller.activeFlow();
+        FlowStep step = controller.selectedStep();
+        int removed = own().size() - left.size();
+        saveOwn(left);
+        RemovalUndo.offer(undo, this, controller, RemovalUndo.deleted(removed, "If/Then rule", flowSettings ? "Flow settings" : step.name()), before);
     }
 
     private void saveStep(FlowStep updatedStep) {

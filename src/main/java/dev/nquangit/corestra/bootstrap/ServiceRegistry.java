@@ -98,8 +98,9 @@ public final class ServiceRegistry implements AutoCloseable {
     private static void closeQuietly(AutoCloseable closeable) {
         try {
             closeable.close();
-        } catch (Exception ignored) {
-            // Extension unload cleanup must not throw back into Burp.
+        } catch (Throwable failed) { // nor an Error (a replaced jar): the services after it still have data to save
+            dev.nquangit.corestra.diagnostics.CorestraLog.error(dev.nquangit.corestra.diagnostics.CorestraLog.Area.EXTENSION, "Unload",
+                    "A part of Corestra could not be closed", dev.nquangit.corestra.diagnostics.CorestraLog.describe(failed));
         }
     }
 }

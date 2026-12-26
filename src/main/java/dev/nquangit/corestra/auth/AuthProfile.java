@@ -219,6 +219,11 @@ public final class AuthProfile {
         return new AuthProfile(id, name, role, providerId, credentials, state, enabled, value, archived);
     }
 
+    /** Returns a copy with another session state. */
+    public AuthProfile withState(AuthState value) {
+        return new AuthProfile(id, name, role, providerId, credentials, value, enabled, totpReuse, archived);
+    }
+
     /** Whether the user archived this profile itself; it is also out of use while its Auth Provider is ({@link #archivedReason}). */
     public boolean archived() {
         return archived;

@@ -19,6 +19,9 @@ import java.util.function.Supplier;
  */
 public final class TableHeaderBar extends JPanel {
     private final JLabel title;
+    private final JLabel note = new JLabel() {
+        @Override public java.awt.Color getForeground() { return UiPalette.muted(); }
+    };
     private final JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
     private final StyledButton add;
     private final StyledButton more;
@@ -34,7 +37,10 @@ public final class TableHeaderBar extends JPanel {
         setOpaque(false);
         setBorder(BorderFactory.createEmptyBorder(2, 2, 4, 0));
         this.title = new BoldLabel(Objects.requireNonNull(title, "title"));
+        note.setBorder(BorderFactory.createEmptyBorder(0, 10, 0, 0));
+        note.setVisible(false);
         add(this.title, BorderLayout.CENTER);
+        buttons.add(note);
         buttons.setOpaque(false);
         this.add = add == null ? null : StyledButton.icon("+", addLabel == null ? "Add" : addLabel);
         if (this.add != null) {
@@ -73,6 +79,12 @@ public final class TableHeaderBar extends JPanel {
     public StyledButton moreButton() { return more; }
 
     public void setTitle(String text) { title.setText(text); }
+
+    /** Muted text beside the buttons, e.g. "12 selected"; empty hides it. */
+    void setNote(String text) {
+        note.setText(text);
+        note.setVisible(!text.isEmpty());
+    }
 
     public String getTitle() { return title.getText(); }
 

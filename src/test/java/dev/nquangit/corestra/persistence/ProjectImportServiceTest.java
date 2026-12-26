@@ -186,6 +186,93 @@ class ProjectImportServiceTest {
     }
 
     @Test
+    void theUndoCopyHoldsOnlyTheSectionsTheImportChanges() {
+        FakeWorkspace workspace = new FakeWorkspace(local(), null);
+        var undo = ProjectImportService.memoryStore();
+        var plan = service.plan(serializer.readProject(serializer.serializeFlows(List.of(flow("flow-z", "New", null)))),
+                workspace.data, Map.of());
+
+        service.apply(plan, workspace, undo);
+
+        assertTrue(undo.load().contains("flow-a"), undo.load());
+        assertFalse(undo.load().contains("hunter2"), "Access data is not part of a flow import");
+        service.undo(workspace, undo);
+        assertEquals(local().flows(), workspace.data.flows());
+        assertEquals(local().accessWorkspace(), workspace.data.accessWorkspace());
+    }
+
+    @Test
+    void dataChangedAfterThePreviewIsKeptByComputingThePlanAgain() {
+        FakeWorkspace workspace = new FakeWorkspace(local(), null);
+        var undo = ProjectImportService.memoryStore();
+        var parsed = serializer.readProject(serializer.serializeFlows(List.of(flow("flow-z", "New", null))));
+        var plan = service.plan(parsed, workspace.data, Map.of());
+        workspace.setFlows(List.of(flow("flow-a", "Login", null), flow("flow-late", "Added by a run", null)));
+
+        assertThrows(ProjectImportService.ChangedMeanwhile.class, () -> service.apply(plan, workspace, undo));
+        assertTrue(service.lastImport(undo).isEmpty(), "nothing written, nothing to undo");
+
+        service.apply(parsed, plan, workspace, undo);
+        assertEquals(List.of("flow-a", "flow-late", "flow-z"), workspace.data.flows().stream().map(FlowDefinition::id).toList());
+        service.undo(workspace, undo);
+        assertEquals(List.of("flow-a", "flow-late"), workspace.data.flows().stream().map(FlowDefinition::id).toList());
+    }
+
+    @Test
+    void aNewSavedResponseAloneAlsoCountsAsChanged() {
+        FakeWorkspace workspace = new FakeWorkspace(local(), null);
+        var plan = service.plan(serializer.readProject(serializer.serializeFlows(List.of(flow("flow-z", "New", null)))),
+                workspace.data, Map.of());
+        FlowDefinition login = workspace.data.flows().getFirst();
+        workspace.setFlows(List.of(new FlowDefinition(login.id(), login.name(), login.description(), login.enabled(),
+                login.steps().stream().map(step -> step.withLastResponseRaw("bmV3")).toList(), login.rules(),
+                login.aggregation(), login.triggerConfig()), workspace.data.flows().get(1)));
+
+        assertThrows(ProjectImportService.ChangedMeanwhile.class,
+                () -> service.apply(plan, workspace, ProjectImportService.memoryStore()));
+    }
+
+    @Test
+    void dataThatKeepsChangingIsNeverOverwritten() {
+        FakeWorkspace workspace = new FakeWorkspace(local(), null) {
+            private int changes;
+
+            @Override public ProjectDocument current() {
+                setFlows(List.of(flow("live", "Response " + ++changes, null)));
+                return super.current();
+            }
+        };
+        var undo = ProjectImportService.memoryStore();
+        undo.save("{\"at\":7,\"sections\":[\"FLOWS\"]}");
+        var parsed = serializer.readProject(serializer.serializeFlows(List.of(flow("flow-z", "New", null))));
+
+        var refused = assertThrows(ProjectImportService.ChangedMeanwhile.class,
+                () -> service.apply(parsed, service.plan(parsed, workspace.current(), Map.of()), workspace, undo));
+
+        assertTrue(refused.getMessage().startsWith("Nothing was imported: Flowise flows kept changing"), refused.getMessage());
+        assertEquals(List.of("live"), workspace.data.flows().stream().map(FlowDefinition::id).toList());
+        assertEquals(7L, service.lastImport(undo).orElseThrow().atMillis(), "the older undo copy is kept");
+    }
+
+    @Test
+    void aRefusedStepWritesNothingAndSaysOnlyItsReason() {
+        FakeWorkspace workspace = new FakeWorkspace(local(), null) {
+            @Override public void inOneStep(Runnable check, Runnable write) {
+                throw new IllegalStateException("Stop the active Access Testing plan");
+            }
+        };
+        var undo = ProjectImportService.memoryStore();
+        var plan = service.plan(serializer.readProject(serializer.serializeFlows(List.of(flow("flow-z", "New", null)))),
+                workspace.data, Map.of());
+
+        var refused = assertThrows(IllegalStateException.class, () -> service.apply(plan, workspace, undo));
+
+        assertEquals("Stop the active Access Testing plan", refused.getMessage());
+        assertEquals(local().flows(), workspace.data.flows());
+        assertTrue(service.lastImport(undo).isEmpty());
+    }
+
+    @Test
     void flowOnlyFileImportsAsTheFlowsSection() {
         var parsed = serializer.readProject(serializer.serializeFlows(List.of(flow("flow-z", "New", null))));
         assertEquals(EnumSet.of(ProjectSection.FLOWS), parsed.importable());
@@ -230,7 +317,7 @@ class ProjectImportServiceTest {
     }
 
     /** Live data in memory; writing {@code failOn} throws after the sections before it were written. */
-    private static final class FakeWorkspace implements ProjectImportService.Workspace {
+    private static class FakeWorkspace implements ProjectImportService.Workspace {
         ProjectDocument data;
         private final ProjectSection failOn;
         private boolean failed;
@@ -238,6 +325,11 @@ class ProjectImportServiceTest {
         FakeWorkspace(ProjectDocument data, ProjectSection failOn) {
             this.data = data;
             this.failOn = failOn;
+        }
+
+        void setFlows(List<FlowDefinition> flows) {
+            data = new ProjectDocument(1, data.metadata(), data.settings(), flows, data.accessWorkspace(),
+                    data.accessEvidence(), null, data.accessReportDrafts(), data.sessionProfiles());
         }
 
         @Override public ProjectDocument current() { return data; }
@@ -259,5 +351,31 @@ class ProjectImportServiceTest {
                 };
             }
         }
+    }
+
+    @Test void undoCopyIsKeptWhenPuttingBackFailsWithAnError() {
+        ProjectSerializer serializer = new ProjectSerializer(new FlowSerializer());
+        ProjectImportService service = new ProjectImportService(serializer, () -> 42L, () -> "copy");
+        ProjectDocument local = new ProjectDocument(1, ProjectMetadata.createNew(),
+                ProjectSettings.defaults().withProxyHost("10.9.9.9"), List.of(),
+                dev.nquangit.corestra.access.workspace.AccessWorkspace.empty(), List.of(), null, Map.of(), List.of());
+        ProjectDocument other = new ProjectDocument(1, ProjectMetadata.createNew(),
+                ProjectSettings.defaults().withProxyHost("1.1.1.1"), List.of(),
+                dev.nquangit.corestra.access.workspace.AccessWorkspace.empty(), List.of(), null, Map.of(), List.of());
+        ProjectDocument[] live = {local};
+        int[] writes = {0};
+        var workspace = new ProjectImportService.Workspace() {
+            @Override public ProjectDocument current() { return live[0]; }
+            @Override public void write(ProjectDocument document, Set<ProjectSection> sections) {
+                if (writes[0]++ == 0) live[0] = document; // written, then a later section fails
+                throw new OutOfMemoryError("Java heap space");
+            }
+        };
+        var undo = ProjectImportService.memoryStore();
+        var plan = service.plan(serializer.readProject(serializer.serializeProject(other)), local,
+                Map.of(ProjectSection.SETTINGS, ProjectImportService.Mode.REPLACE));
+        Throwable failed = assertThrows(Throwable.class, () -> service.apply(plan, workspace, undo));
+        assertEquals("1.1.1.1", live[0].settings().proxyHost(), "the imported data is still there");
+        assertTrue(service.lastImport(undo).isPresent(), "undo copy must be kept");
     }
 }

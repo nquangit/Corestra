@@ -678,6 +678,24 @@ public final class InMemoryAccessRepository implements AuthStore {
         persistProjectState();
     }
 
+    /**
+     * Like {@link #replaceWith(AccessWorkspaceDocument)}, but keeps the state of an Auth Profile whose state is no longer
+     * the one in {@code known} (a login or live token stored meanwhile). Returns the Auth Profiles stored now.
+     */
+    public synchronized java.util.Map<String, AuthProfile> replaceWith(AccessWorkspaceDocument document, java.util.Map<String, AuthProfile> known) {
+        java.util.Map<String, AuthProfile> newer = new java.util.HashMap<>();
+        known.forEach((id, before) -> {
+            AuthProfile now = authProfiles.get(id);
+            if (now != null && !now.state().equals(before.state())) newer.put(id, now);
+        });
+        replaceWith(document);
+        newer.forEach((id, now) -> {
+            AuthProfile written = authProfiles.get(id);
+            if (written != null) saveAuthProfile(written.withState(now.state()));
+        });
+        return java.util.Map.copyOf(authProfiles);
+    }
+
     private void replaceMaps(AccessWorkspace workspace, List<AccessEvidence> evidence) {
         authProviders.clear();
         authProfiles.clear();
@@ -754,8 +772,9 @@ public final class InMemoryAccessRepository implements AuthStore {
 
     private <V> void putAfter(LinkedHashMap<String, V> map, String afterId, String id, V value) {
         Objects.requireNonNull(value, "value");
-        String anchor = normalizeId(afterId);
+        String anchor = "".equals(afterId) ? "" : normalizeId(afterId);
         LinkedHashMap<String, V> ordered = new LinkedHashMap<>();
+        if (anchor.isEmpty()) ordered.put(id, value); // "" = first
         map.forEach((key, existing) -> {
             if (key.equals(id)) {
                 return;

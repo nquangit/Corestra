@@ -75,8 +75,9 @@ public final class LiveTrafficPanel extends JPanel implements javax.swing.Scroll
     private boolean anyMethod;
     private boolean editable = true;
     private boolean loading;
+    private Runnable onTyping = () -> { };
 
-    /** {@code onChange} runs after every user edit (pattern text on Enter / focus loss). */
+    /** {@code onChange} runs after every user edit (pattern text on Enter / focus loss; see {@link #addTypingListener}). */
     public LiveTrafficPanel(Runnable onChange) {
         super(new BorderLayout());
         this.onChange = Objects.requireNonNull(onChange, "onChange");
@@ -204,6 +205,11 @@ public final class LiveTrafficPanel extends JPanel implements javax.swing.Scroll
         } else if (mode() == Mode.OFF) {
             setMode(methods.getValues().isEmpty() && !anyMethod ? Mode.RELOGIN : Mode.RESEND);
         }
+    }
+
+    /** Also runs {@code listener} at every key typed into a path pattern. */
+    public void addTypingListener(Runnable listener) {
+        onTyping = Objects.requireNonNull(listener, "listener");
     }
 
     /** Called when the user picks another mode (before {@code onChange}). */
@@ -513,6 +519,11 @@ public final class LiveTrafficPanel extends JPanel implements javax.swing.Scroll
 
             on.addActionListener(e -> committed());
             text.addActionListener(e -> committed());
+            text.getDocument().addDocumentListener(new DocumentListener() {
+                @Override public void insertUpdate(DocumentEvent e) { onTyping.run(); }
+                @Override public void removeUpdate(DocumentEvent e) { onTyping.run(); }
+                @Override public void changedUpdate(DocumentEvent e) { }
+            });
             text.addFocusListener(new FocusAdapter() {
                 @Override
                 public void focusLost(FocusEvent e) {

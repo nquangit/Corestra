@@ -1610,6 +1610,55 @@ public final class AccessUiController {
     }
 
     /**
+     * Undo of a deletion: stores the same records again, each at the place it had in {@code before} (the list before
+     * the deletion). Changes nothing when one of the ids exists again.
+     */
+    void restoreDeleted(List<?> before, List<?> deleted) {
+        ensureEditable();
+        List<String> stored = sameKind(deleted.getFirst()).stream().map(AccessUiController::recordId).toList();
+        if (deleted.stream().map(AccessUiController::recordId).anyMatch(stored::contains)) {
+            throw new IllegalArgumentException("it exists again; nothing was changed");
+        }
+        String previous = ""; // "" = first
+        for (Object record : before) {
+            String id = recordId(record);
+            if (deleted.contains(record)) {
+                switch (record) {
+                    case DataProfile d -> repository.insertDataProfileAfter(previous, d);
+                    case EvaluationProfile e -> repository.insertEvaluationProfileAfter(previous, e);
+                    case AccessRequestTemplate t -> repository.insertTemplateAfter(previous, t);
+                    case AccessFlowTarget f -> repository.insertFlowTargetAfter(previous, f);
+                    default -> repository.insertTestCaseAfter(previous, (AccessTestCase) record);
+                }
+                previous = id;
+            } else if (stored.contains(id)) {
+                previous = id;
+            }
+        }
+    }
+
+    /** The stored list {@code record} belongs to. */
+    List<?> sameKind(Object record) {
+        return switch (record) {
+            case DataProfile d -> dataProfiles();
+            case EvaluationProfile e -> evaluationProfiles();
+            case AccessRequestTemplate t -> templates();
+            case AccessFlowTarget f -> flowTargets();
+            default -> testCases();
+        };
+    }
+
+    static String recordId(Object record) {
+        return switch (record) {
+            case DataProfile d -> d.id();
+            case EvaluationProfile e -> e.id();
+            case AccessRequestTemplate t -> t.id();
+            case AccessFlowTarget f -> f.id();
+            default -> ((AccessTestCase) record).id();
+        };
+    }
+
+    /**
      * Deletes a scenario instance.
      *
      * @param id scenario id

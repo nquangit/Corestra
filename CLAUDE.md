@@ -155,14 +155,14 @@ everything and registers tabs, context menus, the session-handling action and HT
   tab: results go to the global Watch view (source "Manual · <lane>"), whose `WatchConsole` holds Run on manual sends / Probe as.
   Compare (off-EDT, cached): `ManualLaneMatrix` (steps × actors, equality groups after `ManualIgnoreRules`, `A*` = `Cell.afterRules`, `Cell.problem` = why no response, ⚑ = `seenNew` without echoes,
   key `corestra.manual.compare.ignore`), `http.diff.ResponseDiff` (shared core with `RawHttpMessage`, `DiffIgnoreRules`; `ManualIgnoreRules` extends it), `ManualSeenValues`, `ManualRequestIdentity`,
-  `ManualCompareSummary`; marks persisted by `ManualMarkStore` (`corestra.manual.marks`). Toolbar: one Run ⇄ Stop button derived only from
+  `ManualCompareSummary`; marks persisted by `ManualMarkStore` (`corestra.manual.marks`). `ui.manual.RunBar` = one page bar; a chip per setting not at its default (`refreshSettings`), those that do not fit in "+N"; "⋯" (`manualMore`) = Undo, Render, Reset runtime, Send via, Options; removing an actor or variables = `UndoSlot`; a value over 64 K chars opens in a raw editor. One Run ⇄ Stop button derived only from
   `running`/`stopping` (`applyRunState`; 400 ms double-click guard, clicks ignored 700 ms after a run ends) + ▾ (Run selected,
-  Render, Reset runtime…); `Range` split button (pref `corestra.manual.rangeAction`, actor-mode radios with 2+ lanes; `runMode`
+  Render); `Range` split button (pref `corestra.manual.rangeAction`, actor-mode radios with 2+ lanes; `runMode`
   combo is state only). Variables: `ManualVariablesView` (source badges, key fit that survives Burp's stale header resizing
-  column, filter, changed marks, JWT/JSON detail; detail stacks under the table below 600 px). Layout: left column (~450 px) =
+  column, filter, changed marks, JWT/JSON detail; detail stacks under the table below 600 px). Layout: left column (420 px, min 340) =
   `StepDetailColumn` (as Flowise): step pane over Variables · Rules (view kept per flow id; Compare and If/Then = rail views `addView(…, this, region)`, If/Then badge = enabled rules), ⧉ pop-out
   "Corestra · Manual · flow › Step n: name" (pref `corestra.manual.detailWindow.bounds`); request | response at full height; no Save button
-  (focus-loss save + Ctrl+S), ⚙ Options dialog, `LaneBar` keeps chips on one line (compact, then a "+N" menu). Flows: a
+  (focus-loss save + Ctrl+S), `LaneBar` keeps chips on one line (compact, then a "+N" menu). Flows: a
   selector-only `FlowTabsPanel` (`TabsHost`, groups in `ProjectSettings.manualFlowGroups`, status dot `FlowStatusDot`) above the
   single workspace (empty state card when no flow); run lock = host `canSelect`/`canEdit` (tab snaps back + status line). "+" tab:
   New flow… / Copy from Flowise… / Copy Flowise group… (`copyGroupFrom` → `ManualFlowImporter.copyAll`, one id map, shared
@@ -502,7 +502,7 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   A target counts as enabled while an enabled source is bound to it. Labels: `SessionProfile.displayName()` (bind note
   installed by bootstrap from `SessionManager.bindingNote`); event `BINDING_CHANGED`; `ManualLane.validate(lanes, binds)`.
   Linked profiles never keep local injection/extraction rules (dropped in the `SessionProfile` constructor; switching to
-  Linked in the UI confirms and deletes them). Per-user replacements live on the Auth Provider:
+  Linked in the UI asks on Save, naming how many go). Per-user replacements live on the Auth Provider:
   `AuthInjectionLocation.AWS_SIGV4` (block rendered with the actor's `{{credentials.*}}`/`{{auth.*}}` by
   `AuthInjectionRuleRenderer.renderSigV4Config`; Session Handler → `REQUEST_AWS_SIGV4` rule, Access runs →
   `AuthProviderRequestApplier.sign` after actor auth) and `AuthProvider.liveExtractRules` (tab "Live extract"; run in
@@ -543,18 +543,22 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
 - `FlowTabsPanel` rebuilds only when `shown(layout)` changes and `StepListPanel` replaces only changed rows: anything new painted on a tab
   or a row must be added to `shown` / `rowChanged`. Tab and group menus are built when opened.
 - **State rules**: a form writes only what the user changed, on top of the record stored now; store first, then move the baseline.
-  Session Handler: one `FormField` per form part (a new field needs one in `formFields` and its line in `saveProfileFromUi`).
+  Session Handler saves only on Save/Ctrl+S (`SaveBar`, `UnsavedChanges`; live traffic keeps the saved version): one named `FormField` per form
+  part (a new field needs one in `formFields` and its line in `save`), `problems()` checks edited parts only, `showStored` refreshes the parts not
+  edited; the Enabled switch, bind, login actions, State edits and the order act at once. `requireSaved()` guards import and clean;
+  `logUnsavedOnUnload()` writes the lost edits to the Log.
   `RecordDrawer` saves through `RecordBase.merge`; the same field changed on both sides, or a deleted record, throws `ChangedElsewhere`
   (asked on Ctrl+S/Close, kept with a toast on hide). `saveAuthProvider`/`saveAuthProfile` refuse an id that is no longer stored.
   `AccessDrawers.editor(…, stored, save, …)`, Watch and Global Retry ask before replacing a record changed elsewhere.
   `MatrixPanel.busy()` is the only source of run state: one plan, race or row at a time.
 - **Speed rules**: event coalescers use `Timer.start()`, never `restart()` (steady events would starve them); a hidden view updates only its
   rail note; fill a shown list with `addAll`, never `addElement` in a loop. Danger Zone clean: `ProjectPanel.configureCleanup` (sessions off the EDT).
-- Flowise layout (`FlowWorkspacePanel`): toolbar (`FlowToolbar`: runs report live step state to the step rows through
-  `ManualRunProgress`; the run status names the outcome and a click selects the failed step) over a left column (~450 px,
+- Flowise layout (`FlowWorkspacePanel`): one bar (`FlowToolbar`: Run flow · Run step · Run from here, Stop in Run flow's place while running; Render, Strict, Context, Send via
+  in "⋯" (`flowRunMore`), and as a chip beside Run when not at the default (`flowRunContext/flowRunVia/flowRunStrict`); runs report live step state to the step rows through
+  `ManualRunProgress`; the run status names the outcome and a click selects the failed step) over a left column (420 px, min 340,
   `StableSidebarSplitPane`, « hides it) = timeline step rows (`StepListPanel.StepRow`, shared with Manual Testing: `StepMarker` =
-  number disc in the tone of the live or last run, joined by a line; hover tint; × painted only on the hovered or selected row;
-  two lines: name · status code/ms over method · endpoint · E/I/⑂ If/⚡ badges; notes and counts in the tooltip; "Clear note" in the menu, no notes editor; ⑂ If opens the If/Then view)
+  number disc in the tone of the live or last run, joined by a line; hover tint, no tint for a result; "⋯" (`stepMore`) only on the hovered or selected row;
+  44 px, two lines: name · host where it changes · status code/ms over method · endpoint (cut in the middle) · E/I/If/⚡ badges; notes and counts in the tooltip; "Clear note" in the menu, no notes editor; If opens the If/Then view; filter from 15 steps hides rows with `setVisible(false)`, never removes them; deletes are saved, then `RemovalUndo.offer`, no question)
   over the Rules tab only (`CollapsibleTabs` strip kept for ⤢/▾/⧉, `MODE_PROPERTY`; maximized = "Step n/N · name ▾ ◀ ▶" selector,
   Ctrl+Alt+D collapses the tabs; mode/divider kept per flow in `ViewState`); request | response on the right at full height.
   The column (split, selector, pop-out) is `ui.flowise.StepDetailColumn`, shared with Manual Testing.
@@ -604,7 +608,9 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   `setActiveFlow()` clears `selectedStep` — validate step membership before refreshing fields.
 - `StepListPanel` drag listener: pass interactive children (checkboxes) as `excluded` to
   `installOnTree(c, ma, excluded)`.
-- Record tables/lists: no Add/Edit/Remove button bars. Use `ui.component.RowActions`
+- Record tables/lists: no Add/Edit/Remove button bars. A "⋯" on the hovered or selected row (`RowMore`, Shift+F10) opens the same menu; removed rows come
+  back through `UndoSlot` (`RowActions.undo(slot)`, Ctrl+Z), a question stays for evidence, results and records in use (`ui.access.Deletions`). Lists filter from
+  15 items (`FilterField`), many choices = `CheckList`. Use `ui.component.RowActions`
   (right-click menu, double-click/Enter = edit, Delete = remove) plus a one-line empty hint.
   Record tables offer Duplicate (`util.Duplicates` for unique "(copy)" names/placement); Auth/Data
   Profiles also "Duplicate as blank template" (keys kept, values cleared, saved disabled).
@@ -756,16 +762,18 @@ Versioned JSON in `extensionData()` (`FlowSerializer` + `PersistenceMigrationSer
 at `<key>.quarantine` moves to `<key>.quarantine.<epoch millis>` first, newest `KEPT_OLDER` kept, `.at` = when the newest was
 moved); stored/imported documents are read with `persistence.StoredJson.mapper(what)` (fields from a newer jar are skipped
 with a WARN, unknown enum values still fail; the project send mode alone reads an unknown value as Standard);
-preferences in `preferences()`; `lastResponseRaw` is Base64. Access document writes go through
-`access.persistence.DebouncedAccessPersistence` (1 s per burst, off the repository lock, flushed on unload); result/evidence texts longer
+preferences in `preferences()`; `lastResponseRaw` is Base64. Flows (Flowise, Manual) and the Access document go through
+`persistence.BackgroundSave`: memory and views at once, written ≤ 1 s later off every lock and off the EDT, flushed on unload and before
+export/import/clean (`ProjectDataMaintenanceService.setPendingSaves`); a failed write stays on screen (`CorestraRootPanel.showSaveProblem`, Retry). Result/evidence texts longer
 than `AccessWorkspaceProjectRepository.STORED_TEXT_CAP` (256 K chars) are cut with a marker in the stored JSON only. Project import/export
 (`ProjectSerializer`) has one mode: every value as it is, secrets included (user decision 2026-12-23); no secrecy/masking features (user decision
 2026-12-21). Import = `ProjectSerializer.readProject`
 (per-`ProjectSection` errors, never defaults; section `EXTRAS` = the documents under `ProjectSection.EXTRA_KEYS` — owner-diff and Manual compare ignore rules, retest baselines — a file can write no other key; Merge merges inside each document by id, else equal content; undo refuses, keeping the snapshot, when a saved section cannot be read) → `persistence.ProjectImportService.plan` (Keep/Merge/Replace per section on
 canonical FULL trees; items match by id/map key, `name` for transform groups, `resultId` for evidence; values are written as the
 file has them, `<redacted>` placeholders are only counted for a preview warning; a colliding flow with other content becomes a copy and one id map rewrites every equal text in the
-file) → `apply` (snapshot to `ProjectDataMaintenanceService.importUndo()` = key `corestra.import.undo`, writes back on failure)
-/ `undo`. UI: `ui.project.ImportPreviewPanel`; the panel's `Workspace` writes repositories; bootstrap's idle check refuses
+file) → `apply` (snapshot of the changed sections to `ProjectDataMaintenanceService.importUndo()` = key `corestra.import.undo`, writes back on failure)
+/ `undo`, both off the EDT; `Workspace.inOneStep` = one EDT event that checks idle and changed-since-preview (`ChangedMeanwhile`, 3 tries), then
+writes. UI: `ui.project.ImportPreviewPanel`; the panel's `Workspace` writes repositories; bootstrap's idle check refuses
 while an Access plan or Manual send runs. Danger Zone "Recovered data" = `ProjectDataMaintenanceService.recovered()`
 (Restore → `readStoredSection` → same preview). New enum values are
 appended so existing documents keep loading; add round-trip tests for schema changes. Malformed
