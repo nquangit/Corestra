@@ -32,7 +32,16 @@ public final class CheckList<T> extends JPanel {
     private final Consumer<List<T>> changed;
     private final Set<T> ticked = new LinkedHashSet<>();
     private final DefaultListModel<T> shown = new DefaultListModel<>();
-    private final JList<T> list = new JList<>(shown);
+    private final JList<T> list = new JList<>(shown) {
+        @Override public boolean getScrollableTracksViewportWidth() { return true; } // a long name is cut, never scrolled to
+
+        @Override public String getToolTipText(MouseEvent event) {
+            int row = locationToIndex(event.getPoint());
+            if (row < 0) return null;
+            String text = label.apply(shown.get(row));
+            return getFontMetrics(getFont()).stringWidth(text) + 40 > getWidth() ? Tooltips.text(text) : null;
+        }
+    };
     private final JCheckBox all = new JCheckBox();
     private final JLabel count = new JLabel() {
         @Override public Color getForeground() { return UiPalette.muted(); }
@@ -72,6 +81,7 @@ public final class CheckList<T> extends JPanel {
                 if (row >= 0 && list.getCellBounds(row, row).contains(e.getPoint())) toggle(List.of(shown.get(row)));
             }
         });
+        list.setToolTipText("");
         list.getAccessibleContext().setAccessibleName("Items");
         bind(KeyStroke.getKeyStroke("SPACE"), "corestra.tick", () -> toggle(list.getSelectedValuesList()));
         bind(RowActions.menuShortcut(java.awt.event.KeyEvent.VK_A, 0), "corestra.tickAll", () -> tick(shownItems(), true));
