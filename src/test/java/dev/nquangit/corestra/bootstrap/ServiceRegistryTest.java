@@ -1,5 +1,7 @@
 package dev.nquangit.corestra.bootstrap;
 
+import java.util.ArrayList;
+import java.util.List;
 import burp.api.montoya.MontoyaApi;
 import burp.api.montoya.persistence.Persistence;
 import burp.api.montoya.persistence.PersistedObject;
@@ -97,5 +99,16 @@ class ServiceRegistryTest {
             case "equals" -> proxy == args[0];
             default -> throw new UnsupportedOperationException(name);
         };
+    }
+
+    @Test void anErrorInOneCloseStillWritesPendingSaves() throws Exception {
+        ServiceRegistry registry = registry();
+        List<String> written = new ArrayList<>();
+        var save = new dev.nquangit.corestra.persistence.BackgroundSave<String>("Flowise flows", written::add, 60_000L);
+        registry.registerCloseable(save);
+        registry.registerCloseable(() -> { throw new NoClassDefFoundError("jar was replaced"); });
+        save.accept("edit");
+        registry.close();
+        assertEquals(List.of("edit"), written);
     }
 }

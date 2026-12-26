@@ -43,6 +43,8 @@ import java.util.Optional;
 public final class ManualPromoteDialog {
     static final String DATA_KEY = "Data Profile key", STATIC = "Static value";
 
+    private static final String CREATED = "Created";
+
     private ManualPromoteDialog() { }
 
     /** What Create saved. */
@@ -72,10 +74,10 @@ public final class ManualPromoteDialog {
         while (true) {
             Plan plan = ManualPromotionPlanner.plan(current);
             DefaultTableModel lanes = new DefaultTableModel(new Object[]{"Actor", "Matrix row", "Expected"}, 0) {
-                @Override public boolean isCellEditable(int row, int column) { return column == 2 && "Yes".equals(getValueAt(row, 1)); }
+                @Override public boolean isCellEditable(int row, int column) { return column == 2 && CREATED.equals(getValueAt(row, 1)); }
             };
             for (Lane lane : current.lanes())
-                lanes.addRow(new Object[]{lane.name(), lane.authProfileId().isEmpty() ? "Excluded" : "Yes", lane.expected()});
+                lanes.addRow(new Object[]{lane.name(), lane.authProfileId().isEmpty() ? "None" : CREATED, lane.expected()});
             JTable laneTable = EnumLabels.install(new JTable(lanes));
             laneTable.getColumnModel().getColumn(2).setCellEditor(new DefaultCellEditor(EnumLabels.combo(ExpectedResult.values())));
             laneTable.setPreferredScrollableViewportSize(new Dimension(560, Math.max(60, laneTable.getRowHeight() * (lanes.getRowCount() + 1))));
@@ -99,7 +101,7 @@ public final class ManualPromoteDialog {
             if (!plan.overrides().isEmpty())
                 form.add(new WrappedText("Overrides: " + String.join(", ", plan.overrides().stream()
                         .map(o -> o.targetKey() + " = " + o.valueTemplate()).toList())));
-            plan.excluded().forEach(e -> form.add(new JLabel(e.laneName() + ": " + e.reason())));
+            plan.excluded().forEach(e -> form.add(new JLabel(e.laneName() + " gets no row. " + e.reason())));
             form.add(Section.of("Actors", null, new javax.swing.JScrollPane(laneTable)));
             form.add(Section.of("Manual-only variables", "Map each to a Data Profile key or a static value.", new javax.swing.JScrollPane(varTable)));
             // Live readiness: what is still unmapped shows here while editing, instead of a warning after OK.

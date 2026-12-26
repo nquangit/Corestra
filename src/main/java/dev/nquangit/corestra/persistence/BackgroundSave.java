@@ -98,6 +98,7 @@ public final class BackgroundSave<T> implements Consumer<T>, AutoCloseable {
         closed = true;
         scheduler.shutdown(); // not shutdownNow: an interrupt could break a write that is running
         flush();
+        if (pending.get() != null) flush(); // no later save will try again
         try {
             scheduler.awaitTermination(5, TimeUnit.SECONDS); // the class loader closes after unload
         } catch (InterruptedException interrupted) {

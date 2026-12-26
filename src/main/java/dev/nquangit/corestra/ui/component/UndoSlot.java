@@ -10,12 +10,14 @@ import java.awt.Component;
 public final class UndoSlot {
     private String done;
     private Runnable undo;
+    private Runnable closeToast = () -> { }; // a toast whose Undo would do nothing must not stay on screen
 
     /** {@code done} says what happened, e.g. "Deleted 3 rules"; {@code undo} runs at most once, on the EDT. */
     public void offer(Component anchor, String done, Runnable undo) {
+        clear();
         this.done = done;
         this.undo = undo;
-        Toast.show(anchor, UiPalette.Tone.INFO, done, "Undo", () -> { if (this.undo == undo) run(); });
+        closeToast = Toast.show(anchor, UiPalette.Tone.INFO, done, "Undo", () -> { if (this.undo == undo) run(); });
     }
 
     public boolean available() {
@@ -32,11 +34,12 @@ public final class UndoSlot {
         Runnable last = undo;
         if (last == null) return;
         last.run();
-        if (undo == last) undo = null;
+        if (undo == last) clear();
     }
 
     /** Forgets the removal, e.g. when its record is gone. */
     public void clear() {
         undo = null;
+        closeToast.run();
     }
 }

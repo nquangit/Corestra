@@ -235,7 +235,7 @@ public final class ProjectImportService {
         } catch (RuntimeException | Error failed) {
             try {
                 workspace.write(before, sections);
-            } catch (RuntimeException restoreFailed) {
+            } catch (RuntimeException | Error restoreFailed) {
                 failed.addSuppressed(restoreFailed);
                 CorestraLog.error(CorestraLog.Area.STORAGE, "Project import", what + " and the previous data could "
                         + "not be written back; use Undo last import", CorestraLog.details("Cause", CorestraLog.describe(failed)));

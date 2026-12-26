@@ -62,7 +62,7 @@ mở thành panel đè lên bên phải tab thay vì dialog (hiện đủ độ 
 
 ## Cột trái và vùng chi tiết (Flowise, Manual Testing)
 
-- Cột trái (~450 px): danh sách step ở trên, tab chi tiết ở dưới (Flowise: **Rules**; Manual Testing:
+- Cột trái (420 px, hẹp nhất 340 px): danh sách step ở trên, tab chi tiết ở dưới (Flowise: **Rules**; Manual Testing:
   **Variables · Rules**; Target, If/Then, Trigger và Compare nằm trên thanh icon). Request |
   response bên phải chiếm hết chiều cao.
 - **⤢** phóng to vùng tab (danh sách step thành bộ chọn `Step n/N · tên ▾ ◀ ▶`); **▾** thu gọn
@@ -79,20 +79,27 @@ mở thành panel đè lên bên phải tab thay vì dialog (hiện đủ độ 
 
 ## Flowise: step, rule và trạng thái chạy
 
-- Toolbar: **▶ Run flow**, **▶ Run step**, **Run from here**, **Render**, **■ Stop**, **Strict**, **Context ▾**
-  (Auth Profile, Data Profile, Custom variables… cho lần chạy bấm tay), rồi trạng thái chạy. Step lỗi: bấm
+- Một thanh công cụ: **Run flow**, **Run step**, **Run from here**, rồi trạng thái chạy. Menu **⋯** có **Render**, **Strict**, **Context**
+  (Auth Profile, Data Profile, Custom variables… cho lần chạy bấm tay) và **Send via**. Cài đặt nào khác mặc định thì hiện thành chip cạnh nút
+  Run (`as Bob`, `step 4 via Proxy`); bấm chip để đổi. Step lỗi: bấm
   vào trạng thái để chọn step đó. Không còn tab Execution và Notes.
 - **Run step** và **Run from here** dùng lại giá trị mà lần chạy trước của flow để lại. **Render** hiện
   request mà step tạo ra (target rule, inject rule, SigV4) nhưng không gửi. Session của Session Handler chỉ được
   thêm lúc Run step gửi thật nên Render không hiện; xem request đã gửi trong Flow Log. **Strict**: không chạy khi còn
   biến được tham chiếu mà chưa có giá trị, và dừng ở inject rule đầu tiên không áp được thay vì gửi thiếu.
-  **■ Stop** không gửi thêm step nào; nút Run chỉ bật lại khi request đang bay đã xong. Flow chưa có step bật
+  **Stop** hiện ở chỗ Run flow khi đang chạy và không gửi thêm step nào; nút Run chỉ bật lại khi request đang bay đã xong. Flow chưa có step bật
   thì Run flow bị tắt; flow rỗng hướng dẫn capture (chuột phải › Extensions › Corestra › Add to Corestra Flow,
   Ctrl+Alt+F; step giữ đúng thứ tự request đã gửi).
-- Mỗi step một dòng: số thứ tự · method · tên · status/ms của lần chạy gần nhất (cập nhật khi đang
-  chạy) · badge `E`/`I` (extract/inject), `⑂ If` (bấm để mở view If/Then), `⚡` (auto trigger), `N not applied` (rule
+- Mỗi step hai dòng: số thứ tự · tên · host (ở step đầu và chỗ đổi host) · status/ms của lần chạy gần nhất (cập nhật khi đang
+  chạy), rồi method · endpoint · badge `E`/`I` (extract/inject), `If` (bấm để mở view If/Then), `⚡` (auto trigger), `N not applied` (rule
   inject/extractor không áp được ở lần chạy gần nhất; hover để xem). Hover xem
-  endpoint, số rule và ghi chú; chuột phải **Clear note** xoá ghi chú.
+  endpoint, số rule và ghi chú; chuột phải **Clear note** xoá ghi chú. **⋯** trên dòng đang trỏ hoặc đang chọn mở menu của dòng (hoặc Shift+F10). Xoá step/rule không hỏi:
+  **Undo** (Ctrl+Z) đưa lại cho tới thay đổi kế tiếp. Từ 15 step có ô lọc trên danh sách.
+- **Đường giá trị**: bên trái danh sách, các đường nối step **đang chọn** với step cho nó giá trị và step dùng giá trị của nó; các dòng
+  được nối ghi `gives token` / `uses token`. Nét liền = đã có rule; nét đứt = giá trị khớp nhưng chưa có rule (dùng **Suggest**); vòng
+  tròn vàng = không gì trong flow đặt biến đó. Hover để xem chi tiết, bấm để tới step. Rule inject ghi `from step N`, menu có **Go to step N**.
+- Chuột phải tab flow → **Copy as Mermaid diagram**: chép flow thành sequence diagram cho báo cáo (GitHub, Obsidian, HackMD vẽ được). Chỉ có tên
+  biến, không có giá trị; path giữ như lúc capture, bỏ phần query.
 - Tab **Rules**: **Inject** ở trên **Extract**, mỗi rule một câu kèm pill kết quả lần chạy gần nhất
   (giá trị, `no match`, `missing x`); rule chung nằm dưới **⚙ From flow settings**. Hover xem đủ mọi
   trường. Add / double-click / Enter mở **trang sửa rule ngay trong tab** (**← Rules**, **Enabled**,
@@ -134,6 +141,7 @@ bằng bản xem chỉ đọc của cùng message:
   phải vẫn mở menu đầy đủ.
 - Menu chuột phải chia nhóm bằng đường kẻ: tạo, sửa, clipboard, chạy, gợi ý, xóa. Chỉ xóa có chữ đỏ.
 - Thông báo ngắn (Saved, Copied…) hiện ở góc dưới phải và tự ẩn.
+- Dải đỏ **Not saved: …** phía trên các tab = Corestra chưa ghi được vào project file; thay đổi vẫn dùng được nhưng sẽ mất khi đóng Burp. Bấm **Retry**.
 - Dialog giữ kích thước bạn kéo; lần mở sau nhớ lại kích thước đó.
 
 ## Watch: Board và Configure

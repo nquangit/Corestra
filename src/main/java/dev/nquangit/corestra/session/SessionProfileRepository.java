@@ -104,6 +104,20 @@ public final class SessionProfileRepository {
     }
 
     /**
+     * Replaces all profiles, but keeps the state of a profile whose state is no longer the one in {@code known} (a login
+     * or live token stored meanwhile). Returns what is stored now.
+     */
+    public synchronized List<SessionProfile> replaceProfiles(List<SessionProfile> profiles, List<SessionProfile> known) {
+        saveProfiles(profiles.stream().map(next -> {
+            Optional<SessionProfile> before = known.stream().filter(profile -> profile.id().equals(next.id())).findFirst();
+            Optional<SessionProfile> now = profile(next.id());
+            return before.isPresent() && now.isPresent() && !now.get().state().equals(before.get().state())
+                    ? next.withState(now.get().state()) : next;
+        }).toList());
+        return loadProfiles();
+    }
+
+    /**
      * Saves one profile.
      *
      * @param profile profile to save

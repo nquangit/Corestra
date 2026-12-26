@@ -405,4 +405,22 @@ class InMemoryAccessRepositoryTest {
                 List.of(),
                 List.of());
     }
+
+    @Test
+    void anImportKeepsAStateStoredSinceItWasChecked() {
+        InMemoryAccessRepository repository = new InMemoryAccessRepository();
+        repository.saveAuthProfile(AuthProfile.manual("alice", "Alice", "user"));
+        repository.saveAuthProfile(AuthProfile.manual("bob", "Bob", "user"));
+        Map<String, AuthProfile> checked = repository.snapshotDocument().workspace().authProfiles();
+        var document = repository.snapshotDocument();
+        var login = new dev.nquangit.corestra.auth.AuthState(Map.of("token", "new"), Map.of(), Map.of(), 1L, 0L);
+        repository.saveAuthProfile(checked.get("alice").withState(login));
+
+        Map<String, AuthProfile> written = repository.replaceWith(document, checked);
+
+        assertEquals(login, repository.authProfile("alice").orElseThrow().state());
+        assertEquals(checked.get("bob"), repository.authProfile("bob").orElseThrow());
+        repository.replaceWith(document, written); // putting back: nothing was stored since the write
+        assertEquals(checked.get("alice"), repository.authProfile("alice").orElseThrow());
+    }
 }

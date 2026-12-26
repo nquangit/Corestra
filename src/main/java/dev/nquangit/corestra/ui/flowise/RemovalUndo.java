@@ -43,7 +43,7 @@ final class RemovalUndo {
         slot.offer(anchor, done, () -> {
             FlowDefinition now = find(controller, before.id());
             if (now == null) {
-                Toast.warn(anchor, "Nothing was put back: flow \"" + before.name() + "\" no longer exists");
+                refused(anchor, "Nothing was put back: flow \"" + before.name() + "\" no longer exists");
                 return;
             }
             RemovalUndo undo = new RemovalUndo(before, after);
@@ -51,15 +51,21 @@ final class RemovalUndo {
             try {
                 next = undo.into(now);
             } catch (IllegalArgumentException needed) { // e.g. a step that requires one deleted since
-                Toast.warn(anchor, "Nothing was put back: it needs a step that no longer exists");
+                refused(anchor, "Nothing was put back: it needs a step that no longer exists");
                 return;
             }
             if (undo.restored > 0) controller.updateFlow(next); // a refused save throws: the undo stays available
             FlowDefinition open = controller.activeFlow();
-            if (undo.restored < undo.removed) Toast.warn(anchor, (undo.restored == 0 ? "Nothing was put back" : "Put back " + undo.restored + " of " + undo.removed)
+            if (undo.restored < undo.removed) refused(anchor, (undo.restored == 0 ? "Nothing was put back" : "Put back " + undo.restored + " of " + undo.removed)
                     + ": the rest is there again, or its step was deleted");
             else if (open == null || !open.id().equals(now.id())) Toast.info(anchor, "Put back in flow \"" + now.name() + "\"");
         });
+    }
+
+    /** A toast is gone in seconds: the Log keeps why. */
+    static void refused(Component anchor, String why) {
+        Toast.warn(anchor, why);
+        dev.nquangit.corestra.diagnostics.CorestraLog.warn(dev.nquangit.corestra.diagnostics.CorestraLog.Area.FLOWISE, "Steps", why, "");
     }
 
     /** "Deleted 3 inject rules · Log in"; {@code where} may be blank. */

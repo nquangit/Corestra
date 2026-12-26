@@ -1022,6 +1022,10 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
 
     /** Writes import results to the live repositories, section by section. */
     private final ProjectImportService.Workspace workspace = new ProjectImportService.Workspace() {
+        // As checked, then as written: a login or live token stored after that is newer than the import and is kept.
+        private List<dev.nquangit.corestra.session.SessionProfile> knownSessions = List.of();
+        private Map<String, dev.nquangit.corestra.auth.AuthProfile> knownAuth = Map.of();
+
         @Override public ProjectDocument current() {
             return currentDocument();
         }
@@ -1032,20 +1036,23 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
                     case SETTINGS -> settingsRepo.save(document.settings());
                     case FLOWS -> controller.replaceAll(document.flows());
                     case MANUAL_FLOWS -> { if (manualController != null) manualController.replaceAll(document.manualFlows()); }
-                    case ACCESS -> accessRepository.replaceWith(document.accessDocument());
-                    case SESSIONS -> sessionRepository.saveProfiles(document.sessionProfiles());
+                    case ACCESS -> knownAuth = accessRepository.replaceWith(document.accessDocument(), knownAuth);
+                    case SESSIONS -> knownSessions = sessionRepository.replaceProfiles(document.sessionProfiles(), knownSessions);
                     case WATCHES -> { if (watchRepository != null) watchRepository.save(document.watches()); }
                     case EXTRAS -> dataMaintenanceService.writeExtras(document.extras());
                 }
             }
         }
 
-        /** One EDT event: the writes tell Swing listeners, and no user action can come between check and write. */
+        /** One EDT event: the writes tell Swing listeners, and no user action can come between check and write
+         *  (a proxy or scheduler thread can: see {@code knownSessions}). */
         @Override public void inOneStep(Runnable check, Runnable write) {
             try {
                 javax.swing.SwingUtilities.invokeAndWait(() -> {
                     if (closed) throw new IllegalStateException("Corestra was unloaded, so nothing was written.");
                     manualIdleCheck.run(); // a run may have started since the import was prepared
+                    knownSessions = sessionRepository.loadProfiles();
+                    knownAuth = accessRepository.snapshotDocument().workspace().authProfiles();
                     check.run();
                     List<FlowDefinition> manualBefore = manualFlows();
                     try {

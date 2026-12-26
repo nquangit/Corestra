@@ -287,7 +287,7 @@ public final class FlowTabsPanel extends JTabbedPane {
                         addTab(tab.flow().name(), panelCache.get(tab.flow().id()));
                         setTabComponentAt(i, buildFlowTabComponent(tab.flow(), tab.group()));
                     } else if (layout.get(i) instanceof FlowGroups.Label label) {
-                        addTab(label.group().name(), new JPanel());
+                        addTab(label.group().name(), new JPanel(new BorderLayout()));
                         setTabComponentAt(i, buildGroupLabel(label));
                     }
                 }
@@ -295,7 +295,7 @@ public final class FlowTabsPanel extends JTabbedPane {
                 // Keep the "+" pseudo-tab after all flow tabs.
                 // Using a MouseListener on the label directly because JLabel-as-tab-component intercepts
                 // mouse events before they reach the JTabbedPane's own selection mechanism.
-                addTab("", new JPanel());
+                addTab("", new JPanel(new BorderLayout())); // an empty flow layout is 10 px high
                 JLabel addLabel = new JLabel(" + ");
                 Font af = addLabel.getFont();
                 if (af != null) addLabel.setFont(af.deriveFont(Font.BOLD));
