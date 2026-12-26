@@ -163,7 +163,7 @@ public final class LogPanel extends JPanel implements AutoCloseable {
         table.getSelectionModel().addListSelectionListener(event -> {
             if (!event.getValueIsAdjusting()) showDetail();
         });
-        int[] widths = {90, 55, 100, 180, 560, 60, 40};
+        int[] widths = {90, 70, 100, 180, 545, 60, 40};
         for (int i = 0; i < widths.length; i++) table.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
         table.getColumnModel().getColumn(LEVEL_COLUMN).setCellRenderer(StatusPill.renderer(LogPanel::tone, value -> value.toString()));
         rowActions = RowActions.on(table)

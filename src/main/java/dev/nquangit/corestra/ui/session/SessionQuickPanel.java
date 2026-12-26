@@ -196,15 +196,6 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
         bar.add(liveSwitch);
         bar.add(liveNote);
         bar.setBorder(ThemeBorder.hairline(0, 0, 1, 0));
-        // The wrapped height depends on the width: ask again once the width is known, or an empty line stays below.
-        bar.addComponentListener(new java.awt.event.ComponentAdapter() {
-            private int width;
-            @Override public void componentResized(java.awt.event.ComponentEvent event) {
-                if (width == bar.getWidth()) return;
-                width = bar.getWidth();
-                bar.revalidate();
-            }
-        });
         return bar;
     }
 

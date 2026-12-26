@@ -150,7 +150,6 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
         };
         table = EnumLabels.install(new JTable(tableModel));
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        table.getColumnModel().getColumn(4).setCellRenderer(StatusPill.renderer(MatrixPanel::expectedTone, EnumLabels::label));
         table.getColumnModel().getColumn(6).setCellRenderer(StatusPill.renderer(MatrixPanel::statusTone, EnumLabels::label));
         table.getColumnModel().getColumn(5).setMaxWidth(70);
         table.getColumnModel().removeColumn(table.getColumnModel().getColumn(7));
@@ -181,16 +180,6 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                     : "Last plan finished " + summary.attempted() + " / " + summary.total());
         });
         refresh();
-    }
-
-    static Tone expectedTone(Object value) {
-        if (!(value instanceof ExpectedResult expected)) return Tone.MUTED;
-        return switch (expected) {
-            case ALLOW -> Tone.OK;
-            case DENY -> Tone.BAD;
-            case MASKED, READ_ONLY -> Tone.WARN;
-            case CUSTOM, REVIEW -> Tone.MUTED;
-        };
     }
 
     static Tone statusTone(Object value) {
@@ -230,12 +219,6 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
         panel.add(copySummaryButton);
         panel.add(progressLabel);
         panel.add(throttleLabel);
-        panel.addComponentListener(new java.awt.event.ComponentAdapter() { // a new width can need another row
-            @Override
-            public void componentResized(java.awt.event.ComponentEvent event) {
-                panel.revalidate();
-            }
-        });
         return panel;
     }
 
