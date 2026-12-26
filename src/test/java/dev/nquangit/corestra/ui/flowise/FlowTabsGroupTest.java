@@ -189,6 +189,23 @@ class FlowTabsGroupTest {
         });
     }
 
+    @Test void theCloseButtonDeletesTheFlowAsItIsNow() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            controller.addFlow(with(FlowisePerformanceTest.flow("A"), "A", true, List.of()));
+            List<FlowDefinition> deleted = new java.util.ArrayList<>();
+            FlowTabsPanel.Host host = FlowisePerformanceTest.mock(FlowTabsPanel.Host.class, (proxy, method, args) -> switch (method.getName()) {
+                case "groups", "flowMenu", "groupMenu" -> List.of();
+                case "canEdit", "canSelect" -> true;
+                case "delete" -> { deleted.add((FlowDefinition) args[0]); yield null; }
+                default -> null;
+            });
+            var tabs = new FlowTabsPanel(controller, FlowisePerformanceTest.api(FlowisePerformanceTest.persistence()), host);
+            controller.updateFlow(FlowisePerformanceTest.flow("A")); // now one step: the tab itself is not rebuilt
+            ((javax.swing.JButton) ((java.awt.Container) tabs.getTabComponentAt(0)).getComponent(1)).doClick();
+            assertEquals(1, deleted.getFirst().steps().size());
+        });
+    }
+
     private FlowTabsPanel tabs() {
         return new FlowTabsPanel(controller, FlowisePerformanceTest.api(FlowisePerformanceTest.persistence()), null, new FlowExecutionLog());
     }

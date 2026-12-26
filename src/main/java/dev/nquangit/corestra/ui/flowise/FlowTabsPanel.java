@@ -379,7 +379,7 @@ public final class FlowTabsPanel extends JTabbedPane {
             @Override public void mouseEntered(MouseEvent e) { close.setForeground(dev.nquangit.corestra.ui.component.UiPalette.Tone.BAD.foreground()); }
             @Override public void mouseExited(MouseEvent e)  { close.setForeground(UIManager.getColor("Label.foreground")); }
         });
-        close.addActionListener(e -> { if (host.canEdit()) host.delete(flow); });
+        close.addActionListener(e -> { if (host.canEdit()) host.delete(currentFlow(flow).orElse(flow)); }); // the tab outlives edits of the flow
 
         boolean dot = group == null && name.getIcon() == null; // Manual Testing's icon already is a dot: the run state
         JPanel panel = new JPanel() {
