@@ -4,6 +4,22 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 `AGENTS.md` holds the longer workspace guide; this file is the quick reference. When either
 document disagrees with the code, **the code, `pom.xml`, and tests win**.
 
+## Before any UI change: read the UI contract
+
+Before you plan, mock up, write or review anything the user sees (screen, dialog, drawer, table, button, colour, spacing, wording,
+focus, key, save or undo behaviour, or code that runs on the EDT), read `docs/UI_CONTRACT.md` in full, in every new session, and follow it:
+
+```bash
+cat "$(git rev-parse --path-format=absolute --git-common-dir)/../docs/UI_CONTRACT.md"
+```
+
+- `docs/` is git-ignored and exists only in the main checkout; the command also works from a worktree. A subagent or Codex doing UI work gets
+  the same instruction in its brief. File missing (another clone): follow "UI conventions" below and say so.
+- The contract decides how a screen looks and behaves, also where older code differs; "UI conventions" below says how it is built. Section 9 lists the class for each need and the known gaps.
+- Need to break a rule, or the contract is silent: ask the owner first. Once decided, update `docs/UI_CONTRACT.md` and its illustrated copy
+  `docs/UI_CONTRACT.html` (steps at the top of the .md), and take a closed gap off section 9.
+- `UiContractTest` and `UiPolishTest` check only a small part of it: green tests do not mean the contract is met.
+
 ## Build and test
 
 Build and test through **WSL (kali-linux)**, not native Windows:
@@ -812,5 +828,5 @@ stored documents are quarantined — don't overwrite valid user data with defaul
 - `USAGE.md`, `guides/*.md` — user documentation (guides are in Vietnamese). Published to the GitHub
   wiki (`nquangit/Corestra.wiki`, parallel EN + `VI-` pages) by hand: update both languages when features change.
 - `BUG_REVIEW.md`, `PERFORMANCE_REVIEW.md` — past review reports.
-- `docs/` is git-ignored (local only): `architecture.md`, `research/montoya-reference.md`,
+- `docs/` is git-ignored (local only). In force: `UI_CONTRACT.md` (see the first section). The rest: `architecture.md`, `research/montoya-reference.md`,
   `plans/`, `superpowers/`, `burp-suite-montoya-javadoc/` — historical, may be stale.

@@ -211,6 +211,8 @@ local Javadocs before implementation.
 
 ## UI conventions
 
+Before any UI change, read and follow the UI contract; the first section of `CLAUDE.md` says where it is and what to do when it is missing.
+
 The root `CorestraRootPanel` uses **`JTabbedPane.TOP`** with tabs in this order:
 Flowise, Manual Testing, Authentication (sub-tabs Auth Providers, Auth Profiles, Session Handler), Access Testing, Project. Watch, Global Retry and Log are
 not tabs: they are global views on the `ui.component.ViewRail` icon rail at Corestra's right edge (Ctrl+Alt+W/G/N),
