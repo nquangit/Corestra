@@ -360,7 +360,12 @@ public final class RowActions {
     private void maybePopup(MouseEvent event) {
         if (!event.isPopupTrigger() || items.isEmpty() || !target.isEnabled()) return; // disabled = read-only
         int row = rowAt.apply(event.getPoint());
-        if (row >= 0 && !isSelected.test(row)) select.accept(row);
+        if (row >= 0 && !isSelected.test(row)) {
+            select.accept(row);
+            // The user kept unsaved edits open on another row: no menu that would act on that one.
+            boolean heading = target instanceof JList<?> list && list.getSelectionModel() instanceof RowMore.Headings;
+            if (!heading && !isSelected.test(row)) return;
+        }
         if (row < 0 && target instanceof JTable table) table.clearSelection();
         if (row < 0 && target instanceof JList<?> list) list.clearSelection();
         JPopupMenu menu = menu();

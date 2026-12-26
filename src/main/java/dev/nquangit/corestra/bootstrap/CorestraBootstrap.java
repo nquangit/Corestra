@@ -357,6 +357,7 @@ public final class CorestraBootstrap {
         sessionHandlerPanel.setAuthProviderOpener(providerId -> dev.nquangit.corestra.ui.access.AuthProviderEditor
                 .open(sessionHandlerPanel, accessUiController, providerId));
         sessionHandlerPanel.setSchedulerSnapshot(sessionSchedulerService::snapshot);
+        registry.registerCloseable(sessionHandlerPanel::logUnsavedOnUnload);
         // Authentication: Auth Profiles layout/folds remembered per user; Auth Profile <-> Session profile links.
         authenticationPanel.usePreferences(api.persistence().preferences()::getString,
                 api.persistence().preferences()::setString);
@@ -454,6 +455,7 @@ public final class CorestraBootstrap {
                         throw new IllegalStateException("Stop the active Access Testing plan before cleaning project data");
                     }
                     manualPanel.assertIdle();
+                    sessionHandlerPanel.requireSaved();
                 }, sessionSchedulerService);
         projectPanel.configureCleanup(sessionManager::clearAllProfiles, manualPanel::clearWorkspace);
         projectPanel.configureManualWorkspace(manualController, () -> {
@@ -461,6 +463,7 @@ public final class CorestraBootstrap {
                 throw new IllegalStateException("Stop the active Access Testing plan before importing project data");
             }
             manualPanel.assertIdle();
+            sessionHandlerPanel.requireSaved();
         }, manualPanel::resetRuntimeExcept);
         registry.registerCloseable(projectPanel);
         CorestraRootPanel rootPanel = new CorestraRootPanel(

@@ -152,6 +152,7 @@ class SessionHandlerPanelTest {
         runOnEdt(() -> {
             mode.setSelectedItem(SessionScopeMode.CUSTOM);
             editor.addRuleAction();
+            assertTrue(panel.saveChanges());
         });
         var scope = repository.loadProfiles().getFirst().scope();
         assertFalse(scope.matches(false, "GET", "api.example", "/", List.of(), ""));
@@ -168,6 +169,7 @@ class SessionHandlerPanelTest {
             assertEquals("Rule 2", editor.selectedGroup());
             assertEquals(1, table.getRowCount());
             table.setValueAt("^admin\\.example$", 0, 2);
+            assertTrue(panel.saveChanges());
         });
         scope = repository.loadProfiles().getFirst().scope();
         assertEquals(2, scope.rules().size());
@@ -193,6 +195,7 @@ class SessionHandlerPanelTest {
             editor.selectGroup("Rule 1");
             editor.removeRuleAction();
             assertEquals(List.of("Common", "Rule 2"), model.ruleNames());
+            assertTrue(panel.saveChanges());
             var scope = repository.loadProfiles().getFirst().scope();
             assertFalse(scope.matches(false, "GET", "api", "/", List.of(), ""));
             assertTrue(scope.matches(false, "GET", "admin", "/", List.of(), ""));
@@ -201,6 +204,7 @@ class SessionHandlerPanelTest {
             assertEquals(List.of("Common"), model.ruleNames());
             assertEquals(0, table.getRowCount());
             assertEquals(0, model.getRowCount());
+            assertTrue(panel.saveChanges());
         });
         var scope = repository.loadProfiles().getFirst().scope();
         assertTrue(scope.rules().isEmpty());
@@ -230,6 +234,7 @@ class SessionHandlerPanelTest {
             table.setValueAt(SessionCriterionType.HEADER, 0, 0);
             table.setValueAt("X-User", 0, 1);
             table.setValueAt("^Alice$", 0, 2);
+            assertTrue(panel.saveChanges());
         });
         var sharedOnly = repository.loadProfiles().getFirst().scope();
         assertTrue(sharedOnly.matches(false, "GET", "admin", "/", List.of("X-User: Alice"), ""));
@@ -238,11 +243,13 @@ class SessionHandlerPanelTest {
         runOnEdt(() -> {
             editor.addRuleAction();
             table.setValueAt("^api$", 0, 2);
+            assertTrue(panel.saveChanges());
         });
         var restricted = repository.loadProfiles().getFirst().scope();
         assertTrue(restricted.matches(false, "GET", "api", "/", List.of("X-User: Alice"), ""));
         assertFalse(restricted.matches(false, "GET", "admin", "/", List.of("X-User: Alice"), ""));
         runOnEdt(editor::removeRuleAction);
+        save(panel);
         assertEquals(sharedOnly, repository.loadProfiles().getFirst().scope());
         runOnEdt(panel::refreshProfiles);
         runOnEdt(() -> {
@@ -282,6 +289,7 @@ class SessionHandlerPanelTest {
             editor.selectGroup("Rule 1");
             assertEquals(1, table.getRowCount());
             assertEquals("^api$", table.getValueAt(0, 2));
+            assertTrue(panel.saveChanges());
         });
         var scope = repository.loadProfiles().getFirst().scope();
         assertTrue(scope.matches(false, "GET", "api", "/", List.of(), ""));
@@ -445,7 +453,7 @@ class SessionHandlerPanelTest {
     }
 
     @Test
-    void switchingToLinkedEnablesTheBindSelectorAtOnce() throws Exception {
+    void savingASwitchToLinkedEnablesTheBindSelectorAtOnce() throws Exception {
         SessionProfileRepository repository = new SessionProfileRepository();
         repository.saveProfile(new SessionProfile(SessionProfile.GENERAL_ID, "General", true, true,
                 SessionScope.burpTargetScope(), SessionAuthSource.STANDALONE, "", SessionAuthConfig.defaults(),
@@ -459,6 +467,8 @@ class SessionHandlerPanelTest {
         assertFalse(bind.isEnabled());
 
         runOnEdt(() -> authSource.setSelectedIndex(0)); // Linked Auth Profile
+        assertFalse(bind.isEnabled(), "live traffic still uses the saved, standalone version");
+        save(panel);
 
         assertTrue(bind.isEnabled());
         assertEquals(2, bind.getItemCount());
@@ -481,7 +491,7 @@ class SessionHandlerPanelTest {
     }
 
     @Test
-    void profileNameAutoSavesWithoutSaveButton() throws Exception {
+    void profileNameIsStoredBySaveOnly() throws Exception {
         SessionProfileRepository repository = new SessionProfileRepository();
         repository.saveProfile(profile("p1", "Owner", true));
         SessionHandlerPanel panel = panel(repository);
@@ -494,6 +504,8 @@ class SessionHandlerPanelTest {
             nameField.postActionEvent();
         });
 
+        assertEquals("Owner", repository.profile("p1").orElseThrow().name(), "typing and Enter store nothing");
+        save(panel);
         assertEquals("Renamed Owner", repository.profile("p1").orElseThrow().name());
     }
 
@@ -514,12 +526,15 @@ class SessionHandlerPanelTest {
         assertEquals(dev.nquangit.corestra.ui.component.LiveTrafficPanel.Mode.RESEND, traffic.mode());
 
         runOnEdt(() -> traffic.modeControl().setSelected(dev.nquangit.corestra.ui.component.LiveTrafficPanel.Mode.RELOGIN));
+        save(panel);
         assertEquals(List.of(), repository.profile("p1").orElseThrow().authConfig().liveResend().methods());
         runOnEdt(() -> traffic.modeControl().setSelected(dev.nquangit.corestra.ui.component.LiveTrafficPanel.Mode.RESEND));
+        save(panel);
         assertEquals(List.of("GET", "DELETE"), repository.profile("p1").orElseThrow().authConfig().liveResend().methods());
         assertTrue(panel.statusText().contains("state-changing"), panel.statusText());
 
         runOnEdt(() -> traffic.modeControl().setSelected(dev.nquangit.corestra.ui.component.LiveTrafficPanel.Mode.OFF));
+        save(panel);
         assertEquals(dev.nquangit.corestra.auth.AuthRetryPolicy.NO_RETRY,
                 repository.profile("p1").orElseThrow().authConfig().retryPolicy());
 
@@ -527,11 +542,13 @@ class SessionHandlerPanelTest {
             traffic.setPatterns(List.of(new dev.nquangit.corestra.ui.component.PathPatterns.Row(true, "(",
                     dev.nquangit.corestra.ui.component.PathPatterns.Kind.REGEX)));
             traffic.modeControl().setSelected(dev.nquangit.corestra.ui.component.LiveTrafficPanel.Mode.RESEND);
+            assertFalse(panel.saveChanges());
         });
         assertTrue(panel.statusText().startsWith("Not saved"), panel.statusText());
         assertEquals("(?i)/bye", repository.profile("p1").orElseThrow().authConfig().liveResend().ignorePathRegex());
 
         runOnEdt(() -> traffic.resetPatternsButton().doClick());
+        save(panel);
         assertEquals(dev.nquangit.corestra.auth.LiveResendPolicy.DEFAULT_IGNORE_PATH_REGEX,
                 repository.profile("p1").orElseThrow().authConfig().liveResend().ignorePathRegex());
     }
@@ -642,7 +659,7 @@ class SessionHandlerPanelTest {
 
         runOnEdt(() -> { // one edited field: everything else keeps its stored value
             name.setText("Admin");
-            name.postActionEvent();
+            assertTrue(panel.saveChanges());
         });
         stored = repository.profile("p1").orElseThrow();
         assertEquals("Admin", stored.name());
@@ -673,7 +690,14 @@ class SessionHandlerPanelTest {
         assertEquals("^api$", field(panel, "criteriaModel", SessionScopeTableModel.class).getValueAt(0, 2));
         assertTrue(field(panel, "criteriaTable", JTable.class).isEnabled());
 
-        runOnEdt(() -> ttl.setValue(120L));
+        runOnEdt(() -> {
+            ttl.setValue(120L);
+            panel.setAsk((message, buttons) -> {
+                assertTrue(message.contains("Name") && !message.contains("TTL"), message);
+                return List.of(buttons).indexOf("Keep mine");
+            });
+            assertTrue(panel.saveChanges());
+        });
         SessionProfile stored = repository.profile("p1").orElseThrow();
         assertEquals("Typing", stored.name());
         assertEquals("Saved over a newer value set elsewhere", panel.statusText());
@@ -704,9 +728,13 @@ class SessionHandlerPanelTest {
         JTextField name = field(panel, "nameField", JTextField.class);
         runOnEdt(() -> list.setSelectedIndex(1));
         runOnEdt(() -> {
-            field(panel, "injectionModel", javax.swing.table.DefaultTableModel.class).setRowCount(0); // what the confirmed switch does
-            field(panel, "extractionModel", javax.swing.table.DefaultTableModel.class).setRowCount(0);
             source.setSelectedIndex(1 - source.getSelectedIndex());
+            assertEquals(1, injection.getRowCount(), "the rows stay in the form until Save");
+            panel.setAsk((message, buttons) -> {
+                assertTrue(message.contains("2 local rules"), message);
+                return 0;
+            });
+            assertTrue(panel.saveChanges());
         });
         assertTrue(repository.profile("p1").orElseThrow().linkedMode());
 
@@ -732,6 +760,7 @@ class SessionHandlerPanelTest {
 
         assertEquals("Missing flow (deleted)", String.valueOf(flow.getSelectedItem()));
         runOnEdt(() -> flow.setSelectedIndex(0));
+        save(panel);
         assertEquals("", repository.profile("p1").orElseThrow().authConfig().mainAuthFlowId());
     }
 
@@ -786,7 +815,11 @@ class SessionHandlerPanelTest {
         runOnEdt(() -> { });
         assertEquals("^b$", criteria.getValueAt(0, 2));
 
-        runOnEdt(() -> list.setSelectedIndex(0)); // leaving the profile saves both typed values
+        runOnEdt(() -> {
+            panel.setAsk((message, buttons) -> List.of(buttons).indexOf("Save"));
+            list.setSelectedIndex(0);
+        });
+        assertEquals(0, list.getSelectedIndex());
         SessionProfile stored = repository.profile("p1").orElseThrow();
         assertEquals("Typ", stored.name());
         assertEquals(45L, stored.authConfig().ttlSeconds());
@@ -815,6 +848,485 @@ class SessionHandlerPanelTest {
         assertEquals("General", name.getText());
     }
 
+    /** Two standalone profiles after General; Alice (row 1) with a Custom scope and General's two rules is open. */
+    private static final class Fixture {
+        final SessionProfileRepository repository = new SessionProfileRepository();
+        final SessionManager manager;
+        final SessionHandlerPanel panel;
+        final JList<?> list;
+        final JTextField name;
+        final JTable criteria, injection, extraction;
+        final javax.swing.JTabbedPane tabs;
+        final List<String> questions = new java.util.ArrayList<>();
+        String answer = "";
+
+        Fixture() throws Exception {
+            SessionProfile rules = generalWithRules();
+            repository.saveProfile(profile("alice", "Alice", true).withConfig("Alice", host("^api$"), new SessionAuthConfig("", 60L, List.of()),
+                    SessionSchedulerConfig.disabled(), rules.injectionRules(), rules.extractionRules()));
+            repository.saveProfile(profile("bob", "Bob", true));
+            manager = manager(repository);
+            panel = SessionHandlerPanelTest.panel(manager);
+            list = field(panel, "profileList", JList.class);
+            name = field(panel, "nameField", JTextField.class);
+            criteria = field(panel, "criteriaTable", JTable.class);
+            injection = field(panel, "injectionTable", JTable.class);
+            extraction = field(panel, "extractionTable", JTable.class);
+            tabs = field(panel, "editorTabs", javax.swing.JTabbedPane.class);
+            runOnEdt(() -> {
+                panel.setAsk((message, buttons) -> {
+                    questions.add(message + " " + List.of(buttons));
+                    return List.of(buttons).indexOf(answer);
+                });
+                list.setSelectedIndex(1);
+            });
+        }
+
+        SessionProfile stored(String id) {
+            return repository.profile(id).orElseThrow();
+        }
+
+        JTextField spinnerText(String field) throws Exception {
+            return ((JSpinner.DefaultEditor) field(panel, field, JSpinner.class).getEditor()).getTextField();
+        }
+
+        static SessionScope host(String pattern) {
+            return SessionScope.custom(List.of(new SessionScopeCriterion(SessionCriterionType.HOST, "", pattern)));
+        }
+    }
+
+    private static final String LIVE = " · live traffic still uses the saved version";
+
+    @Test
+    void everyPartOfTheFormOnlyChangesTheFormAndTheBarNamesItUntilItIsEqualAgain() throws Exception {
+        Fixture f = new Fixture();
+        SessionProfile before = f.stored("alice");
+        var saves = new java.util.concurrent.atomic.AtomicInteger();
+        f.manager.addProfileChangeListener(event -> saves.incrementAndGet());
+        assertEquals("Saved", bar(f.panel));
+        java.util.Map<String, ThrowingRunnable[]> edits = new java.util.LinkedHashMap<>();
+        JComboBox<?> source = field(f.panel, "authSourceCombo", JComboBox.class);
+        JComboBox<?> mode = field(f.panel, "scopeModeCombo", JComboBox.class);
+        JCheckBox scheduler = field(f.panel, "schedulerEnabledCheck", JCheckBox.class);
+        JCheckBox startup = field(f.panel, "schedulerStartupCheck", JCheckBox.class);
+        var traffic = field(f.panel, "liveTraffic", dev.nquangit.corestra.ui.component.LiveTrafficPanel.class);
+        var failures = field(f.panel, "failureRulesTable", dev.nquangit.corestra.ui.access.AuthOutcomeRulesTable.class);
+        var liveMode = traffic.mode();
+        edits.put("Name", new ThrowingRunnable[]{() -> f.name.setText("Al"), () -> f.name.setText("Alice")});
+        edits.put("Auth source", new ThrowingRunnable[]{() -> source.setSelectedIndex(0), () -> source.setSelectedIndex(1)});
+        edits.put("TTL", new ThrowingRunnable[]{() -> f.spinnerText("ttlSpinner").setText("6"), () -> f.spinnerText("ttlSpinner").setText("60")});
+        edits.put("Live re-login", new ThrowingRunnable[]{
+                () -> traffic.modeControl().setSelected(dev.nquangit.corestra.ui.component.LiveTrafficPanel.Mode.OFF),
+                () -> traffic.modeControl().setSelected(liveMode)});
+        edits.put("Scope", new ThrowingRunnable[]{() -> mode.setSelectedItem(SessionScopeMode.BURP_TARGET_SCOPE),
+                () -> mode.setSelectedItem(SessionScopeMode.CUSTOM)});
+        edits.put("Scheduler", new ThrowingRunnable[]{() -> { scheduler.doClick(); startup.doClick(); },
+                () -> { scheduler.doClick(); startup.doClick(); }});
+        edits.put("Injection", new ThrowingRunnable[]{() -> f.injection.setValueAt("X-Token", 0, 2),
+                () -> f.injection.setValueAt("Authorization", 0, 2)});
+        edits.put("Extraction", new ThrowingRunnable[]{() -> f.extraction.setValueAt(false, 0, 0),
+                () -> f.extraction.setValueAt(true, 0, 0)});
+        for (var edit : edits.entrySet()) {
+            runOnEdt(edit.getValue()[0]);
+            assertEquals("Not saved: " + edit.getKey() + LIVE, bar(f.panel));
+            assertTrue(f.panel.hasUnsavedChanges());
+            runOnEdt(edit.getValue()[1]);
+            assertEquals("Saved", bar(f.panel), edit.getKey());
+            assertFalse(f.panel.hasUnsavedChanges(), edit.getKey());
+        }
+        runOnEdt(() -> failures.setRules(dev.nquangit.corestra.auth.AuthFailureRule.defaultSessionLost()));
+        assertTrue(f.panel.hasUnsavedChanges());
+        assertEquals(0, saves.get());
+        assertEquals(before, f.stored("alice"));
+    }
+
+    @Test
+    void halfARegexInAnOpenCellIsUnsavedAndAskingLeavesTheEditorOpen() throws Exception {
+        Fixture f = new Fixture();
+        runOnEdt(() -> {
+            assertTrue(f.criteria.editCellAt(0, 2));
+            assertFalse(f.panel.hasUnsavedChanges(), "an open editor alone is no edit");
+            ((JTextField) f.criteria.getEditorComponent()).setText("^(api");
+            assertTrue(f.panel.hasUnsavedChanges());
+            assertTrue(f.criteria.isEditing());
+        });
+        assertEquals("Not saved: Scope" + LIVE, bar(f.panel));
+        runOnEdt(() -> assertTrue(f.criteria.getCellEditor().stopCellEditing()));
+        runOnEdt(() -> { });
+        assertEquals(Fixture.host("^api$"), f.stored("alice").scope(), "live traffic keeps the saved scope");
+        assertTrue(f.stored("alice").scope().matches(false, "GET", "api", "/", List.of(), ""));
+    }
+
+    @Test
+    void typedPathPatternsCountAtEveryKey() throws Exception {
+        Fixture f = new Fixture();
+        var traffic = field(f.panel, "liveTraffic", dev.nquangit.corestra.ui.component.LiveTrafficPanel.class);
+        runOnEdt(() -> text(traffic, "Path pattern").setText("/bye"));
+        assertEquals("Not saved: Live re-login" + LIVE, bar(f.panel));
+    }
+
+    private static JTextField text(java.awt.Container root, String accessibleName) {
+        for (Component child : root.getComponents()) {
+            if (child instanceof JTextField field && accessibleName.equals(field.getAccessibleContext().getAccessibleName())) return field;
+            if (child instanceof java.awt.Container container && text(container, accessibleName) instanceof JTextField found) return found;
+        }
+        return null;
+    }
+
+    @Test
+    void saveMergesOnlyTheEditedPartsOverTheRecordStoredNow() throws Exception {
+        Fixture f = new Fixture();
+        runOnEdt(() -> {
+            f.injection.setValueAt("X-Token", 0, 2);
+            f.manager.saveProfile(withScope(f.stored("alice"), "Alice B", Fixture.host("^www$"))); // not caught up with yet
+            assertTrue(f.panel.saveChanges(), f.panel.statusText());
+        });
+        SessionProfile stored = f.stored("alice");
+        assertEquals("X-Token", stored.injectionRules().getFirst().targetSelector());
+        assertEquals("Alice B", stored.name());
+        assertEquals(Fixture.host("^www$"), stored.scope());
+        assertEquals("extract-1", stored.extractionRules().getFirst().id());
+        assertEquals("Alice B", f.name.getText());
+        assertEquals("Saved", bar(f.panel));
+        assertEquals(List.of(), f.questions);
+    }
+
+    @Test
+    void thePartChangedElsewhereToAsksAndEachAnswerIsKept() throws Exception {
+        for (String answer : List.of("Keep mine", "Load the stored one", "Keep editing", "")) {
+            Fixture f = new Fixture();
+            f.answer = answer;
+            runOnEdt(() -> {
+                f.criteria.setValueAt("^mine$", 0, 2);
+                f.name.setText("Ally");
+                f.manager.saveProfile(withScope(f.stored("alice"), "Alice", Fixture.host("^theirs$")));
+            });
+            runOnEdt(() -> { });
+            assertTrue(bar(f.panel).endsWith("also changed elsewhere: Scope"), bar(f.panel));
+            boolean saved = !answer.equals("Keep editing") && !answer.isEmpty();
+            runOnEdt(() -> assertEquals(saved, f.panel.saveChanges()));
+            assertEquals(1, f.questions.size());
+            assertEquals(Fixture.host(answer.equals("Keep mine") ? "^mine$" : "^theirs$"), f.stored("alice").scope(), answer);
+            assertEquals(saved ? "Ally" : "Alice", f.stored("alice").name(), answer);
+            assertEquals(answer.equals("Load the stored one") ? "^theirs$" : "^mine$", f.criteria.getValueAt(0, 2), answer);
+        }
+    }
+
+    @Test
+    void saveWithErrorsStoresNothingMarksThemAllAndGoesToTheFirst() throws Exception {
+        Fixture f = new Fixture();
+        SessionProfile before = f.stored("alice");
+        JSpinner interval = field(f.panel, "schedulerIntervalSpinner", JSpinner.class);
+        runOnEdt(() -> {
+            f.criteria.setValueAt("^(api", 0, 2);
+            f.injection.setValueAt("", 0, 2);
+            f.extraction.setValueAt("two words", 0, 6);
+            f.spinnerText("schedulerIntervalSpinner").setText("abc");
+            assertFalse(f.panel.saveChanges());
+        });
+        assertEquals(before, f.stored("alice"));
+        var message = field(f.panel, "errorMessage", dev.nquangit.corestra.ui.component.InlineMessage.class);
+        assertTrue(message.getParent().isVisible());
+        for (String part : List.of("Scope, shared conditions, condition 1", "Injection rule 1: enter a selector", "Extraction rule 1", "Scheduler")) {
+            assertTrue(message.message().contains(part), message.message());
+        }
+        assertEquals(1, f.tabs.getSelectedIndex(), "the first error is on Scope");
+        assertEquals("error", interval.getClientProperty("JComponent.outline"));
+        assertTrue(bar(f.panel).startsWith("Not saved: fix the 4 errors above"), bar(f.panel));
+        assertEquals("abc", f.spinnerText("schedulerIntervalSpinner").getText());
+
+        runOnEdt(() -> { // the marks follow the typing
+            f.criteria.setValueAt("^(api)$", 0, 2);
+            f.injection.setValueAt("X-Token", 0, 2);
+            f.extraction.setValueAt("token", 0, 6);
+            f.spinnerText("schedulerIntervalSpinner").setText("90");
+        });
+        assertFalse(message.getParent().isVisible());
+        assertEquals(null, interval.getClientProperty("JComponent.outline"));
+        save(f.panel);
+        assertEquals(Fixture.host("^(api)$"), f.stored("alice").scope());
+        assertEquals(90L, f.stored("alice").scheduler().intervalSeconds());
+    }
+
+    @Test
+    void aBlankNameIsRefusedAndTheEditStays() throws Exception {
+        Fixture f = new Fixture();
+        runOnEdt(() -> f.name.setText("   "));
+        runOnEdt(() -> assertFalse(f.panel.saveChanges()));
+        assertEquals("Alice", f.stored("alice").name());
+        assertTrue(f.panel.hasUnsavedChanges());
+        assertEquals("Not saved: Name: enter a name", f.panel.statusText());
+    }
+
+    @Test
+    void actionsThatWorkAtOnceNeitherStoreNorDropOpenEdits() throws Exception {
+        Fixture f = new Fixture();
+        JCheckBox enabled = field(f.panel, "enabledCheck", JCheckBox.class);
+        dev.nquangit.corestra.ui.component.EnabledToggleAccess.confirm((anchor, message) -> true);
+        try {
+            runOnEdt(() -> {
+                f.name.setText("Ally");
+                f.criteria.setValueAt("^half", 0, 2);
+                enabled.doClick();
+            });
+            runOnEdt(() -> { });
+            assertFalse(f.stored("alice").enabled(), "the switch acts at once");
+            assertUnsavedAlice(f);
+
+            f.manager.applyExtractionRules(f.stored("alice"), context(), requestSnapshot(), responseSnapshot("live"));
+            runOnEdt(() -> { });
+            assertEquals(1, field(f.panel, "stateTable", JTable.class).getRowCount());
+            assertUnsavedAlice(f);
+
+            runOnEdt(() -> f.list.getActionMap().get("corestra.row.Move down").actionPerformed(null));
+            runOnEdt(() -> { });
+            assertEquals(List.of("General", "Bob", "Alice"), f.manager.listedProfiles().stream().map(SessionProfile::name).toList());
+            assertEquals(2, f.list.getSelectedIndex());
+            assertUnsavedAlice(f);
+
+            runOnEdt(() -> invoke(f.panel, "duplicateSelectedProfile"));
+            runOnEdt(() -> { });
+            assertEquals(4, f.list.getModel().getSize());
+            assertTrue(f.panel.statusText().contains("saved version"), f.panel.statusText());
+            assertUnsavedAlice(f);
+
+            runOnEdt(() -> { // a part that is not edited follows the store
+                SessionProfile now = f.stored("alice");
+                f.manager.saveProfile(now.withConfig(now.name(), now.scope(), new SessionAuthConfig("", 777L, List.of()), now.scheduler(),
+                        now.injectionRules(), now.extractionRules()));
+            });
+            runOnEdt(() -> { });
+            assertEquals(777L, field(f.panel, "ttlSpinner", JSpinner.class).getValue());
+            assertUnsavedAlice(f);
+            assertEquals(List.of(), f.questions);
+        } finally {
+            dev.nquangit.corestra.ui.component.EnabledToggleAccess.restoreConfirm();
+        }
+    }
+
+    @Test
+    void anotherRowsSwitchTogglesThatRowWithoutLeavingTheEditedOne() throws Exception {
+        Fixture f = new Fixture();
+        dev.nquangit.corestra.ui.component.EnabledToggleAccess.confirm((anchor, message) -> true);
+        try {
+            runOnEdt(() -> {
+                f.name.setText("Ally");
+                f.criteria.setValueAt("^half", 0, 2);
+                f.list.setSize(300, 400);
+                java.awt.Rectangle row = f.list.getCellBounds(2, 2);
+                int fh = dev.nquangit.corestra.ui.component.ActorAvatar.geometryFontHeight(f.list);
+                java.awt.Rectangle toggle = SessionHandlerPanel.ProfileCellRenderer.switchBounds(row.width, 300, row.height, fh);
+                int x = row.x + (int) toggle.getCenterX(), y = row.y + (int) toggle.getCenterY();
+                for (int id : new int[]{java.awt.event.MouseEvent.MOUSE_PRESSED, java.awt.event.MouseEvent.MOUSE_RELEASED,
+                        java.awt.event.MouseEvent.MOUSE_CLICKED}) {
+                    f.list.dispatchEvent(new java.awt.event.MouseEvent(f.list, id, 0L,
+                            java.awt.event.InputEvent.BUTTON1_DOWN_MASK, x, y, 1, false, java.awt.event.MouseEvent.BUTTON1));
+                }
+            });
+            runOnEdt(() -> { });
+            assertFalse(f.stored("bob").enabled());
+            assertTrue(f.stored("alice").enabled());
+            assertEquals(1, f.list.getSelectedIndex());
+            assertEquals(List.of(), f.questions);
+            assertUnsavedAlice(f);
+        } finally {
+            dev.nquangit.corestra.ui.component.EnabledToggleAccess.restoreConfirm();
+        }
+    }
+
+    private static void assertUnsavedAlice(Fixture f) throws Exception {
+        assertEquals("Alice", f.stored("alice").name());
+        assertEquals(Fixture.host("^api$"), f.stored("alice").scope());
+        assertEquals("Ally", f.name.getText());
+        assertEquals("^half", f.criteria.getValueAt(0, 2));
+        assertTrue(bar(f.panel).startsWith("Not saved: Name, Scope"), bar(f.panel));
+    }
+
+    private static void invoke(SessionHandlerPanel panel, String method) throws Exception {
+        var found = SessionHandlerPanel.class.getDeclaredMethod(method);
+        found.setAccessible(true);
+        found.invoke(panel);
+    }
+
+    @Test
+    void runAuthUsesTheSavedVersionAndSaysSo() throws Exception {
+        Fixture f = new Fixture();
+        JButton run = field(f.panel, "runAuthButton", JButton.class);
+        JLabel note = field(f.panel, "savedVersionNote", JLabel.class);
+        assertFalse(note.isVisible());
+        runOnEdt(() -> {
+            f.name.setText("Ally");
+            assertTrue(note.isVisible());
+            run.doClick();
+        });
+        waitForStatus(run, f.panel, "Authentication");
+        assertTrue(f.panel.statusText().contains("Used the saved version"), f.panel.statusText());
+        assertEquals("Alice", f.stored("alice").name());
+        assertEquals("Ally", f.name.getText());
+    }
+
+    @Test
+    void selectingAnotherProfileAsksSaveDiscardOrKeepEditing() throws Exception {
+        for (String answer : List.of("Save", "Discard", "Keep editing", "")) {
+            Fixture f = new Fixture();
+            f.answer = answer;
+            runOnEdt(() -> {
+                f.name.setText("Ally");
+                f.panel.selectProfile("bob");
+            });
+            assertEquals(1, f.questions.size());
+            assertTrue(f.questions.getFirst().endsWith("[Save, Discard, Keep editing]"), f.questions.getFirst());
+            boolean left = answer.equals("Save") || answer.equals("Discard");
+            assertEquals(left ? 2 : 1, f.list.getSelectedIndex(), answer);
+            assertEquals(left ? "Bob" : "Ally", f.name.getText(), answer);
+            assertEquals(answer.equals("Save") ? "Ally" : "Alice", f.stored("alice").name(), answer);
+            assertEquals("Bob", f.stored("bob").name());
+        }
+    }
+
+    @Test
+    void aSaveRefusedWhileLeavingStaysOnTheProfile() throws Exception {
+        Fixture f = new Fixture();
+        f.answer = "Save";
+        runOnEdt(() -> {
+            f.criteria.setValueAt("(", 0, 2);
+            f.panel.selectProfile("bob");
+        });
+        assertEquals(1, f.list.getSelectedIndex());
+        assertEquals("(", f.criteria.getValueAt(0, 2));
+        assertEquals(Fixture.host("^api$"), f.stored("alice").scope());
+    }
+
+    @Test
+    void deletingSaysWhatIsLostAndKeepKeepsIt() throws Exception {
+        Fixture f = new Fixture();
+        f.answer = "Keep";
+        runOnEdt(() -> {
+            f.name.setText("Ally");
+            invoke(f.panel, "deleteSelectedProfile");
+        });
+        assertTrue(f.questions.getFirst().contains("(Name) are lost too"), f.questions.getFirst());
+        assertEquals("Ally", f.name.getText());
+        f.answer = "Delete profile";
+        runOnEdt(() -> invoke(f.panel, "deleteSelectedProfile"));
+        assertTrue(f.repository.profile("alice").isEmpty());
+        assertEquals("General", f.name.getText());
+        assertEquals("Saved", bar(f.panel));
+    }
+
+    @Test
+    void switchingToLinkedAndBackKeepsTheRulesAndSavingNamesWhatItDeletes() throws Exception {
+        Fixture f = new Fixture();
+        JComboBox<?> source = field(f.panel, "authSourceCombo", JComboBox.class);
+        runOnEdt(() -> {
+            f.injection.setValueAt("X-Token", 0, 2);
+            source.setSelectedIndex(0);
+            source.setSelectedIndex(1);
+        });
+        assertEquals("X-Token", f.injection.getValueAt(0, 2));
+        assertEquals(List.of(), f.questions);
+        f.answer = "Keep editing";
+        runOnEdt(() -> {
+            source.setSelectedIndex(0);
+            assertFalse(f.panel.saveChanges());
+        });
+        assertTrue(f.questions.getFirst().contains("2 local rules"), f.questions.getFirst());
+        assertFalse(f.stored("alice").linkedMode());
+        assertEquals(1, f.stored("alice").injectionRules().size());
+        f.answer = "Save and delete";
+        runOnEdt(() -> assertTrue(f.panel.saveChanges()));
+        assertTrue(f.stored("alice").linkedMode());
+        assertTrue(f.stored("alice").injectionRules().isEmpty());
+    }
+
+    @Test
+    void importAndCleanAreRefusedAndUnloadIsLoggedWhileUnsaved() throws Exception {
+        Fixture f = new Fixture();
+        var log = new dev.nquangit.corestra.diagnostics.CorestraLog();
+        dev.nquangit.corestra.diagnostics.CorestraLog.install(log);
+        try {
+            runOnEdt(f.panel::requireSaved);
+            f.panel.logUnsavedOnUnload();
+            assertEquals(0, log.snapshot().size());
+            runOnEdt(() -> f.name.setText("Ally"));
+            runOnEdt(() -> {
+                String refusal = assertThrows(IllegalStateException.class, f.panel::requireSaved).getMessage();
+                assertTrue(refusal.contains("\"Alice\" (Name)"), refusal);
+            });
+            f.panel.logUnsavedOnUnload();
+            assertTrue(log.snapshot().getFirst().message().contains("\"Alice\" (Name)"), log.snapshot().toString());
+
+            runOnEdt(() -> f.manager.deleteProfile("alice")); // elsewhere, while it is edited
+            runOnEdt(() -> { });
+            assertEquals("General", f.name.getText());
+            assertTrue(log.snapshot().getFirst().details().contains("Name: Ally"), log.snapshot().toString());
+        } finally {
+            dev.nquangit.corestra.diagnostics.CorestraLog.install(null);
+        }
+    }
+
+    @Test
+    void removedRowsComeBackWithUndoAndRevertCoversEverything() throws Exception {
+        Fixture f = new Fixture();
+        SessionProfile before = f.stored("alice");
+        SessionScopeEditorPanel editor = field(f.panel, "scopeEditor", SessionScopeEditorPanel.class);
+        SessionScopeTableModel model = field(f.panel, "criteriaModel", SessionScopeTableModel.class);
+        runOnEdt(() -> {
+            f.injection.setRowSelectionInterval(0, 0);
+            f.injection.getActionMap().get("corestra.rowRemove").actionPerformed(null);
+            assertEquals(0, f.injection.getRowCount());
+        });
+        assertEquals("Not saved: Injection" + LIVE, bar(f.panel));
+        runOnEdt(() -> f.injection.getActionMap().get("corestra.row.Undo").actionPerformed(null));
+        assertEquals("Saved", bar(f.panel));
+
+        runOnEdt(() -> {
+            editor.addRuleAction();
+            f.criteria.setValueAt("^www$", 0, 2);
+            f.criteria.setRowSelectionInterval(0, 0);
+            editor.removeConditionAction(); // the emptied rule keeps a "matches nothing" row
+            assertEquals("(?!)", model.getValueAt(1, 2));
+            f.criteria.getActionMap().get("corestra.row.Undo").actionPerformed(null);
+            assertEquals(2, model.getRowCount());
+            assertEquals("^www$", model.getValueAt(1, 2));
+            f.extraction.setValueAt("X-Other", 0, 3);
+            invoke(f.panel, "revert");
+        });
+        assertEquals("Saved", bar(f.panel));
+        assertEquals(1, model.getRowCount());
+        assertEquals("X-Token", f.extraction.getValueAt(0, 3));
+        assertEquals(before, f.stored("alice"));
+    }
+
+    @Test
+    void theFilterAppearsFromFifteenProfilesFindsHostsAndStopsReordering() throws Exception {
+        SessionProfileRepository repository = new SessionProfileRepository();
+        for (int i = 1; i <= 13; i++) repository.saveProfile(profile("p" + i, "User " + i, true));
+        SessionManager manager = manager(repository);
+        SessionHandlerPanel panel = panel(manager);
+        var filter = field(panel, "filterField", dev.nquangit.corestra.ui.component.FilterField.class);
+        JList<?> list = field(panel, "profileList", JList.class);
+        var hint = field(panel, "orderHint", dev.nquangit.corestra.ui.component.WrappedText.class);
+        assertFalse(filter.isVisible());
+        assertTrue(hint.getText().startsWith("Order = priority"), hint.getText());
+        repository.saveProfile(withScope(profile("shop", "Zoe", true), "Zoe", Fixture.host("^api\\.shop\\.test$")));
+        runOnEdt(panel::refreshProfiles);
+        assertTrue(filter.isVisible());
+
+        runOnEdt(() -> panel.selectProfile("p2"));
+        runOnEdt(() -> filter.setText("api.shop"));
+        assertEquals("1 of 15", filter.countText());
+        assertEquals(2, list.getModel().getSize(), "the open profile stays listed");
+        assertTrue(hint.getText().contains("Clear the filter to reorder"), hint.getText());
+        runOnEdt(() -> list.getActionMap().get("corestra.row.Move down").actionPerformed(null));
+        assertEquals("p2", manager.listedProfiles().get(2).id());
+        assertTrue(panel.statusText().contains("clear the filter"), panel.statusText());
+
+        runOnEdt(() -> panel.selectProfile("p9")); // hidden by the filter
+        assertEquals("", filter.getText());
+        assertEquals("p9", ((SessionProfile) list.getSelectedValue()).id());
+    }
+
     private static SessionProfile withScope(SessionProfile profile, String name, SessionScope scope) {
         return profile.withConfig(name, scope, profile.authConfig(), profile.scheduler(), profile.injectionRules(),
                 profile.extractionRules());
@@ -826,8 +1338,19 @@ class SessionHandlerPanelTest {
 
     private static SessionHandlerPanel panel(SessionManager manager) throws Exception {
         AtomicReference<SessionHandlerPanel> panel = new AtomicReference<>();
-        runOnEdt(() -> panel.set(new SessionHandlerPanel(manager, List::of)));
+        runOnEdt(() -> {
+            panel.set(new SessionHandlerPanel(manager, List::of));
+            panel.get().setAsk((message, buttons) -> { throw new AssertionError("unexpected question: " + message); });
+        });
         return panel.get();
+    }
+
+    private static void save(SessionHandlerPanel panel) throws Exception {
+        runOnEdt(() -> assertTrue(panel.saveChanges(), panel.statusText()));
+    }
+
+    private static String bar(SessionHandlerPanel panel) throws Exception {
+        return field(panel, "saveBar", dev.nquangit.corestra.ui.component.SaveBar.class).stateText();
     }
 
     private static SessionManager manager(SessionProfileRepository repository) {
