@@ -947,13 +947,15 @@ public final class SingleAccessTestRunner {
      * runs the provider's validate flow when it has one, logging in again once when validation fails. Anonymous and
      * manual actors are not checked, nor anything when this runner has no auth manager.
      *
+     * @param stopped ends the check before the next actor, so a stopped plan logs nobody else in
      * @return actor id → why it cannot be used, in row order; empty when every checked actor is usable
      */
     public Map<String, String> unusableActors(
             List<AccessTestCase> rows,
             AccessWorkspace workspace,
             Map<String, String> env,
-            RenderMode renderMode) {
+            RenderMode renderMode,
+            java.util.function.BooleanSupplier stopped) {
         Map<String, String> unusable = new java.util.LinkedHashMap<>();
         if (authManager == null) {
             return unusable;
@@ -963,7 +965,7 @@ public final class SingleAccessTestRunner {
         rows.forEach(row -> environmentByActor.putIfAbsent(row.target().targetAuthProfileId(), row.target().environmentId()));
         environmentByActor.forEach((actorId, environmentId) -> {
             AuthProfile actor = workspace.authProfiles().get(actorId);
-            if (actor != null && !actor.manualAuth() && workspace.archivedReason(actorId).isEmpty()) {
+            if (!stopped.getAsBoolean() && actor != null && !actor.manualAuth() && workspace.archivedReason(actorId).isEmpty()) {
                 actorProblem(actor, RunnerSupport.providerFor(actor, workspace), environmentId,
                         Objects.requireNonNullElse(env, Map.of()), mode)
                         .ifPresent(problem -> unusable.put(actorId, problem));

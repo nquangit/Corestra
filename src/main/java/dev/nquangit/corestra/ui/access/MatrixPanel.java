@@ -386,7 +386,7 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
         return new AccessPlanListener() {
             @Override
             public void onPlanStarted(int totalRows) {
-                SwingUtilities.invokeLater(() -> progressLabel.setText("Running 0 / " + totalRows));
+                SwingUtilities.invokeLater(() -> progressLabel.setText("Checking accounts, then " + totalRows + " row(s)…"));
             }
 
             @Override

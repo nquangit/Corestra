@@ -177,7 +177,7 @@ public final class AccessPlanRunner {
             AccessWorkspace snapshot,
             AccessPlanRunConfig config,
             AccessPlanListener listener) {
-        Map<String, String> unusable = singleRunner.unusableActors(rows, snapshot, config.env(), config.renderMode());
+        Map<String, String> unusable = singleRunner.unusableActors(rows, snapshot, config.env(), config.renderMode(), stopRequested::get);
         Map<String, String> byName = new LinkedHashMap<>();
         unusable.forEach((actorId, problem) -> {
             String name = actorName(snapshot, actorId);
