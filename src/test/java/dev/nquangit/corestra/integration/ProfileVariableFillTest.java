@@ -88,6 +88,16 @@ class ProfileVariableFillTest {
     }
 
     @Test
+    void notesOnlyTheFirstVariablesOfARequest() {
+        Map<String, String> left = new java.util.LinkedHashMap<>();
+        for (int i = 0; i < 1_000; i++) left.put("auth.k" + i, "off");
+        List<String> notes = ProfileVariableFill.inWords(left);
+        assertEquals(21, notes.size());
+        assertEquals("{{auth.k0}} sent as written: off", notes.getFirst());
+        assertEquals("… and 980 more sent as written", notes.getLast());
+    }
+
+    @Test
     void proxyFillsOnlyThePickedKinds() {
         config = new ProfileVariableConfig(true, true, true, Scope.BURP_TARGET_SCOPE, List.of(), Set.of(Variable.PROFILE, Variable.AUTH));
         String password = "{{profile.alice.credentials.password}}";

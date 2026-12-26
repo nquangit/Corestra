@@ -7,6 +7,7 @@ import dev.nquangit.corestra.persistence.ProfileVariableConfig;
 import dev.nquangit.corestra.session.RequestTemplateRenderer;
 import dev.nquangit.corestra.session.SessionTrafficContext;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -44,10 +45,20 @@ public final class ProfileVariableFill {
     /** The request to send, or why it must not be sent; {@code left} = the placeholders sent as written, in words. */
     record Result(HttpRequest request, String problem, Set<String> warnings, List<String> left) { }
 
-    /** "{{auth.token}} sent as written: variables in Proxy are off" for each key of {@code left}. */
+    /**
+     * "{{auth.token}} sent as written: variables in Proxy are off" for the first 20 keys of {@code left}: the notes are
+     * kept per request, and any page can write thousands of variables into one.
+     */
     static List<String> inWords(Map<String, String> left) {
-        return left.entrySet().stream()
-                .map(entry -> RequestTemplateRenderer.placeholder(entry.getKey()) + " sent as written: " + entry.getValue()).toList();
+        List<String> notes = new ArrayList<>();
+        for (Map.Entry<String, String> entry : left.entrySet()) {
+            if (notes.size() == 20) {
+                notes.add("… and " + (left.size() - 20) + " more sent as written");
+                break;
+            }
+            notes.add(RequestTemplateRenderer.placeholder(entry.getKey()) + " sent as written: " + entry.getValue());
+        }
+        return notes;
     }
 
     /** Whether the body of a request with these header lines is percent-encoded. */
