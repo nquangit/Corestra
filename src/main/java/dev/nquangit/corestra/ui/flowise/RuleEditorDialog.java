@@ -255,7 +255,7 @@ public final class RuleEditorDialog extends JDialog {
         WrappedText jsonHelp = new WrappedText("Dot path: data.token (no $). JSON Pointer: pointer:/data/token.\n"
                 + "JSONPath query: $.data.token — starts with $; also supports $[...] and $..token.", 440);
         jsonHelp.setName("jsonSelectorHelp");
-        JLabel jsonModeLabel = new JLabel("JSONPath results:");
+        JLabel jsonModeLabel = new JLabel("JSONPath results");
         JComboBox<ExtractRule.JsonResultMode> jsonMode = EnumLabels.combo(ExtractRule.JsonResultMode.values());
         jsonMode.setName("jsonResultMode");
         jsonMode.setSelectedItem(existing == null ? ExtractRule.JsonResultMode.SINGLE : existing.jsonResultMode());
@@ -266,14 +266,14 @@ public final class RuleEditorDialog extends JDialog {
                 .addSegment(ExtractRule.RegexSource.HEADERS, "Headers", EnumLabels.label(ExtractRule.RegexSource.HEADERS))
                 .addSegment(ExtractRule.RegexSource.FULL_MESSAGE, "Full", EnumLabels.label(ExtractRule.RegexSource.FULL_MESSAGE));
         regexSourceCombo.setName("extractRegexSource");
-        JSpinner regexGroupSpinner = new JSpinner(new SpinnerNumberModel(
-                explicitRegexGroup(existing), 0, 100, 1));
+        JSpinner regexGroupSpinner = RuleEditorPage.keepsTyped(new JSpinner(new SpinnerNumberModel(
+                explicitRegexGroup(existing), 0, 100, 1)));
         JTextArea transformsArea = new JTextArea(
                 existing != null ? String.join("\n", existing.transformChain()) : "", 3, 24);
         transformsArea.setLineWrap(false);
         transformsArea.setToolTipText("One transform per line, applied top to bottom");
-        JLabel regexSourceLabel = new JLabel("Regex input:");
-        JLabel regexGroupLabel = new JLabel("Capture group:");
+        JLabel regexSourceLabel = new JLabel("Regex input");
+        JLabel regexGroupLabel = new JLabel("Capture group");
         JLabel regexHelpLabel = new JLabel("Java regex; first match. Group 0 = full match.");
         JButton testRegexButton = StyledButton.neutral("Test regex");
         JButton suggestRegexButton = StyledButton.neutral("Suggest from editor selection");
@@ -368,17 +368,17 @@ public final class RuleEditorDialog extends JDialog {
                 ? JsonPathCompletion.Dialect.EXTRACT : null);
 
         JPanel form = page ? null : buildGridForm(new Object[][]{
-                {"Name:", inline(nameField, enabledBox)},
-                {"From:", inline(sourceSideCombo)},
-                {"Type:", inline(extractorTypeCombo)},
+                {"Name", inline(nameField, enabledBox)},
+                {"From", inline(sourceSideCombo)},
+                {"Type", inline(extractorTypeCombo)},
                 {regexSourceLabel, inline(regexSourceCombo)},
-                {"Selector:", selectorCard},
+                {"Selector", selectorCard},
                 {"", jsonHelp},
                 {jsonModeLabel, jsonMode},
                 {regexGroupLabel, inline(regexGroupSpinner)},
                 {"", regexHelpLabel},
-                {"Save to:", variableField},
-                {"Transforms:", new JScrollPane(transformsArea)},
+                {"Save to", variableField},
+                {"Transforms", new JScrollPane(transformsArea)},
                 {"", ValueTransformHelp.controls(transformsArea)},
                 {"", errorLabel}
         });
@@ -391,19 +391,19 @@ public final class RuleEditorDialog extends JDialog {
             collapseBlank(errorLabel);
             wrapper.putClientProperty(ENABLED_BOX, enabledBox);
             JPanel basics = buildGridForm(new Object[][]{
-                    {"From:", inline(sourceSideCombo, extractorTypeCombo)},
-                    {"Selector:", selectorCard},
+                    {"From", inline(sourceSideCombo, extractorTypeCombo)},
+                    {"Selector", selectorCard},
                     {regexSourceLabel, inline(regexSourceCombo, regexGroupLabel, regexGroupSpinner)},
-                    {"Save to:", variableField},
-                    {"Result:", resultLine.with(suggestRegexButton)},
+                    {"Save to", variableField},
+                    {"Result", resultLine.with(suggestRegexButton)},
                     {"", errorLabel}
             });
             JPanel more = buildGridForm(new Object[][]{
-                    {"Name:", nameField},
+                    {"Name", nameField},
                     {"", jsonHelp},
                     {jsonModeLabel, jsonMode},
                     {"", regexHelpLabel},
-                    {"Transforms:", new JScrollPane(transformsArea)},
+                    {"Transforms", new JScrollPane(transformsArea)},
                     {"", ValueTransformHelp.controls(transformsArea)}
             });
             Runnable summary = compactPage(wrapper, basics, more,
@@ -574,6 +574,11 @@ public final class RuleEditorDialog extends JDialog {
                 return;
             }
 
+            if (type == ExtractRule.ExtractorType.REGEX) {
+                try {
+                    RuleEditorPage.typedNumber(regexGroupSpinner, "Capture group must be a whole number from 0 to 100.");
+                } catch (IllegalArgumentException invalid) { errorLabel.setText(invalid.getMessage()); return; }
+            }
             ExtractRule saved = createExtractRule(
                     existing,
                     name,
@@ -622,7 +627,7 @@ public final class RuleEditorDialog extends JDialog {
         targetCombo.setName("injectTarget");
         JTextField selectorField = new JTextField(existing != null ? existing.targetSelector() : "", 24);
         selectorField.setName("injectSelector");
-        JLabel selectorLabel = new JLabel("Selector:");
+        JLabel selectorLabel = new JLabel("Selector");
         selectorLabel.setLabelFor(selectorField);
         SegmentedControl<InjectRule.ValueSourceType> sourceTypeCombo = new SegmentedControl<InjectRule.ValueSourceType>()
                 .addSegment(InjectRule.ValueSourceType.STATIC, "Static", EnumLabels.label(InjectRule.ValueSourceType.STATIC))
@@ -671,13 +676,13 @@ public final class RuleEditorDialog extends JDialog {
                 ? existing.interactiveInput() : InteractiveInputConfig.defaults();
         JTextField promptField = new JTextField(inputConfig.prompt(), 24);
         promptField.setName("interactivePrompt");
-        JSpinner timeoutSpinner = new JSpinner(new SpinnerNumberModel(inputConfig.timeoutSeconds(), 1, 3600, 1));
+        JSpinner timeoutSpinner = RuleEditorPage.keepsTyped(new JSpinner(new SpinnerNumberModel(inputConfig.timeoutSeconds(), 1, 3600, 1)));
         timeoutSpinner.setName("interactiveTimeout");
         JPanel interactiveOptions = new JPanel(new BorderLayout(6, 0));
         JPanel timeoutOptions = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
-        timeoutOptions.add(new JLabel("Timeout (s):")); timeoutOptions.add(timeoutSpinner);
+        timeoutOptions.add(new JLabel("Timeout (s)")); timeoutOptions.add(timeoutSpinner);
         interactiveOptions.add(timeoutOptions, BorderLayout.CENTER);
-        JLabel promptLabel = new JLabel("Input prompt:");
+        JLabel promptLabel = new JLabel("Input prompt");
         promptField.setToolTipText("Asked before this request; cancel or timeout stops execution. Transforms apply to the answer.");
         JTextArea transformsArea = new JTextArea(
                 existing != null ? String.join("\n", existing.transformChain()) : "", 3, 24);
@@ -688,12 +693,12 @@ public final class RuleEditorDialog extends JDialog {
                 .addSegment(InjectRule.WriteStrategy.OVERWRITE, "Overwrite", EnumLabels.label(InjectRule.WriteStrategy.OVERWRITE))
                 .addSegment(InjectRule.WriteStrategy.APPEND, "Append", EnumLabels.label(InjectRule.WriteStrategy.APPEND))
                 .addSegment(InjectRule.WriteStrategy.SKIP_IF_PRESENT, "Skip if present", EnumLabels.label(InjectRule.WriteStrategy.SKIP_IF_PRESENT));
-        JLabel sourceKeyLabel = new JLabel("Variable key:");
-        JLabel staticValueLabel = new JLabel("Static value:");
+        JLabel sourceKeyLabel = new JLabel("Variable key");
+        JLabel staticValueLabel = new JLabel("Static value");
         sourceKeyCombo.setToolTipText(Tooltips.text(variableOptions.isEmpty()
                 ? "No known variables yet; enter a custom runtime key."
                 : "Choose a known key or type a custom key. The flow stores the key, not a profile."));
-        JLabel previewTitle = new JLabel("Preview:");
+        JLabel previewTitle = new JLabel("Preview");
         WrappedText previewLabel = new WrappedText(" ", 420);
         JButton saveToProfileButton = StyledButton.neutral("Save value to profile…");
         saveToProfileButton.setToolTipText(
@@ -731,14 +736,14 @@ public final class RuleEditorDialog extends JDialog {
             boolean showVariable = !isStatic && !isInteractive;
             promptLabel.setVisible(!isAwsSigV4 && isInteractive); promptField.setVisible(!isAwsSigV4 && isInteractive);
             interactiveOptions.setVisible(!isAwsSigV4 && isInteractive);
-            sourceKeyLabel.setText(isTemplate ? "Variable to insert:" : "Variable key:");
+            sourceKeyLabel.setText(isTemplate ? "Variable to insert" : "Variable key");
             sourceKeyLabel.setVisible(!isAwsSigV4 && showVariable);
             sourceKeyCombo.setVisible(!isAwsSigV4 && showVariable);
             previewTitle.setVisible(!isAwsSigV4 && showVariable);
             previewLabel.setVisible(!isAwsSigV4 && showVariable);
             previewRow.setVisible(!isAwsSigV4 && showVariable);
             saveToProfileButton.setVisible(!isAwsSigV4 && showVariable && accessController != null);
-            staticValueLabel.setText(isTemplate ? "Value template:" : "Static value:");
+            staticValueLabel.setText(isTemplate ? "Value template" : "Static value");
             staticValueLabel.setVisible(!isAwsSigV4 && (isStatic || isTemplate));
             staticValueField.setVisible(!isAwsSigV4 && (isStatic || isTemplate));
             staticValueRow.setVisible(!isAwsSigV4 && (isStatic || isTemplate));
@@ -752,11 +757,11 @@ public final class RuleEditorDialog extends JDialog {
                 () -> targetCombo.getSelectedItem() == InjectRule.Target.REQUEST_JSON_PATH
                         ? JsonPathCompletion.Dialect.INJECT : null);
 
-        JLabel valueSourceLabel = new JLabel("Value source:");
-        JLabel writeLabel = new JLabel("Write:");
+        JLabel valueSourceLabel = new JLabel("Value source");
+        JLabel writeLabel = new JLabel("Write");
         JPanel valueSourceRow = inline(sourceTypeCombo);
         JPanel writeRow = inline(strategyCombo);
-        JLabel transformsLabel = new JLabel("Transforms:");
+        JLabel transformsLabel = new JLabel("Transforms");
         JButton suggestRegexButton = StyledButton.neutral("Regex from selection");
         suggestRegexButton.setName("injectSuggestRegex");
         suggestRegexButton.setToolTipText(Tooltips.text("Select the value to replace in the request editor, then click: the rule "
@@ -779,8 +784,8 @@ public final class RuleEditorDialog extends JDialog {
             selectorField.setText(suggestion.regex());
         });
         JPanel form = page ? null : buildGridForm(new Object[][]{
-                {"Name:", inline(nameField, enabledBox)},
-                {"Target:", inline(targetCombo, selectorLabel, selectorField)},
+                {"Name", inline(nameField, enabledBox)},
+                {"Target", inline(targetCombo, selectorLabel, selectorField)},
                 {suggestSpacer, suggestRow},
                 {valueSourceLabel, valueSourceRow},
                 {writeLabel, writeRow},
@@ -830,19 +835,19 @@ public final class RuleEditorDialog extends JDialog {
             collapseBlank(suggestStatus);
             wrapper.putClientProperty(ENABLED_BOX, enabledBox);
             JPanel basics = buildGridForm(new Object[][]{
-                    {"Target:", inline(targetCombo, selectorField)},
+                    {"Target", inline(targetCombo, selectorField)},
                     {valueSourceLabel, valueSourceRow},
                     {staticValueLabel, staticValueRow}, // before the key: in a template the key is only a helper
                     {sourceKeyLabel, sourceKeyCombo},
                     {promptLabel, promptField},
                     {interactiveOptionsSpacer, interactiveOptions},
                     {sigV4Spacer, sigV4Form},
-                    {"Result:", resultLine.with(suggestRegexButton)},
+                    {"Result", resultLine.with(suggestRegexButton)},
                     {suggestSpacer, suggestStatus},
                     {"", errorLabel}
             });
             JPanel more = buildGridForm(new Object[][]{
-                    {"Name:", nameField},
+                    {"Name", nameField},
                     {writeLabel, writeRow},
                     {previewTitle, previewRow},
                     {transformsLabel, transformsScroll},
@@ -1008,8 +1013,11 @@ public final class RuleEditorDialog extends JDialog {
 
             String id = existing != null ? existing.id() : UUID.randomUUID().toString();
             InjectRule saved;
-            try { timeoutSpinner.commitEdit(); }
-            catch (java.text.ParseException exception) { errorLabel.setText("Enter a timeout between 1 and 3600 seconds."); return; }
+            try {
+                if (srcType == InjectRule.ValueSourceType.INTERACTIVE) {
+                    RuleEditorPage.typedNumber(timeoutSpinner, "Timeout must be a whole number from 1 to 3600 seconds.");
+                }
+            } catch (IllegalArgumentException invalid) { errorLabel.setText(invalid.getMessage()); openMore(wrapper); return; }
             try {
                 saved = new InjectRule(
                         id,
@@ -1192,20 +1200,20 @@ public final class RuleEditorDialog extends JDialog {
         JLabel effectLabel = new JLabel("Existing values with this key will be replaced after confirmation.");
 
         JPanel fields = new JPanel(new GridLayout(0, 2, 6, 6));
-        fields.add(new JLabel("Profile:"));
+        fields.add(new JLabel("Profile"));
         fields.add(profileCombo);
-        fields.add(new JLabel("Variable key:"));
+        fields.add(new JLabel("Variable key"));
         fields.add(keyLabel);
-        fields.add(new JLabel("Value:"));
+        fields.add(new JLabel("Value"));
         fields.add(valueField);
-        fields.add(new JLabel("New profile name:"));
+        fields.add(new JLabel("New profile name"));
         fields.add(nameField);
         if (credential) {
-            fields.add(new JLabel("Role:"));
+            fields.add(new JLabel("Role"));
             fields.add(roleField);
-            fields.add(new JLabel("Auth provider:"));
+            fields.add(new JLabel("Auth provider"));
         } else {
-            fields.add(new JLabel("Owner Auth Profile:"));
+            fields.add(new JLabel("Owner Auth Profile"));
         }
         fields.add(relationCombo);
 

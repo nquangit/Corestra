@@ -223,7 +223,7 @@ class TriggerPanelTest {
             panel.sessionSource.setSelectedIndex(0);
             profiles.deleteAuthProfile("alice");
             controller.setSelectedStep(controller.selectedStep());
-            assertEquals("[missing] alice", auth.getSelectedItem().toString());
+            assertEquals("(deleted profile)", auth.getSelectedItem().toString());
             assertTrue(status.getText().contains("not found"));
             assertEquals("alice", controller.selectedStep().triggerRule().inputBindings().authProfileId());
             auth.setSelectedIndex(0);
@@ -364,6 +364,61 @@ class TriggerPanelTest {
             panel.closeCriterionEditor();
             assertNull(find(panel, "triggerCriterionEditor"));
             assertEquals(1, controller.selectedStep().triggerRule().criteria().size());
+        });
+    }
+
+    @Test void aTypedMatchRuleIsAskedAboutBeforeAnotherRuleOrStepShows() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var base = FlowisePerformanceTest.flow("ask");
+            var first = base.steps().getFirst();
+            var flow = new FlowDefinition(base.id(), base.name(), "", true, List.of(first, StepListPanel.copyOf(first, "s2")),
+                    base.rules(), base.aggregation(), base.triggerConfig());
+            var controller = controllerWith(flow, 0);
+            var panel = new TriggerPanel(controller);
+            panel.addFromRequest();
+            var table = (JTable) find(panel, "triggerCriteria");
+            table.setRowSelectionInterval(2, 2);
+            panel.criterionEditor.patternField.setText("^/typed");
+            assertTrue(panel.hasUnsavedChanges());
+            panel.leaveAsker = () -> RuleEditSession.Leave.KEEP;
+            table.setRowSelectionInterval(0, 0);
+            assertEquals("^/typed", panel.criterionEditor.patternField.getText());
+            assertEquals(2, table.getSelectedRow());
+            assertFalse(controller.maySelect(controller.activeFlow(), controller.activeFlow().steps().get(1)));
+            panel.leaveAsker = () -> RuleEditSession.Leave.SAVE;
+            table.setRowSelectionInterval(0, 0);
+            assertEquals("Path ~ ^/typed", controller.selectedStep().triggerRule().criteria().get(2).describe());
+            assertEquals(0, table.getSelectedRow());
+            assertNotNull(panel.criterionEditor);
+        });
+    }
+
+    @Test void aBadSessionOriginStaysTypedWithItsReason() throws Exception {
+        var controller = new FlowWorkspaceController[1];
+        var made = new TriggerPanel[1];
+        SwingUtilities.invokeAndWait(() -> {
+            controller[0] = controllerWith(FlowisePerformanceTest.flow("origin"), 0);
+            made[0] = new TriggerPanel(controller[0]);
+            findCheckbox(made[0], "Use the session of the triggering request for the whole run").doClick();
+            made[0].sessionOrigins.input().setText("ftp://files,");
+        });
+        SwingUtilities.invokeAndWait(() -> { // chips are committed on the next EDT turn
+            var panel = made[0];
+            assertFalse(panel.sessionOrigins.getValues().isEmpty());
+            assertTrue(panel.originsProblem.isVisible());
+            assertTrue(controller[0].selectedStep().triggerRule().sessionOrigins().isEmpty());
+            assertTrue(panel.hasUnsavedChanges());
+            panel.leaveAsker = () -> RuleEditSession.Leave.KEEP;
+            assertFalse(controller[0].maySelect(null, null));
+            panel.sessionOrigins.setValues(List.of("ftp://files", "https://good.test"));
+            panel.sessionOrigins.input().setText("https://two.test,");
+        });
+        SwingUtilities.invokeAndWait(() -> {
+            assertEquals(2, controller[0].selectedStep().triggerRule().sessionOrigins().size(), "the good ones are in use");
+            assertTrue(made[0].originsProblem.isVisible());
+            made[0].leaveAsker = () -> RuleEditSession.Leave.DISCARD;
+            assertTrue(controller[0].maySelect(null, null));
+            assertFalse(made[0].hasUnsavedChanges());
         });
     }
 

@@ -2,6 +2,7 @@ package dev.nquangit.corestra.ui.access;
 
 import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.ui.component.Drawer;
+import dev.nquangit.corestra.ui.component.FormDialogs;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.component.Toast;
@@ -14,6 +15,7 @@ import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JSpinner;
 import javax.swing.JTable;
+import javax.swing.SwingUtilities;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.text.JTextComponent;
@@ -26,8 +28,8 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Record editors of the Access Testing workspace as drawers. They keep the old dialog semantics: nothing is stored
- * until Save (the one orange button); a refused save shows the reason next to Save and keeps the drawer open;
- * Esc / ✕ / Close ask before dropping unsaved edits.
+ * until Save (the one orange button, also Ctrl+S); a refused save shows the reason next to Save and keeps the drawer
+ * open; ✕ / Close with unsaved edits ask Save · Discard · Keep editing.
  */
 final class AccessDrawers {
     private AccessDrawers() {
@@ -93,6 +95,7 @@ final class AccessDrawers {
                                 String buttonLabel, java.util.function.Supplier<String> run, Runnable after) {
         JLabel error = errorLabel();
         JButton saveButton = StyledButton.primary(buttonLabel);
+        boolean record = "Save".equals(buttonLabel);
         AtomicBoolean dirty = new AtomicBoolean();
         AtomicReference<Drawer.Handle> handle = new AtomicReference<>();
         Component watched = sections.isEmpty() ? body : null;
@@ -100,25 +103,36 @@ final class AccessDrawers {
         Drawer.Spec spec = new Drawer.Spec(title)
                 .key(anchor == null ? null : "access." + anchor.getClass().getSimpleName() + "." + buttonLabel)
                 .dirty(() -> dirty.get() || body instanceof DirtySource source && source.dirty())
-                .footerText("Save".equals(buttonLabel) ? "Nothing is stored until Save · Esc to close" : "Esc to close")
-                .footerButtons(error, saveButton)
-                .onCloseRequest(() -> !(dirty.get() || body instanceof DirtySource source && source.dirty()) || MessageDialogs.showConfirmDialog(anchor,
-                        "Discard unsaved changes to \"" + title + "\"?", "Unsaved changes",
-                        JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.YES_OPTION);
+                .footerText(record ? "Nothing is stored until Save · Esc to close" : "Esc to close")
+                .footerButtons(error, saveButton);
         spec = sections.isEmpty() ? spec.body(body) : spec.sections(sections);
-        saveButton.addActionListener(event -> {
+        java.util.function.BooleanSupplier store = () -> {
             String toast;
             try {
+                if (body != null) FormDialogs.commitEdits(body);
+                sections.forEach(section -> FormDialogs.commitEdits(section.component()));
                 toast = run.get();
             } catch (RuntimeException exception) {
                 error.setText(clip(rootMessage(exception)));
                 error.setToolTipText(Tooltips.text(rootMessage(exception)));
-                return;
+                return false;
             }
-            Drawer.Handle opened = handle.get();
-            if (opened != null) opened.dispose();
             if (after != null) after.run();
             if (toast != null && !toast.isBlank()) Toast.success(anchor, toast);
+            return true;
+        };
+        Runnable storeAndClose = () -> {
+            if (store.getAsBoolean() && handle.get() != null) handle.get().dispose();
+        };
+        saveButton.addActionListener(event -> storeAndClose.run());
+        if (record) spec.onSave(storeAndClose);
+        spec.onCloseRequest(() -> {
+            if (!dirty.get() && !(body instanceof DirtySource source && source.dirty())) return true;
+            if (!record) return MessageDialogs.confirm(anchor, "Discard what you set here? Nothing was done yet.", title, "Discard", "Keep editing");
+            String[] options = {"Save", "Discard", "Keep editing"};
+            int choice = MessageDialogs.showOptionDialog(anchor, "\"" + title.replaceFirst("^Edit ", "") + "\" has unsaved changes.",
+                    "Unsaved changes", JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, options, options[2]);
+            return choice == 1 || choice == 0 && store.getAsBoolean();
         });
         Runnable markDirty = () -> {
             dirty.set(true);
@@ -172,6 +186,10 @@ final class AccessDrawers {
             table.getModel().addTableModelListener(event -> changed.run());
         } else if (root instanceof JSpinner spinner) {
             spinner.addChangeListener(event -> changed.run());
+            JTextComponent field = ((JSpinner.DefaultEditor) spinner.getEditor()).getTextField();
+            String opened = field.getText();
+            // Half-typed counts too; the field rewriting its own text on focus (remove, then insert) does not.
+            watchChanges(field, () -> SwingUtilities.invokeLater(() -> { if (!field.getText().equals(opened)) changed.run(); }));
         }
         if (root instanceof Container container && !(root instanceof JComboBox<?>) && !(root instanceof JSpinner)) {
             for (Component child : container.getComponents()) watchChanges(child, changed);

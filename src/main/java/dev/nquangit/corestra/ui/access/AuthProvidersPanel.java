@@ -39,6 +39,7 @@ import dev.nquangit.corestra.ui.component.StatusPill;
 import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.component.Toast;
 import dev.nquangit.corestra.ui.component.UiPalette;
+import dev.nquangit.corestra.ui.component.UndoSlot;
 import dev.nquangit.corestra.util.UniqueLabels;
 import dev.nquangit.corestra.ui.component.WrappedText;
 
@@ -354,24 +355,18 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
     }
 
     private void deleteProvider(AuthProvider provider) {
-        int result = MessageDialogs.showConfirmDialog(
-                this,
-                "Delete auth provider \"" + provider.name() + "\"?",
-                "Delete Auth Provider",
-                JOptionPane.OK_CANCEL_OPTION,
-                JOptionPane.WARNING_MESSAGE);
-        if (result == JOptionPane.OK_OPTION) {
-            try {
-                controller.deleteAuthProvider(provider.id());
-                refresh();
-            } catch (IllegalArgumentException | IllegalStateException exception) {
-                MessageDialogs.showMessageDialog(this, exception.getMessage(),
-                        "Cannot delete Auth Provider", JOptionPane.ERROR_MESSAGE);
-            }
+        if (!MessageDialogs.confirm(this, AuthProfilesPanel.deleteMessage(provider.name(), "Its rules and settings go; its flows stay in Flowise.",
+                        DisableConsequences.provider(provider.id(), controller.authProfiles(), controller::linkedSessionNames, true)),
+                "Delete Auth Provider", "Delete provider", "Keep")) return;
+        try {
+            controller.deleteAuthProvider(provider.id());
+            refresh();
+        } catch (IllegalArgumentException | IllegalStateException exception) {
+            MessageDialogs.showMessageDialog(this, exception.getMessage(),
+                    "Cannot delete Auth Provider", JOptionPane.ERROR_MESSAGE);
         }
     }
 
-    /** Clear all: deletes every provider like Delete does, skipping ones still in use. */
     /** Clear all: the providers in use; archived ones were set aside to keep and may be folded out of sight. */
     void deleteAllProviders() {
         BulkDelete.each(this, "Cannot delete Auth Provider", controller.activeAuthProviders(), AuthProvider::name,
@@ -635,7 +630,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                     selectedFlowId(validateFlow),
                     selectedFallbackPolicy(),
                     selectedRetryPolicy(),
-                    ((Number) stateTtlSeconds.getValue()).longValue(),
+                    AccessUi.number(stateTtlSeconds, "State TTL").longValue(),
                     injectionRules.rules(),
                     successRules.successRules(),
                     failureRules.failureRules(), keepAliveConfig(), liveExtractRules.rules(), liveTraffic.policy(),
@@ -908,6 +903,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                     + "(an extracted expiry wins). 0 authenticates every target."));
             loginFlow.setToolTipText("Flows come from Flowise.");
             fallbackPolicy.setToolTipText("Which flows run, in order, when the state is missing or stale.");
+            dev.nquangit.corestra.ui.component.NumberField.keepsTyped(stateTtlSeconds);
             stateTtlSeconds.setPreferredSize(new java.awt.Dimension(110, stateTtlSeconds.getPreferredSize().height));
 
             JComponent general = page(Section.stack(Section.of("General", null,
@@ -1314,7 +1310,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                     return columnIndex == 0 ? Boolean.class : Object.class;
                 }
             };
-            table = AccessTables.table(model, "Right-click to add a rule, or use Generate from flow");
+            table = AccessTables.table(model, null);
             table.getColumnModel().getColumn(1)
                     .setCellEditor(new DefaultCellEditor(EnumLabels.combo(new AuthInjectionLocation[]{
                             AuthInjectionLocation.HEADER,
@@ -1335,6 +1331,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
             table.getColumnModel().getColumn(4)
                     .setCellEditor(new DefaultCellEditor(EnumLabels.combo(AuthInjectionMode.values())));
             table.getColumnModel().removeColumn(table.getColumnModel().getColumn(ID_COLUMN));
+            UndoSlot removed = new UndoSlot();
             RowActions actions = RowActions.on(table)
                     .add("Add Bearer header", () -> addPreset(AuthInjectionLocation.HEADER,
                             "Authorization", "Bearer {{auth.accessToken}}"))
@@ -1344,7 +1341,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                     .add("Add AWS SigV4 signing…", () -> AwsSigV4Form.edit(this, SIGV4_TEMPLATE)
                             .ifPresent(config -> addPreset(AuthInjectionLocation.AWS_SIGV4, "", config)))
                     .item("Edit AWS SigV4 signing…", this::editSigV4)
-                    .remove(this::removeSelectedRow)
+                    .remove(() -> AccessTables.removeSelected(table, removed, "rule", 2)).undo(removed)
                     .clearAll("injection rules", this::clearAllRows)
                     .install();
 
@@ -1365,7 +1362,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
             if (row < 0) return;
             int modelRow = table.convertRowIndexToModel(row);
             if (enumAt(modelRow, 1, AuthInjectionLocation.class, AuthInjectionLocation.HEADER) != AuthInjectionLocation.AWS_SIGV4) {
-                MessageDialogs.showMessageDialog(this, "Select an AWS_SIGV4 row first.", "AWS SigV4",
+                MessageDialogs.showMessageDialog(this, "Select an AWS SigV4 row first.", "AWS SigV4",
                         JOptionPane.INFORMATION_MESSAGE);
                 return;
             }
@@ -1451,14 +1448,6 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                 }
             }
             return false;
-        }
-
-        private void removeSelectedRow() {
-            int row = table.getSelectedRow();
-            if (row >= 0) {
-                AccessTables.commit(table);
-                model.removeRow(table.convertRowIndexToModel(row));
-            }
         }
 
         void clearAllRows() {

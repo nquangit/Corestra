@@ -2,6 +2,7 @@ package dev.nquangit.corestra.ui.flowise;
 
 import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.component.UiPalette;
+import dev.nquangit.corestra.ui.component.UnsavedChanges;
 import dev.nquangit.corestra.ui.component.WrappedText;
 
 import javax.swing.AbstractButton;
@@ -48,7 +49,7 @@ final class RuleEditorPage extends JPanel {
         left.setOpaque(false);
         left.add(back);
         left.add(title);
-        StyledButton save = StyledButton.primary("Save");
+        StyledButton save = StyledButton.neutral("Save"); // Run flow is the orange one on this screen
         save.setName("ruleEditorSave");
         save.addActionListener(event -> onSave.run());
         JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
@@ -143,6 +144,21 @@ final class RuleEditorPage extends JPanel {
         return values;
     }
 
+    /** Keeps a typed text that is no number in range, so Save can say so: by default it is dropped when the focus leaves. */
+    static JSpinner keepsTyped(JSpinner spinner) {
+        return dev.nquangit.corestra.ui.component.NumberField.keepsTyped(spinner);
+    }
+
+    /** The number typed in {@code spinner}; throws with {@code problem} when it is none in range. */
+    static int typedNumber(JSpinner spinner, String problem) {
+        try {
+            spinner.commitEdit();
+        } catch (java.text.ParseException invalid) {
+            throw new IllegalArgumentException(problem);
+        }
+        return (Integer) spinner.getValue();
+    }
+
     private static void collect(Component component, List<String> values) {
         if (component instanceof JTextComponent text) {
             if (text.isEditable()) values.add(text.getText());
@@ -151,6 +167,7 @@ final class RuleEditorPage extends JPanel {
             return; // the editable combo's own text field is read above
         } else if (component instanceof JSpinner spinner) {
             values.add(String.valueOf(spinner.getValue()));
+            if (UnsavedChanges.typing(spinner)) values.add(((JSpinner.DefaultEditor) spinner.getEditor()).getTextField().getText());
             return;
         } else if (component instanceof AbstractButton button && !(button instanceof JButton)) {
             values.add(String.valueOf(button.isSelected()));

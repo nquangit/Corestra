@@ -15,6 +15,7 @@ import dev.nquangit.corestra.session.StateSnapshot;
 import dev.nquangit.corestra.ui.component.ChooserPopup;
 import dev.nquangit.corestra.ui.component.EmptyStateCard;
 import dev.nquangit.corestra.ui.component.EnabledToggle;
+import dev.nquangit.corestra.ui.component.FilterField;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.StatusPill;
 import dev.nquangit.corestra.ui.component.StyledButton;
@@ -33,7 +34,6 @@ import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JList;
-import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.SwingUtilities;
@@ -73,6 +73,8 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
     private final JCheckBox liveSwitch = new dev.nquangit.corestra.ui.component.SwitchBox("Live session handling");
     private final JLabel liveNote = new JLabel();
     private final JPanel rows = new JPanel();
+    final FilterField filter = new FilterField("Filter sessions", this, text -> refresh());
+    private final JPanel filterRow = new JPanel(new BorderLayout());
     private final Map<String, Row> rowsById = new LinkedHashMap<>();
     private final Consumer<SessionProfileChangeEvent> listener = event -> scheduleRefresh();
     private final Timer refreshSoon = new Timer(250, event -> refreshIfIdle());
@@ -117,7 +119,12 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
             @Override public void componentResized(java.awt.event.ComponentEvent event) { fitRows(); }
         });
         this.scroll = scroll;
-        add(scroll, BorderLayout.CENTER);
+        filterRow.setBorder(BorderFactory.createEmptyBorder(6, 8, 6, 6));
+        filterRow.add(filter, BorderLayout.WEST);
+        JPanel list = new JPanel(new BorderLayout());
+        list.add(filterRow, BorderLayout.NORTH);
+        list.add(scroll, BorderLayout.CENTER);
+        add(list, BorderLayout.CENTER);
         sessions.addProfileChangeListener(listener);
         // "12 min left" only needs a tick while someone can see it.
         addHierarchyListener(event -> {
@@ -301,6 +308,7 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
         rows.removeAll();
         rowsById.clear();
         List<SessionProfile> profiles = sessions.listedProfiles();
+        filterRow.setVisible(profiles.size() >= FilterField.FROM || !filter.filter().isEmpty());
         clock.setDelay(updateAlert(live, profiles) ? 5_000 : 30_000); // keeps "retry in 27 s" close to true
         if (profiles.isEmpty()) {
             JButton open = StyledButton.primary("Open Session Handler");
@@ -312,10 +320,13 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
             sessions.requestedWhileOff().forEach((id, value) -> profiles.stream().filter(p -> p.id().equals(id))
                     .findFirst().ifPresent(profile -> rows.add(enableOffer(profile, value))));
             for (SessionProfile profile : profiles) {
+                if (!profile.name().toLowerCase(java.util.Locale.ROOT).contains(filter.filter())) continue;
                 Row row = new Row(profile, now);
                 rowsById.put(profile.id(), row);
                 rows.add(row);
             }
+            filter.setCount(rowsById.size(), profiles.size());
+            if (rowsById.isEmpty()) rows.add(new JLabel("No session matches the filter."));
         }
         fitRows();
         rows.revalidate();
@@ -351,7 +362,7 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
         offer.add(text, BorderLayout.CENTER);
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
         buttons.setOpaque(false);
-        JButton enable = StyledButton.primary("Enable");
+        JButton enable = StyledButton.neutral("Enable"); // several offers can show at once
         enable.setName("enable-offer:" + profile.id());
         enable.addActionListener(event -> {
             sessions.profiles().stream().filter(p -> p.id().equals(profile.id())).findFirst()
@@ -525,7 +536,7 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
 
             addBind(actions);
             if (health.isPresent()) {
-                retry = StyledButton.danger("Retry now");
+                retry = StyledButton.neutral("Retry now");
                 retry.setToolTipText("Clear the backoff and log in now");
                 retry.addActionListener(event -> retryNow());
                 edge.add(retry);
@@ -683,9 +694,9 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
         }
 
         private void run(SessionAction action) {
-            if (action == SessionAction.CLEAR && MessageDialogs.showConfirmDialog(SessionQuickPanel.this,
-                    "Clear stored values for \"" + profile.name() + "\"? Credentials are kept.", "Clear Session State",
-                    JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.OK_OPTION) {
+            if (action == SessionAction.CLEAR && !MessageDialogs.confirm(SessionQuickPanel.this,
+                    "Clear the stored values of \"" + profile.name() + "\"? Credentials are kept; the next request logs in again if it can.",
+                    "Clear stored values", "Clear stored values", "Keep")) {
                 return;
             }
             pill.setText(action.label() + " running…");

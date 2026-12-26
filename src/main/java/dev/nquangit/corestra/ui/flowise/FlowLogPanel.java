@@ -1,5 +1,11 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import javax.swing.table.DefaultTableCellRenderer;
+import dev.nquangit.corestra.ui.component.UiPalette;
+import dev.nquangit.corestra.ui.component.StatusPill;
+import dev.nquangit.corestra.ui.component.MessageDialogs;
+import dev.nquangit.corestra.ui.component.FilterField;
+import dev.nquangit.corestra.ui.component.EmptyHint;
 import dev.nquangit.corestra.ui.component.Tooltips;
 import burp.api.montoya.MontoyaApi;
 import burp.api.montoya.http.message.requests.HttpRequest;
@@ -14,7 +20,6 @@ import dev.nquangit.corestra.ui.component.StyledButton;
 import javax.swing.BorderFactory;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
-import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
@@ -22,8 +27,6 @@ import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingUtilities;
-import javax.swing.event.DocumentEvent;
-import javax.swing.event.DocumentListener;
 import javax.swing.table.DefaultTableModel;
 import java.awt.BorderLayout;
 import java.awt.FlowLayout;
@@ -39,9 +42,10 @@ import java.util.Objects;
 public final class FlowLogPanel extends JPanel {
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm:ss.SSS")
             .withZone(ZoneId.systemDefault());
+    private static final String NO_REQUEST = "GET / HTTP/1.1\r\nHost: unavailable\r\n\r\n";
     private final FlowWorkspaceController controller;
     private final FlowExecutionLog log;
-    private final JTextField filter = new JTextField(24);
+    private final FilterField filter = new FilterField("Filter requests", this, text -> refresh());
     private final DefaultTableModel model;
     private final JTable table;
     private final HttpRequestEditor requestEditor;
@@ -70,7 +74,7 @@ public final class FlowLogPanel extends JPanel {
         String previous = laneFilter.getSelectedItem() instanceof LaneChoice c ? c.laneId() : "";
         var listeners = laneFilter.getActionListeners();
         for (var l : listeners) laneFilter.removeActionListener(l);
-        laneFilter.removeAllItems(); laneFilter.addItem(new LaneChoice("", "Log: all actors"));
+        laneFilter.removeAllItems(); laneFilter.addItem(new LaneChoice("", "All actors"));
         for (LaneChoice lane : lanes) { laneFilter.addItem(lane); if (lane.laneId().equals(previous)) laneFilter.setSelectedItem(lane); }
         for (var l : listeners) laneFilter.addActionListener(l);
         laneFilter.setVisible(lanes.size() > 1);
@@ -94,13 +98,23 @@ public final class FlowLogPanel extends JPanel {
         table.setAutoResizeMode(JTable.AUTO_RESIZE_LAST_COLUMN);
         int[] widths = {95, 130, 300, 150, 110, 50, 60};
         for (int i = 0; i < widths.length; i++) table.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
+        StatusPill.Renderer status = StatusPill.renderer(value -> String.valueOf(value).startsWith("PASS") ? UiPalette.Tone.OK
+                : String.valueOf(value).startsWith("FAIL") ? UiPalette.Tone.BAD : UiPalette.Tone.MUTED, String::valueOf);
+        status.setAlignment(0f);
+        table.getColumnModel().getColumn(4).setCellRenderer(status);
+        DefaultTableCellRenderer number = new DefaultTableCellRenderer();
+        number.setHorizontalAlignment(JLabel.RIGHT);
+        table.getColumnModel().getColumn(5).setCellRenderer(number);
+        table.getColumnModel().getColumn(6).setCellRenderer(number);
         table.getSelectionModel().addListSelectionListener(event -> { if (!event.getValueIsAdjusting() && !updatingRows) showSelected(); });
 
         JPanel controls = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 3));
-        controls.add(new JLabel("Filter:"));
         controls.add(filter);
         StyledButton clear = StyledButton.danger("Clear log");
-        clear.addActionListener(event -> log.clear());
+        clear.addActionListener(event -> {
+            if (!log.snapshot().isEmpty() && MessageDialogs.confirm(this, "Clear the requests and responses of every flow from this log? They cannot be brought back.",
+                    "Clear log", "Clear log", "Keep")) log.clear();
+        });
         controls.add(clear);
         clear.setToolTipText("Retains up to 1,000 steps / 32 MiB; older entries are evicted. Clearing the log does not reset runtime variables.");
         controls.add(allFlows); allFlows.addActionListener(e -> refresh());
@@ -115,7 +129,8 @@ public final class FlowLogPanel extends JPanel {
                 labeled("Actual request sent", requestEditor.uiComponent()), labeled("Response received", responseEditor.uiComponent()));
         viewers.setResizeWeight(0.5);
         viewers.setBorder(BorderFactory.createEmptyBorder());
-        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, new JScrollPane(table), viewers);
+        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, EmptyHint.wrap(table, "Nothing to show: a run is listed here when it ends. Run a step, or show every flow without the filter.",
+                EmptyHint.action("Show all", () -> { allFlows.setSelected(true); if (laneFilter.getItemCount() > 0) laneFilter.setSelectedIndex(0); filter.setText(""); refresh(); })), viewers);
         split.setResizeWeight(0.0);
         split.setOneTouchExpandable(true);
         split.setDividerLocation(155);
@@ -130,11 +145,6 @@ public final class FlowLogPanel extends JPanel {
         add(split, BorderLayout.CENTER);
         details.setEditable(false); add(details, BorderLayout.SOUTH);
 
-        filter.getDocument().addDocumentListener(new DocumentListener() {
-            @Override public void insertUpdate(DocumentEvent event) { refresh(); }
-            @Override public void removeUpdate(DocumentEvent event) { refresh(); }
-            @Override public void changedUpdate(DocumentEvent event) { refresh(); }
-        });
         controller.addFlowChangeListener(this::requestRefresh);
         log.addListener(this::requestRefresh);
         addHierarchyListener(event -> {
@@ -159,17 +169,20 @@ public final class FlowLogPanel extends JPanel {
         controller.flows().forEach(f -> f.steps().forEach(s -> names.put(f.id() + ":" + s.id(), FlowLabels.stepLabel(f, s.id()))));
         boolean namesChanged = !names.equals(stepNames); stepNames = names;
         FlowDefinition active = controller.activeFlow();
-        String query = filter.getText().strip().toLowerCase(Locale.ROOT);
+        String query = filter.filter();
         List<FlowExecutionLog.Entry> filtered = new ArrayList<>();
+        int inScope = 0;
         for (FlowExecutionLog.Entry entry : log.snapshot()) {
             if (!allFlows.isSelected() && active != null && !active.id().equals(entry.flowId())) continue;
             if (laneFilter.isVisible() && laneFilter.getSelectedItem() instanceof LaneChoice lane && !lane.laneId().isEmpty()
                     && !lane.laneId().equals(laneOfRun.apply(entry.runId()))) continue;
+            inScope++;
             String searchable = entry.flowName() + " " + stepName(entry) + " " + requestLine(entry) + " " + entry.statusCode()
                     + " " + entry.errorMessage();
             if (!query.isEmpty() && !searchable.toLowerCase(Locale.ROOT).contains(query)) continue;
             filtered.add(entry);
         }
+        filter.setCount(filtered.size(), inScope);
         if (visibleEntries.equals(filtered) && viewersInitialized && !namesChanged) return;
         FlowExecutionLog.Entry selected = displayedEntry;
         updatingRows = true;
@@ -180,7 +193,7 @@ public final class FlowLogPanel extends JPanel {
                     entry.startedAtEpochMillis() == 0 ? "" : TIME.format(Instant.ofEpochMilli(entry.startedAtEpochMillis())),
                     entry.flowName(), requestLine(entry), stepName(entry), outcome(entry)
                             + (entry.errorMessage().contains("Raw HTTP omitted from Flow Log:") ? " (payload omitted)" : ""),
-                    entry.statusCode() == 0 ? "-" : entry.statusCode(), entry.durationMillis()});
+                    entry.statusCode() == 0 ? "" : entry.statusCode(), entry.durationMillis()});
         }
         if (!visibleEntries.isEmpty()) {
             int row = selected == null ? -1 : visibleEntries.indexOf(selected);
@@ -198,22 +211,23 @@ public final class FlowLogPanel extends JPanel {
         if (viewersInitialized && entry.equals(displayedEntry)) return;
         displayedEntry = entry;
         viewersInitialized = true;
-        String summary = entry.flowName() + " | " + stepName(entry) + " | " + entry.durationMillis() + " ms"
-                + (entry.target() == null ? "" : " | Target " + entry.target())
-                + (entry.errorMessage().isBlank() ? "" : " | " + entry.errorMessage());
-        details.setText(summary); details.setCaretPosition(0); details.setToolTipText(Tooltips.text(summary));
+        String unreadable = entry.request().isBlank() ? " | No request was recorded" : "";
         try {
-            requestEditor.setRequest(HttpRequest.httpRequest(entry.request().isBlank()
-                    ? "GET / HTTP/1.1\r\nHost: unavailable\r\n\r\n" : entry.request()));
+            requestEditor.setRequest(HttpRequest.httpRequest(entry.request().isBlank() ? NO_REQUEST : entry.request()));
         } catch (RuntimeException exception) {
-            requestEditor.setRequest(HttpRequest.httpRequest(
-                    "GET / HTTP/1.1\r\nHost: unavailable\r\n\r\n"));
+            requestEditor.setRequest(HttpRequest.httpRequest(NO_REQUEST));
+            unreadable = " | The request cannot be shown: " + exception.getMessage();
         }
         try {
             responseEditor.setResponse(HttpResponse.httpResponse(entry.response()));
         } catch (RuntimeException exception) {
             responseEditor.setResponse(HttpResponse.httpResponse(""));
+            unreadable += " | The response cannot be shown: " + exception.getMessage();
         }
+        String summary = entry.flowName() + " | " + stepName(entry) + " | " + entry.durationMillis() + " ms"
+                + (entry.target() == null ? "" : " | Target " + entry.target())
+                + (entry.errorMessage().isBlank() ? "" : " | " + entry.errorMessage()) + unreadable;
+        details.setText(summary); details.setCaretPosition(0); details.setToolTipText(Tooltips.text(summary));
     }
 
     private void clearViewers() {
@@ -222,7 +236,7 @@ public final class FlowLogPanel extends JPanel {
         viewersInitialized = true;
         details.setText("No matching exchanges. Run a request, change the filter, or enable All flows to include child flows.");
         details.setToolTipText(null);
-        requestEditor.setRequest(HttpRequest.httpRequest("GET / HTTP/1.1\r\nHost: unavailable\r\n\r\n"));
+        requestEditor.setRequest(HttpRequest.httpRequest(NO_REQUEST));
         responseEditor.setResponse(HttpResponse.httpResponse(""));
     }
 

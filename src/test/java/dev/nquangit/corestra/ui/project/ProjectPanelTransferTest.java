@@ -74,7 +74,7 @@ class ProjectPanelTransferTest {
         assertFalse(enabled("Export Project"), "one transfer at a time");
         JDialog preview = dialog();
         assertEquals("Import Project", preview.getTitle());
-        SwingUtilities.invokeLater(() -> find(preview, "OK").doClick());
+        SwingUtilities.invokeLater(() -> find(preview, "Import").doClick());
 
         await(() -> flows.flows().size() == 2);
         await(() -> enabled("Export Project"));
@@ -86,7 +86,7 @@ class ProjectPanelTransferTest {
         SwingUtilities.invokeAndWait(() -> panel.importFrom("Import Project", file.toFile()));
         JDialog preview = dialog();
         running = "Stop the active Access Testing plan before importing project data";
-        SwingUtilities.invokeLater(() -> find(preview, "OK").doClick());
+        SwingUtilities.invokeLater(() -> find(preview, "Import").doClick());
 
         assertTrue(closeError().contains(running));
         assertEquals(List.of("local"), flows.flows().stream().map(FlowDefinition::id).toList());
@@ -120,6 +120,22 @@ class ProjectPanelTransferTest {
 
         SwingUtilities.invokeAndWait(() -> panel.exportTo(folder.resolve("gone").resolve("out.json").toFile(), () -> "content", "Exported."));
         assertTrue(closeError().startsWith("Export failed: NoSuchFileException: "));
+    }
+
+    @Test
+    void anInvalidProxyPortKeepsItsTextAndSaysWhyWhileTheRestIsSaved() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            panel.proxyPortField.setText("80800");
+            panel.proxyHostField.setText("10.0.0.5");
+            panel.proxyPortField.postActionEvent();
+            assertEquals("80800", panel.proxyPortField.getText());
+            assertTrue(panel.proxyProblem.isVisible());
+            assertEquals("Port must be a whole number from 1 to 65535. Requests still use 8080.", panel.proxyProblem.getText());
+            assertEquals("10.0.0.5", panel.proxyHostField.getText());
+            panel.proxyPortField.setText("8081");
+            panel.proxyPortField.postActionEvent();
+            assertFalse(panel.proxyProblem.isVisible());
+        });
     }
 
     private boolean enabled(String button) throws Exception {
@@ -209,7 +225,7 @@ class ProjectPanelTransferTest {
             proxy.start();
             try { proxy.join(); } catch (InterruptedException e) { throw new IllegalStateException(e); }
         });
-        SwingUtilities.invokeLater(() -> find(preview, "OK").doClick());
+        SwingUtilities.invokeLater(() -> find(preview, "Import").doClick());
         await(() -> flows.flows().size() == 2 && enabled("Export Project"));
         assertEquals("newest", sessions.profile("alice").orElseThrow().state().values().get("token"));
     }

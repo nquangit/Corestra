@@ -74,7 +74,7 @@ public final class WebSocketActorsView extends JPanel {
         setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 12));
 
         JPanel picker = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-        picker.add(new JLabel("Actors:"));
+        picker.add(new JLabel("Actors"));
         for (AuthProfile profile : AuthProfile.anonymousLast(profiles.get())) {
             if (!profile.enabled()) continue;
             JCheckBox box = new JCheckBox(profile.name(), !profile.anonymous());
@@ -139,7 +139,8 @@ public final class WebSocketActorsView extends JPanel {
         // The time keeps two opens apart: the same path on another host or with another token is another conversation.
         Drawer.Handle handle = Drawer.open(anchor, new Drawer.Spec("WebSocket as actors · " + upgrade.authority() + upgrade.path()
                 + " · opened " + TIME.format(java.time.Instant.now())).body(view)
-                .draft("websocket.actors", view::inUse, "Close the sockets and drop their messages?").global(true).width(0.7, 560, 1400).onClosed(() -> {
+                .draft("websocket.actors", view::inUse, "Close the sockets and drop their messages?", "Close the sockets", "Keep them open")
+                .global(true).width(0.7, 560, 1400).onClosed(() -> {
                     sockets.close();
                     onClosed.run();
                 })

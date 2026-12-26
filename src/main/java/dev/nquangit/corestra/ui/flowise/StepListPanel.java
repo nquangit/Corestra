@@ -96,6 +96,7 @@ public final class StepListPanel extends JPanel {
     private Color renderedBackground;
     private boolean executionProgressEnabled;
     private String executionFlowId;
+    private String followedStepId; // the running step the list last scrolled to
     private Map<String, ManualRunProgress.Status> executionStatuses = Map.of(), renderedStatuses = Map.of();
     // Manual actor lanes: one status per lane per step, drawn as pills in the lane color. Empty = single-run mode.
     private Map<String, List<ManualRunProgress.Status>> laneStatuses = Map.of(), renderedLaneStatuses = Map.of();
@@ -288,6 +289,11 @@ public final class StepListPanel extends JPanel {
     private void setStatuses(String flowId, Map<String, ManualRunProgress.Status> statuses,
                              Map<String, List<ManualRunProgress.Status>> lanes, List<Color> colors) {
         Map<String, ManualRunProgress.Status> previous = executionStatuses;
+        if (!Objects.equals(flowId, executionFlowId)
+                || statuses.values().stream().allMatch(s -> s.state() == ManualRunProgress.State.NOT_RUN || s.state() == ManualRunProgress.State.SKIPPED)) {
+            followedStepId = null; // a new run: follow it from its first step
+        }
+        boolean follow = followedOnScreen();
         boolean first = !executionProgressEnabled; executionProgressEnabled = true; executionFlowId = flowId;
         executionStatuses = Map.copyOf(statuses); laneStatuses = lanes; laneColors = colors; if (first) renderedFlow = null;
         refresh();
@@ -296,11 +302,28 @@ public final class StepListPanel extends JPanel {
         for (int i = 0; i < active.steps().size(); i++) {
             var s = executionStatuses.get(active.steps().get(i).id());
             if (s != null && s.state() == ManualRunProgress.State.RUNNING && !s.equals(previous.get(active.steps().get(i).id()))) {
+                followedStepId = active.steps().get(i).id();
                 JPanel row = (JPanel) listContainer.getComponent(i);
-                if (row.isVisible()) row.scrollRectToVisible(new Rectangle(0, 0, row.getWidth(), row.getHeight()));
+                if (follow && row.isVisible()) {
+                    listContainer.validate(); // the row was just replaced: without a layout it sits at 0,0 and the list jumps to the top
+                    row.scrollRectToVisible(new Rectangle(0, 0, row.getWidth(), row.getHeight()));
+                }
                 break;
             }
         }
+    }
+
+    /** Whether the running step last followed is still in view; once the user scrolled away the list stays where they put it. */
+    private boolean followedOnScreen() {
+        var active = controller.activeFlow();
+        if (followedStepId == null || active == null) return true;
+        listContainer.validate(); // its row was just replaced by "completed": without a layout it would seem scrolled away
+        for (int i = 0; i < active.steps().size() && i < listContainer.getComponentCount(); i++) {
+            if (active.steps().get(i).id().equals(followedStepId)) {
+                return listContainer.getVisibleRect().intersects(listContainer.getComponent(i).getBounds());
+            }
+        }
+        return true;
     }
 
     /** Rebuilds every row (theme change); call on the EDT. */
@@ -1666,11 +1689,20 @@ public final class StepListPanel extends JPanel {
         try {
             next = new FlowDefinition(active.id(), active.name(), active.description(), active.enabled(), updated, active.rules(), agg, active.triggerConfig());
         } catch (IllegalArgumentException needed) {
-            RemovalUndo.refused(this, "\"" + ChooserPopup.clip(step.name(), 40) + "\" was not deleted: another step or the flow's trigger requires it");
+            RemovalUndo.refused(this, "\"" + ChooserPopup.clip(step.name(), 40) + "\" was not deleted: " + neededBy(active, step.id()));
             return;
         }
         controller.updateFlow(next);
         RemovalUndo.offer(undo, this, controller, "Deleted step \"" + ChooserPopup.clip(step.name(), 40) + "\"", active);
+    }
+
+    /** Who requires the step, by name. */
+    private static String neededBy(FlowDefinition flow, String stepId) {
+        List<String> users = flow.steps().stream().filter(other -> other.preconditions().stream()
+                        .anyMatch(needs -> needs.preconditionType() == FlowStep.PreconditionType.STEP_COMPLETED && stepId.equals(needs.subjectKey())))
+                .map(other -> "step \"" + other.name() + "\"").collect(java.util.stream.Collectors.toCollection(ArrayList::new));
+        if (flow.triggerConfig().prerequisiteStepIds().contains(stepId)) users.add("the flow's trigger");
+        return "required by " + String.join(", ", users) + ".";
     }
 
     /** Edits the step name in place; the edit targets this flow/step by id even if the list changes meanwhile. */
@@ -1802,23 +1834,10 @@ public final class StepListPanel extends JPanel {
         if (active == null) {
             return;
         }
-        int choice = MessageDialogs.showConfirmDialog(
-                this,
-                confirmationText("Create a disabled Access Template from this step?", active, step),
-                "Convert to Access Template",
-                JOptionPane.OK_CANCEL_OPTION,
-                JOptionPane.QUESTION_MESSAGE);
-        if (choice != JOptionPane.OK_OPTION) {
-            return;
-        }
         try {
             AccessRequestTemplate template =
                     accessController.createTemplateFromFlowStep(active, step, OperationMetadata.unknown());
-            MessageDialogs.showMessageDialog(
-                    this,
-                    "Created disabled Access Template:\n" + template.name(),
-                    "Access Template Created",
-                    JOptionPane.INFORMATION_MESSAGE);
+            Toast.success(this, "Created Access template \"" + template.name() + "\" (off): Access Testing > Templates");
         } catch (RuntimeException exception) {
             MessageDialogs.showMessageDialog(this, exception.getMessage(),
                     "Access Template", JOptionPane.ERROR_MESSAGE);
@@ -1849,11 +1868,7 @@ public final class StepListPanel extends JPanel {
                     form.authProfileId(),
                     form.dataProfileId(),
                     form.expected());
-            MessageDialogs.showMessageDialog(
-                    this,
-                    "Created disabled matrix row:\n" + row.name(),
-                    "Matrix Target Created",
-                    JOptionPane.INFORMATION_MESSAGE);
+            Toast.success(this, "Created Matrix row \"" + row.name() + "\" (off): Access Testing > Matrix");
         } catch (RuntimeException exception) {
             MessageDialogs.showMessageDialog(this, exception.getMessage(),
                     "Add Matrix Target", JOptionPane.ERROR_MESSAGE);

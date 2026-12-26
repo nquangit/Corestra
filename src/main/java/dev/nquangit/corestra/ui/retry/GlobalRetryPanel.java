@@ -18,17 +18,22 @@ import dev.nquangit.corestra.ui.component.ChipValues;
 import dev.nquangit.corestra.ui.component.ConditionGroups;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 import dev.nquangit.corestra.ui.component.EmptyStateCard;
+import dev.nquangit.corestra.ui.component.InlineMessage;
+import dev.nquangit.corestra.ui.component.MenuGroup;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.RecordTabs;
 import dev.nquangit.corestra.util.Duplicates;
 import dev.nquangit.corestra.ui.component.RegexEval;
 import dev.nquangit.corestra.ui.component.RegexField;
 import dev.nquangit.corestra.ui.component.RowActions;
+import dev.nquangit.corestra.ui.component.SaveBar;
 import dev.nquangit.corestra.ui.component.Section;
 import dev.nquangit.corestra.ui.component.SegmentedControl;
 import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.component.SwitchBox;
 import dev.nquangit.corestra.ui.component.UiPalette;
+import dev.nquangit.corestra.ui.component.UndoSlot;
+import dev.nquangit.corestra.ui.component.NumberField;
 import dev.nquangit.corestra.ui.component.UnsavedChanges;
 import dev.nquangit.corestra.ui.component.WrapLayout;
 import dev.nquangit.corestra.ui.component.WrappedText;
@@ -67,7 +72,11 @@ public final class GlobalRetryPanel extends JPanel implements UnsavedChanges {
 
     // Top bar
     private final JCheckBox masterEnabled = new SwitchBox("Enable global retry");
-    private final JLabel status = new JLabel(" ");
+
+    // Save bar
+    private final SaveBar saveBar = new SaveBar(this, this::revert, this::save);
+    private final InlineMessage errorMessage = new InlineMessage(UiPalette.Tone.BAD, "", null, null);
+    private final UndoSlot ruleUndo = new UndoSlot();
 
     // Profiles
     private final RecordTabs profileStrip = new RecordTabs("profile");
@@ -146,6 +155,12 @@ public final class GlobalRetryPanel extends JPanel implements UnsavedChanges {
         body.add(EmptyStateCard.create("No retry profiles", "Profiles resend rate-limited (429) and failing (5xx) responses"
                 + " before Session Handler and Auto Trigger see them.", create), EMPTY);
         add(body, BorderLayout.CENTER);
+        errorMessage.setVisible(false);
+        saveBar.refreshWhileShown(this::refreshSaveState);
+        JPanel south = new JPanel(new BorderLayout(0, 4));
+        south.add(errorMessage, BorderLayout.CENTER);
+        south.add(saveBar, BorderLayout.SOUTH);
+        add(south, BorderLayout.SOUTH);
         load(repository.load().retry());
         addHierarchyListener(event -> {
             if ((event.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0 && isShowing()) reloadIfChanged();
@@ -195,26 +210,42 @@ public final class GlobalRetryPanel extends JPanel implements UnsavedChanges {
         return save();
     }
 
+    @Override
+    public boolean confirmLeave() {
+        if (!hasUnsavedChanges()) return true;
+        int choice = ask.applyAsInt("Global Retry has unsaved changes.", new String[]{"Save", "Discard", "Keep editing"});
+        if (choice == 0) return save();
+        if (choice == 1) revert();
+        return choice == 1;
+    }
+
+    private void revert() {
+        load(repository.load().retry());
+    }
+
+    private void refreshSaveState() {
+        if (!hasUnsavedChanges()) {
+            showError("");
+            saveBar.saved("Saved · " + loaded.summary());
+        } else if (errorMessage.isVisible()) saveBar.invalid("Not saved: fix the error above");
+        else saveBar.edited("Not saved: live traffic still uses the saved rules");
+    }
+
+    /** What stopped a save or a switch to another rule or profile; empty = nothing. */
+    private void showError(String text) {
+        errorMessage.setMessage(text);
+        errorMessage.setVisible(!text.isEmpty());
+    }
+
     // ── Layout ──────────────────────────────────────────────────────────────
 
     private JPanel topBar() {
-        JButton save = StyledButton.primary("Save");
-        save.setToolTipText(Tooltips.text("Store the profiles and rules. Nothing is applied before Save: a rule is often briefly"
-                + " incomplete while you edit it, and the whole configuration is validated together."));
-        JButton revert = StyledButton.neutral("Revert");
         JButton defaults = StyledButton.neutral("Load defaults");
-        save.addActionListener(event -> save());
-        revert.addActionListener(event -> {
-            load(repository.load().retry());
-            showStatus("Reverted to the saved configuration.", false);
-        });
+        defaults.setToolTipText("Fill the form with the standard profile and rules; Save keeps them");
         defaults.addActionListener(event -> loadDefaults());
         JPanel bar = new JPanel(new WrapLayout(FlowLayout.LEFT, 6, 0));
         bar.add(masterEnabled);
-        bar.add(save);
-        bar.add(revert);
         bar.add(defaults);
-        bar.add(status);
         return bar;
     }
 
@@ -267,6 +298,14 @@ public final class GlobalRetryPanel extends JPanel implements UnsavedChanges {
         return profiles.stream().map(RetryProfile::name).toList();
     }
 
+    SaveBar saveBar() {
+        return saveBar;
+    }
+
+    UndoSlot ruleUndo() {
+        return ruleUndo;
+    }
+
     /** Whether the "No retry profiles" card is shown (for tests). */
     boolean showsEmptyState() {
         return profiles.isEmpty();
@@ -297,18 +336,19 @@ public final class GlobalRetryPanel extends JPanel implements UnsavedChanges {
         methods.setToolTipText("None selected = any method. Retrying POST/PUT/DELETE can repeat a side effect.");
         budget.setToolTipText("The Burp tool's thread waits meanwhile; unloading the extension releases it.");
         Form coverage = new Form();
-        coverage.row("Name:", inline(profileName, profileEnabled));
-        coverage.row("Tools:", tools);
+        coverage.row("Name", inline(profileName, profileEnabled));
+        coverage.row("Tools", tools);
         coverage.span(scopeOnly);
-        coverage.row("Host regex:", hostPattern);
-        coverage.row("Path regex:", pathPattern);
+        coverage.row("Host regex", hostPattern);
+        coverage.row("Path regex", pathPattern);
         JLabel anyMethod = new JLabel("none selected = any");
         dev.nquangit.corestra.ui.component.ThemeChanges.foreground(anyMethod, () -> UiPalette.muted());
-        coverage.row("Methods:", inline(methods, anyMethod));
+        coverage.row("Methods", inline(methods, anyMethod));
         Form limits = new Form();
-        limits.row("Max retries:", inline(maxRetries, new JLabel("Max total wait (s):"), budget));
-        limits.row("Base delay (ms):", inline(baseDelay, new JLabel("Max per wait (ms):"), maxDelay,
-                new JLabel("Multiplier:"), multiplier));
+        for (JSpinner spinner : List.of(maxRetries, baseDelay, maxDelay, multiplier, budget, ruleDelay, ruleMaxRetries)) NumberField.keepsTyped(spinner);
+        limits.row("Max retries", inline(maxRetries, new JLabel("Max total wait (s)"), budget));
+        limits.row("Base delay (ms)", inline(baseDelay, new JLabel("Max per wait (ms)"), maxDelay,
+                new JLabel("Multiplier"), multiplier));
         limits.span(retryAfter);
         limits.span(cooldown);
         limits.span(new WrappedText("No response at all (timeouts) cannot be retried. Signature blocks, challenges"
@@ -352,9 +392,10 @@ public final class GlobalRetryPanel extends JPanel implements UnsavedChanges {
                     rules.remove(ruleIndex);
                     return Math.min(ruleIndex, rules.size() - 1);
                 }))
-                .clearAll("rules", this::clearAllRules)
+                .add("Clear all rules", this::clearAllRules).group(MenuGroup.DELETE).hiddenWhen(rules::isEmpty)
+                .undo(ruleUndo)
                 .install();
-        JButton addPreset = StyledButton.neutral("Add preset...");
+        JButton addPreset = StyledButton.neutral("Add preset…");
         addPreset.setToolTipText("Insert a ready-made rule below the selected one");
         addPreset.addActionListener(event -> presetMenu().show(addPreset, 0, addPreset.getHeight()));
 
@@ -363,7 +404,8 @@ public final class GlobalRetryPanel extends JPanel implements UnsavedChanges {
         top.add(new JScrollPane(ruleTable), BorderLayout.CENTER);
 
         buildRuleEditor();
-        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, top, ruleEditor);
+        top.setMinimumSize(new Dimension(0, 110)); // two rules stay in sight on a low window, the editor scrolls
+        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, top, scrolled(ruleEditor));
         split.setResizeWeight(0.35);
         split.setBorder(BorderFactory.createEmptyBorder());
         JPanel panel = new JPanel(new BorderLayout());
@@ -378,19 +420,16 @@ public final class GlobalRetryPanel extends JPanel implements UnsavedChanges {
         ownDelay.addItemListener(event -> ruleDelay.setEnabled(ownDelay.isSelected() && ownDelay.isEnabled()));
         ownMaxRetries.addItemListener(event -> ruleMaxRetries.setEnabled(ownMaxRetries.isSelected() && ownMaxRetries.isEnabled()));
         JPanel fields = new JPanel(new WrapLayout(FlowLayout.LEFT, 6, 2));
-        fields.add(new JLabel("Name:")); fields.add(ruleName);
+        fields.add(new JLabel("Name")); fields.add(ruleName);
         fields.add(ruleEnabled);
         fields.add(ruleAction);
         fields.add(ownDelay); fields.add(ruleDelay); fields.add(new JLabel("ms"));
         fields.add(ownMaxRetries); fields.add(ruleMaxRetries);
-        fields.add(new JLabel("Highlight:")); fields.add(ruleHighlight);
+        fields.add(new JLabel("Highlight")); fields.add(ruleHighlight);
 
         conditionGroups.addChangeListener(rows -> refreshExpression());
-        JScrollPane groups = new JScrollPane(conditionGroups);
-        groups.setBorder(BorderFactory.createEmptyBorder());
-        groups.getVerticalScrollBar().setUnitIncrement(16);
         JPanel conditions = new JPanel(new BorderLayout(0, 4));
-        conditions.add(groups, BorderLayout.CENTER);
+        conditions.add(conditionGroups, BorderLayout.CENTER);
         conditions.add(expression, BorderLayout.SOUTH);
 
         ruleEditor.add(Section.of("Selected rule", null, fields), BorderLayout.NORTH);
@@ -406,10 +445,10 @@ public final class GlobalRetryPanel extends JPanel implements UnsavedChanges {
                 + " form (saved or not). Nothing is sent."));
         evaluate.addActionListener(event -> runTest());
         JPanel request = new JPanel(new WrapLayout(FlowLayout.LEFT, 6, 2));
-        request.add(new JLabel("Tool:")); request.add(testTool);
-        request.add(new JLabel("Method:")); request.add(testMethod);
-        request.add(new JLabel("Host:")); request.add(testHost);
-        request.add(new JLabel("Path:")); request.add(testPath);
+        request.add(new JLabel("Tool")); request.add(testTool);
+        request.add(new JLabel("Method")); request.add(testMethod);
+        request.add(new JLabel("Host")); request.add(testHost);
+        request.add(new JLabel("Path")); request.add(testPath);
         request.add(testInScope);
         request.add(evaluate);
         JPanel panel = new JPanel(new BorderLayout(0, 6));
@@ -427,7 +466,6 @@ public final class GlobalRetryPanel extends JPanel implements UnsavedChanges {
         if (hasUnsavedChanges() && ask.applyAsInt("Global Retry has unsaved changes. Loading the defaults replaces them.",
                 new String[]{"Load defaults", "Keep editing"}) != 0) return;
         fill(RetryConfig.defaults());
-        showStatus("Defaults loaded. Press Save to keep them.", false);
     }
 
     /** Shows a stored configuration: the form has no unsaved edits afterwards. */
@@ -450,7 +488,8 @@ public final class GlobalRetryPanel extends JPanel implements UnsavedChanges {
             updating = false;
         }
         selectProfile(profiles.isEmpty() ? -1 : 0);
-        showStatus(config.summary(), false);
+        showError("");
+        refreshSaveState();
     }
 
     /** Validates the form and saves it; returns whether it was saved. */
@@ -463,22 +502,22 @@ public final class GlobalRetryPanel extends JPanel implements UnsavedChanges {
                         + " Saving replaces them with yours.", new String[]{"Save mine", "Use the saved rules", "Cancel"});
                 if (choice == 1) {
                     load(stored);
-                    showStatus("Showing the saved rules. Your edits were dropped.", false);
                     return true;
                 }
-                if (choice != 0) {
-                    showStatus("Not saved: your edits are still here.", true);
-                    return false;
-                }
+                if (choice != 0) return false;
             }
             repository.save(repository.load().withRetry(config));
             loaded = config;
-            showStatus("Saved. " + config.summary(), false);
+            refreshSaveState();
             return true;
-        } catch (RuntimeException exception) { // an invalid form, or a store that failed: still unsaved
-            showStatus(message(exception), true);
-            return false;
+        } catch (IllegalArgumentException invalid) {
+            tabs.setSelectedIndex(tryCommitRule() ? 1 : 0); // the tab holding the error
+            showError(message(invalid));
+        } catch (RuntimeException failed) {
+            showError("The project store refused the change: " + message(failed) + " Save tries again.");
         }
+        refreshSaveState();
+        return false;
     }
 
     /** Commits the open editors and returns the configuration shown in the form. */
@@ -530,6 +569,7 @@ public final class GlobalRetryPanel extends JPanel implements UnsavedChanges {
             return;
         }
         profileIndex = index;
+        ruleUndo.clear(); // its rules belong to the profile left
         updating = true;
         try {
             profileStrip.setSelectedIndex(index);
@@ -544,12 +584,12 @@ public final class GlobalRetryPanel extends JPanel implements UnsavedChanges {
                 hostPattern.setText(profile.hostPattern());
                 pathPattern.setText(profile.pathPattern());
                 methods.setValues(profile.methods());
-                maxRetries.setValue(profile.maxRetries());
-                baseDelay.setValue(profile.baseDelayMillis());
-                maxDelay.setValue(profile.maxDelayMillis());
-                multiplier.setValue(profile.backoffMultiplier());
+                UnsavedChanges.show(maxRetries, profile.maxRetries());
+                UnsavedChanges.show(baseDelay, profile.baseDelayMillis());
+                UnsavedChanges.show(maxDelay, profile.maxDelayMillis());
+                UnsavedChanges.show(multiplier, profile.backoffMultiplier());
                 retryAfter.setSelected(profile.respectRetryAfter());
-                budget.setValue(profile.maxTotalWaitSeconds());
+                UnsavedChanges.show(budget, profile.maxTotalWaitSeconds());
                 cooldown.setSelected(profile.hostCooldown());
                 rules.addAll(profile.rules());
             }
@@ -583,10 +623,10 @@ public final class GlobalRetryPanel extends JPanel implements UnsavedChanges {
             ruleEnabled.setSelected(rule != null && rule.enabled());
             ruleAction.setSelected(rule == null ? RetryRule.Action.RETRY : rule.action());
             ownDelay.setSelected(rule != null && rule.delayMillis() != null);
-            ruleDelay.setValue(rule == null || rule.delayMillis() == null ? 1_000L : rule.delayMillis());
+            UnsavedChanges.show(ruleDelay, rule == null || rule.delayMillis() == null ? (Object) 1_000L : rule.delayMillis());
             ruleDelay.setEnabled(ownDelay.isSelected() && rule != null);
             ownMaxRetries.setSelected(rule != null && rule.maxRetries() != null);
-            ruleMaxRetries.setValue(rule == null || rule.maxRetries() == null ? 3 : rule.maxRetries());
+            UnsavedChanges.show(ruleMaxRetries, rule == null || rule.maxRetries() == null ? (Object) 3 : rule.maxRetries());
             ruleMaxRetries.setEnabled(ownMaxRetries.isSelected() && rule != null);
             ruleHighlight.setSelectedItem(rule == null ? RetryRule.Highlight.NONE : rule.highlight());
             conditionGroups.setRows(rule == null ? List.of()
@@ -600,9 +640,10 @@ public final class GlobalRetryPanel extends JPanel implements UnsavedChanges {
     private boolean tryCommit() {
         try {
             commitProfile();
+            showError("");
             return true;
         } catch (IllegalArgumentException exception) {
-            showStatus(message(exception), true);
+            showError(message(exception));
             return false;
         }
     }
@@ -610,9 +651,10 @@ public final class GlobalRetryPanel extends JPanel implements UnsavedChanges {
     private boolean tryCommitRule() {
         try {
             commitRule();
+            showError("");
             return true;
         } catch (IllegalArgumentException exception) {
-            showStatus(message(exception), true);
+            showError(message(exception));
             return false;
         }
     }
@@ -624,11 +666,11 @@ public final class GlobalRetryPanel extends JPanel implements UnsavedChanges {
     private void commitProfile() {
         commitRule();
         if (profileIndex < 0 || profileIndex >= profiles.size()) return;
-        try {
-            for (JSpinner spinner : profileSpinners()) spinner.commitEdit();
-        } catch (java.text.ParseException exception) {
-            throw new IllegalArgumentException("Check the numeric waiting fields");
-        }
+        NumberField.commit(maxRetries, "Max retries");
+        NumberField.commit(budget, "Max total wait (s)");
+        NumberField.commit(baseDelay, "Base delay (ms)");
+        NumberField.commit(maxDelay, "Max per wait (ms)");
+        NumberField.commit(multiplier, "Multiplier");
         profiles.set(profileIndex, formProfile(rules));
         updating = true;
         try {
@@ -652,12 +694,8 @@ public final class GlobalRetryPanel extends JPanel implements UnsavedChanges {
 
     private void commitRule() {
         if (ruleIndex < 0 || ruleIndex >= rules.size()) return;
-        try {
-            ruleDelay.commitEdit();
-            ruleMaxRetries.commitEdit();
-        } catch (java.text.ParseException exception) {
-            throw new IllegalArgumentException("Check the rule's delay and max retries");
-        }
+        NumberField.commit(ruleDelay, "Rule delay (ms)");
+        NumberField.commit(ruleMaxRetries, "Rule max retries");
         rules.set(ruleIndex, formRule());
         ruleTableModel.fireTableRowsUpdated(ruleIndex, ruleIndex);
     }
@@ -718,11 +756,24 @@ public final class GlobalRetryPanel extends JPanel implements UnsavedChanges {
             updating = false;
         }
         selectProfile(Math.min(target, profiles.size() - 1));
+        refreshSaveState();
     }
 
     private void mutateRules(java.util.function.IntSupplier change) {
         if (profileIndex < 0 || !tryCommitRule()) return;
+        List<RetryRule> before = List.copyOf(rules);
         int target = change.getAsInt();
+        offerUndo(before);
+        showRules(target);
+    }
+
+    /** Undo: refused while the open rule is invalid, and then offered again. */
+    private void mutateRules(List<RetryRule> removedFrom, java.util.function.IntSupplier change) {
+        if (tryCommitRule()) showRules(change.getAsInt());
+        else offerUndo(removedFrom);
+    }
+
+    private void showRules(int target) {
         ruleIndex = -1;
         updating = true;
         try {
@@ -731,6 +782,20 @@ public final class GlobalRetryPanel extends JPanel implements UnsavedChanges {
             updating = false;
         }
         selectRule(Math.min(target, rules.size() - 1));
+        refreshSaveState();
+    }
+
+    /** Rules missing from the list now can be put back at their place; any other change forgets an older removal. */
+    private void offerUndo(List<RetryRule> before) {
+        java.util.Set<String> kept = new java.util.HashSet<>(rules.stream().map(RetryRule::id).toList());
+        List<RetryRule> removed = before.stream().filter(rule -> !kept.contains(rule.id())).toList();
+        ruleUndo.clear();
+        if (removed.isEmpty()) return;
+        ruleUndo.offer(ruleTable, "Deleted " + (removed.size() == 1 ? "rule \"" + removed.getFirst().name() + "\"" : removed.size() + " rules"),
+                () -> mutateRules(before, () -> {
+                    for (RetryRule rule : removed) rules.add(Math.min(before.indexOf(rule), rules.size()), rule);
+                    return rules.indexOf(removed.getFirst());
+                }));
     }
 
     private void runTest() {
@@ -783,11 +848,6 @@ public final class GlobalRetryPanel extends JPanel implements UnsavedChanges {
             child.setEnabled(enabled);
             if (child instanceof Container nested) setEnabledDeep(nested, enabled);
         }
-    }
-
-    private void showStatus(String text, boolean error) {
-        status.setText(text);
-        status.setForeground(error ? UiPalette.Tone.BAD.foreground() : UiPalette.text());
     }
 
     private static String message(RuntimeException exception) {

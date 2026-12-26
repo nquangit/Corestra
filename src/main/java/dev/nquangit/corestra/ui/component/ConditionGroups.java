@@ -150,7 +150,7 @@ public final class ConditionGroups<R> extends JPanel implements Scrollable {
         removeAll();
         if (caption != null && !caption.isBlank()) {
             JLabel c = new JLabel(caption);
-            c.setForeground(KitColors.muted());
+            ThemeChanges.foreground(c, KitColors::muted);
             c.setBorder(BorderFactory.createEmptyBorder(0, 2, 4, 0));
             add(left(c));
         }
@@ -201,7 +201,7 @@ public final class ConditionGroups<R> extends JPanel implements Scrollable {
 
         JPanel header = row(new BorderLayout());
         JLabel title = new JLabel("Group " + (gi + 1));
-        title.setForeground(KitColors.muted());
+        ThemeChanges.foreground(title, KitColors::muted);
         Font f = UIManager.getFont("Label.font");
         if (f != null) title.setFont(f.deriveFont(Math.max(10f, f.getSize2D() - 1f)));
         header.add(title, BorderLayout.WEST);
@@ -215,7 +215,7 @@ public final class ConditionGroups<R> extends JPanel implements Scrollable {
             JPanel line = row(new BorderLayout(6, 0));
             line.setBorder(BorderFactory.createEmptyBorder(2, 0, 2, 0));
             JLabel and = new JLabel(ri == 0 ? "" : "AND", SwingConstants.LEFT);
-            and.setForeground(KitColors.muted());
+            ThemeChanges.foreground(and, KitColors::muted);
             if (f != null) and.setFont(f.deriveFont(Font.BOLD, Math.max(9f, f.getSize2D() - 2f)));
             and.setPreferredSize(new Dimension(34, and.getPreferredSize().height));
             line.add(and, BorderLayout.WEST);
@@ -256,7 +256,7 @@ public final class ConditionGroups<R> extends JPanel implements Scrollable {
 
     private JComponent orSeparator() {
         JLabel or = new JLabel("OR", SwingConstants.CENTER);
-        or.setForeground(KitColors.muted());
+        ThemeChanges.foreground(or, KitColors::muted);
         Font f = UIManager.getFont("Label.font");
         if (f != null) or.setFont(f.deriveFont(Font.BOLD, Math.max(9f, f.getSize2D() - 2f)));
         or.setBorder(BorderFactory.createEmptyBorder(1, 0, 1, 0));

@@ -81,7 +81,7 @@ class StepTargetPanelTest {
 
             panel.form.nameField.setText(" ");
             assertFalse(panel.form.commit());
-            assertEquals("Name is required.", panel.form.stateLine.getText());
+            assertEquals("Not saved: Name is required.", panel.form.stateLine.getText());
             assertFalse(step(0).targetRule().name().isBlank(), "the last saved rule stays");
         });
     }
@@ -96,8 +96,8 @@ class StepTargetPanelTest {
             panel.form.connectField.setText("https://typed.example");
             controller.setSelectedStep(step(0));
             panel.form.commit();
-            assertEquals(first, step(1).targetRule(), "step 2 untouched");
-            assertEquals(first.connectTo(), step(0).targetRule().connectTo(), "the form reloaded step 1 before saving");
+            assertEquals("https://typed.example", step(1).targetRule().connectTo(), "saved where it was typed");
+            assertEquals(first, step(0).targetRule(), "step 1 untouched");
         });
     }
 

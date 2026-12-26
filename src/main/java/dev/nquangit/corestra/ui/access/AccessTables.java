@@ -1,38 +1,60 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.ChooserPopup;
+import dev.nquangit.corestra.ui.component.Drawer;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 import dev.nquangit.corestra.ui.component.EnumLabels;
+import dev.nquangit.corestra.ui.component.FilterField;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.PathText;
+import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.component.Tooltips;
+import dev.nquangit.corestra.ui.component.UndoSlot;
 
 import javax.swing.DefaultCellEditor;
+import javax.swing.JButton;
 import javax.swing.JComboBox;
+import javax.swing.JComponent;
+import javax.swing.JLabel;
 import javax.swing.JOptionPane;
+import javax.swing.JPanel;
 import javax.swing.JTable;
+import javax.swing.RowFilter;
+import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.table.TableCellEditor;
+import javax.swing.table.TableColumn;
 import javax.swing.table.TableModel;
+import javax.swing.table.TableRowSorter;
 import javax.swing.text.JTextComponent;
 
+import java.awt.CardLayout;
 import java.awt.Color;
 import java.awt.Component;
+import java.awt.FlowLayout;
 import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Insets;
+import java.awt.event.HierarchyEvent;
+import java.awt.event.HierarchyListener;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 /** Table helpers shared by the Authentication / Access editors: empty hints, safe inline editing, readable labels. */
 public final class AccessTables {
+    private static final String FILTER = "corestra.access.filter";
+    private static final String FILTERED_OUT = "corestra.access.filteredOut";
+
     private AccessTables() {
     }
 
@@ -104,11 +126,123 @@ public final class AccessTables {
         };
     }
 
+    /**
+     * The filter of a list that can reach {@link FilterField#FROM} rows, over the text of its shown columns; hidden while
+     * the list is short. {@link #selectId} clears it when the wanted row is filtered out.
+     */
+    static FilterField filter(JTable table, JComponent scope, String placeholder) {
+        TableRowSorter<TableModel> sorter = new TableRowSorter<>(table.getModel()) {
+            @Override public boolean isSortable(int column) { return false; } // the stored order means something
+        };
+        sorter.setSortsOnUpdates(true); // a renamed row is filtered by its new name
+        FilterField[] field = new FilterField[1];
+        Runnable count = () -> {
+            int total = table.getModel().getRowCount();
+            field[0].setCount(table.getRowCount(), total);
+            field[0].setVisible(total >= FilterField.FROM || !field[0].filter().isEmpty());
+            if (table.getClientProperty(FILTERED_OUT) instanceof Runnable cards) cards.run();
+        };
+        field[0] = new FilterField(placeholder, scope, text -> {
+            sorter.setRowFilter(text.isEmpty() ? null : new RowFilter<>() {
+                @Override public boolean include(Entry<? extends TableModel, ? extends Integer> entry) {
+                    for (int view = 0; view < table.getColumnCount(); view++) {
+                        Object value = entry.getValue(table.convertColumnIndexToModel(view));
+                        if (!(value instanceof Boolean) && EnumLabels.label(value).toLowerCase(Locale.ROOT).contains(text)) return true;
+                    }
+                    return false;
+                }
+            });
+            count.run();
+        });
+        table.setRowSorter(sorter);
+        table.putClientProperty(FILTER, field[0]);
+        table.getModel().addTableModelListener(event -> SwingUtilities.invokeLater(count)); // after the table's own update
+        count.run();
+        return field[0];
+    }
+
+    /** {@code rows} (the table with its empty hint), replaced by "17 hidden by the filter" and a way back when nothing matches. */
+    static JComponent filteredRows(JTable table, JComponent rows) {
+        FilterField field = (FilterField) table.getClientProperty(FILTER);
+        JLabel hidden = new JLabel();
+        CardLayout cards = new CardLayout();
+        JPanel area = new JPanel(cards);
+        area.add(rows, "rows");
+        area.add(filteredOut(hidden, field), "filteredOut");
+        table.putClientProperty(FILTERED_OUT, (Runnable) () -> {
+            int total = table.getModel().getRowCount();
+            hidden.setText(total + " hidden by the filter");
+            cards.show(area, total > 0 && table.getRowCount() == 0 ? "filteredOut" : "rows");
+        });
+        return area;
+    }
+
+    /** What a list shows when its filter matches nothing. */
+    static JPanel filteredOut(JLabel hidden, FilterField field) {
+        JButton showAll = StyledButton.neutral("Show all");
+        showAll.addActionListener(event -> field.setText(""));
+        JPanel panel = new JPanel(new FlowLayout(FlowLayout.CENTER, 8, 12));
+        panel.add(hidden);
+        panel.add(showAll);
+        return panel;
+    }
+
+    /**
+     * Removes the selected rows of a form table at once; {@code slot} puts them back where they were.
+     * {@code nameColumn} (model) names a single removed row, {@code what} is its kind ("rule").
+     */
+    static void removeSelected(JTable table, UndoSlot slot, String what, int nameColumn) {
+        commit(table);
+        DefaultTableModel model = (DefaultTableModel) table.getModel();
+        int[] rows = IntStream.of(table.getSelectedRows()).map(table::convertRowIndexToModel).sorted().toArray();
+        if (rows.length == 0) return;
+        List<Object[]> removed = IntStream.of(rows).mapToObj(row -> IntStream.range(0, model.getColumnCount())
+                .mapToObj(column -> model.getValueAt(row, column)).toArray()).toList();
+        for (int i = rows.length - 1; i >= 0; i--) model.removeRow(rows[i]);
+        String name = EnumLabels.label(removed.getFirst()[nameColumn]).strip();
+        slot.offer(table, "Removed " + (rows.length > 1 ? rows.length + " " + what + "s"
+                : what + (name.isEmpty() ? "" : " \"" + ChooserPopup.clip(name, 40) + "\"")), () -> {
+            commit(table); // a cell still open belongs to the row it was opened on
+            for (int i = 0; i < rows.length; i++) model.insertRow(Math.min(rows[i], model.getRowCount()), removed.get(i));
+        });
+        // Undo changes this form only: once its drawer is closed or hidden (and saved) it would do nothing the user can see.
+        table.addHierarchyListener(new HierarchyListener() {
+            @Override public void hierarchyChanged(HierarchyEvent event) {
+                if ((event.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) == 0 || table.isShowing()) return;
+                if (!leavesForm(table, event.getChanged())) return; // another section of the same drawer
+                table.removeHierarchyListener(this);
+                slot.clear();
+            }
+        });
+    }
+
+    /** Whether hiding or removing {@code changed} takes the whole form of {@code table} off the screen, not just one page of it. */
+    static boolean leavesForm(Component table, Component changed) {
+        Component frame = Drawer.frameOf(table);
+        return frame == null || SwingUtilities.isDescendingFrom(frame, changed);
+    }
+
+    /** Preferred widths of the shown columns, in order; the "Enabled" switch column keeps room for the row's "⋯" beside it. */
+    static void widths(JTable table, int... widths) {
+        for (int view = 0; view < widths.length; view++) {
+            TableColumn column = table.getColumnModel().getColumn(view);
+            column.setPreferredWidth(widths[view]);
+            if ("Enabled".equals(column.getHeaderValue())) {
+                column.setMinWidth(widths[view]);
+                column.setMaxWidth(widths[view]);
+            }
+        }
+    }
+
     /** Selects and scrolls to the row whose (possibly hidden) model column {@code idColumn} equals {@code id}. */
     static void selectId(JTable table, int idColumn, String id) {
         for (int row = 0; row < table.getModel().getRowCount(); row++) {
             if (id.equals(table.getModel().getValueAt(row, idColumn))) {
                 int view = table.convertRowIndexToView(row);
+                if (view < 0 && table.getClientProperty(FILTER) instanceof FilterField filter) {
+                    filter.setText("");
+                    view = table.convertRowIndexToView(row);
+                }
                 if (view >= 0) {
                     table.setRowSelectionInterval(view, view);
                     table.scrollRectToVisible(table.getCellRect(view, 0, true));

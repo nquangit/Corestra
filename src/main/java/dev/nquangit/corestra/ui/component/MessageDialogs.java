@@ -41,16 +41,13 @@ public final class MessageDialogs {
         JOptionPane.showMessageDialog(parent, fit(message), title, messageType);
     }
 
-    public static int showConfirmDialog(Component parent, Object message) {
-        return JOptionPane.showConfirmDialog(parent, fit(message));
-    }
-
-    public static int showConfirmDialog(Component parent, Object message, String title, int optionType) {
-        return JOptionPane.showConfirmDialog(parent, fit(message), title, optionType);
-    }
-
-    public static int showConfirmDialog(Component parent, Object message, String title, int optionType, int messageType) {
-        return JOptionPane.showConfirmDialog(parent, fit(message), title, optionType, messageType);
+    /**
+     * Asks before something that cannot be taken back. {@code verb} is the button that does it ("Delete 3 rows"),
+     * {@code keep} the one that leaves everything as it is; Enter, Esc and ✕ mean {@code keep}. True = go ahead.
+     */
+    public static boolean confirm(Component parent, Object message, String title, String verb, String keep) {
+        return showOptionDialog(parent, message, title, JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null,
+                new Object[]{verb, keep}, keep) == 0;
     }
 
     public static int showOptionDialog(Component parent, Object message, String title, int optionType, int messageType,
@@ -106,6 +103,7 @@ public final class MessageDialogs {
     /** A message as JOptionPane would show it, with long or many-line text wrapped (and scrolled when tall). */
     static Object fit(Object message) {
         if (message instanceof Object[] parts) return Arrays.stream(parts).map(MessageDialogs::fit).toArray();
+        if (message instanceof JComponent content) UiPolish.apply(content); // tables look as they do on screen
         if (!(message instanceof String text) || !needsWrap(text)) return message;
         WrappedText wrapped = new WrappedText(text, WIDTH);
         if (wrapped.getPreferredSize().height <= MAX_HEIGHT) return wrapped;

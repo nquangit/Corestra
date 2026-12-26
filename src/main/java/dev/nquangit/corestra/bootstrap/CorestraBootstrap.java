@@ -403,6 +403,9 @@ public final class CorestraBootstrap {
         accessUiController.setLinkedSessionNames(authProfileId -> sessionManager.profiles().stream()
                 .filter(profile -> profile.enabled() && authProfileId.equals(profile.linkedAuthProfileId()))
                 .map(dev.nquangit.corestra.session.SessionProfile::displayName).toList());
+        accessUiController.setSessionFlowUsers(flowId -> sessionManager.profiles().stream()
+                .filter(profile -> !profile.linkedMode() && flowId.equals(profile.authConfig().mainAuthFlowId()))
+                .map(profile -> "Session profile \"" + profile.name() + "\" (login)").toList());
         // Archiving changes no Session profile: matching, lists and pickers read the flag through its Auth Profile.
         accessUiController.setArchiveListener(() -> {
             sessionManager.archiveChanged();
@@ -859,7 +862,8 @@ public final class CorestraBootstrap {
                 var type = failed.failureType();
                 failure = type == dev.nquangit.corestra.flow.execution.ExecutionFailureType.UNKNOWN ? null : type.name();
             }
-            log.log(CorestraLog.Level.ERROR, area, result.flowName(), result.failureMessage(), CorestraLog.details(
+            boolean stoppedByUser = "Run stopped".equals(result.failureMessage()); // FlowEngine, after Stop
+            log.log(stoppedByUser ? CorestraLog.Level.INFO : CorestraLog.Level.ERROR, area, result.flowName(), result.failureMessage(), CorestraLog.details(
                     "run", result.finalContext().map(context -> context.runId()).orElse(null),
                     "step", step, "status", status, "failure", failure));
         };

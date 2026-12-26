@@ -1,5 +1,7 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import dev.nquangit.corestra.auth.AuthProvider;
+import dev.nquangit.corestra.flow.control.StepActionType;
 import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import burp.api.montoya.MontoyaApi;
@@ -19,6 +21,7 @@ import dev.nquangit.corestra.persistence.ProjectSettingsRepository;
 import dev.nquangit.corestra.ui.component.ChooserPopup;
 import dev.nquangit.corestra.ui.component.InlineEditor;
 import dev.nquangit.corestra.ui.component.MenuGroup;
+import dev.nquangit.corestra.ui.component.Toast;
 import dev.nquangit.corestra.ui.component.UiTheme;
 import dev.nquangit.corestra.util.Duplicates;
 
@@ -200,7 +203,7 @@ public final class FlowTabsPanel extends JTabbedPane {
         this.settingsRepo = new ProjectSettingsRepository(api.persistence());
         this.selectorOnly = host != null;
         this.host = host != null ? host : new FlowiseHost();
-        if (selectorOnly) setTabLayoutPolicy(JTabbedPane.SCROLL_TAB_LAYOUT); // one row, never wraps
+        setTabLayoutPolicy(JTabbedPane.SCROLL_TAB_LAYOUT); // one row, never wraps
 
         // Small insets → visible gap between adjacent coloured boxes.
         putClientProperty("JTabbedPane.tabInsets", new Insets(3, 4, 3, 4));
@@ -902,29 +905,47 @@ public final class FlowTabsPanel extends JTabbedPane {
     }
 
     private void deleteFlow(FlowDefinition flow) {
-        int confirm = MessageDialogs.showConfirmDialog(
-                this, "Delete flow \"" + flow.name() + "\"?", "Delete Flow",
-                JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
-        if (confirm == JOptionPane.YES_OPTION) controller.removeFlow(flow);
+        List<String> users = usersOf(flow.id());
+        String message = "Delete flow \"" + flow.name() + "\" and its " + flow.steps().size()
+                + (flow.steps().size() == 1 ? " step?" : " steps?") + (users.isEmpty() ? "" : "\n\nStops working without it:\n• " + String.join("\n• ", users));
+        if (MessageDialogs.confirm(this, message, "Delete flow", "Delete flow", "Keep")) controller.removeFlow(flow);
+    }
+
+    /** What runs this flow by id: other flows, Auth Providers, standalone Session profiles, Matrix setup and teardown. Access targets keep their own copy; what is off is left out. */
+    List<String> usersOf(String flowId) {
+        List<String> users = new ArrayList<>();
+        for (FlowDefinition other : controller.flows()) {
+            if (other.id().equals(flowId)) continue;
+            boolean runs = java.util.stream.Stream.concat(other.rules().sharedConditionActionRules().stream(),
+                            other.steps().stream().flatMap(step -> step.conditionActionRules().stream()))
+                    .filter(rule -> rule.enabled()).flatMap(rule -> rule.actions().stream())
+                    .anyMatch(action -> action.enabled() && action.type() == StepActionType.TRIGGER_FLOW && flowId.equals(action.parameters().get("flowId")));
+            if (runs) users.add("Flow \"" + other.name() + "\"");
+        }
+        if (accessController == null) return users;
+        for (AuthProvider provider : accessController.authProviders()) {
+            if (!provider.enabled()) continue;
+            List<String> jobs = new ArrayList<>();
+            if (flowId.equals(provider.loginFlowId())) jobs.add("login");
+            if (flowId.equals(provider.refreshFlowId())) jobs.add("refresh");
+            if (flowId.equals(provider.validateFlowId())) jobs.add("validate");
+            if (flowId.equals(provider.keepAlive().flowId())) jobs.add("keep-alive");
+            if (!jobs.isEmpty()) users.add("Auth Provider \"" + provider.name() + "\" (" + String.join(", ", jobs) + ")");
+        }
+        users.addAll(accessController.sessionFlowUsers(flowId));
+        List<String> rows = accessController.testCases().stream().filter(row -> row.enabled()
+                        && (row.setup().mode() == dev.nquangit.corestra.access.matrix.SetupMode.RUN_SETUP_FLOW && flowId.equals(row.setup().setupFlowId())
+                        || row.teardown().mode() != dev.nquangit.corestra.access.teardown.TeardownMode.NONE && flowId.equals(row.teardown().teardownFlowId())))
+                .map(row -> row.name()).toList();
+        if (!rows.isEmpty()) users.add((rows.size() == 1 ? "1 Matrix row" : rows.size() + " Matrix rows") + " (setup or teardown): "
+                + String.join(", ", rows.subList(0, Math.min(3, rows.size()))) + (rows.size() > 3 ? ", …" : ""));
+        return users;
     }
 
     private void addFlowAsAccessTarget(FlowDefinition flow) {
-        int confirm = MessageDialogs.showConfirmDialog(
-                this,
-                "Create a disabled Access flow target from \"" + flow.name() + "\"?\nNo HTTP request will be sent.",
-                "Add Flow as Access Target",
-                JOptionPane.OK_CANCEL_OPTION,
-                JOptionPane.QUESTION_MESSAGE);
-        if (confirm != JOptionPane.OK_OPTION) {
-            return;
-        }
         try {
             AccessFlowTarget target = accessController.createFlowTargetFromFlow(flow, "", List.of());
-            MessageDialogs.showMessageDialog(
-                    this,
-                    "Created disabled Access flow target:\n" + target.name(),
-                    "Flow Target Created",
-                    JOptionPane.INFORMATION_MESSAGE);
+            Toast.success(this, "Created Access flow target \"" + target.name() + "\" (off): Access Testing > Flow Targets");
         } catch (RuntimeException exception) {
             MessageDialogs.showMessageDialog(this, exception.getMessage(),
                     "Flow Target", JOptionPane.ERROR_MESSAGE);
@@ -944,11 +965,7 @@ public final class FlowTabsPanel extends JTabbedPane {
                     form.authProfileId(),
                     form.dataProfileId(),
                     form.expected());
-            MessageDialogs.showMessageDialog(
-                    this,
-                    "Created disabled Matrix row from flow target:\n" + target.name(),
-                    "Matrix Target Created",
-                    JOptionPane.INFORMATION_MESSAGE);
+            Toast.success(this, "Created Matrix row for \"" + target.name() + "\" (off): Access Testing > Matrix");
         } catch (RuntimeException exception) {
             MessageDialogs.showMessageDialog(this, exception.getMessage(),
                     "Matrix Target", JOptionPane.ERROR_MESSAGE);
@@ -956,22 +973,9 @@ public final class FlowTabsPanel extends JTabbedPane {
     }
 
     private void createTemplatesFromFlowSteps(FlowDefinition flow) {
-        int confirm = MessageDialogs.showConfirmDialog(
-                this,
-                "Create disabled Access Templates from enabled steps in \"" + flow.name() + "\"?\nNo HTTP request will be sent.",
-                "Create Templates from Flow Steps",
-                JOptionPane.OK_CANCEL_OPTION,
-                JOptionPane.QUESTION_MESSAGE);
-        if (confirm != JOptionPane.OK_OPTION) {
-            return;
-        }
         try {
             List<?> saved = accessController.createTemplatesFromFlowSteps(flow);
-            MessageDialogs.showMessageDialog(
-                    this,
-                    "Created or reused " + saved.size() + " Access Templates.",
-                    "Templates Created",
-                    JOptionPane.INFORMATION_MESSAGE);
+            Toast.success(this, "Created or reused " + saved.size() + " Access Templates (new ones are off): Access Testing > Templates");
         } catch (RuntimeException exception) {
             MessageDialogs.showMessageDialog(this, exception.getMessage(),
                     "Create Templates", JOptionPane.ERROR_MESSAGE);

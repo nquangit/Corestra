@@ -11,7 +11,9 @@ import dev.nquangit.corestra.auth.AuthProfile;
 import dev.nquangit.corestra.intel.access.AccessInsight;
 import dev.nquangit.corestra.intel.access.IdentifierOccurrence;
 import dev.nquangit.corestra.ui.component.RowActions;
+import dev.nquangit.corestra.ui.component.StatusPill;
 import dev.nquangit.corestra.ui.component.StyledButton;
+import dev.nquangit.corestra.ui.component.UiPalette;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
@@ -64,11 +66,22 @@ final class TemplateInsightsDialog extends JPanel {
             public boolean isCellEditable(int row, int column) {
                 return false;
             }
+
+            @Override
+            public Class<?> getColumnClass(int column) {
+                return column == 0 ? Integer.class : Object.class;
+            }
         };
-        table = new JTable(model);
+        table = AccessTables.table(model, null);
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        AccessTables.widths(table, 45, 75, 160, 120, 85, 330, 60);
         table.getColumnModel().getColumn(0).setMaxWidth(50);
-        table.getColumnModel().getColumn(1).setMaxWidth(70);
+        table.getColumnModel().getColumn(1).setMaxWidth(80);
+        table.getColumnModel().getColumn(1).setCellRenderer(StatusPill.renderer(level -> level == AccessInsight.RiskLevel.HIGH
+                ? UiPalette.Tone.BAD : level == AccessInsight.RiskLevel.MEDIUM ? UiPalette.Tone.WARN : UiPalette.Tone.MUTED, EnumLabels::label));
+        table.getColumnModel().getColumn(2).setCellRenderer(AccessTables.cutText(false));
+        table.getColumnModel().getColumn(5).setCellRenderer(AccessTables.cutText(false));
+        table.getColumnModel().getColumn(6).setMaxWidth(70);
         table.getSelectionModel().addListSelectionListener(event -> {
             if (!event.getValueIsAdjusting()) {
                 showDetails();
@@ -78,7 +91,7 @@ final class TemplateInsightsDialog extends JPanel {
         details.setLineWrap(true);
         details.setWrapStyleWord(true);
 
-        applyOperation.setToolTipText("Store the inferred READ_ONLY/STATE_CHANGING/CONSUMABLE type on the template");
+        applyOperation.setToolTipText("Store the inferred type (read only, state changing or consumable) on the template");
         applyOperation.addActionListener(event -> selected().ifPresent(this::applyOperation));
         parameterize.setToolTipText(Tooltips.text("Replace literal object ids with {{data.*}} placeholders and save the originals"
                 + " in a Data Profile owned by the actor you choose"));
@@ -169,9 +182,9 @@ final class TemplateInsightsDialog extends JPanel {
     static String describe(AccessInsight insight) {
         StringBuilder text = new StringBuilder();
         text.append(insight.templateName()).append(" — risk ").append(insight.score()).append(" (")
-                .append(insight.level()).append(")\n\nWhy:\n");
+                .append(EnumLabels.label(insight.level())).append(")\n\nWhy:\n");
         insight.reasons().forEach(reason -> text.append("  ").append(reason).append('\n'));
-        text.append("\nInferred operation: ").append(insight.operation().metadata().operationType())
+        text.append("\nInferred operation: ").append(EnumLabels.label(insight.operation().metadata().operationType()))
                 .append(insight.operationDiffers() ? " (differs from the template; Apply to store it)" : "")
                 .append('\n');
         insight.operation().reasons().forEach(reason -> text.append("  - ").append(reason).append('\n'));
@@ -227,7 +240,7 @@ final class TemplateInsightsDialog extends JPanel {
                 profile -> profile.name() + (profile.role().isBlank() ? "" : " (" + profile.role() + ")")), null, "");
         owner.setToolTipText("The actor who captured these objects");
         JComboBox<AccessUi.Option> data = AccessUi.combo(AccessUi.dataProfileOptions(controller),
-                "<New Data Profile>", "");
+                "New Data Profile", "");
         JTextArea values = new JTextArea(insight.literalIdentifiers().stream()
                 .map(identifier -> "{{data." + identifier.name() + "}} = " + identifier.value())
                 .collect(Collectors.joining("\n")));

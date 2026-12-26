@@ -203,10 +203,14 @@ public final class Drawer {
          * it aside on the rail, and ✕ or Close asks {@code question} first. Set the body before this.
          */
         public Spec draft(String key, BooleanSupplier dirty, String question) {
+            return draft(key, dirty, question, "Discard", "Keep editing");
+        }
+
+        /** {@link #draft(String, BooleanSupplier, String)} with buttons that say what closing does and what stays. */
+        public Spec draft(String key, BooleanSupplier dirty, String question, String close, String keep) {
             draftQuestion = question;
             return key(key).dirty(dirty).onCloseRequest(() -> !dirty.getAsBoolean()
-                    || MessageDialogs.showConfirmDialog(body, question, title, javax.swing.JOptionPane.YES_NO_OPTION,
-                    javax.swing.JOptionPane.WARNING_MESSAGE) == javax.swing.JOptionPane.YES_OPTION);
+                    || MessageDialogs.confirm(body, question, title, close, keep));
         }
 
         /** Runs once after the drawer closed. */
@@ -459,7 +463,8 @@ public final class Drawer {
         }
 
         boolean mayClose() {
-            return spec.onCloseRequest == null || spec.onCloseRequest.getAsBoolean();
+            if (spec.onCloseRequest != null) return spec.onCloseRequest.getAsBoolean();
+            return unsaved(panel).stream().allMatch(UnsavedChanges::confirmLeave);
         }
 
         /** Called once the drawer left the screen. */
@@ -539,6 +544,11 @@ public final class Drawer {
         }
     }
 
+    /** The drawer frame {@code content} is shown in, or null outside a drawer. */
+    public static Component frameOf(Component content) {
+        return SwingUtilities.getAncestorOfClass(Panel.class, content);
+    }
+
     /** Drawer chrome: header, optional nav, body, footer. */
     static final class Panel extends JPanel {
         private final JPanel cards = new JPanel(new CardLayout());
@@ -549,7 +559,9 @@ public final class Drawer {
         private final IconButton stash;
         private final Grip grip;
         /** Shown while content implementing {@link UnsavedChanges} holds an edit (polled only while on screen). */
-        private final StatusPill notSaved = new StatusPill("Not saved", UiPalette.Tone.WARN);
+        private final StatusPill notSaved = new StatusPill("Not saved", UiPalette.Tone.WARN) {
+            @Override public Dimension getMinimumSize() { return getPreferredSize(); } // a long title is cut, not this
+        };
         private final javax.swing.Timer saveState = new javax.swing.Timer(500, e -> {
             if (isShowing()) refreshSaveState();
         });
@@ -590,6 +602,8 @@ public final class Drawer {
             }
             Font base = UIManager.getFont("Label.font");
             if (base != null) title.setFont(base.deriveFont(Font.BOLD, base.getSize2D() + 2f));
+            title.setMinimumSize(new Dimension(0, title.getPreferredSize().height)); // the title is cut, never the pill or a button
+            title.setToolTipText(Tooltips.text(spec.title));
             header.add(title);
             for (Component c : spec.header) {
                 header.add(Box.createHorizontalStrut(8));
@@ -684,6 +698,11 @@ public final class Drawer {
             repaint();
         }
 
+        /** Room the Close button takes at the bottom edge. */
+        int footerHeight() {
+            return ((BorderLayout) getLayout()).getLayoutComponent(BorderLayout.SOUTH).getHeight();
+        }
+
         boolean notSavedShown() {
             return notSaved.isVisible();
         }
@@ -694,8 +713,7 @@ public final class Drawer {
             if (pending.isEmpty()) return;
             boolean saved = true;
             for (UnsavedChanges changes : pending) saved &= changes.saveChanges();
-            if (saved) Toast.success(this, "Saved");
-            else Toast.error(this, "Not saved: check the form");
+            if (!saved) Toast.error(this, "Not saved: check the form"); // saved: the pill goes and the view says so
             refreshSaveState();
         }
 

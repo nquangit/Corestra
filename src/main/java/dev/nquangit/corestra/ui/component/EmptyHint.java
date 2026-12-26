@@ -57,6 +57,13 @@ public final class EmptyHint {
     /** Like {@link #table(TableModel, String)} with a hint that depends on why the table is empty. */
     public static JTable table(TableModel model, java.util.function.Supplier<String> hint) {
         return new JTable(model) {
+            /** Fills the view; once the columns' minimum widths do not fit, it scrolls instead of cutting them. */
+            @Override
+            public boolean getScrollableTracksViewportWidth() {
+                return super.getScrollableTracksViewportWidth()
+                        && (getParent() == null || getMinimumSize().width <= getParent().getWidth());
+            }
+
             @Override
             protected void paintComponent(Graphics graphics) {
                 super.paintComponent(graphics);
@@ -111,14 +118,15 @@ public final class EmptyHint {
         if (actions.length == 0) return wrap(table, hint);
         table.setFillsViewportHeight(true);
         table.putClientProperty(SUPPRESSED, Boolean.TRUE);
-        JLayer<JScrollPane> layer = withActions(new JScrollPane(table), () -> table.getRowCount() == 0, hint, actions,
+        JLayer<JScrollPane> layer = withActions(new JScrollPane(table), () -> table.getModel().getRowCount() == 0, hint, actions,
                 () -> table.getTableHeader() == null ? 0 : table.getTableHeader().getPreferredSize().height);
-        TableModelListener update = event -> refresh(layer, table.getRowCount() == 0);
+        // The model's count: a sorter still has the old one here, and a filter that hides everything is not "empty".
+        TableModelListener update = event -> refresh(layer, table.getModel().getRowCount() == 0);
         table.getModel().addTableModelListener(update);
         table.addPropertyChangeListener("model", event -> {
             if (event.getOldValue() instanceof TableModel old) old.removeTableModelListener(update);
             table.getModel().addTableModelListener(update);
-            refresh(layer, table.getRowCount() == 0);
+            refresh(layer, table.getModel().getRowCount() == 0);
         });
         return layer;
     }

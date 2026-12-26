@@ -900,6 +900,18 @@ public final class AccessUiController {
         sessionActions = Objects.requireNonNull(actions, "actions");
     }
 
+    private volatile java.util.function.Function<String, List<String>> sessionFlowUsers = ignored -> List.of();
+
+    /** Installs the lookup: flow id → the standalone Session profiles that log in with it. */
+    public void setSessionFlowUsers(java.util.function.Function<String, List<String>> lookup) {
+        sessionFlowUsers = Objects.requireNonNull(lookup, "lookup");
+    }
+
+    /** Standalone Session profiles that log in with flow {@code flowId}. */
+    public List<String> sessionFlowUsers(String flowId) {
+        return sessionFlowUsers.apply(flowId);
+    }
+
     private volatile java.util.function.Function<String, List<String>> linkedSessionNames = ignored -> List.of();
 
     /** Installs the lookup: Auth Profile id → names of the enabled Session Handler profiles linked to it. */

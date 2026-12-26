@@ -72,6 +72,8 @@ public final class AccessTestingPanel extends JPanel {
     private final CardLayout cards = new CardLayout();
     private final JPanel content = new JPanel(cards);
     private final Timer lockTimer;
+    private final MatrixPanel matrix;
+    private final ResultsPanel results;
     private boolean running;
     private int ticks;
     private List<AccessTestResult> shownResults = List.of();
@@ -92,15 +94,6 @@ public final class AccessTestingPanel extends JPanel {
      * @param controller access UI controller
      * @param api Burp API for the HTTP message editors, or {@code null} (plain text views)
      */
-    private ResultsPanel results;
-
-    /** Shows the Results step with this result selected (the "Test as other actors" drawer opens rows here). */
-    public void showResult(String resultId) {
-        refreshUi();
-        select(AccessSteps.Step.RESULTS);
-        results.select(resultId);
-    }
-
     public AccessTestingPanel(AccessUiController controller, MontoyaApi api) {
         super(new BorderLayout());
         this.controller = Objects.requireNonNull(controller, "controller");
@@ -112,9 +105,11 @@ public final class AccessTestingPanel extends JPanel {
                 "Saved Flowise flow snapshots for Matrix rows.");
         addStep(AccessSteps.Step.EVALUATION, new EvaluationProfilesPanel(controller),
                 "Response indicators, masking checks and sensitive-field rules.");
-        addStep(AccessSteps.Step.MATRIX, new MatrixPanel(controller, () -> select(AccessSteps.Step.RESULTS)),
+        matrix = new MatrixPanel(controller, () -> select(AccessSteps.Step.RESULTS));
+        addStep(AccessSteps.Step.MATRIX, matrix,
                 "Rows, setup, post-checks, teardown; dry runs and live plans.");
         results = new ResultsPanel(controller, api);
+        results.setMatrix(matrix);
         results.setOnResultsChanged(this::refreshMeta);
         results.setMatrixNavigator(() -> select(AccessSteps.Step.MATRIX));
         addStep(AccessSteps.Step.RESULTS, results,
@@ -153,6 +148,18 @@ public final class AccessTestingPanel extends JPanel {
         refreshMeta();
         steps.setSelectedIndex(0);
         updateLockState();
+    }
+
+    /** Shows the Results step with this result selected (the "Test as other actors" drawer opens rows here). */
+    public void showResult(String resultId) {
+        refreshUi();
+        select(AccessSteps.Step.RESULTS);
+        results.select(resultId);
+    }
+
+    /** The step that knows what runs now ({@link MatrixPanel#claim}). */
+    MatrixPanel matrix() {
+        return matrix;
     }
 
     /**
@@ -380,7 +387,9 @@ public final class AccessTestingPanel extends JPanel {
                 });
             }
 
-            JTable table = new JTable(model);
+            JTable table = AccessTables.table(model, null);
+            AccessTables.widths(table, 75, 90, 190, 150, 220, 190);
+            for (int column = 2; column < 6; column++) table.getColumnModel().getColumn(column).setCellRenderer(AccessTables.cutText(false));
             TableRowSorter<DefaultTableModel> sorter = new TableRowSorter<>(model);
             table.setRowSorter(sorter);
             table.getColumnModel().getColumn(0).setCellRenderer(dev.nquangit.corestra.ui.component.StatusPill.renderer(

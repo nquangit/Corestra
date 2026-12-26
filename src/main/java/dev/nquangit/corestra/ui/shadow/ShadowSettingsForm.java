@@ -7,7 +7,10 @@ import dev.nquangit.corestra.ui.component.ActorAvatar;
 import dev.nquangit.corestra.ui.component.ChipField;
 import dev.nquangit.corestra.ui.component.ChipValues;
 import dev.nquangit.corestra.ui.component.ChooserPopup;
+import dev.nquangit.corestra.ui.component.InlineMessage;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
+import dev.nquangit.corestra.ui.component.NumberField;
+import dev.nquangit.corestra.ui.component.SaveBar;
 import dev.nquangit.corestra.ui.component.Section;
 import dev.nquangit.corestra.ui.component.SegmentedControl;
 import dev.nquangit.corestra.ui.component.StatusPill;
@@ -15,6 +18,9 @@ import dev.nquangit.corestra.ui.component.SwitchBox;
 import dev.nquangit.corestra.ui.component.UiPalette;
 import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.component.Toast;
+import dev.nquangit.corestra.ui.component.UnsavedChanges;
+import dev.nquangit.corestra.ui.component.WidthTrackingPanel;
+import dev.nquangit.corestra.ui.component.WrapLayout;
 import dev.nquangit.corestra.ui.component.WrappedText;
 import dev.nquangit.corestra.ui.manual.ManualIgnoreRulesDialog;
 
@@ -62,6 +68,8 @@ public final class ShadowSettingsForm extends JPanel {
     private List<ManualIgnoreRules.Rule> ignoreRules = List.of();
     private List<String> actorOrder = List.of();
     private ShadowConfig shown;
+    private final InlineMessage errorMessage = new InlineMessage(UiPalette.Tone.BAD, "", null, null);
+    private final SaveBar saveBar = new SaveBar(this, this::reload, this::saveChanges);
 
     ShadowSettingsForm(Supplier<ShadowConfig> load, Consumer<ShadowConfig> save, Supplier<List<Actor>> actors) {
         super(new BorderLayout());
@@ -76,11 +84,14 @@ public final class ShadowSettingsForm extends JPanel {
         JPanel form = new JPanel(new GridBagLayout());
         int row = 0;
         row = header(form, row, "Actors", "Each request is replayed once per actor switched on, in this order (at most "
-                + ShadowConfig.MAX_ACTORS + "). Anonymous profiles send it with the auth removed. Saved as soon as you switch.");
+                + ShadowConfig.MAX_ACTORS + "). Anonymous profiles send it with the auth removed.");
         row = add(form, row, "Replay as", actorBoxes, null);
         row = header(form, row, "Which requests", null);
         row = add(form, row, "Traffic from", toolChips, null);
-        JPanel scopeRow = flow(List.of(scope, hosts));
+        JPanel scopeRow = new JPanel(new BorderLayout(6, 0));
+        scopeRow.setBorder(BorderFactory.createEmptyBorder(0, 6, 0, 0)); // in line with the chip rows
+        scopeRow.add(scope, BorderLayout.WEST);
+        scopeRow.add(hosts, BorderLayout.CENTER);
         row = add(form, row, "Scope", scopeRow, null);
         row = add(form, row, "Methods", methodChips, "Methods other than GET, HEAD and OPTIONS replay "
                 + "requests that may change data, once per actor.");
@@ -103,18 +114,19 @@ public final class ShadowSettingsForm extends JPanel {
         filler.weighty = 1;
         form.add(Box.createGlue(), filler);
 
-        JButton saveButton = StyledButton.primary("Save");
-        saveButton.addActionListener(e -> saveChanges());
-        JButton revert = StyledButton.neutral("Revert");
-        revert.addActionListener(e -> reload());
-        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 4));
-        buttons.add(saveButton);
-        buttons.add(revert);
-        JScrollPane scroll = new JScrollPane(form);
+        JPanel page = new WidthTrackingPanel(new BorderLayout());
+        page.add(form, BorderLayout.CENTER);
+        JScrollPane scroll = new JScrollPane(page);
         scroll.setBorder(BorderFactory.createEmptyBorder());
         scroll.getVerticalScrollBar().setUnitIncrement(16);
         add(scroll, BorderLayout.CENTER);
-        add(buttons, BorderLayout.SOUTH);
+        errorMessage.setVisible(false);
+        JPanel south = new JPanel(new BorderLayout(0, 4));
+        south.add(errorMessage, BorderLayout.CENTER);
+        south.add(saveBar, BorderLayout.SOUTH);
+        add(south, BorderLayout.SOUTH);
+        numbers().values().forEach(NumberField::keepsTyped);
+        saveBar.refreshWhileShown(this::refreshSaveState);
         reload();
     }
 
@@ -150,10 +162,12 @@ public final class ShadowSettingsForm extends JPanel {
         skipTypes.setValues(shown.skipContentTypes());
         ignoreRules = shown.ignoreRules();
         ignoreSummary.setText(ignoreText());
-        dedupe.setValue(shown.dedupeSeconds());
-        queue.setValue(shown.queueSize());
-        concurrency.setValue(shown.concurrency());
-        hostDelay.setValue(shown.hostDelayMillis());
+        UnsavedChanges.show(dedupe, shown.dedupeSeconds());
+        UnsavedChanges.show(queue, shown.queueSize());
+        UnsavedChanges.show(concurrency, shown.concurrency());
+        UnsavedChanges.show(hostDelay, shown.hostDelayMillis());
+        showError("");
+        refreshSaveState();
         actorBoxes.revalidate();
         actorBoxes.repaint();
     }
@@ -170,21 +184,48 @@ public final class ShadowSettingsForm extends JPanel {
     }
 
     boolean dirty() {
-        return shown != null && !edited().withEnabled(false).equals(shown.withEnabled(false));
+        return shown != null && (numbers().values().stream().anyMatch(UnsavedChanges::typing)
+                || !edited().withEnabled(false).equals(shown.withEnabled(false)));
+    }
+
+    private Map<String, JSpinner> numbers() {
+        return Map.of("Dedupe", dedupe, "Queue, waiting", queue, "Queue, at once", concurrency, "Queue, ms between sends", hostDelay);
+    }
+
+    private void refreshSaveState() {
+        if (!dirty()) saveBar.saved("Saved · actors, traffic and methods save as you switch them");
+        else if (errorMessage.isVisible()) saveBar.invalid("Not saved: fix the error above");
+        else saveBar.edited("Not saved: replays still use the saved settings");
+    }
+
+    /** Says what stops a save (or switching Shadow replay on) until it is put right; empty = nothing. */
+    void showError(String text) {
+        errorMessage.setMessage(text);
+        errorMessage.setVisible(!text.isEmpty());
+    }
+
+    private boolean refuse(String why, JComponent field) {
+        showError(why);
+        refreshSaveState();
+        field.requestFocusInWindow();
+        return false;
     }
 
     /** Validates and saves; returns whether the settings are stored now. */
     boolean saveChanges() {
+        for (Map.Entry<String, JSpinner> number : numbers().entrySet()) {
+            try {
+                NumberField.commit(number.getValue(), number.getKey());
+            } catch (IllegalArgumentException invalid) {
+                return refuse(invalid.getMessage() + ".", ((JSpinner.DefaultEditor) number.getValue().getEditor()).getTextField());
+            }
+        }
         ShadowConfig next = edited();
         if (actorChecks.values().stream().filter(JCheckBox::isSelected).count() > ShadowConfig.MAX_ACTORS) {
-            MessageDialogs.showMessageDialog(this, "Switch on at most " + ShadowConfig.MAX_ACTORS + " actors.", "Shadow",
-                    JOptionPane.WARNING_MESSAGE);
-            return false;
+            return refuse("Switch on at most " + ShadowConfig.MAX_ACTORS + " actors.", actorBoxes);
         }
         if (next.scope() == ShadowConfig.Scope.HOSTS && next.hosts().isEmpty()) {
-            MessageDialogs.showMessageDialog(this, "Add at least one host, or use Burp's target scope.", "Shadow",
-                    JOptionPane.WARNING_MESSAGE);
-            return false;
+            return refuse("Scope: add at least one host, or use Burp's target scope.", hosts);
         }
         save.accept(next);
         shown = next;
@@ -192,17 +233,17 @@ public final class ShadowSettingsForm extends JPanel {
                 "Actors", next.actors().size(), "Tools", String.join(", ", next.tools()),
                 "Methods", String.join(", ", next.methods()), "Scope", next.scope() == ShadowConfig.Scope.HOSTS
                         ? String.join(", ", next.hosts()) : "Burp target scope"));
-        Toast.success(this, "Shadow settings saved");
+        showError("");
+        refreshSaveState();
         return true;
     }
 
     private void methodsChanged(List<String> now) {
         for (String method : now) {
             if (methodsBefore.contains(method) || ShadowConfig.SAFE_METHODS.contains(method)) continue;
-            int answer = MessageDialogs.showConfirmDialog(this, "Replaying " + method + " sends every captured " + method
+            if (!MessageDialogs.confirm(this, "Replaying " + method + " sends every captured " + method
                     + " request again, once per actor. It may create, change or delete data on the target. Replay " + method
-                    + " requests?", "Shadow · Replay " + method, JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE);
-            if (answer != JOptionPane.OK_OPTION) {
+                    + " requests?", "Shadow · Replay " + method, "Replay " + method, "Keep off")) {
                 methodChips.setValues(methodsBefore);
                 return;
             }
@@ -252,6 +293,7 @@ public final class ShadowSettingsForm extends JPanel {
             return;
         }
         updateActorCount();
+        showError("");
         renderActors(); // an Anonymous row comes and goes with its switch
         saveImmediate(selectedActors(), null, null);
     }
@@ -345,7 +387,7 @@ public final class ShadowSettingsForm extends JPanel {
     }
 
     private static JPanel flow(java.util.Collection<? extends JComponent> parts) {
-        JPanel panel = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        JPanel panel = new JPanel(new WrapLayout(FlowLayout.LEFT, 6, 0));
         parts.forEach(panel::add);
         return panel;
     }

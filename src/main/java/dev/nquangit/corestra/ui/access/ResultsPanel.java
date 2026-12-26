@@ -224,6 +224,7 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
         bar.add(draft);
         bar.add(retest.button());
         run.setToolTipText("Earlier runs of the selected row, newest first; the finding draft follows the run shown");
+        run.setEnabled(false); // until a row is selected
         run.setPrototypeDisplayValue(new RunChoice("", "#5 · 25 Dec 10:14 · Suspicious (latest)"));
         run.addActionListener(event -> {
             if (!fillingRuns) showEvidence();
@@ -323,6 +324,11 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
             details.insertTab("Request + Response", null, messages, null, 0);
             details.setSelectedComponent(chosen == requestPage || chosen == responsePage ? messages : chosen);
         }
+    }
+
+    /** Retests take the Matrix step's run slot, so nothing else runs meanwhile. */
+    void setMatrix(MatrixPanel matrix) {
+        retest.setMatrix(matrix);
     }
 
     /** Opens the Matrix step from the empty state. */

@@ -68,6 +68,21 @@ class RowActionsTest {
     }
 
     @Test
+    void clearAllCountsTheRowsAFilterHides() {
+        JTable table = table(false);
+        var sorter = new javax.swing.table.TableRowSorter<>(table.getModel());
+        table.setRowSorter(sorter);
+        sorter.setRowFilter(new javax.swing.RowFilter<>() {
+            @Override public boolean include(Entry<? extends javax.swing.table.TableModel, ? extends Integer> entry) { return entry.getIdentifier() == 0; }
+        });
+        java.util.List<String> asked = new java.util.ArrayList<>();
+        RowActions actions = RowActions.on(table).clearAll("rules", () -> { });
+        actions.confirmClear = question -> { asked.add(actions.clearQuestion(question)); return false; };
+        ((JMenuItem) actions.menu().getComponent(0)).doClick();
+        assertEquals(java.util.List.of("Remove all 2 rules, also the 1 the filter hides? This cannot be undone."), asked);
+    }
+
+    @Test
     void clearAllShowsOnlyWithRowsAndRunsOnlyAfterConfirmation() {
         JTable table = table(false);
         AtomicInteger clears = new AtomicInteger();

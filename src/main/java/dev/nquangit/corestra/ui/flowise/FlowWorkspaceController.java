@@ -115,15 +115,26 @@ public final class FlowWorkspaceController {
      * @param flow the flow definition to make active, or {@code null} to clear the selection
      */
     public boolean setActiveFlow(FlowDefinition flow) {
-        if (!maySelect(flow, flow == null || flow.steps().isEmpty() ? null : flow.steps().getFirst())) return false;
-        this.activeFlow = flow;
+        return setActiveFlow(flow, flow == null || flow.steps().isEmpty() ? null : flow.steps().getFirst());
+    }
+
+    /** {@link #setActiveFlow(FlowDefinition)} with the step to select: the user is asked about unsaved edits once. */
+    public boolean setActiveFlow(FlowDefinition flow, FlowStep step) {
+        if (!maySelect(flow, step)) return false;
+        // Read again: answering "Save" just stored a newer version of this flow.
+        FlowDefinition now = flow == null || indexOfFlowById(flow.id()) < 0 ? flow : flows.get(indexOfFlowById(flow.id()));
+        this.activeFlow = now;
         this.flowSettingsShown = false;
         this.flowSettingsSelected = false;
-        this.selectedStep = flow == null || flow.steps().isEmpty()
-                ? null
-                : flow.steps().getFirst();
+        this.selectedStep = stored(now, step);
         notifyListeners();
         return true;
+    }
+
+    /** {@code step} as {@code flow} holds it now (itself when the flow does not hold it). */
+    private static FlowStep stored(FlowDefinition flow, FlowStep step) {
+        if (flow == null || step == null) return step;
+        return flow.steps().stream().filter(s -> s.id().equals(step.id())).findFirst().orElse(step);
     }
 
     /**
@@ -192,7 +203,7 @@ public final class FlowWorkspaceController {
      */
     public boolean setSelectedStep(FlowStep step) {
         if (!maySelect(activeFlow, step)) return false;
-        this.selectedStep = step;
+        this.selectedStep = stored(activeFlow, step); // a veto may have saved into it
         this.flowSettingsSelected = false;
         notifyListeners();
         return true;

@@ -64,8 +64,7 @@ public final class CaptureRequestIntoFlowAction {
         else controller.addFlow(updated);
         // Also keep an in-memory copy so the editor shows it immediately in this session.
         for (int i = 0; i < added.size(); i++) controller.setCapturedResponse(added.get(i).id(), pairs.get(i).response());
-        controller.setActiveFlow(updated);
-        controller.setSelectedStep(added.getLast());
+        controller.setActiveFlow(updated, added.getLast());
         return added.stream().map(FlowStep::id).toList();
     }
 

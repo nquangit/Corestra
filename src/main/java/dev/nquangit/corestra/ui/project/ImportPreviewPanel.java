@@ -15,7 +15,6 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.SwingWorker;
 import java.awt.BorderLayout;
-import java.awt.Font;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
@@ -59,7 +58,6 @@ final class ImportPreviewPanel extends JPanel {
         int row = 0;
         for (ProjectSection section : ProjectSection.values()) {
             JLabel name = new JLabel(section.label());
-            name.setFont(name.getFont().deriveFont(Font.BOLD));
             JComboBox<Mode> mode = EnumLabels.combo(Mode.values());
             boolean usable = parsed.importable().contains(section);
             mode.setSelectedItem(usable ? Mode.MERGE : Mode.KEEP);

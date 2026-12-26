@@ -1,5 +1,10 @@
 package dev.nquangit.corestra.ui.project;
 
+import dev.nquangit.corestra.ui.component.EmptyHint;
+import dev.nquangit.corestra.ui.component.FilterField;
+import dev.nquangit.corestra.ui.component.ThemeChanges;
+import dev.nquangit.corestra.ui.component.UiPalette;
+
 import javax.swing.AbstractButton;
 import javax.swing.BorderFactory;
 import javax.swing.DefaultListCellRenderer;
@@ -10,12 +15,8 @@ import javax.swing.JList;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
-import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
-import javax.swing.UIManager;
 import javax.swing.border.TitledBorder;
-import javax.swing.event.DocumentEvent;
-import javax.swing.event.DocumentListener;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.Component;
@@ -43,8 +44,8 @@ public final class SettingsSidebar extends JPanel {
 
     private final Map<String, Page> pages = new LinkedHashMap<>();
     private final DefaultListModel<Row> rows = new DefaultListModel<>();
-    private final JList<Row> list = new JList<>(rows);
-    private final JTextField search = new JTextField();
+    private final JList<Row> list = EmptyHint.list(rows, "No page has this");
+    private final FilterField search = new FilterField("Search settings", this, this::filter);
     private final CardLayout cardLayout = new CardLayout();
     private final JPanel cards = new JPanel(cardLayout);
     private String selected;
@@ -53,21 +54,14 @@ public final class SettingsSidebar extends JPanel {
     public SettingsSidebar() {
         super(new BorderLayout());
         search.setToolTipText("Search settings: page names and the labels on each page");
-        search.putClientProperty("JTextField.placeholderText", "Search settings");
-        search.getDocument().addDocumentListener(new DocumentListener() {
-            @Override public void insertUpdate(DocumentEvent e) { filter(search.getText()); }
-            @Override public void removeUpdate(DocumentEvent e) { filter(search.getText()); }
-            @Override public void changedUpdate(DocumentEvent e) { filter(search.getText()); }
-        });
         list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         list.setCellRenderer(new DefaultListCellRenderer() {
             @Override public Component getListCellRendererComponent(JList<?> l, Object value, int index, boolean isSelected, boolean focus) {
                 Row row = (Row) value;
                 JLabel label = (JLabel) super.getListCellRendererComponent(l, value, index, isSelected && !row.header(), focus && !row.header());
                 if (row.header()) {
-                    label.setText(row.group().toUpperCase(Locale.ROOT));
-                    label.setFont(label.getFont().deriveFont(Font.BOLD, label.getFont().getSize2D() - 1.5f));
-                    label.setForeground(UIManager.getColor("Label.disabledForeground"));
+                    label.setText(row.group());
+                    label.setForeground(UiPalette.muted());
                     label.setBorder(BorderFactory.createEmptyBorder(index == 0 ? 2 : 10, 6, 2, 6));
                 } else {
                     label.setBorder(BorderFactory.createEmptyBorder(3, 16, 3, 6));
@@ -109,7 +103,7 @@ public final class SettingsSidebar extends JPanel {
         title.add(heading, BorderLayout.NORTH);
         if (description != null && !description.isBlank()) {
             JLabel note = new JLabel(description);
-            note.setForeground(UIManager.getColor("Label.disabledForeground"));
+            ThemeChanges.foreground(note, UiPalette::muted);
             title.add(note, BorderLayout.SOUTH);
         }
         page.add(title, BorderLayout.NORTH);

@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import dev.nquangit.corestra.ui.component.UnsavedChanges;
 import dev.nquangit.corestra.ui.component.ThemeBorder;
 import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.flow.AggregationPlan;
@@ -16,7 +17,6 @@ import dev.nquangit.corestra.ui.component.ChipField;
 import dev.nquangit.corestra.ui.component.ChipValues;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 import dev.nquangit.corestra.ui.component.EnumLabels;
-import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.Section;
 import dev.nquangit.corestra.ui.component.SegmentedControl;
@@ -29,12 +29,10 @@ import dev.nquangit.corestra.ui.component.WrappedText;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;
-import javax.swing.BoxLayout;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
-import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
@@ -64,7 +62,7 @@ import java.util.stream.IntStream;
  * (this trigger's aggregation) — under a one-line summary. Every control auto-saves; a {@code refreshing} flag prevents
  * listener loops. Enabling a trigger without match rules fills Method + Host + Path from the step's request.
  */
-public final class TriggerPanel extends JPanel {
+public final class TriggerPanel extends JPanel implements UnsavedChanges {
 
     private static final String[][] TOOL_ENTRIES = {
             {"Proxy",    "PROXY"},
@@ -126,7 +124,9 @@ public final class TriggerPanel extends JPanel {
     private final JCheckBox replaceSessionBox = new SwitchBox("Let this step's rules replace that session");
     /** Where the session comes from: the applied Session profile, or the request itself read by a provider's rules. */
     final JComboBox<SessionSource> sessionSource = new JComboBox<>();
-    final ChipField sessionOrigins = ChipField.free("Exact origin, e.g. https://api.example.test:443, then Enter").splitOnWhitespace(true);
+    final ChipField sessionOrigins = ChipField.free("Exact origin, e.g. https://api.example.test:443, then Enter").splitOnWhitespace(true)
+            .validator(TriggerPanel::originProblem);
+    final JLabel originsProblem = new JLabel();
 
     public TriggerPanel(FlowWorkspaceController controller) {
         this(controller, null);
@@ -172,7 +172,7 @@ public final class TriggerPanel extends JPanel {
         when = keepHeight(Section.of("When", "Which Burp tools and requests start this step.", whenBody(criteriaBar)));
         what = keepHeight(Section.of("What runs", null, whatBody()));
         who = keepHeight(Section.of("As whom", "Optional profile inputs; no login or session is injected automatically.", asWhomBody()));
-        where = keepHeight(Section.of("Where", "Extra origins that may share the triggering session (empty = its own origin only).", sessionOrigins));
+        where = keepHeight(Section.of("Where", "Extra origins that may share the triggering session (empty = its own origin only).", originsBody()));
         live = keepHeight(Section.of("Live response", "What this trigger adds to the response of the request that fired it.", liveBody()));
         // Follows the panel width: one column when narrow, When | the rest side by side when wide (rail drawer).
         JScrollPane scroll = new JScrollPane(column, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
@@ -186,6 +186,8 @@ public final class TriggerPanel extends JPanel {
             }
         });
         wireListeners();
+        controller.addSelectionVeto((flow, step) -> flow != null && step != null && flow.id().equals(displayedFlowId)
+                && step.id().equals(displayedStepId) || mayLeave(hasUnsavedChanges()));
         controller.addFlowChangeListener(this::refresh);
         refresh();
     }
@@ -279,7 +281,7 @@ public final class TriggerPanel extends JPanel {
         criteria.add(tableBox, BorderLayout.CENTER);
         JPanel combine = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 6, 0));
         combine.setOpaque(false);
-        combine.add(new JLabel("Requests must match:"));
+        combine.add(new JLabel("Requests must match"));
         combine.add(matchMode);
         JPanel below = new JPanel(new BorderLayout(0, 6));
         below.setOpaque(false);
@@ -293,6 +295,26 @@ public final class TriggerPanel extends JPanel {
         return body;
     }
 
+    private JComponent originsBody() {
+        dev.nquangit.corestra.ui.component.ThemeChanges.foreground(originsProblem, () -> UiPalette.Tone.BAD.foreground());
+        originsProblem.setVisible(false);
+        JPanel body = new JPanel(new BorderLayout(0, 2));
+        body.setOpaque(false);
+        body.add(sessionOrigins, BorderLayout.CENTER);
+        body.add(originsProblem, BorderLayout.SOUTH);
+        return body;
+    }
+
+    /** Why {@code origin} is not one, or null. */
+    private static String originProblem(String origin) {
+        try {
+            dev.nquangit.corestra.session.SessionExecutionBinding.normalizeOrigin(origin);
+            return null;
+        } catch (IllegalArgumentException invalid) {
+            return invalid.getMessage();
+        }
+    }
+
     private JComponent whatBody() {
         // Scope, then the stop step on its own row: one column.
         JPanel scopeRow = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 0, 0));
@@ -300,7 +322,7 @@ public final class TriggerPanel extends JPanel {
         scopeRow.add(scope);
         JPanel stopRow = new JPanel(new BorderLayout(6, 0));
         stopRow.setOpaque(false);
-        stopRow.add(new JLabel("Stop after:"), BorderLayout.WEST);
+        stopRow.add(new JLabel("Stop after"), BorderLayout.WEST);
         stopRow.add(scopeStepCombo, BorderLayout.CENTER);
         scopeStepCombo.setPrototypeDisplayValue(new ScopeStepEntry("", "A step name of moderate length"));
         dev.nquangit.corestra.ui.component.ThemeChanges.foreground(scopeWarningLabel, () -> UiPalette.Tone.WARN.foreground());
@@ -356,7 +378,7 @@ public final class TriggerPanel extends JPanel {
                 + " put them; the request is stopped when one is missing");
         JPanel source = new JPanel(new BorderLayout(6, 0));
         source.setOpaque(false);
-        source.add(new JLabel("Session from:"), BorderLayout.WEST);
+        source.add(new JLabel("Session from"), BorderLayout.WEST);
         source.add(sessionSource, BorderLayout.CENTER);
         JPanel session = new JPanel(new BorderLayout(0, 4));
         session.setOpaque(false);
@@ -421,6 +443,11 @@ public final class TriggerPanel extends JPanel {
 
     /** Opens the inline editor for rule {@code row}, or for a new rule when {@code row} is not a rule. */
     void openCriterionEditor(int row) {
+        if (!mayLeaveCriterion()) {
+            selectCriterion(editingRow);
+            return;
+        }
+        selectCriterion(row);
         FlowStep step = displayedStep();
         if (step == null) return;
         List<MatchCriterion> criteria = step.triggerRule().criteria();
@@ -435,7 +462,7 @@ public final class TriggerPanel extends JPanel {
                 ThemeBorder.hairline(1, 1, 1, 1), BorderFactory.createEmptyBorder(6, 8, 6, 8)));
         card.add(new JLabel(existing == null ? "New match rule" : "Edit match rule " + (row + 1)), BorderLayout.NORTH);
         card.add(form.panel, BorderLayout.CENTER);
-        StyledButton apply = StyledButton.primary("Apply");
+        StyledButton apply = StyledButton.neutral("Save");
         apply.addActionListener(e -> applyCriterionEditor());
         StyledButton cancel = StyledButton.neutral("Cancel");
         cancel.addActionListener(e -> closeCriterionEditor());
@@ -450,7 +477,7 @@ public final class TriggerPanel extends JPanel {
             @Override public void actionPerformed(java.awt.event.ActionEvent e) { applyCriterionEditor(); }
         });
         card.getActionMap().put("criterionCancel", new javax.swing.AbstractAction() {
-            @Override public void actionPerformed(java.awt.event.ActionEvent e) { closeCriterionEditor(); }
+            @Override public void actionPerformed(java.awt.event.ActionEvent e) { if (mayLeaveCriterion()) closeCriterionEditor(); }
         });
         criterionEditorHost.removeAll();
         criterionEditorHost.add(card, BorderLayout.CENTER);
@@ -476,6 +503,59 @@ public final class TriggerPanel extends JPanel {
         return true;
     }
 
+    /** The question before typed rule text is dropped; replaced in tests. */
+    java.util.function.Supplier<RuleEditSession.Leave> leaveAsker = () -> RuleEditSession.Leave.ask(this,
+            criterionEdited() ? null : originsProblem.getText()); // a bad origin cannot be saved, only corrected or dropped;
+
+    @Override public boolean hasUnsavedChanges() {
+        return criterionEdited() || originsProblem.isVisible();
+    }
+
+    private boolean criterionEdited() {
+        return criterionEditor != null && criterionEditor.edited();
+    }
+
+    @Override public boolean saveChanges() {
+        try {
+            return (!criterionEdited() || applyCriterionEditor()) && !originsProblem.isVisible();
+        } catch (IllegalStateException notSaved) { // the controller told the user; the typed rule stays open
+            return false;
+        }
+    }
+
+    /** Saves or drops the open rule as the user says; false = keep editing (or the save failed). */
+    private boolean mayLeave(boolean edited) {
+        if (!edited) return true;
+        return switch (leaveAsker.get()) {
+            case SAVE -> saveChanges();
+            case DISCARD -> { closeCriterionEditor(); originsProblem.setVisible(false); yield true; }
+            case KEEP -> false;
+        };
+    }
+
+    /** As {@link #mayLeave} for the open rule only: the step stays, and with it a bad origin under its red line. */
+    private boolean mayLeaveCriterion() {
+        if (!criterionEdited()) return true;
+        return switch (leaveAsker.get()) {
+            case SAVE -> {
+                try { yield applyCriterionEditor(); } catch (IllegalStateException notSaved) { yield false; } // the user was told
+            }
+            case DISCARD -> { closeCriterionEditor(); yield true; }
+            case KEEP -> false;
+        };
+    }
+
+    private void selectCriterion(int row) {
+        boolean before = refreshing;
+        refreshing = true;
+        try {
+            if (row >= 0 && row < criteriaTable.getRowCount()) criteriaTable.setRowSelectionInterval(row, row);
+            else criteriaTable.clearSelection();
+        } finally {
+            refreshing = before;
+        }
+    }
+
     void closeCriterionEditor() {
         criterionEditor = null;
         editingRow = -1;
@@ -487,6 +567,7 @@ public final class TriggerPanel extends JPanel {
 
     /** "↻ From request": adds the generated Method/Host/Path rules that are missing. */
     void addFromRequest() {
+        if (!mayLeaveCriterion()) return;
         FlowStep step = displayedStep();
         if (step == null) return;
         List<MatchCriterion> missing = missingCriteria(step.triggerRule().criteria(), step.requestTemplate());
@@ -519,8 +600,9 @@ public final class TriggerPanel extends JPanel {
     }
 
     private void duplicateCriterion() {
-        FlowStep step = controller.selectedStep();
         int row = criteriaTable.getSelectedRow();
+        if (!mayLeaveCriterion()) return;
+        FlowStep step = displayedStep();
         if (step == null || row < 0 || row >= step.triggerRule().criteria().size()) return;
         List<MatchCriterion> updated = new ArrayList<>(step.triggerRule().criteria());
         updated.add(row + 1, updated.get(row));
@@ -528,8 +610,9 @@ public final class TriggerPanel extends JPanel {
     }
 
     private void removeCriterion() {
-        FlowStep step = controller.selectedStep();
         int row = criteriaTable.getSelectedRow();
+        if (!mayLeaveCriterion()) return;
+        FlowStep step = displayedStep();
         if (step == null || row < 0 || row >= step.triggerRule().criteria().size()) return;
         List<MatchCriterion> updated = new ArrayList<>(step.triggerRule().criteria());
         updated.remove(row);
@@ -538,6 +621,7 @@ public final class TriggerPanel extends JPanel {
 
     /** Clear all: commits an empty criteria list, like removing each match rule. */
     void clearAllCriteria() {
+        if (!mayLeaveCriterion()) return;
         FlowStep step = controller.selectedStep();
         if (step == null || step.triggerRule().criteria().isEmpty()) return;
         removeCriteria(step, List.of());
@@ -572,11 +656,12 @@ public final class TriggerPanel extends JPanel {
         final JCheckBox negateBox = new SwitchBox("NOT (match when this does not match)");
         final JCheckBox ignoreCaseBox = new SwitchBox("Ignore case");
         final ChipField methodChips = ChipField.toggle(List.of(METHODS)).casing(ChipValues.Case.UPPER);
-        private final JLabel selectorLabel = new JLabel("Header name:");
-        private final JLabel patternLabel = new JLabel("Pattern (regex):");
-        private final JLabel methodsLabel = new JLabel("Methods:");
+        private final JLabel selectorLabel = new JLabel("Header name");
+        private final JLabel patternLabel = new JLabel("Pattern (regex)");
+        private final JLabel methodsLabel = new JLabel("Methods");
         private final JPanel methodPanel = new JPanel(new BorderLayout());
         final WrappedText errorLabel = new WrappedText(" ", 320);
+        private final List<Object> opened;
 
         CriterionForm(MatchCriterion existing) {
             MatchCriterion initial = existing != null ? existing : new MatchCriterion(MatchType.METHOD, "", "");
@@ -600,7 +685,7 @@ public final class TriggerPanel extends JPanel {
             GridBagConstraints fc = new GridBagConstraints();
             fc.fill = GridBagConstraints.HORIZONTAL; fc.weightx = 1; fc.insets = new Insets(3, 0, 3, 0); fc.gridx = 1;
             int row = 0;
-            lc.gridy = fc.gridy = row++; panel.add(new JLabel("Match on:"), lc); panel.add(typeCombo, fc);
+            lc.gridy = fc.gridy = row++; panel.add(new JLabel("Match on"), lc); panel.add(typeCombo, fc);
             lc.gridy = fc.gridy = row++; panel.add(methodsLabel, lc); panel.add(methodPanel, fc);
             lc.gridy = fc.gridy = row++; panel.add(selectorLabel, lc); panel.add(selectorField, fc);
             lc.gridy = fc.gridy = row++; panel.add(patternLabel, lc); panel.add(patternField, fc);
@@ -616,7 +701,14 @@ public final class TriggerPanel extends JPanel {
                 panel.repaint();
             });
             updateVisibility();
+            opened = values();
         }
+
+        private List<Object> values() {
+            return List.of(typeCombo.getSelectedIndex(), selectorField.getText(), patternField.getText(), negateBox.isSelected(), ignoreCaseBox.isSelected());
+        }
+
+        boolean edited() { return !values().equals(opened); }
 
         MatchType type() { return TYPES[typeCombo.getSelectedIndex()]; }
 
@@ -628,16 +720,16 @@ public final class TriggerPanel extends JPanel {
             selectorLabel.setVisible(type.needsSelector());
             selectorField.setVisible(type.needsSelector());
             selectorLabel.setText(switch (type) {
-                case COOKIE -> "Cookie name:";
-                case PARAMETER -> "Parameter name:";
-                case JSON_PATH -> "JSON path:";
-                default -> "Header name:";
+                case COOKIE -> "Cookie name";
+                case PARAMETER -> "Parameter name";
+                case JSON_PATH -> "JSON path";
+                default -> "Header name";
             });
-            patternLabel.setText(method ? "Or custom regex:" : "Pattern (regex):");
+            patternLabel.setText(method ? "Or custom regex" : "Pattern (regex)");
             patternField.setToolTipText(Tooltips.text(type == MatchType.JSON_PATH
                     ? "Regex over each selected value (any match counts); empty = the path only has to exist"
                     : type.needsSelector() ? "Empty = the " + selectorLabel.getText()
-                    .replace(" name:", "").toLowerCase() + " only has to be present" : "Empty = matches anything"));
+                    .replace(" name", "").toLowerCase() + " only has to be present" : "Empty = matches anything"));
             selectorField.setToolTipText(Tooltips.text(type == MatchType.JSON_PATH
                     ? "JSONPath, e.g. $.user.role, $..id, $.items[?(@.type=='admin')], $['a.b'] (a.b also works)" : null));
         }
@@ -649,7 +741,7 @@ public final class TriggerPanel extends JPanel {
             String pattern = patternField.getText().strip();
             String error = null;
             if (type.needsSelector() && selector.isEmpty()) {
-                error = selectorLabel.getText().replace(":", "") + " is required";
+                error = selectorLabel.getText() + " is required";
             } else if (type == MatchType.JSON_PATH && dev.nquangit.corestra.http.json.JsonPathSelector.validate(selector).isPresent()) {
                 error = dev.nquangit.corestra.http.json.JsonPathSelector.validate(selector).get();
             } else if (type == MatchType.METHOD && pattern.isEmpty()) {
@@ -685,6 +777,7 @@ public final class TriggerPanel extends JPanel {
 
             if (!hasStep || !Objects.equals(displayedFlowId, active.id()) || !Objects.equals(displayedStepId, step.id())) {
                 closeCriterionEditor(); // another step: never apply an edit to it
+                originsProblem.setVisible(false);
             }
             displayedFlowId = hasStep ? active.id() : null;
             displayedStepId = hasStep ? step.id() : null;
@@ -723,7 +816,7 @@ public final class TriggerPanel extends JPanel {
             inheritSessionBox.setSelected(rule.inheritSession());
             replaceSessionBox.setSelected(rule.replaceSession());
             replaceSessionBox.setEnabled(!rule.inheritSession());
-            if (!sessionOrigins.getValues().equals(rule.sessionOrigins())) sessionOrigins.setValues(rule.sessionOrigins());
+            if (!originsProblem.isVisible() && !sessionOrigins.getValues().equals(rule.sessionOrigins())) sessionOrigins.setValues(rule.sessionOrigins());
             sessionOrigins.setEnabled(rule.inheritSession());
             reloadSessionSources(rule.sessionProviderId());
             sessionSource.setEnabled(rule.inheritSession());
@@ -989,16 +1082,13 @@ public final class TriggerPanel extends JPanel {
         // Turning on a trigger without match rules would fire on every request: start from this step's request.
         boolean generate = enabledBox.isSelected() && !current.enabled() && criteria.isEmpty();
         if (generate) criteria = missingCriteria(List.of(), step.requestTemplate());
-        StepTriggerRule updated;
-        try {
-            updated = new StepTriggerRule(enabledBox.isSelected(), allowedTools, criteria, chosenScope,
-                    stopAtStepId, inheritSessionBox.isSelected(), sessionOrigins.getValues(), inputPanel.bindings(),
+        String badOrigin = sessionOrigins.getValues().stream().filter(origin -> originProblem(origin) != null).findFirst().orElse(null);
+        originsProblem.setVisible(badOrigin != null); // the chips stay as typed; the good ones are in use
+        if (badOrigin != null) originsProblem.setText("Not saved: " + originProblem(badOrigin));
+        StepTriggerRule updated = new StepTriggerRule(enabledBox.isSelected(), allowedTools, criteria, chosenScope,
+                    stopAtStepId, inheritSessionBox.isSelected(), sessionOrigins.getValues().stream().filter(origin -> originProblem(origin) == null).toList(), inputPanel.bindings(),
                     Objects.requireNonNullElse(matchMode.getSelected(), StepTriggerRule.MatchMode.ALL), current.aggregation(),
                     selectedSessionSource(), replaceSessionBox.isSelected());
-        } catch (IllegalArgumentException exception) {
-            MessageDialogs.showMessageDialog(this, exception.getMessage(), "Invalid session origin", JOptionPane.ERROR_MESSAGE);
-            return;
-        }
         if (updated.equals(current)) return;
         commitRule(step, updated);
         if (generate && !criteria.isEmpty()) Toast.info(this, addedText(criteria.size()));

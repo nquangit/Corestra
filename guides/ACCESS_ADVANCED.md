@@ -219,7 +219,7 @@ Selector dùng chung bộ chọn JSON: dot path như trên, hoặc JSONPath như
 
 ## 5. Generator: owner, role, tenant và branch
 
-**Matrix > Generate Matrix** hoạt động trên request Templates. Với Flow Targets, dùng **Create Matrix Rows from Flow** hoặc Duplicate Row/Edit Row.
+**Matrix > Generate Matrix** hoạt động trên request Templates. Với Flow Targets, dùng **Create Matrix rows from flow…** hoặc Duplicate Row/Edit Row.
 
 | Strategy | Cần chuẩn bị |
 | --- | --- |

@@ -43,6 +43,22 @@ class FlowWorkspaceControllerTest {
     }
 
     @Test
+    void aFlowSavedWhileTheUserIsAskedIsTheOneShown() {
+        FlowStep one = new FlowStep("s1", "One", true, "", TEMPLATE, List.of(), List.of(), List.of(), FlowStep.StepErrorStrategy.FAIL_FLOW);
+        FlowDefinition flow = new FlowDefinition("f", "F", "", true, List.of(one), null, null, null);
+        controller.addFlow(flow);
+        controller.addSelectionVeto((f, s) -> {
+            controller.updateFlow(new FlowDefinition("f", "F", "", true, List.of(one.withName("Saved")), null, null, null));
+            return true;
+        });
+
+        assertTrue(controller.setActiveFlow(flow, one));
+
+        assertEquals("Saved", controller.activeFlow().steps().getFirst().name());
+        assertEquals("Saved", controller.selectedStep().name());
+    }
+
+    @Test
     void triggerSessionControlsSaveRestoreAndPreserveScopeAndCriteria() throws Exception {
         var criteria = List.of(new dev.nquangit.corestra.flow.StepTriggerRule.MatchCriterion(
                 dev.nquangit.corestra.flow.StepTriggerRule.MatchCriterion.MatchType.HEADER, "X-User", "^x$"));

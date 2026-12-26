@@ -1,9 +1,10 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.EmptyHint;
 import dev.nquangit.corestra.ui.component.RowActions;
+import dev.nquangit.corestra.ui.component.UndoSlot;
 
 import javax.swing.JPanel;
-import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.table.DefaultTableModel;
 import java.awt.BorderLayout;
@@ -26,14 +27,16 @@ final class KeyValueTablePanel extends JPanel {
                 return true;
             }
         };
-        table = AccessTables.table(tableModel, "Right-click to add a value");
-        RowActions.on(table).add("Add row", this::addRow)
+        table = AccessTables.table(tableModel, null);
+        UndoSlot removed = new UndoSlot();
+        RowActions actions = RowActions.on(table).add("Add row", this::addRow)
                 .copy("Copy placeholder", row -> valueAt(row, 0).isBlank() ? null : "{{" + placeholderPrefix + valueAt(row, 0) + "}}")
                 .copyValue("Copy value", row -> valueAt(row, 1))
-                .remove(this::removeSelectedRow)
+                .remove(() -> AccessTables.removeSelected(table, removed, "value", 0)).undo(removed)
                 .clearAll("rows", this::clearAllRows).install();
 
-        add(new JScrollPane(table), BorderLayout.CENTER);
+        add(actions.headerBar(""), BorderLayout.NORTH);
+        add(EmptyHint.wrap(table, "No values yet.", EmptyHint.action("+ Add row", this::addRow)), BorderLayout.CENTER);
         setValues(initialValues);
     }
 
@@ -62,14 +65,6 @@ final class KeyValueTablePanel extends JPanel {
         tableModel.addRow(new Object[]{"", ""});
         int row = table.convertRowIndexToView(tableModel.getRowCount() - 1);
         AccessTables.editNew(table, row, 0);
-    }
-
-    private void removeSelectedRow() {
-        int row = table.getSelectedRow();
-        if (row >= 0) {
-            AccessTables.commit(table);
-            tableModel.removeRow(table.convertRowIndexToModel(row));
-        }
     }
 
     void clearAllRows() {

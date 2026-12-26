@@ -353,7 +353,7 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
   never stored; target row captured before the async decode; it is filled only when it has no secret, otherwise a new row); caps `QrCodes.MAX_BYTES`/`MAX_PIXELS` checked before allocation and a per-row otpauth inspector (never shows the secret).
 - Transform groups: `group:NAME` in any chain runs a project group (`http.transform.TransformGroup`, stored in
   `ProjectSettings.transformGroups`; process-wide `TransformGroups` registry installed by bootstrap; depth ≤ 5,
-  cycles rejected; send-time/raw-bytes checks see through groups). UI: `ui.flowise.TransformGroupsDialog`,
+  cycles rejected; send-time/raw-bytes checks see through groups). UI: `ui.flowise.TransformGroupsDialog` (`panel()` is the one groups UI, also on the Project page),
   "Groups ▾" in `ValueTransformHelp.controls`, Project > Transform groups. Checksums `md5/sha1/sha256/sha512/crc32`.
   Encoding: `htmlDecode/htmlEncode`, `jsonEscape/jsonUnescape` (Jackson), `unicodeUnescape`; `gunzip`/`inflate[:raw]` are raw-byte ops
   (16 MiB output cap). Text `base64Decode`/`base64UrlDecode` yield *lenient* bytes: UTF-8 text unless the next op decompresses.
@@ -427,6 +427,8 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
 - Access runs strip captured identity first (`http.inject.IdentityScrubber` via `AuthInjectionRuleRenderer.identityScrubber`); JSON paths
   in evaluation use `http.json.JsonPathSelector`; `BaselineVerdictReconciler` downgrades
   DENY→OK rows whose ALLOW baseline failed in the same plan run.
+- Access tables update in place by id (`AccessTables.sync`: selection, scroll and equal cells untouched), never `setRowCount(0)` + refill. Matrix: Stop takes
+  Start Plan's place while something runs; Results: Status column, evidence editors are created with the first evidence shown; stepper badge "!" = look at it.
 - Owner diff (display only, never a verdict): `access.evaluate.OwnerDiff` (owner = ALLOW row with the same
   `BaselineVerdictReconciler.baselineKey`; `automatic` = DENY row with 2xx; `summary` "same as owner"/"differs in N fields";
   `noisyRules` from repeated identical responses) on `http.diff.ResponseDiff`. UI `ui.access.OwnerDiffView` (Results "Vs owner"
@@ -537,11 +539,13 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
 
 - `FlowWorkspaceController` owns active flow / selected step / results; publish via its listeners. `addSelectionVeto` checks run
   before `setActiveFlow`/`setSelectedStep`/`selectFlowSettings` (both return false when refused; the inline rule editor asks there).
+  Open a flow at a step with `setActiveFlow(flow, step)` (asks once; an answer of Save changes the flow, so it is read again afterwards).
   It stores first, then changes memory, then notifies (one failing listener does not stop the others). A refused save logs, shows a toast
   and throws `IllegalStateException`: editors catch it and stay open, switches go back to the stored value.
   Several flows or steps go in one save (`addFlows`, `CaptureRequestIntoFlowAction.captureAll`), never one save per item.
 - `FlowTabsPanel` rebuilds only when `shown(layout)` changes and `StepListPanel` replaces only changed rows: anything new painted on a tab
-  or a row must be added to `shown` / `rowChanged`. Tab and group menus are built when opened. Tab colour = a dot, group = a line along the
+  or a row must be added to `shown` / `rowChanged`. The list follows the running step until the user scrolls it away.
+  Tab and group menus are built when opened. Tab colour = a dot, group = a line along the
   top (no fills). Tab menu "Copy as Mermaid diagram" = `FlowMermaid.of` (sequence diagram: enabled steps, names of values, never values).
 - Value lanes (Flowise step list only: Manual requests read `{{var}}` in their text, which the graph does not see; `ui.flowise`): `ValueGraph.of(flow)` (pure, effective inject
   rules with their transform arguments, target rules, variables of If/Then conditions; the engine's own rule: last enabled
@@ -549,6 +553,8 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   rule are matched by `ValueCorrelationService` on its own single thread 250 ms after the selection rests, only while showing; `suggest` throws `CancellationException` when interrupted) → `ValueLanes` (row header of the step list:
   solid = rule, dashed = match without a rule, amber ring = nothing in the flow sets it; click goes to the step) + `stepValueTag` on linked rows
   ("gives token" / "uses token +1", in place of the E/I badges). Inject pill "from step N" and menu "Go to step N · name" come from the same graph.
+- Number spinners: `ui.component.NumberField.keepsTyped(spinner)` once, `commit(spinner, name)`/`read` on save: Swing's own reads "30s" as 30 and
+  drops a refused text on focus loss. An `UndoSlot` action ends open cells before it moves rows.
 - **State rules**: a form writes only what the user changed, on top of the record stored now; store first, then move the baseline.
   Session Handler saves only on Save/Ctrl+S (`SaveBar`, `UnsavedChanges`; live traffic keeps the saved version): one named `FormField` per form
   part (a new field needs one in `formFields` and its line in `save`), `problems()` checks edited parts only, `showStored` refreshes the parts not
@@ -557,7 +563,7 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   `RecordDrawer` saves through `RecordBase.merge`; the same field changed on both sides, or a deleted record, throws `ChangedElsewhere`
   (asked on Ctrl+S/Close, kept with a toast on hide). `saveAuthProvider`/`saveAuthProfile` refuse an id that is no longer stored.
   `AccessDrawers.editor(…, stored, save, …)`, Watch and Global Retry ask before replacing a record changed elsewhere.
-  `MatrixPanel.busy()` is the only source of run state: one plan, race or row at a time.
+  `MatrixPanel.busy()` (`claim`/`release`) is the only source of run state: one plan, race, row, Retest or "Test as other actors" at a time.
 - **Speed rules**: event coalescers use `Timer.start()`, never `restart()` (steady events would starve them); a hidden view updates only its
   rail note; fill a shown list with `addAll`, never `addElement` in a loop. Danger Zone clean: `ProjectPanel.configureCleanup` (sessions off the EDT).
 - Flowise layout (`FlowWorkspacePanel`): one bar (`FlowToolbar`: Run flow · Run step · Run from here, Stop in Run flow's place while running; Render, Strict, Context, Send via
@@ -617,7 +623,7 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   `installOnTree(c, ma, excluded)`.
 - Record tables/lists: no Add/Edit/Remove button bars. A "⋯" on the hovered or selected row (`RowMore`, Shift+F10) opens the same menu; removed rows come
   back through `UndoSlot` (`RowActions.undo(slot)`, Ctrl+Z), a question stays for evidence, results and records in use (`ui.access.Deletions`). Lists filter from
-  15 items (`FilterField`), many choices = `CheckList`. Use `ui.component.RowActions`
+  15 items (`FilterField`; Access tables `AccessTables.filter`/`filteredRows`, removal with Undo `removeSelected`), many choices = `CheckList`. Use `ui.component.RowActions`
   (right-click menu, double-click/Enter = edit, Delete = remove) plus a one-line empty hint.
   Record tables offer Duplicate (`util.Duplicates` for unique "(copy)" names/placement); Auth/Data
   Profiles also "Duplicate as blank template" (keys kept, values cleared, saved disabled).
@@ -643,7 +649,8 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   steps/actors for one run) and options of one-off action dialogs or view filters. Drawer titles take `Drawer.Spec.icon` (provider kind glyph
   `ProviderCardRenderer.kindIcon`, profile avatar): `ActorAvatar.switchBounds`/`switchHit`/`geometryFontHeight` are shared by paint and hit test, list toggles via
   `EnabledToggle.install(JList, …, inToggle, …)` (RowActions skips double-click edit on the switch).
-- Names (flow tabs, steps) rename inline via `ui.component.InlineEditor` (Enter/focus-out commit, Esc cancel).
+- Names (flow tabs, steps) rename inline via `ui.component.InlineEditor` (Enter/focus-out commit, Esc cancel; a refused name stays open).
+  Deleting a flow names what runs it (`FlowTabsPanel.usersOf`; Session profiles via `AccessUiController.setSessionFlowUsers`).
 - Flow groups (Repeater-style): `flow.FlowGroup` in `ProjectSettings.flowGroups` (FlowDefinition unchanged); pure ops + tab
   layout in `flow.FlowGroups` (`layout` → Label/Tab entries, collapsed group keeps the active flow). `FlowTabsPanel` maps tab
   index → entry; groups are pruned only on explicit edits. Drag and drop: `FlowGroups.moveFlow`/`moveGroup` (pure) →
@@ -689,7 +696,8 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   `neutral`/`danger` (bordered; danger = loss of data, Stop is neutral), `ghost`, `icon`; `Section`, `SegmentedControl`, `StatusPill`, `Toast` (stacked,
   bottom-right), `TableHeaderBar` (`RowActions.install().headerBar(title)`), `EnumLabels` (never show raw enum names),
   `ChipField`/`ChipValues`, `RegexField` (+ `RegexTester`), `ConditionGroups` (OR of AND cards; Global Retry, auth outcome rules).
-  `EmptyHint.wrap(table, hint, actions…)` = hint + up to 3 buttons below the header; it replaces the table's own painted hint.
+  `EmptyHint.wrap(table, hint, actions…)` = hint + up to 3 buttons below the header; it replaces the table's own painted hint; "empty" = the model has no rows (a filter
+  that hides everything is not empty); `EmptyHint.table` scrolls sideways once the columns' minimum widths do not fit.
 - Detail panes: `CollapsibleTabs` (⤢ maximize / ▾ collapse, double-click a tab, `HotkeyAction.TOGGLE_DETAILS` Ctrl+Alt+D);
   sidebars collapse to a 28 px strip (`StableSidebarSplitPane`; `rememberWidth(key)` keeps the dragged width in the FormDialogs size store,
   Session Handler list 300 px by default).
@@ -698,15 +706,17 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   (centred block, guidance ≤ 620 px).
 - Overlays: `Drawer.open(anchor, Spec)` → `Handle` inside the root `OverlayHost` (one drawer on screen, one stash per key aside, hidden while another
   root tab is shown unless `Spec.global`, Esc/Close run the close veto). Nav: category titles are muted with a rule, items indented with hover; badges are coloured by text (`Drawer.badgeTone`: error red, warning amber, on/OK green). Record editors use `ui.access.RecordDrawer` (Auth Provider/Profile:
-  save on close, Ctrl+S `DRAWER_SAVE` via `Spec.onSave` (works wherever the focus is in the drawer, header included), invalid → "Discard and close / Keep editing"); Access setup uses `AccessDrawers`.
+  save on close, Ctrl+S `DRAWER_SAVE` via `Spec.onSave` (works wherever the focus is in the drawer, header included), invalid → "Discard / Keep editing"); Access setup uses `AccessDrawers` (unsaved record: Save · Discard · Keep editing).
   Flowise ⚙ Flow settings opens as a drawer (`showFlowSettings`); the Flowise request template stays read-only (steps come
   from capture, `AddStepActions` paste raw / Proxy history). Flowise toolbar = `ui.flowise.FlowToolbar`.
 - **One save model for drawer content**: a view with an explicit save implements `ui.component.UnsavedChanges`
   (`hasUnsavedChanges()` side-effect free, polled every 500 ms while shown: read open cells with `AccessTables.liveValue`, half-typed
   numbers with `UnsavedChanges.typing`; `saveChanges()` = its Save). `Drawer` then
   stashes instead of closing on click-outside/Esc, shows a "Not saved" header pill and binds `DRAWER_SAVE` (Ctrl+S) to
-  `saveChanges()` (action enabled only while something is unsaved). Global Retry adopts it; a new drawer view never adds
-  its own Ctrl+S or pill. `OverlayHost.disposeAll` (unload, via `CorestraRootPanel.closeDrawers`) closes every drawer unasked.
+  `saveChanges()` (action enabled only while something is unsaved). Global Retry, Watch and Shadow settings adopt it, with a `SaveBar`
+  (`refreshWhileShown` = 500 ms refresh only while shown); a new drawer view never adds its own Ctrl+S, pill or "Saved" toast. ✕/Close calls
+  `confirmLeave()` (Save · Discard · Keep editing); `Spec.draft(key, dirty, question, close, keep)` = own button verbs. `UnsavedChanges.show(spinner, value)`
+  also replaces typed text. Toasts stay above the drawer footer. `OverlayHost.disposeAll` (unload, via `CorestraRootPanel.closeDrawers`) closes every drawer unasked.
 - Watch view (rail, `ui.watch.WatchPanel`): `SegmentedControl` Board | Configure (no watch = `EmptyStateCard` "+ New watch" →
   Configure). Configure = `RecordTabs` (one tab per watch, order = match order) over the definition editor. Board =
   `WatchBoard` rows built by the pure `WatchBoardModel` from the History (no polling of its own; ▶ / ⟳ drive the console of the
@@ -734,6 +744,9 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   disambiguate duplicates with a position/suffix (`util.UniqueLabels`, `EmptyHint` for empty tables; `FlowLabels` for step positions).
 - Subclasses of Swing components (anonymous `JOptionPane`, `JTable`…) get their FlatLaf UI only because `ThemeCoordinator.loadUiClasses()`
   runs at bootstrap: the extension's class loader cannot find those classes (symptom: an empty dialog, in real Burp only).
+- Questions: `MessageDialogs.confirm(parent, message, title, verb, keep)` ("Delete 3 rows" · "Keep"; Enter, Esc, ✕ = keep), only for what cannot be
+  undone, sending to the target or records in use; a harmless creation answers with a `Toast`. `ui.UiContractTest` forbids `JOptionPane.show*` and
+  titled borders outside the kit and holds falling ceilings for `new JButton(` / `new Color(`.
 - Message/confirm/input dialogs: `ui.component.MessageDialogs.show*` (same signatures as `JOptionPane.show*`), never
   `JOptionPane.show*` directly: long text (URLs, step names) wraps/scrolls and inputs have a bounded width, so buttons stay
   on screen. Menu items built from names are clipped with `ChooserPopup.clip` (full text in the tooltip).
@@ -755,7 +768,8 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   `ui.flowise.RuleEditorPage` (← Rules · Extract/Inject rule, Enabled switch, Save) around `RuleEditorDialog.build*Form(..., page=true)`
   (one column, `compactPage`: the everyday fields and a one-line `ruleResult`, the rest (name, write strategy, transforms, full live test) folded under
   "▸ More · name · N transforms", which maximizes the column while open; an error on a folded field opens it; hidden OK button `SAVE_BUTTON`, same validation, errors inline; Suggest reads the editor selection on click).
-  Saves re-resolve flow/step/rule by id (`RuleEditSession`; deleted → inline problem + "Save as new rule"). Unsaved changes
+  Saves re-resolve flow/step/rule by id (`RuleEditSession`; deleted → inline problem + "Save as new rule"; `RuleEditSession.Leave.ask` = the one unsaved-rule question, also of
+  `TargetRuleForm` and `TriggerPanel`, which veto step changes: a valid Target edit is saved to its own step). Unsaved changes
   (`RuleEditorPage.state` snapshot) ask Save / Discard / Keep editing on ← Rules/Esc, another step/flow (Keep re-selects it)
   or another detail tab; `HotkeyAction.RULE_EDITOR_SAVE` (Ctrl+S). Manual Testing uses the same page (`useInlineEditor`, detail-tab veto). Flow settings shared rules: `FlowSettingsPanel.RulesHost` (same page and questions, flow-change veto) implements `UnsavedChanges`, so the drawer stashes, shows "Not saved" and saves on Ctrl+S. `RuleSummaryPanel`'s dialog path (without `useInlineEditor`) has no production caller left.
 - No HTML in Swing text (`<html>` labels render badly in Burp); use `WrappedText` for multi-line guidance.

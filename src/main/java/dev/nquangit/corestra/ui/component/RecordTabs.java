@@ -245,8 +245,7 @@ public final class RecordTabs extends JPanel {
     }
 
     private boolean ask(String message) {
-        return MessageDialogs.showConfirmDialog(this, message, "Delete", javax.swing.JOptionPane.YES_NO_OPTION)
-                == javax.swing.JOptionPane.YES_OPTION;
+        return MessageDialogs.confirm(this, message, "Delete", "Delete", "Keep");
     }
 
     private static JMenuItem item(String label, Runnable action) {

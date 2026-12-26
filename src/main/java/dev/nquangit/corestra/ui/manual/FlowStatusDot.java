@@ -1,7 +1,7 @@
 package dev.nquangit.corestra.ui.manual;
 
 import dev.nquangit.corestra.manual.ManualRunProgress;
-import dev.nquangit.corestra.ui.component.UiTheme;
+import dev.nquangit.corestra.ui.component.UiPalette;
 
 import javax.swing.Icon;
 import java.awt.Color;
@@ -48,11 +48,11 @@ final class FlowStatusDot implements Icon {
 
     static Color color(ManualRunProgress.State state) {
         Color color = state == null ? null : switch (state) {
-            case COMPLETED -> UiTheme.pick(new Color(0x2E9D4F), new Color(0x5CC77F));
-            case FAILED -> UiTheme.pick(new Color(0xD13B3B), new Color(0xFF7A7A));
-            case RUNNING -> UiTheme.pick(new Color(0xE0A400), new Color(0xF5CE68));
+            case COMPLETED -> UiPalette.Tone.OK.foreground();
+            case FAILED -> UiPalette.Tone.BAD.foreground();
+            case RUNNING -> UiPalette.Tone.WARN.foreground();
             default -> null;
         };
-        return color != null ? color : UiTheme.pick(new Color(0xA9A9A9), new Color(0x6F7782));
+        return color != null ? color : UiPalette.disabled();
     }
 }

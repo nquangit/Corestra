@@ -89,7 +89,7 @@ Mục tiêu: gửi 1→2→3→4 nhưng đánh giá quyền ở step 3.
 
 Dialog **Add Flow Target** hiện chỉ chọn Flow/Target Step và tạo STOP_AT_STEP. Để cấu hình `FULL_FLOW_EVALUATE_STEP` bằng UI:
 
-1. Trong **Flow Targets**, bấm **Create Matrix Rows from Flow**.
+1. Trong **Flow Targets**, bấm **Create Matrix rows from flow…**.
 2. Chọn Flow `Account action`, Target Auth Bob, Data Profile Alice account.
 3. Bấm **Clear** để bỏ chọn tất cả rồi tick **Use** chỉ ở dòng Confirm.
 4. Chọn Expected `DENY` ngay trên dòng Confirm.
@@ -104,7 +104,7 @@ Nếu cần xác nhận trạng thái thật sau Confirm, cấu hình **Post-che
 
 ## 5. Tạo nhiều bài test cho nhiều request trong một flow
 
-**Create Matrix Rows from Flow** có các cột:
+**Create Matrix rows from flow…** có các cột:
 
 | Cột | Ý nghĩa |
 | --- | --- |
@@ -155,13 +155,13 @@ Nếu processorId/CSRF gắn riêng với session của Bob, **không** lấy ch
 
 Flow Target là bản chụp flow tại thời điểm tạo. Nó giữ request, rules, thứ tự, enabled và Send via của các step. Sửa Flowise sau đó không cập nhật snapshot.
 
-- Cột **Stale = Yes** khi flow nguồn hiện có thay đổi hash so với snapshot.
-- **Stale = No** không chứng minh tất cả state hoặc ID runtime còn hợp lệ.
+- Cột **Snapshot = Stale** khi flow nguồn hiện có thay đổi hash so với snapshot.
+- **Snapshot = Current** không chứng minh tất cả state hoặc ID runtime còn hợp lệ.
 - UI hiện không có Edit/Refresh Snapshot; không có nút đổi Target Step tại Matrix row.
 
 Sau khi sửa source flow hoặc muốn chọn target khác:
 
-1. Tạo snapshot/row mới bằng Add Flow Target hoặc Create Matrix Rows from Flow.
+1. Tạo snapshot/row mới bằng Add Flow Target hoặc Create Matrix rows from flow….
 2. Nếu muốn giữ row cũ và các cấu hình Setup/Post-check/Teardown, **Matrix > Edit Row** đổi dropdown Flow Target sang snapshot mới.
 3. Kiểm tra Target Step/Run Mode trong Flow Targets; chạy Validate và Dry Run lại.
 4. Chỉ xóa snapshot cũ sau khi không còn row dùng nó.

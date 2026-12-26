@@ -28,6 +28,36 @@ class WrapLayoutTest {
         assertTrue(bar.getMinimumSize().width == 0, "never forces the parent wider");
     }
 
+    /** Seen in Sessions: the bars kept the height of three rows while the toolbar needed one. */
+    @Test
+    void asksAgainWhenAParentKeptTheHeightAnsweredForANarrowerWindow() throws Exception {
+        AtomicInteger asked = new AtomicInteger();
+        JPanel bar = new JPanel(new WrapLayout(WrapLayout.LEFT, 0, 0)) {
+            @Override public void revalidate() {
+                if (asked != null) asked.incrementAndGet();
+            }
+        };
+        for (int i = 0; i < 4; i++) {
+            JPanel item = new JPanel();
+            item.setPreferredSize(new Dimension(100, 20));
+            bar.add(item);
+        }
+        JPanel bars = new JPanel(new java.awt.BorderLayout());
+        bars.add(bar, java.awt.BorderLayout.NORTH);
+        JPanel view = new JPanel(new java.awt.BorderLayout());
+        view.add(bars, java.awt.BorderLayout.NORTH);
+        view.setSize(120, 500);
+        int kept = bars.getPreferredSize().height;
+        assertEquals(80, kept);
+        SwingUtilities.invokeAndWait(() -> asked.set(0));
+        bars.setSize(1000, kept);
+        bars.doLayout();
+        assertEquals(20, bar.getHeight());
+        bar.doLayout();
+        SwingUtilities.invokeAndWait(() -> { });
+        assertEquals(1, asked.get());
+    }
+
     @Test
     void asksForANewHeightOnceWhenItBecomesWider() throws Exception {
         AtomicInteger asked = new AtomicInteger();

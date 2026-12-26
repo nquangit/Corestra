@@ -50,6 +50,49 @@ class FlowSettingsPanelTest {
 
     private FlowRuleSet rules() { return controller.activeFlow().rules(); }
 
+    @Test void anOpenVariableCellIsSavedToItsOwnFlowBeforeAnotherShows() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            controller.addFlow(FlowisePerformanceTest.flow("B"));
+            FlowDefinition b = controller.flows().getLast();
+            controller.updateFlow(withVariables(b, Map.of("ownOfB", "keep me")));
+            controller.updateActiveFlowRules(rules().withDefaultVariables(Map.of("onlyInA", "1")));
+            FlowSettingsPanel panel = new FlowSettingsPanel(controller, null);
+            panel.variablesTable.editCellAt(0, 1);
+            ((javax.swing.JTextField) panel.variablesTable.getEditorComponent()).setText("1z");
+
+            assertTrue(controller.setActiveFlow(controller.flows().getLast()));
+
+            assertEquals(Map.of("onlyInA", "1z"), controller.flows().getFirst().rules().defaultVariables());
+            assertEquals(Map.of("ownOfB", "keep me"), controller.flows().getLast().rules().defaultVariables());
+            assertEquals("ownOfB", panel.variablesModel.getValueAt(0, 0));
+        });
+    }
+
+    @Test void rowsWithARepeatedKeyAreAskedAboutAndClearAllDropsThem() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            controller.addFlow(FlowisePerformanceTest.flow("B"));
+            controller.updateActiveFlowRules(rules().withDefaultVariables(new java.util.LinkedHashMap<>(Map.of("a", "1", "b", "2"))));
+            FlowSettingsPanel panel = new FlowSettingsPanel(controller, null);
+            panel.variablesModel.setValueAt("a", 1, 0);
+            panel.variablesModel.setValueAt("a", 0, 0);
+            var asked = new int[1];
+            panel.variablesAsker = () -> { asked[0]++; return RuleEditSession.Leave.KEEP; };
+            assertFalse(controller.setActiveFlow(controller.flows().getLast()));
+            assertEquals(1, asked[0]);
+
+            panel.clearVariables();
+            assertEquals(Map.of(), rules().defaultVariables());
+            assertEquals(0, panel.variablesModel.getRowCount());
+            assertTrue(controller.setActiveFlow(controller.flows().getLast()));
+            assertEquals(1, asked[0], "nothing typed is left");
+        });
+    }
+
+    private static FlowDefinition withVariables(FlowDefinition flow, Map<String, String> variables) {
+        return new FlowDefinition(flow.id(), flow.name(), flow.description(), flow.enabled(), flow.steps(),
+                flow.rules().withDefaultVariables(variables), flow.aggregation(), flow.triggerConfig());
+    }
+
     @Test void pinnedRowSelectsSettingsWithoutChangingStepRowsAndSwapsTheDetail() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             StepListPanel list = new StepListPanel(controller);
@@ -166,8 +209,12 @@ class FlowSettingsPanelTest {
             form.matchMode.setSelectedItem("Regex");
             assertFalse(form.commit());
             assertEquals("*", rules().targetRules().getFirst().match(), "nothing saved while invalid");
-            assertTrue(form.stateLine.getText().startsWith("invalid match regex"), form.stateLine.getText());
+            assertTrue(form.stateLine.getText().startsWith("Not saved: invalid match regex"), form.stateLine.getText());
 
+            form.leaveAsker = problem -> RuleEditSession.Leave.KEEP;
+            panel.addTarget();
+            assertEquals(1, rules().targetRules().size(), "the invalid edit stays open");
+            form.leaveAsker = problem -> RuleEditSession.Leave.DISCARD;
             panel.addTarget();
             assertEquals(List.of("Target", "Target 2"), rules().targetRules().stream().map(dev.nquangit.corestra.flow.TargetRule::name).toList());
             assertEquals(1, panel.targetTable.getSelectedRow());

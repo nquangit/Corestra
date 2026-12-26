@@ -37,7 +37,6 @@ import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
 import javax.swing.JTable;
 import javax.swing.ListSelectionModel;
-import javax.swing.SwingConstants;
 import javax.swing.table.DefaultTableModel;
 import java.awt.BorderLayout;
 import java.awt.Dimension;
@@ -92,7 +91,7 @@ public final class RuleSummaryPanel extends JPanel {
     private boolean restoring;
     private String seenFlowId;
     private String seenStepId;
-    private Supplier<RuleEditSession.Leave> leaveAsker = this::askLeave;
+    private Supplier<RuleEditSession.Leave> leaveAsker = () -> RuleEditSession.Leave.ask(this, null);
 
     /**
      * Creates a rule summary panel wired to the supplied controller.
@@ -551,16 +550,9 @@ public final class RuleSummaryPanel extends JPanel {
         switch (leaveAsker.get()) {
             case SAVE -> saveEditor();
             case DISCARD -> closeEditor();
-            case KEEP -> { }
+            case KEEP -> RuleEditSession.Leave.keepFocusIn(current, current::focusFirstField);
         }
         return page == null;
-    }
-
-    private RuleEditSession.Leave askLeave() {
-        Object[] options = {"Save", "Discard", "Keep editing"};
-        int choice = MessageDialogs.showOptionDialog(this, "This rule has unsaved changes.", "Unsaved rule",
-                JOptionPane.YES_NO_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE, null, options, options[0]);
-        return choice == 0 ? RuleEditSession.Leave.SAVE : choice == 1 ? RuleEditSession.Leave.DISCARD : RuleEditSession.Leave.KEEP;
     }
 
     /** Replaces the Save / Discard / Keep editing question; for tests. */
@@ -605,8 +597,8 @@ public final class RuleSummaryPanel extends JPanel {
         }
         restoring = true;
         try {
-            if (controller.activeFlow() == null || !controller.activeFlow().id().equals(flow.id())) controller.setActiveFlow(flow);
-            controller.setSelectedStep(step);
+            if (controller.activeFlow() == null || !controller.activeFlow().id().equals(flow.id())) controller.setActiveFlow(flow, step);
+            else controller.setSelectedStep(step);
         } finally {
             restoring = false;
         }

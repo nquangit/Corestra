@@ -19,6 +19,20 @@ public interface UnsavedChanges {
         return !hasUnsavedChanges();
     }
 
+    /**
+     * Asked before the drawer closes (✕, Close) over an open edit: Save, Discard or Keep editing. {@code false} keeps the
+     * drawer open. Default: close, for a view that is still there with its edit when opened again.
+     */
+    default boolean confirmLeave() {
+        return true;
+    }
+
+    /** Sets the value and replaces typed text, which a spinner keeps when its value does not change. */
+    static void show(JSpinner spinner, Object value) {
+        spinner.setValue(value);
+        ((JSpinner.DefaultEditor) spinner.getEditor()).getTextField().setValue(value);
+    }
+
     /** Whether {@code spinner} shows typed text it has not taken as its value yet. Only reads: the edit goes on. */
     static boolean typing(JSpinner spinner) {
         JFormattedTextField field = ((JSpinner.DefaultEditor) spinner.getEditor()).getTextField();

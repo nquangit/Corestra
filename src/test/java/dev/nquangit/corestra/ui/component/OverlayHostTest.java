@@ -267,6 +267,58 @@ class OverlayHostTest {
     }
 
     @Test
+    void aLongTitleIsCutInsteadOfTheNotSavedPillAndTheButtons() {
+        class Editing extends JLabel implements UnsavedChanges {
+            @Override public boolean hasUnsavedChanges() { return true; }
+        }
+        Drawer.Handle h = Drawer.open(anchor, new Drawer.Spec("Global Retry " + "of a very long name ".repeat(12)).body(new Editing())
+                .key("t.long").width(0.4, 100, 2000));
+        Drawer.Panel panel = live(h).panel;
+        panel.refreshSaveState();
+        layout(panel);
+        JComponent header = (JComponent) ((java.awt.BorderLayout) panel.getLayout()).getLayoutComponent(java.awt.BorderLayout.NORTH);
+        for (Component part : header.getComponents()) {
+            if (!part.isVisible() || !(part instanceof StatusPill || part instanceof javax.swing.JButton)) continue;
+            assertTrue(part.getWidth() >= part.getPreferredSize().width, part + " is cut");
+            assertTrue(part.getX() + part.getWidth() <= header.getWidth(), part + " runs over the edge");
+        }
+    }
+
+    private static void layout(java.awt.Container container) {
+        container.doLayout();
+        for (Component child : container.getComponents()) if (child instanceof java.awt.Container inner) layout(inner);
+    }
+
+    @Test
+    void closingOverAnOpenEditAsksTheViewWhileUnloadDoesNot() {
+        AtomicInteger asked = new AtomicInteger();
+        AtomicBoolean leave = new AtomicBoolean(false);
+        class Editing extends JLabel implements UnsavedChanges {
+            @Override public boolean hasUnsavedChanges() { return true; }
+            @Override public boolean confirmLeave() { asked.incrementAndGet(); return leave.get(); }
+        }
+        Drawer.Handle h = Drawer.open(anchor, new Drawer.Spec("Watch").body(new Editing()).key("t.watch"));
+        assertFalse(h.close(), "Keep editing");
+        assertTrue(h.isOpen());
+        leave.set(true);
+        assertTrue(h.close());
+        assertEquals(2, asked.get());
+        Drawer.open(anchor, new Drawer.Spec("Watch").body(new Editing()).key("t.watch"));
+        host.disposeAll();
+        assertEquals(2, asked.get(), "unload asks nothing");
+    }
+
+    @Test
+    void toastsStayAboveTheFooterOfTheShownDrawer() {
+        assertEquals(0, host.footerHeight());
+        Drawer.Handle h = Drawer.open(anchor, new Drawer.Spec("Watch").body(new JLabel()).key("t.toast"));
+        layout(live(h).panel);
+        assertTrue(host.footerHeight() > 0);
+        tabs.setSelectedComponent(second);
+        assertEquals(0, host.footerHeight(), "hidden behind another tab");
+    }
+
+    @Test
     void aDirtySpecWithoutUnsavedContentShowsNoPill() {
         Drawer.Handle h = Drawer.open(anchor, new Drawer.Spec("Okta").body(new JLabel()).dirty(() -> true));
         live(h).panel.refreshSaveState();

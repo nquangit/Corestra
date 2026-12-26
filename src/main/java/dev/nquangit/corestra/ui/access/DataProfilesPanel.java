@@ -46,6 +46,7 @@ final class DataProfilesPanel extends JPanel implements AccessTabPanel {
         table = AccessTables.table(tableModel, null);
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.getColumnModel().removeColumn(table.getColumnModel().getColumn(3));
+        AccessTables.widths(table, 400, 300, 90);
         var actions = RowActions.on(table)
                 .add("Add data profile", () -> showEditor(null))
                 .edit(() -> selectedProfile().ifPresent(this::showEditor))
@@ -63,9 +64,9 @@ final class DataProfilesPanel extends JPanel implements AccessTabPanel {
                                 enabled -> controller.saveDataProfile(profile.id(),
                                         DataProfileFormModel.from(profile).withEnabled(enabled)))),
                 this::refresh);
-        add(actions.headerBar("Data profiles"), BorderLayout.NORTH);
-        add(EmptyHint.wrap(table, "No data profiles. Each holds the object ids one actor owns ({{data.*}}).",
-                EmptyHint.action("+ Add data profile", () -> showEditor(null))), BorderLayout.CENTER);
+        add(actions.headerBar("Data profiles").addTrailing(AccessTables.filter(table, this, "Filter data profiles")), BorderLayout.NORTH);
+        add(AccessTables.filteredRows(table, EmptyHint.wrap(table, "No data profiles. Each holds the object ids one actor owns ({{data.*}}).",
+                EmptyHint.action("+ Add data profile", () -> showEditor(null)))), BorderLayout.CENTER);
         refresh();
     }
 
@@ -110,14 +111,11 @@ final class DataProfilesPanel extends JPanel implements AccessTabPanel {
     }
 
     private void refresh() {
-        tableModel.setRowCount(0);
-        for (DataProfile profile : controller.dataProfiles()) {
-            tableModel.addRow(new Object[]{
-                    profile.name(),
-                    ownerName(profile.ownerAuthProfileId()),
-                    profile.enabled(),
-                    profile.id()});
-        }
+        AccessTables.sync(tableModel, 3, controller.dataProfiles().stream().map(profile -> new Object[]{
+                profile.name(),
+                ownerName(profile.ownerAuthProfileId()),
+                profile.enabled(),
+                profile.id()}).toList());
     }
 
     private String ownerName(String id) {

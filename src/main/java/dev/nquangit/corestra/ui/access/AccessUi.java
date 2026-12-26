@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.NumberField;
 import dev.nquangit.corestra.util.UniqueLabels;
 
 import dev.nquangit.corestra.auth.AuthProfile;
@@ -18,6 +19,7 @@ import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JLayer;
 import javax.swing.JPanel;
+import javax.swing.JSpinner;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.UIManager;
@@ -64,6 +66,15 @@ final class AccessUi {
 
     private static String label(String name) {
         return name == null || name.isBlank() ? "(unnamed)" : name.strip();
+    }
+
+    /** The number shown, typed or set; refuses text that is no number the field takes. */
+    static Number number(JSpinner spinner, String name) {
+        try {
+            return NumberField.read(spinner);
+        } catch (java.text.ParseException refused) {
+            throw new IllegalArgumentException(NumberField.problem(spinner, name));
+        }
     }
 
     /** Creates a combo of options, optionally starting with a blank choice, with {@code selectedId} selected. */
@@ -244,7 +255,9 @@ final class AccessUi {
             constraints.gridwidth = 1;
             constraints.weightx = 0;
             constraints.fill = GridBagConstraints.NONE;
-            panel.add(new JLabel(span ? "" : label.toString()), constraints);
+            JLabel text = new JLabel(span ? "" : label.toString());
+            text.setLabelFor(field);
+            panel.add(text, constraints);
             constraints.gridx = column * 2 + 1;
             constraints.gridwidth = span ? pairsPerRow * 2 - 1 : 1;
             constraints.weightx = 1;

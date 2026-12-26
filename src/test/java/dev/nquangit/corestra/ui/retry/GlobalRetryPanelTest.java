@@ -276,6 +276,68 @@ class GlobalRetryPanelTest {
         assertEquals(90, repository.load().retry().profiles().getFirst().maxTotalWaitSeconds());
     }
 
+    @Test
+    void theSaveBarSaysWhetherTheRulesAreSavedAndWhyNot() throws Exception {
+        ProjectSettingsRepository repository = new ProjectSettingsRepository();
+        repository.save(ProjectSettings.defaults().withRetry(config("Mine")));
+        SwingUtilities.invokeAndWait(() -> {
+            GlobalRetryPanel panel = new GlobalRetryPanel(repository);
+            assertTrue(panel.saveBar().stateText().startsWith("Saved"), panel.saveBar().stateText());
+            panel.addProfile();
+            assertTrue(panel.saveBar().stateText().startsWith("Not saved"), panel.saveBar().stateText());
+            var spinner = new javax.swing.JSpinner[1];
+            findSpinner(panel, 60, spinner);
+            ((javax.swing.JSpinner.DefaultEditor) spinner[0].getEditor()).getTextField().setText("-9");
+            assertFalse(panel.save());
+            assertTrue(panel.saveBar().stateText().contains("error above"), panel.saveBar().stateText());
+
+            int[] answer = {2};
+            panel.setAsk((message, options) -> {
+                assertEquals(List.of("Save", "Discard", "Keep editing"), List.of(options));
+                return answer[0];
+            });
+            assertFalse(panel.confirmLeave(), "Keep editing");
+            answer[0] = 0;
+            assertFalse(panel.confirmLeave(), "Save, but the form is invalid: stay");
+            answer[0] = 1;
+            assertTrue(panel.confirmLeave());
+            assertEquals(List.of("Mine"), names(panel));
+            assertTrue(panel.saveBar().stateText().startsWith("Saved"), panel.saveBar().stateText());
+        });
+    }
+
+    @Test
+    void removedRulesComeBackInPlaceUntilTheNextChange() throws Exception {
+        ProjectSettingsRepository repository = new ProjectSettingsRepository();
+        repository.save(ProjectSettings.defaults().withRetry(config("Mine")));
+        SwingUtilities.invokeAndWait(() -> {
+            GlobalRetryPanel panel = new GlobalRetryPanel(repository);
+            panel.addPreset("Cloudflare WAF block (stop)");
+            List<RetryRule> rules = panel.workingProfiles().getFirst().rules();
+            panel.clearAllRules();
+            assertEquals("Undo: Deleted 2 rules", panel.ruleUndo().label());
+            panel.ruleUndo().run();
+            assertEquals(rules, panel.workingProfiles().getFirst().rules());
+            panel.clearAllRules();
+            panel.addPreset("Cloudflare WAF block (stop)");
+            assertFalse(panel.ruleUndo().available(), "another change came after it");
+        });
+    }
+
+    @Test
+    void revertDropsAHalfTypedNumber() throws Exception {
+        ProjectSettingsRepository repository = new ProjectSettingsRepository();
+        SwingUtilities.invokeAndWait(() -> {
+            GlobalRetryPanel panel = new GlobalRetryPanel(repository);
+            var spinner = new javax.swing.JSpinner[1];
+            findSpinner(panel, 60, spinner);
+            ((javax.swing.JSpinner.DefaultEditor) spinner[0].getEditor()).getTextField().setText("-9");
+            assertTrue(panel.hasUnsavedChanges());
+            panel.load(repository.load().retry());
+            assertFalse(panel.hasUnsavedChanges());
+        });
+    }
+
     private static void findSpinner(java.awt.Container root, int value, javax.swing.JSpinner[] found) {
         for (java.awt.Component child : root.getComponents()) {
             if (child instanceof javax.swing.JSpinner spinner && spinner.getValue().equals(value)) found[0] = spinner;

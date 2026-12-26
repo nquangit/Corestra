@@ -24,10 +24,13 @@ public final class WrapLayout extends FlowLayout {
     }
 
     private int answeredHeight, refitWidth;
+    /** Parents were told different heights: one further up may have kept the older, larger one. */
+    private boolean answersDiffer;
 
     @Override
     public Dimension preferredLayoutSize(Container target) {
         Dimension size = layoutSize(target, true);
+        answersDiffer |= answeredHeight != 0 && answeredHeight != size.height;
         answeredHeight = size.height;
         return size;
     }
@@ -39,7 +42,9 @@ public final class WrapLayout extends FlowLayout {
         int width = target.getWidth();
         if (width == refitWidth || !(target instanceof JComponent component)) return;
         refitWidth = width;
-        if (layoutSize(target, true).height != answeredHeight) SwingUtilities.invokeLater(component::revalidate);
+        boolean stale = answersDiffer || layoutSize(target, true).height != answeredHeight;
+        answersDiffer = false;
+        if (stale) SwingUtilities.invokeLater(component::revalidate);
     }
 
     @Override
@@ -67,7 +72,7 @@ public final class WrapLayout extends FlowLayout {
             for (Component component : target.getComponents()) {
                 if (!component.isVisible()) continue;
                 Dimension size = preferred ? component.getPreferredSize() : component.getMinimumSize();
-                if (rowWidth > 0 && rowWidth + getHgap() + size.width > maxWidth) {
+                if (rowWidth > 0 && rowWidth + size.width > maxWidth) { // as FlowLayout decides it, gap not counted
                     width = Math.max(width, rowWidth);
                     height += (height > 0 ? getVgap() : 0) + rowHeight;
                     rowWidth = 0;

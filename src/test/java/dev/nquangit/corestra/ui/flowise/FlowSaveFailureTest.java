@@ -116,6 +116,46 @@ class FlowSaveFailureTest {
         });
     }
 
+    @Test void anInvalidTargetEditIsAskedAboutBeforeAnotherStepShows() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            FlowDefinition flow = controller.activeFlow();
+            var second = StepListPanel.copyOf(flow.steps().getFirst(), "second");
+            controller.updateFlow(new FlowDefinition(flow.id(), flow.name(), "", true, List.of(flow.steps().getFirst(), second),
+                    flow.rules(), flow.aggregation(), flow.triggerConfig()));
+            controller.setSelectedStep(controller.activeFlow().steps().getFirst());
+            StepTargetPanel panel = new StepTargetPanel(controller);
+            panel.overrideBox.doClick();
+            panel.form.connectField.setText("https://typed.example");
+            panel.form.nameField.setText("");
+            assertTrue(panel.form.hasUnsavedChanges());
+            panel.form.leaveAsker = problem -> {
+                assertTrue(problem.contains("Name is required"), problem);
+                return RuleEditSession.Leave.KEEP;
+            };
+            assertFalse(controller.setSelectedStep(controller.activeFlow().steps().get(1)));
+            assertEquals("https://typed.example", panel.form.connectField.getText());
+            panel.form.leaveAsker = problem -> RuleEditSession.Leave.DISCARD;
+            assertTrue(controller.setSelectedStep(controller.activeFlow().steps().get(1)));
+        });
+    }
+
+    @Test void aRepeatedVariableNameKeepsTheTypedRowsAndSavesNothing() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            controller.updateActiveFlowRules(controller.activeFlow().rules().withDefaultVariables(
+                    new java.util.LinkedHashMap<>(java.util.Map.of("a", "1"))));
+            FlowSettingsPanel settings = new FlowSettingsPanel(controller, null);
+            var table = settings.variablesTable;
+            ((javax.swing.table.DefaultTableModel) table.getModel()).addRow(new Object[]{"a", "2"});
+            assertTrue(settings.variablesProblem.isVisible());
+            assertEquals(java.util.Map.of("a", "1"), controller.activeFlow().rules().defaultVariables());
+            controller.updateActiveFlowRules(controller.activeFlow().rules().withOrganizerLog(dev.nquangit.corestra.flow.OrganizerLogMode.OFF));
+            assertEquals(2, table.getRowCount(), "a refresh keeps the typed row");
+            table.setValueAt("b", 1, 0);
+            assertFalse(settings.variablesProblem.isVisible());
+            assertEquals(java.util.Map.of("a", "1", "b", "2"), controller.activeFlow().rules().defaultVariables());
+        });
+    }
+
     @Test void controlsThatSaveAtOnceGoBackToTheStoredValue() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             RequestSendModeControl route = new RequestSendModeControl(controller);

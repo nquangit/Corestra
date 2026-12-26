@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.project;
 
+import dev.nquangit.corestra.ui.component.FilterField;
 import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.actions.HotkeyAction;
 import dev.nquangit.corestra.actions.Hotkeys;
@@ -19,7 +20,6 @@ import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
-import javax.swing.UIManager;
 import javax.swing.table.AbstractTableModel;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.TableCellEditor;
@@ -49,8 +49,10 @@ public final class HotkeySettingsPanel extends JPanel {
     private final Map<HotkeyAction, String> edited = new EnumMap<>(HotkeyAction.class);
     private Map<HotkeyAction, String> errors = Map.of();
     private final Model model = new Model();
-    private final JTable table = new JTable(model);
+    final JTable table = new JTable(model);
+    final FilterField filter = new FilterField("Filter shortcuts", this, text -> showMatches());
     private UiPalette.Tone statusTone = UiPalette.Tone.OK;
+    private final JButton revert = StyledButton.neutral("Revert");
     private final JLabel status = new JLabel(" ") {
         @Override public Color getForeground() { return statusTone == null ? super.getForeground() : statusTone.foreground(); }
     };
@@ -80,20 +82,22 @@ public final class HotkeySettingsPanel extends JPanel {
         table.getColumnModel().getColumn(SHORTCUT).setPreferredWidth(170);
         table.getColumnModel().getColumn(DEFAULT).setPreferredWidth(150);
         table.getColumnModel().getColumn(SHORTCUT).setCellEditor(new CaptureEditor());
+        javax.swing.table.TableRowSorter<Model> sorter = new javax.swing.table.TableRowSorter<>(model);
+        for (int column = 0; column < model.getColumnCount(); column++) sorter.setSortable(column, false); // grouped by place
+        table.setRowSorter(sorter);
         TableHeaderBar header = RowActions.on(table)
                 .edit("Record shortcut…", () -> edit(table.getSelectedRow()))
                 .item("Type shortcut…", this::typeSelected)
-                .item("Reset to default", () -> set(table.getSelectedRow(), selected().defaultCombo()))
-                .remove("Disable", () -> set(table.getSelectedRow(), ""))
+                .item("Reset to default", () -> set(selectedRow(), selected().defaultCombo()))
+                .remove("Disable", () -> set(selectedRow(), ""))
                 .install()
-                .headerBar("Shortcuts");
+                .headerBar("Shortcuts")
+                .addTrailing(filter);
         JPanel tablePanel = new JPanel(new BorderLayout());
         tablePanel.add(header, BorderLayout.NORTH);
         tablePanel.add(new JScrollPane(table), BorderLayout.CENTER);
         add(tablePanel, BorderLayout.CENTER);
 
-        JButton revert = StyledButton.neutral("Revert");
-        revert.setToolTipText("Discard invalid (unsaved) shortcuts and show the saved ones");
         revert.addActionListener(event -> { stopEditing(); edited.putAll(saved); changed(); });
         JButton defaults = StyledButton.neutral("All defaults");
         defaults.addActionListener(event -> { stopEditing(); edited.putAll(Hotkeys.defaults()); changed(); });
@@ -150,8 +154,28 @@ public final class HotkeySettingsPanel extends JPanel {
         changed();
     }
 
+    /** The selected row of {@link #ACTIONS}, or -1. */
+    private int selectedRow() {
+        int row = table.getSelectedRow();
+        return row < 0 ? -1 : table.convertRowIndexToModel(row);
+    }
+
     private HotkeyAction selected() {
-        return ACTIONS.get(Math.max(0, table.getSelectedRow()));
+        return ACTIONS.get(Math.max(0, selectedRow()));
+    }
+
+    private void showMatches() {
+        stopEditing();
+        String text = filter.filter();
+        ((javax.swing.table.TableRowSorter<?>) table.getRowSorter()).setRowFilter(text.isEmpty() ? null : new javax.swing.RowFilter<Object, Object>() {
+            @Override public boolean include(Entry<?, ?> row) {
+                for (int column = 0; column < DEFAULT; column++) {
+                    if (row.getStringValue(column).toLowerCase(java.util.Locale.ROOT).contains(text)) return true;
+                }
+                return false;
+            }
+        });
+        filter.setCount(table.getRowCount(), model.getRowCount());
     }
 
     private void edit(int row) {
@@ -160,7 +184,7 @@ public final class HotkeySettingsPanel extends JPanel {
     }
 
     private void typeSelected() {
-        int row = table.getSelectedRow();
+        int row = selectedRow();
         if (row < 0) return;
         HotkeyAction action = ACTIONS.get(row);
         String typed = MessageDialogs.showInputDialog(this, "Shortcut for " + action.label()
@@ -180,7 +204,10 @@ public final class HotkeySettingsPanel extends JPanel {
 
     private void showState() {
         errors = Hotkeys.validate(edited).errors();
-        model.fireTableDataChanged();
+        model.fireTableRowsUpdated(0, model.getRowCount() - 1); // keeps the selection
+        revert.setEnabled(!errors.isEmpty());
+        revert.setToolTipText(errors.isEmpty() ? "Nothing to revert: every shortcut shown is saved"
+                : "Drop the shortcuts shown in red and show the saved ones");
         if (!errors.isEmpty()) {
             Map.Entry<HotkeyAction, String> first = errors.entrySet().iterator().next();
             showStatus(errors.size() + " invalid shortcut(s), shown in red and not saved. " + first.getKey().label() + ": "
@@ -218,23 +245,21 @@ public final class HotkeySettingsPanel extends JPanel {
         }
     }
 
-    /** Shows each group name once, unsaved shortcuts in bold, invalid ones in red with the reason as tooltip. */
+    /** Shows each group name once, invalid (unsaved) shortcuts in red with the reason as tooltip. */
     private final class Renderer extends DefaultTableCellRenderer {
         @Override public Component getTableCellRendererComponent(JTable t, Object value, boolean isSelected, boolean focus, int row, int column) {
-            HotkeyAction action = ACTIONS.get(row);
+            HotkeyAction action = ACTIONS.get(t.convertRowIndexToModel(row));
             Object shown = value;
-            if (column == WHERE && row > 0 && ACTIONS.get(row - 1).group().equals(action.group())) shown = "";
+            if (column == WHERE && row > 0 && value.equals(t.getValueAt(row - 1, WHERE))) shown = "";
             if (column == SHORTCUT && "".equals(value)) shown = "(off)";
             JLabel label = (JLabel) super.getTableCellRendererComponent(t, shown, isSelected, focus, row, column);
             String error = errors.get(action);
             label.setToolTipText(Tooltips.text(column == SHORTCUT && error != null ? error : null));
-            label.setFont(t.getFont().deriveFont(column == SHORTCUT && !Objects.equals(edited.get(action), saved.get(action))
-                    ? java.awt.Font.BOLD : java.awt.Font.PLAIN));
             if (column == SHORTCUT && error != null) {
                 label.setForeground(UiPalette.Tone.BAD.foreground());
             } else if (!isSelected) {
                 label.setForeground(column == DEFAULT || "(off)".equals(shown)
-                        ? UIManager.getColor("Label.disabledForeground") : t.getForeground());
+                        ? UiPalette.muted() : t.getForeground());
             }
             return label;
         }
