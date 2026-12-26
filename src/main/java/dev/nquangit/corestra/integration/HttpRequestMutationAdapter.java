@@ -1,11 +1,10 @@
 package dev.nquangit.corestra.integration;
 
-import burp.api.montoya.core.ByteArray;
 import burp.api.montoya.http.message.HttpHeader;
 import burp.api.montoya.http.message.requests.HttpRequest;
+import dev.nquangit.corestra.http.WireText;
 import dev.nquangit.corestra.http.inject.RequestMutationResult;
 
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -48,7 +47,7 @@ public final class HttpRequestMutationAdapter {
             return original;
         }
 
-        HttpRequest updated = original.withMethod(requestLine.method()).withPath(requestLine.path());
+        HttpRequest updated = original.withMethod(requestLine.method()).withPath(WireText.keepBytes(requestLine.path()));
 
         List<HttpHeader> desiredHeaders = new ArrayList<>();
         for (String line : mutated.headers()) {
@@ -63,31 +62,15 @@ public final class HttpRequestMutationAdapter {
             if (bodyChanged && name.toLowerCase(Locale.ROOT).equals("content-length")) {
                 continue;
             }
-            desiredHeaders.add(HttpHeader.httpHeader(name, line.substring(colon + 1).stripLeading()));
+            desiredHeaders.add(HttpHeader.httpHeader(name, WireText.keepBytes(line.substring(colon + 1).stripLeading())));
         }
 
         updated = applyHeaderChanges(updated, original.headers() == null ? List.of() : original.headers(),
                 desiredHeaders, bodyChanged);
         if (bodyChanged) {
-            byte[] bytes = editedBytes(HttpBodyBytes.read(original), originalBody, mutatedBody);
-            updated = bytes == null ? updated.withBody(mutatedBody) : updated.withBody(ByteArray.byteArray(bytes));
+            updated = updated.withBody(WireText.edited(originalBody, mutatedBody));
         }
         return updated;
-    }
-
-    /**
-     * The edited body as bytes when Burp's text of it is one char per byte, so the binary parts of an upload stay as they
-     * are. Null = Burp encodes the text itself: a plain ASCII body, or text that does not stand for single bytes.
-     */
-    private static byte[] editedBytes(byte[] original, String before, String after) {
-        if (original == null || isAscii(original) || !before.equals(new String(original, StandardCharsets.ISO_8859_1))
-                || !after.chars().allMatch(c -> c <= 0xFF)) return null;
-        return after.getBytes(StandardCharsets.ISO_8859_1);
-    }
-
-    private static boolean isAscii(byte[] bytes) {
-        for (byte value : bytes) if (value < 0) return false;
-        return true;
     }
 
     /**

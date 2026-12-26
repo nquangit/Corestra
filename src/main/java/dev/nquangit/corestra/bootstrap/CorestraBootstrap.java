@@ -133,8 +133,6 @@ public final class CorestraBootstrap {
         String debugHeadersPref = dev.nquangit.corestra.integration.ResponseDebugHeaders.PREFERENCE;
         boolean debugHeaders = Boolean.TRUE.equals(api.persistence().preferences().getBoolean(debugHeadersPref));
         dev.nquangit.corestra.integration.ResponseDebugHeaders.setEnabled(debugHeaders);
-        dev.nquangit.corestra.http.inject.AwsSigV4Signer.useBurpEncoding(
-                text -> burp.api.montoya.core.ByteArray.byteArray(text).getBytes());
         dev.nquangit.corestra.flow.FlowGroups.install(() -> settingsRepo.load().flowGroups());
         TransformGroups.install(() -> settingsRepo.load().transformGroups(),
                 groups -> settingsRepo.save(settingsRepo.load().withTransformGroups(groups)));

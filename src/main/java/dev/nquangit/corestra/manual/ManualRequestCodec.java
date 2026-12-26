@@ -1,6 +1,7 @@
 package dev.nquangit.corestra.manual;
 
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
+import dev.nquangit.corestra.http.WireText;
 import dev.nquangit.corestra.session.SessionExecutionBinding;
 import java.net.URI;
 import java.util.*;
@@ -27,7 +28,7 @@ public final class ManualRequestCodec {
         return parse(origin, raw, null);
     }
 
-    /** As {@link #parse(String, String)}; keeps {@code previous}'s raw body bytes while the body text is unchanged. */
+    /** As {@link #parse(String, String)}; keeps the raw bytes of a binary body. */
     public static StoredRequestTemplate parse(String origin, String raw, StoredRequestTemplate previous) {
         URI uri = URI.create(SessionExecutionBinding.normalizeOrigin(origin));
         int boundary = raw.indexOf("\r\n\r\n"), skip = 4;
@@ -40,7 +41,9 @@ public final class ManualRequestCodec {
         List<String> headers = Arrays.stream(lines).skip(1).toList();
         if (headers.stream().anyMatch(h -> h.indexOf(':') < 1)) throw new IllegalArgumentException("Each header needs Name: value");
         String body = raw.substring(boundary + skip);
-        byte[] rawBody = previous != null && body.equals(previous.body()) ? previous.rawBody() : null;
+        // Burp's editor returns one char per byte: bytes that are not UTF-8 are sent as the editor shows them.
+        byte[] rawBody = WireText.isRaw(body) ? WireText.bytes(body)
+                : previous != null && body.equals(previous.body()) ? previous.rawBody() : null;
         return new StoredRequestTemplate(first[0], uri.getScheme(), uri.getHost(), uri.getPort(), first[1], headers, body, first[2], rawBody);
     }
 }

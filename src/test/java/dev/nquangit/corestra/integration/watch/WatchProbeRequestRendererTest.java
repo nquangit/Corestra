@@ -30,7 +30,8 @@ class WatchProbeRequestRendererTest {
                 + "cookie: session=live\r\n"
                 + "Authorization: Bearer t\r\n"
                 + "Content-Length: " + length + "\r\n"
-                + "\r\n" + body, rendered.rawRequest());
+                + "\r\n" + new String(body.getBytes(java.nio.charset.StandardCharsets.UTF_8), java.nio.charset.StandardCharsets.ISO_8859_1),
+                rendered.rawRequest(), "one char per byte, as Burp writes it");
     }
 
     @Test void addsHostWhenTemplateHasNoneAndOmitsContentLengthForEmptyBody() {

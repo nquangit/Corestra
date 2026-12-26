@@ -48,7 +48,7 @@ class StepExecutorContentLengthTest {
         assertTrue(record.success(), record.errorMessage());
         var recorded = ManualTestMessages.parse(ManualTestMessages.service("api.test", 8443, true), record.renderedRequest());
         assertFraming(recorded);
-        assertEquals(value, recorded.bodyToString());
+        assertEquals(value, new String(recorded.body().getBytes(), java.nio.charset.StandardCharsets.UTF_8));
         assertEquals(recorded.headerValue("Content-Length"), record.extractedVariables().get("sentLength"));
         assertEquals("9", template.headerLines().getFirst().substring("Content-Length: ".length()));
         assertEquals("old-value", template.body());

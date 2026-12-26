@@ -183,28 +183,31 @@ class HttpRequestMutationAdapterTest {
             HttpRequest updated = HttpRequestMutationAdapter.apply(original,
                     RequestMutationResult.of(applied.requestLine(), applied.headers(), applied.body(), List.of()));
 
-            assertArrayEquals(upload(token, file), ((ByteArray) sent.get()).getBytes());
+            assertArrayEquals(upload(token, file), ((String) sent.get()).getBytes(StandardCharsets.ISO_8859_1));
             assertEquals("" + upload(token, file).length, updated.headerValue("Content-Length"));
         }
     }
 
     @Test
-    void onlyAByteForByteBodyIsSentAsBytes() {
-        // {body text, its bytes in Latin-1, edited text}: ASCII body, text decoded from UTF-8, edit that needs more than a byte
-        for (String[] text : List.of(new String[]{"a=old", "a=old", "a=new"}, new String[]{"\u00e9 old", "\u00c3\u00a9 old", "\u00e9 new"},
-                new String[]{"\u00e9 old", "\u00e9 old", "\u00e9 \u0142"})) {
+    void typedTextIsSentAsUtf8AndRawBytesStay() {
+        // {body as Burp shows it, edited text, body sent}: ASCII, captured UTF-8, a raw byte beside a typed value
+        for (String[] text : List.of(new String[]{"a=old", "a=new", "a=new"}, new String[]{"a=old", "a=Qu\u1ebf \u00fa", "a=Qu\u00e1\u00ba\u00bf \u00c3\u00ba"},
+                new String[]{"\u00c3\u00a9 old", "\u00c3\u00a9 \u00fa", "\u00c3\u00a9 \u00c3\u00ba"},
+                new String[]{"\u00e9 old", "\u00e9 \u0142", "\u00e9 \u00c5\u0082"})) {
             AtomicReference<Object> sent = new AtomicReference<>();
             HttpRequest original = withBytes(request(new RequestState("POST", "/", "HTTP/1.1", text[0], List.of())),
-                    text[1].getBytes(StandardCharsets.ISO_8859_1), sent);
-            HttpRequestMutationAdapter.apply(original, RequestMutationResult.of("POST / HTTP/1.1", List.of(), text[2], List.of()));
+                    text[0].getBytes(StandardCharsets.ISO_8859_1), sent);
+            HttpRequest updated = HttpRequestMutationAdapter.apply(original,
+                    RequestMutationResult.of("POST / HTTP/1.1", List.of("X-Name: Qu\u1ebf"), text[1], List.of()));
             assertEquals(text[2], sent.get());
+            assertEquals("Qu\u00e1\u00ba\u00bf", updated.headerValue("X-Name"));
         }
         for (String[] edit : List.of(new String[]{"\u00ffaa", "\u00ffaaa"}, new String[]{"\u00ffaaa", "\u00ffa"}, new String[]{"\u00ffa\u00ff", "\u00ff\u00ff"})) {
             AtomicReference<Object> sent = new AtomicReference<>();
             HttpRequest original = withBytes(request(new RequestState("POST", "/", "HTTP/1.1", edit[0], List.of())),
                     edit[0].getBytes(StandardCharsets.ISO_8859_1), sent);
             HttpRequestMutationAdapter.apply(original, RequestMutationResult.of("POST / HTTP/1.1", List.of(), edit[1], List.of()));
-            assertEquals(edit[1], latin1(((ByteArray) sent.get()).getBytes()));
+            assertEquals(edit[1], sent.get());
         }
     }
 

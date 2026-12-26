@@ -122,4 +122,12 @@ class ShadowPreparerTest {
         assertEquals("/x?y=1", request.path());
         assertEquals("http://a/x?y=1", request.url());
     }
+
+    @Test
+    void aVietnameseValueGoesOutAsUtf8() {
+        AuthProfile bob = user("bob", "Bob", Map.of("token", "Qu\u1ebf", "sid", "s"), true);
+        profiles.put("bob", bob);
+        ShadowRequest prepared = preparer(id -> AuthEnsureResult.success(id, AuthEnsureStatus.REFRESHED, "", bob, List.of())).prepare("bob", captured());
+        assertTrue(new String(prepared.raw(), StandardCharsets.UTF_8).contains("Authorization: Bearer Qu\u1ebf\r\n"));
+    }
 }

@@ -194,7 +194,7 @@ public final class RequestResponseController {
 
         boolean secure = "https".equalsIgnoreCase(template.scheme());
         HttpService service = HttpService.httpService(template.host(), template.port(), secure);
-        return HttpRequest.httpRequest(service, raw.toString());
+        return HttpRequest.httpRequest(service, dev.nquangit.corestra.http.WireText.keepBytes(raw.toString()));
     }
 
 }

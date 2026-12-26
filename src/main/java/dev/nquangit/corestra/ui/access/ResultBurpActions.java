@@ -108,7 +108,7 @@ final class ResultBurpActions {
 
     private boolean copy(StoredRequestTemplate origin, String request, String response, String notes) {
         if (request == null || request.isBlank()) return false;
-        return OrganizerLog.copy(HttpRequest.httpRequest(service(origin, request), request),
+        return OrganizerLog.copy(HttpRequest.httpRequest(service(origin, request), dev.nquangit.corestra.http.WireText.keepBytes(request)),
                 response == null || response.isBlank() ? null : HttpResponse.httpResponse(response), notes);
     }
 
@@ -174,7 +174,7 @@ final class ResultBurpActions {
 
     private static void add(List<HttpRequestResponse> messages, StoredRequestTemplate origin, String request, String response) {
         if (request == null || request.isBlank() || messages.size() >= 10) return;
-        messages.add(HttpRequestResponse.httpRequestResponse(HttpRequest.httpRequest(service(origin, request), request),
+        messages.add(HttpRequestResponse.httpRequestResponse(HttpRequest.httpRequest(service(origin, request), dev.nquangit.corestra.http.WireText.keepBytes(request)),
                 response == null || response.isBlank() ? null : HttpResponse.httpResponse(response)));
     }
 
