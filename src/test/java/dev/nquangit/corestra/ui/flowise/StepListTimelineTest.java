@@ -113,6 +113,13 @@ class StepListTimelineTest {
             lanes.dispatchEvent(at(lanes, x, between));
             assertEquals("a", controller.selectedStep().id());
 
+            // Step 1 gives to 3 and 4: hiding 3 must not take the line to 4 away.
+            all(list, StepListPanel.StepRow.class).get(2).setVisible(false);
+            lanes.paint(new java.awt.image.BufferedImage(60, 400, java.awt.image.BufferedImage.TYPE_INT_RGB).createGraphics());
+            int last = (int) all(list, StepListPanel.StepRow.class).get(3).getBounds().getCenterY();
+            assertTrue(java.util.stream.IntStream.range(0, lanes.getWidth()).mapToObj(at -> lanes.getToolTipText(at(lanes, at, last)))
+                    .anyMatch(text -> text != null && text.contains("step 4")));
+
             StepListPanel manual = new StepListPanel(controller);
             assertTrue(all(manual, ValueLanes.class).isEmpty());
         });

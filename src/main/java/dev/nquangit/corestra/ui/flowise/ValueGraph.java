@@ -4,16 +4,22 @@ import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.flow.FlowStepEffective;
 import dev.nquangit.corestra.flow.control.StepActionType;
+import dev.nquangit.corestra.flow.control.StepCondition;
+import dev.nquangit.corestra.flow.control.StepConditionActionRule;
+import dev.nquangit.corestra.flow.control.StepConditionSource;
 import dev.nquangit.corestra.flow.rule.ExtractRule;
 import dev.nquangit.corestra.flow.rule.InjectRule;
+import dev.nquangit.corestra.flow.rule.InjectValueTemplate;
 import dev.nquangit.corestra.intel.SuggestionConfidence;
 import dev.nquangit.corestra.intel.flow.CorrelationSuggestion;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Which step gives which value to which step. Immutable, no Swing; one pass over the flow's effective rules with the
@@ -48,7 +54,7 @@ final class ValueGraph {
             FlowStep step = FlowStepEffective.of(flow, flow.steps().get(i));
             Map<String, String> reads = new LinkedHashMap<>(); // one edge per variable, however many places use it
             for (InjectRule rule : step.injectRules()) {
-                if (rule.enabled()) for (String key : rule.referencedVariableKeys()) reads.merge(key, RuleRowText.targetText(rule), (a, b) -> a + ", " + b);
+                if (rule.enabled() && step.manualInjectRulesEnabled()) for (String key : reads(rule)) reads.merge(key, RuleRowText.targetText(rule), (a, b) -> a + ", " + b);
             }
             if (step.targetRule() != null && step.targetRule().enabled())
                 for (String key : step.targetRule().variableKeys()) reads.merge(key, "Target", (a, b) -> a + ", " + b);
@@ -62,15 +68,32 @@ final class ValueGraph {
             }
             if (!step.enabled()) continue;
             for (ExtractRule rule : step.extractRules()) if (rule.enabled()) last.put(rule.targetVariableName(), i);
+            for (StepConditionActionRule rule : step.conditionActionRules()) for (StepCondition condition : rule.conditions()) {
+                // Checked after the step's own extractors; an unset variable is a normal outcome there, never "not set".
+                Integer from = condition.source() == StepConditionSource.VARIABLE ? last.get(condition.selector()) : null;
+                if (rule.enabled() && condition.enabled() && from != null && from != i && reads.putIfAbsent(condition.selector(), "If/Then") == null)
+                    graph.add(new Edge(Origin.STEP, from, i, condition.selector(), "If/Then", null));
+            }
             anything |= step.conditionActionRules().stream().filter(rule -> rule.enabled()).flatMap(rule -> rule.actions().stream())
                     .anyMatch(action -> action.enabled() && action.type() == StepActionType.TRIGGER_FLOW);
         }
         return graph;
     }
 
+    /** Variables an inject rule reads: its value, then the arguments of its transforms ({@code hmac:SHA256:{{key}}}). */
+    static Set<String> reads(InjectRule rule) {
+        Set<String> keys = new LinkedHashSet<>(rule.referencedVariableKeys());
+        for (String transform : rule.transformChain()) {
+            try {
+                for (String key : InjectValueTemplate.variableKeys(transform)) if (!RuleRowText.computed(key)) keys.add(key);
+            } catch (IllegalArgumentException malformed) { } // the rule's own check reports it
+        }
+        return keys;
+    }
+
     private void add(Edge edge) {
         in.get(edge.to()).add(edge);
-        if (edge.origin() == Origin.STEP) out.get(edge.from()).add(edge);
+        if (edge.origin() == Origin.STEP && steps.get(edge.to()).enabled()) out.get(edge.from()).add(edge);
     }
 
     /** Links into step {@code to}: its rules, then what {@code suggestions} found without a rule (weak matches left out). */
@@ -87,7 +110,7 @@ final class ValueGraph {
 
     List<Edge> into(int step) { return in.get(step); }
 
-    /** Links from {@code step} to every step that reads one of its values, in step order. */
+    /** Links from {@code step} to every enabled step that reads one of its values, in step order. */
     List<Edge> outOf(int step) { return out.get(step); }
 
     private int index(String stepId) {

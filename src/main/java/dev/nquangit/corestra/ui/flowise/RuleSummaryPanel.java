@@ -671,7 +671,7 @@ public final class RuleSummaryPanel extends JPanel {
             graph = ValueGraph.of(flow);
         }
         if (rule instanceof InjectRule inject) return !inject.enabled() ? List.of() : graph.into(index).stream()
-                .filter(edge -> edge.from() >= 0 && inject.referencedVariableKeys().contains(edge.variable())).map(ValueGraph.Edge::from).distinct().sorted().toList();
+                .filter(edge -> edge.from() >= 0 && ValueGraph.reads(inject).contains(edge.variable())).map(ValueGraph.Edge::from).distinct().sorted().toList();
         return rule instanceof ExtractRule extract && extract.enabled() ? graph.outOf(index).stream()
                 .filter(edge -> edge.variable().equals(extract.targetVariableName())).map(ValueGraph.Edge::to).distinct().toList() : List.of();
     }

@@ -18,6 +18,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.function.IntConsumer;
 
 /**
@@ -26,6 +29,13 @@ import java.util.function.IntConsumer;
  */
 final class ValueLinks {
     private static final int REST_MILLIS = 250;
+    /** One search at a time, never in SwingWorker's shared pool: ten slow ones there would hold up every Run button. */
+    private static final ThreadPoolExecutor SEARCHES = new ThreadPoolExecutor(1, 1, 5, TimeUnit.SECONDS, new LinkedBlockingQueue<>(), task -> {
+        Thread thread = new Thread(task, "corestra-value-links");
+        thread.setDaemon(true);
+        return thread;
+    });
+    static { SEARCHES.allowCoreThreadTimeOut(true); }
 
     final ValueLanes lanes;
     private final Runnable changed;
@@ -57,9 +67,10 @@ final class ValueLinks {
             graph = flow == null ? null : ValueGraph.of(flow);
             order = HighlightPalette.order(flow);
         }
-        if (!sameFlow || !java.util.Objects.equals(stepId, this.stepId)) {
+        boolean sameStep = java.util.Objects.equals(stepId, this.stepId);
+        if (!sameFlow || !sameStep) {
             this.stepId = stepId;
-            matches = List.of();
+            if (!sameStep) matches = List.of(); // after an edit the last answer stays until the new one is there
             if (worker != null) worker.cancel(true);
             if (stepId == null) rest.stop(); else rest.restart();
         }
@@ -119,6 +130,7 @@ final class ValueLinks {
 
             @Override protected void done() {
                 if (isCancelled() || searched != flow || !id.equals(stepId)) return;
+                boolean had = !matches.isEmpty();
                 try {
                     matches = get();
                 } catch (Exception failed) { // the lines of the rules stay; only the dashed ones are missing
@@ -126,9 +138,9 @@ final class ValueLinks {
                             CorestraLog.describe(failed));
                     return;
                 }
-                if (!matches.isEmpty()) changed.run();
+                if (had || !matches.isEmpty()) changed.run();
             }
         };
-        worker.execute();
+        SEARCHES.execute(worker);
     }
 }

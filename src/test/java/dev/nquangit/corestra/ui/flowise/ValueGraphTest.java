@@ -4,10 +4,17 @@ import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowRuleSet;
 import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
+import dev.nquangit.corestra.flow.TargetRule;
+import dev.nquangit.corestra.flow.control.ConditionMatchPolicy;
+import dev.nquangit.corestra.flow.control.StepCondition;
+import dev.nquangit.corestra.flow.control.StepConditionActionRule;
+import dev.nquangit.corestra.flow.control.StepConditionOperator;
+import dev.nquangit.corestra.flow.control.StepConditionSource;
 import dev.nquangit.corestra.flow.rule.ExtractRule;
 import dev.nquangit.corestra.flow.rule.InjectRule;
 import dev.nquangit.corestra.intel.SuggestionConfidence;
 import dev.nquangit.corestra.intel.flow.CorrelationSuggestion;
+import dev.nquangit.corestra.intel.flow.ValueCorrelationService;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
@@ -17,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class ValueGraphTest {
     private final List<FlowStep> steps = new ArrayList<>(List.of(
@@ -64,6 +72,50 @@ class ValueGraphTest {
                   C->>H1: 4. PUT /transfer#59;v=1#35;x<br/>uses token, account_id, device (not set), auth.user, limit
                   H1-->>C: 200
                 """, text);
+    }
+
+    @Test
+    void transformArgumentsAndConditionsReadVariablesToo() {
+        FlowStep signed = step(1, "GET", "/a", List.of(), List.of()).withInjectRules(List.of(new InjectRule("i", "in", true,
+                InjectRule.Target.REQUEST_HEADER, "X", InjectRule.ValueSourceType.STATIC, "", "body", InjectRule.WriteStrategy.OVERWRITE,
+                List.of("hmac:SHA256:{{token}}", "x:{{runtime.uuid}}"), null)));
+        steps.set(1, signed);
+        assertEquals(List.of("token STEP 0"), into(1));
+
+        steps.set(1, step(1, "GET", "/a", List.of(), List.of("own")).withConditionActionRules(List.of(new StepConditionActionRule("r", "If", true,
+                ConditionMatchPolicy.ALL, List.of(condition("token"), condition("own"), condition("nobody")), List.of()))));
+        assertEquals(List.of("token STEP 0"), into(1), "not its own value, and unset is a normal outcome of a condition");
+    }
+
+    @Test
+    void aStepThatNeverRunsUsesNothing() {
+        steps.set(1, steps.get(1).withEnabled(false));
+        assertEquals(List.of("token STEP 0"), into(1), "its own links still show");
+        assertEquals(List.of(), graph().outOf(0));
+    }
+
+    @Test
+    void mermaidNamesTheHostTheStepIsSentTo() {
+        TargetRule rule = new TargetRule("t", "", true, "*", "https://{{env_host}}", false, null, "", null, "");
+        FlowRuleSet rules = new FlowRuleSet(List.of(), List.of(), null, Map.of()).withTargetRules(List.of(rule));
+        FlowDefinition flow = new FlowDefinition("f", "Flow", "", true, steps, rules, null, null);
+        assertEquals("  participant H1 as {{env_host}}", FlowMermaid.of(flow).lines().toList().get(2));
+        flow = new FlowDefinition("f", "Flow", "", true, steps, rules.withDefaultVariables(Map.of("env_host", "staging.test")), null, null);
+        assertEquals("  participant H1 as staging.test", FlowMermaid.of(flow).lines().toList().get(2));
+    }
+
+    @Test
+    void aSearchStopsWhenItsThreadIsInterrupted() {
+        Thread.currentThread().interrupt();
+        try {
+            assertThrows(java.util.concurrent.CancellationException.class, () -> new ValueCorrelationService().suggest(flow(), steps.get(3)));
+        } finally {
+            Thread.interrupted();
+        }
+    }
+
+    private static StepCondition condition(String variable) {
+        return new StepCondition("c" + variable, "If", true, StepConditionSource.VARIABLE, variable, StepConditionOperator.EXISTS, null, "", true, false);
     }
 
     private List<String> into(int step) {

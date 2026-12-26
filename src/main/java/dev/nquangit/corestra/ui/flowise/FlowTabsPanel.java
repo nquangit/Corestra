@@ -480,10 +480,15 @@ public final class FlowTabsPanel extends JTabbedPane {
         toggle.item().setToolTipText("Disabled flows are skipped by session handling and auto-trigger");
         items.add(toggle);
         MenuGroup.Entry mermaid = menuEntry(MenuGroup.CLIPBOARD, "Copy as Mermaid diagram", () -> currentFlow(flow).ifPresent(current -> {
-            java.awt.Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new java.awt.datatransfer.StringSelection(FlowMermaid.of(current)), null);
+            try {
+                java.awt.Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new java.awt.datatransfer.StringSelection(FlowMermaid.of(current)), null);
+            } catch (IllegalStateException busy) { // Windows: another program holds the clipboard
+                dev.nquangit.corestra.ui.component.Toast.warn(this, "Not copied: another program is using the clipboard. Try again.");
+                return;
+            }
             dev.nquangit.corestra.ui.component.Toast.info(this, "Copied a Mermaid sequence diagram of \"" + current.name() + "\"");
         }));
-        mermaid.item().setToolTipText("Text of a sequence diagram for a report: requests, status codes and the names of the values passed on, not the values");
+        mermaid.item().setToolTipText("Text of a sequence diagram for a report: requests, status codes and the names of the values passed on, not the values. Paths are copied as captured.");
         mermaid.item().setEnabled(flow.steps().stream().anyMatch(step -> step.enabled()));
         items.add(mermaid);
 
