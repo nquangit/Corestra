@@ -34,7 +34,7 @@ class WatchEditorModelTest {
 
     @Test
     void stateRoundTripPreservesEveryFieldIncludingHiddenRuleFields() {
-        ExtractRule withTransforms = new ExtractRule("r9", "amount", true, ExtractRule.SourceSide.REQUEST,
+        ExtractRule withTransforms = new ExtractRule("r9", "Order amount", true, ExtractRule.SourceSide.REQUEST,
                 ExtractRule.ExtractorType.JSON_PATH, "$.amount", "amount", List.of("trim"),
                 ExtractRule.RegexSource.BODY, null, RuleType.EXTRACT, ExtractRule.JsonResultMode.FIRST);
         WatchDefinition watch = WatchConfigFixtures.fullWatch("w").withRequestVariables(List.of(withTransforms));

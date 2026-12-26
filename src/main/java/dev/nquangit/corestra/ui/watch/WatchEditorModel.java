@@ -300,7 +300,9 @@ public final class WatchEditorModel {
             }
             List<String> transforms = original == null ? List.of() : original.transformChain();
             ExtractRule.JsonResultMode mode = original == null ? ExtractRule.JsonResultMode.SINGLE : original.jsonResultMode();
-            return new ExtractRule(id, name, enabled, ExtractRule.SourceSide.REQUEST, checkedType, checkedSelector,
+            // The table shows no rule name: keep the stored one while the variable is the same, or opening counts as an edit.
+            String ruleName = original != null && name.equals(original.targetVariableName()) ? original.name() : name;
+            return new ExtractRule(id, ruleName, enabled, ExtractRule.SourceSide.REQUEST, checkedType, checkedSelector,
                     name, transforms, regexSource, group, RuleType.EXTRACT, mode);
         }
     }
