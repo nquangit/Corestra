@@ -84,6 +84,11 @@ public final class FlowSerializer {
             throw new IllegalArgumentException("Persisted flow document must contain a flows array");
         }
 
+        return fromTree(flowsNode);
+    }
+
+    /** Flows of an array node, without a detour through text. */
+    List<FlowDefinition> fromTree(JsonNode flowsNode) {
         // Older documents kept one aggregation plan per flow; it now belongs to each auto trigger (idempotent).
         List<FlowDefinition> flows = objectMapper.convertValue(flowsNode, flowListType);
         return flows.stream().map(TriggerAggregation::migrate).toList();

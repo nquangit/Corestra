@@ -14,6 +14,7 @@ import java.util.function.Supplier;
 /** Inspects and removes project-scoped data owned by this extension. */
 public final class ProjectDataMaintenanceService {
     private final PersistedObject extensionData;
+    private volatile Runnable pendingSaves = () -> { };
 
     /** Creates an in-memory service for standalone UI construction and tests. */
     public ProjectDataMaintenanceService() {
@@ -29,11 +30,17 @@ public final class ProjectDataMaintenanceService {
         this.extensionData = Objects.requireNonNull(extensionData, "extensionData");
     }
 
+    /** {@code flush} writes what background saves still hold; run before the stored documents are measured or deleted. */
+    public void setPendingSaves(Runnable flush) {
+        pendingSaves = Objects.requireNonNull(flush, "flush");
+    }
+
     /**
      * Returns the exact UTF-8 size of stored strings plus a count of all persisted entries.
      * Corestra currently stores its project documents as strings.
      */
     public StorageUsage storageUsage() {
+        pendingSaves.run();
         long stringBytes = 0L;
         int entries = 0;
         int failedReads = 0;
@@ -81,6 +88,7 @@ public final class ProjectDataMaintenanceService {
 
     /** Deletes every project-scoped entry owned by this extension, including quarantine data. */
     public void clearAllProjectData() {
+        pendingSaves.run(); // a save still waiting would bring its document back
         delete(extensionData::stringKeys, extensionData::deleteString);
         delete(extensionData::booleanKeys, extensionData::deleteBoolean);
         delete(extensionData::byteKeys, extensionData::deleteByte);
