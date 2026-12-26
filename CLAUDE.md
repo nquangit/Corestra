@@ -535,6 +535,7 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   before `setActiveFlow`/`setSelectedStep`/`selectFlowSettings` (both return false when refused; the inline rule editor asks there).
   It stores first, then changes memory, then notifies (one failing listener does not stop the others). A refused save logs, shows a toast
   and throws `IllegalStateException`: editors catch it and stay open, switches go back to the stored value.
+  Several flows or steps go in one save (`addFlows`, `CaptureRequestIntoFlowAction.captureAll`), never one save per item.
 - `FlowTabsPanel` rebuilds only when `shown(layout)` changes and `StepListPanel` replaces only changed rows: anything new painted on a tab
   or a row must be added to `shown` / `rowChanged`. Tab and group menus are built when opened.
 - **State rules**: a form writes only what the user changed, on top of the record stored now; store first, then move the baseline.
