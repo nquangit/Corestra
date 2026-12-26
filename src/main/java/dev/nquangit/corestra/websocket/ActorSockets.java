@@ -163,7 +163,7 @@ public final class ActorSockets implements AutoCloseable {
             String text;
             try {
                 // Stored values may be one char per byte: read back the bytes that go out, so the log shows what was sent.
-                text = new String(WireText.bytes(WireText.of(renderer.render(actorId, template, this::note))), StandardCharsets.UTF_8);
+                text = WireText.readable(renderer.render(actorId, template, this::note));
             } catch (RuntimeException problem) {
                 String reason = Objects.requireNonNullElse(problem.getMessage(), problem.getClass().getSimpleName());
                 note("not sent: " + reason);

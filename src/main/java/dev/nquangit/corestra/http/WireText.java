@@ -37,12 +37,17 @@ public final class WireText {
 
     /** One char per byte, but the bytes are not UTF-8 text: a file, or bytes the tester wrote on purpose. */
     public static boolean isRaw(String text) {
+        return hasLoneByte(text, 0xFF);
+    }
+
+    /** No wide char, and a char 0x80..{@code highest} outside every UTF-8 sequence. */
+    private static boolean hasLoneByte(String text, int highest) {
         boolean raw = false;
         for (int i = 0; i < text.length(); ) {
             char c = text.charAt(i);
             if (c > 0xFF) return false;
             int length = c < 0x80 ? 1 : sequence(text, i);
-            raw |= length == 0;
+            raw |= length == 0 && c <= highest;
             i += Math.max(1, length);
         }
         return raw;
@@ -53,9 +58,13 @@ public final class WireText {
         return wire.getBytes(StandardCharsets.ISO_8859_1);
     }
 
-    /** What a reader sees: the UTF-8 byte sequences in {@code text} decoded. For encoders that work on real characters. */
+    /**
+     * What a reader sees: the UTF-8 byte sequences in {@code text} decoded. For encoders that work on real characters.
+     * Nobody types 0x80-0x9F, a file nearly always has some: text with such a lone byte stays. "ú" beside a sequence is
+     * a typed letter beside a captured value.
+     */
     public static String readable(String text) {
-        return isAscii(text) || isRaw(text) ? text : new String(bytes(of(text)), StandardCharsets.UTF_8);
+        return isAscii(text) || hasLoneByte(text, 0x9F) ? text : new String(bytes(of(text)), StandardCharsets.UTF_8);
     }
 
     /** Lone chars 0x80-0xFF become UTF-8 only inside from..to and, with {@code wideLinesOnly}, on a line with a wider char. */
