@@ -597,8 +597,8 @@ public final class RuleSummaryPanel extends JPanel {
         }
         restoring = true;
         try {
-            if (controller.activeFlow() == null || !controller.activeFlow().id().equals(flow.id())) controller.setActiveFlow(flow);
-            controller.setSelectedStep(step);
+            if (controller.activeFlow() == null || !controller.activeFlow().id().equals(flow.id())) controller.setActiveFlow(flow, step);
+            else controller.setSelectedStep(step);
         } finally {
             restoring = false;
         }

@@ -134,6 +134,10 @@ final class TargetRuleForm extends JPanel implements UnsavedChanges {
         boolean keepEdits = sameOwner && rule != null && rule.id().equals(id) && saved != null && !ruleValue().equals(saved);
         this.flow = flow;
         this.stepOrNull = stepOrNull;
+        if (keepEdits && rule.enabled() != saved.enabled()) { // switched in the table meanwhile: that is stored already
+            enabledBox.setSelected(rule.enabled());
+            saved = saved.withEnabled(rule.enabled());
+        }
         if (!keepEdits) {
             TargetRule initial = rule == null ? new TargetRule(UUID.randomUUID().toString(), "Target", true, "*", "", false,
                     TargetRule.HostMode.FOLLOW_CONNECT, "", TargetRule.SniMode.DEFAULT, "") : rule;

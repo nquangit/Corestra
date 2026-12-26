@@ -130,7 +130,7 @@ public final class FlowLogPanel extends JPanel {
         viewers.setResizeWeight(0.5);
         viewers.setBorder(BorderFactory.createEmptyBorder());
         JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, EmptyHint.wrap(table, "Nothing to show: a run is listed here when it ends. Run a step, or show every flow without the filter.",
-                EmptyHint.action("Show all", () -> { allFlows.setSelected(true); filter.setText(""); refresh(); })), viewers);
+                EmptyHint.action("Show all", () -> { allFlows.setSelected(true); if (laneFilter.getItemCount() > 0) laneFilter.setSelectedIndex(0); filter.setText(""); refresh(); })), viewers);
         split.setResizeWeight(0.0);
         split.setOneTouchExpandable(true);
         split.setDividerLocation(155);

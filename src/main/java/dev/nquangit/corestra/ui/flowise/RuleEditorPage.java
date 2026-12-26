@@ -146,8 +146,7 @@ final class RuleEditorPage extends JPanel {
 
     /** Keeps a typed text that is no number in range, so Save can say so: by default it is dropped when the focus leaves. */
     static JSpinner keepsTyped(JSpinner spinner) {
-        ((JSpinner.DefaultEditor) spinner.getEditor()).getTextField().setFocusLostBehavior(javax.swing.JFormattedTextField.COMMIT);
-        return spinner;
+        return dev.nquangit.corestra.ui.component.NumberField.keepsTyped(spinner);
     }
 
     /** The number typed in {@code spinner}; throws with {@code problem} when it is none in range. */

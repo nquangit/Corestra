@@ -15,7 +15,7 @@ class AccessUiTest {
         try {
             for (String tag : List.of("en-US", "vi-VN", "de-CH", "fr-FR", "ar-EG", "fa-IR", "hi-IN")) {
                 java.util.Locale.setDefault(java.util.Locale.forLanguageTag(tag));
-                javax.swing.JSpinner spinner = AccessUi.keepsTyped(new javax.swing.JSpinner(new javax.swing.SpinnerNumberModel(3600, 0, 100_000, 1)));
+                javax.swing.JSpinner spinner = dev.nquangit.corestra.ui.component.NumberField.keepsTyped(new javax.swing.JSpinner(new javax.swing.SpinnerNumberModel(3600, 0, 100_000, 1)));
                 assertEquals(3600, AccessUi.number(spinner, "TTL").intValue(), tag);
                 ((javax.swing.JSpinner.DefaultEditor) spinner.getEditor()).getTextField().setText("6x");
                 org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () -> AccessUi.number(spinner, "TTL"), tag);

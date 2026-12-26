@@ -72,7 +72,7 @@ public final class WrapLayout extends FlowLayout {
             for (Component component : target.getComponents()) {
                 if (!component.isVisible()) continue;
                 Dimension size = preferred ? component.getPreferredSize() : component.getMinimumSize();
-                if (rowWidth > 0 && rowWidth + getHgap() + size.width > maxWidth) {
+                if (rowWidth > 0 && rowWidth + size.width > maxWidth) { // as FlowLayout decides it, gap not counted
                     width = Math.max(width, rowWidth);
                     height += (height > 0 ? getVgap() : 0) + rowHeight;
                     rowWidth = 0;

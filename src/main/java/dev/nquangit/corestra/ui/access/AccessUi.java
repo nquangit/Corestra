@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.NumberField;
 import dev.nquangit.corestra.util.UniqueLabels;
 
 import dev.nquangit.corestra.auth.AuthProfile;
@@ -15,12 +16,10 @@ import dev.nquangit.corestra.flow.FlowStep;
 
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
-import javax.swing.JFormattedTextField;
 import javax.swing.JLabel;
 import javax.swing.JLayer;
 import javax.swing.JPanel;
 import javax.swing.JSpinner;
-import javax.swing.SpinnerNumberModel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.UIManager;
@@ -69,29 +68,12 @@ final class AccessUi {
         return name == null || name.isBlank() ? "(unnamed)" : name.strip();
     }
 
-    /** Keeps text that is no number in the field when the focus leaves it (by default it falls back silently). */
-    static JSpinner keepsTyped(JSpinner spinner) {
-        ((JSpinner.DefaultEditor) spinner.getEditor()).getTextField().setFocusLostBehavior(JFormattedTextField.COMMIT);
-        return spinner;
-    }
-
     /** The number shown, typed or set; refuses text that is no number the field takes. */
     static Number number(JSpinner spinner, String name) {
-        JFormattedTextField field = ((JSpinner.DefaultEditor) spinner.getEditor()).getTextField();
         try {
-            String text = field.getText().replaceAll("[\\s\\u00a0\\u202f]", "");
-            Number value = (Number) field.getFormatter().stringToValue(text);
-            // The format reads "6x" as 6 and drops a fraction; its own grouping signs and digits (3’600, ٣٦٠٠) are fine.
-            java.text.ParsePosition end = new java.text.ParsePosition(0);
-            Number read = ((JSpinner.NumberEditor) spinner.getEditor()).getFormat().parse(text, end);
-            if (read == null || end.getIndex() < text.length() || read.doubleValue() != value.longValue()) {
-                throw new java.text.ParseException(text, end.getIndex());
-            }
-            return value;
+            return NumberField.read(spinner);
         } catch (java.text.ParseException refused) {
-            SpinnerNumberModel range = (SpinnerNumberModel) spinner.getModel();
-            throw new IllegalArgumentException(name + ": \"" + field.getText() + "\" is not a number from "
-                    + ((Number) range.getMinimum()).longValue() + " to " + ((Number) range.getMaximum()).longValue());
+            throw new IllegalArgumentException(NumberField.problem(spinner, name));
         }
     }
 

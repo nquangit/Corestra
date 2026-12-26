@@ -903,7 +903,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
                     + "(an extracted expiry wins). 0 authenticates every target."));
             loginFlow.setToolTipText("Flows come from Flowise.");
             fallbackPolicy.setToolTipText("Which flows run, in order, when the state is missing or stale.");
-            AccessUi.keepsTyped(stateTtlSeconds);
+            dev.nquangit.corestra.ui.component.NumberField.keepsTyped(stateTtlSeconds);
             stateTtlSeconds.setPreferredSize(new java.awt.Dimension(110, stateTtlSeconds.getPreferredSize().height));
 
             JComponent general = page(Section.stack(Section.of("General", null,

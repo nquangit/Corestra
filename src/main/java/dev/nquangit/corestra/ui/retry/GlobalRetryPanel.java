@@ -33,6 +33,7 @@ import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.component.SwitchBox;
 import dev.nquangit.corestra.ui.component.UiPalette;
 import dev.nquangit.corestra.ui.component.UndoSlot;
+import dev.nquangit.corestra.ui.component.NumberField;
 import dev.nquangit.corestra.ui.component.UnsavedChanges;
 import dev.nquangit.corestra.ui.component.WrapLayout;
 import dev.nquangit.corestra.ui.component.WrappedText;
@@ -344,6 +345,7 @@ public final class GlobalRetryPanel extends JPanel implements UnsavedChanges {
         dev.nquangit.corestra.ui.component.ThemeChanges.foreground(anyMethod, () -> UiPalette.muted());
         coverage.row("Methods", inline(methods, anyMethod));
         Form limits = new Form();
+        for (JSpinner spinner : List.of(maxRetries, baseDelay, maxDelay, multiplier, budget, ruleDelay, ruleMaxRetries)) NumberField.keepsTyped(spinner);
         limits.row("Max retries", inline(maxRetries, new JLabel("Max total wait (s)"), budget));
         limits.row("Base delay (ms)", inline(baseDelay, new JLabel("Max per wait (ms)"), maxDelay,
                 new JLabel("Multiplier"), multiplier));
@@ -664,11 +666,11 @@ public final class GlobalRetryPanel extends JPanel implements UnsavedChanges {
     private void commitProfile() {
         commitRule();
         if (profileIndex < 0 || profileIndex >= profiles.size()) return;
-        try {
-            for (JSpinner spinner : profileSpinners()) spinner.commitEdit();
-        } catch (java.text.ParseException exception) {
-            throw new IllegalArgumentException("Check the numeric waiting fields");
-        }
+        NumberField.commit(maxRetries, "Max retries");
+        NumberField.commit(budget, "Max total wait (s)");
+        NumberField.commit(baseDelay, "Base delay (ms)");
+        NumberField.commit(maxDelay, "Max per wait (ms)");
+        NumberField.commit(multiplier, "Multiplier");
         profiles.set(profileIndex, formProfile(rules));
         updating = true;
         try {
@@ -692,12 +694,8 @@ public final class GlobalRetryPanel extends JPanel implements UnsavedChanges {
 
     private void commitRule() {
         if (ruleIndex < 0 || ruleIndex >= rules.size()) return;
-        try {
-            ruleDelay.commitEdit();
-            ruleMaxRetries.commitEdit();
-        } catch (java.text.ParseException exception) {
-            throw new IllegalArgumentException("Check the rule's delay and max retries");
-        }
+        NumberField.commit(ruleDelay, "Rule delay (ms)");
+        NumberField.commit(ruleMaxRetries, "Rule max retries");
         rules.set(ruleIndex, formRule());
         ruleTableModel.fireTableRowsUpdated(ruleIndex, ruleIndex);
     }
@@ -766,6 +764,16 @@ public final class GlobalRetryPanel extends JPanel implements UnsavedChanges {
         List<RetryRule> before = List.copyOf(rules);
         int target = change.getAsInt();
         offerUndo(before);
+        showRules(target);
+    }
+
+    /** Undo: refused while the open rule is invalid, and then offered again. */
+    private void mutateRules(List<RetryRule> removedFrom, java.util.function.IntSupplier change) {
+        if (tryCommitRule()) showRules(change.getAsInt());
+        else offerUndo(removedFrom);
+    }
+
+    private void showRules(int target) {
         ruleIndex = -1;
         updating = true;
         try {
@@ -784,7 +792,7 @@ public final class GlobalRetryPanel extends JPanel implements UnsavedChanges {
         ruleUndo.clear();
         if (removed.isEmpty()) return;
         ruleUndo.offer(ruleTable, "Deleted " + (removed.size() == 1 ? "rule \"" + removed.getFirst().name() + "\"" : removed.size() + " rules"),
-                () -> mutateRules(() -> {
+                () -> mutateRules(before, () -> {
                     for (RetryRule rule : removed) rules.add(Math.min(before.indexOf(rule), rules.size()), rule);
                     return rules.indexOf(removed.getFirst());
                 }));

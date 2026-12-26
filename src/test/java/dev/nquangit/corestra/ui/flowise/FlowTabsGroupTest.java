@@ -178,9 +178,14 @@ class FlowTabsGroupTest {
             ui.setSessionFlowUsers(id -> "A".equals(id) ? List.of("Session profile \"General\" (login)") : List.of());
             var tabs = new FlowTabsPanel(controller, FlowisePerformanceTest.api(FlowisePerformanceTest.persistence()), ui, new FlowExecutionLog());
 
+            var row = new dev.nquangit.corestra.access.matrix.AccessTestCase("row", "Read order", "tpl", "", "",
+                    new dev.nquangit.corestra.access.matrix.SetupConfig(dev.nquangit.corestra.access.matrix.SetupMode.RUN_SETUP_FLOW, "C", "", "", null, null),
+                    dev.nquangit.corestra.access.matrix.TargetBinding.empty(), null, List.of(), true, null, 0);
+            access.saveTestCase(row);
             assertEquals(List.of("Flow \"Checkout\"", "Auth Provider \"Shop\" (login, validate)", "Session profile \"General\" (login)"),
                     tabs.usersOf("A"));
-            assertEquals(List.of(), tabs.usersOf("C"));
+            assertEquals(List.of("1 Matrix row (setup or teardown): Read order"), tabs.usersOf("C"));
+            assertEquals(List.of(), tabs.usersOf("B"));
         });
     }
 

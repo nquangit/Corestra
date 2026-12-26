@@ -1110,9 +1110,7 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
         });
         onTyping(nameField);
         for (JSpinner spinner : List.of(ttlSpinner, schedulerIntervalSpinner)) {
-            javax.swing.JFormattedTextField text = ((JSpinner.DefaultEditor) spinner.getEditor()).getTextField();
-            text.setFocusLostBehavior(javax.swing.JFormattedTextField.COMMIT); // the default drops an unfinished number
-            onTyping(text);
+            onTyping(((JSpinner.DefaultEditor) dev.nquangit.corestra.ui.component.NumberField.keepsTyped(spinner).getEditor()).getTextField());
             spinner.addChangeListener(event -> formChanged());
         }
         failureRulesTable.addChangeListener(this::formChanged);

@@ -77,6 +77,9 @@ class TargetRuleFormTest {
             form.connectField.setText("https://typing.example");
             form.load(flow, first, existing);
             assertEquals("https://typing.example", form.connectField.getText(), "same step: edits kept");
+            form.load(flow, first, existing.withEnabled(false));
+            org.junit.jupiter.api.Assertions.assertFalse(form.ruleValue().enabled(), "switched off in the table meanwhile");
+            assertEquals("https://typing.example", form.connectField.getText());
             form.load(flow, second, existing);
             assertEquals("https://prod.example", form.connectField.getText(), "another step: reloaded");
             assertTrue(form.commit());

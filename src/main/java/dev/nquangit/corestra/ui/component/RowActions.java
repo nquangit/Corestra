@@ -243,6 +243,7 @@ public final class RowActions {
     public RowActions clearAll(String what, IntSupplier count, Runnable action) {
         items.add(new Item("Clear all…", () -> {
             int size = count.getAsInt();
+            hiddenRows = target instanceof JTable table ? size - table.getRowCount() : 0;
             if (size > 0 && confirmClear.test(size + " " + what)) action.run();
         }, false, true, null, null, MenuGroup.DELETE));
         return this;
@@ -262,8 +263,9 @@ public final class RowActions {
         return MessageDialogs.confirm(target, clearQuestion(items), "Clear all", "Remove all " + items, "Keep");
     }
 
+    private int hiddenRows; // of the Clear all being asked about
+
     String clearQuestion(String items) {
-        int hiddenRows = target instanceof JTable table ? table.getModel().getRowCount() - table.getRowCount() : 0;
         return "Remove all " + items + (hiddenRows > 0 ? ", also the " + hiddenRows + " the filter hides" : "") + "? This cannot be undone.";
     }
 

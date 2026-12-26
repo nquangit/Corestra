@@ -74,7 +74,7 @@ class ProjectPanelTransferTest {
         assertFalse(enabled("Export Project"), "one transfer at a time");
         JDialog preview = dialog();
         assertEquals("Import Project", preview.getTitle());
-        SwingUtilities.invokeLater(() -> find(preview, "OK").doClick());
+        SwingUtilities.invokeLater(() -> find(preview, "Import").doClick());
 
         await(() -> flows.flows().size() == 2);
         await(() -> enabled("Export Project"));
@@ -86,7 +86,7 @@ class ProjectPanelTransferTest {
         SwingUtilities.invokeAndWait(() -> panel.importFrom("Import Project", file.toFile()));
         JDialog preview = dialog();
         running = "Stop the active Access Testing plan before importing project data";
-        SwingUtilities.invokeLater(() -> find(preview, "OK").doClick());
+        SwingUtilities.invokeLater(() -> find(preview, "Import").doClick());
 
         assertTrue(closeError().contains(running));
         assertEquals(List.of("local"), flows.flows().stream().map(FlowDefinition::id).toList());
@@ -225,7 +225,7 @@ class ProjectPanelTransferTest {
             proxy.start();
             try { proxy.join(); } catch (InterruptedException e) { throw new IllegalStateException(e); }
         });
-        SwingUtilities.invokeLater(() -> find(preview, "OK").doClick());
+        SwingUtilities.invokeLater(() -> find(preview, "Import").doClick());
         await(() -> flows.flows().size() == 2 && enabled("Export Project"));
         assertEquals("newest", sessions.profile("alice").orElseThrow().state().values().get("token"));
     }

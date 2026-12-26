@@ -197,7 +197,7 @@ public final class ShadowPanel extends JPanel implements UnsavedChanges, AutoClo
                             + "? Their requests and responses are only kept in memory: they cannot be brought back.",
                             "Remove replays", "Remove", "Keep")) store.remove(row.id());
                 })
-                .clearAll("rows", model::getRowCount, store::clear)
+                .clearAll("rows", () -> store.rows().size(), store::clear)
                 .install();
 
         JPanel top = new JPanel(new BorderLayout());
@@ -396,7 +396,9 @@ public final class ShadowPanel extends JPanel implements UnsavedChanges, AutoClo
 
     @Override
     public boolean saveChanges() {
-        return settings.saveChanges();
+        if (settings.saveChanges()) return true;
+        mode.setSelected(SETTINGS); // asked from Results: the message is on Settings
+        return false;
     }
 
     @Override

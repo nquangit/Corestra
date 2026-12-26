@@ -92,7 +92,8 @@ public final class FlowSettingsPanel extends JPanel {
     };
     private String targetFormFlowId;
     final JLabel variablesProblem = new JLabel();
-    private String variablesFlowId;
+    private String variablesFlowId; // the flow whose variables the table shows, and the only one it saves to
+    private Map<String, String> variablesLoaded = Map.of();
     private String selectedTargetId;
 
     private final UndoSlot injectUndo = new UndoSlot(), extractUndo = new UndoSlot(), targetUndo = new UndoSlot(), variablesUndo = new UndoSlot();
@@ -133,7 +134,7 @@ public final class FlowSettingsPanel extends JPanel {
                 .copy("Copy placeholder", row -> "{{" + cell(variablesModel, row, 0) + "}}")
                 .copyValue("Copy value", row -> cell(variablesModel, row, 1))
                 .remove(this::removeVariables)
-                .add("Clear all", () -> removing(variablesUndo, rules().defaultVariables().size(), "default variable", () -> saveVariables(Map.of()))).group(MenuGroup.DELETE).hiddenWhen(() -> rules().defaultVariables().isEmpty())
+                .add("Clear all", this::clearVariables).group(MenuGroup.DELETE).hiddenWhen(() -> rules().defaultVariables().isEmpty())
                 .undo(variablesUndo).install()
                 .headerBar("Default variables");
         TableHeaderBar targetBar = RowActions.on(targetTable).add("Add target rule", this::addTarget).edit(this::editTarget)
@@ -179,7 +180,12 @@ public final class FlowSettingsPanel extends JPanel {
         ifThenPage = ifThenPanel;
         variablesProblem.setVisible(false);
         dev.nquangit.corestra.ui.component.ThemeChanges.foreground(variablesProblem, () -> dev.nquangit.corestra.ui.component.UiPalette.Tone.BAD.foreground());
-        JPanel variables = new JPanel(new BorderLayout(0, 4));
+        JPanel variables = new VariablesHost();
+        // Hidden with a cell still open (drawer closed by a click outside): the typed text is saved, not left behind.
+        variablesTable.addHierarchyListener(event -> {
+            if ((event.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0 && !variablesTable.isShowing()) stopVariableEdit();
+        });
+        controller.addSelectionVeto((flow, step) -> flow != null && flow.id().equals(variablesFlowId) || mayLeaveVariables());
         variables.add(variablesProblem, BorderLayout.NORTH);
         variables.add(EmptyHint.wrap(variablesTable, "No default variables.", EmptyHint.action("+ Add variable", this::addVariable)),
                 BorderLayout.CENTER);
@@ -326,8 +332,11 @@ public final class FlowSettingsPanel extends JPanel {
 
     private void refresh() {
         if (rulesHost != null) rulesHost.sync();
-        if (variablesTable.isEditing()) return; // keep the cell being typed in
         FlowDefinition flow = controller.activeFlow();
+        if (variablesTable.isEditing()) {
+            if (flow != null && flow.id().equals(variablesFlowId)) return; // keep the cell being typed in
+            variablesTable.getCellEditor().cancelCellEditing(); // its flow is gone: never write it into this one
+        }
         FlowRuleSet rules = flow == null ? FlowRuleSet.empty() : flow.rules();
         refreshing = true;
         try {
@@ -363,7 +372,10 @@ public final class FlowSettingsPanel extends JPanel {
             sharedExclude.sync(flow);
             targetExclude.sync(flow);
             ifThenExclude.sync(flow);
-            boolean keepTyped = variablesProblem.isVisible() && flow != null && flow.id().equals(variablesFlowId);
+            boolean keepTyped = variablesProblem.isVisible() && flow != null && flow.id().equals(variablesFlowId)
+                    && rules.defaultVariables().equals(variablesLoaded); // stored anew (Undo, import): the typed rows are outdated
+            variablesFlowId = flow == null ? null : flow.id();
+            variablesLoaded = rules.defaultVariables();
             variablesProblem.setVisible(keepTyped);
             List<Object[]> rows = new ArrayList<>();
             rules.defaultVariables().forEach((key, value) -> rows.add(new Object[]{key, value}));
@@ -996,7 +1008,6 @@ public final class FlowSettingsPanel extends JPanel {
             String key = cell(variablesModel, row, 0);
             if (key.isEmpty()) continue;
             if (next.containsKey(key)) {
-                variablesFlowId = controller.activeFlow() == null ? null : controller.activeFlow().id();
                 variablesProblem.setText("Two variables are named \"" + ChooserPopup.clip(key, 40) + "\". Rename or delete one; the table is not saved until then.");
                 variablesProblem.setVisible(true);
                 return;
@@ -1007,11 +1018,48 @@ public final class FlowSettingsPanel extends JPanel {
         saveVariables(next);
     }
 
+    /** Saves into the flow the table was loaded from, whichever is active by now. */
     private void saveVariables(Map<String, String> variables) {
-        FlowRuleSet current = rules();
-        FlowRuleSet next = current.withDefaultVariables(variables);
-        if (!next.equals(current)) controller.updateActiveFlowRules(next);
-        else refresh();
+        FlowDefinition flow = variablesFlow();
+        if (flow == null) return;
+        FlowRuleSet next = flow.rules().withDefaultVariables(variables);
+        if (next.equals(flow.rules())) refresh();
+        else controller.updateFlow(new FlowDefinition(flow.id(), flow.name(), flow.description(), flow.enabled(), flow.steps(), next,
+                flow.aggregation(), flow.triggerConfig()));
+    }
+
+    private FlowDefinition variablesFlow() {
+        return controller.flows().stream().filter(flow -> flow.id().equals(variablesFlowId)).findFirst().orElse(null);
+    }
+
+    void clearVariables() {
+        if (variablesTable.isEditing()) variablesTable.getCellEditor().cancelCellEditing();
+        variablesProblem.setVisible(false); // the rows typed under it go too
+        removing(variablesUndo, rules().defaultVariables().size(), "default variable", () -> saveVariables(Map.of()));
+    }
+
+    private void stopVariableEdit() {
+        if (variablesTable.isEditing() && !variablesTable.getCellEditor().stopCellEditing()) variablesTable.getCellEditor().cancelCellEditing();
+    }
+
+    java.util.function.Supplier<RuleEditSession.Leave> variablesAsker = () -> RuleEditSession.Leave.ask(this, variablesProblem.getText());
+
+    /** Before another flow is shown: saves the open cell, asks about rows that cannot be saved; false = stay. */
+    private boolean mayLeaveVariables() {
+        stopVariableEdit();
+        if (!variablesProblem.isVisible() || variablesFlow() == null) return true;
+        return switch (variablesAsker.get()) {
+            case SAVE -> { saveVariablesFromTable(); yield !variablesProblem.isVisible(); }
+            case DISCARD -> { variablesProblem.setVisible(false); yield true; }
+            case KEEP -> false;
+        };
+    }
+
+    /** Tells the drawer about rows typed under the red line. */
+    private final class VariablesHost extends JPanel implements dev.nquangit.corestra.ui.component.UnsavedChanges {
+        VariablesHost() { super(new BorderLayout(0, 4)); }
+        @Override public boolean hasUnsavedChanges() { return variablesProblem.isVisible(); }
+        @Override public boolean saveChanges() { saveVariablesFromTable(); return !variablesProblem.isVisible(); }
     }
 
     // -------------------------------------------------------------------------

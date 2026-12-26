@@ -123,13 +123,16 @@ public final class TransformGroupsDialog {
             String chosen = name.getText().strip();
             List<String> lines = RuleEditorDialog.transformLines(transforms.getText());
             List<TransformGroup> groups = new ArrayList<>(TransformGroups.all());
-            String error = validate(chosen, lines, groups, index);
+            // Found again by name: "Groups ▾ › Manage groups…" in this form may have changed the list. Deleted there = added as new.
+            int at = index < 0 ? -1 : java.util.stream.IntStream.range(0, groups.size())
+                    .filter(i -> groups.get(i).name().equalsIgnoreCase(initialName)).findFirst().orElse(-1);
+            String error = validate(chosen, lines, groups, at);
             if (error == null) {
-                if (index >= 0 && !initialName.equalsIgnoreCase(chosen) && !MessageDialogs.confirm(parent,
+                if (at >= 0 && !initialName.equalsIgnoreCase(chosen) && !MessageDialogs.confirm(parent,
                         "Rules refer to groups by name. Rules using group:" + initialName + " will fail until you update them.",
                         "Rename group", "Rename to " + chosen, "Keep editing")) continue;
                 TransformGroup group = new TransformGroup(chosen, lines);
-                if (index < 0) groups.add(group); else groups.set(index, group);
+                if (at < 0) groups.add(group); else groups.set(at, group);
                 try {
                     TransformGroups.save(groups);
                     return group;

@@ -155,7 +155,8 @@ public final class Toast {
         shown.window.dispose();
     }
 
-    private static void relayout() {
+    /** Places the toasts again: one was added or removed, or a drawer opened under them. */
+    static void relayout() {
         List<Shown> items = STACK.items();
         if (items.isEmpty()) return;
         Rectangle host = bounds(items.getLast().host);

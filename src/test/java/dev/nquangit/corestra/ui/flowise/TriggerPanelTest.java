@@ -407,6 +407,18 @@ class TriggerPanelTest {
             assertFalse(panel.sessionOrigins.getValues().isEmpty());
             assertTrue(panel.originsProblem.isVisible());
             assertTrue(controller[0].selectedStep().triggerRule().sessionOrigins().isEmpty());
+            assertTrue(panel.hasUnsavedChanges());
+            panel.leaveAsker = () -> RuleEditSession.Leave.KEEP;
+            assertFalse(controller[0].maySelect(null, null));
+            panel.sessionOrigins.setValues(List.of("ftp://files", "https://good.test"));
+            panel.sessionOrigins.input().setText("https://two.test,");
+        });
+        SwingUtilities.invokeAndWait(() -> {
+            assertEquals(2, controller[0].selectedStep().triggerRule().sessionOrigins().size(), "the good ones are in use");
+            assertTrue(made[0].originsProblem.isVisible());
+            made[0].leaveAsker = () -> RuleEditSession.Leave.DISCARD;
+            assertTrue(controller[0].maySelect(null, null));
+            assertFalse(made[0].hasUnsavedChanges());
         });
     }
 

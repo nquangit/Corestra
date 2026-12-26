@@ -9,6 +9,7 @@ import dev.nquangit.corestra.ui.component.ChipValues;
 import dev.nquangit.corestra.ui.component.ChooserPopup;
 import dev.nquangit.corestra.ui.component.InlineMessage;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
+import dev.nquangit.corestra.ui.component.NumberField;
 import dev.nquangit.corestra.ui.component.SaveBar;
 import dev.nquangit.corestra.ui.component.Section;
 import dev.nquangit.corestra.ui.component.SegmentedControl;
@@ -124,6 +125,7 @@ public final class ShadowSettingsForm extends JPanel {
         south.add(errorMessage, BorderLayout.CENTER);
         south.add(saveBar, BorderLayout.SOUTH);
         add(south, BorderLayout.SOUTH);
+        numbers().values().forEach(NumberField::keepsTyped);
         saveBar.refreshWhileShown(this::refreshSaveState);
         reload();
     }
@@ -213,12 +215,9 @@ public final class ShadowSettingsForm extends JPanel {
     boolean saveChanges() {
         for (Map.Entry<String, JSpinner> number : numbers().entrySet()) {
             try {
-                number.getValue().commitEdit();
-            } catch (java.text.ParseException invalid) {
-                JTextField text = ((JSpinner.DefaultEditor) number.getValue().getEditor()).getTextField();
-                SpinnerNumberModel range = (SpinnerNumberModel) number.getValue().getModel();
-                return refuse(number.getKey() + ": \"" + text.getText() + "\" is not a number from " + range.getMinimum() + " to "
-                        + range.getMaximum() + ".", text);
+                NumberField.commit(number.getValue(), number.getKey());
+            } catch (IllegalArgumentException invalid) {
+                return refuse(invalid.getMessage() + ".", ((JSpinner.DefaultEditor) number.getValue().getEditor()).getTextField());
             }
         }
         ShadowConfig next = edited();

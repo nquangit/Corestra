@@ -202,6 +202,7 @@ public final class AccessTables {
         String name = EnumLabels.label(removed.getFirst()[nameColumn]).strip();
         slot.offer(table, "Removed " + (rows.length > 1 ? rows.length + " " + what + "s"
                 : what + (name.isEmpty() ? "" : " \"" + ChooserPopup.clip(name, 40) + "\"")), () -> {
+            commit(table); // a cell still open belongs to the row it was opened on
             for (int i = 0; i < rows.length; i++) model.insertRow(Math.min(rows[i], model.getRowCount()), removed.get(i));
         });
         // Undo changes this form only: once its drawer is closed or hidden (and saved) it would do nothing the user can see.

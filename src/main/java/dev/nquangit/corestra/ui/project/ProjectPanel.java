@@ -403,9 +403,8 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
             touchProject();
         };
         for (javax.swing.JSpinner spinner : List.of(throttleConcurrent, throttleDelay)) {
-            spinner.addChangeListener(save);
+            dev.nquangit.corestra.ui.component.NumberField.keepsTyped(spinner).addChangeListener(save);
             var typed = ((javax.swing.JSpinner.DefaultEditor) spinner.getEditor()).getTextField();
-            typed.setFocusLostBehavior(javax.swing.JFormattedTextField.COMMIT); // the default drops an unfinished number
             // Later: the field takes its value after the focus listeners ran.
             typed.addFocusListener(onFocusLost(() -> javax.swing.SwingUtilities.invokeLater(this::showThrottleProblem)));
             typed.addActionListener(event -> javax.swing.SwingUtilities.invokeLater(this::showThrottleProblem));
@@ -652,8 +651,10 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
             sendMode.setSelected(currentSettings.sendMode());
             organizerLogBox.setSelected(currentSettings.organizerLog());
             profileVariablesPage.reload();
-            throttleConcurrent.setValue(currentSettings.throttle().maxConcurrent());
-            throttleDelay.setValue((int) currentSettings.throttle().minDelayMillis());
+            UnsavedChanges.show(throttleConcurrent, currentSettings.throttle().maxConcurrent());
+            UnsavedChanges.show(throttleDelay, (int) currentSettings.throttle().minDelayMillis());
+            throttleProblem.setVisible(false); // they were about the text just replaced
+            proxyProblem.setVisible(false);
             proxyHostField.setText(currentSettings.proxyHost());
             proxyPortField.setText(Integer.toString(currentSettings.proxyPort()));
         } finally {
@@ -1106,7 +1107,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
         ImportPreviewPanel preview = new ImportPreviewPanel(origin, prepared.parsed(),
                 modes -> importService.plan(prepared.parsed(), local, modes), prepared.first(),
                 prepared.olderUndo().map(point -> DATE_FORMAT.format(new Date(point.atMillis()))).orElse(null));
-        if (!FormDialogs.showForm(this, preview, title, "import.preview")) return;
+        if (!FormDialogs.showForm(this, preview, title, "import.preview", "Import")) return;
         ProjectImportService.Plan plan = preview.plan();
         if (plan.changed().isEmpty() || !idle()) return;
         transfer("Importing " + origin + "…", "", () -> {
@@ -1187,7 +1188,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
         CheckList<Integer> list = new CheckList<>(every, every, labels::get,
                 ticked -> FormDialogs.blockOk(form, ticked.isEmpty() ? "Tick at least one flow" : null));
         form.add(list);
-        if (!FormDialogs.showForm(this, FormDialogs.pickOnly(form), "Select Flows to Export")) return null;
+        if (!FormDialogs.showForm(this, FormDialogs.pickOnly(form), "Select Flows to Export", null, "Export")) return null;
         return list.ticked().stream().map(flows::get).toList();
     }
 

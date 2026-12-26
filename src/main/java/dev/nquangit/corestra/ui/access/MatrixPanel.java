@@ -848,8 +848,8 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                     dev.nquangit.corestra.http.ThrottleLimits.MAX_CONCURRENT, 1));
             delay = new javax.swing.JSpinner(new javax.swing.SpinnerNumberModel((int) project.minDelayMillis(), 0,
                     (int) dev.nquangit.corestra.http.ThrottleLimits.MAX_DELAY_MILLIS, 50));
-            AccessUi.keepsTyped(concurrent);
-            AccessUi.keepsTyped(delay);
+            dev.nquangit.corestra.ui.component.NumberField.keepsTyped(concurrent);
+            dev.nquangit.corestra.ui.component.NumberField.keepsTyped(delay);
             concurrent.setEnabled(false);
             delay.setEnabled(false);
             throttleOverride.setToolTipText("Project throttle: " + project.describe() + " (Project > Sending & evidence)");
@@ -999,7 +999,7 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
         /** @param oneTimeUse target is consumable: start with "at most 1 success" ticked */
         RaceOptionsPanel(AccessTestCase testCase, boolean oneTimeUse) {
             super(new BorderLayout(8, 8));
-            List.of(concurrency, iterations, maxSuccesses).forEach(AccessUi::keepsTyped);
+            List.of(concurrency, iterations, maxSuccesses).forEach(dev.nquangit.corestra.ui.component.NumberField::keepsTyped);
             limitSuccesses.setSelected(oneTimeUse);
             maxSuccesses.setEnabled(oneTimeUse);
             limitSuccesses.addActionListener(event -> maxSuccesses.setEnabled(limitSuccesses.isSelected()));

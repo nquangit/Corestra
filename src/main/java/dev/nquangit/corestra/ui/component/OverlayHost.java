@@ -556,6 +556,7 @@ public final class OverlayHost extends JLayeredPane {
         scrim.setBounds(area);
         live.panel.setBounds(DrawerState.bounds(area, 0, width, width));
         live.panel.validate();
+        SwingUtilities.invokeLater(Toast::relayout); // above this drawer's footer, once it is shown
         if (live.pinned && !live.stashed && width != dockedInset) SwingUtilities.invokeLater(this::syncDock);
     }
 

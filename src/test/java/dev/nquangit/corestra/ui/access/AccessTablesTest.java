@@ -21,6 +21,22 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AccessTablesTest {
     @Test
+    void undoWhileAnotherCellIsOpenKeepsEachValueInItsRow() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            JTable table = new JTable(new DefaultTableModel(new Object[][]{{"user", "u"}, {"pass", "p"}, {"otp", "o"}}, new Object[]{"Key", "Value"}));
+            UndoSlot slot = new UndoSlot();
+            table.setRowSelectionInterval(0, 0);
+            AccessTables.removeSelected(table, slot, "value", 0);
+            table.editCellAt(0, 1);
+            ((JTextField) table.getEditorComponent()).setText("NEW");
+
+            slot.run();
+
+            assertEquals(List.of("u", "NEW", "o"), List.of(table.getValueAt(0, 1), table.getValueAt(1, 1), table.getValueAt(2, 1)));
+        });
+    }
+
+    @Test
     void editNewStartsEditingTheKeyCellAndFocusesItsEditor() throws Exception {
         int[] focusRequests = {0};
         JTextField editor = new JTextField() {

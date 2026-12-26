@@ -74,7 +74,6 @@ import java.awt.FlowLayout;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
-import java.text.ParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -644,9 +643,14 @@ public final class WatchPanel extends JPanel implements AutoCloseable, UnsavedCh
                     stopEditing(table);
                     int row = table.getSelectedRow();
                     if (row < 0) return;
-                    List<T> before = model.rows();
+                    T removed = model.rows().get(row);
                     model.remove(row);
-                    undo.offer(table, "Deleted " + addLabel.substring("Add ".length()), () -> model.setRows(before));
+                    undo.offer(table, "Deleted " + addLabel.substring("Add ".length()), () -> {
+                        stopEditing(table); // a cell still open belongs to the row it was opened on
+                        List<T> rows = new ArrayList<>(model.rows());
+                        rows.add(Math.min(row, rows.size()), removed);
+                        model.setRows(rows);
+                    });
                 })
                 .add("Clear all " + plural, () -> {
                     stopEditing(table);
@@ -925,13 +929,7 @@ public final class WatchPanel extends JPanel implements AutoCloseable, UnsavedCh
                 }
             }
             for (JSpinner spinner : spinners()) {
-                try {
-                    spinner.commitEdit();
-                } catch (ParseException invalid) {
-                    SpinnerNumberModel range = (SpinnerNumberModel) spinner.getModel();
-                    throw new IllegalArgumentException("Timing: \"" + textField(spinner).getText() + "\" is not a number from "
-                            + range.getMinimum() + " to " + range.getMaximum() + ".");
-                }
+                dev.nquangit.corestra.ui.component.NumberField.commit(spinner, "Timing");
             }
         }
         return new WatchEditorModel.EditorState(nameField.getText(), enabledBox.isSelected(),
@@ -979,7 +977,9 @@ public final class WatchPanel extends JPanel implements AutoCloseable, UnsavedCh
     @Override
     public boolean saveChanges() {
         save();
-        return !isDirty();
+        if (!isDirty()) return true;
+        if (BOARD.equals(shownCard)) showCard(CONFIGURE); // asked from the Board: the message is on Configure
+        return false;
     }
 
     /** Told a note while the console polls ("polling 'x' every 5 s") and null when it stops. EDT. */
@@ -1256,7 +1256,7 @@ public final class WatchPanel extends JPanel implements AutoCloseable, UnsavedCh
     }
 
     private static JSpinner spinner(int value, int min, int max, int step) {
-        JSpinner spinner = new JSpinner(new SpinnerNumberModel(value, min, max, step));
+        JSpinner spinner = dev.nquangit.corestra.ui.component.NumberField.keepsTyped(new JSpinner(new SpinnerNumberModel(value, min, max, step)));
         spinner.setPreferredSize(new Dimension(110, spinner.getPreferredSize().height));
         return spinner;
     }

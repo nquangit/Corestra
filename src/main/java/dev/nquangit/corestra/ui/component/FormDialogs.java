@@ -77,6 +77,11 @@ public final class FormDialogs {
      * @return {@code true} when the user pressed OK
      */
     public static boolean showForm(Component parent, JComponent content, String title, String sizeKey) {
+        return showForm(parent, content, title, sizeKey, null);
+    }
+
+    /** {@link #showForm(Component, JComponent, String, String)} whose OK button says {@code okText}, e.g. "Import" (null = OK). */
+    public static boolean showForm(Component parent, JComponent content, String title, String sizeKey, String okText) {
         UiPolish.apply(content);
         JComponent body = content;
         Rectangle screen = usableScreen(parent);
@@ -100,6 +105,10 @@ public final class FormDialogs {
         };
         acceptOnEnter(content, pane);
         JDialog dialog = pane.createDialog(parent, title);
+        if (okText != null && okButton(pane, content) instanceof JButton ok) {
+            ok.setName(OK_NAME);
+            ok.setText(okText);
+        }
         java.beans.PropertyChangeListener okState = event -> showOkState(pane, content);
         content.addPropertyChangeListener(OK_BLOCKED, okState);
         showOkState(pane, content);
@@ -131,6 +140,7 @@ public final class FormDialogs {
     }
 
     private static final String OK_BLOCKED = "corestra.form.okBlocked";
+    private static final String OK_NAME = "corestra.form.ok";
 
     /** While {@code reason} is not null, OK of the dialog showing {@code content} is off and its tooltip says why. */
     public static void blockOk(JComponent content, String reason) {
@@ -148,8 +158,8 @@ public final class FormDialogs {
     private static JButton okButton(Container root, JComponent content) {
         for (Component child : root.getComponents()) {
             if (child == content) continue;
-            if (child instanceof JButton button && Objects.equals(button.getText(),
-                    javax.swing.UIManager.getString("OptionPane.okButtonText"))) return button;
+            if (child instanceof JButton button && (OK_NAME.equals(button.getName()) || Objects.equals(button.getText(),
+                    javax.swing.UIManager.getString("OptionPane.okButtonText")))) return button;
             if (child instanceof Container container && okButton(container, content) instanceof JButton found) return found;
         }
         return null;

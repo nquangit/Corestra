@@ -187,7 +187,7 @@ public final class TriggerPanel extends JPanel implements UnsavedChanges {
         });
         wireListeners();
         controller.addSelectionVeto((flow, step) -> flow != null && step != null && flow.id().equals(displayedFlowId)
-                && step.id().equals(displayedStepId) || mayLeaveCriterion());
+                && step.id().equals(displayedStepId) || mayLeave(hasUnsavedChanges()));
         controller.addFlowChangeListener(this::refresh);
         refresh();
     }
@@ -504,25 +504,42 @@ public final class TriggerPanel extends JPanel implements UnsavedChanges {
     }
 
     /** The question before typed rule text is dropped; replaced in tests. */
-    java.util.function.Supplier<RuleEditSession.Leave> leaveAsker = () -> RuleEditSession.Leave.ask(this, null);
+    java.util.function.Supplier<RuleEditSession.Leave> leaveAsker = () -> RuleEditSession.Leave.ask(this,
+            criterionEdited() ? null : originsProblem.getText()); // a bad origin cannot be saved, only corrected or dropped;
 
     @Override public boolean hasUnsavedChanges() {
+        return criterionEdited() || originsProblem.isVisible();
+    }
+
+    private boolean criterionEdited() {
         return criterionEditor != null && criterionEditor.edited();
     }
 
     @Override public boolean saveChanges() {
         try {
-            return applyCriterionEditor();
+            return (!criterionEdited() || applyCriterionEditor()) && !originsProblem.isVisible();
         } catch (IllegalStateException notSaved) { // the controller told the user; the typed rule stays open
             return false;
         }
     }
 
     /** Saves or drops the open rule as the user says; false = keep editing (or the save failed). */
-    private boolean mayLeaveCriterion() {
-        if (!hasUnsavedChanges()) return true;
+    private boolean mayLeave(boolean edited) {
+        if (!edited) return true;
         return switch (leaveAsker.get()) {
             case SAVE -> saveChanges();
+            case DISCARD -> { closeCriterionEditor(); originsProblem.setVisible(false); yield true; }
+            case KEEP -> false;
+        };
+    }
+
+    /** As {@link #mayLeave} for the open rule only: the step stays, and with it a bad origin under its red line. */
+    private boolean mayLeaveCriterion() {
+        if (!criterionEdited()) return true;
+        return switch (leaveAsker.get()) {
+            case SAVE -> {
+                try { yield applyCriterionEditor(); } catch (IllegalStateException notSaved) { yield false; } // the user was told
+            }
             case DISCARD -> { closeCriterionEditor(); yield true; }
             case KEEP -> false;
         };
@@ -604,6 +621,7 @@ public final class TriggerPanel extends JPanel implements UnsavedChanges {
 
     /** Clear all: commits an empty criteria list, like removing each match rule. */
     void clearAllCriteria() {
+        if (!mayLeaveCriterion()) return;
         FlowStep step = controller.selectedStep();
         if (step == null || step.triggerRule().criteria().isEmpty()) return;
         removeCriteria(step, List.of());
@@ -1065,10 +1083,10 @@ public final class TriggerPanel extends JPanel implements UnsavedChanges {
         boolean generate = enabledBox.isSelected() && !current.enabled() && criteria.isEmpty();
         if (generate) criteria = missingCriteria(List.of(), step.requestTemplate());
         String badOrigin = sessionOrigins.getValues().stream().filter(origin -> originProblem(origin) != null).findFirst().orElse(null);
-        originsProblem.setVisible(badOrigin != null); // the chips stay as typed, the stored origins stay in use
-        if (badOrigin != null) originsProblem.setText("Origins not saved: " + originProblem(badOrigin));
+        originsProblem.setVisible(badOrigin != null); // the chips stay as typed; the good ones are in use
+        if (badOrigin != null) originsProblem.setText("Not saved: " + originProblem(badOrigin));
         StepTriggerRule updated = new StepTriggerRule(enabledBox.isSelected(), allowedTools, criteria, chosenScope,
-                    stopAtStepId, inheritSessionBox.isSelected(), badOrigin == null ? sessionOrigins.getValues() : current.sessionOrigins(), inputPanel.bindings(),
+                    stopAtStepId, inheritSessionBox.isSelected(), sessionOrigins.getValues().stream().filter(origin -> originProblem(origin) == null).toList(), inputPanel.bindings(),
                     Objects.requireNonNullElse(matchMode.getSelected(), StepTriggerRule.MatchMode.ALL), current.aggregation(),
                     selectedSessionSource(), replaceSessionBox.isSelected());
         if (updated.equals(current)) return;
