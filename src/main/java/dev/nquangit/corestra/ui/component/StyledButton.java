@@ -1,6 +1,9 @@
 package dev.nquangit.corestra.ui.component;
 
+import javax.swing.Icon;
 import javax.swing.JButton;
+import javax.swing.SwingUtilities;
+import javax.swing.plaf.basic.BasicGraphicsUtils;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Cursor;
@@ -10,6 +13,7 @@ import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Insets;
+import java.awt.Rectangle;
 import java.awt.RenderingHints;
 
 /**
@@ -138,10 +142,25 @@ public final class StyledButton extends JButton {
                 g2.setStroke(new BasicStroke(1.5f));
                 g2.drawRoundRect(1, 1, Math.max(0, w - 3), Math.max(0, h - 3), ARC, ARC);
             }
+            paintLabel(g2);
         } finally {
             g2.dispose();
         }
-        super.paintComponent(g);
+    }
+
+    /** Icon and text in {@link #getForeground()}: the look and feel would use its own hover and pressed text colours (dark on orange). */
+    private void paintLabel(Graphics2D g2) {
+        g2.setFont(getFont());
+        FontMetrics metrics = g2.getFontMetrics();
+        Rectangle icon = new Rectangle();
+        Rectangle text = new Rectangle();
+        String label = SwingUtilities.layoutCompoundLabel(this, metrics, getText(), getIcon(), getVerticalAlignment(),
+                getHorizontalAlignment(), getVerticalTextPosition(), getHorizontalTextPosition(),
+                SwingUtilities.calculateInnerArea(this, null), icon, text, getText() == null ? 0 : getIconTextGap());
+        Icon image = isEnabled() || getDisabledIcon() == null ? getIcon() : getDisabledIcon();
+        if (image != null) image.paintIcon(this, g2, icon.x, icon.y);
+        g2.setColor(getForeground());
+        BasicGraphicsUtils.drawString(this, g2, label, text.x, text.y + metrics.getAscent());
     }
 
     private Color fill(boolean pressed, boolean hover) {

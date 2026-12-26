@@ -2,6 +2,7 @@ package dev.nquangit.corestra.ui.component;
 
 import org.junit.jupiter.api.Test;
 
+import javax.swing.AbstractButton;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
@@ -10,9 +11,16 @@ import javax.swing.JTabbedPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
 import javax.swing.UIManager;
+import javax.swing.plaf.basic.BasicButtonUI;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Font;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.Rectangle;
+import java.awt.image.BufferedImage;
+import java.util.HashSet;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -81,6 +89,28 @@ class UiPolishTest {
         StyledButton neutral = StyledButton.neutral("Edit");
         neutral.setFont(neutral.getFont().deriveFont(Font.BOLD)); // Burp's button font
         assertFalse(neutral.getFont().isBold());
+    }
+
+    @Test
+    void hoveredMainButtonKeepsItsWhiteText() {
+        StyledButton run = StyledButton.primary("Run");
+        run.setUI(new BasicButtonUI() { // Burp's look and feel has its own text colour for a hovered button
+            @Override protected void paintText(Graphics g, AbstractButton button, Rectangle area, String text) {
+                g.setColor(Color.BLACK);
+                g.fillRect(area.x, area.y, area.width, area.height);
+            }
+        });
+        run.setSize(run.getPreferredSize());
+        run.getModel().setRollover(true);
+        BufferedImage image = new BufferedImage(run.getWidth(), run.getHeight(), BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = image.createGraphics();
+        run.paint(g);
+        g.dispose();
+        Set<Integer> colours = new HashSet<>();
+        for (int x = 4; x < image.getWidth() - 4; x++)
+            for (int y = 4; y < image.getHeight() - 4; y++) colours.add(image.getRGB(x, y));
+        assertTrue(colours.contains(UiPalette.onAccent().getRGB()), "white text");
+        assertFalse(colours.contains(Color.BLACK.getRGB()), "the look and feel's text colour");
     }
 
     private static void readable(Color text, Color fill, String what) {
