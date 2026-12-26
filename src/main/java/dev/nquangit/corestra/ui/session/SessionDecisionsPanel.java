@@ -209,9 +209,14 @@ public final class SessionDecisionsPanel extends JPanel implements AutoCloseable
                 case 3 -> session(decision);
                 case 4 -> decision.why();
                 default -> decision.outcome()
-                        + (decision.skipped().isEmpty() ? "" : " · " + decision.skipped().size() + " not applied") + (decision.relogin() == null ? "" : " · " + decision.relogin());
+                        + (decision.skipped().isEmpty() ? "" : " · " + skippedCount(decision.skipped()) + " not applied") + (decision.relogin() == null ? "" : " · " + decision.relogin());
             };
         }
+    }
+
+    /** A list that was cut ends with "… and N more". */
+    static String skippedCount(List<String> skipped) {
+        return skipped.stream().anyMatch(note -> note.startsWith("… and ")) ? skipped.size() - 1 + "+" : "" + skipped.size();
     }
 
     /** Runs a combo rebuild without firing its action listeners (they would refresh again mid-rebuild). */

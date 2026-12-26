@@ -95,6 +95,7 @@ class ProfileVariableFillTest {
         assertEquals(21, notes.size());
         assertEquals("{{auth.k0}} sent as written: off", notes.getFirst());
         assertEquals("… and 980 more sent as written", notes.getLast());
+        assertTrue(ProfileVariableFill.inWords(Map.of("auth." + "a".repeat(5_000), "off")).getFirst().length() < 150, "a long name is cut");
     }
 
     @Test

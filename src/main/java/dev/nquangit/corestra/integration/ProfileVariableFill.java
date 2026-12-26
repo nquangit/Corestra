@@ -56,9 +56,14 @@ public final class ProfileVariableFill {
                 notes.add("… and " + (left.size() - 20) + " more sent as written");
                 break;
             }
-            notes.add(RequestTemplateRenderer.placeholder(entry.getKey()) + " sent as written: " + entry.getValue());
+            notes.add(shown(entry.getKey()) + " sent as written: " + entry.getValue());
         }
         return notes;
+    }
+
+    /** The placeholder of {@code key}, cut: a page can make a name as long as it likes. */
+    static String shown(String key) {
+        return RequestTemplateRenderer.placeholder(key.length() > 100 ? key.substring(0, 100) + "…" : key);
     }
 
     /** Whether the body of a request with these header lines is percent-encoded. */
@@ -110,7 +115,7 @@ public final class ProfileVariableFill {
             String body = raw.apply(context.body());
             if (isForm(sent)) body = encoded.apply(body);
             left.entrySet().stream().findFirst()
-                    .ifPresent(first -> note(RequestTemplateRenderer.placeholder(first.getKey()), context, first.getValue()));
+                    .ifPresent(first -> note(shown(first.getKey()), context, first.getValue()));
             // A stored value never starts a header or request of its own.
             if (hasLineBreak(filledPath) || headers.stream().anyMatch(ProfileVariableFill::hasLineBreak)) {
                 problems.add("a value with a line break cannot go into the request line or a header");

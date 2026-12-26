@@ -106,8 +106,10 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Objects;
 import java.util.UUID;
@@ -192,9 +194,8 @@ public final class SessionHandlerPanel extends JPanel {
     private JPanel extractionTab;
     private final StatusPill statePill = new StatusPill("no session", UiPalette.Tone.MUTED);
     private String statusText = " ";
-    /** The profile an action runs for and what the pill says meanwhile; blank when none does. */
-    private String runningProfileId = "";
-    private String runningText = "";
+    /** What the pill says while an action runs, by profile id: the list menu can start one next to another. */
+    private final Map<String, String> running = new HashMap<>();
     /** While shown: minutes left and retry countdowns pass, and a user or provider may be switched off elsewhere. */
     private final javax.swing.Timer pillClock = new javax.swing.Timer(5_000, event -> refreshPills());
     private final JPanel injectionCards = new JPanel(new CardLayout());
@@ -1597,8 +1598,8 @@ public final class SessionHandlerPanel extends JPanel {
     /** The state pill: running, or the loaded profile's session validity. */
     private void updateStatePill() {
         SessionProfile shown = profileList.getSelectedValue();
-        if (shown != null && shown.id().equals(runningProfileId)) {
-            statePill.setText(runningText);
+        if (shown != null && running.containsKey(shown.id())) {
+            statePill.setText(running.get(shown.id()));
             statePill.setTone(UiPalette.Tone.INFO);
             return;
         }
@@ -2094,8 +2095,7 @@ public final class SessionHandlerPanel extends JPanel {
         runAuthButton.setEnabled(false);
         actionsButton.setEnabled(false);
         setStatus(action.label() + " is running...");
-        runningProfileId = profile.id();
-        runningText = action.label() + " running…";
+        running.put(profile.id(), action.label() + " running…");
         updateStatePill();
         new SwingWorker<SessionAuthenticationResult, Void>() {
             @Override
@@ -2121,7 +2121,7 @@ public final class SessionHandlerPanel extends JPanel {
                 } finally {
                     runAuthButton.setEnabled(true);
                     actionsButton.setEnabled(true);
-                    runningProfileId = "";
+                    running.remove(profile.id());
                     updateStatePill();
                 }
             }

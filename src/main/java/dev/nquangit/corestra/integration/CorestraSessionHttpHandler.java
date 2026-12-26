@@ -539,7 +539,7 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
             } catch (RuntimeException ignored) { /* Logging must not block the send. */ }
         }
         left.entrySet().stream().findFirst().ifPresent(first ->
-                fill.note(RequestTemplateRenderer.placeholder(first.getKey()), context, first.getValue()));
+                fill.note(ProfileVariableFill.shown(first.getKey()), context, first.getValue()));
         return new Templated(changed[0] ? result : request, ProfileVariableFill.inWords(left));
     }
 
