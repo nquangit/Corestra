@@ -136,17 +136,20 @@ public final class ManualSessionHttpClient implements HttpClient {
     }
 
     /** Removes captured identity (Authorization, token parameters, session-like cookies) the way an Anonymous profile does. */
-    private static final dev.nquangit.corestra.flow.rule.InjectRule STRIP_IDENTITY = new dev.nquangit.corestra.flow.rule.InjectRule(
-            "strip-captured-identity", "Strip captured identity", true, dev.nquangit.corestra.flow.rule.InjectRule.Target.REQUEST_STRIP_IDENTITY, "",
-            dev.nquangit.corestra.flow.rule.InjectRule.ValueSourceType.STATIC, "", new dev.nquangit.corestra.http.inject.IdentityScrubber().config(),
-            dev.nquangit.corestra.flow.rule.InjectRule.WriteStrategy.OVERWRITE, List.of());
+    private static final dev.nquangit.corestra.http.inject.IdentityScrubber CAPTURED_IDENTITY = new dev.nquangit.corestra.http.inject.IdentityScrubber();
+
+    // shortcut: a body token written through a transform is not recognised as this run's own, compare transformed values if that comes up.
+    private static HttpRequest stripIdentity(HttpRequest request, ExecutionContext context) {
+        var scrubbed = CAPTURED_IDENTITY.scrub(request.method() + " " + request.path() + " " + request.httpVersion(),
+                request.headers().stream().map(h -> h.name() + ": " + h.value()).toList(), request.bodyToString(), context.variables().values());
+        return HttpRequestMutationAdapter.apply(request, dev.nquangit.corestra.http.inject.RequestMutationResult.of(
+                scrubbed.requestLine(), scrubbed.headers(), scrubbed.body(), List.of()));
+    }
 
     private HttpRequest prepare(HttpRequest request, ExecutionContext context) {
         Run run = run(context); run.currentPlan = null; run.csrf = "";
         // Before the session: the actor's own session then adds its identity to a request without the capturer's.
-        if (run.options.stripIdentity()) request = HttpRequestMutationAdapter.apply(request, injections.applyRequired(List.of(STRIP_IDENTITY), Map.of(),
-                new InjectionService.MutableHttpRequest(request.method() + " " + request.path() + " " + request.httpVersion(),
-                        request.headers().stream().map(h -> h.name() + ": " + h.value()).toList(), request.bodyToString())));
+        if (run.options.stripIdentity()) request = stripIdentity(request, context);
         HttpRequest original = request;
         if (!run.binding.isEmpty()) {
             ExecutionContext bound = run.bound(context);

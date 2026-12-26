@@ -112,6 +112,32 @@ class FormDialogsCloseTest {
         assertFalse(again.get(5, TimeUnit.SECONDS));
     }
 
+    @Test
+    void enterInATextFieldIsOkButKeepsItsOwnMeaningInAList() throws Exception {
+        CompletableFuture<Boolean> result = show(form);
+        dialog(1);
+        javax.swing.Action enter = form.getActionMap().get("corestra.accept");
+        onEdt(() -> name.setText("new"));
+        focus(kind);
+        onEdt(() -> assertFalse(enter.isEnabled()));
+        focus(name);
+        onEdt(() -> {
+            assertTrue(enter.isEnabled());
+            enter.actionPerformed(null);
+        });
+        assertTrue(result.get(5, TimeUnit.SECONDS));
+    }
+
+    private static void focus(Component part) throws Exception {
+        long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (System.nanoTime() < end) {
+            onEdt(part::requestFocusInWindow);
+            if (part.isFocusOwner()) return;
+            Thread.sleep(10);
+        }
+        throw new AssertionError("no focus on " + part.getClass().getSimpleName());
+    }
+
     private static CompletableFuture<Boolean> show(JComponent form) {
         CompletableFuture<Boolean> result = new CompletableFuture<>();
         SwingUtilities.invokeLater(() -> result.complete(FormDialogs.showForm(null, form, TITLE)));

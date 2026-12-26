@@ -719,6 +719,8 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   first opened: wrap pick-only forms in `FormDialogs.pickOnly`, call `markChanged` on a form rebuilt with the user's edits),
   compact multi-field rows; target a ~1280x720 Burp window. Never show UUIDs: show names, and
   disambiguate duplicates with a position/suffix (`util.UniqueLabels`, `EmptyHint` for empty tables; `FlowLabels` for step positions).
+- Subclasses of Swing components (anonymous `JOptionPane`, `JTable`…) get their FlatLaf UI only because `ThemeCoordinator.loadUiClasses()`
+  runs at bootstrap: the extension's class loader cannot find those classes (symptom: an empty dialog, in real Burp only).
 - Message/confirm/input dialogs: `ui.component.MessageDialogs.show*` (same signatures as `JOptionPane.show*`), never
   `JOptionPane.show*` directly: long text (URLs, step names) wraps/scrolls and inputs have a bounded width, so buttons stay
   on screen. Menu items built from names are clipped with `ChooserPopup.clip` (full text in the tooltip).

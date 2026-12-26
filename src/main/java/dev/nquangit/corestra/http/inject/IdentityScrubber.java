@@ -165,6 +165,14 @@ public final class IdentityScrubber {
      * @return the scrubbed request parts and whether any part changed
      */
     public Scrubbed scrub(String requestLine, List<String> headers, String body) {
+        return scrub(requestLine, headers, body, Set.of());
+    }
+
+    /**
+     * As above, but a body field holding one of {@code ownValues} stays: this run obtained it (a payment token from the
+     * previous step), it was not captured with the request.
+     */
+    public Scrubbed scrub(String requestLine, List<String> headers, String body, java.util.Collection<String> ownValues) {
         String[] parts = Objects.requireNonNullElse(requestLine, "").split(" ", 3);
         String line = requestLine;
         if (parts.length >= 2) {
@@ -172,7 +180,7 @@ public final class IdentityScrubber {
             if (!target.equals(parts[1])) line = parts[0] + " " + target + (parts.length == 3 ? " " + parts[2] : "");
         }
         List<String> kept = scrubHeaders(headers);
-        String keptBody = scrubBody(headers, Objects.requireNonNullElse(body, ""));
+        String keptBody = scrubBody(headers, Objects.requireNonNullElse(body, ""), ownValues);
         return new Scrubbed(line, kept, keptBody,
                 !Objects.equals(line, requestLine) || !kept.equals(headers) || !keptBody.equals(body));
     }
@@ -188,7 +196,7 @@ public final class IdentityScrubber {
         List<String> headers = scrubHeaders(request.headerLines());
         boolean changed = !headers.equals(request.headerLines());
         String pathAndQuery = scrubQuery(request.pathAndQuery());
-        String body = scrubBody(request.headerLines(), request.body());
+        String body = scrubBody(request.headerLines(), request.body(), Set.of());
         if (!pathAndQuery.equals(request.pathAndQuery())) {
             changed = true;
         }
@@ -206,27 +214,27 @@ public final class IdentityScrubber {
                 body);
     }
 
-    private String scrubBody(List<String> headers, String body) {
+    private String scrubBody(List<String> headers, String body, java.util.Collection<String> ownValues) {
         String contentType = contentType(headers);
         if (contentType != null
                 && contentType.split(";", 2)[0].strip().equalsIgnoreCase("application/x-www-form-urlencoded")) {
-            return scrubForm(body);
+            return scrubForm(body, ownValues);
         }
         if ((contentType != null && contentType.toLowerCase(Locale.ROOT).contains("json"))
                 || (contentType == null && body.stripLeading().startsWith("{"))) {
-            return scrubJson(body);
+            return scrubJson(body, ownValues);
         }
         return body;
     }
 
-    private String scrubForm(String body) {
+    private String scrubForm(String body, java.util.Collection<String> ownValues) {
         List<String> kept = new ArrayList<>();
         boolean removed = false;
         for (String pair : body.split("&", -1)) {
             int equals = pair.indexOf('=');
             String rawName = equals < 0 ? pair : pair.substring(0, equals);
             String value = equals < 0 ? "" : pair.substring(equals + 1);
-            if (bodyFieldNames.contains(decode(rawName).toLowerCase(Locale.ROOT)) && !hasPlaceholder(value)) {
+            if (bodyFieldNames.contains(decode(rawName).toLowerCase(Locale.ROOT)) && !hasPlaceholder(value) && !ownValues.contains(decode(value))) {
                 removed = true;
             } else {
                 kept.add(pair);
@@ -235,23 +243,23 @@ public final class IdentityScrubber {
         return removed ? String.join("&", kept) : body;
     }
 
-    private String scrubJson(String body) {
+    private String scrubJson(String body, java.util.Collection<String> ownValues) {
         try {
             JsonNode parsed = JSON.readTree(body);
             if (!(parsed instanceof ObjectNode root)) return body;
-            boolean removed = removeBodyFields(root);
-            if (root.get("variables") instanceof ObjectNode variables) removed |= removeBodyFields(variables);
+            boolean removed = removeBodyFields(root, ownValues);
+            if (root.get("variables") instanceof ObjectNode variables) removed |= removeBodyFields(variables, ownValues);
             return removed ? JSON.writeValueAsString(root) : body;
         } catch (JsonProcessingException exception) {
             return body;
         }
     }
 
-    private boolean removeBodyFields(ObjectNode object) {
+    private boolean removeBodyFields(ObjectNode object, java.util.Collection<String> ownValues) {
         List<String> remove = new ArrayList<>();
         for (var field : object.properties()) {
             if (bodyFieldNames.contains(field.getKey().toLowerCase(Locale.ROOT))
-                    && !hasPlaceholder(field.getValue().toString())) {
+                    && !hasPlaceholder(field.getValue().toString()) && !ownValues.contains(field.getValue().asText())) {
                 remove.add(field.getKey());
             }
         }

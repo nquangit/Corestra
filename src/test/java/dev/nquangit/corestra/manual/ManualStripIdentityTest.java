@@ -74,6 +74,18 @@ class ManualStripIdentityTest {
         assertNull(anonymous.headerValue("Authorization"), "no session at all: still stripped");
     }
 
+    @Test void aBodyTokenThisRunObtainedIsKeptAndACapturedOneIsRemoved() {
+        sent.clear();
+        var headers = List.of("Content-Type: application/json");
+        var flow = new FlowDefinition("flow", "Flow", "", true, List.of(new FlowStep("one", "one", true, "",
+                new StoredRequestTemplate("POST", "https", "api.test", 443, "/confirm", headers, "{\"token\":\"{{payToken}}\",\"refresh_token\":\"capturer\"}"),
+                List.of(), List.of(), List.of(), FlowStep.StepErrorStrategy.FAIL_FLOW)), null, null, null);
+        var bob = new ManualLane("b", "Bob", "", "", ManualRunOptions.Mode.FIXED, "bob").withStripIdentity(true);
+        lanes.run(flow, 0, 0, true, List.of(new ManualLaneRunner.Lane("b", Map.of("payToken", "tok-9"), ManualTestRunner.State.empty(),
+                bob.options(ManualRunOptions.defaults()))), ManualLaneRunner.Order.ONE_AFTER_ANOTHER, new AtomicBoolean(), e -> { });
+        assertEquals("{\"token\":\"tok-9\"}", sent.getFirst().bodyToString());
+    }
+
     @Test void storedLanesWithoutTheFlagKeepTheCapturedIdentity() throws Exception {
         var lane = new com.fasterxml.jackson.databind.ObjectMapper().readValue("{\"id\":\"a\",\"name\":\"A\"}", ManualLane.class);
         assertFalse(lane.stripIdentity());
