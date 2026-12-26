@@ -45,7 +45,7 @@ public final class QueryParameterInjector {
         WriteStrategy writeStrategy = Objects.requireNonNullElse(strategy, WriteStrategy.OVERWRITE);
         String[] pairs = query.split("&", -1);
         boolean present = false;
-        String encodedValue = URLEncoder.encode(value, StandardCharsets.UTF_8);
+        String encodedValue = URLEncoder.encode(dev.nquangit.corestra.http.WireText.readable(value), StandardCharsets.UTF_8);
         for (int index = 0; index < pairs.length; index++) {
             String pair = pairs[index];
             int equals = pair.indexOf('=');

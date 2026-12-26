@@ -83,4 +83,24 @@ class StoredRequestHttpRequestAdapterRawBodyTest {
         assertTrue(raws.getFirst().startsWith("POST /up HTTP/2\r\n"), raws.getFirst());
         assertEquals("edited", bodies.getFirst());
     }
+
+    @Test void vietnameseTextIsSentAsUtf8WithItsOwnLength() {
+        var typed = new StoredRequestTemplate("POST", "https", "api.test", 443, "/up", List.of(), "name=T\u00fa Qu\u1ebf");
+        new StoredRequestHttpRequestAdapter().toHttpRequest(typed);
+        assertEquals(wire("name=T\u00fa Qu\u1ebf"), bodies.getFirst());
+        var captured = new StoredRequestTemplate("POST", "https", "api.test", 443, "/up", List.of(), wire("Qu\u1ebf"));
+        assertTrue(new StoredRequestHttpRequestAdapter().rawRequest(captured).contains("Content-Length: 5\r\n"));
+    }
+
+    @Test void aRenderedValueInABinaryBodyKeepsTheFileBytes() {
+        StoredRequestTemplate rendered = captured().with("POST", "https", "api.test", 443, "/up", List.of(), "Qu\u1ebf\r\n" + captured().body());
+        new StoredRequestHttpRequestAdapter().toHttpRequest(rendered);
+        assertArrayEquals((wire("Qu\u1ebf") + "\r\n" + captured().body()).getBytes(java.nio.charset.StandardCharsets.ISO_8859_1),
+                (byte[]) bodies.getFirst());
+    }
+
+    /** What Burp shows for the UTF-8 bytes of {@code text}: one char per byte. */
+    private static String wire(String text) {
+        return new String(text.getBytes(java.nio.charset.StandardCharsets.UTF_8), java.nio.charset.StandardCharsets.ISO_8859_1);
+    }
 }

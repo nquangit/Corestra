@@ -385,7 +385,8 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
                 aggregated.append(downstream.marker()).append('\n');
             }
             if (!aggregated.isEmpty()) {
-                return ResponseReceivedAction.continueWith(responseReceived.withBody(aggregated.toString()));
+                return ResponseReceivedAction.continueWith(responseReceived.withBody(
+                        dev.nquangit.corestra.http.WireText.edited(responseReceived.bodyToString(), aggregated.toString())));
             }
         } catch (Exception failure) {
             // Never throw from a Burp handler callback.

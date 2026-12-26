@@ -42,7 +42,7 @@ abstract class RawMessageView {
 
             @Override
             void setText(String raw) {
-                editor.setRequest(HttpRequest.httpRequest(raw == null ? "" : raw));
+                editor.setRequest(HttpRequest.httpRequest(raw == null ? "" : dev.nquangit.corestra.http.WireText.keepBytes(raw)));
                 if (raw == null || raw.isEmpty()) {
                     HttpRequest request = editor.getRequest();
                     blank = request == null ? "" : request.toString();

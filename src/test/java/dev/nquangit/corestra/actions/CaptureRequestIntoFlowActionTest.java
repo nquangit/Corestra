@@ -42,7 +42,7 @@ class CaptureRequestIntoFlowActionTest {
         byte[] bytes = {'-', '-', 'b', '\r', '\n', (byte) 0xff, (byte) 0xd8, 0, 'x'};
         var service = dev.nquangit.corestra.integration.ManualTestMessages.service("api.test", 443, true);
         HttpRequest text = dev.nquangit.corestra.integration.ManualTestMessages.request(service, "POST", "/up",
-                java.util.List.of(), "{\"name\":\"caf\u00e9\"}");
+                java.util.List.of(), "{\"name\":\"caf\u00c3\u00a9\"}");
         HttpRequest binary = dev.nquangit.corestra.integration.ManualTestMessages.proxy(HttpRequest.class, (p, m, a) -> switch (m.getName()) {
             case "httpVersion" -> "HTTP/2";
             case "body" -> dev.nquangit.corestra.integration.ManualTestMessages.bytes(bytes);

@@ -1,8 +1,8 @@
 package dev.nquangit.corestra.integration.watch;
 
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
+import dev.nquangit.corestra.http.WireText;
 
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -23,7 +23,7 @@ import java.util.regex.Pattern;
  *   <li>Inherited header lines replace template headers with the same name (case-insensitive) or
  *       are added; {@code Host} and {@code Content-Length} are never inherited.</li>
  *   <li>{@code Host} is kept from the template or added from host/port; {@code Content-Length} is
- *       recomputed from the rendered body (UTF-8).</li>
+ *       recomputed from the rendered body (UTF-8; the text holds one char per byte).</li>
  * </ul>
  */
 public final class WatchProbeRequestRenderer {
@@ -65,7 +65,7 @@ public final class WatchProbeRequestRenderer {
 
         String path = singleLine(substitute(template.pathAndQuery(), vars, true));
         if (path.isBlank()) path = "/";
-        String body = substitute(template.body(), vars, false);
+        String body = WireText.edited(template.wireBody(), substitute(template.body(), vars, false));
 
         List<String> inherited = new ArrayList<>();
         Set<String> inheritedNames = new LinkedHashSet<>();
@@ -86,13 +86,15 @@ public final class WatchProbeRequestRenderer {
         }
         if (!hasHost) headers.addFirst("Host: " + hostHeader(template));
         headers.addAll(inherited);
-        int length = body.getBytes(StandardCharsets.UTF_8).length;
+        int length = body.length(); // one char per byte
         if (length > 0) headers.add("Content-Length: " + length);
 
         StringBuilder raw = new StringBuilder();
         raw.append(template.method()).append(' ').append(path).append(" HTTP/1.1\r\n");
         for (String header : headers) raw.append(header).append("\r\n");
-        raw.append("\r\n").append(body);
+        String head = WireText.keepBytes(raw.toString());
+        raw.setLength(0);
+        raw.append(head).append("\r\n").append(body);
         return new Rendered(template.host(), template.port(), "https".equalsIgnoreCase(template.scheme()), raw.toString());
     }
 

@@ -86,4 +86,25 @@ class AwsSigV4InjectionTest {
         return headers.stream().filter(h -> h.regionMatches(true, 0, name + ":", 0, name.length() + 1))
                 .map(h -> h.substring(name.length() + 1).strip()).findFirst().orElseThrow();
     }
+
+    @Test
+    void theSignedHashIsTheHashOfTheBytesSent() throws Exception {
+        String config = CONFIG.replace("sessionToken={{credentials.token}}\n", "") + "\ncontentSha256=true";
+        InjectRule name = new InjectRule("n", "Name", true, Target.REQUEST_JSON_PATH, "name",
+                ValueSourceType.STATIC, "", "T\u00fa Qu\u1ebf", WriteStrategy.OVERWRITE);
+        for (String body : List.of("{\"name\":\"x\"}", "{\"name\":\"x\",\"file\":\"\u0089\u00ff\"}")) {
+            RequestMutationResult result = service.applyRequired(List.of(sigV4(config), name), CREDENTIALS,
+                    new InjectionService.MutableHttpRequest("POST / HTTP/1.1", List.of("Host: h"), body));
+            byte[] sent = dev.nquangit.corestra.http.WireText.bytes(dev.nquangit.corestra.http.WireText.edited(body, result.body()));
+            assertEquals(java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(sent)),
+                    header(result.headers(), "X-Amz-Content-Sha256"));
+        }
+    }
+
+    @Test
+    void anExtractedVietnameseValueIsPercentEncodedOnce() {
+        for (String value : List.of("Qu\u1ebf", "Qu\u00e1\u00ba\u00bf")) { // typed, and as read from a response
+            assertEquals("a=Qu%E1%BA%BF", new QueryParameterInjector().injectPairs("a=1", "a", value, WriteStrategy.OVERWRITE).target());
+        }
+    }
 }

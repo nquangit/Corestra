@@ -6,6 +6,8 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
+import dev.nquangit.corestra.http.WireText;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -15,7 +17,7 @@ import java.util.Objects;
  *
  * <p>{@code httpVersion} and {@code bodyBase64} are written only when they carry something: a version other than
  * HTTP/1.1, and the captured body bytes when they are not plain UTF-8 text (binary, multipart uploads). The raw bytes are
- * sent while the rendered body still equals {@link #body()}; a rule that edits the body sends the edited text.</p>
+ * sent while the rendered body still equals {@link #body()}; a value written into it leaves the other bytes as they are.</p>
  */
 @JsonAutoDetect(fieldVisibility = JsonAutoDetect.Visibility.ANY)
 public final class StoredRequestTemplate {
@@ -80,11 +82,21 @@ public final class StoredRequestTemplate {
 
     private static final String DEFAULT_HTTP_VERSION = "HTTP/1.1";
 
-    /** A copy with these parts; the HTTP version is kept, the raw body bytes only while {@code body} is unchanged. */
+    /** A copy with these parts; the HTTP version is kept, and so are the raw body bytes around an edit of {@code body}. */
     public StoredRequestTemplate with(String method, String scheme, String host, int port, String pathAndQuery,
                                       List<String> headerLines, String body) {
-        return new StoredRequestTemplate(method, scheme, host, port, pathAndQuery, headerLines, body, httpVersion,
-                Objects.equals(body == null ? "" : body, this.body) ? bodyBase64 : null);
+        String next = body == null ? "" : body;
+        if (bodyBase64 == null || next.equals(this.body)) {
+            return new StoredRequestTemplate(method, scheme, host, port, pathAndQuery, headerLines, next, httpVersion, bodyBase64);
+        }
+        String edited = WireText.edited(this.body, next);
+        return new StoredRequestTemplate(method, scheme, host, port, pathAndQuery, headerLines, edited, httpVersion,
+                WireText.isRaw(edited) && WireText.isRaw(this.body) ? WireText.bytes(edited) : null);
+    }
+
+    /** {@link #body()} as Burp writes it, one char per byte: typed text as UTF-8, binary bytes as they are. */
+    public String wireBody() {
+        return bodyBase64 == null ? WireText.of(body) : body;
     }
 
     /** The HTTP version of the request line ({@code HTTP/1.1} unless captured otherwise, e.g. {@code HTTP/2}). */

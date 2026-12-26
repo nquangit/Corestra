@@ -7,6 +7,7 @@ import dev.nquangit.corestra.auth.runtime.AuthEnsureResult;
 import dev.nquangit.corestra.auth.runtime.AuthInjectionRuleRenderer;
 import dev.nquangit.corestra.diagnostics.CorestraLog;
 import dev.nquangit.corestra.flow.rule.InjectRule;
+import dev.nquangit.corestra.http.WireText;
 import dev.nquangit.corestra.http.inject.InjectionService;
 import dev.nquangit.corestra.http.inject.RequestMutationResult;
 import dev.nquangit.corestra.session.SessionManager;
@@ -64,10 +65,10 @@ public final class ShadowPreparer implements ShadowEngine.Preparer {
             CorestraLog.warn(CorestraLog.Area.SHADOW, profile.name(), "Some auth rules did not change the replayed request",
                     String.join("\n", result.problems()));
         }
-        List<String> sentHeaders = result.body().equals(original.body()) ? result.headers()
-                : result.headers().stream().map(line -> named(line, "Content-Length")
-                        ? "Content-Length: " + result.body().length() : line).toList(); // ISO-8859-1: one char = one byte
-        return original.with(result.requestLine(), sentHeaders, result.body());
+        String body = WireText.edited(original.body(), result.body());
+        List<String> sentHeaders = result.headers().stream().map(line -> !body.equals(original.body()) && named(line, "Content-Length")
+                ? "Content-Length: " + body.length() : WireText.keepBytes(line)).toList(); // one char = one byte
+        return original.with(WireText.keepBytes(result.requestLine()), sentHeaders, body);
     }
 
     /** The stored Auth Profile; {@link IllegalStateException} with the reason when it is deleted, archived or disabled. */

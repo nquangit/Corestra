@@ -88,7 +88,7 @@ final class AuthProviderRequestApplier {
             try {
                 AwsSigV4Signer.Result signed = new AwsSigV4Signer(Clock.systemUTC()).sign(
                         current.method() + " " + current.pathAndQuery() + " HTTP/1.1",
-                        current.headerLines(), current.body(), current.authority(), AwsSigV4Config.parse(config));
+                        current.headerLines(), current.wireBody(), current.authority(), AwsSigV4Config.parse(config));
                 current = copyWithHeaders(current, signed.headers());
             } catch (IllegalArgumentException failure) {
                 // Parser and signer messages never contain the config text or secrets.

@@ -71,4 +71,23 @@ class StepExecutorRawBodyTest {
                 request -> { throw new IllegalStateException("render only"); });
         assertTrue(raws.getFirst().startsWith("POST /up HTTP/2\r\n"), raws.getFirst());
     }
+
+    @Test void vietnameseTextIsSentAsUtf8AndCapturedTextIsNotEncodedAgain() {
+        var executor = new StepExecutor(new ExtractionService(), new InjectionService());
+        var text = new StoredRequestTemplate("POST", "https", "api.test", 443, "/up", List.of(), wire("{\"city\":\"Hu\u1ebf\",\"name\":\"x\"}"));
+        executor.buildMontoyaRequest(text, "POST /up HTTP/1.1", List.of("X-Name: Qu\u1ebf"), text.body().replace("x", "Qu\u1ebf \u00fa"));
+        assertEquals(wire("{\"city\":\"Hu\u1ebf\",\"name\":\"Qu\u1ebf \u00fa\"}"), bodies.getFirst());
+        assertTrue(raws.getFirst().contains("X-Name: " + wire("Qu\u1ebf")), raws.getFirst());
+    }
+
+    @Test void aVietnameseValueInABinaryBodyKeepsTheFileBytes() {
+        var executor = new StepExecutor(new ExtractionService(), new InjectionService());
+        executor.buildMontoyaRequest(captured(), "POST /up HTTP/2", List.of(), captured().body() + "\r\nQu\u1ebf");
+        assertEquals(captured().body() + "\r\n" + wire("Qu\u1ebf"), bodies.getFirst());
+    }
+
+    /** What Burp shows for the UTF-8 bytes of {@code text}: one char per byte. */
+    private static String wire(String text) {
+        return new String(text.getBytes(java.nio.charset.StandardCharsets.UTF_8), java.nio.charset.StandardCharsets.ISO_8859_1);
+    }
 }

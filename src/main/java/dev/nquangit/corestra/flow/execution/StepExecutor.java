@@ -14,6 +14,7 @@ import dev.nquangit.corestra.flow.rule.InjectRule;
 import dev.nquangit.corestra.http.extract.ExtractionResult;
 import dev.nquangit.corestra.http.extract.ExtractionService;
 import dev.nquangit.corestra.http.extract.HttpMessageSnapshot;
+import dev.nquangit.corestra.http.WireText;
 import dev.nquangit.corestra.integration.HttpBodyBytes;
 import dev.nquangit.corestra.integration.HttpMessageSnapshots;
 import dev.nquangit.corestra.http.inject.InjectionService;
@@ -180,7 +181,7 @@ public class StepExecutor {
             if (mutableRequest == null) return injectionFailure(step, startedAt, "the edited request has no request line");
         } else {
             String requestLine = template.method() + " " + template.pathAndQuery() + " " + template.httpVersion();
-            mutableRequest = new MutableHttpRequest(requestLine, template.headerLines(), template.body(), template.authority());
+            mutableRequest = new MutableHttpRequest(requestLine, template.headerLines(), template.wireBody(), template.authority());
         }
 
         // 2. Apply inject rules
@@ -221,7 +222,7 @@ public class StepExecutor {
         try {
             montoyaRequest = exact // a breakpoint edit is sent verbatim: no Host added, Content-Length kept as typed
                     ? HttpRequest.httpRequest(HttpService.httpService(template.host(), template.port(),
-                            "https".equalsIgnoreCase(template.scheme())), renderedRequest)
+                            "https".equalsIgnoreCase(template.scheme())), WireText.keepBytes(renderedRequest))
                     : buildMontoyaRequest(template, renderedRequestLine, renderedHeaders, renderedBody);
             if (!exact) montoyaRequest = httpClient.prepareForExecution(montoyaRequest, context);
             if (step.id().equals(context.metadata().get(RENDER_ONLY_STEP))) {
@@ -374,14 +375,14 @@ public class StepExecutor {
 
         boolean secure = "https".equalsIgnoreCase(template.scheme());
         HttpService service = HttpService.httpService(template.host(), template.port(), secure);
-        HttpRequest request = HttpRequest.httpRequest(service, rawBuilder.toString());
+        HttpRequest request = HttpRequest.httpRequest(service, WireText.keepBytes(rawBuilder.toString()));
         // Captured binary bytes go out unchanged while no rule edited the body.
         byte[] raw = template.rawBody();
         if (raw != null && Objects.equals(body, template.body())) return request.withBody(ByteArray.byteArray(raw));
-        // Let Burp apply its configured string encoding and calculate the byte length.
+        // Burp writes one byte per char, so the text is made UTF-8 first; Burp then calculates the byte length.
         // Preserve the absence of Content-Length on originally unframed empty requests.
         return hadContentLength || (body != null && !body.isEmpty())
-                ? request.withBody(Objects.requireNonNullElse(body, "")) : request;
+                ? request.withBody(WireText.edited(template.wireBody(), Objects.requireNonNullElse(body, ""))) : request;
     }
 
     // -----------------------------------------------------------------------

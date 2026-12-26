@@ -87,7 +87,7 @@ public final class RequestTemplateRenderer {
             unresolved.addAll(rendered.unresolved());
             if (!rendered.changed()) return Matcher.quoteReplacement(match.group());
             changed[0] = true;
-            return Matcher.quoteReplacement(URLEncoder.encode(rendered.text(), StandardCharsets.UTF_8).replace("+", "%20"));
+            return Matcher.quoteReplacement(URLEncoder.encode(dev.nquangit.corestra.http.WireText.readable(rendered.text()), StandardCharsets.UTF_8).replace("+", "%20"));
         });
         return new Rendered(output, List.copyOf(unresolved), changed[0]);
     }

@@ -1471,7 +1471,7 @@ public final class WatchPanel extends JPanel implements AutoCloseable, UnsavedCh
 
         @Override
         public void setText(String text) {
-            editor.setRequest(HttpRequest.httpRequest(text == null ? "" : text));
+            editor.setRequest(HttpRequest.httpRequest(text == null ? "" : dev.nquangit.corestra.http.WireText.keepBytes(text)));
             if (text == null || text.isEmpty()) {
                 HttpRequest request = editor.getRequest();
                 blankText = request == null ? "" : request.toString();

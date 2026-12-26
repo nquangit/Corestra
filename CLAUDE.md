@@ -287,9 +287,13 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
   Watch collections, Manual ignore rules (`ManualIgnoreRules.select` → per-body `Selected`), Auto Trigger
   `MatchType.JSON_PATH`, Session scope `SessionCriterionType.JSON_PATH`. Don't add another JSON path walker.
 - `integration.HttpRequestMutationAdapter` edits only header names whose values changed (never remove-all/re-add:
-  that also re-added Host, which Burp maps to `:authority` on HTTP/2). A non-ASCII body whose text is one char per byte goes back
-  as Latin-1 bytes (binary uploads stay intact). Test fakes must honour `withRemovedHeaders(list)`
+  that also re-added Host, which Burp maps to `:authority` on HTTP/2). Test fakes must honour `withRemovedHeaders(list)`
   and `withUpdatedHeader`.
+- **Text on the wire** (`http.WireText`, measured in Burp): Montoya writes a String as the low byte of every char ("ế" → BF; Repeater's own editor
+  too) and reads bytes back as one char per byte. So every String handed to `httpRequest(…)`, `withBody(…)` or a header goes through `WireText`:
+  `of` = typed text → UTF-8 (captured UTF-8 stays), `keepBytes` = heads and binary bodies, `edited(before, after)` = a value written into a body
+  (binary parts keep every byte), `readable` before URL encoding. `StoredRequestTemplate.wireBody()` = a template's body to send or sign. SigV4 signs the
+  same bytes. Known limit: a header, path or binary-upload value with only chars ≤ U+00FF ("ú") stays one byte. `ManualTestMessages` encodes as Burp does.
 - Debug response headers (`integration.ResponseDebugHeaders`, pref `corestra.debug.responseHeaders`, default off, Project >
   General): `CorestraSessionHttpHandler` notes profile/bind/rules per messageId and adds `X-Corestra-Session[-Bound|-Detail]`
   to the live response only (never to the request); values are single-line.
@@ -383,7 +387,7 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
   call. Stored templates pass `StoredRequestTemplate.authority()` as `MutableHttpRequest.defaultAuthority` for the Host.
   Allowed for session binding (re-signing replaces headers); excluded from Manual Testing inlining; config/signer errors
   never echo input. Linked Session Handler rules render `{{credentials.*}}` (`SessionManager.renderProfileTemplate`).
-  Bootstrap installs Burp's String→bytes (`AwsSigV4Signer.useBurpEncoding`). UI: `ui.component.AwsSigV4Form`.
+  UI: `ui.component.AwsSigV4Form`.
 - Condition sources include `REQUEST_FULL_MESSAGE` / `RESPONSE_FULL_MESSAGE` for regex over the
   whole message.
 

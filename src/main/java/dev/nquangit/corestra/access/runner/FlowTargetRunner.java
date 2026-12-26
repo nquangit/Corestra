@@ -600,7 +600,7 @@ final class FlowTargetRunner {
         InjectionService.MutableHttpRequest mutableRequest = new InjectionService.MutableHttpRequest(
                 template.method() + " " + template.pathAndQuery() + " HTTP/1.1",
                 template.headerLines(),
-                template.body(),
+                template.wireBody(),
                 template.authority());
         RequestMutationResult mutation = injectionService.apply(step.injectRules(), context, mutableRequest);
         warnings.addAll(mutation.diagnostics().stream()

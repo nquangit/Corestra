@@ -1360,7 +1360,8 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
             displayedFlow = nextFlow; displayedStep = nextStep;
             if (selected == null) { request.setRequest(HttpRequest.httpRequest("")); response.setResponse(HttpResponse.httpResponse("")); displayedTemplate = null; target.setText(""); }
             else if (changed || !committing && !Objects.equals(displayedTemplate, selected.requestTemplate())) { // a failed save keeps the typed text
-                request.setRequest(HttpRequest.httpRequest(ManualRequestCodec.format(selected.requestTemplate())));
+                request.setRequest(HttpRequest.httpRequest(dev.nquangit.corestra.http.WireText.keepBytes(
+                        ManualRequestCodec.format(selected.requestTemplate()))));
                 displayedTemplate = selected.requestTemplate(); target.setText(ManualRequestCodec.origin(displayedTemplate));
             }
             refreshTargetButton();

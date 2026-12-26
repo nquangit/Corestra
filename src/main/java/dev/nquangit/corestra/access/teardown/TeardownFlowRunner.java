@@ -557,7 +557,7 @@ public final class TeardownFlowRunner {
         MutableHttpRequest mutableRequest = new MutableHttpRequest(
                 template.method() + " " + template.pathAndQuery() + " HTTP/1.1",
                 template.headerLines(),
-                template.body(),
+                template.wireBody(),
                 template.authority());
         RequestMutationResult mutation;
         try {
@@ -767,7 +767,7 @@ public final class TeardownFlowRunner {
         RequestMutationResult mutation = injectionService.apply(
                 step.injectRules(),
                 variables,
-                new MutableHttpRequest(requestLine, template.headerLines(), template.body(), template.authority()));
+                new MutableHttpRequest(requestLine, template.headerLines(), template.wireBody(), template.authority()));
         StoredRequestTemplate renderedTemplate = applyManualAuth(
                 renderedTemplate(template, mutation),
                 teardownAuth,

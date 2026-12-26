@@ -85,7 +85,8 @@ final class AddStepActions {
             try {
                 Target service = parseTarget(target.getText(), raw.getText());
                 HttpRequest request = HttpRequest.httpRequest(
-                        HttpService.httpService(service.host(), service.port(), service.secure()), normalize(raw.getText()));
+                        HttpService.httpService(service.host(), service.port(), service.secure()),
+                        dev.nquangit.corestra.http.WireText.of(normalize(raw.getText())));
                 add(anchor, flow.id(), List.of(HttpRequestResponse.httpRequestResponse(request, null)));
                 return;
             } catch (IllegalArgumentException invalid) {

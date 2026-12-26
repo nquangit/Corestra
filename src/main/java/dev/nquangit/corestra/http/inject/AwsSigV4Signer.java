@@ -2,6 +2,8 @@ package dev.nquangit.corestra.http.inject;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import dev.nquangit.corestra.http.WireText;
+
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
@@ -20,7 +22,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.function.Function;
 
 /** Signs raw HTTP request parts with AWS Signature Version 4 using JDK cryptography. */
 public final class AwsSigV4Signer {
@@ -36,19 +37,7 @@ public final class AwsSigV4Signer {
             "x-amzn-trace-id", "x-corestra-user");
     private static final char[] HEX = "0123456789ABCDEF".toCharArray();
 
-    // Burp turns Strings into bytes with its own configurable encoding; bootstrap installs that conversion.
-    private static volatile Function<String, byte[]> burpEncoding;
-
     private final Clock clock;
-
-    /**
-     * Installs Burp's String-to-bytes conversion (Montoya {@code ByteArray.byteArray(text).getBytes()}) so the
-     * path, query, headers and payload are hashed exactly as Burp will send them. Without it, or when it fails
-     * outside Burp, a String is read as Latin-1 bytes (Burp's byte-per-char form) or UTF-8 when it holds wider chars.
-     */
-    public static void useBurpEncoding(Function<String, byte[]> encoding) {
-        burpEncoding = encoding;
-    }
 
     /** Creates a signer whose timestamps come from {@code clock}. */
     public AwsSigV4Signer(Clock clock) {
@@ -71,6 +60,10 @@ public final class AwsSigV4Signer {
         Objects.requireNonNull(headers, "headers");
         Objects.requireNonNull(body, "body");
         Objects.requireNonNull(config, "config");
+        // The same conversion as every send path, line by line, so the signed bytes are the bytes sent.
+        requestLine = WireText.keepBytes(requestLine);
+        headers = headers.stream().map(WireText::keepBytes).toList();
+        body = WireText.keepBytes(body);
 
         RequestTarget request = parseRequestLine(requestLine);
         int queryStart = request.target().indexOf('?');
@@ -353,20 +346,7 @@ public final class AwsSigV4Signer {
     }
 
     private static byte[] wireBytes(String value) {
-        Function<String, byte[]> encoding = burpEncoding;
-        if (encoding != null) {
-            try {
-                return encoding.apply(value);
-            } catch (RuntimeException outsideBurp) {
-                // Montoya factories are unavailable outside Burp (unit tests); fall back below.
-            }
-        }
-        for (int index = 0; index < value.length(); index++) {
-            if (value.charAt(index) > 0xff) {
-                return utf8(value);
-            }
-        }
-        return value.getBytes(StandardCharsets.ISO_8859_1);
+        return WireText.bytes(WireText.keepBytes(value)); // config values (a session token) were not converted yet
     }
 
     private static byte[] utf8(String value) {

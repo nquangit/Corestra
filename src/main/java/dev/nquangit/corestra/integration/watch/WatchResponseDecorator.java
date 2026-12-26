@@ -28,7 +28,9 @@ public final class WatchResponseDecorator {
             out = out.hasHeader(header.name()) ? out.withUpdatedHeader(header.name(), header.value())
                     : out.withAddedHeader(header.name(), header.value());
         }
-        if (decoration.body() != null) out = out.withBody(decoration.body());
+        if (decoration.body() != null) {
+            out = out.withBody(dev.nquangit.corestra.http.WireText.edited(response.bodyToString(), decoration.body()));
+        }
         if (decoration.notes() == null && decoration.highlight() == null) {
             return existing == null ? ResponseReceivedAction.continueWith(out)
                     : ResponseReceivedAction.continueWith(out, existing);

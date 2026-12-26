@@ -532,7 +532,8 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
         String body = bodyEncoded ? keep.apply(RequestTemplateRenderer.renderEncoded(request.body(), values, now, allowed))
                 : request.body();
         MutableHttpRequest result = new MutableHttpRequest(render.apply(line),
-                request.headers().stream().map(render).toList(), render.apply(body));
+                request.headers().stream().map(render).toList(),
+                dev.nquangit.corestra.http.WireText.edited(request.body(), render.apply(body)));
         if (!unresolved.isEmpty()) {
             try {
                 diagnostics.accept("Corestra: request template left unresolved for this session: " + String.join(", ", unresolved));

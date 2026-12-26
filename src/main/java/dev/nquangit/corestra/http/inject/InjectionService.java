@@ -269,6 +269,7 @@ public final class InjectionService {
                     }
                     case REQUEST_REMOVE_HEADER, REQUEST_STRIP_IDENTITY -> { } // handled before value resolution
                     case REQUEST_AWS_SIGV4 -> {
+                        body = dev.nquangit.corestra.http.WireText.edited(request.body(), body); // sign the bytes that are sent
                         AwsSigV4Signer.Result signed;
                         try {
                             signed = new AwsSigV4Signer(clock).sign(requestLine, headers, body,

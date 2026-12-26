@@ -1,11 +1,11 @@
 package dev.nquangit.corestra.access.runner;
 
-import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 
 import burp.api.montoya.http.HttpService;
 import burp.api.montoya.http.message.requests.HttpRequest;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
+import dev.nquangit.corestra.http.WireText;
 
 /**
  * Converts access-layer stored request templates into Montoya HTTP requests.
@@ -21,11 +21,11 @@ public class StoredRequestHttpRequestAdapter {
         Objects.requireNonNull(request, "request");
         boolean secure = "https".equalsIgnoreCase(request.scheme());
         HttpService service = HttpService.httpService(request.host(), request.port(), secure);
-        HttpRequest built = HttpRequest.httpRequest(service, head(request));
-        byte[] raw = request.rawBody(); // only kept while the body is the captured one (StoredRequestTemplate.with)
+        HttpRequest built = HttpRequest.httpRequest(service, WireText.keepBytes(head(request)));
+        byte[] raw = request.rawBody(); // a binary body, with any rendered values in it (StoredRequestTemplate.with)
         if (raw != null) return built.withBody(burp.api.montoya.core.ByteArray.byteArray(raw));
-        // withBody lets Burp frame the body in its own encoding; the captured Content-Length is stale after rendering.
-        return framed(request) ? built.withBody(request.body()) : built;
+        // withBody lets Burp frame the body; the captured Content-Length is stale after rendering.
+        return framed(request) ? built.withBody(request.wireBody()) : built;
     }
 
     /**
@@ -38,8 +38,7 @@ public class StoredRequestHttpRequestAdapter {
         Objects.requireNonNull(request, "request");
         String head = head(request);
         if (!framed(request)) return head;
-        // shortcut: UTF-8 length for the evidence text; the sent request is framed by Burp (toHttpRequest).
-        int length = request.body().getBytes(StandardCharsets.UTF_8).length;
+        int length = request.wireBody().length(); // the evidence shows readable text, the header counts the bytes sent
         return head.substring(0, head.length() - 2) + "Content-Length: " + length + "\r\n\r\n" + request.body();
     }
 

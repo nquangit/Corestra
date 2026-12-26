@@ -47,4 +47,10 @@ class TemplateVersionAndRawBodyTest {
         assertEquals("HTTP/2", out.httpVersion());
         assertArrayEquals(BINARY, out.rawBody());
     }
+
+    @Test void bytesWrittenInTheEditorAreSentAsShown() {
+        String origin = ManualRequestCodec.origin(H2);
+        assertArrayEquals(new byte[]{'a', (byte) 0xff}, ManualRequestCodec.parse(origin, "POST / HTTP/1.1\r\n\r\na\u00ff", H2).rawBody());
+        assertNull(ManualRequestCodec.parse(origin, "POST / HTTP/1.1\r\n\r\nQu\u00e1\u00ba\u00bf", H2).rawBody(), "UTF-8 text needs no raw copy");
+    }
 }
