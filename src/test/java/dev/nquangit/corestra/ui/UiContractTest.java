@@ -25,7 +25,7 @@ class UiContractTest {
     @Test
     void questionsNameWhatTheirButtonsDo() throws IOException {
         // MessageDialogs.confirm(parent, message, title, "Delete 3 rows", "Keep")
-        assertEquals(Map.of(), uses("showConfirmDialog\\(|JOptionPane\\.show\\w+\\("));
+        assertEquals(Map.of(), uses("JOptionPane\\.show\\w+\\("));
     }
 
     @Test
@@ -35,8 +35,8 @@ class UiContractTest {
 
     @Test
     void plainButtonsAndHandMadeColoursOnlyGetFewer() throws IOException {
-        ceiling(12, "new JButton\\(", "StyledButton");
-        ceiling(100, "new (?:java\\.awt\\.)?Color\\(", "UiPalette");
+        ceiling(7, "new JButton\\(", "StyledButton");
+        ceiling(86, "new (?:java\\.awt\\.)?Color\\(", "UiPalette");
     }
 
     private static void ceiling(int most, String pattern, String instead) throws IOException {
