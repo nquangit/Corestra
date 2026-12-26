@@ -3,9 +3,11 @@ package dev.nquangit.corestra.websocket;
 import burp.api.montoya.http.message.requests.HttpRequest;
 import burp.api.montoya.internal.MontoyaObjectFactory;
 import burp.api.montoya.internal.ObjectFactoryLocator;
+import burp.api.montoya.websocket.TextMessage;
 import burp.api.montoya.websocket.extension.ExtensionWebSocket;
 import burp.api.montoya.websocket.extension.ExtensionWebSocketCreation;
 import burp.api.montoya.websocket.extension.ExtensionWebSocketCreationStatus;
+import burp.api.montoya.websocket.extension.ExtensionWebSocketMessageHandler;
 import dev.nquangit.corestra.integration.CorestraTrafficOrigin;
 import dev.nquangit.corestra.integration.ManualTestMessages;
 import dev.nquangit.corestra.shadow.ShadowRequest;
@@ -94,6 +96,41 @@ class MontoyaSocketConnectorTest {
         javax.swing.SwingUtilities.invokeAndWait(connection::close);
 
         assertEquals(false, closedOnUi.get(5, java.util.concurrent.TimeUnit.SECONDS));
+    }
+
+    /** Burp sends the low byte of every char and hands over one char per byte (measured in Burp Professional 2026.12.4). */
+    @Test void textCrossesBurpAsUtf8InBothDirections() {
+        CorestraTrafficOrigin origin = new CorestraTrafficOrigin();
+        origin.activate();
+        List<byte[]> onTheWire = new ArrayList<>();
+        List<String> received = new ArrayList<>();
+        ExtensionWebSocketMessageHandler[] handler = new ExtensionWebSocketMessageHandler[1];
+        ExtensionWebSocket socket = ManualTestMessages.proxy(ExtensionWebSocket.class, (p, m, a) -> {
+            if (m.getName().equals("sendTextMessage")) {
+                String text = (String) a[0];
+                byte[] bytes = new byte[text.length()];
+                for (int i = 0; i < bytes.length; i++) bytes[i] = (byte) text.charAt(i);
+                onTheWire.add(bytes);
+            } else if (m.getName().equals("registerMessageHandler")) {
+                handler[0] = (ExtensionWebSocketMessageHandler) a[0];
+            }
+            return null;
+        });
+        ActorSockets.Connection connection = new MontoyaSocketConnector(
+                request -> creation(ExtensionWebSocketCreationStatus.SUCCESS, socket), origin).open(UPGRADE, new ActorSockets.Listener() {
+            @Override public void text(String text) { received.add(text); }
+            @Override public void binary(byte[] payload) { }
+            @Override public void closed() { }
+        });
+
+        for (String text : List.of("Tú Quế 😀", "ú", "plain")) {
+            connection.send(text);
+            byte[] utf8 = text.getBytes(StandardCharsets.UTF_8);
+            assertEquals(text, new String(onTheWire.getLast(), StandardCharsets.UTF_8));
+            handler[0].textMessageReceived(ManualTestMessages.proxy(TextMessage.class, (p, m, a) ->
+                    m.getName().equals("payload") ? new String(utf8, StandardCharsets.ISO_8859_1) : null));
+            assertEquals(text, received.getLast());
+        }
     }
 
     @Test void failedUpgradeNamesTheStatus() {

@@ -11,6 +11,7 @@ import burp.api.montoya.websocket.extension.ExtensionWebSocketCreation;
 import burp.api.montoya.websocket.extension.ExtensionWebSocketCreationStatus;
 import burp.api.montoya.websocket.extension.ExtensionWebSocketMessageHandler;
 import dev.nquangit.corestra.diagnostics.UiThreadGuard;
+import dev.nquangit.corestra.http.WireText;
 import dev.nquangit.corestra.integration.CorestraTrafficOrigin;
 import dev.nquangit.corestra.shadow.ShadowRequest;
 
@@ -55,7 +56,7 @@ public final class MontoyaSocketConnector implements ActorSockets.Connector {
         socket.registerMessageHandler(new ExtensionWebSocketMessageHandler() {
             @Override
             public void textMessageReceived(TextMessage message) {
-                listener.text(message.payload());
+                listener.text(WireText.readable(message.payload())); // Burp hands over one char per byte
             }
 
             @Override
@@ -72,7 +73,7 @@ public final class MontoyaSocketConnector implements ActorSockets.Connector {
             @Override
             public void send(String text) {
                 UiThreadGuard.check("WebSocket message sent");
-                socket.sendTextMessage(text);
+                socket.sendTextMessage(WireText.of(text));
             }
 
             @Override

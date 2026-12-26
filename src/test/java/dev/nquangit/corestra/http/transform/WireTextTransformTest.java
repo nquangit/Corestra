@@ -45,9 +45,18 @@ class WireTextTransformTest {
     }
 
     @Test
+    void aTypedLetterBesideACapturedValueIsText() {
+        String mixed = "Tú " + WireText.of("Huế"); // the template "Tú {{name}}"
+        assertEquals("T%C3%BA+Hu%E1%BA%BF", apply(mixed, "urlEncode"));
+        assertEquals(WireText.of("TÚ HUẾ"), apply(mixed, "uppercase"));
+    }
+
+    @Test
     void typedTextAndBytesThatAreNotUtf8StayAsTheyWere() {
         assertEquals("TÚ QUẾ", apply(TYPED, "uppercase"));
         assertEquals("\u0089PNG\u00ff", apply(" \u0089PNG\u00ff", "trim"));
+        String file = "\u0089PNG\u00c3\u00ba\u00ff"; // holds the UTF-8 bytes of "ú" by chance
+        assertEquals(file, apply(" " + file, "trim"));
         assertEquals("ế", apply("4bq/", "base64Decode"));
     }
 
