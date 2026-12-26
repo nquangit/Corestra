@@ -59,7 +59,7 @@ public final class LogPanel extends JPanel implements AutoCloseable {
     private final CorestraLog log;
     private final ZoneId zone;
     private final Model model = new Model();
-    private final JTable table = EmptyHint.table(model, "Nothing logged yet. Everything Corestra does at runtime appears here.");
+    private final JTable table = EmptyHint.table(model, this::emptyHint);
     private final SegmentedControl<Level> recordLevel = new SegmentedControl<>();
     private final SegmentedControl<Object> showLevel = new SegmentedControl<>()
             .addSegment(ALL_LEVELS, "All", "Show every entry")
@@ -287,6 +287,11 @@ public final class LogPanel extends JPanel implements AutoCloseable {
             for (String line : entry.details().split("\n", -1)) text.append("\n    ").append(line);
         }
         return text.toString();
+    }
+
+    private String emptyHint() {
+        return log.snapshot().isEmpty() ? "Nothing logged yet. Everything Corestra does at runtime appears here."
+                : "No entry matches the filters above.";
     }
 
     /** Rebuilds the table from the log, keeping the selected entry. Call on the EDT. */
