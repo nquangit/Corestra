@@ -300,8 +300,12 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
 - Capture (`CaptureRequestIntoFlowAction.toTemplate`): refuses a request without a target host (no `example.com` fallback);
   stores `StoredRequestTemplate.httpVersion` (written only when not HTTP/1.1) and `bodyBase64` (only when the body is not
   plain UTF-8 text); `StepExecutor` puts the version on the request line and sends the raw bytes while the rendered body
-  equals `body()`. Rebuild templates with `template.with(...)` to keep both. Multi-request capture
-  (`FlowSender.collect`) sorts by `timingData().timeRequestSent()` when every entry has it.
+  equals `body()`. Rebuild templates with `template.with(...)` to keep both. Multi-request capture:
+  `FlowSender.collect` keeps the listed order (it runs on every menu opening); once a destination is picked,
+  `FlowSender.inSentOrder` (off the EDT, used by every action on several requests) hands over a `SentOrder`: by
+  `timingData().timeRequestSent()` when every entry has it, else (Burp gives Proxy history selections none) by the `id()` of the
+  `api.proxy().history()` entry with the same target + request + response. No match, or an unselected identical pair sent between them = kept as
+  listed; `SentOrder.note()` says so to the user (summary dialog or toast, plus WARN).
 - Host: capture keeps a Host line only when it differs from the service authority (virtual host); every request builder
   adds `Host: authority` only when the template has none; proxy pipeline sends the request's own Host.
 - User regexes on live paths (Auto Trigger criteria, `RegexExtractor`, regex inject rules) go through `http.Regexes`:
