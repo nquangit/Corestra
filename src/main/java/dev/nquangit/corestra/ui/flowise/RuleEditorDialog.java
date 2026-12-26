@@ -266,8 +266,8 @@ public final class RuleEditorDialog extends JDialog {
                 .addSegment(ExtractRule.RegexSource.HEADERS, "Headers", EnumLabels.label(ExtractRule.RegexSource.HEADERS))
                 .addSegment(ExtractRule.RegexSource.FULL_MESSAGE, "Full", EnumLabels.label(ExtractRule.RegexSource.FULL_MESSAGE));
         regexSourceCombo.setName("extractRegexSource");
-        JSpinner regexGroupSpinner = new JSpinner(new SpinnerNumberModel(
-                explicitRegexGroup(existing), 0, 100, 1));
+        JSpinner regexGroupSpinner = RuleEditorPage.keepsTyped(new JSpinner(new SpinnerNumberModel(
+                explicitRegexGroup(existing), 0, 100, 1)));
         JTextArea transformsArea = new JTextArea(
                 existing != null ? String.join("\n", existing.transformChain()) : "", 3, 24);
         transformsArea.setLineWrap(false);
@@ -574,6 +574,11 @@ public final class RuleEditorDialog extends JDialog {
                 return;
             }
 
+            if (type == ExtractRule.ExtractorType.REGEX) {
+                try {
+                    RuleEditorPage.typedNumber(regexGroupSpinner, "Capture group must be a whole number from 0 to 100.");
+                } catch (IllegalArgumentException invalid) { errorLabel.setText(invalid.getMessage()); return; }
+            }
             ExtractRule saved = createExtractRule(
                     existing,
                     name,
@@ -671,7 +676,7 @@ public final class RuleEditorDialog extends JDialog {
                 ? existing.interactiveInput() : InteractiveInputConfig.defaults();
         JTextField promptField = new JTextField(inputConfig.prompt(), 24);
         promptField.setName("interactivePrompt");
-        JSpinner timeoutSpinner = new JSpinner(new SpinnerNumberModel(inputConfig.timeoutSeconds(), 1, 3600, 1));
+        JSpinner timeoutSpinner = RuleEditorPage.keepsTyped(new JSpinner(new SpinnerNumberModel(inputConfig.timeoutSeconds(), 1, 3600, 1)));
         timeoutSpinner.setName("interactiveTimeout");
         JPanel interactiveOptions = new JPanel(new BorderLayout(6, 0));
         JPanel timeoutOptions = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
@@ -1008,8 +1013,11 @@ public final class RuleEditorDialog extends JDialog {
 
             String id = existing != null ? existing.id() : UUID.randomUUID().toString();
             InjectRule saved;
-            try { timeoutSpinner.commitEdit(); }
-            catch (java.text.ParseException exception) { errorLabel.setText("Enter a timeout between 1 and 3600 seconds."); return; }
+            try {
+                if (srcType == InjectRule.ValueSourceType.INTERACTIVE) {
+                    RuleEditorPage.typedNumber(timeoutSpinner, "Timeout must be a whole number from 1 to 3600 seconds.");
+                }
+            } catch (IllegalArgumentException invalid) { errorLabel.setText(invalid.getMessage()); openMore(wrapper); return; }
             try {
                 saved = new InjectRule(
                         id,

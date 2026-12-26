@@ -29,7 +29,7 @@ import java.util.function.Consumer;
  */
 public final class InlineEditor {
     private final JLabel label;
-    private final JTextField field;
+    private JTextField field;
     private final Consumer<String> onCommit;
     private final AWTEventListener clickElsewhere;
     private boolean active = true;
@@ -37,8 +37,15 @@ public final class InlineEditor {
     private InlineEditor(JLabel label, Consumer<String> onCommit) {
         this.label = label;
         this.onCommit = onCommit;
-        String original = Objects.toString(label.getText(), "");
-        field = new JTextField(original, Math.max(10, original.length() + 2));
+        field = field(Objects.toString(label.getText(), ""));
+        clickElsewhere = event -> {
+            if (event.getID() == MouseEvent.MOUSE_PRESSED && event.getSource() instanceof Component c
+                    && !SwingUtilities.isDescendingFrom(c, field)) later(field);
+        };
+    }
+
+    private JTextField field(String text) {
+        JTextField field = new JTextField(text, Math.max(10, text.length() + 2));
         field.setFont(label.getFont());
         field.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createLineBorder(UiTheme.pick(new Color(0x2563BE), new Color(0x79B8FF))),
@@ -52,15 +59,12 @@ public final class InlineEditor {
         field.addActionListener(e -> commit());
         // External triggers are deferred so the commit never runs inside a focus transfer, mouse dispatch or remove().
         field.addFocusListener(new FocusAdapter() {
-            @Override public void focusLost(FocusEvent e) { if (!e.isTemporary()) later(); }
+            @Override public void focusLost(FocusEvent e) { if (!e.isTemporary()) later(field); }
         });
         field.addHierarchyListener(e -> {
-            if ((e.getChangeFlags() & HierarchyEvent.PARENT_CHANGED) != 0 && e.getChanged().getParent() == null) later();
+            if ((e.getChangeFlags() & HierarchyEvent.PARENT_CHANGED) != 0 && e.getChanged().getParent() == null) later(field);
         });
-        clickElsewhere = event -> {
-            if (event.getID() == MouseEvent.MOUSE_PRESSED && event.getSource() instanceof Component c
-                    && !SwingUtilities.isDescendingFrom(c, field)) later();
-        };
+        return field;
     }
 
     /** Replaces {@code label} (which must have a parent) with an editor holding its text; call on the EDT. */
@@ -68,11 +72,15 @@ public final class InlineEditor {
         Objects.requireNonNull(onCommit, "onCommit");
         Container parent = Objects.requireNonNull(label.getParent(), "label must be displayed");
         InlineEditor editor = new InlineEditor(label, onCommit);
-        swap(parent, label, editor.field);
-        Toolkit.getDefaultToolkit().addAWTEventListener(editor.clickElsewhere, AWTEvent.MOUSE_EVENT_MASK);
-        editor.field.selectAll();
-        editor.field.requestFocusInWindow();
+        editor.open(parent);
         return editor;
+    }
+
+    private void open(Container parent) {
+        swap(parent, label, field);
+        Toolkit.getDefaultToolkit().addAWTEventListener(clickElsewhere, AWTEvent.MOUSE_EVENT_MASK);
+        field.selectAll();
+        field.requestFocusInWindow();
     }
 
     /** New name to save, or {@code null} when the edit is blank or unchanged. */
@@ -86,11 +94,21 @@ public final class InlineEditor {
 
     public JTextField field() { return field; }
 
-    /** Ends the edit and reports the typed name when it is a real change. */
+    /** Ends the edit and reports the typed name when it is a real change; a refused name stays in its field. */
     public void commit() {
         if (!finish()) return;
         String name = accepted(label.getText(), field.getText());
-        if (name != null) onCommit.accept(name);
+        if (name == null) return;
+        try {
+            onCommit.accept(name);
+        } catch (IllegalStateException refused) { // not stored (the store said why): the typed name is not lost
+            if (label.getParent() != null) {
+                field = field(name); // late focus events of the old field must not commit this one
+                active = true;
+                open(label.getParent());
+            }
+            throw refused;
+        }
     }
 
     /** Ends the edit, restoring the label without reporting anything. */
@@ -98,8 +116,8 @@ public final class InlineEditor {
         finish();
     }
 
-    private void later() {
-        if (active) SwingUtilities.invokeLater(this::commit);
+    private void later(JTextField from) {
+        if (active && from == field) SwingUtilities.invokeLater(() -> { if (from == field) commit(); });
     }
 
     private boolean finish() {

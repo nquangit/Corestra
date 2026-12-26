@@ -134,7 +134,7 @@ final class ConditionActionEditorPage extends JPanel {
         left.add(title);
         StyledButton cancel = StyledButton.neutral("Cancel");
         cancel.addActionListener(event -> onCancel.run());
-        StyledButton save = StyledButton.primary("Save");
+        StyledButton save = StyledButton.neutral("Save"); // Run flow is the orange one on this screen
         save.setName("ifThenSave");
         save.addActionListener(event -> onSave.run());
         JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
@@ -501,7 +501,10 @@ final class ConditionActionEditorPage extends JPanel {
             more.addActionListener(event -> showMenu(more, List.of(
                     entry(MenuGroup.EDIT, on ? "Disable" : "Enable", this::toggle),
                     entry(MenuGroup.CREATE, "Duplicate", () -> {
-                        StepAction copy = action();
+                        StepAction copy;
+                        try {
+                            copy = action();
+                        } catch (IllegalArgumentException invalid) { showError(invalid.getMessage()); return; }
                         actionCards.add(actionCards.indexOf(this) + 1, new ActionCard(new StepAction(UUID.randomUUID().toString(),
                                 copy.name(), copy.enabled(), copy.type(), copy.parameters())));
                         rebuild();
@@ -542,8 +545,9 @@ final class ConditionActionEditorPage extends JPanel {
         StepAction action() {
             StepActionType current = typeValue();
             Object value = switch (current) {
-                case SLEEP -> seconds.getValue();
-                case RETRY_CURRENT_STEP, RETRY_FLOW_FROM_START -> retries.getValue();
+                case SLEEP -> RuleEditorPage.typedNumber(seconds, rangeProblem("Sleep seconds", FlowEngine.MAX_SLEEP_SECONDS));
+                case RETRY_CURRENT_STEP, RETRY_FLOW_FROM_START ->
+                        RuleEditorPage.typedNumber(retries, rangeProblem("Additional retry attempts", FlowEngine.MAX_RETRY_LIMIT));
                 case TRIGGER_FLOW -> flow.getSelectedItem();
                 case BREAK_FLOW -> "";
             };
@@ -574,7 +578,7 @@ final class ConditionActionEditorPage extends JPanel {
     }
 
     private static JSpinner spinner(long maximum, String tooltip) {
-        JSpinner spinner = new JSpinner(new SpinnerNumberModel(0, 0, (int) maximum, 1));
+        JSpinner spinner = RuleEditorPage.keepsTyped(new JSpinner(new SpinnerNumberModel(0, 0, (int) maximum, 1)));
         spinner.setToolTipText(Tooltips.text(tooltip));
         return spinner;
     }
@@ -659,7 +663,11 @@ final class ConditionActionEditorPage extends JPanel {
             long value = Long.parseLong(text);
             if (value >= 0 && value <= maximum) return Long.toString(value);
         } catch (NumberFormatException ignored) { }
-        throw new IllegalArgumentException(label + " must be a whole number between 0 and " + maximum);
+        throw new IllegalArgumentException(rangeProblem(label, maximum));
+    }
+
+    private static String rangeProblem(String label, long maximum) {
+        return label + " must be a whole number between 0 and " + maximum;
     }
 
     /** A problem of one condition (shown under its card). */

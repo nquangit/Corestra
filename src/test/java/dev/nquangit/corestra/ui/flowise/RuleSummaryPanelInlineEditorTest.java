@@ -75,6 +75,27 @@ class RuleSummaryPanelInlineEditorTest {
     }
 
     @Test
+    void aHalfTypedCaptureGroupCountsAsUnsavedAndIsExplained() throws Exception {
+        setUp(RuleEditSession.Leave.KEEP);
+        SwingUtilities.invokeAndWait(() -> {
+            panel.selectRows(true, 0, 0);
+            panel.editSelectedExtractRule();
+            var group = (javax.swing.JSpinner) find(panel, c -> c instanceof javax.swing.JSpinner);
+            var typed = ((javax.swing.JSpinner.DefaultEditor) group.getEditor()).getTextField();
+            typed.setText("500");
+            assertTrue(panel.editorPage().dirty());
+            for (Component c = typed; c != panel; c = c.getParent()) c.setVisible(true);
+            ((javax.swing.JComboBox<?>) find(panel, c -> c instanceof javax.swing.JComboBox<?> box
+                    && box.getItemAt(0) instanceof ExtractRule.ExtractorType)).setSelectedItem(ExtractRule.ExtractorType.REGEX);
+            panel.saveEditor();
+            assertNotNull(panel.editorPage());
+            assertEquals("Capture group must be a whole number from 0 to 100.",
+                    ((JLabel) find(panel, c -> "extractRuleError".equals(c.getName()))).getText());
+            assertEquals("500", typed.getText());
+        });
+    }
+
+    @Test
     void rarelyUsedFieldsAreFoldedUntilAskedForOrInvalid() throws Exception {
         setUp(RuleEditSession.Leave.KEEP);
         SwingUtilities.invokeAndWait(() -> {

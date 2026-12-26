@@ -9,7 +9,6 @@ import dev.nquangit.corestra.flow.control.StepCondition;
 import dev.nquangit.corestra.flow.control.StepConditionActionRule;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 import dev.nquangit.corestra.ui.component.HotkeyBinder;
-import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.TableHeaderBar;
 import dev.nquangit.corestra.ui.component.Tooltips;
@@ -19,7 +18,6 @@ import dev.nquangit.corestra.ui.component.UnsavedChanges;
 import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
 import javax.swing.JComponent;
-import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JTable;
 import javax.swing.KeyStroke;
@@ -57,7 +55,7 @@ public final class ConditionActionPanel extends JPanel implements UnsavedChanges
     private final TableHeaderBar bar;
     private final JPanel cards = new JPanel(new CardLayout());
     private ConditionActionEditorPage page;
-    private Supplier<RuleEditSession.Leave> leaveAsker = this::askLeave;
+    private Supplier<RuleEditSession.Leave> leaveAsker = () -> RuleEditSession.Leave.ask(this, null);
 
     /**
      * Creates a condition/action editor panel.
@@ -162,6 +160,13 @@ public final class ConditionActionPanel extends JPanel implements UnsavedChanges
         return page != null && page.dirty();
     }
 
+    /** The drawer's Ctrl+S, wherever the focus is in the drawer. */
+    @Override
+    public boolean saveChanges() {
+        saveEditor();
+        return page == null;
+    }
+
     /** An action enabled only while the page is open, so the keys reach the list otherwise. */
     private javax.swing.Action pageAction(Runnable action) {
         return new AbstractAction() {
@@ -240,13 +245,6 @@ public final class ConditionActionPanel extends JPanel implements UnsavedChanges
             case KEEP -> { }
         }
         return page == null;
-    }
-
-    private RuleEditSession.Leave askLeave() {
-        Object[] options = {"Save", "Discard", "Keep editing"};
-        int choice = MessageDialogs.showOptionDialog(this, "This If/Then rule has unsaved changes.", "Unsaved rule",
-                JOptionPane.YES_NO_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE, null, options, options[0]);
-        return choice == 0 ? RuleEditSession.Leave.SAVE : choice == 1 ? RuleEditSession.Leave.DISCARD : RuleEditSession.Leave.KEEP;
     }
 
     /** Replaces the Save / Discard / Keep editing question; for tests. */

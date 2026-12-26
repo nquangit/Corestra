@@ -90,6 +90,32 @@ class InlineRenameTest {
         assertNull(editor(list[0]));
     }
 
+    @Test void aRefusedRenameKeepsTheTypedNameInItsField() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            controller.addFlow(FlowisePerformanceTest.flow("A"));
+            controller.setActiveFlow(flow("A"));
+            StepListPanel list = new StepListPanel(controller);
+            var tabs = new FlowTabsPanel(controller, FlowisePerformanceTest.api(FlowisePerformanceTest.persistence()), null, new FlowExecutionLog());
+            list.renameStep(flow("A").steps().getFirst());
+            tabs.renameFlow(flow("A"));
+            for (Container place : List.of(list, (Container) tabs.getTabComponentAt(0))) {
+                FlowisePerformanceTest.storeFull = true;
+                try {
+                    editor(place).setText("Typed");
+                    assertThrows(IllegalStateException.class, () -> editor(place).postActionEvent());
+                    assertNotNull(editor(place), "still open");
+                    assertEquals("Typed", editor(place).getText());
+                } finally {
+                    FlowisePerformanceTest.storeFull = false;
+                }
+                editor(place).postActionEvent();
+                assertNull(editor(place));
+            }
+            assertEquals("Typed", flow("A").name());
+            assertEquals("Typed", flow("A").steps().getFirst().name());
+        });
+    }
+
     @Test void flowTabRenameEditsTheTabTitleInPlace() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             controller.addFlow(FlowisePerformanceTest.flow("A"));

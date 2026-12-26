@@ -156,6 +156,32 @@ class ConditionActionPanelInlineEditorTest {
         });
     }
 
+    @Test void aHalfTypedNumberCountsAsUnsavedAndIsSavedOrExplained() throws Exception {
+        setUp(RuleEditSession.Leave.KEEP);
+        SwingUtilities.invokeAndWait(() -> {
+            editFirst();
+            panel.editorPage().addAction();
+            panel.editorPage().actionCards().getFirst().type.setSelectedItem(StepActionType.SLEEP);
+            panel.saveEditor();
+            editFirst();
+            assertFalse(panel.hasUnsavedChanges());
+            var card = panel.editorPage().actionCards().getFirst();
+            typed(card.seconds).setText("9999");
+            assertTrue(panel.hasUnsavedChanges(), "typed, not taken as the value yet");
+            panel.saveEditor();
+            assertNotNull(panel.editorPage());
+            assertEquals("Sleep seconds must be a whole number between 0 and 300", panel.editorPage().errorText());
+            assertEquals("9999", typed(card.seconds).getText(), "nothing typed is lost");
+            typed(card.seconds).setText("25");
+            assertTrue(panel.saveChanges(), "Ctrl+S of the drawer saves too");
+            assertEquals("25", rules().getFirst().actions().getFirst().parameters().get("seconds"));
+        });
+    }
+
+    private static javax.swing.JFormattedTextField typed(javax.swing.JSpinner spinner) {
+        return ((javax.swing.JSpinner.DefaultEditor) spinner.getEditor()).getTextField();
+    }
+
     private void editFirst() {
         panel.selectRow(0);
         panel.editRule();

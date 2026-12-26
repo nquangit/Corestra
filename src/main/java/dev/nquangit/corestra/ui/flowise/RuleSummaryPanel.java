@@ -92,7 +92,7 @@ public final class RuleSummaryPanel extends JPanel {
     private boolean restoring;
     private String seenFlowId;
     private String seenStepId;
-    private Supplier<RuleEditSession.Leave> leaveAsker = this::askLeave;
+    private Supplier<RuleEditSession.Leave> leaveAsker = () -> RuleEditSession.Leave.ask(this, null);
 
     /**
      * Creates a rule summary panel wired to the supplied controller.
@@ -554,13 +554,6 @@ public final class RuleSummaryPanel extends JPanel {
             case KEEP -> { }
         }
         return page == null;
-    }
-
-    private RuleEditSession.Leave askLeave() {
-        Object[] options = {"Save", "Discard", "Keep editing"};
-        int choice = MessageDialogs.showOptionDialog(this, "This rule has unsaved changes.", "Unsaved rule",
-                JOptionPane.YES_NO_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE, null, options, options[0]);
-        return choice == 0 ? RuleEditSession.Leave.SAVE : choice == 1 ? RuleEditSession.Leave.DISCARD : RuleEditSession.Leave.KEEP;
     }
 
     /** Replaces the Save / Discard / Keep editing question; for tests. */
