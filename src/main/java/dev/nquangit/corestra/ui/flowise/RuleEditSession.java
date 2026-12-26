@@ -49,6 +49,14 @@ record RuleEditSession(String flowId, String stepId, String ruleId, boolean extr
             if (choice < 0) return KEEP;
             return "Save".equals(options[choice]) ? SAVE : "Discard".equals(options[choice]) ? DISCARD : KEEP;
         }
+
+        /** "Keep editing" after a click elsewhere: the caret goes back into the page, or its save key and Esc would do nothing. */
+        static void keepFocusIn(java.awt.Component page, Runnable focusFirstField) {
+            java.awt.EventQueue.invokeLater(() -> { // after the closed question gave the focus back
+                java.awt.Component owner = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+                if (owner == null || !javax.swing.SwingUtilities.isDescendingFrom(owner, page)) focusFirstField.run();
+            });
+        }
     }
 
     /** Whether showing {@code activeFlowId}/{@code selectedStepId} means the user left the edited step. */

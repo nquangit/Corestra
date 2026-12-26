@@ -248,7 +248,7 @@ public final class ConditionActionPanel extends JPanel implements UnsavedChanges
         switch (leaveAsker.get()) {
             case SAVE -> saveEditor();
             case DISCARD -> closeEditor();
-            case KEEP -> { }
+            case KEEP -> RuleEditSession.Leave.keepFocusIn(current, current::focusFirstField);
         }
         return page == null;
     }

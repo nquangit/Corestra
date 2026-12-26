@@ -9,6 +9,36 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class AccessUiTest {
+    @Test
+    void anUntouchedNumberIsAcceptedInEveryLocale() {
+        java.util.Locale before = java.util.Locale.getDefault();
+        try {
+            for (String tag : List.of("en-US", "vi-VN", "de-CH", "fr-FR", "ar-EG", "fa-IR", "hi-IN")) {
+                java.util.Locale.setDefault(java.util.Locale.forLanguageTag(tag));
+                javax.swing.JSpinner spinner = AccessUi.keepsTyped(new javax.swing.JSpinner(new javax.swing.SpinnerNumberModel(3600, 0, 100_000, 1)));
+                assertEquals(3600, AccessUi.number(spinner, "TTL").intValue(), tag);
+                ((javax.swing.JSpinner.DefaultEditor) spinner.getEditor()).getTextField().setText("6x");
+                org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () -> AccessUi.number(spinner, "TTL"), tag);
+            }
+        } finally {
+            java.util.Locale.setDefault(before);
+        }
+    }
+
+    @Test
+    void aNumberFieldRewritingItsOwnTextIsNoEdit() throws Exception {
+        int[] edits = {0};
+        javax.swing.JSpinner spinner = new javax.swing.JSpinner(new javax.swing.SpinnerNumberModel(5, 0, 10, 1));
+        javax.swing.JFormattedTextField field = ((javax.swing.JSpinner.DefaultEditor) spinner.getEditor()).getTextField();
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            AccessDrawers.watchChanges(spinner, () -> edits[0]++);
+            field.setText(field.getText()); // what focus does
+        });
+        javax.swing.SwingUtilities.invokeAndWait(() -> assertEquals(0, edits[0]));
+        javax.swing.SwingUtilities.invokeAndWait(() -> field.setText("7"));
+        javax.swing.SwingUtilities.invokeAndWait(() -> org.junit.jupiter.api.Assertions.assertTrue(edits[0] > 0));
+    }
+
     private record Item(String id, String name) { }
 
     @Test

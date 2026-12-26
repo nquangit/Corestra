@@ -1,6 +1,7 @@
 package dev.nquangit.corestra.ui.access;
 
 import dev.nquangit.corestra.ui.component.ChooserPopup;
+import dev.nquangit.corestra.ui.component.Drawer;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.FilterField;
@@ -36,6 +37,8 @@ import java.awt.FlowLayout;
 import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Insets;
+import java.awt.event.HierarchyEvent;
+import java.awt.event.HierarchyListener;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -131,6 +134,7 @@ public final class AccessTables {
         TableRowSorter<TableModel> sorter = new TableRowSorter<>(table.getModel()) {
             @Override public boolean isSortable(int column) { return false; } // the stored order means something
         };
+        sorter.setSortsOnUpdates(true); // a renamed row is filtered by its new name
         FilterField[] field = new FilterField[1];
         Runnable count = () -> {
             int total = table.getModel().getRowCount();
@@ -200,6 +204,21 @@ public final class AccessTables {
                 : what + (name.isEmpty() ? "" : " \"" + ChooserPopup.clip(name, 40) + "\"")), () -> {
             for (int i = 0; i < rows.length; i++) model.insertRow(Math.min(rows[i], model.getRowCount()), removed.get(i));
         });
+        // Undo changes this form only: once its drawer is closed or hidden (and saved) it would do nothing the user can see.
+        table.addHierarchyListener(new HierarchyListener() {
+            @Override public void hierarchyChanged(HierarchyEvent event) {
+                if ((event.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) == 0 || table.isShowing()) return;
+                if (!leavesForm(table, event.getChanged())) return; // another section of the same drawer
+                table.removeHierarchyListener(this);
+                slot.clear();
+            }
+        });
+    }
+
+    /** Whether hiding or removing {@code changed} takes the whole form of {@code table} off the screen, not just one page of it. */
+    static boolean leavesForm(Component table, Component changed) {
+        Component frame = Drawer.frameOf(table);
+        return frame == null || SwingUtilities.isDescendingFrom(frame, changed);
     }
 
     /** Preferred widths of the shown columns, in order; the "Enabled" switch column keeps room for the row's "⋯" beside it. */

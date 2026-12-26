@@ -69,6 +69,28 @@ class StepListTimelineTest {
         });
     }
 
+    @Test void theListFollowsTheRunningStepUntilTheUserScrollsAway() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            StepListPanel list = new StepListPanel(controller);
+            list.addNotify(); // validate() only lays out what has a peer
+            list.setSize(320, 150); // about two rows
+            layoutTree(list);
+            javax.swing.JViewport view = all(list, javax.swing.JViewport.class).getFirst();
+            list.setExecutionStatuses("A", Map.of("a", status(ManualRunProgress.State.RUNNING, 0)));
+            list.setExecutionStatuses("A", Map.of("a", status(ManualRunProgress.State.COMPLETED, 200), "d", status(ManualRunProgress.State.RUNNING, 0)));
+            assertTrue(view.getViewPosition().y > 0, "follows the running step");
+            view.setViewPosition(new java.awt.Point(0, 0)); // the user looks at the first step
+            list.setExecutionStatuses("A", Map.of("a", status(ManualRunProgress.State.COMPLETED, 200), "c", status(ManualRunProgress.State.RUNNING, 0)));
+            list.setExecutionStatuses("A", Map.of("c", status(ManualRunProgress.State.COMPLETED, 200), "d", status(ManualRunProgress.State.RUNNING, 0)));
+            assertEquals(0, view.getViewPosition().y, "stays where the user put it");
+        });
+    }
+
+    private static void layoutTree(java.awt.Component component) {
+        component.doLayout();
+        if (component instanceof java.awt.Container container) for (java.awt.Component child : container.getComponents()) layoutTree(child);
+    }
+
     @Test void theRowMenuButtonShowsOnlyOnTheHoveredOrSelectedRow() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             controller.setSelectedStep(controller.activeFlow().steps().get(1));

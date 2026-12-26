@@ -77,6 +77,24 @@ class AccessTablesTest {
     }
 
     @Test
+    void undoIsWithdrawnWhenTheFormLeavesTheScreen() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            JTable table = new JTable(new DefaultTableModel(new Object[][]{{"password", 1}}, new Object[]{"Key", "Id"}));
+            javax.swing.JPanel form = new javax.swing.JPanel();
+            form.add(table);
+            UndoSlot slot = new UndoSlot();
+            table.setRowSelectionInterval(0, 0);
+            AccessTables.removeSelected(table, slot, "value", 0);
+            assertTrue(slot.available());
+
+            java.awt.event.HierarchyEvent closed = new java.awt.event.HierarchyEvent(table, java.awt.event.HierarchyEvent.HIERARCHY_CHANGED,
+                    form, null, java.awt.event.HierarchyEvent.SHOWING_CHANGED);
+            for (var listener : table.getHierarchyListeners()) listener.hierarchyChanged(closed);
+            assertFalse(slot.available(), "the drawer saved without the row; putting it back in the closed form would do nothing");
+        });
+    }
+
+    @Test
     void aFilterCountsWhatItHidesAndGivesWayToARowThatMustShow() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             DefaultTableModel model = new DefaultTableModel(new Object[]{"Name", "Id"}, 0);

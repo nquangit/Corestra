@@ -356,7 +356,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
 
     private void deleteProvider(AuthProvider provider) {
         if (!MessageDialogs.confirm(this, AuthProfilesPanel.deleteMessage(provider.name(), "Its rules and settings go; its flows stay in Flowise.",
-                        disableConsequences(controller, provider.id())),
+                        DisableConsequences.provider(provider.id(), controller.authProfiles(), controller::linkedSessionNames, true)),
                 "Delete Auth Provider", "Delete provider", "Keep")) return;
         try {
             controller.deleteAuthProvider(provider.id());

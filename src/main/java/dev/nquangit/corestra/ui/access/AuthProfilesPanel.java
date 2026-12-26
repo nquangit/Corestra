@@ -153,7 +153,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
                 .item("Clear auth state", whenEditable(() -> selectedProfile().ifPresent(this::clearState))).group(MenuGroup.DELETE)
                 .remove("Delete", whenEditable(() -> selectedProfile().ifPresent(this::deleteProfile)))
                 .clearAll("auth profiles", () -> clearable().size(), whenEditable(this::deleteAllProfiles))
-                .add("Collapse all groups", this::collapseAll).group(MenuGroup.EDIT)
+                .add("Collapse all groups", this::collapseAll).group(MenuGroup.EDIT).hiddenWhen(() -> !filterField.filter().isEmpty()) // a filter shows every group open
                 .add("Expand all groups", this::expandAll).group(MenuGroup.EDIT).hiddenWhen(() -> collapsed.stream().allMatch(ProfileRows.ARCHIVED_KEY::equals))
                 .add("Show as cards", this::toggleLayout).group(MenuGroup.EDIT)
                 .shownAs(() -> cardLayout ? "Show as rows" : "Show as cards")
@@ -485,7 +485,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
 
     private void deleteProfile(AuthProfile profile) {
         if (!MessageDialogs.confirm(this, deleteMessage(profile.name(), "Its credentials, stored session and linked Session profile go too.",
-                        disableConsequences(controller, profile)),
+                        DisableConsequences.profileDeleted(profile, controller.dataProfiles(), controller.testCases(), controller::linkedSessionNames)),
                 "Delete Auth Profile", "Delete profile", "Keep")) return;
         try {
             controller.deleteAuthProfile(profile.id());
@@ -495,7 +495,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         }
     }
 
-    /** What deleting a provider or profile breaks; the consequences are those of switching it off. */
+    /** What deleting a provider or profile breaks. */
     static String deleteMessage(String name, String goes, List<String> consequences) {
         return "Delete \"" + name + "\"?\n" + goes + " This cannot be undone; Archive only puts it out of sight."
                 + (consequences.isEmpty() ? "" : "\n\n• " + String.join("\n• ", consequences));

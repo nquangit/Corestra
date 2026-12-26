@@ -91,6 +91,10 @@ public final class ManualRunProgress {
         String text = ((done == 0 ? "" : done + "✓ ") + (failed == 0 ? "" : failed + "✗ ") + (stopped == 0 ? "" : stopped + "■")).strip();
         return text.isEmpty() ? "—" : text;
     }
+    /** " · step 3 of 12" for the step started last; empty before the first one and for a single step. */
+    public String position() {
+        return lastStarted == null || scheduled.size() < 2 ? "" : " · step " + (order.get(lastStarted) + 1) + " of " + order.size();
+    }
     private long count(State state) { return scheduled.stream().filter(id -> states.get(id).state() == state).count(); }
     /** Returns completed request count against scheduled requests; retries do not inflate the count. */
     public String summary() {

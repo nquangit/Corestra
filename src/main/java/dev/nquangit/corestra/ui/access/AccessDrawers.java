@@ -15,6 +15,7 @@ import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JSpinner;
 import javax.swing.JTable;
+import javax.swing.SwingUtilities;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.text.JTextComponent;
@@ -185,7 +186,10 @@ final class AccessDrawers {
             table.getModel().addTableModelListener(event -> changed.run());
         } else if (root instanceof JSpinner spinner) {
             spinner.addChangeListener(event -> changed.run());
-            watchChanges(((JSpinner.DefaultEditor) spinner.getEditor()).getTextField(), changed); // half-typed counts too
+            JTextComponent field = ((JSpinner.DefaultEditor) spinner.getEditor()).getTextField();
+            String opened = field.getText();
+            // Half-typed counts too; the field rewriting its own text on focus (remove, then insert) does not.
+            watchChanges(field, () -> SwingUtilities.invokeLater(() -> { if (!field.getText().equals(opened)) changed.run(); }));
         }
         if (root instanceof Container container && !(root instanceof JComboBox<?>) && !(root instanceof JSpinner)) {
             for (Component child : container.getComponents()) watchChanges(child, changed);

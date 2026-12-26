@@ -544,6 +544,11 @@ public final class Drawer {
         }
     }
 
+    /** The drawer frame {@code content} is shown in, or null outside a drawer. */
+    public static Component frameOf(Component content) {
+        return SwingUtilities.getAncestorOfClass(Panel.class, content);
+    }
+
     /** Drawer chrome: header, optional nav, body, footer. */
     static final class Panel extends JPanel {
         private final JPanel cards = new JPanel(new CardLayout());

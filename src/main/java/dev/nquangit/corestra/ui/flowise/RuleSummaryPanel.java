@@ -550,7 +550,7 @@ public final class RuleSummaryPanel extends JPanel {
         switch (leaveAsker.get()) {
             case SAVE -> saveEditor();
             case DISCARD -> closeEditor();
-            case KEEP -> { }
+            case KEEP -> RuleEditSession.Leave.keepFocusIn(current, current::focusFirstField);
         }
         return page == null;
     }

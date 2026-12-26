@@ -79,9 +79,14 @@ final class AccessUi {
     static Number number(JSpinner spinner, String name) {
         JFormattedTextField field = ((JSpinner.DefaultEditor) spinner.getEditor()).getTextField();
         try {
-            Number value = (Number) field.getFormatter().stringToValue(field.getText());
-            String digits = field.getText().replaceAll("[\\s\\u00a0\\u202f.,]", "").replaceFirst("^0+(?=\\d)", "");
-            if (!digits.equals(String.valueOf(value.longValue()))) throw new java.text.ParseException(digits, 0); // the format reads "6x" as 6
+            String text = field.getText().replaceAll("[\\s\\u00a0\\u202f]", "");
+            Number value = (Number) field.getFormatter().stringToValue(text);
+            // The format reads "6x" as 6 and drops a fraction; its own grouping signs and digits (3’600, ٣٦٠٠) are fine.
+            java.text.ParsePosition end = new java.text.ParsePosition(0);
+            Number read = ((JSpinner.NumberEditor) spinner.getEditor()).getFormat().parse(text, end);
+            if (read == null || end.getIndex() < text.length() || read.doubleValue() != value.longValue()) {
+                throw new java.text.ParseException(text, end.getIndex());
+            }
             return value;
         } catch (java.text.ParseException refused) {
             SpinnerNumberModel range = (SpinnerNumberModel) spinner.getModel();

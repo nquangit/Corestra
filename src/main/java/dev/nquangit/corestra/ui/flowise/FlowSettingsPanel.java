@@ -591,7 +591,7 @@ public final class FlowSettingsPanel extends JPanel {
             switch (leaveAsker.get()) {
                 case SAVE -> save();
                 case DISCARD -> close();
-                case KEEP -> { }
+                case KEEP -> RuleEditSession.Leave.keepFocusIn(page, page::focusFirstField);
             }
             return page == null;
         }

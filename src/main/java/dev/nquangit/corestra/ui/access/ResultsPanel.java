@@ -224,6 +224,7 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
         bar.add(draft);
         bar.add(retest.button());
         run.setToolTipText("Earlier runs of the selected row, newest first; the finding draft follows the run shown");
+        run.setEnabled(false); // until a row is selected
         run.setPrototypeDisplayValue(new RunChoice("", "#5 · 25 Dec 10:14 · Suspicious (latest)"));
         run.addActionListener(event -> {
             if (!fillingRuns) showEvidence();

@@ -18,6 +18,11 @@ final class DisableConsequences {
 
     /** Auth Provider: its users cannot log in, their linked Session profiles stop injecting. */
     static List<String> provider(String providerId, List<AuthProfile> profiles, Function<String, List<String>> linkedSessions) {
+        return provider(providerId, profiles, linkedSessions, false);
+    }
+
+    /** {@code deleted}: the 503 stop belongs to a provider that is off, not to one that is gone. */
+    static List<String> provider(String providerId, List<AuthProfile> profiles, Function<String, List<String>> linkedSessions, boolean deleted) {
         List<AuthProfile> users = profiles.stream().filter(p -> providerId.equals(p.providerId())).toList();
         List<String> lines = new ArrayList<>();
         if (users.isEmpty()) return lines;
@@ -25,7 +30,7 @@ final class DisableConsequences {
                 + EnabledToggle.names(users.stream().map(AuthProfile::name).toList()));
         LinkedHashSet<String> sessions = new LinkedHashSet<>();
         for (AuthProfile user : users) sessions.addAll(linkedSessions.apply(user.id()));
-        if (!sessions.isEmpty()) lines.add(sessionLine(sessions));
+        if (!sessions.isEmpty()) lines.add(deleted ? stopInjecting(sessions) : sessionLine(sessions));
         lines.add("Access Testing runs as these actors fail authentication");
         return lines;
     }
@@ -42,6 +47,16 @@ final class DisableConsequences {
         if (!owned.isEmpty()) lines.add(plural(owned.size(), "Data Profile it owns has", "Data Profiles it owns have")
                 + " no enabled owner for Matrix generation: " + EnabledToggle.names(owned));
         rowsLine(rows, row -> profile.id().equals(row.target().targetAuthProfileId()), lines);
+        return lines;
+    }
+
+    /** Deleting it: its Session profile goes too, so nothing stops its live requests any more. */
+    static List<String> profileDeleted(AuthProfile profile, List<DataProfile> dataProfiles, List<AccessTestCase> rows,
+                                       Function<String, List<String>> linkedSessions) {
+        List<String> lines = profile(profile, dataProfiles, rows, id -> List.of());
+        List<String> sessions = linkedSessions.apply(profile.id());
+        if (!sessions.isEmpty()) lines.addFirst("Live requests that used " + EnabledToggle.names(sessions)
+                + " go out without this user's session, or with the next matching profile's");
         return lines;
     }
 
@@ -70,9 +85,12 @@ final class DisableConsequences {
     }
 
     private static String sessionLine(java.util.Collection<String> sessions) {
+        return stopInjecting(sessions) + ". Live requests in scope are stopped (503) unless the profile's live policy says otherwise";
+    }
+
+    private static String stopInjecting(java.util.Collection<String> sessions) {
         return (sessions.size() == 1 ? "Linked Session Handler profile stops injecting: "
-                : "Linked Session Handler profiles stop injecting: ") + EnabledToggle.names(sessions)
-                + ". Live requests in scope are stopped (503) unless the profile's live policy says otherwise";
+                : "Linked Session Handler profiles stop injecting: ") + EnabledToggle.names(sessions);
     }
 
     private static String plural(int count, String one, String many) {

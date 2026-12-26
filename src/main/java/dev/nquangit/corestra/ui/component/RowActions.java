@@ -235,7 +235,8 @@ public final class RowActions {
      * @param what plural noun for the confirmation, e.g. "rules"
      */
     public RowActions clearAll(String what, Runnable action) {
-        return clearAll(what, rowCount, action);
+        // The stored rows, not the shown ones: the action also takes what a filter hides.
+        return clearAll(what, target instanceof JTable table ? () -> table.getModel().getRowCount() : rowCount, action);
     }
 
     /** Like {@link #clearAll(String, Runnable)}, with a logical count for grouped list models. */
@@ -258,7 +259,12 @@ public final class RowActions {
     java.util.function.Predicate<String> confirmClear = this::askClear;
 
     private boolean askClear(String items) {
-        return MessageDialogs.confirm(target, "Remove all " + items + "? This cannot be undone.", "Clear all", "Remove all " + items, "Keep");
+        return MessageDialogs.confirm(target, clearQuestion(items), "Clear all", "Remove all " + items, "Keep");
+    }
+
+    String clearQuestion(String items) {
+        int hiddenRows = target instanceof JTable table ? table.getModel().getRowCount() - table.getRowCount() : 0;
+        return "Remove all " + items + (hiddenRows > 0 ? ", also the " + hiddenRows + " the filter hides" : "") + "? This cannot be undone.";
     }
 
     /** Installs mouse and keyboard bindings on the component; returns this (e.g. for {@link #headerBar}). */

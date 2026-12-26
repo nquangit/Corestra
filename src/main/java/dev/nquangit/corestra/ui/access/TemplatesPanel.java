@@ -68,7 +68,7 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
     private final DefaultTableModel tableModel;
     private final UndoSlot removed = new UndoSlot();
     private final JTable table;
-    private AccessRequestTemplate shown; // the one the detail tabs describe
+    private List<Object> shown = List.of(); // the template the detail tabs describe and the profiles it is rendered with
     private final JTextArea original = textArea();
     private final JTextArea rendered = textArea();
     private final DefaultTableModel issueModel;
@@ -418,8 +418,9 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
 
     private void showSelectedOriginal() {
         AccessRequestTemplate selected = selectedTemplate().orElse(null);
-        if (java.util.Objects.equals(selected, shown)) return; // a refresh keeps the preview
-        shown = selected;
+        List<Object> now = java.util.Arrays.asList(selected, controller.authProfiles(), controller.dataProfiles());
+        if (now.equals(shown)) return; // a refresh keeps the preview while nothing it was rendered from changed
+        shown = now;
         original.setText(selected == null ? "" : summary(selected.baseRequest()));
         original.setCaretPosition(0);
         rendered.setText("");

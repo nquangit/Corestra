@@ -318,6 +318,7 @@ final class FlowToolbar extends JPanel {
                     return task.call(event -> SwingUtilities.invokeLater(() -> {
                         progress.accept(event, stopRequested);
                         progressSink.accept(flowId, progress.snapshot());
+                        if (running != null && !stopRequested) showStatus(flowId, runningStatus + progress.position(), null, false, null);
                     }));
                 } finally {
                     synchronized (workerLock) { worker = null; }
@@ -330,11 +331,11 @@ final class FlowToolbar extends JPanel {
                 try {
                     ExecutionResult result = get();
                     controller.setLastExecutionResult(result);
-                    if (stopped) showStatus(flowId, "Stopped", result.failureMessage(), false, null);
+                    if (stopped) showStatus(flowId, "Stopped" + progress.position(), result.failureMessage(), false, null);
                     else showResult(flowId, result);
                 } catch (Exception failure) {
                     Throwable cause = failure.getCause() == null ? failure : failure.getCause();
-                    if (stopped) showStatus(flowId, "Stopped", cause.getMessage(), false, null);
+                    if (stopped) showStatus(flowId, "Stopped" + progress.position(), cause.getMessage(), false, null);
                     else {
                         showStatus(flowId, "Execution failed", cause.getMessage(), true, null);
                         Toast.error(FlowToolbar.this, "Execution failed: " + cause.getMessage());
