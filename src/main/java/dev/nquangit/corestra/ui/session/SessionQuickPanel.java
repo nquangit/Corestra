@@ -408,9 +408,8 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
         long expiresAt = snapshot.expiresAt();
         if (expiresAt == 0L) return NO_EXPIRY;
         if (expiresAt <= now) return new Status("expired", UiPalette.Tone.BAD);
-        long minutes = (expiresAt - now) / 60_000L;
-        if (minutes < 1) return new Status("< 1 min left", UiPalette.Tone.WARN);
-        return new Status(minutes < 120 ? minutes + " min left" : minutes / 60 + " h left", UiPalette.Tone.OK);
+        return new Status(dev.nquangit.corestra.ui.access.ProfileRowRenderer.span(expiresAt - now) + " left",
+                expiresAt - now < 60_000L ? UiPalette.Tone.WARN : UiPalette.Tone.OK);
     }
 
     /** "Auth Provider · 14:01 re-login after 401 (L-12)" or "Standalone · …". */

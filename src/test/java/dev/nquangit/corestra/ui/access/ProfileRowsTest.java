@@ -82,6 +82,8 @@ class ProfileRowsTest {
         assertEquals("Expired 5 min ago", ProfileRowRenderer.pillText(expired, AuthProfilesPanel.authState(expired, null, now), now));
         assertEquals("Valid · < 1 min left", ProfileRowRenderer.pillText(soon, AuthProfilesPanel.authState(soon, null, now), now));
         assertEquals("Valid · 3 h left", ProfileRowRenderer.pillText(hours, AuthProfilesPanel.authState(hours, null, now), now));
+        assertEquals("87 days", ProfileRowRenderer.span(2090 * 3_600_000L));
+        assertEquals("47 h", ProfileRowRenderer.span(47 * 3_600_000L));
         assertEquals("Not acquired", ProfileRowRenderer.pillText(fresh, AuthProfilesPanel.authState(fresh, null, now), now));
     }
 
