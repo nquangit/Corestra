@@ -34,6 +34,7 @@ class BackgroundSaveTest {
             assertEquals(List.of("last"), written);
             assertNotSame(Thread.currentThread(), writers.getFirst());
         }
+        writers.getFirst().join(1_000L); // the pool counts as ended just before its thread is
         assertFalse(writers.getFirst().isAlive(), "no thread outlives close()");
     }
 
