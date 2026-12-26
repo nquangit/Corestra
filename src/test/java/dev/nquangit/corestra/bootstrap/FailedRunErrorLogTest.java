@@ -40,6 +40,14 @@ class FailedRunErrorLogTest {
     }
 
     @Test
+    void stoppingARunIsNoError() {
+        CorestraLog log = new CorestraLog();
+        CorestraBootstrap.failedRuns(log, CorestraLog.Area.FLOWISE, id -> Optional.empty())
+                .accept(ExecutionResult.failure("id", "Login", List.of(), "Run stopped"));
+        assertEquals(CorestraLog.Level.INFO, log.snapshot().get(0).level());
+    }
+
+    @Test
     void detailsNameTheRunFailedStepStatusAndFailureTypeWithTheActiveTrace() {
         StoredRequestTemplate get = new StoredRequestTemplate("GET", "https", "example.test", 443, "/", List.of(), "");
         FlowStep login = new FlowStep("s1", "Login", true, "", get, List.of(), List.of(), List.of(), FlowStep.StepErrorStrategy.FAIL_FLOW);

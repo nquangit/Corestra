@@ -862,7 +862,8 @@ public final class CorestraBootstrap {
                 var type = failed.failureType();
                 failure = type == dev.nquangit.corestra.flow.execution.ExecutionFailureType.UNKNOWN ? null : type.name();
             }
-            log.log(CorestraLog.Level.ERROR, area, result.flowName(), result.failureMessage(), CorestraLog.details(
+            boolean stoppedByUser = "Run stopped".equals(result.failureMessage()); // FlowEngine, after Stop
+            log.log(stoppedByUser ? CorestraLog.Level.INFO : CorestraLog.Level.ERROR, area, result.flowName(), result.failureMessage(), CorestraLog.details(
                     "run", result.finalContext().map(context -> context.runId()).orElse(null),
                     "step", step, "status", status, "failure", failure));
         };
