@@ -63,6 +63,61 @@ class FlowRepositoryTest {
     }
 
     @Test
+    void backgroundSavesChangeMemoryAtOnceAndTheStoredDocumentLater() {
+        FakePersistence persistence = new FakePersistence();
+        FlowRepository repository = repository(persistence);
+        FlowDefinition flow = sampleFlowDefinition();
+        BackgroundSave<List<FlowDefinition>> saves = repository.saveInBackground(60_000L);
+
+        repository.saveAll(List.of(flow));
+        assertEquals(List.of(flow), repository.loadAll());
+        assertNull(persistence.extensionDataState().getString(CorestraSettingsKeys.FLOW_STORAGE_DOCUMENT));
+
+        saves.flush();
+        assertEquals(List.of(flow), repository(persistence).loadAll());
+
+        repository.saveAll(List.of(flow, renamed(flow, "other")));
+        repository.clear();
+        saves.close();
+        assertEquals(List.of(), repository.loadAll());
+        assertNull(persistence.extensionDataState().getString(CorestraSettingsKeys.FLOW_STORAGE_DOCUMENT), "clear wins over an older save");
+    }
+
+    @Test
+    void flowsCanBeReadAndChangedWhileABackgroundWriteRuns() throws Exception {
+        FakePersistence persistence = new FakePersistence();
+        FlowRepository repository = repository(persistence);
+        FlowDefinition flow = sampleFlowDefinition();
+        var writing = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        persistence.extensionDataState().beforeSet = () -> {
+            writing.countDown();
+            try {
+                release.await(5, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException stopped) {
+                throw new IllegalStateException(stopped);
+            }
+        };
+        BackgroundSave<List<FlowDefinition>> saves = repository.saveInBackground(0L);
+        repository.saveAll(List.of(flow));
+        assertTrue(writing.await(5, java.util.concurrent.TimeUnit.SECONDS));
+
+        FlowDefinition changed = renamed(flow, "changed meanwhile");
+        assertEquals(List.of(flow), repository.loadAll());
+        repository.saveAll(List.of(changed));
+        assertEquals(List.of(changed), repository.loadAll());
+        assertEquals(1, release.getCount(), "the write was still running");
+        release.countDown();
+        saves.close();
+        assertEquals(List.of(changed), repository(persistence).loadAll());
+    }
+
+    private static FlowDefinition renamed(FlowDefinition flow, String name) {
+        return new FlowDefinition(flow.id(), name, flow.description(), flow.enabled(), flow.steps(), flow.rules(),
+                flow.aggregation(), flow.triggerConfig());
+    }
+
+    @Test
     void loadAllReturnsEmptyWhenStorageMissingWithoutWritingDefaults() {
         FakePersistence persistence = new FakePersistence();
         FlowRepository repository = repository(persistence);
@@ -352,6 +407,7 @@ class FlowRepositoryTest {
     private static final class PersistedObjectState {
         private final Map<String, String> stringValues = new HashMap<>();
         private int setStringCallCount;
+        private Runnable beforeSet = () -> { };
         private int getStringCallCount;
         private int deleteStringCallCount;
         private final PersistedObject proxy = (PersistedObject) Proxy.newProxyInstance(
@@ -365,6 +421,7 @@ class FlowRepositoryTest {
                     return switch (method.getName()) {
                         case "getString" -> { getStringCallCount++; yield stringValues.get((String) args[0]); }
                         case "setString" -> {
+                            beforeSet.run();
                             setStringCallCount++;
                             stringValues.put((String) args[0], (String) args[1]);
                             yield null;

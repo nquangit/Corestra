@@ -99,7 +99,35 @@ class CorestraRootPanelTest {
             assertTrue(root.viewRail().shown("Watch"));
             assertTrue(root.showTab("Global Retry") != null);
             assertTrue(root.showTab("Nope") == null);
+
+            // A failed save stays visible above every tab until a later one works; one Retry for all of them.
+            var retried = new java.util.ArrayList<String>();
+            root.showSaveProblem("Flowise flows", "project file busy", () -> retried.add("flows"));
+            root.showSaveProblem("Authentication and Access Testing", "disk full", () -> retried.add("access"));
+            var message = find(root, dev.nquangit.corestra.ui.component.InlineMessage.class);
+            assertTrue(message.message().startsWith("Not saved: Flowise flows (project file busy), Authentication and Access Testing (disk full)."),
+                    message.message());
+            root.showUpdateNotice("1", "2", "https://example.test");
+            find(message, javax.swing.JButton.class).doClick();
+            assertEquals(List.of("flows", "access"), retried);
+            assertTrue(message.message().startsWith("Saving "), message.message());
+            root.showSaveProblem("Flowise flows", null, () -> { });
+            assertTrue(find(root, dev.nquangit.corestra.ui.component.InlineMessage.class).message().startsWith(
+                    "Not saved: Authentication and Access Testing (disk full)."));
+            root.showSaveProblem("Authentication and Access Testing", null, () -> { });
+            assertTrue(find(root, dev.nquangit.corestra.ui.component.InlineMessage.class) == null, "gone once saved");
         });
+    }
+
+    private static <C> C find(java.awt.Container root, Class<C> type) {
+        for (java.awt.Component child : root.getComponents()) {
+            if (type.isInstance(child)) return type.cast(child);
+            if (child instanceof java.awt.Container container) {
+                C found = find(container, type);
+                if (found != null) return found;
+            }
+        }
+        return null;
     }
 
     private static Object value(Method m) {
