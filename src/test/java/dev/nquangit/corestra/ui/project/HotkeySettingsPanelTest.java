@@ -39,6 +39,23 @@ class HotkeySettingsPanelTest {
     }
 
     @Test
+    void theFilterFindsActionsByNamePlaceAndKeysAndEditsTheRowShown() throws Exception {
+        List<Map<HotkeyAction, String>> savedMaps = new ArrayList<>();
+        SwingUtilities.invokeAndWait(() -> {
+            HotkeySettingsPanel panel = new HotkeySettingsPanel(Hotkeys.defaults(), savedMaps::add);
+            panel.filter.setText(HotkeyAction.COPY_RULES.label());
+            assertEquals(1, panel.table.getRowCount());
+            assertEquals("1 of " + HotkeyAction.values().length, panel.filter.countText());
+            panel.table.setRowSelectionInterval(0, 0);
+            panel.table.setValueAt("Alt+J", 0, HotkeySettingsPanel.SHORTCUT);
+            assertEquals("Alt+J", savedMaps.getLast().get(HotkeyAction.COPY_RULES));
+            assertEquals(0, panel.table.getSelectedRow(), "the row stays selected");
+            panel.filter.setText("alt+j");
+            assertTrue(panel.table.getRowCount() >= 1);
+        });
+    }
+
+    @Test
     void mergeValidKeepsSavedValuesForInvalidRows() {
         Map<HotkeyAction, String> saved = new EnumMap<>(Hotkeys.defaults());
         Map<HotkeyAction, String> edited = new EnumMap<>(saved);

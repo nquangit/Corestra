@@ -1673,11 +1673,21 @@ public final class StepListPanel extends JPanel {
         try {
             next = new FlowDefinition(active.id(), active.name(), active.description(), active.enabled(), updated, active.rules(), agg, active.triggerConfig());
         } catch (IllegalArgumentException needed) {
-            Toast.warn(this, "\"" + ChooserPopup.clip(step.name(), 40) + "\" was not deleted: another step or the flow's trigger requires it");
+            MessageDialogs.showMessageDialog(this, "\"" + step.name() + "\" was not deleted: " + neededBy(active, step.id()),
+                    "Delete step", JOptionPane.WARNING_MESSAGE);
             return;
         }
         controller.updateFlow(next);
         RemovalUndo.offer(undo, this, controller, "Deleted step \"" + ChooserPopup.clip(step.name(), 40) + "\"", active);
+    }
+
+    /** Who requires the step, by name. */
+    private static String neededBy(FlowDefinition flow, String stepId) {
+        List<String> users = flow.steps().stream().filter(other -> other.preconditions().stream()
+                        .anyMatch(needs -> needs.preconditionType() == FlowStep.PreconditionType.STEP_COMPLETED && stepId.equals(needs.subjectKey())))
+                .map(other -> "step \"" + other.name() + "\"").collect(java.util.stream.Collectors.toCollection(ArrayList::new));
+        if (flow.triggerConfig().prerequisiteStepIds().contains(stepId)) users.add("the flow's trigger");
+        return "required by " + String.join(", ", users) + ".";
     }
 
     /** Edits the step name in place; the edit targets this flow/step by id even if the list changes meanwhile. */
@@ -1809,13 +1819,8 @@ public final class StepListPanel extends JPanel {
         if (active == null) {
             return;
         }
-        int choice = MessageDialogs.showConfirmDialog(
-                this,
-                confirmationText("Create a disabled Access Template from this step?", active, step),
-                "Convert to Access Template",
-                JOptionPane.OK_CANCEL_OPTION,
-                JOptionPane.QUESTION_MESSAGE);
-        if (choice != JOptionPane.OK_OPTION) {
+        if (!MessageDialogs.confirm(this, confirmationText("Create a disabled Access Template from this step?", active, step),
+                "Convert to Access Template", "Create template", "Do not create")) {
             return;
         }
         try {

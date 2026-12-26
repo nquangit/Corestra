@@ -403,6 +403,9 @@ public final class CorestraBootstrap {
         accessUiController.setLinkedSessionNames(authProfileId -> sessionManager.profiles().stream()
                 .filter(profile -> profile.enabled() && authProfileId.equals(profile.linkedAuthProfileId()))
                 .map(dev.nquangit.corestra.session.SessionProfile::displayName).toList());
+        accessUiController.setSessionFlowUsers(flowId -> sessionManager.profiles().stream()
+                .filter(profile -> !profile.linkedMode() && flowId.equals(profile.authConfig().mainAuthFlowId()))
+                .map(profile -> "Session profile \"" + profile.name() + "\" (login)").toList());
         // Archiving changes no Session profile: matching, lists and pickers read the flag through its Auth Profile.
         accessUiController.setArchiveListener(() -> {
             sessionManager.archiveChanged();

@@ -6,7 +6,8 @@ import dev.nquangit.corestra.http.transform.TransformGroups;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 import dev.nquangit.corestra.ui.component.FormDialogs;
 import dev.nquangit.corestra.ui.component.RowActions;
-import dev.nquangit.corestra.ui.component.Toast;
+import dev.nquangit.corestra.ui.component.ThemeChanges;
+import dev.nquangit.corestra.ui.component.UiPalette;
 import dev.nquangit.corestra.ui.component.WrappedText;
 
 import javax.swing.JLabel;
@@ -16,6 +17,7 @@ import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
+import javax.swing.ListSelectionModel;
 import javax.swing.table.AbstractTableModel;
 import java.awt.BorderLayout;
 import java.awt.Component;
@@ -34,23 +36,30 @@ public final class TransformGroupsDialog {
     private TransformGroupsDialog() {
     }
 
-    /** Opens the manager. */
+    /** Opens the groups in a dialog, for a rule's transform editor. */
     public static void show(Component parent) {
+        JPanel panel = new JPanel(new BorderLayout(0, 6));
+        panel.add(new WrappedText("Saved in this Burp project (and in Project export). Use a group in any transform "
+                + "chain with one line group:NAME; editing the group changes every rule that uses it.", 640), BorderLayout.NORTH);
+        JPanel groups = panel();
+        groups.setPreferredSize(new Dimension(660, 300));
+        panel.add(groups, BorderLayout.CENTER);
+        MessageDialogs.showMessageDialog(parent, panel, "Transform groups", JOptionPane.PLAIN_MESSAGE);
+    }
+
+    /** The project's groups as an editable table (Project > Transform groups and {@link #show}); read again whenever it is shown. */
+    public static JPanel panel() {
         Model model = new Model();
-        JTable table = EmptyHint.table(model, "No transform groups yet. Right-click > New group, or use Groups > "
-                + "Save these lines as group in a rule's transform editor.");
+        JTable table = new JTable(model);
+        table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.getColumnModel().getColumn(0).setPreferredWidth(160);
         table.getColumnModel().getColumn(1).setPreferredWidth(460);
-        RowActions.on(table)
-                .add("New group…", () -> {
-                    TransformGroup created = edit(table, "", List.of(), model.groups, -1);
-                    if (created != null) model.save(table, append(model.groups, created));
-                })
+        Runnable create = () -> model.show(edit(table, "", List.of(), -1));
+        var header = RowActions.on(table)
+                .add("New group…", create)
                 .edit(() -> {
                     int row = table.getSelectedRow();
-                    if (row < 0) return;
-                    TransformGroup edited = edit(table, model.groups.get(row).name(), model.groups.get(row).transforms(), model.groups, row);
-                    if (edited != null) model.save(table, replace(model.groups, row, edited));
+                    if (row >= 0) model.show(edit(table, model.groups.get(row).name(), model.groups.get(row).transforms(), row));
                 })
                 .item("Duplicate", () -> {
                     int row = table.getSelectedRow();
@@ -65,22 +74,22 @@ public final class TransformGroupsDialog {
                     int row = table.getSelectedRow();
                     if (row < 0) return;
                     String name = model.groups.get(row).name();
-                    if (MessageDialogs.showConfirmDialog(table, "Delete group " + name + "? Rules that use group:" + name
-                                    + " will fail until you recreate it.", "Delete transform group",
-                            JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.OK_OPTION) {
-                        List<TransformGroup> updated = new ArrayList<>(model.groups);
-                        updated.remove(row);
-                        model.save(table, updated);
-                    }
+                    if (!MessageDialogs.confirm(table, "Delete group " + name + "? Rules that use group:" + name
+                            + " will fail until you create it again.", "Delete transform group", "Delete group", "Keep")) return;
+                    List<TransformGroup> updated = new ArrayList<>(model.groups);
+                    updated.remove(row);
+                    model.save(table, updated);
                 })
-                .install();
-        JPanel panel = new JPanel(new BorderLayout(0, 6));
-        panel.add(new WrappedText("Saved in this Burp project (and in Project export). Use a group in any transform "
-                + "chain with one line group:NAME; editing the group changes every rule that uses it.", 640), BorderLayout.NORTH);
-        JScrollPane scroll = new JScrollPane(table);
-        scroll.setPreferredSize(new Dimension(660, 260));
-        panel.add(scroll, BorderLayout.CENTER);
-        MessageDialogs.showMessageDialog(parent, panel, "Transform groups", JOptionPane.PLAIN_MESSAGE);
+                .install()
+                .headerBar("Groups");
+        table.addHierarchyListener(event -> {
+            if ((event.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0 && table.isShowing()) model.reload();
+        });
+        JPanel panel = new JPanel(new BorderLayout(0, 4));
+        panel.add(header, BorderLayout.NORTH);
+        panel.add(EmptyHint.wrap(table, "No transform groups yet. A group is a chain of transforms that any rule reuses with one line.",
+                EmptyHint.action("+ New group", create)), BorderLayout.CENTER);
+        return panel;
     }
 
     /**
@@ -89,39 +98,47 @@ public final class TransformGroupsDialog {
      * @return the saved group, or null when cancelled
      */
     public static TransformGroup saveAs(Component parent, List<String> transforms) {
-        List<TransformGroup> groups = TransformGroups.all();
-        TransformGroup created = edit(parent, "", transforms, groups, -1);
-        if (created == null) return null;
-        TransformGroups.save(append(groups, created));
-        return created;
+        return edit(parent, "", transforms, -1);
     }
 
-    /** Name + chain form with validation; null when cancelled. {@code index} is the edited row, or -1. */
-    private static TransformGroup edit(Component parent, String initialName, List<String> initialTransforms,
-                                       List<TransformGroup> groups, int index) {
+    /** Name + chain form that saves the group; null when cancelled. {@code index} is the edited group, or -1. */
+    private static TransformGroup edit(Component parent, String initialName, List<String> initialTransforms, int index) {
         JTextField name = new JTextField(initialName, 24);
         JTextArea transforms = new JTextArea(String.join("\n", initialTransforms), 8, 48);
+        WrappedText problem = new WrappedText("", 440);
+        ThemeChanges.foreground(problem, () -> UiPalette.Tone.BAD.foreground());
+        problem.setVisible(false);
         JPanel form = new JPanel(new BorderLayout(0, 6));
         JPanel top = new JPanel(new BorderLayout(6, 0));
-        top.add(new JLabel("Name:"), BorderLayout.WEST);
+        top.add(new JLabel("Name"), BorderLayout.WEST);
         top.add(name, BorderLayout.CENTER);
+        JPanel bottom = new JPanel(new BorderLayout(0, 4));
+        bottom.add(ValueTransformHelp.controls(transforms), BorderLayout.NORTH);
+        bottom.add(problem, BorderLayout.CENTER);
         form.add(top, BorderLayout.NORTH);
         form.add(new JScrollPane(transforms), BorderLayout.CENTER);
-        form.add(ValueTransformHelp.controls(transforms), BorderLayout.SOUTH);
+        form.add(bottom, BorderLayout.SOUTH);
         String title = index < 0 ? "New transform group" : "Edit group " + initialName;
         while (FormDialogs.showForm(parent, form, title, "flowise.transformGroup")) {
-            String error = validate(name.getText().strip(), RuleEditorDialog.transformLines(transforms.getText()), groups, index);
+            String chosen = name.getText().strip();
+            List<String> lines = RuleEditorDialog.transformLines(transforms.getText());
+            List<TransformGroup> groups = new ArrayList<>(TransformGroups.all());
+            String error = validate(chosen, lines, groups, index);
             if (error == null) {
-                String chosen = name.getText().strip();
-                if (index >= 0 && !groups.get(index).name().equalsIgnoreCase(chosen)
-                        && MessageDialogs.showConfirmDialog(parent, "Rules refer to groups by name. Rules using group:"
-                                + groups.get(index).name() + " will fail until you update them. Rename anyway?",
-                        "Rename group", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) {
-                    continue;
+                if (index >= 0 && !initialName.equalsIgnoreCase(chosen) && !MessageDialogs.confirm(parent,
+                        "Rules refer to groups by name. Rules using group:" + initialName + " will fail until you update them.",
+                        "Rename group", "Rename to " + chosen, "Keep editing")) continue;
+                TransformGroup group = new TransformGroup(chosen, lines);
+                if (index < 0) groups.add(group); else groups.set(index, group);
+                try {
+                    TransformGroups.save(groups);
+                    return group;
+                } catch (RuntimeException refused) {
+                    error = "Not saved: " + refused.getMessage();
                 }
-                return new TransformGroup(chosen, RuleEditorDialog.transformLines(transforms.getText()));
             }
-            MessageDialogs.showMessageDialog(parent, error, title, JOptionPane.ERROR_MESSAGE);
+            problem.setText(error); // the form opens again with what was typed
+            problem.setVisible(true);
         }
         return null;
     }
@@ -154,31 +171,26 @@ public final class TransformGroupsDialog {
         return String.join("  →  ", transforms);
     }
 
-    private static List<TransformGroup> append(List<TransformGroup> groups, TransformGroup group) {
-        List<TransformGroup> updated = new ArrayList<>(groups);
-        updated.add(group);
-        return updated;
-    }
-
-    private static List<TransformGroup> replace(List<TransformGroup> groups, int index, TransformGroup group) {
-        List<TransformGroup> updated = new ArrayList<>(groups);
-        updated.set(index, group);
-        return updated;
-    }
-
     private static final class Model extends AbstractTableModel {
         private List<TransformGroup> groups = TransformGroups.all();
+
+        void reload() {
+            groups = TransformGroups.all();
+            fireTableDataChanged();
+        }
+
+        /** Shows the groups again when the form saved one. */
+        void show(TransformGroup saved) {
+            if (saved != null) reload();
+        }
 
         void save(Component anchor, List<TransformGroup> updated) {
             try {
                 TransformGroups.save(updated);
-            } catch (IllegalArgumentException exception) {
-                MessageDialogs.showMessageDialog(anchor, exception.getMessage(), "Transform groups", JOptionPane.ERROR_MESSAGE);
-                return;
+            } catch (RuntimeException refused) {
+                MessageDialogs.showMessageDialog(anchor, "Not saved: " + refused.getMessage(), "Transform groups", JOptionPane.ERROR_MESSAGE);
             }
-            groups = TransformGroups.all();
-            fireTableDataChanged();
-            Toast.show(anchor, "Saved transform groups");
+            reload();
         }
 
         @Override public int getRowCount() { return groups.size(); }

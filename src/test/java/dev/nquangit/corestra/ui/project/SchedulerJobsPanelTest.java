@@ -46,6 +46,22 @@ class SchedulerJobsPanelTest {
     }
 
     @Test
+    void aFailedReadSaysWhy() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            SchedulerJobsPanel panel = new SchedulerJobsPanel(() -> { throw new IllegalStateException("closed"); }, List::of);
+            JPanel host = new JPanel();
+            host.add(panel);
+            try {
+                host.addNotify();
+                assertEquals("Scheduler status unavailable: closed", panel.summary.getText());
+            } finally {
+                panel.close();
+                host.removeNotify();
+            }
+        });
+    }
+
+    @Test
     void rendersCountdownAndKeepsLastOutcomeSeparateFromCurrentStatus() {
         SchedulerJobsPanel.JobsTableModel model = new SchedulerJobsPanel.JobsTableModel();
         model.update(snapshot(), List.of());

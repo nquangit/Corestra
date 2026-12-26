@@ -43,6 +43,35 @@ class ResponseExtractionDialogTest {
         } finally { SwingUtilities.invokeAndWait(() -> { JDialog dialog = dialog(); if (dialog != null) dialog.dispose(); }); }
     }
 
+    @Test void closingAsksOnceSomethingWasPickedAndSaysWhatIsMissing() throws Exception {
+        Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+        var response = new HttpMessageSnapshot("HTTP/1.1 200 OK", List.of("Content-Type: application/json"), "{\"id\":7}");
+        JDialog[] active = new JDialog[1];
+        try {
+            SwingUtilities.invokeLater(() -> ResponseExtractionDialog.open(new JPanel(), response, List.of(), rules -> { }));
+            await(() -> { active[0] = dialog(); return active[0] != null && find(active[0], JTable.class).getRowCount() > 0; });
+            SwingUtilities.invokeAndWait(() -> {
+                button(active[0], "Apply selected").doClick(); // nothing ticked: said in the dialog, which stays
+                assertTrue(active[0].isShowing());
+                find(active[0], JTable.class).setValueAt(true, 0, 0);
+            });
+            for (String answer : List.of("Keep editing", "Discard")) {
+                SwingUtilities.invokeLater(() -> active[0].dispatchEvent(new java.awt.event.WindowEvent(active[0], java.awt.event.WindowEvent.WINDOW_CLOSING)));
+                await(() -> question(active[0]) != null);
+                SwingUtilities.invokeAndWait(() -> button(question(active[0]), answer).doClick());
+                await(() -> question(active[0]) == null);
+                boolean[] open = {false};
+                SwingUtilities.invokeAndWait(() -> open[0] = active[0].isShowing());
+                assertEquals(answer.equals("Keep editing"), open[0], answer);
+            }
+        } finally { SwingUtilities.invokeAndWait(() -> { for (Window w : Window.getWindows()) if (w instanceof JDialog) w.dispose(); }); }
+    }
+
+    private static JDialog question(JDialog asked) {
+        for (Window w : Window.getWindows()) if (w instanceof JDialog d && d.isShowing() && d != asked) return d;
+        return null;
+    }
+
     private static JDialog dialog() {
         for (Window w : Window.getWindows()) if (w instanceof JDialog d && d.isShowing() && d.getTitle().equals("Auto extract — response only")) return d;
         return null;

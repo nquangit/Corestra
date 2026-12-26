@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.http.transform.TransformGroup;
 import dev.nquangit.corestra.http.transform.TransformGroups;
@@ -7,7 +8,6 @@ import dev.nquangit.corestra.http.transform.ValueTransformResult;
 import dev.nquangit.corestra.http.transform.ValueTransformService;
 import dev.nquangit.corestra.ui.component.Toast;
 
-import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
@@ -78,8 +78,8 @@ final class ValueTransformHelp {
 
     static JPanel controls(JTextArea transforms) {
         JPanel panel = new JPanel(new dev.nquangit.corestra.ui.component.WrapLayout(dev.nquangit.corestra.ui.component.WrapLayout.LEFT, 4, 2));
-        JButton help = new JButton("Syntax & test…");
-        JButton bearer = new JButton("Add Bearer prefix");
+        JButton help = StyledButton.neutral("Syntax & test…");
+        JButton bearer = StyledButton.neutral("Add Bearer prefix");
         help.addActionListener(event -> showTester(transforms));
         bearer.setToolTipText("Append prefix:Bearer with its required trailing space");
         bearer.addActionListener(event -> {
@@ -87,7 +87,7 @@ final class ValueTransformHelp {
             transforms.append((text.isEmpty() || text.endsWith("\n") ? "" : "\n") + "prefix:Bearer ");
             transforms.requestFocusInWindow();
         });
-        JButton groups = new JButton("Groups ▾");
+        JButton groups = StyledButton.neutral("Groups ▾");
         groups.setToolTipText("Reuse transform chains saved in this project");
         groups.addActionListener(event -> groupsMenu(transforms).show(groups, 0, groups.getHeight()));
         panel.add(help);
@@ -100,12 +100,10 @@ final class ValueTransformHelp {
     static JPopupMenu groupsMenu(JTextArea transforms) {
         JPopupMenu menu = new JPopupMenu();
         JMenuItem save = new JMenuItem("Save these lines as group…");
+        List<String> lines = RuleEditorDialog.transformLines(transforms.getText());
+        save.setEnabled(!lines.isEmpty());
+        if (lines.isEmpty()) save.setToolTipText("Write the transforms first, then save them as a group");
         save.addActionListener(event -> {
-            List<String> lines = RuleEditorDialog.transformLines(transforms.getText());
-            if (lines.isEmpty()) {
-                Toast.show(transforms, "Write the transforms first, then save them as a group");
-                return;
-            }
             TransformGroup saved = TransformGroupsDialog.saveAs(transforms, lines);
             if (saved != null) {
                 transforms.setText(TransformGroups.reference(saved.name()));
@@ -147,7 +145,7 @@ final class ValueTransformHelp {
         JLabel status = new JLabel("Tests the current chain on this sample only.");
         JComboBox<String> inputType = new JComboBox<>(new String[]{"Text", "Raw bytes (hex)"});
         inputType.setToolTipText("For raw bytes enter hexadecimal, for example 89 50 4e 47 00 ff");
-        JButton test = new JButton("Test current transforms");
+        JButton test = StyledButton.neutral("Test current transforms");
         test.addActionListener(event -> {
             ValueTransformResult result;
             try {
@@ -170,7 +168,7 @@ final class ValueTransformHelp {
         values.add(outputPane);
         JPanel actions = new JPanel(new BorderLayout(4, 4));
         JPanel testControls = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
-        testControls.add(new JLabel("Sample type:"));
+        testControls.add(new JLabel("Sample type"));
         testControls.add(inputType);
         testControls.add(test);
         actions.add(testControls, BorderLayout.NORTH);

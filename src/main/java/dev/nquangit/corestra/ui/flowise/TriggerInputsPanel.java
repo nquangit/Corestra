@@ -1,5 +1,7 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import dev.nquangit.corestra.ui.component.StyledButton;
+import dev.nquangit.corestra.ui.component.FormDialogs;
 import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.access.workspace.AccessWorkspace;
@@ -28,8 +30,8 @@ final class TriggerInputsPanel extends JPanel {
     private final JComboBox<Choice> auth = new JComboBox<>();
     private final JComboBox<Choice> data = new JComboBox<>();
     private final JLabel status = new JLabel();
-    private final JButton analyze = new JButton("Check inputs…");
-    private final JButton targetRules = new JButton("Target inject rules…");
+    private final JButton analyze = StyledButton.neutral("Check inputs…");
+    private final JButton targetRules = StyledButton.neutral("Target inject rules…");
     private List<String> exclusions = List.of();
     private final TriggerInputService inputs;
     private FlowDefinition flow;
@@ -53,9 +55,9 @@ final class TriggerInputsPanel extends JPanel {
         data.setToolTipText("Optional source of data.* values. Its owner does not select or change the actor/session.");
         // Auth, Data and the actions on their own rows: fits the ~450 px Flowise left column.
         JPanel authRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 0));
-        authRow.add(new JLabel("Auth Profile:")); authRow.add(auth);
+        authRow.add(new JLabel("Auth Profile")); authRow.add(auth);
         JPanel dataRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 0));
-        dataRow.add(new JLabel("Data Profile:")); dataRow.add(data);
+        dataRow.add(new JLabel("Data Profile")); dataRow.add(data);
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 0));
         actions.add(analyze); actions.add(targetRules);
         JPanel selectors = new JPanel(new java.awt.GridLayout(3, 1, 0, 3));
@@ -167,7 +169,7 @@ final class TriggerInputsPanel extends JPanel {
             @Override public Class<?> getColumnClass(int column) { return column == 0 ? Boolean.class : String.class; }
         };
         for (var rule : rules) model.addRow(new Object[]{!exclusions.contains(rule.id()),
-                rule.name() + (rule.enabled() ? "" : " [disabled]"), rule.target() + " / " + rule.targetSelector(),
+                rule.name() + (rule.enabled() ? "" : " [disabled]"), EnumLabels.label(rule.target()) + " · " + rule.targetSelector(),
                 rule.valueSourceType() == dev.nquangit.corestra.flow.rule.InjectRule.ValueSourceType.VARIABLE
                         ? rule.valueSourceKey() : EnumLabels.label(rule.valueSourceType())});
         JTable table = new JTable(model);
@@ -176,14 +178,12 @@ final class TriggerInputsPanel extends JPanel {
                 "Uncheck rules that would overwrite the value being tested by Scanner/Intruder.\n"
                 + "Only this live target changes. Prerequisites, downstream steps, Auth Provider and the saved rules are unchanged.\n"
                 + "Disabled rules stay disabled. Saving also clears references to rules that have been deleted.", table, 820);
-        if (MessageDialogs.showConfirmDialog(this, content, "Auto-trigger target inject rules",
-                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) return;
+        if (!FormDialogs.showForm(this, content, "Auto-trigger target inject rules")) return;
         if (flow == null || step == null || !flow.id().equals(flowId) || !step.id().equals(stepId)
                 || !step.injectRules().equals(rules)) {
             MessageDialogs.showMessageDialog(this, "The selected flow or its rules changed. Reopen Target inject rules to review the current configuration.");
             return;
         }
-        if (table.isEditing()) table.getCellEditor().stopCellEditing();
         java.util.ArrayList<String> skipped = new java.util.ArrayList<>();
         for (int row = 0; row < rules.size(); row++) if (!Boolean.TRUE.equals(model.getValueAt(row, 0))) skipped.add(rules.get(row).id());
         exclusions = List.copyOf(skipped);
@@ -223,7 +223,7 @@ final class TriggerInputsPanel extends JPanel {
         for (int i = 0; i < combo.getItemCount(); i++) {
             if (combo.getItemAt(i).id().equals(id)) { combo.setSelectedIndex(i); return; }
         }
-        Choice missing = new Choice(id, "[missing] " + id);
+        Choice missing = new Choice(id, "(deleted profile)");
         combo.addItem(missing); combo.setSelectedItem(missing);
     }
 

@@ -1,6 +1,11 @@
 package dev.nquangit.corestra.ui.project;
 
 import dev.nquangit.corestra.diagnostics.CorestraLog;
+import dev.nquangit.corestra.ui.component.SegmentedControl;
+import dev.nquangit.corestra.ui.component.UnsavedChanges;
+import dev.nquangit.corestra.ui.component.UiPalette;
+import dev.nquangit.corestra.ui.component.ThemeChanges;
+import dev.nquangit.corestra.ui.component.ShrinkingGridBagLayout;
 import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.access.repository.InMemoryAccessRepository;
@@ -25,24 +30,19 @@ import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.flowise.FlowWorkspaceController;
 import dev.nquangit.corestra.watch.WatchRepository;
 
-import javax.swing.ButtonGroup;
 import javax.swing.JFileChooser;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
-import javax.swing.JRadioButton;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
-import javax.swing.UIManager;
 import javax.swing.filechooser.FileNameExtensionFilter;
 import java.awt.BorderLayout;
 import java.awt.FlowLayout;
-import java.awt.Font;
 import java.awt.GridBagConstraints;
-import java.awt.GridBagLayout;
 import java.awt.GridLayout;
 import java.awt.Insets;
 import java.awt.event.FocusAdapter;
@@ -90,8 +90,9 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
     private final JLabel timestampsLabel = new JLabel(" ");
     private final JLabel statsLabel      = new JLabel(" ");
     private final JLabel storageUsageLabel = new JLabel(" ");
-    private final JRadioButton standardSendRadio = new JRadioButton("Standard");
-    private final JRadioButton proxyPipelineRadio = new JRadioButton("Proxy Pipeline");
+    private final SegmentedControl<HttpSendMode> sendMode = new SegmentedControl<HttpSendMode>()
+            .addSegment(HttpSendMode.STANDARD, "Standard", "Sent by Burp itself; not in Proxy history")
+            .addSegment(HttpSendMode.PROXY_PIPELINE, "Proxy Pipeline", "Sent through the Proxy listener below, so Proxy history and other extensions see it");
     private final javax.swing.JCheckBox organizerLogBox = new dev.nquangit.corestra.ui.component.SwitchBox(
             "Copy requests sent by Flowise and Manual Testing runs to Burp Organizer");
     // Per-host request throttle of Access runs, races and Manual Testing sends (0 = off).
@@ -99,8 +100,10 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
             new javax.swing.SpinnerNumberModel(0, 0, dev.nquangit.corestra.http.ThrottleLimits.MAX_CONCURRENT, 1));
     private final javax.swing.JSpinner throttleDelay = new javax.swing.JSpinner(new javax.swing.SpinnerNumberModel(
             0, 0, (int) dev.nquangit.corestra.http.ThrottleLimits.MAX_DELAY_MILLIS, 50));
-    private final JTextField proxyHostField = new JTextField();
-    private final JTextField proxyPortField = new JTextField();
+    final JTextField proxyHostField = new JTextField();
+    final JTextField proxyPortField = new JTextField();
+    final JLabel proxyProblem = problemLine();
+    private final JLabel throttleProblem = problemLine();
     private boolean refreshingSettingsControls;
     private ProfileVariablesPage profileVariablesPage;
     private Runnable variablesChanged = () -> { };
@@ -257,7 +260,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
                 }), false);
         sidebar.addPage(PROJECT_GROUP, "Import / Export", "Move projects and flows between Burp projects", buildTransferSection(), false);
         sidebar.addPage(PROJECT_GROUP, "Transform groups", "Named transform chains reused in any rule with group:NAME",
-                buildTransformGroupsSection(), true);
+                dev.nquangit.corestra.ui.flowise.TransformGroupsDialog.panel(), true);
         if (schedulerJobsPanel != null) {
             sidebar.addPage(PROJECT_GROUP, "Scheduler", "Session Handler re-authentication jobs (live view)", schedulerJobsPanel, true);
         }
@@ -291,67 +294,86 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
     }
 
     private JPanel buildFormSection() {
-        JPanel form = new JPanel(new GridBagLayout());
-
-        GridBagConstraints lc = new GridBagConstraints();
-        lc.anchor = GridBagConstraints.WEST;
-        lc.insets = new Insets(3, 8, 3, 8);
-
-        GridBagConstraints fc = new GridBagConstraints();
-        fc.fill    = GridBagConstraints.HORIZONTAL;
-        fc.weightx = 1;
-        fc.insets  = new Insets(3, 0, 3, 8);
-
         noteArea.setRows(2);
         noteArea.setLineWrap(true);
         noteArea.setWrapStyleWord(true);
         noteArea.setFont(nameField.getFont());
-
-        lc.gridy = 0; fc.gridy = 0;
-        lc.gridx = 0; form.add(new JLabel("Name:"), lc);
-        fc.gridx = 1; form.add(nameField, fc);
-        lc.gridx = 2; form.add(new JLabel("Owner:"), lc);
-        fc.gridx = 3; form.add(ownerField, fc);
-
-        lc.gridy = 1; fc.gridy = 1; fc.gridwidth = 3;
-        lc.gridx = 0; form.add(new JLabel("Description:"), lc);
-        fc.gridx = 1; form.add(descField, fc);
-
-        lc.gridy = 2; fc.gridy = 2;
-        lc.anchor = GridBagConstraints.NORTHWEST;
-        lc.gridx = 0; form.add(new JLabel("Note:"), lc);
-        fc.gridx = 1; fc.fill = GridBagConstraints.BOTH; fc.weighty = 1;
-        form.add(new JScrollPane(noteArea), fc);
-
+        JPanel form = new JPanel(new ShrinkingGridBagLayout());
+        formRow(form, 0, "Name", nameField);
+        formRow(form, 1, "Owner", ownerField);
+        formRow(form, 2, "Description", descField);
+        formRow(form, 3, "Note", new JScrollPane(noteArea));
         JPanel info = new JPanel(new GridLayout(0, 1, 0, 2));
         info.add(timestampsLabel);
         info.add(statsLabel);
-        fc.gridy = 3; fc.gridx = 1; fc.weighty = 0; fc.fill = GridBagConstraints.HORIZONTAL;
-        form.add(info, fc);
+        formRow(form, 4, "", info);
         return form;
     }
 
+    /** One row: a 128 px label column and a field up to 480 px wide; the note takes the height left. */
+    private static void formRow(JPanel form, int row, String label, JComponent field) {
+        GridBagConstraints c = new GridBagConstraints();
+        c.gridy = row;
+        c.anchor = GridBagConstraints.NORTHWEST;
+        c.insets = new Insets(6, 0, 3, 8);
+        JLabel name = new JLabel(label);
+        name.setLabelFor(field);
+        name.setPreferredSize(new java.awt.Dimension(128, name.getPreferredSize().height));
+        form.add(name, c);
+        JPanel holder = new JPanel(new BorderLayout()) {
+            @Override public java.awt.Dimension getPreferredSize() {
+                return new java.awt.Dimension(480, super.getPreferredSize().height);
+            }
+        };
+        holder.add(field);
+        c.gridx = 1;
+        c.weightx = 1;
+        c.insets = new Insets(3, 0, 3, 8);
+        if (field instanceof JScrollPane) {
+            c.weighty = 1;
+            c.fill = GridBagConstraints.VERTICAL;
+        }
+        form.add(holder, c);
+    }
+
     private JPanel buildSettingsSection() {
-        ButtonGroup sendModeGroup = new ButtonGroup();
-        sendModeGroup.add(standardSendRadio);
-        sendModeGroup.add(proxyPipelineRadio);
         proxyHostField.setColumns(12);
         proxyPortField.setColumns(5);
-        proxyHostField.setToolTipText("Listener used by any Proxy Pipeline request, including per-request overrides.");
-        proxyPortField.setToolTipText("Listener port used by any Proxy Pipeline request, including per-request overrides.");
-
         JPanel mode = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-        mode.add(standardSendRadio);
-        mode.add(proxyPipelineRadio);
+        mode.add(sendMode);
         JPanel proxy = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-        proxy.add(new JLabel("Proxy host:"));
+        proxy.add(new JLabel("Proxy host"));
         proxy.add(proxyHostField);
-        proxy.add(new JLabel("Port:"));
+        proxy.add(new JLabel("Port"));
         proxy.add(proxyPortField);
-        JPanel section = new JPanel(new GridLayout(0, 1, 0, 4));
-        section.add(mode);
-        section.add(proxy);
-        return section;
+        proxy.add(muted("Also used by flows and steps set to Proxy while this is Standard"));
+        proxyProblem.setVisible(false);
+        return column(mode, proxy, proxyProblem);
+    }
+
+    private static JPanel column(JComponent... rows) {
+        JPanel column = new JPanel();
+        column.setLayout(new javax.swing.BoxLayout(column, javax.swing.BoxLayout.Y_AXIS));
+        for (JComponent row : rows) {
+            row.setAlignmentX(LEFT_ALIGNMENT);
+            column.add(row);
+            column.add(javax.swing.Box.createVerticalStrut(4));
+        }
+        return column;
+    }
+
+    private static JLabel muted(String text) {
+        JLabel label = new JLabel(text);
+        ThemeChanges.foreground(label, UiPalette::muted);
+        return label;
+    }
+
+    /** The red line under the row it is about. */
+    private static JLabel problemLine() {
+        JLabel line = new JLabel(" ");
+        line.setBorder(javax.swing.BorderFactory.createEmptyBorder(0, 6, 0, 0));
+        ThemeChanges.foreground(line, () -> UiPalette.Tone.BAD.foreground());
+        return line;
     }
 
     private JPanel buildOrganizerSection() {
@@ -380,14 +402,29 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
                     "Request throttle", "Request throttle set: " + limits.describe(), "");
             touchProject();
         };
-        throttleConcurrent.addChangeListener(save);
-        throttleDelay.addChangeListener(save);
+        for (javax.swing.JSpinner spinner : List.of(throttleConcurrent, throttleDelay)) {
+            spinner.addChangeListener(save);
+            var typed = ((javax.swing.JSpinner.DefaultEditor) spinner.getEditor()).getTextField();
+            typed.setFocusLostBehavior(javax.swing.JFormattedTextField.COMMIT); // the default drops an unfinished number
+            // Later: the field takes its value after the focus listeners ran.
+            typed.addFocusListener(onFocusLost(() -> javax.swing.SwingUtilities.invokeLater(this::showThrottleProblem)));
+            typed.addActionListener(event -> javax.swing.SwingUtilities.invokeLater(this::showThrottleProblem));
+        }
+        throttleProblem.setVisible(false);
         JPanel section = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         section.add(new JLabel("Max concurrent requests per host"));
         section.add(throttleConcurrent);
         section.add(new JLabel("Minimum delay between requests (ms)"));
         section.add(throttleDelay);
-        return section;
+        return column(section, throttleProblem);
+    }
+
+    private void showThrottleProblem() {
+        boolean delay = UnsavedChanges.typing(throttleDelay), bad = delay || UnsavedChanges.typing(throttleConcurrent);
+        if (bad) throttleProblem.setText("Not saved: enter a whole number from 0 to " + (delay
+                ? dev.nquangit.corestra.http.ThrottleLimits.MAX_DELAY_MILLIS + " ms"
+                : dev.nquangit.corestra.http.ThrottleLimits.MAX_CONCURRENT + " requests"));
+        throttleProblem.setVisible(bad);
     }
 
     private JPanel buildTransferSection() {
@@ -421,63 +458,6 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
         section.add(flows);
         section.add(undo);
         section.add(status);
-        return section;
-    }
-
-    /**
-     * The project's groups as a table. Creating uses the shared group form; editing and duplicating open the full manager
-     * ({@code TransformGroupsDialog}, owned by Flowise); the table re-reads the groups whenever it is shown or changed here.
-     */
-    private JPanel buildTransformGroupsSection() {
-        javax.swing.table.DefaultTableModel model = new javax.swing.table.DefaultTableModel(new Object[]{"Name", "Transforms"}, 0) {
-            @Override public boolean isCellEditable(int row, int column) { return false; }
-        };
-        javax.swing.JTable table = new javax.swing.JTable(model);
-        table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        table.getColumnModel().getColumn(0).setPreferredWidth(160);
-        table.getColumnModel().getColumn(1).setPreferredWidth(460);
-        Runnable reload = () -> {
-            model.setRowCount(0);
-            for (var group : dev.nquangit.corestra.http.transform.TransformGroups.all())
-                model.addRow(new Object[]{group.name(), String.join("  →  ", group.transforms())});
-        };
-        Runnable create = () -> { dev.nquangit.corestra.ui.flowise.TransformGroupsDialog.saveAs(table, List.of()); reload.run(); };
-        Runnable manage = () -> { dev.nquangit.corestra.ui.flowise.TransformGroupsDialog.show(table); reload.run(); };
-        var header = dev.nquangit.corestra.ui.component.RowActions.on(table)
-                .add("New group…", create)
-                .edit("Edit in manager…", manage)
-                .copy("Copy reference", row -> dev.nquangit.corestra.http.transform.TransformGroups.reference((String) model.getValueAt(row, 0)))
-                .remove(() -> {
-                    int row = table.getSelectedRow();
-                    if (row < 0) return;
-                    String name = (String) model.getValueAt(row, 0);
-                    if (MessageDialogs.showConfirmDialog(table, "Delete group " + name + "? Rules that use group:" + name
-                            + " will fail until you recreate it.", "Delete transform group",
-                            JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.OK_OPTION) return;
-                    List<dev.nquangit.corestra.http.transform.TransformGroup> updated =
-                            new ArrayList<>(dev.nquangit.corestra.http.transform.TransformGroups.all());
-                    updated.removeIf(group -> group.name().equals(name));
-                    try {
-                        dev.nquangit.corestra.http.transform.TransformGroups.save(updated);
-                    } catch (IllegalArgumentException exception) {
-                        MessageDialogs.showMessageDialog(table, exception.getMessage(), "Transform groups", JOptionPane.ERROR_MESSAGE);
-                    }
-                    reload.run();
-                })
-                .install()
-                .headerBar("Groups");
-        StyledButton manager = StyledButton.neutral("Open manager…");
-        manager.setToolTipText("Edit, duplicate and rename groups");
-        manager.addActionListener(e -> manage.run());
-        header.addTrailing(manager);
-        table.addHierarchyListener(event -> {
-            if ((event.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0 && table.isShowing()) reload.run();
-        });
-        reload.run();
-        JPanel section = new JPanel(new BorderLayout(0, 4));
-        section.add(header, BorderLayout.NORTH);
-        section.add(dev.nquangit.corestra.ui.component.EmptyHint.wrap(table, "No transform groups yet.",
-                dev.nquangit.corestra.ui.component.EmptyHint.action("+ New group", create)), BorderLayout.CENTER);
         return section;
     }
 
@@ -529,7 +509,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
             }
         });
         return dev.nquangit.corestra.ui.component.EmptyHint.wrap(recoveredTable,
-                "Nothing was moved aside. Right-click a row to restore, export or delete it.");
+                "Nothing was moved aside: Corestra could read all its data.");
     }
 
     /** Recovered documents and the undo point are read with the storage size, off the EDT (the snapshot can be large). */
@@ -576,17 +556,15 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
     }
 
     private void deleteRecovered(ProjectDataMaintenanceService.RecoveredDocument document) {
-        if (MessageDialogs.showConfirmDialog(this, "Delete this copy of " + document.what() + "? It cannot be recovered.",
-                "Delete recovered data", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.OK_OPTION) return;
+        if (!MessageDialogs.confirm(this, "Delete this copy of " + document.what() + "? It cannot be recovered.",
+                "Delete recovered data", "Delete copy", "Keep")) return;
         dataMaintenanceService.deleteRecovered(document);
         refreshRecovered();
         refreshProjectDataUsage();
     }
 
     private void styleSecondary(JLabel lbl) {
-        Font base = UIManager.getFont("Label.font");
-        if (base != null) lbl.setFont(base.deriveFont(base.getSize2D() - 0.5f));
-        lbl.setForeground(UIManager.getColor("Label.disabledForeground"));
+        ThemeChanges.foreground(lbl, UiPalette::muted);
     }
 
     // ── Listeners ─────────────────────────────────────────────────────────────
@@ -603,8 +581,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
 
         noteArea.addFocusListener(onFocusLost(() -> saveField(currentMeta.withNote(noteArea.getText()))));
 
-        standardSendRadio.addActionListener(e -> saveSettingsFromControls());
-        proxyPipelineRadio.addActionListener(e -> saveSettingsFromControls());
+        sendMode.addChangeListener(mode -> saveSettingsFromControls());
         proxyHostField.addActionListener(e -> saveSettingsFromControls());
         proxyHostField.addFocusListener(onFocusLost(this::saveSettingsFromControls));
         proxyPortField.addActionListener(e -> saveSettingsFromControls());
@@ -612,6 +589,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
     }
 
     private void saveField(ProjectMetadata updated) {
+        if (updated.equals(currentMeta)) return; // leaving a field is not an update
         currentMeta = updated.withUpdatedAtEpochMillis(System.currentTimeMillis());
         metadataRepo.save(currentMeta);
         refreshTimestamps();
@@ -621,28 +599,26 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
         if (refreshingSettingsControls) {
             return;
         }
-        int proxyPort;
-        try {
-            proxyPort = Integer.parseInt(proxyPortField.getText().strip());
-            if (proxyPort < 1 || proxyPort > 65535) {
-                throw new NumberFormatException("out of range");
-            }
-        } catch (NumberFormatException exception) {
-            MessageDialogs.showMessageDialog(this, "Proxy port must be a number from 1 to 65535.",
-                    "Invalid Project Settings", JOptionPane.ERROR_MESSAGE);
-            refreshSettingsControls();
-            return;
-        }
-
+        String typedPort = proxyPortField.getText().strip();
+        boolean validPort = typedPort.matches("[0-9]{1,5}") && Integer.parseInt(typedPort) >= 1 && Integer.parseInt(typedPort) <= 65535;
         // Start from the stored settings so sections edited elsewhere (session selection, global
         // retry) are preserved.
-        currentSettings = settingsRepo.load()
-                .withSendMode(proxyPipelineRadio.isSelected() ? HttpSendMode.PROXY_PIPELINE : HttpSendMode.STANDARD)
+        ProjectSettings stored = settingsRepo.load();
+        currentSettings = stored
+                .withSendMode(sendMode.getSelected())
                 .withProxyHost(proxyHostField.getText())
-                .withProxyPort(proxyPort);
-        settingsRepo.save(currentSettings);
-        touchProject();
+                .withProxyPort(validPort ? Integer.parseInt(typedPort) : stored.proxyPort());
+        if (!currentSettings.equals(stored)) {
+            settingsRepo.save(currentSettings);
+            touchProject();
+        }
         refreshSettingsControls();
+        if (!validPort) {
+            proxyPortField.setText(typedPort); // what was typed stays, marked
+            proxyProblem.setText("Port must be a whole number from 1 to 65535. Requests still use " + currentSettings.proxyPort() + ".");
+        }
+        proxyPortField.putClientProperty("JComponent.outline", validPort ? null : "error");
+        proxyProblem.setVisible(!validPort);
     }
 
     private void touchProject() {
@@ -673,17 +649,13 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
     private void refreshSettingsControls() {
         refreshingSettingsControls = true;
         try {
-            standardSendRadio.setSelected(currentSettings.sendMode() == HttpSendMode.STANDARD);
-            proxyPipelineRadio.setSelected(currentSettings.sendMode() == HttpSendMode.PROXY_PIPELINE);
+            sendMode.setSelected(currentSettings.sendMode());
             organizerLogBox.setSelected(currentSettings.organizerLog());
             profileVariablesPage.reload();
             throttleConcurrent.setValue(currentSettings.throttle().maxConcurrent());
             throttleDelay.setValue((int) currentSettings.throttle().minDelayMillis());
             proxyHostField.setText(currentSettings.proxyHost());
             proxyPortField.setText(Integer.toString(currentSettings.proxyPort()));
-            // Requests may opt into Proxy Pipeline even when the project default is Standard.
-            proxyHostField.setEnabled(true);
-            proxyPortField.setEnabled(true);
         } finally {
             refreshingSettingsControls = false;
         }
@@ -786,10 +758,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
                 + "This removes flows, Authentication and Access Testing configuration/results/evidence, Session Handler profiles/state, "
                 + "project metadata, settings, and recovery quarantine data.\n"
                 + "Export anything you need before continuing.";
-        int choice = MessageDialogs.showConfirmDialog(
-                this, message, "Clean Corestra Project Data",
-                JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE);
-        if (choice != JOptionPane.OK_OPTION) {
+        if (!MessageDialogs.confirm(this, message, "Clean Corestra Project Data", "Delete all Corestra data", "Keep")) {
             setBusy(null);
             refreshProjectDataUsage();
             return;
@@ -1147,9 +1116,9 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
                 return;
             }
             String sections = String.join(", ", point.get().sections().stream().map(ProjectSection::label).toList());
-            if (MessageDialogs.showConfirmDialog(this, "Put back " + sections + " as they were before the import of "
+            if (!MessageDialogs.confirm(this, "Put back " + sections + " as they were before the import of "
                             + DATE_FORMAT.format(new Date(point.get().atMillis())) + "? Changes made since then in those sections are lost.",
-                    "Undo last import", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.OK_OPTION) return;
+                    "Undo last import", "Put back", "Keep current data")) return;
             transfer("Putting back " + sections + "…", "", () -> {
                 importService.undo(workspace, undoStore);
                 return null;

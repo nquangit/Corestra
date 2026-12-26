@@ -14,7 +14,6 @@ import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JCheckBox;
 import javax.swing.JLabel;
-import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import java.awt.BorderLayout;
 import java.awt.Color;
@@ -46,8 +45,8 @@ public final class StepTargetPanel extends JPanel {
     private final JPanel formHost = new JPanel(new BorderLayout());
     TargetRuleForm form;
     /** Asks before an enabled override is removed; replaced in tests. */
-    Predicate<String> confirm = message -> MessageDialogs.showConfirmDialog(this, message, "Use flow target",
-            JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.OK_OPTION;
+    Predicate<String> confirm = message -> MessageDialogs.confirm(this, message, "Use flow target",
+            "Use flow target", "Keep override");
     private boolean refreshing;
     private String displayedFlowId;
     private String displayedStepId;

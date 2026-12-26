@@ -7,6 +7,7 @@ import dev.nquangit.corestra.flow.rule.ExtractRule;
 import dev.nquangit.corestra.http.extract.HttpMessageSnapshot;
 import dev.nquangit.corestra.http.extract.ResponseExtractionSuggestionService;
 import dev.nquangit.corestra.ui.component.StyledButton;
+import dev.nquangit.corestra.ui.component.UiPalette;
 import dev.nquangit.corestra.ui.component.WrappedText;
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
@@ -44,7 +45,7 @@ public final class ResponseExtractionDialog {
     public static void open(Component parent, Supplier<HttpMessageSnapshot> response, List<ExtractRule> existing,
                             Consumer<List<ExtractRule>> apply) {
         JDialog dialog = new JDialog(SwingUtilities.getWindowAncestor(parent), "Auto extract — response only", Dialog.ModalityType.APPLICATION_MODAL);
-        dialog.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
+        dialog.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
         DefaultTableModel model = new DefaultTableModel(new String[]{"Use", "Type", "Selector", "Sample value", "Variable (editable)"}, 0) {
             @Override public Class<?> getColumnClass(int column) { return column == 0 ? Boolean.class : String.class; }
             @Override public boolean isCellEditable(int row, int column) { return column == 0 || column == 4; }
@@ -73,11 +74,22 @@ public final class ResponseExtractionDialog {
         var all = StyledButton.neutral("Select all"); var none = StyledButton.neutral("Clear selection");
         all.addActionListener(e -> { for (int row = 0; row < model.getRowCount(); row++) model.setValueAt(true, row, 0); });
         none.addActionListener(e -> { for (int row = 0; row < model.getRowCount(); row++) model.setValueAt(false, row, 0); });
-        var save = StyledButton.primary("Apply selected"); save.setEnabled(false);
-        var cancel = StyledButton.neutral("Cancel"); cancel.addActionListener(e -> dialog.dispose());
+        var save = StyledButton.primary("Apply selected"); save.setEnabled(false); save.setToolTipText("Waiting for the analysis");
+        JLabel problem = new JLabel(" ") {
+            @Override public Color getForeground() { return UiPalette.Tone.BAD.foreground(); }
+        };
+        footer.add(problem, BorderLayout.NORTH);
+        List<ResponseExtractionSuggestionService.Candidate> candidates = new ArrayList<>();
+        Runnable close = () -> {
+            if (!edited(table, candidates) || MessageDialogs.showOptionDialog(dialog, "Your picks and names are not applied yet.",
+                    "Auto extract", JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null,
+                    new Object[] {"Discard", "Keep editing"}, "Keep editing") == 0) dialog.dispose();
+        };
+        dialog.getRootPane().registerKeyboardAction(e -> close.run(), KeyStroke.getKeyStroke("ESCAPE"),
+                JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT); // an open cell takes the first Esc
+        var cancel = StyledButton.neutral("Cancel"); cancel.addActionListener(e -> close.run());
         buttons.add(all); buttons.add(none); buttons.add(save); buttons.add(cancel); footer.add(buttons, BorderLayout.SOUTH);
         content.add(footer, BorderLayout.SOUTH); dialog.setContentPane(content);
-        List<ResponseExtractionSuggestionService.Candidate> candidates = new ArrayList<>();
         save.addActionListener(e -> {
             try {
                 if (table.isEditing() && !table.getCellEditor().stopCellEditing()) return;
@@ -86,7 +98,7 @@ public final class ResponseExtractionDialog {
                     chosen.add(candidates.get(row).toRule(Objects.toString(model.getValueAt(row, 4), "")));
                 if (chosen.isEmpty()) throw new IllegalArgumentException("Select at least one field.");
                 apply.accept(chosen); dialog.dispose();
-            } catch (RuntimeException invalid) { MessageDialogs.showMessageDialog(dialog, invalid.getMessage(), "Extraction rules", JOptionPane.ERROR_MESSAGE); }
+            } catch (RuntimeException invalid) { problem.setText("Nothing applied: " + invalid.getMessage()); }
         });
         SwingWorker<ResponseExtractionSuggestionService.Analysis, Void> worker = new SwingWorker<>() {
             @Override protected ResponseExtractionSuggestionService.Analysis doInBackground() {
@@ -99,11 +111,31 @@ public final class ResponseExtractionDialog {
                     for (var c : candidates) model.addRow(new Object[]{false, EnumLabels.label(c.type()), c.selector(), c.preview(), c.variable()});
                     notes.setText(candidates.size() + " suggestion(s). " + String.join("\n", result.notes()));
                     save.setEnabled(!candidates.isEmpty());
-                } catch (Exception failed) { notes.setText("Could not analyze this response. Existing rules are unchanged."); }
+                    save.setToolTipText(candidates.isEmpty() ? "Nothing found to extract" : null);
+                } catch (Exception failed) {
+                    Throwable cause = failed.getCause() == null ? failed : failed.getCause();
+                    notes.setText("Existing rules are unchanged.");
+                    problem.setText("Could not analyze this response: " + cause);
+                    save.setToolTipText("The analysis failed");
+                }
             }
         };
-        dialog.addWindowListener(new WindowAdapter() { @Override public void windowClosed(WindowEvent e) { worker.cancel(true); } });
+        dialog.addWindowListener(new WindowAdapter() {
+            @Override public void windowClosing(WindowEvent e) { close.run(); }
+            @Override public void windowClosed(WindowEvent e) { worker.cancel(true); }
+        });
         dialog.setSize(1000, 560); dialog.setMinimumSize(new Dimension(700, 360)); dialog.setLocationRelativeTo(parent);
         worker.execute(); dialog.setVisible(true);
+    }
+
+    /** A ticked row or a changed name, also one still being typed. */
+    private static boolean edited(JTable table, List<ResponseExtractionSuggestionService.Candidate> candidates) {
+        if (table.isEditing() && !Objects.equals(table.getCellEditor().getCellEditorValue(),
+                table.getValueAt(table.getEditingRow(), table.getEditingColumn()))) return true;
+        for (int row = 0; row < candidates.size(); row++) {
+            if (Boolean.TRUE.equals(table.getModel().getValueAt(row, 0))
+                    || !candidates.get(row).variable().equals(table.getModel().getValueAt(row, 4))) return true;
+        }
+        return false;
     }
 }

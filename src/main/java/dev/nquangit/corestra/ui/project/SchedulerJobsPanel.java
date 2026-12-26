@@ -5,13 +5,13 @@ import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.session.SessionScheduledJob;
 import dev.nquangit.corestra.session.SessionSchedulerSnapshot;
 
+import dev.nquangit.corestra.ui.component.EmptyHint;
 import dev.nquangit.corestra.ui.component.StatusPill;
 import dev.nquangit.corestra.ui.component.UiPalette;
 
 import javax.swing.BorderFactory;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
-import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
@@ -42,7 +42,7 @@ public final class SchedulerJobsPanel extends JPanel implements AutoCloseable {
             return row < 0 || column < 0 ? null : Tooltips.text(getValueAt(row, column).toString());
         }
     };
-    private final JLabel summary = new JLabel(" ");
+    final JLabel summary = new JLabel(" ");
     private final Timer refreshTimer;
     private final AtomicBoolean closed = new AtomicBoolean();
 
@@ -55,19 +55,24 @@ public final class SchedulerJobsPanel extends JPanel implements AutoCloseable {
         table.setAutoCreateRowSorter(true);
         table.setRowHeight(Math.max(24, table.getFont().getSize() + 10));
         table.setFillsViewportHeight(true);
-        table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
-        int[] widths = {150, 110, 200, 175, 70, 115, 115, 115, 175, 220};
+        int[] widths = {130, 80, 190, 150, 60, 80, 80, 70, 130, 160};
         for (int column = 0; column < widths.length; column++) {
             table.getColumnModel().getColumn(column).setPreferredWidth(widths[column]);
         }
         StatusPill.Renderer state = StatusPill.renderer(value -> tone(String.valueOf(value)), String::valueOf);
         state.setAlignment(0f);
         table.getColumnModel().getColumn(3).setCellRenderer(state);
+        javax.swing.table.DefaultTableCellRenderer number = new javax.swing.table.DefaultTableCellRenderer();
+        number.setHorizontalAlignment(JLabel.RIGHT);
+        table.getColumnModel().getColumn(4).setCellRenderer(number);
+        table.getColumnModel().getColumn(7).setCellRenderer(number);
+        table.moveColumn(8, 4); // when it runs next and how it ended, before the timings
+        table.moveColumn(9, 5);
         table.setPreferredScrollableViewportSize(new Dimension(360, 120));
         summary.setToolTipText(Tooltips.text("Runtime only; timings include waiting for authentication. Next run is an estimate:"
                 + " busy workers, manual and traffic-triggered auth can move it."));
         add(summary, BorderLayout.NORTH);
-        add(new JScrollPane(table), BorderLayout.CENTER);
+        add(EmptyHint.wrap(table, "No scheduled logins. Turn on the scheduler of a profile in Authentication › Session Handler."), BorderLayout.CENTER);
         refreshTimer = new Timer(1000, event -> refreshJobs());
         refreshTimer.setCoalesce(true);
         addHierarchyListener(event -> {
@@ -113,8 +118,8 @@ public final class SchedulerJobsPanel extends JPanel implements AutoCloseable {
             String state = snapshot.closed() ? "Stopped" : snapshot.started() ? "Active" : "Not started";
             summary.setText(state + "  ·  Workers: " + snapshot.activeWorkers() + " / " + snapshot.workerLimit()
                     + "  ·  Queued: " + snapshot.queuedJobs() + "  ·  Handlers: " + snapshot.jobs().size());
-        } catch (RuntimeException ignored) {
-            summary.setText("Scheduler status temporarily unavailable");
+        } catch (RuntimeException failed) {
+            summary.setText("Scheduler status unavailable: " + failed.getMessage());
         }
     }
 
@@ -133,9 +138,9 @@ public final class SchedulerJobsPanel extends JPanel implements AutoCloseable {
 
     static final class JobsTableModel extends AbstractTableModel {
         private static final String[] COLUMNS = {"Handler", "Actor", "Flow / Mode", "State", "Interval",
-                "Last started", "Last finished", "Duration", "Next run (estimated)", "Last result"};
-        private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("MM-dd HH:mm:ss")
-                .withZone(ZoneId.systemDefault());
+                "Started", "Finished", "Duration", "Next run (estimated)", "Last result"};
+        private static final DateTimeFormatter TODAY = DateTimeFormatter.ofPattern("HH:mm:ss");
+        private static final DateTimeFormatter OTHER_DAY = DateTimeFormatter.ofPattern("d MMM HH:mm", java.util.Locale.ENGLISH);
         private List<SessionScheduledJob> jobs = List.of();
         private Map<String, String> flowNames = Map.of();
         private long now;
@@ -179,7 +184,9 @@ public final class SchedulerJobsPanel extends JPanel implements AutoCloseable {
         }
 
         private static String time(long timestamp) {
-            return timestamp == 0L ? "—" : TIME.format(Instant.ofEpochMilli(timestamp));
+            if (timestamp == 0L) return "—";
+            var at = Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault());
+            return at.format(at.toLocalDate().equals(java.time.LocalDate.now()) ? TODAY : OTHER_DAY);
         }
 
         private static String status(SessionScheduledJob.Status status) {

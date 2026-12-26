@@ -1,5 +1,7 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import dev.nquangit.corestra.auth.AuthProvider;
+import dev.nquangit.corestra.flow.control.StepActionType;
 import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import burp.api.montoya.MontoyaApi;
@@ -897,20 +899,41 @@ public final class FlowTabsPanel extends JTabbedPane {
     }
 
     private void deleteFlow(FlowDefinition flow) {
-        int confirm = MessageDialogs.showConfirmDialog(
-                this, "Delete flow \"" + flow.name() + "\"?", "Delete Flow",
-                JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
-        if (confirm == JOptionPane.YES_OPTION) controller.removeFlow(flow);
+        List<String> users = usersOf(flow.id());
+        String message = "Delete flow \"" + flow.name() + "\" and its " + flow.steps().size()
+                + (flow.steps().size() == 1 ? " step?" : " steps?") + (users.isEmpty() ? "" : "\n\nStops working without it:\n• " + String.join("\n• ", users));
+        if (MessageDialogs.confirm(this, message, "Delete flow", "Delete flow", "Keep")) controller.removeFlow(flow);
+    }
+
+    /** What runs this flow by id: other flows, Auth Providers, standalone Session profiles. Access targets keep their own copy. */
+    List<String> usersOf(String flowId) {
+        List<String> users = new ArrayList<>();
+        for (FlowDefinition other : controller.flows()) {
+            if (other.id().equals(flowId)) continue;
+            boolean runs = java.util.stream.Stream.concat(other.rules().sharedConditionActionRules().stream(),
+                            other.steps().stream().flatMap(step -> step.conditionActionRules().stream()))
+                    .flatMap(rule -> rule.actions().stream())
+                    .anyMatch(action -> action.type() == StepActionType.TRIGGER_FLOW && flowId.equals(action.parameters().get("flowId")));
+            if (runs) users.add("Flow \"" + other.name() + "\"");
+        }
+        if (accessController == null) return users;
+        for (AuthProvider provider : accessController.authProviders()) {
+            List<String> jobs = new ArrayList<>();
+            if (flowId.equals(provider.loginFlowId())) jobs.add("login");
+            if (flowId.equals(provider.refreshFlowId())) jobs.add("refresh");
+            if (flowId.equals(provider.validateFlowId())) jobs.add("validate");
+            if (flowId.equals(provider.keepAlive().flowId())) jobs.add("keep-alive");
+            if (!jobs.isEmpty()) users.add("Auth Provider \"" + provider.name() + "\" (" + String.join(", ", jobs) + ")");
+        }
+        users.addAll(accessController.sessionFlowUsers(flowId));
+        return users;
     }
 
     private void addFlowAsAccessTarget(FlowDefinition flow) {
-        int confirm = MessageDialogs.showConfirmDialog(
+        if (!MessageDialogs.confirm(
                 this,
                 "Create a disabled Access flow target from \"" + flow.name() + "\"?\nNo HTTP request will be sent.",
-                "Add Flow as Access Target",
-                JOptionPane.OK_CANCEL_OPTION,
-                JOptionPane.QUESTION_MESSAGE);
-        if (confirm != JOptionPane.OK_OPTION) {
+                "Add Flow as Access Target", "Create target", "Do not create")) {
             return;
         }
         try {
@@ -951,13 +974,10 @@ public final class FlowTabsPanel extends JTabbedPane {
     }
 
     private void createTemplatesFromFlowSteps(FlowDefinition flow) {
-        int confirm = MessageDialogs.showConfirmDialog(
+        if (!MessageDialogs.confirm(
                 this,
                 "Create disabled Access Templates from enabled steps in \"" + flow.name() + "\"?\nNo HTTP request will be sent.",
-                "Create Templates from Flow Steps",
-                JOptionPane.OK_CANCEL_OPTION,
-                JOptionPane.QUESTION_MESSAGE);
-        if (confirm != JOptionPane.OK_OPTION) {
+                "Create Templates from Flow Steps", "Create templates", "Do not create")) {
             return;
         }
         try {

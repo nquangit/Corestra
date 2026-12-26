@@ -122,6 +122,22 @@ class ProjectPanelTransferTest {
         assertTrue(closeError().startsWith("Export failed: NoSuchFileException: "));
     }
 
+    @Test
+    void anInvalidProxyPortKeepsItsTextAndSaysWhyWhileTheRestIsSaved() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            panel.proxyPortField.setText("80800");
+            panel.proxyHostField.setText("10.0.0.5");
+            panel.proxyPortField.postActionEvent();
+            assertEquals("80800", panel.proxyPortField.getText());
+            assertTrue(panel.proxyProblem.isVisible());
+            assertEquals("Port must be a whole number from 1 to 65535. Requests still use 8080.", panel.proxyProblem.getText());
+            assertEquals("10.0.0.5", panel.proxyHostField.getText());
+            panel.proxyPortField.setText("8081");
+            panel.proxyPortField.postActionEvent();
+            assertFalse(panel.proxyProblem.isVisible());
+        });
+    }
+
     private boolean enabled(String button) throws Exception {
         boolean[] enabled = {false};
         SwingUtilities.invokeAndWait(() -> enabled[0] = find(panel, button).isEnabled());
