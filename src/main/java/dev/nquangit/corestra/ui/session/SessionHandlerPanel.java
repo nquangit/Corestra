@@ -460,7 +460,7 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
                 .item("Move up", dev.nquangit.corestra.actions.HotkeyAction.MOVE_UP, () -> moveSelectedProfile(-1))
                 .item("Move down", dev.nquangit.corestra.actions.HotkeyAction.MOVE_DOWN, () -> moveSelectedProfile(1))
                 .remove("Delete profile", this::deleteSelectedProfile)
-                .clearAll("session profiles", this::deleteAllProfiles)
+                .clearAll("session profiles", () -> listedForDelete().size(), this::deleteAllProfiles)
                 .install();
         EnabledToggle.install(profileList, "Session profile", () -> true, "",
                 index -> index < 0 || index >= profileListModel.getSize() ? java.util.Optional.empty()
@@ -2172,13 +2172,18 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
         refreshProfiles(SessionProfile.GENERAL_ID);
     }
 
-    /** Clear all: deletes every profile like Delete profile does; General and Anonymous profiles are kept. */
+    /** What Clear all deletes: the profiles on screen, so never one the filter hides, nor General. */
+    private List<SessionProfile> listedForDelete() {
+        return java.util.Collections.list(profileListModel.elements()).stream().filter(profile -> !profile.isGeneral()).toList();
+    }
+
+    /** Clear all: deletes the listed profiles like Delete profile does; General and Anonymous profiles are kept. */
     void deleteAllProfiles() {
-        boolean dropsEdits = hasUnsavedChanges() && !SessionProfile.GENERAL_ID.equals(loadedProfileId);
-        if (dropsEdits && ask.applyAsInt("Delete all profiles?" + unsavedWarning(),
+        List<SessionProfile> listed = listedForDelete();
+        boolean dropsEdits = hasUnsavedChanges() && listed.stream().anyMatch(profile -> profile.id().equals(loadedProfileId));
+        if (dropsEdits && ask.applyAsInt("Delete all " + listed.size() + " listed profiles?" + unsavedWarning(),
                 new String[]{"Delete all profiles", "Keep"}) != 0) return;
-        BulkDelete.each(this, "Session Handler",
-                sessionManager.listedProfiles().stream().filter(profile -> !profile.isGeneral()).toList(),
+        BulkDelete.each(this, "Session Handler", listed,
                 SessionProfile::name, profile -> sessionManager.deleteProfile(profile.id()));
         if (dropsEdits && storedProfile(loadedProfileId) == null) loadedProfileId = "";
         refreshProfiles(SessionProfile.GENERAL_ID);

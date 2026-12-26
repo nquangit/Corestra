@@ -251,6 +251,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         copyVariables.setToolTipText("Copy this actor's variables into another actor (credentials.* / auth.* stay with their actor)");
         steps = new StepListPanel(controller);
         steps.setBreakpointGutter(true, this::isBreakpoint, this::toggleBreakpoint);
+        steps.setBeforeRemove(() -> commitDisplayed(false)); // Undo brings the step back as typed
         steps.setBeforeDuplicate(() -> commitDisplayed(true)); // the copy must include unsaved editor text
         steps.setAddAction("Add request", guarded(this::addRequest));
         steps.addRowAction("Promote to Access Testing…", dev.nquangit.corestra.ui.component.MenuGroup.SUGGEST, step -> guarded(this::promote).run());
@@ -728,7 +729,8 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
                 .clipboard(text -> clipboard.accept(text))
                 .item("Open full value…", () -> openFullValue(variableTable.convertRowIndexToModel(variableTable.getSelectedRow())))
                 .remove(guarded(() -> removeVariables(Arrays.stream(variableTable.getSelectedRows()).map(variableTable::convertRowIndexToModel).sorted().boxed().toList())))
-                .item("Remove all", guarded(() -> removeVariables(java.util.stream.IntStream.range(0, variables.getRowCount()).boxed().toList())))
+                .item("Remove all", guarded(this::removeShownVariables))
+                .shownAs(() -> variablesView.filtering() ? "Remove all shown" : "Remove all")
                 .group(dev.nquangit.corestra.ui.component.MenuGroup.DELETE)
                 .undo(variableUndo)
                 .install();
@@ -745,6 +747,11 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         variables.addTableModelListener(e -> updateSuggestions());
         earlierVariables.setVisible(false);
         panel.add(earlierVariables, BorderLayout.SOUTH); return panel;
+    }
+
+    /** Never the ones a filter hides. */
+    void removeShownVariables() {
+        removeVariables(java.util.stream.IntStream.range(0, variableTable.getRowCount()).map(variableTable::convertRowIndexToModel).sorted().boxed().toList());
     }
 
     /** Removes variable rows (model rows, ascending) of the displayed actor; Undo puts them back where they were. */
