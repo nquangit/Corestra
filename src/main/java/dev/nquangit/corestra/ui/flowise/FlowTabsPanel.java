@@ -377,31 +377,24 @@ public final class FlowTabsPanel extends JTabbedPane {
         });
         close.addActionListener(e -> { if (host.canEdit()) host.delete(flow); });
 
-        // paintComponent paints background + border only — never touches child state.
+        boolean dot = group == null && name.getIcon() == null; // Manual Testing's icon already is a dot: the run state
         JPanel panel = new JPanel() {
             @Override
             protected void paintComponent(Graphics g) {
                 Graphics2D g2 = (Graphics2D) g.create();
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
 
-                boolean sel = isSelectedTabComponent(this);
-                int r = accent.getRed(), gr = accent.getGreen(), b = accent.getBlue();
-
-                // Background tint: stronger on active tab.
-                g2.setColor(new Color(r, gr, b, sel ? 40 : 18));
-                g2.fillRoundRect(0, 0, getWidth(), getHeight(), 8, 8);
-
-                // Border: solid on active, lighter on inactive.
-                g2.setColor(new Color(r, gr, b, sel ? 210 : 110));
-                g2.setStroke(new BasicStroke(sel ? 1.5f : 1f));
-                g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 8, 8);
+                // The flow's own colour is a dot, its group's a line along the top; the tab strip itself marks the open one.
+                g2.setColor(accent);
+                if (group != null) g2.fillRoundRect(0, 0, getWidth(), 3, 3, 3);
+                else if (dot) g2.fillOval(2, getHeight() / 2 - 3, 7, 7);
 
                 g2.dispose();
             }
         };
         panel.setOpaque(false);
         panel.setLayout(new BoxLayout(panel, BoxLayout.X_AXIS));
-        panel.setBorder(BorderFactory.createEmptyBorder(3, 8, 3, 6));
+        panel.setBorder(BorderFactory.createEmptyBorder(4, dot ? 14 : 4, 4, 4));
         panel.add(name);
         panel.add(close);
 
@@ -425,11 +418,6 @@ public final class FlowTabsPanel extends JTabbedPane {
             @Override public void mousePressed(MouseEvent e)  { if (e.isPopupTrigger()) menu.get().show(e.getComponent(), e.getX(), e.getY()); }
             @Override public void mouseReleased(MouseEvent e) { if (e.isPopupTrigger()) menu.get().show(e.getComponent(), e.getX(), e.getY()); }
         };
-    }
-
-    private boolean isSelectedTabComponent(Component comp) {
-        int sel = getSelectedIndex();
-        return sel >= 0 && sel < getTabCount() && getTabComponentAt(sel) == comp;
     }
 
     private static void installHandler(Component root, MouseAdapter h, Component excluded) {
@@ -490,6 +478,13 @@ public final class FlowTabsPanel extends JTabbedPane {
                         current.steps(), current.rules(), current.aggregation(), current.triggerConfig()))));
         toggle.item().setToolTipText("Disabled flows are skipped by session handling and auto-trigger");
         items.add(toggle);
+        MenuGroup.Entry mermaid = menuEntry(MenuGroup.CLIPBOARD, "Copy as Mermaid diagram", () -> currentFlow(flow).ifPresent(current -> {
+            java.awt.Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new java.awt.datatransfer.StringSelection(FlowMermaid.of(current)), null);
+            dev.nquangit.corestra.ui.component.Toast.info(this, "Copied a Mermaid sequence diagram of \"" + current.name() + "\"");
+        }));
+        mermaid.item().setToolTipText("Text of a sequence diagram for a report: requests, status codes and the names of the values passed on, not the values");
+        mermaid.item().setEnabled(flow.steps().stream().anyMatch(step -> step.enabled()));
+        items.add(mermaid);
 
         if (manualTestingAction != null) {
             items.add(menuEntry(MenuGroup.CREATE, "Copy to Manual Testing", () -> controller.flows().stream()

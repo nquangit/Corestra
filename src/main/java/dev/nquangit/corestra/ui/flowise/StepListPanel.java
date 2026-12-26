@@ -123,6 +123,9 @@ public final class StepListPanel extends JPanel {
     private final JPanel filterBar = new JPanel(new BorderLayout(0, 2));
     private final JButton noMatch = dev.nquangit.corestra.ui.component.StyledButton.ghost("");
     private String filteredFlowId;
+    // Which step gives which value to the selected one (Flowise rows only; null in Manual Testing).
+    private final ValueLinks links;
+    private Map<String, String> renderedTags = Map.of();
 
     /** Chooses roomier Flowise rows or the existing compact manual-testing layout. */
     public enum Presentation { COMPACT, FLOWISE }
@@ -180,6 +183,12 @@ public final class StepListPanel extends JPanel {
         scroll.getViewport().setOpaque(true);
 
         add(scroll, BorderLayout.CENTER);
+        links = presentation == Presentation.FLOWISE ? new ValueLinks(listContainer, this::goTo, this::refresh) : null;
+        if (links != null) {
+            scroll.setRowHeaderView(links.lanes);
+            scroll.getRowHeader().setOpaque(true);
+            scroll.getViewport().addChangeListener(event -> links.lanes.repaint());
+        }
         // Pinned above the steps but outside listContainer, so component index == step index stays true
         // and the row can never be dragged, dropped on or deleted.
         settingsRow = buildSettingsRow();
@@ -335,6 +344,9 @@ public final class StepListPanel extends JPanel {
             if (result != null && active != null && result.flowId().equals(active.id())) renderedFlow = null;
             renderedResult = result;
         }
+        Map<String, String> tags = links == null ? Map.of() : links.update(active, selectedStepId);
+        Map<String, String> tagsBefore = renderedTags;
+        renderedTags = tags;
         if (sameRows(renderedFlow, active) && dark == renderedDark && Objects.equals(listBg, renderedBackground)) {
             boolean selectionChanged = !Objects.equals(previousSelection, selectedStepId);
             boolean replaced = false;
@@ -343,6 +355,7 @@ public final class StepListPanel extends JPanel {
                 if ((selectionChanged && (id.equals(previousSelection) || id.equals(selectedStepId)))
                         || !Objects.equals(renderedStatuses.get(id), executionStatuses.get(id))
                         || !Objects.equals(renderedLaneStatuses.get(id), laneStatuses.get(id))
+                        || !Objects.equals(tagsBefore.get(id), tags.get(id))
                         || rowChanged(renderedFlow, active, i)) {
                     replaceRow(i, buildRow(steps.get(i), i, dark, listBg));
                     replaced = true;
@@ -397,6 +410,14 @@ public final class StepListPanel extends JPanel {
         filter.setCount(matching, steps.size());
         noMatch.setText("No step matches · Show all"); // the selected one may still show
         noMatch.setVisible(matching == 0 && offered);
+    }
+
+    /** Selects step {@code index} and scrolls to it. */
+    private void goTo(int index) {
+        FlowDefinition active = controller.activeFlow();
+        if (active == null || index >= active.steps().size() || !controller.setSelectedStep(active.steps().get(index))) return;
+        JPanel row = (JPanel) listContainer.getComponent(index);
+        SwingUtilities.invokeLater(() -> row.scrollRectToVisible(new Rectangle(0, 0, 1, row.getHeight()))); // after the filter showed it
     }
 
     private boolean filtering() { return !filter.filter().isEmpty(); }
@@ -682,8 +703,18 @@ public final class StepListPanel extends JPanel {
         JPanel badges = new JPanel();
         badges.setLayout(new BoxLayout(badges, BoxLayout.X_AXIS));
         badges.setOpaque(false);
-        if (!step.extractRules().isEmpty()) addBadge(badges, smallBadge("E" + step.extractRules().size(), "Extract rules: " + step.extractRules().size(), UiPalette.Tone.MUTED, base));
-        if (!step.injectRules().isEmpty()) addBadge(badges, smallBadge("I" + step.injectRules().size(), "Inject rules: " + step.injectRules().size(), UiPalette.Tone.MUTED, base));
+        String tag = renderedTags.get(step.id());
+        if (tag != null) { // what this step gives to, or takes from, the selected one says more here than its rule counts
+            JLabel value = new JLabel(tag);
+            value.setName("stepValueTag");
+            value.setForeground(links.colour(step.id()));
+            if (base != null) value.setFont(base.deriveFont(base.getSize2D() - 1f));
+            value.setToolTipText(Tooltips.text(links.tooltip(step.id())));
+            value.setMaximumSize(value.getPreferredSize());
+            addBadge(badges, value);
+        }
+        if (tag == null && !step.extractRules().isEmpty()) addBadge(badges, smallBadge("E" + step.extractRules().size(), "Extract rules: " + step.extractRules().size(), UiPalette.Tone.MUTED, base));
+        if (tag == null && !step.injectRules().isEmpty()) addBadge(badges, smallBadge("I" + step.injectRules().size(), "Inject rules: " + step.injectRules().size(), UiPalette.Tone.MUTED, base));
         JLabel ifBadge = null;
         String hint = ConditionActionText.stepHint(step.conditionActionRules());
         if (!hint.isEmpty()) {
