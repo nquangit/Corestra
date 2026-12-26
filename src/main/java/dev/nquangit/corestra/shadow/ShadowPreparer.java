@@ -45,10 +45,7 @@ public final class ShadowPreparer implements ShadowEngine.Preparer {
 
     @Override
     public ShadowRequest prepare(String actorId, ShadowRequest original) {
-        AuthProfile profile = auth.authProfile(actorId).orElseThrow(() -> new IllegalStateException("Auth Profile was deleted"));
-        String archived = auth.archivedReason(profile);
-        if (!archived.isEmpty()) throw new IllegalStateException(archived);
-        if (!profile.enabled()) throw new IllegalStateException("'" + profile.name() + "' is disabled");
+        AuthProfile profile = usableActor(auth, actorId);
         if (!profile.manualAuth()) {
             AuthEnsureResult ensured = ensure.apply(actorId);
             if (ensured.failed()) throw new IllegalStateException("login failed: " + ensured.reason());
@@ -71,6 +68,15 @@ public final class ShadowPreparer implements ShadowEngine.Preparer {
                 : result.headers().stream().map(line -> named(line, "Content-Length")
                         ? "Content-Length: " + result.body().length() : line).toList(); // ISO-8859-1: one char = one byte
         return original.with(result.requestLine(), sentHeaders, result.body());
+    }
+
+    /** The stored Auth Profile; {@link IllegalStateException} with the reason when it is deleted, archived or disabled. */
+    public static AuthProfile usableActor(AuthStore auth, String actorId) {
+        AuthProfile profile = auth.authProfile(actorId).orElseThrow(() -> new IllegalStateException("Auth Profile was deleted"));
+        String archived = auth.archivedReason(profile);
+        if (!archived.isEmpty()) throw new IllegalStateException(archived);
+        if (!profile.enabled()) throw new IllegalStateException("'" + profile.name() + "' is disabled");
+        return profile;
     }
 
     /** Corestra's actor header and PwnFox's colour: routing hints for Burp, never for the target. */

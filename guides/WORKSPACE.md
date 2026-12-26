@@ -82,8 +82,9 @@ mở thành panel đè lên bên phải tab thay vì dialog (hiện đủ độ 
 - Toolbar: **▶ Run flow**, **▶ Run step**, **Run from here**, **Render**, **■ Stop**, **Strict**, **Context ▾**
   (Auth Profile, Data Profile, Custom variables… cho lần chạy bấm tay), rồi trạng thái chạy. Step lỗi: bấm
   vào trạng thái để chọn step đó. Không còn tab Execution và Notes.
-- **Run step** và **Run from here** dùng lại giá trị mà lần chạy trước của flow để lại. **Render** hiện đúng
-  request mà Run step sẽ gửi (target rule, session, SigV4) nhưng không gửi. **Strict**: không chạy khi còn
+- **Run step** và **Run from here** dùng lại giá trị mà lần chạy trước của flow để lại. **Render** hiện
+  request mà step tạo ra (target rule, inject rule, SigV4) nhưng không gửi. Session của Session Handler chỉ được
+  thêm lúc Run step gửi thật nên Render không hiện; xem request đã gửi trong Flow Log. **Strict**: không chạy khi còn
   biến được tham chiếu mà chưa có giá trị, và dừng ở inject rule đầu tiên không áp được thay vì gửi thiếu.
   **■ Stop** không gửi thêm step nào; nút Run chỉ bật lại khi request đang bay đã xong. Flow chưa có step bật
   thì Run flow bị tắt; flow rỗng hướng dẫn capture (chuột phải › Extensions › Corestra › Add to Corestra Flow,

@@ -256,7 +256,7 @@ public final class CorestraBootstrap {
                 accessRepository,
                 authManager,
                 new AuthInjectionRuleRenderer());
-        // {{profile.<name>.<key>}}: Flowise and Manual Testing always, live traffic by Project > Profile variables.
+        // {{profile.<name>.<key>}}: Flowise and Manual Testing always, live traffic by Project > Variables.
         dev.nquangit.corestra.http.transform.ProfileValues.install(() -> dev.nquangit.corestra.integration.ProfileVariableSource.of(
                 accessRepository.authProfiles(), accessRepository.dataProfiles(), sessionManager.profiles(),
                 profile -> !accessRepository.archivedReason(profile).isEmpty()));
@@ -375,7 +375,9 @@ public final class CorestraBootstrap {
                 .createLinkedProfile(profile.id(), profile.name(), profile.anonymous())
                 .ifPresent(created -> javax.swing.SwingUtilities.invokeLater(sessionHandlerPanel::refreshProfiles)));
         // Renaming the actor renames its linked Session profile and X-Corestra-User rule while they are still generated.
-        accessUiController.setAuthProfileRenamedListener((before, after) -> {
+        // Values typed in the drawer are another session, as in Session Handler > State.
+        accessUiController.setAuthProfileEditedListener((before, after) -> {
+            if (!before.state().equals(after.state())) sessionManager.linkedStateEdited(after.id());
             if (sessionManager.renameLinkedProfile(after.id(), before.name(), after.name())) {
                 javax.swing.SwingUtilities.invokeLater(sessionHandlerPanel::refreshProfiles);
             }
@@ -648,6 +650,9 @@ public final class CorestraBootstrap {
                 hotkeys::current, sessionHeaders, sessionManager::profilesAnonymousLast, sessionManager::authProfilesInUse,
                 sessionManager::requestTemplateValues);
         contextMenu.setActorTests(actorTests);
+        contextMenu.setTakeSession(new dev.nquangit.corestra.ui.session.TakeSessionDialog(sessionManager, authManager,
+                accessUiController::activeAuthProfiles, accessUiController::authProvider, controller::flows,
+                authenticationPanel::authStateChanged));
         api.userInterface().registerContextMenuItemsProvider(contextMenu);
 
         // Session-handling integration: run opted-in prerequisite flows before Burp's request.
@@ -683,8 +688,9 @@ public final class CorestraBootstrap {
         sessionsPanel.setProfileVariables(profileVariables, () -> {
             if (rootPanel.viewRail().shown("Sessions")) rootPanel.viewRail().toggle("Sessions");
             rootPanel.showTab("Project");
-            projectPanel.showPage("Profile variables");
-        });
+            projectPanel.showPage("Variables");
+        }, projectPanel::reloadVariables);
+        projectPanel.setVariablesListener(sessionsPanel::refresh);
         // "Use for live traffic…" (Auth Profile menu/drawer, Sessions view rows): enable, scope, default 401/403, test send.
         var liveTrafficDialog = new dev.nquangit.corestra.ui.session.LiveTrafficDialog(sessionManager,
                 accessUiController::authProvider, accessUiController::addDefaultFailureRules,
@@ -741,6 +747,7 @@ public final class CorestraBootstrap {
         registry.registerCloseable(() -> liveSockets.forEach(dev.nquangit.corestra.websocket.ActorSockets::close));
         contextMenu.setWebSocketActors((upgrade, anchor) -> javax.swing.SwingUtilities.invokeLater(() -> {
             var sockets = new dev.nquangit.corestra.websocket.ActorSockets(actorPreparer, webSocketConnector,
+                    new dev.nquangit.corestra.websocket.ActorMessages(accessRepository, Clock.systemUTC()),
                     id -> accessRepository.authProfile(id).map(dev.nquangit.corestra.auth.AuthProfile::name).orElse(null),
                     Clock.systemUTC());
             var service = upgrade.httpService();

@@ -45,6 +45,15 @@ class ResponseDebugHeadersTest {
     }
 
     @Test
+    void theTargetCannotAddItsOwnCopies() {
+        var note = new ResponseDebugHeaders.Note("Alice", "Alice", "scope", "PROXY", 1, 1, List.of(), false);
+        var response = ResponseDebugHeaders.apply(ManualTestMessages.response("HTTP/1.1 200 OK\r\nx-corestra-session: Admin\r\n"
+                + "X-Corestra-Session-Bound: Alice -> Admin\r\nX-Corestra-Session: Admin\r\n\r\nok"), note, null);
+        assertEquals(List.of("X-Corestra-Session: Alice", "X-Corestra-Session-Detail: tool=PROXY; selected-by=scope; generation=1; rules=1 applied"),
+                response.headers().stream().map(h -> h.name() + ": " + h.value()).toList());
+    }
+
+    @Test
     void valuesNeverBreakTheHeaderLine() {
         var note = new ResponseDebugHeaders.Note("Evil\r\nX-Injected: 1", "Evil\r\nX-Injected: 1", "scope", "PROXY", 1, 0,
                 List.of(), false);

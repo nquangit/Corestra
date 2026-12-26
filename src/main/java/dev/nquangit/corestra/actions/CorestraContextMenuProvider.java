@@ -59,6 +59,13 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
         webSocketActors = opener;
     }
 
+    private volatile dev.nquangit.corestra.ui.session.TakeSessionDialog takeSession;
+
+    /** Enables "Take session for ▸ user" on one HTTP request. */
+    public void setTakeSession(dev.nquangit.corestra.ui.session.TakeSessionDialog dialog) {
+        takeSession = dialog;
+    }
+
     /** WebSocket history / WebSocket editors: "Open this WebSocket as actors…" on the socket's upgrade request. */
     @Override
     public List<Component> provideMenuItems(burp.api.montoya.ui.contextmenu.WebSocketContextMenuEvent event) {
@@ -224,6 +231,9 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
             event.messageEditorRequestResponse().ifPresent(editor -> root.add(insertVariableMenu(editor, anchor,
                     keys.insertVariable())));
         }
+        if (takeSession != null) {
+            root.add(takeSessionMenu(takeSession, pairs, anchor));
+        }
         if (authProfiles != null) {
             root.add(totpMenu(anchor, keys.totpCodes()));
         }
@@ -269,6 +279,29 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
                 + dev.nquangit.corestra.ui.component.ChooserPopup.clip(variable.detail(), 60));
         item.addActionListener(e -> InsertVariableAction.insert(target, variable.placeholder(), anchor));
         return item;
+    }
+
+    /** "Take session for ▸ user"; disabled with the reason when there is no single request or nobody to take it for. */
+    static JMenuItem takeSessionMenu(dev.nquangit.corestra.ui.session.TakeSessionDialog dialog, List<HttpRequestResponse> pairs,
+                                     Component anchor) {
+        String title = dev.nquangit.corestra.ui.session.TakeSessionDialog.TITLE;
+        var choices = dialog.choices();
+        String problem = pairs.size() != 1 ? "Select one request: a session is read from a single request"
+                : choices.isEmpty() ? "No Auth Profile to store it in: add one under Authentication > Auth Profiles, with an enabled Auth Provider"
+                : "";
+        if (!problem.isEmpty()) {
+            JMenuItem none = new JMenuItem(title + (pairs.size() != 1 ? "  (select one request)" : "  (no Auth Profiles)"));
+            none.setEnabled(false);
+            none.setToolTipText(Tooltips.text(problem));
+            return none;
+        }
+        JMenu menu = new JMenu(title);
+        for (var choice : choices) {
+            JMenuItem item = new JMenuItem(dev.nquangit.corestra.ui.component.ChooserPopup.clip(choice.label(), 80));
+            item.addActionListener(e -> dialog.open(choice.authProfileId(), pairs.getFirst().request(), anchor));
+            menu.add(item);
+        }
+        return menu;
     }
 
     private JMenuItem totpMenu(Component anchor, String hotkey) {

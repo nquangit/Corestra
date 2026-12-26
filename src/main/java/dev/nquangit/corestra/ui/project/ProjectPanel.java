@@ -102,6 +102,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
     private final JTextField proxyPortField = new JTextField();
     private boolean refreshingSettingsControls;
     private ProfileVariablesPage profileVariablesPage;
+    private Runnable variablesChanged = () -> { };
     private List<FlowDefinition> countedFlows;
     private javax.swing.SwingWorker<StoredState, Void> usageWorker;
 
@@ -246,10 +247,11 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
                         + " Races keep only the concurrency limit. 0 = no limit.", buildThrottleSection()));
         sidebar.addPage(PROJECT_GROUP, "Sending & evidence", "How Corestra sends requests, and what it copies to Burp Organizer",
                 sending, false);
-        sidebar.addPage(PROJECT_GROUP, ProfileVariablesPage.NAME, "Read a named profile's values in any request with {{profile.<name>.<key>}}",
+        sidebar.addPage(PROJECT_GROUP, ProfileVariablesPage.NAME, "Where {{variables}} are rendered in live traffic: Proxy, Repeater, Intruder",
                 profileVariablesPage = new ProfileVariablesPage(settingsRepo, () -> {
                     currentSettings = settingsRepo.load();
                     touchProject();
+                    variablesChanged.run();
                 }), false);
         sidebar.addPage(PROJECT_GROUP, "Import / Export", "Move projects and flows between Burp projects", buildTransferSection(), false);
         sidebar.addPage(PROJECT_GROUP, "Transform groups", "Named transform chains reused in any rule with group:NAME",
@@ -269,6 +271,16 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
     /** Shows settings page {@code name}. */
     public void showPage(String name) {
         sidebar.show(name);
+    }
+
+    /** Shows what the Sessions view's "Variables in Proxy" switch saved. */
+    public void reloadVariables() {
+        profileVariablesPage.reload();
+    }
+
+    /** {@code listener} runs after the Variables page saved. */
+    public void setVariablesListener(Runnable listener) {
+        variablesChanged = Objects.requireNonNull(listener, "listener");
     }
 
     /** Every settings page name, in sidebar order (command palette). */

@@ -99,6 +99,45 @@ class AuthProviderLiveFeaturesTest {
         assertEquals("old", actorVariable("accessToken"));
     }
 
+    @Test
+    void oldBodyAndPathRulesDoNotBlockBoundScopedOrExistingSessions() {
+        List<AuthInjectionRule> old = List.of(
+                new AuthInjectionRule("j", "Json", true, AuthInjectionLocation.BODY_JSON, "t", "{{auth.accessToken}}", AuthInjectionMode.OVERRIDE),
+                new AuthInjectionRule("f", "Form", true, AuthInjectionLocation.BODY_FORM, "t", "{{auth.accessToken}}", AuthInjectionMode.OVERRIDE),
+                new AuthInjectionRule("p", "Path", true, AuthInjectionLocation.PATH, "t", "{{auth.accessToken}}", AuthInjectionMode.OVERRIDE));
+        SessionManager manager = setup(provider(old, List.of()), Map.of(), Map.of("accessToken", "alice"));
+        SessionTrafficContext context = LinkedSessionAuthTest.context();
+
+        List<InjectRule> live = manager.prepareInjectionRules(binding(manager), context).rules();
+        assertEquals(1, live.size(), "only the provider's header/cookie rule");
+        assertEquals(live, manager.prepareBoundSession("proxy-user", context).rules());
+        assertEquals(live, manager.prepareScopedSession("proxy-user", context).rules());
+        assertEquals(live, manager.prepareExistingSession("proxy-user", context).rules());
+    }
+
+    @Test
+    void aProviderWithOnlyOldRulesNeverSendsAStrippedRequestAsThatUser() {
+        AuthProvider base = LinkedSessionAuthTest.provider();
+        AuthProvider onlyOld = new AuthProvider(base.id(), base.name(), "", true, base.loginFlowId(), "", "", List.of(
+                new AuthInjectionRule("j", "Json", true, AuthInjectionLocation.BODY_JSON, "t", "{{auth.accessToken}}", AuthInjectionMode.OVERRIDE)),
+                List.of(), List.of(), base.fallbackPolicy(), base.targetRetryPolicy(), base.stateTtlSeconds());
+        SessionManager manager = setup(onlyOld.withLiveResend(onlyOld.liveResend().withStripCapturedIdentity(true)),
+                Map.of(), Map.of("accessToken", "alice"));
+
+        assertTrue(org.junit.jupiter.api.Assertions.assertThrows(SessionBindingException.class, () ->
+                manager.prepareBoundSession("proxy-user", LinkedSessionAuthTest.context())).getMessage().contains("no injection rule"));
+    }
+
+    @Test
+    void aLiveRuleWithoutValueStillBlocksABoundSession() {
+        AuthInjectionRule missing = new AuthInjectionRule("h", "Header", true, AuthInjectionLocation.HEADER, "X-T",
+                "{{auth.absent}}", AuthInjectionMode.OVERRIDE);
+        SessionManager manager = setup(provider(List.of(missing), List.of()), Map.of(), Map.of("accessToken", "alice"));
+
+        assertTrue(org.junit.jupiter.api.Assertions.assertThrows(SessionBindingException.class, () ->
+                manager.prepareBoundSession("proxy-user", LinkedSessionAuthTest.context())).getMessage().contains("incomplete"));
+    }
+
     private SessionManager setup(AuthProvider provider, Map<String, String> credentials, Map<String, String> state) {
         access.saveAuthProvider(provider);
         access.saveAuthProfile(new AuthProfile("alice", "Alice", "USER", provider.id(), credentials,

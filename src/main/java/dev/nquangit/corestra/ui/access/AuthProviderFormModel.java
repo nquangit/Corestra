@@ -1,6 +1,7 @@
 package dev.nquangit.corestra.ui.access;
 
 import dev.nquangit.corestra.flow.rule.ExtractRule;
+import dev.nquangit.corestra.http.csrf.CsrfFields;
 import dev.nquangit.corestra.auth.AuthFailureRule;
 import dev.nquangit.corestra.auth.AuthFallbackPolicy;
 import dev.nquangit.corestra.auth.AuthInjectionRule;
@@ -31,6 +32,7 @@ final class AuthProviderFormModel {
     private final List<ExtractRule> liveExtractRules;
     private final LiveResendPolicy liveResend;
     private final dev.nquangit.corestra.auth.AuthWhoami whoami;
+    private CsrfFields csrf = CsrfFields.disabled();
 
     AuthProviderFormModel(
             String name,
@@ -140,13 +142,23 @@ final class AuthProviderFormModel {
                 provider.stateTtlSeconds(),
                 provider.injectionRules(),
                 provider.successRules(),
-                provider.failureRules(), provider.keepAlive(), provider.liveExtractRules(), provider.liveResend(), provider.whoami());
+                provider.failureRules(), provider.keepAlive(), provider.liveExtractRules(), provider.liveResend(), provider.whoami()).withCsrf(provider.csrf());
     }
 
     AuthProviderFormModel withEnabled(boolean value) {
         return new AuthProviderFormModel(name, description, value, loginFlowId, refreshFlowId, validateFlowId,
                 fallbackPolicy, targetRetryPolicy, stateTtlSeconds, injectionRules, successRules, failureRules,
-                keepAlive, liveExtractRules, liveResend, whoami);
+                keepAlive, liveExtractRules, liveResend, whoami).withCsrf(csrf);
+    }
+
+    /** Sets the CSRF fields of this new model and returns it. */
+    AuthProviderFormModel withCsrf(CsrfFields fields) {
+        csrf = fields;
+        return this;
+    }
+
+    CsrfFields csrf() {
+        return csrf;
     }
 
     AuthProvider toAuthProvider(String id) {
@@ -163,7 +175,7 @@ final class AuthProviderFormModel {
                 failureRules,
                 fallbackPolicy,
                 targetRetryPolicy,
-                stateTtlSeconds, keepAlive, liveExtractRules, liveResend, whoami);
+                stateTtlSeconds, keepAlive, liveExtractRules, liveResend, whoami).withCsrf(csrf);
     }
 
     String name() {

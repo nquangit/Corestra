@@ -7,6 +7,7 @@ import burp.api.montoya.internal.ObjectFactoryLocator;
 import dev.nquangit.corestra.http.transform.ProfileValues;
 import dev.nquangit.corestra.persistence.ProfileVariableConfig;
 import dev.nquangit.corestra.persistence.ProfileVariableConfig.Scope;
+import dev.nquangit.corestra.persistence.ProfileVariableConfig.Variable;
 import dev.nquangit.corestra.session.SessionTrafficContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -84,6 +85,36 @@ class ProfileVariableFillTest {
         assertEquals("a+b/c d", run(request, "PROXY", false).request().headerValue("X-Token"));
         config = new ProfileVariableConfig(true, true, true, Scope.HOSTS, List.of());
         assertSame(request, run(request, "PROXY", true).request(), "no host listed = none");
+    }
+
+    @Test
+    void notesOnlyTheFirstVariablesOfARequest() {
+        Map<String, String> left = new java.util.LinkedHashMap<>();
+        for (int i = 0; i < 1_000; i++) left.put("auth.k" + i, "off");
+        List<String> notes = ProfileVariableFill.inWords(left);
+        assertEquals(21, notes.size());
+        assertEquals("{{auth.k0}} sent as written: off", notes.getFirst());
+        assertEquals("… and 980 more sent as written", notes.getLast());
+        assertTrue(ProfileVariableFill.inWords(Map.of("auth." + "a".repeat(5_000), "off")).getFirst().length() < 150, "a long name is cut");
+    }
+
+    @Test
+    void proxyFillsOnlyThePickedKinds() {
+        config = new ProfileVariableConfig(true, true, true, Scope.BURP_TARGET_SCOPE, List.of(), Set.of(Variable.PROFILE, Variable.AUTH));
+        String password = "{{profile.alice.credentials.password}}";
+        HttpRequest request = request("/?p=%7B%7Bprofile.alice.credentials.password%7D%7D", TOKEN, "text/plain", password);
+
+        HttpRequest sent = run(request, "PROXY", true).request();
+        assertEquals("a+b/c d", sent.headerValue("X-Token"));
+        assertEquals(password, sent.bodyToString(), "it would need Credentials too; a missing value does not stop it either");
+        assertEquals(request.path(), sent.path());
+        assertEquals(password, fill.lastUnfilled().placeholder());
+        assertEquals("Credentials variables are off in Proxy", fill.lastUnfilled().reason());
+
+        config = new ProfileVariableConfig(true, true, true, Scope.BURP_TARGET_SCOPE, List.of(), Set.of(Variable.AUTH));
+        assertSame(request, run(request, "PROXY", true).request(), "a named profile needs Profile");
+        assertEquals("a+b/c d", run(request("/", TOKEN, "text/plain", ""), "REPEATER", true).request().headerValue("X-Token"),
+                "the kinds are for Proxy only");
     }
 
     @Test

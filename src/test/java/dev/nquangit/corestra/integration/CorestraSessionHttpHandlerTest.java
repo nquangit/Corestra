@@ -590,6 +590,58 @@ class CorestraSessionHttpHandlerTest {
     }
 
     @Test
+    void theSessionsOwnVariablesFollowTheProxySwitch() {
+        var config = new java.util.concurrent.atomic.AtomicReference<>(dev.nquangit.corestra.persistence.ProfileVariableConfig.defaults());
+        ProfileVariableFill fill = new ProfileVariableFill(config::get);
+        SessionDecisions decisions = new SessionDecisions();
+        handler.setDecisions(decisions);
+        handler.setProfileVariables(fill);
+        List<HttpHeader> headers = List.of(header("X-Own", "{{session.accessToken}}"));
+
+        HttpRequest off = handler.handleHttpRequestToBeSent(request(340, "/api", headers)).request();
+        assertEquals("{{session.accessToken}}", off.headerValue("X-Own"));
+        assertEquals("{{session.accessToken}}", fill.lastUnfilled().placeholder(), "the Sessions view says so");
+        assertTrue(decisions.snapshot().getFirst().skipped().getFirst().startsWith("{{session.accessToken}} sent as written: variables in Proxy are off"));
+
+        for (ToolType tool : List.of(ToolType.REPEATER, ToolType.INTRUDER, ToolType.SCANNER)) {
+            assertEquals("old", handler.handleHttpRequestToBeSent(request(341, "/api", headers, tool)).request().headerValue("X-Own"));
+        }
+
+        config.set(config.get().withProxy(true)); // the test host is in Burp's target scope
+        assertEquals("old", handler.handleHttpRequestToBeSent(request(342, "/api", headers)).request().headerValue("X-Own"));
+
+        config.set(new dev.nquangit.corestra.persistence.ProfileVariableConfig(true, true, true,
+                dev.nquangit.corestra.persistence.ProfileVariableConfig.Scope.HOSTS, List.of("other.test")));
+        assertEquals("{{session.accessToken}}",
+                handler.handleHttpRequestToBeSent(request(343, "/api", headers)).request().headerValue("X-Own"));
+
+        config.set(new dev.nquangit.corestra.persistence.ProfileVariableConfig(true, true, true, null, List.of(),
+                java.util.Set.of(dev.nquangit.corestra.persistence.ProfileVariableConfig.Variable.SESSION)));
+        HttpRequest some = handler.handleHttpRequestToBeSent(request(344, "/api",
+                List.of(header("X-Own", "{{session.accessToken}}"), header("X-Id", "{{runtime.uuid}}")))).request();
+        assertEquals("old", some.headerValue("X-Own"));
+        assertEquals("{{runtime.uuid}}", some.headerValue("X-Id"), "only the picked kinds");
+
+        // What a browser sends for a placeholder typed into the address bar; Repeater keeps it.
+        String typed = "/api?a=%7B%7Bsession.accessToken%7D%7D&b=%7B%7Bruntime.uuid%7D%7D";
+        assertEquals("/api?a=old&b=%7B%7Bruntime.uuid%7D%7D", handler.handleHttpRequestToBeSent(request(345, typed, List.of())).request().path());
+        assertEquals(typed, handler.handleHttpRequestToBeSent(request(346, typed, List.of(), ToolType.REPEATER)).request().path());
+
+        String piped = "/api?a=%7B%7Bsession.accessToken|upper%7D%7D"; // browsers encode the braces, not ':' or '|' in a path
+        assertEquals("/api?a=OLD", handler.handleHttpRequestToBeSent(request(349, piped, List.of())).request().path());
+
+        // An opening nothing closes, long enough to overflow the stack of a recursive pattern.
+        String open = "/api?a=%7B%7B" + "a".repeat(200_000);
+        assertEquals(open, handler.handleHttpRequestToBeSent(request(348, open, List.of())).request().path());
+
+        // {{profile.…}} left as written is listed next to the session's own.
+        handler.handleHttpRequestToBeSent(request(347, "/api", List.of(header("X-P", "{{profile.nobody.auth.token}}"), header("X-Id", "{{runtime.uuid}}"))));
+        assertEquals(List.of("{{profile.nobody.auth.token}} sent as written: Profile variables are off in Proxy",
+                "{{runtime.uuid}} sent as written: Runtime variables are off in Proxy"), decisions.snapshot().getFirst().skipped().stream()
+                .filter(note -> note.contains("sent as written")).toList());
+    }
+
+    @Test
     void aMissingProfileValueIsAnsweredInsteadOfSent() {
         var sentTexts = new ArrayList<String>();
         MontoyaObjectFactory before = ObjectFactoryLocator.FACTORY;

@@ -5,19 +5,16 @@ import dev.nquangit.corestra.actions.HotkeyAction;
 import dev.nquangit.corestra.ui.component.ChooserPopup;
 import dev.nquangit.corestra.ui.component.Drawer;
 import dev.nquangit.corestra.ui.component.FormDialogs;
-import dev.nquangit.corestra.ui.component.HotkeyBinder;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.StatusPill;
 import dev.nquangit.corestra.ui.component.Toast;
 import dev.nquangit.corestra.ui.component.UiPalette;
 
-import javax.swing.AbstractAction;
 import javax.swing.JComponent;
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import java.awt.Component;
-import java.awt.event.ActionEvent;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.BooleanSupplier;
@@ -84,22 +81,13 @@ final class RecordDrawer {
     }
 
     /**
-     * Opens {@code spec} (its close veto and closed callback are set here) and binds the save hotkey on
-     * {@code keyTargets} (the section components).
+     * Opens {@code spec} (its save hotkey, close veto and closed callback are set here); {@code pages} are the section
+     * components, whose cell edits are committed before saving.
      */
-    Drawer.Handle open(Component anchor, Drawer.Spec spec, List<? extends JComponent> keyTargets, Runnable onClosed) {
+    Drawer.Handle open(Component anchor, Drawer.Spec spec, List<? extends JComponent> pages, Runnable onClosed) {
         this.anchor = anchor;
-        this.targets = List.copyOf(keyTargets);
-        for (JComponent target : keyTargets) {
-            HotkeyBinder.bind(target, JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT, HotkeyAction.DRAWER_SAVE, "corestra.drawerSave");
-            target.getActionMap().put("corestra.drawerSave", new AbstractAction() {
-                @Override
-                public void actionPerformed(ActionEvent e) {
-                    saveNow(target);
-                }
-            });
-        }
-        spec.dirty(dirty).beforeHide(this::saveWhenHidden).onCloseRequest(this::mayClose).onClosed(() -> {
+        this.targets = List.copyOf(pages);
+        spec.dirty(dirty).onSave(() -> saveNow(anchor)).beforeHide(this::saveWhenHidden).onCloseRequest(this::mayClose).onClosed(() -> {
             lockTimer.stop();
             if (onClosed != null) onClosed.run();
         });

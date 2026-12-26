@@ -60,6 +60,35 @@ Provider injection:
 
 Nếu CSRF gắn với session cookie, luôn extract cả hai từ cùng login/refresh flow để tránh ghép state của hai phiên khác nhau.
 
+Nếu token đổi theo từng trang hoặc form, với traffic live và Manual Testing hãy dùng [CSRF token tự cập nhật](SESSION_RENEWAL.md#csrf-token-tự-cập-nhật) thay cho rule `X-CSRF-Token` ở trên: để cả hai thì rule thắng. Access Testing không dùng tính năng đó nên vẫn cần rule.
+
+### Login bằng form HTML hoặc SSO: để Corestra tự tìm hidden field
+
+Không cần viết regex cho từng hidden field. Capture cả chuỗi login (trang có form → POST login → các redirect), chọn các
+request đó rồi gửi vào Flowise trong một lần, hoặc nháy chuột phải tab flow → **Analyze & apply rules…**, hoặc bấm
+**Suggest** ở step nhận giá trị. Ngoài JSON, header và cookie, Corestra đọc thêm trong response đã lưu:
+
+| Nguồn | Ví dụ | Rule tạo ra |
+| --- | --- | --- |
+| `<input name value>`, `<meta name content>` | `csrf_token`, `__VIEWSTATE`, `__EVENTVALIDATION`, `SAMLResponse`, meta `csrf-token` | REGEX trên body, group 2, transform `htmlDecode` |
+| Tham số trong URL `action` của form | trang login Keycloak: `session_code`, `execution`, `tab_id` | REGEX trên body, transform `urldecode` |
+| Tham số query/fragment của header `Location` | OAuth `code`, `state`; `SAMLRequest`, `RelayState` | REGEX trên headers, transform `urldecode` |
+| Cookie URL-encode mà header sau gửi bản đã decode | Laravel `XSRF-TOKEN=abc%3D` → `X-XSRF-TOKEN: abc=` | COOKIE, transform `urldecode`, biến `XSRF-TOKEN_decoded` |
+
+- Chỉ đề xuất giá trị mà request sau **thật sự gửi**; hidden field khác trong trang không hiện ra. Corestra không gửi request nào.
+- Rule là rule thường trong tab **Rules**, sửa được. Regex bám theo tên field, không phụ thuộc thứ tự thuộc tính hay kiểu
+  dấu nháy. Hai form dùng cùng tên field nhưng khác giá trị (ví dụ `__RequestVerificationToken`): rule được gắn vào form
+  theo path của `action`, rồi `id`, rồi `name`, lấy cái đầu tiên mà form kia không có; không có cái nào thì không đề xuất.
+  Trang lúc capture chỉ có một form thì rule không gắn vào form đó: nếu lần sau trang có thêm form khác, hãy kiểm tra lại rule.
+- ASP.NET nhiều postback: mỗi trang có `__VIEWSTATE` riêng nên có `{{__VIEWSTATE}}`, `{{__VIEWSTATE2}}`…, mỗi step dùng của trang
+  đầy đủ gần nhất trước nó. Response UpdatePanel (`|hiddenField|__VIEWSTATE|…`) không được đọc: **Suggest** để dòng khớp theo tên
+  ở trạng thái không tick và nêu step đã trả giá trị mới hơn; hãy tự thêm extract rule cho step đó.
+- Chữ hoặc URL không có chữ số (`Login`, tên client, `redirect_uri`), số lấy từ trang (`id=100236`, lần sau có thể là
+  dòng khác) và, ở field khác tên, mọi giá trị không giống token (ngày, phiên bản) là **LOW**: vẫn liệt kê nhưng không tick, không tự áp.
+- Cookie được cấp lại ở response sau (`laravel_session`, `XSRF-TOKEN` xoay) có extract rule riêng cho từng lần (`{{laravel_session2}}`), không còn bị coi là xung đột.
+- Chưa đọc: response UpdatePanel của ASP.NET, field gửi trong form multipart, giá trị nằm trong link (`<a href>`), trong JavaScript, trong
+  `<select>`/`<textarea>`, field đứng sau một thuộc tính có chứa `<` hoặc `>`, giá trị có khoảng trắng hoặc xuống dòng, và phần trang sau 2 MB đầu. Giá trị dài tối đa 256 K ký tự.
+
 ## 4. Hai cookie hoặc nhiều cookie
 
 Tạo một rule cho từng cookie:

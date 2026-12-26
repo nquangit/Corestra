@@ -11,12 +11,14 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 /**
  * "Open this WebSocket as actors": the captured upgrade request is rendered once per actor the way Access Testing and
  * Shadow replay do ({@link ShadowEngine.Preparer}: log in if needed, strip the captured identity, apply the actor's
- * auth), each copy opens its own socket, typed messages go to every open socket and what comes back is kept per actor.
+ * auth), each copy opens its own socket, typed messages go to every open socket, filled with that actor's values
+ * ({@link Renderer}), and what comes back is kept per actor.
  * Memory only; nothing is judged.
  */
 public final class ActorSockets implements AutoCloseable {
@@ -27,7 +29,7 @@ public final class ActorSockets implements AutoCloseable {
 
     public enum State { CONNECTING, OPEN, FAILED, CLOSED }
 
-    /** {@code NOTE} = what happened to the socket (reconnected, closed by the server, not opened). */
+    /** {@code NOTE} = what happened to the socket or a message (reconnected, closed by the server, not opened, not sent). */
     public enum Direction { SENT, RECEIVED, NOTE }
 
     /** One message: {@code text} is the payload, or {@code (binary, N bytes) <hex>} for binary frames. */
@@ -53,6 +55,20 @@ public final class ActorSockets implements AutoCloseable {
     public interface Connector {
         Connection open(ShadowRequest upgrade, Listener listener);
     }
+
+    /** Fills a typed message with an actor's values right before it is sent to that actor's socket. */
+    public interface Renderer {
+        /**
+         * May wait for a fresh TOTP code.
+         *
+         * @param note receives what the user must know although the message is sent
+         * @throws IllegalStateException saying why the message must not be sent as this actor
+         */
+        String render(String actorId, String text, Consumer<String> note);
+    }
+
+    /** Names of the actors a message was sent as, and of those it was not (their column says why). */
+    public record Sent(List<String> to, List<String> notTo) { }
 
     /** The kept messages and how many were ever logged, read together. */
     public record Log(long total, List<Message> messages) { }
@@ -119,7 +135,7 @@ public final class ActorSockets implements AutoCloseable {
 
         @Override
         public void closed() {
-            if (state == State.OPEN) add(new Message(Direction.NOTE, "closed by the server", false, clock.instant()));
+            if (state == State.OPEN) note("closed by the server");
             if (state == State.OPEN || state == State.CONNECTING) state = State.CLOSED;
             changed();
         }
@@ -133,15 +149,35 @@ public final class ActorSockets implements AutoCloseable {
             changed();
         }
 
-        private boolean send(String text) {
+        private void note(String text) {
+            add(new Message(Direction.NOTE, text, false, clock.instant()));
+        }
+
+        private boolean send(String template) {
+            if (state != State.OPEN) {
+                note("not sent: the socket is " + (state == State.CONNECTING ? "still connecting" : "not open"));
+                return false;
+            }
+            String text;
+            try {
+                text = renderer.render(actorId, template, this::note);
+            } catch (RuntimeException problem) {
+                String reason = Objects.requireNonNullElse(problem.getMessage(), problem.getClass().getSimpleName());
+                note("not sent: " + reason);
+                CorestraLog.warn(CorestraLog.Area.WEBSOCKET, name, "WebSocket message not sent as " + name + ": " + reason, null);
+                return false;
+            }
             Connection open = connection;
-            if (state != State.OPEN || open == null) return false;
+            if (state != State.OPEN || open == null) { // waiting for a TOTP code can take half a minute
+                note("not sent: the socket closed before the message was ready");
+                return false;
+            }
             try {
                 open.send(text);
             } catch (RuntimeException failure) {
                 state = State.FAILED;
                 detail = "send failed: " + failure.getMessage();
-                changed();
+                note(detail);
                 return false;
             }
             add(new Message(Direction.SENT, clip(text), false, clock.instant()));
@@ -164,6 +200,7 @@ public final class ActorSockets implements AutoCloseable {
 
     private final ShadowEngine.Preparer preparer;
     private final Connector connector;
+    private final Renderer renderer;
     private final Function<String, String> names;
     private final Clock clock;
     private final List<Runnable> listeners = new CopyOnWriteArrayList<>();
@@ -174,11 +211,14 @@ public final class ActorSockets implements AutoCloseable {
     /**
      * @param preparer  renders the upgrade request as an actor ({@code ShadowPreparer})
      * @param connector opens a socket ({@link MontoyaSocketConnector} in Burp)
+     * @param renderer  fills a typed message per actor ({@link ActorMessages})
      * @param names     Auth Profile id → name
      */
-    public ActorSockets(ShadowEngine.Preparer preparer, Connector connector, Function<String, String> names, Clock clock) {
+    public ActorSockets(ShadowEngine.Preparer preparer, Connector connector, Renderer renderer,
+                        Function<String, String> names, Clock clock) {
         this.preparer = Objects.requireNonNull(preparer);
         this.connector = Objects.requireNonNull(connector);
+        this.renderer = Objects.requireNonNull(renderer);
         this.names = Objects.requireNonNull(names);
         this.clock = Objects.requireNonNull(clock);
     }
@@ -229,7 +269,7 @@ public final class ActorSockets implements AutoCloseable {
             } catch (RuntimeException failure) {
                 lane.state = State.FAILED;
                 lane.detail = Objects.requireNonNullElse(failure.getMessage(), failure.getClass().getSimpleName());
-                lane.add(new Message(Direction.NOTE, "not opened: " + lane.detail, false, clock.instant()));
+                lane.note("not opened: " + lane.detail);
                 CorestraLog.warn(CorestraLog.Area.WEBSOCKET, lane.name, "WebSocket not opened as " + lane.name + ": " + lane.detail,
                         CorestraLog.describe(failure));
             }
@@ -238,11 +278,12 @@ public final class ActorSockets implements AutoCloseable {
         changed();
     }
 
-    /** Sends {@code text} to every open socket; returns how many got it. */
-    public int send(String text) {
-        int count = 0;
-        for (Lane lane : lanes) if (lane.send(text)) count++;
-        return count;
+    /** Sends {@code text} to every open socket, filled with that socket's actor's values. May block: call off the EDT. */
+    public Sent send(String text) {
+        List<String> to = new ArrayList<>();
+        List<String> notTo = new ArrayList<>();
+        for (Lane lane : lanes) (lane.send(text) ? to : notTo).add(lane.name);
+        return new Sent(List.copyOf(to), List.copyOf(notTo));
     }
 
     @Override

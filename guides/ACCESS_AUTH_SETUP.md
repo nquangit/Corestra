@@ -23,7 +23,8 @@ Profile này làm **ngược** profile thường: không login, không giữ ses
 vì chèn: mọi header/cookie/query param mà injection rule của provider ghi (AWS SigV4 → `Authorization`,
 `X-Amz-Date`, `X-Amz-Security-Token`, `X-Amz-Content-Sha256`), cộng các tên identity mặc định như khi Access
 chạy (`Authorization`, `X-API-Key`, `X-Auth-Token`…, query `access_token`/`api_key`…, cookie có tên kiểu
-session/sid/token/auth/jwt/remember; cookie CSRF/XSRF được giữ). Vẫn chạy khi provider bị tắt.
+session/sid/token/auth/jwt/remember và cookie đăng nhập của ASP.NET, SharePoint, WebSphere, SAP, WordPress; cookie
+CSRF/XSRF được giữ). Vẫn chạy khi provider bị tắt.
 
 - **Không hiện trong danh sách** Auth Profiles, Session Handler và Sessions, không có công tắc bật/tắt: nó chỉ tác
   động lên request gọi đúng tên nó hoặc profile được bind sang nó.
@@ -173,7 +174,7 @@ Không dùng `jwtClaim:exp` để extract vào `expiresAt`: `exp` tính bằng g
 
 Mở **Authentication > Auth Profiles > Add**.
 
-Danh sách profile được nhóm theo Auth Provider (nhóm **Manual** ở cuối). Bấm tiêu đề nhóm để thu gọn/mở; nhóm đã thu gọn hiện pill tóm tắt (`2 valid`, `1 expired`); chuột phải có **Collapse all groups** / **Expand all groups**. Nút **▦ / ☰** ở góc phải dải sub-tab (cạnh **+** và **⋯**) đổi giữa dạng thẻ (mặc định) và dạng hàng; Corestra nhớ dạng dùng lần cuối và các nhóm đã thu gọn. Mỗi profile: avatar (chữ viết tắt, màu nhạt theo role; cùng user mang cùng màu ở Session Handler), tên, chip role và `TOTP`, credential nhận diện (username/email/login…), pill trạng thái với thời gian tương đối (`Valid · 12 min left`, `Expired 5 min ago`; giờ đầy đủ trong tooltip của pill; ngoài pill và chữ bị cắt, profile không có tooltip) và công tắc bật/tắt. Ở dạng thẻ, phím ↑/↓ ở mép nhóm nhảy sang nhóm kế. Chuột phải → **Open session profile** mở Session profile của user đó (sub-tab **Session Handler**); ngược lại, chuột phải một Session profile Linked → **Open Auth Profile**.
+Danh sách profile được nhóm theo Auth Provider (nhóm **Manual** ở cuối). Bấm tiêu đề nhóm để thu gọn/mở; nhóm đã thu gọn hiện pill tóm tắt (`2 valid`, `1 expired`, `1 JWT ended`); chuột phải có **Collapse all groups** / **Expand all groups**. Nút **▦ / ☰** ở góc phải dải sub-tab (cạnh **+** và **⋯**) đổi giữa dạng thẻ (mặc định) và dạng hàng; Corestra nhớ dạng dùng lần cuối và các nhóm đã thu gọn. Mỗi profile: avatar (chữ viết tắt, màu nhạt theo role; cùng user mang cùng màu ở Session Handler), tên, chip role và `TOTP`, credential nhận diện (username/email/login…), pill trạng thái với thời gian tương đối (`Valid · 12 min left`, `Expired 5 min ago`; giờ đầy đủ trong tooltip của pill; ngoài pill và chữ bị cắt, profile không có tooltip) và công tắc bật/tắt. Ở dạng thẻ, phím ↑/↓ ở mép nhóm nhảy sang nhóm kế. Chuột phải → **Open session profile** mở Session profile của user đó (sub-tab **Session Handler**); ngược lại, chuột phải một Session profile Linked → **Open Auth Profile**.
 
 Ví dụ Alice:
 
@@ -234,7 +235,8 @@ Session Handler gọi chung auth runtime của Authentication. Login/refresh/val
 (chuột phải → Add rule / Add header rule / Add JSON path rule; cột **Save to auth.** là tên biến). Rule chạy trên mọi
 response Session Handler xử lý cho user linked của provider, sau failure rules, và ghi vào `auth.<key>` của đúng user đó;
 injection rule dùng `{{auth.<key>}}` sẽ gửi giá trị mới ở request kế tiếp. Không khớp hoặc rỗng thì giữ giá trị cũ. Response
-của request gửi trước lần login lại bị bỏ qua, không ghi đè token mới. Access Testing run không dùng Live extract.
+của request gửi trước lần login lại bị bỏ qua, không ghi đè token mới. Access Testing run không dùng Live extract. CSRF token đổi theo từng trang thì không cần rule: xem
+[CSRF token tự cập nhật](SESSION_RENEWAL.md#csrf-token-tự-cập-nhật) (cũng không dùng trong Access Testing run).
 
 Placeholder `{{auth.accessToken}}`, `{{auth.header.Authorization}}`, `{{auth.cookie.SESSION}}`, `{{credentials.*}}` vẫn dùng được trực tiếp trong request Repeater gửi qua session.
 
@@ -256,6 +258,27 @@ Tab **State** liệt kê mọi giá trị đã lưu kèm **Type** (`value` với
 - State của profile liên kết chính là state của Auth Profile, nên sửa ở đây thì các lần chạy Access Testing của actor đó cũng thấy.
 - Nếu login, refresh hay live extract đổi state trong lúc đang sửa, lần lưu bị từ chối và bảng nạp lại.
 - Giá trị sửa tay giữ đến khi lần login, refresh hoặc extract tiếp theo ghi đè.
+
+### Lấy session từ một request của browser
+
+Dùng khi không có (hoặc không muốn viết) login flow: SSO, CAPTCHA, passkey, OTP… Bạn đăng nhập bằng browser, Corestra lấy session đó.
+
+1. Auth Provider cần injection rule nói session nằm ở đâu, ví dụ cookie `sid` = `{{auth.sid}}` hoặc header `Authorization` = `Bearer {{auth.token}}`. Không cần login flow: ở provider mới, đặt **Flows → Fallback** thành **Manual only** (và **Failure & retry** giữ **No retry**), nếu không thì không lưu được.
+2. Đăng nhập bằng browser qua Burp, chuột phải **một** request đã đăng nhập (Proxy history, Repeater, Logger…) → **Corestra → Take session for ▸ user**.
+3. Hộp thoại hiện từng giá trị mới, giá trị đang lưu, chỗ đọc được, và hạn dùng. **OK** lưu tất cả; Session Handler, Flowise, Access Testing, Shadow replay và WebSocket as actors dùng từ lần gửi kế tiếp. Manual Testing cũng vậy, trừ actor đã ghim session: bấm **▾ → Reset runtime…** trước khi chạy tiếp.
+
+- Corestra đọc ngược các injection rule đang bật (header, cookie, query), cộng với header/cookie mà chính profile đang lưu. Nhờ vậy profile **Manual** cũng dùng được: thêm sẵn tên header/cookie trong **Session Handler → State**.
+- Thiếu một giá trị, một chỗ có hai giá trị khác nhau, hoặc giá trị còn là placeholder `{{…}}` thì **không lưu gì cả**, thông báo nêu từng chỗ. Ngoại lệ là giá trị **Live extract** sẽ lấy lại từ response kế tiếp: chỉ cảnh báo, và chưa gửi cho đến lúc đó. Provider không tự login được thì ngoại lệ này chỉ dành cho CSRF token (tên biến, hoặc header/cookie/tham số mà rule gửi nó, có `csrf`/`xsrf`).
+- Rule không đọc ngược được (có transform, secret của AWS SigV4, tên trường là template) được nêu tên kèm lý do. Nếu profile chưa có giá trị đó, nhập nó trong **Session Handler → State** rồi lấy lại; nếu đã có, giá trị cũ được giữ và có cảnh báo.
+- Giá trị request không mang theo (ví dụ refresh token) được giữ nguyên và ghi rõ trong hộp thoại.
+- Cảnh báo "equals the current value of 'Bob'": browser có thể đang đăng nhập bằng Bob, không phải user bạn chọn.
+- Cảnh báo "These values are stored already": Session Handler có thể đã chèn session cũ vào chính request này; chọn request sau lần đăng nhập mới.
+- Cảnh báo "This request asks for 'Bob'": request có `X-Corestra-User` hoặc màu PwnFox của user khác. Repeater hiện cookie lúc capture, Corestra chỉ thay session khi gửi.
+- Cảnh báo về `credentials.…`: request mang credential khác với credential của profile, có thể là request của user khác.
+
+**Hạn dùng.** Provider không có login flow, refresh flow hay keep-alive thì TTL không áp dụng: session dùng đến khi một JWT trong đó qua `exp` hoặc đến khi bạn thay. Hãy thêm failure rule (ví dụ status 401) để Log báo một lần khi target từ chối; session vẫn được giữ vì 401 có thể là từ chối đúng quyền. Khi JWT qua `exp`, request bị dừng với thông báo lấy lại session. Hạn cũ không phải của JWT (ví dụ TTL từ lần validate trước) thì session vẫn được gửi, Log cảnh báo một lần; muốn bỏ hạn đó, chọn **Session Handler → State → Expiry → Never**. Sửa giá trị bằng tay mà không đổi hạn thì hạn được tính lại từ giá trị mới (JWT `exp`, không có thì là không biết; dán một JWT đã hết hạn thì vẫn gửi, để thử server có kiểm tra `exp` không); nhãn trạng thái khi đó ghi **JWT ended**. Hai chỗ không theo quy tắc này: Auto Trigger chọn sẵn Auth Profile không dùng session đã quá hạn lưu (dù là hạn gì), và Access Testing vẫn gửi session của profile **Manual** kể cả khi JWT đã qua `exp`. Provider có keep-alive nhưng không có login flow: keep-alive báo hết hạn thì cũng dừng như vậy. Provider có login hoặc refresh flow mà policy không tự chạy flow nào (ví dụ **Manual only**): hết hạn thì traffic thật và Access Testing vẫn gửi session cũ, còn actor của Manual Testing cần login hoặc lấy lại (hộp thoại ghi rõ). Nếu việc dừng request chặn luôn lần đăng nhập của browser, tạm tắt **Live session handling** trong view **Sessions**.
+
+> **Session dùng chung với browser.** Đăng xuất trên browser là Corestra mất session. Ngược lại, nếu provider có login/refresh flow, lần Corestra login lại hoặc refresh sau đó có thể làm session trên browser hết hiệu lực. Corestra không tự đồng bộ từ browser: đăng nhập lại trên browser thì lấy session lại.
 
 ### Tạm dùng session của user khác (bind)
 

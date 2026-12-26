@@ -64,6 +64,7 @@ final class TargetSender {
                 && authProvider.enabled()
                 && !isManual(authProfile)
                 && authProvider.targetRetryPolicy() != AuthRetryPolicy.NO_RETRY
+                && AuthManager.canLogIn(authProvider) // nothing to retry with: the row keeps the target's answer
                 && targetAuthFailureDetector.isAuthFailure(
                         authProvider,
                         sent.response().statusCode(),
@@ -83,7 +84,9 @@ final class TargetSender {
         int status = sent.response().statusCode();
         if (provider != null && !isManual(actor)) {
             java.util.Optional<String> rule = targetAuthFailureDetector.matchedRule(provider, status, sent.rawResponse());
-            if (rule.isPresent() && status == 403 && (expected == dev.nquangit.corestra.access.matrix.ExpectedResult.DENY
+            // A retry policy with nothing to log in with: no fresh login has shown that this 403 is not the session's end.
+            boolean unproven = provider.targetRetryPolicy() != AuthRetryPolicy.NO_RETRY && !AuthManager.canLogIn(provider);
+            if (rule.isPresent() && status == 403 && !unproven && (expected == dev.nquangit.corestra.access.matrix.ExpectedResult.DENY
                     || expected == dev.nquangit.corestra.access.matrix.ExpectedResult.READ_ONLY)) {
                 // A 403 is the deny such a row expects: only a rule that reads more than the status proves a dead session.
                 rule = targetAuthFailureDetector.matchedRule(provider.withFailureRules(provider.failureRules().stream()

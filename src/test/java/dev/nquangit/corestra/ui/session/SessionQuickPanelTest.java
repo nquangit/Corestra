@@ -80,7 +80,7 @@ class SessionQuickPanelTest {
         ProjectSettingsRepository settings = new ProjectSettingsRepository();
         SessionQuickPanel panel = panel(manager(repository()), settings, new ArrayList<>());
         var fill = new dev.nquangit.corestra.integration.ProfileVariableFill(() -> settings.load().profileVariables());
-        onEdt(() -> panel.setProfileVariables(fill, () -> { }));
+        onEdt(() -> panel.setProfileVariables(fill, () -> { }, () -> { }));
         assertFalse(panel.variableSwitch.isSelected());
         assertEquals("off", panel.variableNote.getText());
         assertFalse(panel.unfilledBar.isVisible());

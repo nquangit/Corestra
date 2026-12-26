@@ -88,7 +88,7 @@ class ProjectImportServiceTest {
         var plan = service.plan(parsed, local(), Map.of(ProjectSection.SETTINGS, Mode.REPLACE));
 
         assertEquals(on.withProxy(false), plan.merged().settings().profileVariables());
-        assertTrue(String.join(" ", plan.results().get(ProjectSection.SETTINGS).warnings()).contains("Profile variables"));
+        assertTrue(String.join(" ", plan.results().get(ProjectSection.SETTINGS).warnings()).contains("Variables are on for Proxy"));
     }
 
     @Test

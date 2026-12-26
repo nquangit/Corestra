@@ -115,7 +115,9 @@ làm mới không thể ghi đè state mới. Request đã được chuẩn bị
 ### Session mới rồi mà request vẫn bị đẩy về trang login?
 
 Thường do request mang cookie mới nhưng hidden field (page ID, processor ID, CSRF) của form mở **trước** khi
-login lại. Session Handler chỉ làm mới authentication, không dựng lại ngữ cảnh form. Cách xử lý: một setup step
+login lại. Session Handler chỉ làm mới authentication, không dựng lại ngữ cảnh form. Riêng CSRF token: bật **Keep CSRF
+tokens fresh** trong Auth Provider rồi mở lại trang bằng session mới
+([CSRF token tự cập nhật](SESSION_RENEWAL.md#csrf-token-tự-cập-nhật)). Với các field khác: một setup step
 mở lại trang bằng session mới, extract hidden field, rồi inject vào action
 ([Session Handler](https://github.com/nquangit/Corestra/wiki/VI-Session-Handler#tình-huống-session-mới-nhưng-action-vẫn-trả-về-trang-login)).
 
@@ -149,7 +151,8 @@ inject rule của flow/step → session injection → gửi. Bộ lọc **Reques
 Corestra.
 
 Muốn flow **không** nhận session: tắt hoặc thu hẹp scope profile (ví dụ dựa vào `X-Corestra-User` thay vì Burp
-target scope), hoặc đảm bảo General không khớp.
+target scope), hoặc đảm bảo General không khớp. Step còn mang header `X-Corestra-User` của user không có profile bật
+hoặc session chưa sẵn sàng thì flow **dừng** chứ không gửi: xoá header đó khỏi step nếu muốn gửi nguyên trạng.
 
 ### Step trong flow nhận 401 giữa chừng thì Corestra có login lại không?
 

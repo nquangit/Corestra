@@ -2,7 +2,8 @@
 
 Session Handler làm mới authentication và inject những field đã được cấu hình. Nó
 không tự tái tạo trang, form hoặc transaction context của ứng dụng sau một lần login.
-Một request có cookie mới vẫn có thể chứa hidden field thuộc phiên trước.
+Một request có cookie mới vẫn có thể chứa hidden field thuộc phiên trước. Riêng CSRF token có thể
+tự cập nhật: xem [CSRF token tự cập nhật](#csrf-token-tự-cập-nhật).
 
 ## Dấu hiệu nhận biết
 
@@ -42,7 +43,8 @@ mới khi cần; không tái sử dụng scenario lấy từ authentication trư
 Với **Proxy/Scanner**, có thể dùng auto-trigger trên step action:
 
 1. Các step trước action mở lại trang cần kiểm tra, không login lại.
-2. Extract hidden field từ response của trang mới. Với regex, chọn Response/Body
+2. Extract hidden field từ response của trang mới. Bấm **Suggest** ở step action để Corestra tự tạo
+   các rule này ([cách hoạt động](AUTH_RECIPES.md#3-bearer--cookie--csrf)); nếu tự viết regex, chọn Response/Body
    và capture group 1; dùng **Test regex** để kiểm tra đúng giá trị trong form.
 3. Step action inject từng hidden field qua `REQUEST_FORM_FIELD`, chiến lược
    `OVERWRITE`, lấy biến do các prerequisite vừa extract.
@@ -60,6 +62,86 @@ Giữ bước mở lại trang để extract context mới; không dùng lại p
 cookie/token còn hợp lệ. **Check inputs…** phát hiện key thiếu; input còn thiếu
 khi chạy sẽ dừng trước khi gửi bước cần nó. Xem
 [Auto Trigger inputs và các trường hợp None](AUTO_TRIGGER_INPUTS.md).
+
+## CSRF token tự cập nhật
+
+Corestra nhớ CSRF token mà session của từng user nhận được và điền vào request kế tiếp của session đó, không
+cần setup flow. Áp dụng cho traffic live qua Session Handler và Manual Testing. Mặc định tắt.
+
+**Cài đặt:**
+
+1. Mở drawer Auth Provider → **Live traffic** → **CSRF tokens**, bật **Keep CSRF tokens fresh**.
+2. Xem **Token fields**: tên field hoặc header mang token trong request. Tên phổ biến có sẵn (**Add common names**
+   thêm lại chúng); app dùng tên riêng thì gõ thêm. Tên field phân biệt hoa thường, tên header thì không.
+3. Nhấn Ctrl+S.
+4. Dùng đúng session đó mở trang có token, hoặc chạy step trả về token, rồi mới gửi request. Trong Repeater: gửi GET trang
+   đó với header `X-Corestra-User: Alice` (hoặc Ctrl+Alt+S để chọn session), rồi gửi POST với cùng header. Corestra
+   **không bao giờ** tự mở trang. Token dùng một lần thì mở lại trang trước mỗi lần gửi.
+
+Token được đọc từ `<input>` và `<meta>` trong HTML, JSON, header của response, cookie `XSRF-TOKEN` và `csrftoken`.
+Nó được điền vào query, form, JSON, multipart (byte của file giữ nguyên) và header, chỉ khi request **đã có** field đó;
+Corestra không thêm field.
+
+**Token nào được chọn:**
+
+1. Token đang có trong request mà session này đã nhận và chưa gửi lần nào: giữ nguyên. Request của trình duyệt (Proxy)
+   giữ mọi token mà session này từng nhận.
+2. Token của form gửi tới đúng path của request, ưu tiên form có cùng query (`index.php?r=…`) và cùng `_method` (Rails,
+   Laravel: form sửa và nút xoá chung một path).
+3. Token chung của trang (meta, header, JSON).
+4. Token của form khác. Đây là phỏng đoán, nên không dùng cho request của trình duyệt và khi app cấp token riêng cho từng
+   form hoặc từng hành động.
+5. Cookie `XSRF-TOKEN` hoặc `csrftoken`, với field/header đi cùng cookie đó.
+
+Trong mỗi nhóm, token mới nhất được chọn. Hai trường hợp Corestra tự nhận ra từ các trang đã nhận:
+
+- Cùng một token xuất hiện ở nhiều chỗ: đó là token chung của cả session, nên luôn dùng cái mới nhất.
+- Một token quay lại sau khi đã thấy token khác (nonce của WordPress): token dùng lại được, nên giữ nguyên cho tới khi
+  chính trang của nó có token mới.
+
+Injection rule của Auth Provider ghi cùng field hoặc cùng cookie sẽ thắng; Auto Trigger chạy sau nên cũng thắng. Trong
+traffic live, giá trị viết `{{auth.…}}` cũng được giữ (trong Proxy chỉ được điền khi bật **Variables in Proxy**, nếu không thì gửi nguyên văn); `{{profile.…}}` thì không.
+
+**Cookie đi cùng token:** khi thay token, cookie CSRF có sẵn trong request (`csrftoken`, `XSRF-TOKEN`,
+`.AspNetCore.Antiforgery.*`, `__RequestVerificationToken`…) cũng được đổi sang cookie của trang đã cấp token. Request không có
+cookie đó thì Corestra không thêm.
+
+**Chưa có token:** field được gửi như bạn viết. **Log** có WARN `CSRF field sent as written: …` kèm lý do; với traffic live,
+**Why this session** ghi thêm `1 not applied` và lý do trong phần chi tiết. Khi thay được, Log có INFO
+`CSRF token replaced: …`. Request mang đúng token mới nhất nhưng token đó đã gửi một lần thì được giữ nguyên;
+**Why this session** ghi `CSRF … kept: already sent once`, nên nếu server từ chối thì mở lại trang.
+
+**Test token sai hoặc token của user khác:** thêm header `X-Corestra-Csrf: keep` vào request. Các field CSRF được gửi đúng như
+bạn viết, header này bị xoá trước khi gửi. Không có `keep` thì giá trị sai, và cả payload Intruder/Scanner trong field CSRF, bị
+thay bằng token hợp lệ, nên dễ kết luận nhầm là server không kiểm tra token. Vì Burp và Manual Testing vẫn hiện request như
+bạn gõ, response có thêm header `X-Corestra-Csrf: replaced _token from /form; …` mỗi khi token bị thay, kể cả token bạn sửa
+trong Proxy Intercept. Ở Repeater, Intruder và Manual Testing, header này cũng cho biết vì sao một field được giữ nguyên.
+Scanner không có header, hãy xem Log.
+
+**Test thiếu token, token rỗng hoặc gửi hai token:** xoá field, để trống giá trị, hoặc viết field hai lần ở cùng một chỗ (query hoặc body) với giá trị khác
+nhau; Corestra không đụng vào.
+
+**Token dùng một lần trong Intruder:** Corestra không tự mở trang, nên từ request thứ hai trở đi token đã dùng rồi, trừ khi
+response trả token mới. Trường hợp này dùng Auto Trigger: step GET trang → extract token → gửi
+([Auto Trigger inputs](AUTO_TRIGGER_INPUTS.md)). Nếu response có trả token mới, đặt resource pool 1 request đồng thời: chạy
+song song thì nhiều request dùng chung một token.
+
+**Giới hạn:**
+
+- Chỉ dùng cho profile Linked có Auth Provider. Không áp dụng cho Flowise, các step do Auto Trigger chạy, Access Testing (kể
+  cả **Test this request as other actors…**), Shadow replay, WebSocket và profile Standalone. Ở đó request giữ token của user
+  đã capture, nên 403/419 có thể do CSRF chứ không phải do phân quyền.
+- Không thấy token nằm trong `<script>`, link (`<a href>`) hoặc thuộc tính `data-*`, do JavaScript tạo ra, hoặc nằm trong path.
+  Token trong query của request trình duyệt được giữ nguyên; ở Repeater, token lấy từ link hoặc do JavaScript tạo có thể bị
+  thay bằng token cùng tên của trang: dùng `X-Corestra-Csrf: keep`.
+- Mỗi form có token riêng nhưng cùng gửi tới một path (WordPress `options.php`) hoặc được script gửi tới path khác, hoặc hai
+  app chạy chung một host: gửi lại lần hai thì mở lại đúng trang chứa form trước. Header `X-Corestra-Csrf` cho biết token được lấy từ trang nào.
+- Trang HTML trên 5 MB và JSON trên 2 MB không được đọc; lý do được ghi cùng cảnh báo.
+- Chỉ nhận token từ chính host nhận request: form ở host khác gửi sang không được dùng.
+- Token lưu riêng theo từng host và port (80 và 443 tính là một), và bị quên khi session đổi (login, refresh, **Take session for**, Clear, Expire now, sửa state, keep-alive
+  lỗi) hoặc khởi động lại Burp.
+- Import file project cũ (trước khi có tính năng này) bằng Merge hoặc Replace sẽ tắt công tắc của các Auth Provider có trong
+  file; chọn **Keep** để giữ.
 
 ## Tiêu chí login thành công
 
@@ -80,6 +162,8 @@ extract được JWT nằm trong biến mà injection rule đang dùng, Corestra
 profile standalone thì JWT tự quyết định; Auth Provider thì vẫn login cho mỗi target, JWT không đổi điều đó. Scheduler và on-demand auth dùng thời điểm này nên session được
 làm mới trước khi token chết. Token còn dưới 10 giây bị bỏ qua để tránh vòng lặp login.
 Tắt ở **Project > General**.
+
+Provider không có login flow, refresh flow hay keep-alive (session lấy từ browser, xem [Lấy session từ một request của browser](ACCESS_AUTH_SETUP.md#lấy-session-từ-một-request-của-browser)): TTL không áp dụng, chỉ còn JWT `exp`: qua `exp` thì request dừng với thông báo lấy lại session. Hạn đã lưu từ trước mà không phải của JWT thì session vẫn được gửi, kèm một cảnh báo trong Log.
 
 ## Đăng nhập lại khi traffic thật báo mất session
 
@@ -142,14 +226,21 @@ login khi cần thất bại, đang backoff/tạm dừng và session đã hết 
 token từ traffic Proxy) không bao giờ bị chặn. Session còn hạn vẫn được dùng trong lúc re-login đang backoff.
 
 `X-Corestra-User` trỏ tới user không có profile bật thì **không** rơi về General: request nhận 503 của Corestra
-(`no session for X-Corestra-User: Bob (session 'Bob' is off …)`) và một WARN ghi giá trị header; nếu profile đó đang
+(`no session for X-Corestra-User: Bob (session 'Bob' is off …)`) và một WARN ghi giá trị header. Flowise và actor
+Manual Testing ở chế độ **Session Handler scope / selection** cũng dừng như vậy: request không được gửi, lần chạy báo lỗi
+với đúng lý do đó và có trong Log (step prerequisite của Auto Trigger gọi tên user như vậy thì request live bị dừng).
+Hai nơi này cũng dừng khi profile của user đó đang bật nhưng session **chưa sẵn sàng** (login lỗi, Auth Profile hoặc
+Provider bị tắt), dù provider chọn gì cho traffic live. Request không ghi tên ai thì không đổi (Flowise vẫn gửi, kèm WARN
+nếu session chưa sẵn sàng). Nếu profile được gọi tên đang
 tắt, view **Sessions** hiện nút **Enable**. Mọi bản sao của header đều bị gỡ trước khi gửi. Request ghi tên một user chỉ được phục vụ bởi profile của chính user đó, kể cả khi scope của profile khác (vd. Burp target scope) cũng khớp. Nếu chuẩn bị session cho request đó bị lỗi, chính sách "chưa sẵn sàng" được áp dụng (mặc định 503) thay vì gửi kèm identity đã capture.
 
 **Strip captured identity** (Auth Provider → Live traffic, mặc định tắt): trước khi inject session của user liên kết,
 gỡ cookie/header/query của identity lúc capture (tên mà rule của provider đặt và tên session thông dụng như
-`PHPSESSID`, `token`, `Authorization`), nên request capture bằng Alice gửi với Bob không còn mang cookie của Alice.
+`PHPSESSID`, `token`, `Authorization`, cùng cookie đăng nhập của các nền tảng phổ biến: `.ASPXAUTH`, `.AspNetCore.Cookies`
+và các mảnh `C1`, `C2`…, `.AspNet.ApplicationCookie`, `FedAuth`, `rtFa`, `LtpaToken`/`LtpaToken2`, `MYSAPSSO2`,
+`wordpress_logged_in_*`, `wordpress_sec_*`; cookie CSRF, load balancer, WAF và tuỳ chọn giao diện được giữ), nên request capture bằng Alice gửi với Bob không còn mang cookie của Alice.
 Rule của provider inject vào Body JSON, Body form hay Path (dữ liệu cũ) không có tác dụng ở đâu cả, kể cả Access Testing;
-Session Handler ghi một WARN cho mỗi rule như vậy. Viết `{{auth.…}}` ngay trong request thay cho nó.
+Session Handler ghi một WARN cho mỗi rule như vậy và vẫn gửi bằng các rule còn lại (kể cả Manual Testing và session đã bind). Viết `{{auth.…}}` ngay trong request thay cho nó.
 
 Mọi bước (rule khớp, re-login, auth
 flow, gửi lại hay lý do không gửi) ghi vào **Log** dưới trace `L-<message id>` của request. Trang lỗi không bao giờ được dùng làm nguồn cho extraction rule.

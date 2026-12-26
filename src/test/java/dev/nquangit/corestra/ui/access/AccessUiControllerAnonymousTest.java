@@ -32,7 +32,7 @@ class AccessUiControllerAnonymousTest {
 
     {
         controller.setAuthProfileCreatedListener(profile -> created.add(profile.name()));
-        controller.setAuthProfileRenamedListener((before, after) -> renamed.add(before.name() + " → " + after.name()));
+        controller.setAuthProfileEditedListener((before, after) -> renamed.add(before.name() + " → " + after.name()));
         controller.setAuthProfileDeletedListener(deleted::add);
     }
 

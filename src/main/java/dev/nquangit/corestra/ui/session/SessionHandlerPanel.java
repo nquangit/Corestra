@@ -107,8 +107,10 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Objects;
 import java.util.UUID;
@@ -195,6 +197,10 @@ public final class SessionHandlerPanel extends JPanel {
     private JPanel extractionTab;
     private final StatusPill statePill = new StatusPill("no session", UiPalette.Tone.MUTED);
     private String statusText = " ";
+    /** What the pill says while an action runs, by profile id: the list menu can start one next to another. */
+    private final Map<String, String> running = new HashMap<>();
+    /** While shown: minutes left and retry countdowns pass, and a user or provider may be switched off elsewhere. */
+    private final javax.swing.Timer pillClock = new javax.swing.Timer(5_000, event -> refreshPills());
     private final JPanel injectionCards = new JPanel(new CardLayout());
     private final JPanel extractionCards = new JPanel(new CardLayout());
     private final List<WrappedText> linkedRuleNotes = new ArrayList<>();
@@ -424,6 +430,10 @@ public final class SessionHandlerPanel extends JPanel {
         actionsButton.addActionListener(event -> showActionMenu(actionsButton, 0, actionsButton.getHeight()));
         actionsButton.setToolTipText("Login, refresh, validate, keep-alive or expire this session on demand.");
         statePill.setToolTipText("State of the selected profile's session; results of actions appear as toasts");
+        statePill.addHierarchyListener(event -> {
+            if ((event.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) == 0) return;
+            if (statePill.isShowing()) { refreshPills(); pillClock.start(); } else pillClock.stop();
+        });
 
         JPanel actions = new JPanel();
         actions.setLayout(new BoxLayout(actions, BoxLayout.X_AXIS));
@@ -717,7 +727,8 @@ public final class SessionHandlerPanel extends JPanel {
         never.setToolTipText("The values never expire");
         never.addActionListener(event -> setStateExpiry(0L));
         JButton now = StyledButton.ghost("Expire now");
-        now.setToolTipText("Keep the values but mark them expired: the next matching request authenticates again");
+        now.setToolTipText("Keep the values but mark them expired: the next matching request authenticates again (without a flow"
+                + " that logs in, they are still sent)");
         now.addActionListener(event -> setStateExpiry(System.currentTimeMillis()));
         JPanel expiry = flow(new JLabel("Expiry"), stateInfo, new JLabel("· expires in"), expirySeconds,
                 new JLabel("s"), setExpiry, never, now);
@@ -889,7 +900,11 @@ public final class SessionHandlerPanel extends JPanel {
                     if (result.succeeded()) {
                         undoSnapshot = undoing ? null : before;
                         undoProfileId = profile.id();
-                        setStatus(undoing ? "Edit undone." : "State saved. Undo reverts it.");
+                        long expiry = result.profile().map(saved -> saved.state().expiresAtEpochMillis()).orElse(expiresAt);
+                        setStatus(undoing ? "Edit undone." : (expiry == expiresAt ? "State saved." : "State saved. Expiry of the new values: "
+                                + (expiry == 0L ? "not known." : dev.nquangit.corestra.integration.SessionTake.time(expiry) + "."))
+                                + sessionManager.endedJwtNote(profile).map(note -> " Note: " + note + ".").orElse("")
+                                + " Undo reverts it.");
                     } else {
                         setStatus("State not saved: " + result.reason());
                     }
@@ -1264,8 +1279,7 @@ public final class SessionHandlerPanel extends JPanel {
                 detailText = "Standalone";
             }
             if (state == State.OFF && !profile.idleLinked()) avatar = avatar.dimmed(); // a dimmed dashed slot vanishes
-            SessionQuickPanel.Status status = SessionQuickPanel.status(profile, sessionManager.effectivelyEnabled(profile),
-                    sessionManager.stateSnapshot(profile.id()), System.currentTimeMillis());
+            SessionQuickPanel.Status status = SessionQuickPanel.status(sessionManager, profile, System.currentTimeMillis());
             statusText = profile.idleLinked() ? "" : status.text(); // the "no user" chip already says it
             statusTone = status.tone();
         }
@@ -1421,9 +1435,10 @@ public final class SessionHandlerPanel extends JPanel {
     }
 
     private void handleProfileChange(SessionProfileChangeEvent event) {
-        if (event != null && event.type() == SessionProfileChangeType.BINDING_CHANGED) {
+        if (event != null && (event.type() == SessionProfileChangeType.BINDING_CHANGED
+                || event.type() == SessionProfileChangeType.HEALTH_CHANGED)) {
             SwingUtilities.invokeLater(() -> {
-                profileList.repaint();
+                refreshPills();
                 updateBindStrip();
             });
             return;
@@ -1483,6 +1498,7 @@ public final class SessionHandlerPanel extends JPanel {
         } finally {
             refreshing = wasRefreshing;
         }
+        updateStatePill();
     }
 
     private void updateFormControls() {
@@ -1668,29 +1684,22 @@ public final class SessionHandlerPanel extends JPanel {
     }
 
     /** The state pill: running, or the loaded profile's session validity. */
-    private void updateStatePill(String running) {
-        if (running != null) {
-            statePill.setText(running);
+    private void updateStatePill() {
+        SessionProfile shown = profileList.getSelectedValue();
+        if (shown != null && running.containsKey(shown.id())) {
+            statePill.setText(running.get(shown.id()));
             statePill.setTone(UiPalette.Tone.INFO);
             return;
         }
-        long now = System.currentTimeMillis();
-        long expiresAt = stateSnapshot.expiresAt();
-        boolean empty = stateSnapshot.updatedAt() <= 0L && stateSnapshot.entries().isEmpty();
-        if (empty) {
-            statePill.setText("no session");
-            statePill.setTone(UiPalette.Tone.MUTED);
-        } else if (expiresAt == 0L) {
-            statePill.setText("valid · no expiry");
-            statePill.setTone(UiPalette.Tone.OK);
-        } else if (expiresAt <= now) {
-            statePill.setText("expired");
-            statePill.setTone(UiPalette.Tone.BAD);
-        } else {
-            long minutes = (expiresAt - now) / 60_000L;
-            statePill.setText(minutes < 2 ? "expiring" : "valid · " + (minutes < 120 ? minutes + " min" : minutes / 60 + " h"));
-            statePill.setTone(minutes < 2 ? UiPalette.Tone.WARN : UiPalette.Tone.OK);
-        }
+        SessionQuickPanel.Status status = shown == null ? new SessionQuickPanel.Status("no session", UiPalette.Tone.MUTED)
+                : SessionQuickPanel.status(sessionManager, shown, System.currentTimeMillis()); // the same words as the Sessions view
+        statePill.setText(status.text());
+        statePill.setTone(status.tone());
+    }
+
+    private void refreshPills() {
+        profileList.repaint();
+        updateStatePill();
     }
 
     private void refreshFlowOptions(String selectedFlowId) {
@@ -1832,7 +1841,7 @@ public final class SessionHandlerPanel extends JPanel {
         }
         long expiresAt = stateSnapshot.expiresAt();
         stateInfo.setText(stateSnapshot.updatedAt() <= 0L && stateSnapshot.entries().isEmpty() ? " "
-                : expiresAt == 0L ? "Never expires"
+                : expiresAt == 0L ? "No expiry known"
                 : expiresAt <= System.currentTimeMillis() ? "Expired " + formatStateUpdatedAt(expiresAt)
                 : "Expires " + formatStateUpdatedAt(expiresAt));
         stateSharedNote.setText(profile.usesLinkedAuthProfile()
@@ -1840,7 +1849,7 @@ public final class SessionHandlerPanel extends JPanel {
                 + " refresh or live extract overwrites edited values."
                 : "The next login or extraction overwrites edited values.");
         undoButton.setEnabled(undoSnapshot != null && profile.id().equals(undoProfileId));
-        updateStatePill(null);
+        updateStatePill();
     }
 
     static String formatStateUpdatedAt(long epochMillis) {
@@ -1967,6 +1976,7 @@ public final class SessionHandlerPanel extends JPanel {
             edited.forEach(field -> field.accept(saved));
             updateProfileListElement(saved);
             updateBindStrip(); // the list update above fires no selection event, so the strip would keep the old mode
+            updateStatePill();
             setStatus(saved.linkedMode() ? "Saved" : AuthProviderFlowAnalyzer
                     .liveResendRisk(saved.authConfig().retryPolicy(), saved.authConfig().liveResend())
                     .map(risk -> "Saved. Warning: " + risk).orElse("Saved"));
@@ -2182,7 +2192,8 @@ public final class SessionHandlerPanel extends JPanel {
         runAuthButton.setEnabled(false);
         actionsButton.setEnabled(false);
         setStatus(action.label() + " is running...");
-        updateStatePill(action.label() + " running…");
+        running.put(profile.id(), action.label() + " running…");
+        updateStatePill();
         new SwingWorker<SessionAuthenticationResult, Void>() {
             @Override
             protected SessionAuthenticationResult doInBackground() {
@@ -2207,7 +2218,8 @@ public final class SessionHandlerPanel extends JPanel {
                 } finally {
                     runAuthButton.setEnabled(true);
                     actionsButton.setEnabled(true);
-                    updateStatePill(null);
+                    running.remove(profile.id());
+                    updateStatePill();
                 }
             }
         }.execute();
