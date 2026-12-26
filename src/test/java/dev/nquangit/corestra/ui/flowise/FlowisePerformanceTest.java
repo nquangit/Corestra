@@ -339,8 +339,8 @@ class FlowisePerformanceTest {
         var tabs = new FlowTabsPanel(controller, api(persistence), null, new FlowExecutionLog());
         var field = FlowTabsPanel.class.getDeclaredField("workspace"); field.setAccessible(true);
         var workspace = (FlowWorkspacePanel) field.get(tabs); var split = (JSplitPane) workspace.getComponent(0);
-        split.setSize(1000, 600); split.doLayout(); split.setDividerLocation(310); split.doLayout();
-        controller.setActiveFlow(b); split.setSize(1200, 600); split.doLayout(); assertEquals(310, split.getLeftComponent().getWidth());
+        split.setSize(1000, 600); split.doLayout(); split.setDividerLocation(380); split.doLayout();
+        controller.setActiveFlow(b); split.setSize(1200, 600); split.doLayout(); assertEquals(380, split.getLeftComponent().getWidth());
         split.setDividerLocation(350); split.doLayout(); controller.setActiveFlow(a); split.doLayout(); assertEquals(350, split.getLeftComponent().getWidth());
         component(split.getRightComponent(), FlowEditorLogPanel.class).showLog(true); split.doLayout(); assertEquals(350, split.getLeftComponent().getWidth());
         component(split.getRightComponent(), FlowEditorLogPanel.class).showLog(false); split.doLayout(); assertEquals(350, split.getLeftComponent().getWidth());
@@ -358,9 +358,10 @@ class FlowisePerformanceTest {
 
   @Test void selectionRemainsDistinctAcrossBothLayoutsThemesAndEveryExecutionState() throws Exception {
     SwingUtilities.invokeAndWait(() -> {
-      Object panelBackground = UIManager.get("Panel.background"), listBackground = UIManager.get("List.background");
+      Object panelBackground = UIManager.get("Panel.background"), listBackground = UIManager.get("List.background"), labelText = UIManager.get("Label.foreground");
       try {
         for (boolean dark : List.of(false, true)) {
+          UIManager.put("Label.foreground", dark ? new java.awt.Color(0xDFE1E5) : new java.awt.Color(0x1F2328));
           UIManager.put("Panel.background", dark ? new java.awt.Color(0x20242B) : java.awt.Color.WHITE);
           UIManager.put("List.background", dark ? new java.awt.Color(0x20242B) : java.awt.Color.WHITE);
           for (var presentation : StepListPanel.Presentation.values()) {
@@ -389,9 +390,9 @@ class FlowisePerformanceTest {
                     "Execution state must stay readable on the selection background");
               } else if (state != dev.nquangit.corestra.manual.ManualRunProgress.State.NOT_RUN
                   && state != dev.nquangit.corestra.manual.ManualRunProgress.State.SKIPPED) {
-                // One-line Flowise rows: the run state is the status pill (code or ✗ / … / ■) and the row tooltip.
+                // Flowise rows are not tinted: the pill says the state in words, or the code; the tooltip says both.
                 var pill = (JLabel) named(selected, "requestHttpStatus");
-                assertEquals(StepListPanel.pillText(progress), pill.getText(), state.toString());
+                assertEquals(progress.statusCode() > 0 ? "302" : state.label(), pill.getText(), state.toString());
                 assertTrue(selected.getToolTipText().contains(state.label()), selected.getToolTipText());
               }
               var name = findLabel(selected, first.name());
@@ -403,7 +404,7 @@ class FlowisePerformanceTest {
           }
         }
       } catch (Exception e) { throw new RuntimeException(e); }
-      finally { UIManager.put("Panel.background", panelBackground); UIManager.put("List.background", listBackground); }
+      finally { UIManager.put("Panel.background", panelBackground); UIManager.put("List.background", listBackground); UIManager.put("Label.foreground", labelText); }
     });
   }
 
@@ -475,7 +476,7 @@ class FlowisePerformanceTest {
         var workspace = (FlowWorkspacePanel) field.get(tabs); var split = (JSplitPane) workspace.getComponent(0);
         split.setSize(1900, 650); split.doLayout(); assertEquals(FlowWorkspacePanel.LEFT_COLUMN_WIDTH, split.getLeftComponent().getWidth());
         split.setSize(900, 650); split.doLayout(); assertEquals((int) ((900 - split.getDividerSize()) * FlowWorkspacePanel.MAX_LEFT_RATIO), split.getLeftComponent().getWidth());
-        assertEquals(1, count(workspace, "requestSendMode"));
+        assertEquals(1, count(workspace, "flowRunMore")); // Send via sits in "⋯", its chip beside Run
         assertFalse(stepHeaderPresent(workspace), "step header row (name field) must be gone; rename lives in the step list");
 
         // Left column = steps over detail tabs; the request/response editors are on the right.
@@ -506,7 +507,7 @@ class FlowisePerformanceTest {
         assertNotNull(named(flowise, "flowiseMethodBadge"));
         var badges = new ArrayList<JLabel>(); ruleBadges(flowise, badges);
         assertEquals(List.of("E1", "I1"), badges.stream().map(JLabel::getText).toList());
-        assertEquals("⑂ If", ((JLabel) named(flowise, "stepIfThenBadge")).getText());
+        assertEquals("If", ((JLabel) named(flowise, "stepIfThenBadge")).getText());
         assertNull(named(compact, "flowiseRuleBadge")); assertTrue(labelTexts(compact).contains("E1 · I1 · C1"));
         var rowsField = StepListPanel.class.getDeclaredField("listContainer"); rowsField.setAccessible(true);
         var row = (JPanel) ((JPanel) rowsField.get(flowise)).getComponent(0);

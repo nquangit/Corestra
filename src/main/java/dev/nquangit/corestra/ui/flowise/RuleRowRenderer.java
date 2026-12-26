@@ -2,6 +2,7 @@ package dev.nquangit.corestra.ui.flowise;
 
 import dev.nquangit.corestra.flow.rule.ExtractRule;
 import dev.nquangit.corestra.flow.rule.InjectRule;
+import dev.nquangit.corestra.ui.component.RowMore;
 import dev.nquangit.corestra.ui.component.StatusPill;
 import dev.nquangit.corestra.ui.component.UiPalette;
 
@@ -65,7 +66,6 @@ final class RuleRowRenderer implements TableCellRenderer {
         box.setOpaque(false);
         boxColumn.setPreferredSize(new Dimension(CHECK_WIDTH - 4, 1));
         text.setMinimumSize(new Dimension(0, 0));
-        row.setBorder(BorderFactory.createEmptyBorder(0, 2, 0, 6));
         row.add(boxColumn, BorderLayout.WEST);
         row.add(text, BorderLayout.CENTER);
         row.add(pill, BorderLayout.EAST);
@@ -101,6 +101,7 @@ final class RuleRowRenderer implements TableCellRenderer {
             pill.setText(shown.pill());
             pill.setTone(shown.tone() == null ? UiPalette.Tone.MUTED : shown.tone());
         }
+        row.setBorder(BorderFactory.createEmptyBorder(0, 2, 0, 6 + (RowMore.covers(table, r) ? RowMore.ROOM : 0))); // the pill stays readable beside "⋯"
         row.setBackground(selected && !shown.header() ? table.getSelectionBackground() : table.getBackground());
         return row;
     }

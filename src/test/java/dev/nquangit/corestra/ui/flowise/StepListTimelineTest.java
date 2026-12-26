@@ -69,21 +69,21 @@ class StepListTimelineTest {
         });
     }
 
-    @Test void removeShowsOnlyOnTheHoveredOrSelectedRow() throws Exception {
+    @Test void theRowMenuButtonShowsOnlyOnTheHoveredOrSelectedRow() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             controller.setSelectedStep(controller.activeFlow().steps().get(1));
             StepListPanel list = new StepListPanel(controller);
             List<StepListPanel.StepRow> rows = all(list, StepListPanel.StepRow.class);
             StepListPanel.StepRow row = rows.getFirst();
             row.setSize(400, 46);
-            assertFalse(row.showsRemove());
-            assertTrue(rows.get(1).showsRemove(), "selected");
+            assertFalse(row.showsMore());
+            assertTrue(rows.get(1).showsMore(), "selected");
             mouse(row, MouseEvent.MOUSE_ENTERED, 50);
-            assertTrue(row.showsRemove());
+            assertTrue(row.showsMore());
             mouse(row, MouseEvent.MOUSE_EXITED, 60); // onto a child of the same row
-            assertTrue(row.showsRemove());
+            assertTrue(row.showsMore());
             mouse(row, MouseEvent.MOUSE_EXITED, 500);
-            assertFalse(row.showsRemove());
+            assertFalse(row.showsMore());
         });
     }
 
@@ -151,6 +151,98 @@ class StepListTimelineTest {
                 FlowisePerformanceTest.storeFull = false;
             }
         });
+    }
+
+    @Test void aFlowiseRowIs44PixelsAndNamesTheHostOnlyWhereItChanges() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var other = new dev.nquangit.corestra.flow.StoredRequestTemplate("GET", "https", "id.other.test", 443, "/login", List.of(), "");
+            update(controller.activeFlow().steps().get(2).withRequestTemplate(other), controller.activeFlow().rules());
+            StepListPanel list = new StepListPanel(controller, null, StepListPanel.Presentation.FLOWISE);
+            assertEquals(List.of(44, 44, 44, 44), all(list, StepListPanel.StepRow.class).stream().map(row -> row.getPreferredSize().height).toList());
+            List<String> hosts = hosts(list);
+            assertFalse(hosts.get(0).isEmpty(), "the first step");
+            assertEquals("", hosts.get(1));
+            assertEquals("id.other.test", hosts.get(2));
+            assertFalse(hosts.get(3).isEmpty(), "back to the first host");
+
+            // The row after the changed one must follow, although its own step did not change.
+            update(controller.activeFlow().steps().get(3).withRequestTemplate(other), controller.activeFlow().rules());
+            assertEquals("", hosts(list).get(3));
+            update(controller.activeFlow().steps().get(2).withRequestTemplate(controller.activeFlow().steps().get(1).requestTemplate()), controller.activeFlow().rules());
+            assertEquals(List.of("", "id.other.test"), hosts(list).subList(2, 4));
+        });
+    }
+
+    @Test void aRunDoesNotFillFlowiseRows() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            StepListPanel list = new StepListPanel(controller, null, StepListPanel.Presentation.FLOWISE);
+            var before = all(list, StepListPanel.StepRow.class).getFirst().getBackground();
+            list.setExecutionStatuses("A", Map.of("a", status(ManualRunProgress.State.FAILED, 403)));
+            assertEquals(before, all(list, StepListPanel.StepRow.class).getFirst().getBackground());
+        });
+    }
+
+    @Test void aDeletedStepIsBackWithUndoWithoutAQuestion() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            StepListPanel list = new StepListPanel(controller, null, StepListPanel.Presentation.FLOWISE);
+            assertEquals(0, list.emptyAreaMenu().getComponentCount());
+            FlowToolbarBarTest.item(list.rowMenu(controller.activeFlow().steps().get(1)), "Delete").doClick();
+            assertEquals(List.of("a", "c", "d"), ids());
+            FlowToolbarBarTest.item(list.emptyAreaMenu(), "Undo: Deleted step \"b\"").doClick();
+            assertEquals(List.of("a", "b", "c", "d"), ids());
+        });
+    }
+
+    @Test void theFilterHidesRowsButKeepsTheirPlacesAndTheSelectedStep() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            StepListPanel list = new StepListPanel(controller, null, StepListPanel.Presentation.FLOWISE);
+            var filter = all(list, dev.nquangit.corestra.ui.component.FilterField.class).getFirst();
+            assertFalse(filter.getParent().isVisible(), "four steps need no filter");
+            FlowDefinition flow = controller.activeFlow();
+            List<FlowStep> many = new ArrayList<>(flow.steps());
+            for (int i = 5; i <= 20; i++) many.add(StepListPanel.copyOf(flow.steps().getFirst(), "s" + i).withName("Step " + i));
+            controller.updateFlow(new FlowDefinition("A", "A", "", true, many, flow.rules(), flow.aggregation(), flow.triggerConfig()));
+            assertTrue(filter.getParent().isVisible());
+
+            controller.setSelectedStep(null);
+            filter.setText("step 1");
+            assertEquals(List.of("Step 10", "Step 11", "Step 12", "Step 13", "Step 14", "Step 15", "Step 16", "Step 17", "Step 18", "Step 19"), shown(list));
+            assertEquals("10 of 20", filter.countText());
+            assertEquals(20, all(list, StepListPanel.StepRow.class).size(), "component index == step index");
+
+            controller.setSelectedStep(many.get(1));
+            assertEquals("b", shown(list).getFirst(), "Run step acts on it");
+            assertEquals("10 of 20", filter.countText());
+
+            StepListPanel.StepRow row = all(list, StepListPanel.StepRow.class).get(12);
+            for (int id : new int[]{MouseEvent.MOUSE_PRESSED, MouseEvent.MOUSE_DRAGGED, MouseEvent.MOUSE_RELEASED})
+                row.dispatchEvent(new MouseEvent(row, id, 0, MouseEvent.BUTTON1_DOWN_MASK, 50, id == MouseEvent.MOUSE_PRESSED ? 5 : 300, 1, false, MouseEvent.BUTTON1));
+            assertEquals(many.stream().map(FlowStep::id).toList(), ids(), "no reordering between hidden steps");
+
+            filter.setText("nothing like this");
+            var showAll = (javax.swing.JButton) all(list, javax.swing.JButton.class).stream().filter(b -> "stepFilterNoMatch".equals(b.getName())).findFirst().orElseThrow();
+            assertTrue(showAll.isVisible());
+            assertEquals("No step matches · Show all", showAll.getText());
+            showAll.doClick();
+            assertEquals(20, shown(list).size());
+            assertFalse(showAll.isVisible());
+
+            filter.setText("step 2");
+            controller.updateFlow(flow);
+            assertEquals(4, shown(list).size(), "no rows hidden by a filter that is not shown");
+        });
+    }
+
+    private List<String> ids() { return controller.activeFlow().steps().stream().map(FlowStep::id).toList(); }
+
+    private static List<String> hosts(StepListPanel list) {
+        return all(list, javax.swing.JLabel.class).stream().filter(label -> "flowiseHost".equals(label.getName())).map(javax.swing.JLabel::getText).toList();
+    }
+
+    private List<String> shown(StepListPanel list) {
+        List<StepListPanel.StepRow> rows = all(list, StepListPanel.StepRow.class);
+        List<FlowStep> steps = controller.activeFlow().steps();
+        return java.util.stream.IntStream.range(0, rows.size()).filter(i -> rows.get(i).isVisible()).mapToObj(i -> steps.get(i).name()).toList();
     }
 
     private void update(FlowStep step, dev.nquangit.corestra.flow.FlowRuleSet rules) {

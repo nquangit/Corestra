@@ -36,9 +36,10 @@ import java.util.Objects;
 public final class FlowWorkspacePanel extends JPanel {
 
     /** Default width of the left column (steps + detail tabs). */
-    static final int LEFT_COLUMN_WIDTH = 450;
+    static final int LEFT_COLUMN_WIDTH = 420;
     /** The request/response editors keep at least 55% of the width. */
     static final double MAX_LEFT_RATIO = 0.45;
+    static final int MIN_LEFT_WIDTH = 340;
     static final int RULES_TAB = 0;
     static final String TARGET_VIEW = "Target", IF_THEN_VIEW = "If/Then", TRIGGER_VIEW = "Trigger";
     static final String POP_OUT_BOUNDS_KEY = "corestra.detailWindow.bounds";
@@ -103,7 +104,7 @@ public final class FlowWorkspacePanel extends JPanel {
                 () -> popOutFactory != null ? popOutFactory.get() : StepDetailColumn.window(api, POP_OUT_BOUNDS_KEY));
         leftSplit = leftColumn.split();
 
-        // The flow toolbar hosts Send via and the Editor / Flow Log switch, so the editors keep their full height.
+        // The flow toolbar hosts the Editor / Flow Log switch, so the editors keep their full height.
         editorLog = new FlowEditorLogPanel(reqResp, new FlowLogPanel(controller, executionLog, api), null, false);
         FlowSettingsPanel settings = new FlowSettingsPanel(controller, accessController);
         settings.showFlowSwitches();
@@ -122,6 +123,7 @@ public final class FlowWorkspacePanel extends JPanel {
         controller.addFlowChangeListener(showCard);
         showCard.run();
         mainSplit = new StableSidebarSplitPane(leftColumn, right, LEFT_COLUMN_WIDTH);
+        mainSplit.setMinSidebarWidth(MIN_LEFT_WIDTH);
         mainSplit.setMaxSidebarRatio(MAX_LEFT_RATIO);
         mainSplit.setName("flowRequestListSplit");
         leftColumn.bindToggleKey(this);
@@ -133,7 +135,7 @@ public final class FlowWorkspacePanel extends JPanel {
 
         add(mainSplit, BorderLayout.CENTER); // first child: tests and callers read the split at index 0
         add(new FlowToolbar(controller, accessController, mainSplit.collapseButton(),
-                new RequestSendModeControl(controller), editorLog.viewSwitch(), stepList::setExecutionStatuses), BorderLayout.NORTH);
+                editorLog.viewSwitch(), stepList::setExecutionStatuses), BorderLayout.NORTH);
     }
 
     private JPanel emptyFlowCard(AddStepActions addStep) {

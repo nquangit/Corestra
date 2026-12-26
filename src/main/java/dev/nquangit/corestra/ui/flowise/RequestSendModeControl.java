@@ -56,8 +56,7 @@ public final class RequestSendModeControl extends JPanel {
         for (Choice choice : Choice.values()) {
             JRadioButtonMenuItem item = new JRadioButtonMenuItem(choice.label, choice.mode == step.sendModeOverride());
             item.addActionListener(e -> {
-                controller.setSelectedStep(step);
-                controller.setSelectedStepSendModeOverride(choice.mode);
+                if (controller.setSelectedStep(step)) controller.setSelectedStepSendModeOverride(choice.mode); // refused: never on another step
             });
             group.add(item);
             menu.add(item);
@@ -68,6 +67,12 @@ public final class RequestSendModeControl extends JPanel {
     /** Short row marker for a step that overrides Project settings, or {@code null} when it inherits them. */
     static String marker(HttpSendMode mode) {
         return mode == null ? null : mode == HttpSendMode.PROXY_PIPELINE ? "Proxy" : "Std";
+    }
+
+    /** One word for a send mode: "Default", "Standard" or "Proxy". */
+    static String shortLabel(HttpSendMode mode) {
+        for (Choice choice : Choice.values()) if (choice.mode == mode) return choice.shortLabel;
+        return Choice.PROJECT.shortLabel;
     }
 
     /** Full label of a send mode for tooltips. */

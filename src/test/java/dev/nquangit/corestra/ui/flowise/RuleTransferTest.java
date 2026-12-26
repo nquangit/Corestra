@@ -121,14 +121,14 @@ class RuleTransferTest {
         SwingUtilities.invokeAndWait(() -> {
             StepListPanel panel = new StepListPanel(controller);
             try {
-                Method menuFor = StepListPanel.class.getDeclaredMethod("buildRowContextMenu", FlowStep.class);
+                Method menuFor = StepListPanel.class.getDeclaredMethod("rowMenu", FlowStep.class);
                 menuFor.setAccessible(true);
                 JPopupMenu menu = (JPopupMenu) menuFor.invoke(panel, step(0));
                 JMenuItem copy = item(menu, "Copy all rules of step");
                 assertEquals(MenuGroup.CLIPBOARD, MenuGroup.of(copy));
                 assertEquals(dev.nquangit.corestra.actions.Hotkeys.stroke(dev.nquangit.corestra.actions.HotkeyAction.COPY_RULES), copy.getAccelerator());
                 JMenuItem last = (JMenuItem) menu.getComponent(menu.getComponentCount() - 1);
-                assertEquals("Delete…", last.getText());
+                assertEquals("Delete", last.getText());
                 assertEquals(MenuGroup.DELETE, MenuGroup.of(last));
             } catch (ReflectiveOperationException e) {
                 throw new AssertionError(e);

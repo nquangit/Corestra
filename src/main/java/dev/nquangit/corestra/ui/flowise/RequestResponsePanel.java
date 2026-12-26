@@ -55,6 +55,7 @@ public final class RequestResponsePanel extends JPanel {
         reqRespController = new RequestResponseController(
                 workspaceController, requestEditor, responseEditor, api, executionLog, label -> {
                     lastRunLabel.setText(label);
+                    lastRunLabel.setToolTipText(label == null || label.isBlank() ? null : dev.nquangit.corestra.ui.component.Tooltips.text(label));
                     highlight.refresh(); // after every editor refresh (flow/step change, Flow Log update)
                 });
         requestView.addActionListener(event -> {
@@ -75,31 +76,40 @@ public final class RequestResponsePanel extends JPanel {
         JPanel reqWrapper = new JPanel(new BorderLayout());
         reqWrapper.setPreferredSize(equalPref);
         reqWrapper.setMinimumSize(new Dimension(0, 0));
+        reqWrapper.add(titled("Request", requestView, null, null), BorderLayout.NORTH);
         reqWrapper.add(highlight.requestCard(requestEditor.uiComponent()), BorderLayout.CENTER);
 
         JPanel respWrapper = new JPanel(new BorderLayout());
         respWrapper.setPreferredSize(equalPref);
         respWrapper.setMinimumSize(new Dimension(0, 0));
+        respWrapper.add(titled("Response", responseView, lastRunLabel, highlight.toggle()), BorderLayout.NORTH);
         respWrapper.add(highlight.responseCard(responseEditor.uiComponent()), BorderLayout.CENTER);
 
         // Keeps 50/50 (or the user's drag) across resizes, theme changes and the Highlight toggle.
         JSplitPane splitPane = new dev.nquangit.corestra.ui.component.ProportionalSplitPane(JSplitPane.HORIZONTAL_SPLIT, reqWrapper, respWrapper, 0.5);
         splitPane.setBorder(BorderFactory.createEmptyBorder());
 
-        JPanel selectors = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
-        selectors.add(new JLabel("Request:"));
-        selectors.add(requestView);
-        selectors.add(new JLabel("Response:"));
-        selectors.add(responseView);
-        selectors.add(highlight.toggle());
-        JPanel previewBar = new JPanel(new BorderLayout(8, 0));
-        previewBar.setBorder(BorderFactory.createEmptyBorder(2, 4, 2, 4));
-        previewBar.add(selectors, BorderLayout.WEST);
-        previewBar.add(lastRunLabel, BorderLayout.CENTER);
         updateLastRunLabelVisibility();
-
-        add(previewBar, BorderLayout.NORTH);
         add(splitPane, BorderLayout.CENTER);
+    }
+
+    /** The line over one editor: which message it shows, and what belongs to it. */
+    private static JPanel titled(String name, JComboBox<String> view, JLabel note, java.awt.Component end) {
+        JLabel title = new JLabel(name);
+        title.setLabelFor(view);
+        JPanel west = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        west.add(title);
+        west.add(view);
+        JPanel bar = new JPanel(new BorderLayout(4, 0));
+        bar.setBorder(BorderFactory.createEmptyBorder(4, 0, 4, 8));
+        bar.add(west, BorderLayout.WEST);
+        if (note != null) {
+            note.setMinimumSize(new Dimension(0, 0));
+            bar.add(note, BorderLayout.CENTER);
+        }
+        if (end != null) bar.add(end, BorderLayout.EAST);
+        bar.setPreferredSize(new Dimension(100, 36)); // the same over both, so the editors start on one line
+        return bar;
     }
 
     private void updateLastRunLabelVisibility() {
