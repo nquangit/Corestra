@@ -95,6 +95,11 @@ mở thành panel đè lên bên phải tab thay vì dialog (hiện đủ độ 
   inject/extractor không áp được ở lần chạy gần nhất; hover để xem). Hover xem
   endpoint, số rule và ghi chú; chuột phải **Clear note** xoá ghi chú. **⋯** trên dòng đang trỏ hoặc đang chọn mở menu của dòng (hoặc Shift+F10). Xoá step/rule không hỏi:
   **Undo** (Ctrl+Z) đưa lại cho tới thay đổi kế tiếp. Từ 15 step có ô lọc trên danh sách.
+- **Đường giá trị**: bên trái danh sách, các đường nối step **đang chọn** với step cho nó giá trị và step dùng giá trị của nó; các dòng
+  được nối ghi `gives token` / `uses token`. Nét liền = đã có rule; nét đứt = giá trị khớp nhưng chưa có rule (dùng **Suggest**); vòng
+  tròn vàng = không gì trong flow đặt biến đó. Hover để xem chi tiết, bấm để tới step. Rule inject ghi `from step N`, menu có **Go to step N**.
+- Chuột phải tab flow → **Copy as Mermaid diagram**: chép flow thành sequence diagram cho báo cáo (GitHub, Obsidian, HackMD vẽ được). Chỉ có tên
+  biến, không có giá trị; path giữ như lúc capture, bỏ phần query.
 - Tab **Rules**: **Inject** ở trên **Extract**, mỗi rule một câu kèm pill kết quả lần chạy gần nhất
   (giá trị, `no match`, `missing x`); rule chung nằm dưới **⚙ From flow settings**. Hover xem đủ mọi
   trường. Add / double-click / Enter mở **trang sửa rule ngay trong tab** (**← Rules**, **Enabled**,
