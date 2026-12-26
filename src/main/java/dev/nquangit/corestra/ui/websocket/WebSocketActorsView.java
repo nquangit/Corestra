@@ -1,17 +1,24 @@
 package dev.nquangit.corestra.ui.websocket;
 
+import dev.nquangit.corestra.actions.HotkeyAction;
+import dev.nquangit.corestra.actions.Hotkeys;
+import dev.nquangit.corestra.actions.InsertVariableAction;
 import dev.nquangit.corestra.auth.AuthProfile;
+import dev.nquangit.corestra.integration.ProfileVariableSource;
 import dev.nquangit.corestra.shadow.ShadowRequest;
 import dev.nquangit.corestra.ui.component.Drawer;
+import dev.nquangit.corestra.ui.component.HotkeyBinder;
 import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.component.Toast;
 import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.ui.component.WrappedText;
 import dev.nquangit.corestra.websocket.ActorSockets;
 
+import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
+import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
@@ -24,6 +31,7 @@ import java.awt.Component;
 import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.GridLayout;
+import java.awt.event.ActionEvent;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
@@ -34,7 +42,8 @@ import java.util.function.Supplier;
 
 /**
  * "Open this WebSocket as actors": pick actors, Connect (one socket each, the upgrade request rendered with that actor's
- * auth), type a message, Send to all, and read what each actor received side by side. Facts only, no verdict.
+ * auth), type a message ({@code {{auth.*}}} and the other placeholders become each actor's own value when sent), Send to all, and
+ * read what each actor received side by side. Facts only, no verdict.
  */
 public final class WebSocketActorsView extends JPanel {
     public static final String TITLE = "Open this WebSocket as actors…";
@@ -42,11 +51,17 @@ public final class WebSocketActorsView extends JPanel {
 
     private final ActorSockets sockets;
     private final ShadowRequest upgrade;
+    private final Supplier<List<AuthProfile>> profiles;
     private final Map<String, JCheckBox> actors = new LinkedHashMap<>();
     private final JPanel columns = new JPanel(new GridLayout(1, 0, 6, 0));
     private final JTextArea message = new JTextArea(4, 40);
     private final JButton connect = StyledButton.primary("Connect");
     private final JButton send = StyledButton.success("Send to all");
+    /** What the last Send to all did; before that, what the box accepts. */
+    private final WrappedText status = new WrappedText("{{auth.token}}, {{credentials.user}}, {{totp:credentials.otp}}…"
+            + " become each actor's own value when sent; an actor without that value is not sent the message.", 620);
+    private boolean sending;
+    private boolean connecting;
     private final AtomicBoolean refreshQueued = new AtomicBoolean();
     private List<ActorSockets.Lane> shownLanes;
     private final List<Column> shown = new java.util.ArrayList<>();
@@ -55,6 +70,7 @@ public final class WebSocketActorsView extends JPanel {
         super(new BorderLayout(0, 6));
         this.sockets = sockets;
         this.upgrade = upgrade;
+        this.profiles = profiles;
         setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 12));
 
         JPanel picker = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
@@ -81,8 +97,20 @@ public final class WebSocketActorsView extends JPanel {
         composer.add(new JScrollPane(message), BorderLayout.CENTER);
         JPanel buttons = new JPanel(new BorderLayout());
         buttons.add(send, BorderLayout.NORTH);
+        JButton insert = StyledButton.neutral("Insert variable…");
+        insert.setToolTipText("Insert a placeholder at the caret" + Hotkeys.hint(HotkeyAction.INSERT_VARIABLE));
+        insert.addActionListener(event -> insertVariable());
+        buttons.add(insert, BorderLayout.SOUTH);
+        message.getActionMap().put("insertVariable", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent event) {
+                insertVariable();
+            }
+        });
+        HotkeyBinder.bind(message, JComponent.WHEN_FOCUSED, HotkeyAction.INSERT_VARIABLE, "insertVariable");
+        composer.add(status, BorderLayout.SOUTH);
         composer.add(buttons, BorderLayout.EAST);
-        message.setToolTipText(Tooltips.text("Sent as one text message to every open socket"));
+        message.setToolTipText(Tooltips.text("Sent as one text message to every open socket, filled with that actor's values"));
         JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, columns, composer);
         split.setResizeWeight(0.8);
         add(split, BorderLayout.CENTER);
@@ -126,7 +154,8 @@ public final class WebSocketActorsView extends JPanel {
             Toast.warn(this, "Tick at least one actor");
             return;
         }
-        connect.setEnabled(false);
+        connecting = true;
+        refresh();
         new SwingWorker<Void, Void>() {
             @Override
             protected Void doInBackground() {
@@ -136,7 +165,7 @@ public final class WebSocketActorsView extends JPanel {
 
             @Override
             protected void done() {
-                connect.setEnabled(true);
+                connecting = false;
                 connect.setText("Reconnect");
                 refresh();
             }
@@ -145,22 +174,40 @@ public final class WebSocketActorsView extends JPanel {
 
     private void send() {
         String text = message.getText();
-        if (text.isEmpty()) return;
-        new SwingWorker<Integer, Void>() {
+        if (text.isEmpty() || sending) return;
+        sending = true;
+        refresh();
+        status.setText("Sending…" + (text.contains("totp") ? " A TOTP code already used waits for the next one (usually 30 s);"
+                + " actors sharing a secret wait one after another, one period each." : ""));
+        new SwingWorker<ActorSockets.Sent, Void>() {
             @Override
-            protected Integer doInBackground() {
+            protected ActorSockets.Sent doInBackground() {
                 return sockets.send(text);
             }
 
             @Override
             protected void done() {
+                sending = false;
+                refresh();
                 try {
-                    Toast.info(WebSocketActorsView.this, "Sent to " + get() + " socket(s)");
-                } catch (Exception ignored) {
-                    // the lanes show what happened
+                    status.setText(TIME.format(java.time.Instant.now()) + " · " + summary(get()));
+                } catch (Exception failure) {
+                    status.setText("Not sent: " + failure.getMessage());
                 }
             }
         }.execute();
+    }
+
+    static String summary(ActorSockets.Sent sent) {
+        return "Sent to " + sent.to().size() + " actor(s)" + (sent.notTo().isEmpty() ? ""
+                : " · not sent to " + sent.notTo().size() + ": " + String.join(", ", sent.notTo()) + " (their columns say why)");
+    }
+
+    private void insertVariable() {
+        List<Map.Entry<String, Map<String, String>>> values = profiles.get().stream()
+                .filter(p -> actors.containsKey(p.id()) && actors.get(p.id()).isSelected())
+                .map(p -> Map.entry(p.name(), ProfileVariableSource.values(p))).toList();
+        InsertVariableAction.choose(message, "Each ticked actor's own value goes in when sent", values);
     }
 
     private void queueRefresh() {
@@ -172,7 +219,9 @@ public final class WebSocketActorsView extends JPanel {
 
     private void refresh() {
         List<ActorSockets.Lane> lanes = sockets.lanes();
-        send.setEnabled(lanes.stream().anyMatch(lane -> lane.state() == ActorSockets.State.OPEN));
+        // A Reconnect during a send would replace the columns that say what happened to the message.
+        connect.setEnabled(!sending && !connecting);
+        send.setEnabled(!sending && lanes.stream().anyMatch(lane -> lane.state() == ActorSockets.State.OPEN));
         if (lanes != shownLanes) { // a new Connect; otherwise the logs keep their scroll position and selection
             shownLanes = lanes;
             shown.clear();

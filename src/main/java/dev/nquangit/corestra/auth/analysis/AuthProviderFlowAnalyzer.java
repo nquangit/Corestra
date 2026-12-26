@@ -201,7 +201,8 @@ public final class AuthProviderFlowAnalyzer {
                         Severity.ERROR,
                         label(purpose) + " Flow is required",
                         "The selected fallback or retry policy requires a " + label(purpose).toLowerCase(Locale.ROOT)
-                                + " flow."));
+                                + " flow." + (purpose != AuthFlowPurpose.LOGIN ? "" : " Pick one under Flows. If you log in by hand and take the"
+                                + " session from a request, set Fallback to 'Manual only' there and Failure & retry to 'No retry'.")));
             }
             return;
         }

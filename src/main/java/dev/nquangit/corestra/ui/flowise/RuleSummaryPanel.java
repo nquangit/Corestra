@@ -9,6 +9,7 @@ import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.flow.rule.ExtractRule;
 import dev.nquangit.corestra.flow.rule.InjectRule;
 import dev.nquangit.corestra.http.inject.InjectionSuggestionService;
+import dev.nquangit.corestra.intel.RawHttpMessages;
 import dev.nquangit.corestra.intel.SuggestionConfidence;
 import dev.nquangit.corestra.intel.flow.CorrelationApplier;
 import dev.nquangit.corestra.intel.flow.CorrelationSuggestion;
@@ -914,7 +915,7 @@ public final class RuleSummaryPanel extends JPanel {
         JPanel content = new JPanel(new BorderLayout(0, 6));
         JLabel hint = new JLabel("Tick the correlations to apply. New extractors are added to their producer step.");
         hint.setToolTipText(Tooltips.text("Matched by value against earlier steps' captured responses and by name. "
-                + "LOW items (values that also appear in an earlier request) are not pre-selected."));
+                + "LOW items are not pre-selected; point at one to see why."));
         content.add(hint, BorderLayout.NORTH);
         JScrollPane scroll = new JScrollPane(list, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
                 JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
@@ -964,7 +965,9 @@ public final class RuleSummaryPanel extends JPanel {
 
     /**
      * Combines value-based correlations with name-based suggestions; a name match wins when both
-     * target the same request slot, so no slot is injected twice.
+     * target the same request slot, so no slot is injected twice. Exception: a page value (regex over a form
+     * field or redirect) wins over an extractor that only shares its name, because each page carries its own
+     * {@code __VIEWSTATE} or CSRF token and the named one may be from an older page.
      */
     static List<SuggestionEntry> suggestionEntries(FlowDefinition flow, FlowStep step) {
         return suggestionEntries(flow, step, java.util.Map.of());
@@ -974,22 +977,97 @@ public final class RuleSummaryPanel extends JPanel {
                                                    java.util.Map<String, String> storedValues) {
         List<SuggestionEntry> entries = new ArrayList<>();
         java.util.Set<String> slots = new java.util.HashSet<>();
+        List<CorrelationSuggestion> correlations = new ValueCorrelationService().suggest(flow, step);
+        java.util.Map<String, CorrelationSuggestion> responses = new java.util.HashMap<>(); // slot -> response read
+        java.util.Set<String> pages = new java.util.HashSet<>(); // slots a page value fills
+        List<String> stepIds = flow.steps().stream().map(FlowStep::id).toList();
+        for (CorrelationSuggestion correlation : correlations) {
+            ExtractRule extractor = correlation.newExtractRule() != null ? correlation.newExtractRule()
+                    : flow.steps().stream().filter(candidate -> candidate.id().equals(correlation.producerStepId()))
+                    .flatMap(candidate -> candidate.extractRules().stream())
+                    .filter(rule -> rule.targetVariableName().equals(correlation.variableName())).findFirst().orElse(null);
+            if (extractor != null && extractor.sourceSide() == ExtractRule.SourceSide.RESPONSE) {
+                responses.put(slot(correlation.injectRule()), correlation);
+                if (extractor.extractorType() == ExtractRule.ExtractorType.REGEX) {
+                    pages.add(slot(correlation.injectRule()));
+                }
+            }
+        }
         for (InjectionSuggestionService.Suggestion suggestion
                 : new InjectionSuggestionService().suggest(flow, step, storedValues)) {
-            if (!slots.add(slot(suggestion.rule()))) continue;
             boolean stored = storedValues.containsKey(suggestion.rule().valueSourceKey());
+            String slot = slot(suggestion.rule());
+            // A second rule for the field would overwrite the value of the first one.
+            if (!stored && step.injectRules().stream().anyMatch(rule -> rule.enabled() && slot(rule).equals(slot))) continue;
+            CorrelationSuggestion response = stored ? null : responses.get(slot);
+            if (response != null && !response.variableName().equalsIgnoreCase(suggestion.rule().valueSourceKey())) {
+                // The value sent comes from another response than the one the name match reads.
+                FlowStep named = producer(flow, step, suggestion.rule().valueSourceKey());
+                boolean later = named != null && stepIds.indexOf(response.producerStepId()) > stepIds.indexOf(named.id());
+                boolean low = response.confidence() == SuggestionConfidence.LOW;
+                if (low ? later && named.lastResponseRaw() != null && !named.lastResponseRaw().isBlank() : later || pages.contains(slot)) continue;
+            }
+            String newer = stored ? null : newerResponse(flow, step, suggestion);
+            if (!slots.add(slot)) continue;
+            if (newer != null) {
+                String why = "Step '" + newer + "' returned the value this request sends, {{"
+                        + suggestion.rule().valueSourceKey() + "}} reads an older page";
+                entries.add(new SuggestionEntry("[NAME] " + suggestion.displayLabel() + "  " + why, why + ": not ticked.",
+                        false, suggestion, null));
+                continue;
+            }
             entries.add(new SuggestionEntry((stored ? "[STORED] " : "[NAME] ") + suggestion.displayLabel(),
                     stored ? "Request field " + (suggestion.sourceRuleName().startsWith("value") ? "value equals" : "name equals the last segment of")
                             + " stored variable {{" + suggestion.rule().valueSourceKey() + "}}"
                             : "Request field name equals an earlier extractor variable",
                     true, suggestion, null));
         }
-        for (CorrelationSuggestion suggestion : new ValueCorrelationService().suggest(flow, step)) {
+        for (CorrelationSuggestion suggestion : correlations) {
             if (!slots.add(slot(suggestion.injectRule()))) continue;
             entries.add(new SuggestionEntry(suggestion.displayLabel(), suggestion.reason(),
                     suggestion.confidence() != SuggestionConfidence.LOW, null, suggestion));
         }
         return entries;
+    }
+
+    /** The last enabled step before {@code target} that extracts the variable, or null. */
+    private static FlowStep producer(FlowDefinition flow, FlowStep target, String variable) {
+        FlowStep producer = null;
+        for (FlowStep step : flow.steps()) {
+            if (step.id().equals(target.id())) break;
+            if (step.enabled() && step.extractRules().stream()
+                    .anyMatch(rule -> rule.enabled() && rule.targetVariableName().equalsIgnoreCase(variable))) {
+                producer = step;
+            }
+        }
+        return producer;
+    }
+
+    /**
+     * Name of a step after the page a name match reads whose response holds the value the request sends, in a form
+     * Corestra does not extract (an ASP.NET UpdatePanel answer); null when there is none.
+     */
+    private static String newerResponse(FlowDefinition flow, FlowStep target, InjectionSuggestionService.Suggestion suggestion) {
+        String sent = Objects.requireNonNullElse(suggestion.currentValue(), "").replaceAll("^\"|\"$", "");
+        String newer = null;
+        boolean readsPage = false;
+        for (FlowStep step : flow.steps()) {
+            if (step.id().equals(target.id())) break;
+            if (!step.enabled()) continue;
+            Optional<ExtractRule> producer = step.extractRules().stream().filter(rule -> rule.enabled()
+                    && rule.targetVariableName().equalsIgnoreCase(suggestion.rule().valueSourceKey())).findFirst();
+            boolean holds = sent.length() >= 8 && (producer.isPresent() || readsPage)
+                    && RawHttpMessages.responseFromBase64(step.lastResponseRaw())
+                    .filter(response -> response.body().contains(sent)).isPresent();
+            if (producer.isPresent()) {
+                newer = null;
+                readsPage = !holds && producer.get().sourceSide() == ExtractRule.SourceSide.RESPONSE
+                        && producer.get().extractorType() == ExtractRule.ExtractorType.REGEX;
+            } else if (holds) {
+                newer = step.name();
+            }
+        }
+        return newer;
     }
 
     private static String slot(InjectRule rule) {

@@ -4,9 +4,9 @@ import burp.api.montoya.http.Http;
 import burp.api.montoya.http.message.HttpRequestResponse;
 import burp.api.montoya.http.message.requests.HttpRequest;
 import burp.api.montoya.http.message.responses.HttpResponse;
+import dev.nquangit.corestra.integration.CorestraSessionHttpHandler;
 import dev.nquangit.corestra.integration.CorestraTrafficOrigin;
 import dev.nquangit.corestra.persistence.HttpSendMode;
-import dev.nquangit.corestra.session.SessionManager;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -46,9 +46,8 @@ public final class MontoyaRaceBatchSender implements RaceBatchSender {
     public List<HttpResponse> sendAll(List<HttpRequest> requests) {
         ArrayList<HttpRequest> plain = new ArrayList<>();
         for (HttpRequest request : requests) {
-            // Corestra's actor marker only selects a session; it must never reach the target (as RoutingHttpClient).
-            plain.add(request.hasHeader(SessionManager.ACTOR_HEADER)
-                    ? request.withRemovedHeader(SessionManager.ACTOR_HEADER) : request);
+            // Corestra's own headers must never reach the target (as RoutingHttpClient).
+            plain.add(CorestraSessionHttpHandler.stripActorHeader(request));
         }
         List<HttpRequestResponse> sent = marked(plain, new ArrayList<>());
         ArrayList<HttpResponse> responses = new ArrayList<>();

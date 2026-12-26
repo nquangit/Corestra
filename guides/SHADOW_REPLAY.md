@@ -23,6 +23,8 @@ Nhấn **Save** (hoặc Ctrl+S). Khi còn thay đổi chưa lưu, view hiện **
 3. Áp auth của actor: rule của provider, header/cookie thủ công, AWS SigV4 ký sau cùng. Anonymous chỉ xoá. Nếu body đổi (vd. xoá `access_token` trong form), `Content-Length` được tính lại.
 4. Gửi thẳng qua Burp (không qua Proxy Pipeline), đánh dấu là traffic của Corestra: Session Handler, Auto Trigger, Watch và chính Shadow không xử lý lại; Logger hiện là traffic Extensions.
 
+Token CSRF trong request vẫn là của user gốc: khi bật POST/PUT/PATCH/DELETE, 403/419 có thể do CSRF chứ không phải do phân quyền.
+
 Live traffic không bao giờ bị sửa hay làm chậm: handler của Shadow đăng ký sau cùng, chỉ đọc exchange cuối rồi đưa vào hàng đợi.
 
 ## 3. Đọc kết quả (tab Results)

@@ -29,7 +29,8 @@ class SessionDecisionsPanelTest {
         assertEquals(3, panel[0].rowCount());
         assertEquals("GET /a3", panel[0].cell(0, 2));
         assertEquals("Alice ⇄ Bob", panel[0].cell(1, 3));
-        assertEquals("sent with session · session lost, re-login, resent", panel[0].cell(1, 5));
+        assertEquals("sent with session · 1 not applied · session lost, re-login, resent", panel[0].cell(1, 5));
+        assertEquals("2+", SessionDecisionsPanel.skippedCount(java.util.List.of("a", "b", "… and 980 more sent as written")));
         SwingUtilities.invokeAndWait(() -> panel[0].setFilter("Bob"));
         assertEquals(1, panel[0].rowCount());
         SwingUtilities.invokeAndWait(() -> panel[0].setFilter(SessionDecisionsPanel.NONE));

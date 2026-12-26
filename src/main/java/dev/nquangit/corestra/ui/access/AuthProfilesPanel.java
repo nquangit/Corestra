@@ -356,18 +356,28 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
                 ? null
                 : AuthProfileFormModel.from(existing));
         String[] savedId = {existing == null ? "" : existing.id()};
-        AuthProfileFormModel opened = form.toModelOrNull();
-        List<Object> baseline = new ArrayList<>(List.of(fingerprint(opened)));
+        AuthProfileFormModel[] opened = {form.toModelOrNull()}; // the state tables as opened or last saved
+        List<Object> baseline = new ArrayList<>(List.of(fingerprint(opened[0])));
         RecordDrawer drawer = new RecordDrawer(controller,
                 () -> !fingerprint(form.toModelOrNull()).equals(baseline.getFirst()), () -> {
             try {
                 AuthProfileFormModel model = form.toModel();
                 // State tables the user did not touch take the latest stored state (logins may run meanwhile).
                 AuthProfile latest = savedId[0].isEmpty() ? null : controller.authProfile(savedId[0]).orElse(null);
-                if (latest != null && opened != null && sameState(model, opened)) model = withStateOf(model, latest);
+                boolean edited = latest == null || opened[0] == null || !sameState(model, opened[0]);
+                if (!edited) model = withStateOf(model, latest);
                 AuthProfile saved = controller.saveAuthProfile(savedId[0], model);
+                long expiry = saved.state().expiresAtEpochMillis();
+                String ended = edited ? controller.endedJwtNote(saved).orElse("") : "";
+                if (edited && expiry != model.expiresAtEpochMillis()) {
+                    form.expiresAtEpochMillis = expiry; // a second save must not bring the old one back
+                    if (ended.isEmpty()) Toast.show(list, saved.name() + ": expiry of the new values "
+                            + (expiry == 0L ? "not known" : STATE_TIME.format(Instant.ofEpochMilli(expiry))));
+                }
+                if (!ended.isEmpty()) Toast.show(list, saved.name() + ": " + ended);
                 savedId[0] = saved.id();
-                baseline.set(0, fingerprint(form.toModelOrNull()));
+                opened[0] = form.toModelOrNull();
+                baseline.set(0, fingerprint(opened[0]));
                 refresh();
                 return null;
             } catch (IllegalArgumentException | IllegalStateException exception) {
@@ -538,6 +548,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
     });
     /** Profiles as last listed (state included). */
     private List<AuthProfile> shownProfiles = List.of();
+    private List<dev.nquangit.corestra.auth.AuthProvider> shownProviders = List.of(); // their rules decide the state pills
 
     /** Auth state may have changed outside this panel (a live login, an expire); any thread. Reloads soon, while shown. */
     public void authStateChanged() {
@@ -547,9 +558,9 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         });
     }
 
-    /** Rebuilds the rows when a stored profile differs from the one listed. */
+    /** Rebuilds the rows when a stored profile or provider differs from the one listed. */
     void reloadIfChanged() {
-        if (!controller.authProfiles().equals(shownProfiles)) refresh();
+        if (!controller.authProfiles().equals(shownProfiles) || !controller.authProviders().equals(shownProviders)) refresh();
     }
 
     List<AuthProfile> shownProfiles() {
@@ -587,9 +598,14 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         assignAvatarColours(profiles);
         listModel.clear();
         List<dev.nquangit.corestra.auth.AuthProvider> providers = controller.authProviders();
+        shownProviders = providers;
         List<Object> rows = ProfileRows.rows(providers, profiles, collapsed);
         java.util.Map<String, String> archivedNotes = ProfileRows.archivedNotes(providers, profiles);
         list.putClientProperty(ProfileRowRenderer.ARCHIVED, archivedNotes);
+        java.util.Map<String, dev.nquangit.corestra.auth.AuthProvider> byId = new java.util.HashMap<>();
+        providers.forEach(provider -> byId.put(provider.id(), provider));
+        list.putClientProperty(ProfileRowRenderer.PROVIDERS, byId);
+        cards.putClientProperty(ProfileRowRenderer.PROVIDERS, byId);
         rows.forEach(listModel::addElement);
         cards.rebuild(rows, archivedNotes);
         // Cards only when there is a profile to show: the row view carries the empty-state hint.
@@ -633,13 +649,17 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         }
     }
 
-    static AuthStateLabel authState(AuthProfile profile, long now) {
+    /** @param provider the profile's Auth Provider: its rules say which stored values are sent; null = unknown */
+    static AuthStateLabel authState(AuthProfile profile, dev.nquangit.corestra.auth.AuthProvider provider, long now) {
         if (AuthProfile.MANUAL_PROVIDER_ID.equals(profile.providerId())) return new AuthStateLabel("Manual", UiPalette.Tone.MUTED);
         long expiresAt = profile.state().expiresAtEpochMillis();
         AuthState state = profile.state();
         // An empty state with no expiry is nothing acquired, even when an older save stamped lastUpdatedAt.
         boolean empty = state.variables().isEmpty() && state.headers().isEmpty() && state.cookies().isEmpty() && expiresAt == 0L;
         if (state.lastUpdatedAtEpochMillis() == 0L || empty) return new AuthStateLabel("Not acquired", UiPalette.Tone.MUTED);
+        if (dev.nquangit.corestra.auth.runtime.AuthManager.endedJwtNote(state, provider, now).isPresent()) {
+            return new AuthStateLabel("JWT ended", UiPalette.Tone.WARN);
+        }
         if (expiresAt == 0L) return new AuthStateLabel("Valid · expiry unknown", UiPalette.Tone.INFO);
         String timestamp = STATE_TIME.format(Instant.ofEpochMilli(expiresAt));
         return expiresAt <= now ? new AuthStateLabel("Expired " + timestamp, UiPalette.Tone.BAD)
@@ -680,7 +700,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         private final KeyValueTablePanel cookies;
         private final JComboBox<String> totpReuse = new JComboBox<>(new String[]{
                 "Project default", "Wait for a fresh code", "Allow reuse"});
-        private final long expiresAtEpochMillis;
+        private long expiresAtEpochMillis;
         private final long lastUpdatedAtEpochMillis;
         private final List<Drawer.Section> sections;
         private final List<JComponent> pages = new ArrayList<>();

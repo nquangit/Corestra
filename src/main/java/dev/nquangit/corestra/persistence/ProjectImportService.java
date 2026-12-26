@@ -394,12 +394,12 @@ public final class ProjectImportService {
         return out;
     }
 
-    /** A file never lets Proxy traffic read profile values: the user switches that on. */
+    /** A file never lets Proxy traffic read stored values: the user switches that on. */
     private static JsonNode proxyVariablesOff(JsonNode settings, Counter counter) {
         if (settings == null || !settings.path("profileVariables").path("proxy").asBoolean()) return settings;
         ObjectNode out = ((ObjectNode) settings).deepCopy();
         ((ObjectNode) out.get("profileVariables")).put("proxy", false);
-        counter.notes.add("Profile variables are on for Proxy traffic in the file; that is imported switched off.");
+        counter.notes.add("Variables are on for Proxy traffic in the file; that is imported switched off.");
         return out;
     }
 

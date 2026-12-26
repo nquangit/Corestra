@@ -175,6 +175,26 @@ class IdentityScrubberTest {
                 "X-Amz-Security-Token: t", "X-Amz-Content-Sha256: c", "Authorization: AWS4-HMAC-SHA256 x")).headers());
     }
 
+    @Test
+    void removesLoginCookiesOfCommonPlatforms() {
+        for (String name : List.of(".ASPXAUTH", ".AspNetCore.Cookies", ".AspNetCore.CookiesC1", ".AspNetCore.CookiesC2",
+                ".AspNet.ApplicationCookie", "FedAuth", "FedAuth1", "rtFa", "LtpaToken", "LtpaToken2", "MYSAPSSO2",
+                "wordpress_logged_in_5c016e8f0f95f039102cbe8366c5c7f3", "wordpress_sec_5c016e8f0f95f039102cbe8366c5c7f3")) {
+            assertTrue(scrubber.isIdentityCookie(name), name);
+        }
+    }
+
+    @Test
+    void keepsAntiforgeryLoadBalancerWafAndPreferenceCookies() {
+        for (String name : List.of("XSRF-TOKEN", "csrftoken", "__RequestVerificationToken", ".AspNetCore.Antiforgery.cdV5uW_Ejgc",
+                ".AspNetCore.Culture", ".AspNetCore.Mvc.CookieTempDataProvider", "AWSALB", "AWSALBCORS", "ARRAffinity",
+                "ARRAffinitySameSite", "BIGipServerpool_web", "ROUTEID", "__cf_bm", "cf_clearance", "_abck", "ak_bmsc",
+                "visid_incap_123", "datadome", "wordpress_test_cookie", "wp-settings-1", "wp-settings-time-1", "sap-usercontext",
+                "theme", "lang", "MyFedAuthor", "x.aspxauth")) {
+            assertFalse(scrubber.isIdentityCookie(name), name);
+        }
+    }
+
     private static StoredRequestTemplate request(String pathAndQuery, List<String> headers, String body) {
         return new StoredRequestTemplate("GET", "https", "example.test", 443, pathAndQuery, headers, body);
     }

@@ -77,8 +77,9 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
     private final Consumer<SessionProfileChangeEvent> listener = event -> scheduleRefresh();
     private final Timer refreshSoon = new Timer(250, event -> refreshIfIdle());
     private final Timer clock = new Timer(30_000, event -> refreshIfIdle());
-    final JCheckBox variableSwitch = new dev.nquangit.corestra.ui.component.SwitchBox("Profile variables in Proxy");
+    final JCheckBox variableSwitch = new dev.nquangit.corestra.ui.component.SwitchBox("Variables in Proxy");
     final JLabel variableNote = new JLabel();
+    private Runnable variablesChanged = () -> { };
     private final JButton variableSettings = StyledButton.ghost("Settings…");
     final JPanel unfilledBar = new JPanel(new BorderLayout(8, 0));
     final JLabel unfilledText = new JLabel();
@@ -207,9 +208,9 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
         return bar;
     }
 
-    /** "Profile variables in Proxy": the quick switch of Project > Profile variables. */
+    /** "Variables in Proxy": the quick switch of Project > Variables. */
     private JComponent buildVariableBar() {
-        variableSwitch.setToolTipText(Tooltips.text("Fills {{profile.<name>.<key>}} in Proxy requests to the allowed hosts. "
+        variableSwitch.setToolTipText(Tooltips.text("Renders {{credentials.…}}, {{auth.…}}, {{profile.<name>.…}} … in Proxy requests to the allowed hosts; Settings… picks which. "
                 + "Repeater, Intruder, Flowise and Manual Testing do not need this switch."));
         variableSwitch.addActionListener(event -> setProxyVariables(variableSwitch.isSelected()));
         variableNote.setForeground(UiPalette.muted());
@@ -237,8 +238,12 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
         return bar;
     }
 
-    /** Connects the Proxy notice ("Proxy saw {{profile.…}} …") and the "Settings…" link of the variable switch. */
-    public void setProfileVariables(ProfileVariableFill fill, Runnable openSettings) {
+    /**
+     * Connects the Proxy notice ("Proxy saw {{…}} …") and the "Settings…" link of the variable switch; {@code changed} runs
+     * after the switch saved, so that an open settings page never writes the old value back.
+     */
+    public void setProfileVariables(ProfileVariableFill fill, Runnable openSettings, Runnable changed) {
+        variablesChanged = Objects.requireNonNull(changed, "changed");
         variableFill = Objects.requireNonNull(fill, "fill");
         for (var old : variableSettings.getActionListeners()) variableSettings.removeActionListener(old);
         variableSettings.addActionListener(event -> openSettings.run());
@@ -251,8 +256,9 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
         ProfileVariableConfig config = settings.load().profileVariables();
         if (config.proxy() != on) {
             settings.save(settings.load().withProfileVariables(config.withProxy(on)));
-            CorestraLog.info(CorestraLog.Area.SESSION, "Sessions", on ? "Profile variables in Proxy switched on for "
-                    + config.scopeText() : "Profile variables in Proxy switched off", "");
+            CorestraLog.info(CorestraLog.Area.SESSION, "Sessions", on ? "Variables in Proxy switched on for "
+                    + config.proxyText() : "Variables in Proxy switched off", "");
+            variablesChanged.run();
         }
         refresh();
     }
@@ -260,14 +266,13 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
     private void refreshVariables(boolean live) {
         ProfileVariableConfig config = settings.load().profileVariables();
         variableSwitch.setSelected(config.proxy());
-        String state = !config.proxy() ? "off" : !live ? "paused with live session handling" : "on for " + config.scopeText();
+        String state = !config.proxy() ? "off" : !live ? "paused with live session handling" : "on for " + config.proxyText();
         variableNote.setText(state);
         variableNote.setToolTipText(Tooltips.text(state));
         ProfileVariableFill.Unfilled unfilled = variableFill == null || !live ? null : variableFill.lastUnfilled();
         unfilledBar.setVisible(unfilled != null);
         if (unfilled == null) return;
-        String text = "Proxy saw " + unfilled.placeholder() + " to " + unfilled.host() + " and left it as is"
-                + (config.proxy() ? ": the host is not in " + config.scopeText() : "");
+        String text = "Proxy saw " + unfilled.placeholder() + " to " + unfilled.host() + " and left it as is: " + unfilled.reason();
         unfilledText.setText(text);
         unfilledText.setToolTipText(Tooltips.text(text));
         unfilledOn.setVisible(!config.proxy());
@@ -284,18 +289,18 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
 
     /** Coalesces bursts of state events from live traffic into one rebuild. */
     private void scheduleRefresh() {
-        if (SwingUtilities.isEventDispatchThread()) refreshSoon.restart();
-        else SwingUtilities.invokeLater(refreshSoon::restart);
+        if (SwingUtilities.isEventDispatchThread()) refreshSoon.start(); // not restart: steady traffic would keep putting it off
+        else SwingUtilities.invokeLater(refreshSoon::start);
     }
 
     /** A rebuild would close an open bind list: wait until it is closed. */
     private void refreshIfIdle() {
-        if (rowsById.values().stream().anyMatch(row -> row.bind.isPopupVisible())) refreshSoon.restart();
+        if (rowsById.values().stream().anyMatch(Row::inUse)) refreshSoon.restart();
         else refresh();
     }
 
     /** Rebuilds the pause bar and every row from the stored profiles. */
-    void refresh() {
+    public void refresh() {
         boolean live = settings.load().liveSessions();
         liveSwitch.setSelected(live);
         liveNote.setText(live ? "on" : "paused: live traffic passes through untouched");
@@ -335,7 +340,7 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
         if (width > 0) rowsById.values().forEach(row -> row.fit(width));
     }
 
-    /** "Enable Bob's session?": live requests named a profile that is off; Corestra answered them instead of sending. */
+    /** "Enable Bob's session?": requests named a profile that is off; Corestra stopped them instead of sending. */
     private JComponent enableOffer(SessionProfile profile, String headerValue) {
         JPanel offer = new JPanel(new BorderLayout(6, 0));
         offer.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -344,8 +349,8 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
                 BorderFactory.createEmptyBorder(6, 8, 6, 6)));
         JLabel text = new JLabel(ChooserPopup.clip("Enable " + profile.name() + "'s session? Requests with "
                 + SessionManager.ACTOR_HEADER + ": " + headerValue + " are stopped while it is off.", 110));
-        text.setToolTipText(Tooltips.text("Corestra answered those requests with a 503 instead of sending them as another"
-                + " user. Enable turns the Session profile on; the next request logs in if needed."));
+        text.setToolTipText(Tooltips.text("Corestra stopped those requests (live ones got a 503) instead of sending them as"
+                + " another user. Enable turns the Session profile on; the next request logs in if needed."));
         offer.add(text, BorderLayout.CENTER);
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
         buttons.setOpaque(false);
@@ -369,6 +374,32 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
         return offer;
     }
 
+    /** The stored expiry passed, but no flow logs the user in and nothing says the session ended. */
+    static final Status STILL_SENT = new Status("expiry passed · still sent", UiPalette.Tone.WARN);
+
+    static final Status NO_EXPIRY = new Status("valid · no expiry", UiPalette.Tone.OK);
+
+    /** The linked Auth Profile or its Auth Provider is off or archived: its requests are stopped, whatever is stored. */
+    static final Status USER_OFF = new Status("user or provider off", UiPalette.Tone.MUTED);
+
+    /** Pasted or taken after a JWT in it had ended: sent on purpose, but not known to be valid. */
+    static final Status JWT_ENDED = new Status("JWT ended · still sent", UiPalette.Tone.WARN);
+
+    /** The one pill every session list shows: what happens to the profile's requests first, then its stored state. */
+    static Status status(SessionManager sessions, SessionProfile profile, long now) {
+        boolean on = sessions.effectivelyEnabled(profile);
+        Status status = status(profile, on, sessions.stateSnapshot(profile.id()), now);
+        if (profile.idleLinked() || !on) return status;
+        Optional<SessionProfile> target = sessions.boundTarget(profile.id());
+        if (target.isPresent()) return status(sessions, target.get(), now); // its requests are sent as the target (one hop)
+        if (!sessions.offProblem(profile).isEmpty()) return USER_OFF;
+        Optional<SessionHealth.Status> health = sessions.health(profile.id());
+        if (health.isPresent()) return healthStatus(health.get(), now);
+        if (status.tone() == UiPalette.Tone.MUTED) return status;
+        if (status.text().equals("expired")) return sessions.sentPastExpiry(profile) ? STILL_SENT : status;
+        return sessions.endedJwtNote(profile).isPresent() ? JWT_ENDED : status;
+    }
+
     /** The pill text and tone for one profile. */
     static Status status(SessionProfile profile, boolean effectivelyEnabled, Optional<StateSnapshot> state, long now) {
         if (profile.idleLinked()) return new Status("no user", UiPalette.Tone.MUTED);
@@ -378,7 +409,7 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
             return new Status("not authenticated", UiPalette.Tone.MUTED);
         }
         long expiresAt = snapshot.expiresAt();
-        if (expiresAt == 0L) return new Status("valid · no expiry", UiPalette.Tone.OK);
+        if (expiresAt == 0L) return NO_EXPIRY;
         if (expiresAt <= now) return new Status("expired", UiPalette.Tone.BAD);
         long minutes = (expiresAt - now) / 60_000L;
         if (minutes < 1) return new Status("< 1 min left", UiPalette.Tone.WARN);
@@ -469,10 +500,10 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
             avatarLabel.setVerticalAlignment(JLabel.TOP);
             add(avatarLabel, BorderLayout.WEST);
 
-            Optional<SessionHealth.Status> health = sessions.effectivelyEnabled(profile)
+            Status status = status(sessions, profile, now);
+            Optional<SessionHealth.Status> health = status != USER_OFF && sessions.effectivelyEnabled(profile)
+                    && sessions.boundTarget(profile.id()).isEmpty() // the target's own row has Retry now
                     ? sessions.health(profile.id()) : Optional.empty();
-            Status status = health.map(h -> healthStatus(h, now))
-                    .orElseGet(() -> status(profile, sessions.effectivelyEnabled(profile), sessions.stateSnapshot(profile.id()), now));
             pill = new StatusPill(status.text(), status.tone());
             health.ifPresent(h -> pill.setToolTipText(Tooltips.text("Last problem: " + h.lastProblem())));
             pill.setMinimumSize(pill.getPreferredSize());
@@ -524,6 +555,12 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
             right.add(actions, BorderLayout.CENTER);
             right.add(edge, BorderLayout.EAST);
             add(right, BorderLayout.EAST);
+        }
+
+        /** Whether a rebuild now would close an open combo or swallow a click in progress. */
+        boolean inUse() {
+            return bind.isPopupVisible() || java.util.stream.Stream.of(actions, edge).flatMap(line -> java.util.Arrays.stream(line.getComponents()))
+                    .anyMatch(child -> child instanceof javax.swing.AbstractButton button && button.getModel().isPressed());
         }
 
         /** Children in one line that shrink to their minimum sizes instead of running over the edge. */

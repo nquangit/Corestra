@@ -915,7 +915,7 @@ public final class AutoTriggerHttpHandler implements HttpHandler, AutoCloseable 
                 throw new TriggerInputException(result.failureMessage());
             }
             if (SessionBindingException.isAborted(result.failureMessage())) {
-                throw new SessionBindingException("Bound step execution failed: " + result.failureMessage());
+                throw new SessionBindingException("A step of the flow failed: " + result.failureMessage());
             }
             if (InteractionAbortedException.isAborted(result.failureMessage())) {
                 throw new InteractionAbortedException("Auto-trigger input was aborted");

@@ -127,6 +127,18 @@ class OverlayHostTest {
     }
 
     @Test
+    void theSaveKeyOfARecordDrawerIsBoundOnTheWholeDrawerNotOnlyItsPages() {
+        AtomicInteger saves = new AtomicInteger();
+        JPanel panel = live(Drawer.open(anchor, new Drawer.Spec("Okta").body(new JLabel()).onSave(saves::incrementAndGet))).panel;
+        Object name = panel.getInputMap(javax.swing.JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
+                .get(dev.nquangit.corestra.actions.Hotkeys.stroke(dev.nquangit.corestra.actions.HotkeyAction.DRAWER_SAVE));
+        javax.swing.Action save = panel.getActionMap().get(name);
+        assertTrue(save.isEnabled());
+        save.actionPerformed(null);
+        assertEquals(1, saves.get());
+    }
+
+    @Test
     void aDrawerWhoseSaveFailsOnHideIsStashedWithItsEdits() {
         AtomicInteger saves = new AtomicInteger();
         Drawer.Handle h = Drawer.open(anchor, new Drawer.Spec("alice").body(new JLabel()).key("t.profile")

@@ -67,12 +67,14 @@ public final class SessionAwareHttpClient implements HttpClient {
      * <ul>
      *   <li>{@link SessionGuard#isActive()} — prevents re-entrant injection during auth refresh</li>
      *   <li>the session manager supplier returns {@code null} — startup safety</li>
-     *   <li>no session profile matches the request</li>
+     *   <li>no session profile matches the request and it names no user</li>
      *   <li>the matched profile yields no injection rules</li>
      * </ul>
      *
      * @param request the request to send
      * @return the response
+     * @throws SessionBindingException when it names a user in {@code X-Corestra-User} that no enabled profile serves,
+     *         or whose session is not ready
      */
     @Override
     public HttpResponse send(HttpRequest request) {
@@ -103,6 +105,7 @@ public final class SessionAwareHttpClient implements HttpClient {
         // 4. Profile selection.
         SessionProfileSelection selection = manager.selectProfile(context);
         if (selection.profile().isEmpty()) {
+            manager.requireNoUnmatchedActor(context);
             return delegate.send(request, sendModeOverride);
         }
 
@@ -113,6 +116,10 @@ public final class SessionAwareHttpClient implements HttpClient {
                     selection.profile().orElseThrow(), context);
             List<InjectRule> rules = plan.rules();
             if (!plan.ready()) {
+                SessionManager.actorHeader(context).ifPresent(actor -> { // never as the captured user instead
+                    throw new SessionBindingException("no session for " + SessionManager.ACTOR_HEADER + ": " + actor + " (session '"
+                            + selection.profile().orElseThrow().displayName() + "' is not ready: " + plan.notReady() + ")");
+                });
                 dev.nquangit.corestra.diagnostics.CorestraLog.warn(dev.nquangit.corestra.diagnostics.CorestraLog.Area.SESSION,
                         "Session Handler", "Session not ready for a Corestra send (" + plan.notReady() + "); sent "
                                 + (rules.isEmpty() ? "without a session" : "with the rules that have a value"),

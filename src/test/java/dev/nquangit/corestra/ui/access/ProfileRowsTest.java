@@ -78,11 +78,11 @@ class ProfileRowsTest {
         AuthProfile hours = new AuthProfile("h", "h", "", "p", Map.of(),
                 new AuthState(Map.of(), Map.of(), Map.of(), now + 3 * 3_600_000L, now - 1), true);
         AuthProfile fresh = profile("f", "f", "p");
-        assertEquals("Valid · 12 min left", ProfileRowRenderer.pillText(valid, AuthProfilesPanel.authState(valid, now), now));
-        assertEquals("Expired 5 min ago", ProfileRowRenderer.pillText(expired, AuthProfilesPanel.authState(expired, now), now));
-        assertEquals("Valid · < 1 min left", ProfileRowRenderer.pillText(soon, AuthProfilesPanel.authState(soon, now), now));
-        assertEquals("Valid · 3 h left", ProfileRowRenderer.pillText(hours, AuthProfilesPanel.authState(hours, now), now));
-        assertEquals("Not acquired", ProfileRowRenderer.pillText(fresh, AuthProfilesPanel.authState(fresh, now), now));
+        assertEquals("Valid · 12 min left", ProfileRowRenderer.pillText(valid, AuthProfilesPanel.authState(valid, null, now), now));
+        assertEquals("Expired 5 min ago", ProfileRowRenderer.pillText(expired, AuthProfilesPanel.authState(expired, null, now), now));
+        assertEquals("Valid · < 1 min left", ProfileRowRenderer.pillText(soon, AuthProfilesPanel.authState(soon, null, now), now));
+        assertEquals("Valid · 3 h left", ProfileRowRenderer.pillText(hours, AuthProfilesPanel.authState(hours, null, now), now));
+        assertEquals("Not acquired", ProfileRowRenderer.pillText(fresh, AuthProfilesPanel.authState(fresh, null, now), now));
     }
 
     private static String label(Object row) {

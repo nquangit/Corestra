@@ -166,11 +166,31 @@ public final class FlowRuleAutoApplier {
         // shortcut: a renamed variable is recognised by its numeric suffix; a field really called
         // "token2" next to an existing {{token}} is also listed, which only costs one review line.
         Matcher numbered = NUMBERED.matcher(extractor.targetVariableName());
-        if (numbered.matches() && variables.contains(numbered.group(1).toLowerCase(Locale.ROOT))) {
+        if (numbered.matches() && variables.contains(numbered.group(1).toLowerCase(Locale.ROOT))
+                && !rereadsField(flow, suggestion, numbered.group(1))) {
             return "{{" + numbered.group(1) + "}} is already extracted; the new extractor would use {{"
                     + extractor.targetVariableName() + "}}";
         }
         return null;
+    }
+
+    /**
+     * The next page's copy of a form field ({@code __VIEWSTATE2} after {@code __VIEWSTATE}), or the same cookie issued
+     * again: each response has its own value. Both follow the capture, so a fresh token never goes with a stale cookie.
+     */
+    private static boolean rereadsField(FlowDefinition flow, CorrelationSuggestion suggestion, String variable) {
+        ExtractRule next = suggestion.newExtractRule();
+        return next.sourceSide() == ExtractRule.SourceSide.RESPONSE && flow.steps().stream()
+                .filter(step -> !step.id().equals(suggestion.producerStepId()))
+                .flatMap(step -> step.extractRules().stream())
+                .anyMatch(rule -> key(rule).equals(variable.toLowerCase(Locale.ROOT)) && (readsPage(next) && readsPage(rule)
+                        || next.extractorType() == ExtractRule.ExtractorType.COOKIE && rule.extractorType() == next.extractorType()
+                        && rule.sourceSelector().equals(next.sourceSelector())));
+    }
+
+    private static boolean readsPage(ExtractRule rule) {
+        return rule.extractorType() == ExtractRule.ExtractorType.REGEX
+                && rule.sourceSide() == ExtractRule.SourceSide.RESPONSE;
     }
 
     private static InjectRule occupant(FlowStep step, InjectRule rule) {
@@ -188,6 +208,10 @@ public final class FlowRuleAutoApplier {
         return left.sourceSide() == right.sourceSide()
                 && left.extractorType() == right.extractorType()
                 && Objects.equals(left.sourceSelector(), right.sourceSelector())
+                // A cookie read raw and read URL-decoded are two values.
+                && (right.transformChain().isEmpty()
+                ? left.extractorType() != ExtractRule.ExtractorType.COOKIE || !left.transformChain().equals(List.of("urldecode"))
+                : left.transformChain().equals(right.transformChain()))
                 && (left.extractorType() != ExtractRule.ExtractorType.REGEX
                 || (left.regexSource() == right.regexSource()
                 && Objects.equals(left.regexGroupIndex(), right.regexGroupIndex())));

@@ -25,13 +25,8 @@ public final class ProfileVariableSource {
             if (profile.anonymous()) continue;
             boolean away = archived.test(profile);
             if (away && inUse.contains(ProfileValues.slug(profile.name()))) continue; // never makes a name ambiguous
-            Map<String, String> values = new LinkedHashMap<>();
-            add(values, "auth.", profile.state().variables());
-            add(values, "auth.header.", profile.state().headers());
-            add(values, "auth.cookie.", profile.state().cookies());
-            add(values, "credentials.", profile.credentials());
             profiles.add(new ProfileValues.Profile(profile.name(), Set.of("auth", "credentials"), profile.enabled() && !away,
-                    profile.state().expiresAtEpochMillis(), values));
+                    profile.state().expiresAtEpochMillis(), values(profile)));
         }
         for (SessionProfile profile : sessions) {
             if (profile.linkedMode()) continue;
@@ -46,6 +41,16 @@ public final class ProfileVariableSource {
             profiles.add(new ProfileValues.Profile(profile.name(), Set.of("data"), profile.enabled(), 0, values));
         }
         return profiles;
+    }
+
+    /** An Auth Profile's {@code auth.*} and {@code credentials.*} values. */
+    public static Map<String, String> values(AuthProfile profile) {
+        Map<String, String> values = new LinkedHashMap<>();
+        add(values, "auth.", profile.state().variables());
+        add(values, "auth.header.", profile.state().headers());
+        add(values, "auth.cookie.", profile.state().cookies());
+        add(values, "credentials.", profile.credentials());
+        return values;
     }
 
     private static void add(Map<String, String> target, String prefix, Map<String, String> values) {

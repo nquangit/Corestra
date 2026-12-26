@@ -1,9 +1,12 @@
 package dev.nquangit.corestra.integration;
 
+import burp.api.montoya.core.ByteArray;
 import burp.api.montoya.http.message.HttpHeader;
 import burp.api.montoya.http.message.requests.HttpRequest;
 import burp.api.montoya.internal.MontoyaObjectFactory;
 import burp.api.montoya.internal.ObjectFactoryLocator;
+import dev.nquangit.corestra.http.csrf.CsrfFields;
+import dev.nquangit.corestra.http.csrf.CsrfTokens;
 import dev.nquangit.corestra.http.inject.RequestMutationResult;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -11,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
 
 import java.lang.reflect.Proxy;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -31,6 +35,7 @@ import dev.nquangit.corestra.http.extract.ExtractionService;
 import dev.nquangit.corestra.http.inject.InjectionService;
 import burp.api.montoya.http.message.responses.HttpResponse;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -95,6 +100,7 @@ class HttpRequestMutationAdapterTest {
                     && args[0] instanceof String name && args[1] instanceof String value) {
                 return header(name, value);
             }
+            if (method.getName().equals("byteArray") && args[0] instanceof byte[] bytes) return byteArray(bytes);
             throw new UnsupportedOperationException(method.getName());
         });
     }
@@ -156,6 +162,80 @@ class HttpRequestMutationAdapterTest {
         assertEquals(List.of("Host: virtual.example", "Accept: */*", "Cookie: s=new", "X-Dup: c", "X-New: 1"),
                 updated.headers().stream().map(h -> h.name() + ": " + h.value()).toList());
         assertFalse(calls.stream().anyMatch(call -> call.contains("Host") || call.contains("Accept")), calls.toString());
+    }
+
+    @Test
+    void aTokenInABinaryUploadChangesWithoutTouchingOneByteOfTheFile() {
+        byte[] file = new byte[1024];
+        for (int i = 0; i < file.length; i++) file[i] = (byte) (i < 512 ? i : 1023 - i);
+        for (String token : List.of("a-much-longer-token", "s", "olt")) {
+            CsrfFields fields = new CsrfFields(true, List.of("csrf_token"));
+            CsrfTokens tokens = new CsrfTokens(new InjectionService());
+            tokens.learn(fields, "example.test", "/", List.of(), List.of("Content-Type: text/html"), "<input name=csrf_token value=" + token + ">");
+            byte[] body = upload("old", file);
+            List<String> headers = List.of("Content-Type: multipart/form-data; boundary=b", "Content-Length: " + body.length);
+            AtomicReference<Object> sent = new AtomicReference<>();
+            HttpRequest original = withBytes(request(new RequestState("POST", "/up", "HTTP/1.1", latin1(body),
+                    List.of(header("Content-Type", "multipart/form-data; boundary=b"), header("Content-Length", "" + body.length)))), body, sent);
+
+            var applied = tokens.apply(fields, "example.test",
+                    new InjectionService.MutableHttpRequest("POST /up HTTP/1.1", headers, original.bodyToString()), (where, name) -> false, false, true).request();
+            HttpRequest updated = HttpRequestMutationAdapter.apply(original,
+                    RequestMutationResult.of(applied.requestLine(), applied.headers(), applied.body(), List.of()));
+
+            assertArrayEquals(upload(token, file), ((ByteArray) sent.get()).getBytes());
+            assertEquals("" + upload(token, file).length, updated.headerValue("Content-Length"));
+        }
+    }
+
+    @Test
+    void onlyAByteForByteBodyIsSentAsBytes() {
+        // {body text, its bytes in Latin-1, edited text}: ASCII body, text decoded from UTF-8, edit that needs more than a byte
+        for (String[] text : List.of(new String[]{"a=old", "a=old", "a=new"}, new String[]{"\u00e9 old", "\u00c3\u00a9 old", "\u00e9 new"},
+                new String[]{"\u00e9 old", "\u00e9 old", "\u00e9 \u0142"})) {
+            AtomicReference<Object> sent = new AtomicReference<>();
+            HttpRequest original = withBytes(request(new RequestState("POST", "/", "HTTP/1.1", text[0], List.of())),
+                    text[1].getBytes(StandardCharsets.ISO_8859_1), sent);
+            HttpRequestMutationAdapter.apply(original, RequestMutationResult.of("POST / HTTP/1.1", List.of(), text[2], List.of()));
+            assertEquals(text[2], sent.get());
+        }
+        for (String[] edit : List.of(new String[]{"\u00ffaa", "\u00ffaaa"}, new String[]{"\u00ffaaa", "\u00ffa"}, new String[]{"\u00ffa\u00ff", "\u00ff\u00ff"})) {
+            AtomicReference<Object> sent = new AtomicReference<>();
+            HttpRequest original = withBytes(request(new RequestState("POST", "/", "HTTP/1.1", edit[0], List.of())),
+                    edit[0].getBytes(StandardCharsets.ISO_8859_1), sent);
+            HttpRequestMutationAdapter.apply(original, RequestMutationResult.of("POST / HTTP/1.1", List.of(), edit[1], List.of()));
+            assertEquals(edit[1], latin1(((ByteArray) sent.get()).getBytes()));
+        }
+    }
+
+    private static byte[] upload(String token, byte[] file) {
+        return ("--b\r\nContent-Disposition: form-data; name=\"f\"; filename=\"csrf_token\"\r\n\r\n" + latin1(file)
+                + "\r\n--b\r\nContent-Disposition: form-data; name=\"csrf_token\"\r\n\r\n" + token + "\r\n--b--\r\n")
+                .getBytes(StandardCharsets.ISO_8859_1);
+    }
+
+    private static String latin1(byte[] bytes) {
+        return new String(bytes, StandardCharsets.ISO_8859_1);
+    }
+
+    /** {@code plain} with body bytes; {@code sent} = what was handed to withBody (text or bytes). */
+    private static HttpRequest withBytes(HttpRequest plain, byte[] bytes, AtomicReference<Object> sent) {
+        return proxy(HttpRequest.class, (p, method, args) -> {
+            if (method.getName().equals("body")) return byteArray(bytes);
+            if (method.getName().equals("withBody")) {
+                sent.set(args[0]);
+                return plain.withBody(args[0] instanceof ByteArray binary ? latin1(binary.getBytes()) : (String) args[0]);
+            }
+            Object result = method.invoke(plain, args);
+            return result instanceof HttpRequest next ? withBytes(next, bytes, sent) : result;
+        });
+    }
+
+    private static ByteArray byteArray(byte[] bytes) {
+        return proxy(ByteArray.class, (p, method, args) -> {
+            if (method.getName().equals("getBytes")) return bytes.clone();
+            throw new UnsupportedOperationException(method.getName());
+        });
     }
 
     private static HttpRequest request(RequestState state) {

@@ -166,6 +166,8 @@ class ManualFlowExecutionTest {
         manager.clearState("x");profiles.saveProfile(profile("x"));
         var second=runner.run(f,1,1,true,Map.of(),first.state(),fixed("x"),new AtomicBoolean());
         assertFalse(second.result().success());assertEquals(1,sent.size());
+        assertTrue(second.result().failureMessage().contains("Reset this actor"),second.result().failureMessage());
+        assertFalse(second.result().failureMessage().contains(SessionBindingException.START_NEW_RUN));
     }
     @Test void pinnedSessionRejectsOtherOriginAndAllowsExplicitAdditionalOrigin(){
         var foreign=step("two","/two","").withRequestTemplate(new StoredRequestTemplate("GET","https","files.test",443,"/two",List.of(),""));
@@ -245,5 +247,34 @@ class ManualFlowExecutionTest {
         var out = run(flow(step("one", "/one", ""), step("two", "/two", "")), Map.of(), fixed("x"));
         assertTrue(out.result().success(), sent.size() + " sent; " + out.result().failureMessage());
         assertEquals("token=from-response", sent.get(1).headerValue("Cookie"));
+    }
+
+    @Test void aPinnedRunPutsTheCsrfTokenOfOneStepsPageIntoTheNextStep() {
+        var access = new dev.nquangit.corestra.access.repository.InMemoryAccessRepository();
+        access.saveAuthProvider(new dev.nquangit.corestra.auth.AuthProvider("p", "P", "", true, "", "", "", List.of(
+                new dev.nquangit.corestra.auth.AuthInjectionRule("c", "c", true, dev.nquangit.corestra.auth.AuthInjectionLocation.COOKIE, "token",
+                        "{{auth.token}}", dev.nquangit.corestra.auth.AuthInjectionMode.OVERRIDE)), List.of(), List.of(), null, null)
+                .withCsrf(new dev.nquangit.corestra.http.csrf.CsrfFields(true, List.of("_token"))));
+        access.saveAuthProfile(new dev.nquangit.corestra.auth.AuthProfile("alice", "Alice", "USER", "p", Map.of(),
+                new dev.nquangit.corestra.auth.AuthState(Map.of("token", "alice"), Map.of(), Map.of(), 5_000, 100), true));
+        SessionProfile x = profile("x");
+        profiles.saveProfile(new SessionProfile("x", "x", true, false, x.scope(), "alice", x.authConfig(), x.scheduler(), x.state(), List.of(), List.of()));
+        var clock = Clock.fixed(Instant.ofEpochMilli(1000), ZoneOffset.UTC);
+        var injection = new InjectionService();
+        manager = new SessionManager(profiles, List::of, engine, new ExtractionService(), clock, access,
+                new dev.nquangit.corestra.auth.runtime.AuthManager(access, (flowId, actor, p, env, purpose, mode) -> { throw new AssertionError("Must not login"); },
+                        new dev.nquangit.corestra.auth.runtime.AuthRuleEvaluator(), clock), new dev.nquangit.corestra.auth.runtime.AuthInjectionRuleRenderer());
+        transport = new ManualSessionHttpClient(new HttpClient() {
+            public HttpResponse send(HttpRequest request) { return send(request, null); }
+            public HttpResponse send(HttpRequest request, HttpSendMode mode) { sent.add(request); return respond.get().apply(request); }
+        }, manager, new SessionSelectionService(manager, () -> config, (ctx, choices, timeout) -> Optional.empty()), injection);
+        runner = new ManualTestRunner(new FlowEngine(new ExtractionService(), injection, transport, id -> Optional.empty(), ms -> {}), transport);
+        respond.set(request -> response("<form action='/two'><input name=_token value='fresh'></form>"));
+
+        var out = run(flow(step("one", "/one", ""), step("two", "/two?_token=captured", "")), Map.of(), fixed("x"));
+
+        assertTrue(out.result().success(), out.result().failureMessage());
+        assertEquals("/two?_token=fresh", sent.get(1).path());
+        assertEquals("token=alice", sent.get(1).headerValue("Cookie"));
     }
 }

@@ -85,10 +85,18 @@ public final class ResponseDebugHeaders {
     /** {@code response} with the debug headers added (existing ones of the same name replaced). */
     public static HttpResponse apply(HttpResponse response, Note note, String relogin) {
         HttpResponse updated = response;
+        for (String name : List.of(SESSION, BOUND, DETAIL)) updated = without(updated, name);
         for (Map.Entry<String, String> header : headers(note, relogin).entrySet()) {
-            if (updated.hasHeader(header.getKey())) updated = updated.withRemovedHeader(header.getKey());
             updated = updated.withAddedHeader(header.getKey(), header.getValue());
         }
+        return updated;
+    }
+
+    /** {@code response} without any copy of {@code name}: in a response Burp finds and removes only the exact spelling, one copy per call. */
+    static HttpResponse without(HttpResponse response, String name) {
+        HttpResponse updated = response;
+        for (burp.api.montoya.http.message.HttpHeader header : response.headers())
+            if (header.name().equalsIgnoreCase(name)) updated = updated.withRemovedHeader(header.name());
         return updated;
     }
 
