@@ -105,7 +105,7 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
     private final JTable table;
     private final RowActions rowActions;
     private final JButton generateButton = StyledButton.neutral("Generate Matrix…");
-    private final JButton runSelectedButton = StyledButton.success("Run selected");
+    private final JButton runSelectedButton = StyledButton.neutral("Run selected");
     private final JButton startPlanButton = StyledButton.primary("▶ Start plan");
     private final JButton stopButton = StyledButton.danger("Stop");
     private final JButton copySummaryButton = StyledButton.neutral("Copy summary");

@@ -107,7 +107,7 @@ public final class SwingPromptService implements InteractiveInputPrompt, Session
                     dialogs.add(dialog);
                     dialog.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
                     JLabel error = new JLabel(" ");
-                    JButton ok = StyledButton.success("Continue");
+                    JButton ok = StyledButton.neutral("Continue");
                     JButton cancel = StyledButton.neutral("Cancel");
                     ok.addActionListener(event -> {
                         Optional<T> value;

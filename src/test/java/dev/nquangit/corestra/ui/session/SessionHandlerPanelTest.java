@@ -424,8 +424,8 @@ class SessionHandlerPanelTest {
         runOnEdt(() -> { });
         StringBuilder out = new StringBuilder();
         runOnEdt(() -> {
-            // 2000: in Burp the cell can be far wider than the viewport; only the first 200 px are checked.
-            for (int width : new int[]{270, 120, 2000}) for (boolean selected : new boolean[]{false, true}) {
+            // 156: the narrowest list the split pane allows, less its border. 2000: in Burp the cell can be far wider than the viewport; only the first 200 px are checked.
+            for (int width : new int[]{270, 156, 2000}) for (boolean selected : new boolean[]{false, true}) {
                 java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(width, 28,
                         java.awt.image.BufferedImage.TYPE_INT_RGB);
                 java.awt.Component cell = profileList.getCellRenderer().getListCellRendererComponent(
@@ -436,8 +436,7 @@ class SessionHandlerPanelTest {
                 g.dispose();
                 int accent = 0;
                 for (int x = 0; x < Math.min(width, 200); x++) for (int y = 0; y < 28; y++) {
-                    java.awt.Color c = new java.awt.Color(image.getRGB(x, y));
-                    if (c.getRed() > 140 && c.getGreen() > 50 && c.getGreen() < 190 && c.getBlue() < 90) accent++;
+                    if (image.getRGB(x, y) == dev.nquangit.corestra.ui.component.UiPalette.Tone.WARN.background().getRGB()) accent++;
                 }
                 if (accent == 0) out.append(" width=").append(width).append(" selected=").append(selected);
             }

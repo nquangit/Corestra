@@ -490,12 +490,12 @@ public final class StepListPanel extends JPanel {
         metadata.add(counts, BorderLayout.CENTER);
         if (progress != null) {
             JLabel state = new JLabel(progress.state().label() + (progress.attempt() > 1 ? " #" + progress.attempt() : ""));
-            state.setForeground(switch (progress.state()) {
-                case RUNNING -> dark ? new Color(0xF5CE68) : selected ? new Color(0x7A5400) : new Color(0x8A6100);
-                case COMPLETED -> dark ? new Color(0x7BE0A6) : new Color(0x13733A);
-                case FAILED -> dark ? new Color(0xFFADB6) : new Color(0xB32639);
-                default -> selected ? (dark ? new Color(0xC2D9F5) : new Color(0x35557A))
-                        : (dark ? new Color(0xA6B0BD) : new Color(0x697586));
+            // On the selection the word alone tells the state: status colours are not readable there.
+            state.setForeground(selected ? (dark ? new Color(0xC2D9F5) : new Color(0x35557A)) : switch (progress.state()) {
+                case RUNNING -> UiPalette.Tone.WARN.foreground();
+                case COMPLETED -> UiPalette.Tone.OK.foreground();
+                case FAILED -> UiPalette.Tone.BAD.foreground();
+                default -> UiPalette.muted();
             });
             if (base != null) state.setFont(base.deriveFont(base.getSize2D() - 1f));
             state.setToolTipText(Tooltips.text(progressTooltip(progress)));
@@ -605,7 +605,6 @@ public final class StepListPanel extends JPanel {
         badge.setPreferredSize(pill);
         badge.setMinimumSize(pill);
         badge.setMaximumSize(pill);
-        badge.setHorizontalAlignment(SwingConstants.CENTER);
         badge.setToolTipText(Tooltips.text(method + " " + endpointOf(tmpl)));
         JLabel endpointLabel = new JLabel(endpointSummary(tmpl));
         endpointLabel.setName("flowiseEndpoint");
@@ -617,12 +616,12 @@ public final class StepListPanel extends JPanel {
         JPanel badges = new JPanel();
         badges.setLayout(new BoxLayout(badges, BoxLayout.X_AXIS));
         badges.setOpaque(false);
-        if (!step.extractRules().isEmpty()) addBadge(badges, smallBadge("E" + step.extractRules().size(), "Extract rules: " + step.extractRules().size(), UiPalette.Tone.OK, base));
-        if (!step.injectRules().isEmpty()) addBadge(badges, smallBadge("I" + step.injectRules().size(), "Inject rules: " + step.injectRules().size(), UiPalette.Tone.INFO, base));
+        if (!step.extractRules().isEmpty()) addBadge(badges, smallBadge("E" + step.extractRules().size(), "Extract rules: " + step.extractRules().size(), UiPalette.Tone.MUTED, base));
+        if (!step.injectRules().isEmpty()) addBadge(badges, smallBadge("I" + step.injectRules().size(), "Inject rules: " + step.injectRules().size(), UiPalette.Tone.MUTED, base));
         JLabel ifBadge = null;
         String hint = ConditionActionText.stepHint(step.conditionActionRules());
         if (!hint.isEmpty()) {
-            ifBadge = smallBadge("⑂ If", hint + " · click to open If/Then", UiPalette.Tone.WARN, base);
+            ifBadge = smallBadge("⑂ If", hint + " · click to open If/Then", UiPalette.Tone.MUTED, base);
             ifBadge.setName("stepIfThenBadge");
             ifBadge.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             ifBadge.addMouseListener(new MouseAdapter() {
@@ -1391,26 +1390,11 @@ public final class StepListPanel extends JPanel {
     // ─────────────────────────────────────────────────────────────────────────
 
     private static JLabel buildMethodBadge(String method, boolean dark, Font base) {
-        Color bg = methodTone(method).background();
-        Color fg = methodTone(method).foreground();
-
-        JLabel badge = new JLabel(method) {
-            @Override protected void paintComponent(Graphics g) {
-                Graphics2D g2 = (Graphics2D) g.create();
-                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g2.setColor(getBackground());
-                g2.fillRoundRect(0, 0, getWidth(), getHeight(), 6, 6);
-                g2.dispose();
-                super.paintComponent(g);
-            }
-        };
-        badge.setOpaque(false);
-        badge.setBackground(bg);
-        badge.setForeground(fg);
-        badge.setBorder(BorderFactory.createEmptyBorder(1, 5, 1, 5));
-        badge.setHorizontalAlignment(JLabel.CENTER);
+        JLabel badge = new JLabel(method);
+        badge.setForeground(methodColor(method));
+        badge.setBorder(BorderFactory.createEmptyBorder(1, 0, 1, 5));
         badge.setAlignmentY(Component.CENTER_ALIGNMENT);
-        if (base != null) badge.setFont(base.deriveFont(Font.BOLD, base.getSize2D() - 1.5f));
+        if (base != null) badge.setFont(base.deriveFont(Font.PLAIN, base.getSize2D() - 1f));
         badge.setMaximumSize(badge.getPreferredSize());
         return badge;
     }
@@ -1460,11 +1444,7 @@ public final class StepListPanel extends JPanel {
     }
 
     private static JLabel buildRuleBadge(String shortName, String name, int count, boolean dark, Font base) {
-        UiPalette.Tone tone = switch (shortName) {
-            case "E" -> UiPalette.Tone.OK;
-            case "I" -> UiPalette.Tone.WARN;
-            default -> UiPalette.Tone.INFO;
-        };
+        UiPalette.Tone tone = UiPalette.Tone.MUTED; // counts, not results
         Color background = tone.background();
         Color foreground = tone.foreground();
         JLabel label = new JLabel(shortName + " " + count) {
@@ -1821,16 +1801,14 @@ public final class StepListPanel extends JPanel {
     }
 
     // ─────────────────────────────────────────────────────────────────────────
-    // Method colours (palette tones)
+    // Method colours: reads quiet, writes normal, DELETE red
     // ─────────────────────────────────────────────────────────────────────────
 
-    private static UiPalette.Tone methodTone(String m) {
+    private static Color methodColor(String m) {
         return switch (m) {
-            case "GET" -> UiPalette.Tone.OK;
-            case "POST" -> UiPalette.Tone.WARN;
-            case "PUT", "PATCH" -> UiPalette.Tone.INFO;
-            case "DELETE" -> UiPalette.Tone.BAD;
-            default -> UiPalette.Tone.MUTED;
+            case "GET", "HEAD", "OPTIONS" -> UiPalette.muted();
+            case "DELETE" -> UiPalette.Tone.BAD.foreground();
+            default -> UiPalette.text();
         };
     }
 

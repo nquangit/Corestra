@@ -132,8 +132,7 @@ bằng bản xem chỉ đọc của cùng message:
 
 - Bảng trống hiện gợi ý và nút làm ngay (ví dụ **+ Add extract rule**, **Auto extract**); chuột
   phải vẫn mở menu đầy đủ.
-- Menu chuột phải nhóm theo màu: tạo (xanh dương), sửa, clipboard (tím), chạy (xanh lá), gợi ý
-  (vàng), xóa (đỏ).
+- Menu chuột phải chia nhóm bằng đường kẻ: tạo, sửa, clipboard, chạy, gợi ý, xóa. Chỉ xóa có chữ đỏ.
 - Thông báo ngắn (Saved, Copied…) hiện ở góc dưới phải và tự ẩn.
 - Dialog giữ kích thước bạn kéo; lần mở sau nhớ lại kích thước đó.
 

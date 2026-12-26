@@ -51,8 +51,8 @@ final class KitColors {
 
     static Color railHover() { return UiTheme.blend(rail(), UiTheme.pick(Color.BLACK, Color.WHITE), UiTheme.isDark() ? 0.16f : 0.14f); }
 
-    /** Icon of a view that is not on screen: orange, darker than the accent on light so thin lines keep 3:1 on the tile. */
-    static Color railGlyph() { return UiTheme.pick(new Color(0xE04E1B), UiPalette.accent()); }
+    /** Icon of a view that is not on screen: orange, darker on light and lighter on dark so thin lines keep 3:1 on the tile. */
+    static Color railGlyph() { return UiTheme.pick(UiPalette.accentFill(), new Color(0xFF7A4D)); }
 
     /** Name of a view at rest. */
     static Color railName() { return UiTheme.pick(new Color(0x45484D), new Color(0xCFD1D4)); }
@@ -64,7 +64,7 @@ final class KitColors {
     static Color railRule() { return UiTheme.blend(UiPalette.text(), rail(), 0.72f); }
 
     /** Tile of the view on screen (glyph in {@link UiPalette#onAccent()}). */
-    static Color railSelected() { return UiPalette.accent(); }
+    static Color railSelected() { return UiPalette.accentFill(); }
 
     /** Count badge: neutral, so it never blends into the orange tile. */
     static Color railCount() { return UiTheme.pick(new Color(0x45484D), new Color(0xDADCDF)); }

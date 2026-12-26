@@ -416,7 +416,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         runStop.setIcon(running ? (stopping ? null : RunIcon.STOP) : RunIcon.PLAY);
         Dimension pref = runStop.getPreferredSize();
         runStop.setPreferredSize(new Dimension(Math.max(width, pref.width), pref.height)); // the bar never jumps
-        runStop.setDanger(running);
+        runStop.setRunning(running);
         runStop.setEnabled(!stopping);
         String tip = running ? "Stop the run (a request already sent cannot be recalled)" + dev.nquangit.corestra.actions.Hotkeys.hint(HotkeyAction.MANUAL_CANCEL)
                 : "Run the selected request" + dev.nquangit.corestra.actions.Hotkeys.hint(HotkeyAction.MANUAL_RUN_SELECTED);

@@ -172,7 +172,7 @@ class RowActionsTest {
     }
 
     @Test
-    void menuSortsItemsByGroupWithSeparatorsAndColorsThem() {
+    void menuSortsItemsByGroupWithSeparatorsAndOnlyDeleteIsRed() {
         JTable table = table(false);
         RowActions actions = RowActions.on(table).remove(() -> { }).add("Add", () -> { }).edit(() -> { })
                 .item("Duplicate", () -> { }).item("Run", () -> { }).group(MenuGroup.RUN).copy("Copy", row -> "x");
@@ -183,10 +183,9 @@ class RowActionsTest {
         assertEquals(java.util.List.of("Add", "Duplicate", "-", "Edit", "-", "Copy", "-", "Run", "-", "Remove"), labels);
         JMenuItem remove = (JMenuItem) menu.getComponent(9);
         assertEquals(MenuGroup.DELETE, MenuGroup.of(remove));
-        assertTrue(remove.isOpaque(), "delete items get a light red background");
         assertEquals(MenuGroup.CREATE, MenuGroup.of((JMenuItem) menu.getComponent(1)));
-        assertTrue(menu.getComponent(0).getForeground().getRGB() != ((JMenuItem) menu.getComponent(3)).getForeground().getRGB(),
-                "create is tinted, edit keeps the default text color");
+        assertEquals(UiPalette.Tone.BAD.foreground(), remove.getForeground());
+        for (int i : new int[]{0, 1, 3, 5, 7}) assertEquals(new JMenuItem().getForeground(), menu.getComponent(i).getForeground());
     }
 
     @Test

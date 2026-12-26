@@ -58,7 +58,7 @@ final class FlowToolbar extends JPanel {
     private final FlowWorkspaceController controller;
     private final AccessUiController accessController;
     final JButton runFlow = StyledButton.primary("▶ Run flow");
-    final JButton runStep = StyledButton.success("▶ Run step");
+    final JButton runStep = StyledButton.neutral("▶ Run step");
     final JButton runFromHere = StyledButton.neutral("Run from here");
     final JButton render = StyledButton.neutral("Render");
     final JButton stop = StyledButton.danger("■ Stop");

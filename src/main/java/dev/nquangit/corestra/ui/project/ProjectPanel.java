@@ -390,7 +390,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
 
     private JPanel buildTransferSection() {
         StyledButton importProjectBtn = StyledButton.primary("Import Project");
-        StyledButton exportProjectBtn = StyledButton.success("Export Project");
+        StyledButton exportProjectBtn = StyledButton.neutral("Export Project");
         StyledButton importFlowsBtn   = StyledButton.neutral("Import Flow(s)");
         StyledButton exportFlowsBtn   = StyledButton.neutral("Export Flow(s)");
 

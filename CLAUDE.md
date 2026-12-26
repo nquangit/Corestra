@@ -636,8 +636,8 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   manual flows use `FlowGroups.displayName(flow, manualGroups)` (`FlowSender.label`). Flowise group label: Copy group to Manual Testing.
 - Table copy: `RowActions.copy` (Ctrl+C, usually the `{{placeholder}}`) / `copyValue` (Ctrl+Shift+C); replaces
   JTable copy/cut so raw cells (secrets) never reach the clipboard. Feedback via `ui.component.Toast`.
-- Context menus: every item has a `ui.component.MenuGroup` (CREATE blue, EDIT plain, CLIPBOARD purple, RUN green,
-  SUGGEST amber, DELETE red + light red background); `MenuGroup.popup` sorts by group and inserts separators (no titles).
+- Context menus: every item has a `ui.component.MenuGroup` (CREATE, EDIT, CLIPBOARD, RUN, SUGGEST, DELETE; normal
+  menu text, only DELETE is red); `MenuGroup.popup` sorts by group and inserts separators (no titles).
   `RowActions` defaults: `add` CREATE, `edit`/`item` EDIT ("Duplicate…" → CREATE), `copy*` CLIPBOARD, `remove`/`clearAll`
   DELETE; override with `.group(...)` after the item. `add(label, key, action)` binds a key that works without a selection.
   `StepListPanel` menus use `MenuGroup` directly (`addRowAction(label, group, action)`).
@@ -668,8 +668,8 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   → `ui.access.AuthProviderEditor.createFromFlow` (flow preselected as login flow; Access `TemplateRenderer` keeps a lone `}}` literal); the marker is stripped in `RoutingHttpClient` and
   `CorestraSessionHttpHandler` so it never reaches the target.
 - UI kit (`ui.component`, gallery `ComponentGalleryMain` / `UiKitDemoMain` in test sources): colours only via `UiPalette`
-  (accent, `Tone` OK/BAD/WARN/INFO/MUTED, surfaces) or `UiTheme.pick`; lines in borders via `ThemeBorder` (colour read per paint; `BorderFactory` matte/line borders keep the old theme's colour); `StyledButton.primary` (filled orange, one per screen),
-  `neutral`/`success`/`danger` (bordered), `ghost`, `icon`; `Section`, `SegmentedControl`, `StatusPill`, `Toast` (stacked,
+  (`accentFill` = orange under white text, `accent` = orange line "you are here", blue = chosen/on/focused: `switchOn`, `selectionBar`; `Tone` = results only, `muted`, `disabled`, surfaces; `UiPolishTest` checks 4.5:1) or `UiTheme.pick`; lines in borders via `ThemeBorder` (colour read per paint; `BorderFactory` matte/line borders keep the old theme's colour); `StyledButton.primary` (filled orange, the only bold button, one per screen),
+  `neutral`/`danger` (bordered; danger = loss of data, Stop is neutral), `ghost`, `icon`; `Section`, `SegmentedControl`, `StatusPill`, `Toast` (stacked,
   bottom-right), `TableHeaderBar` (`RowActions.install().headerBar(title)`), `EnumLabels` (never show raw enum names),
   `ChipField`/`ChipValues`, `RegexField` (+ `RegexTester`), `ConditionGroups` (OR of AND cards; Global Retry, auth outcome rules).
   `EmptyHint.wrap(table, hint, actions…)` = hint + up to 3 buttons below the header; it replaces the table's own painted hint.
@@ -740,7 +740,7 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   (`RuleEditorPage.state` snapshot) ask Save / Discard / Keep editing on ← Rules/Esc, another step/flow (Keep re-selects it)
   or another detail tab; `HotkeyAction.RULE_EDITOR_SAVE` (Ctrl+S). Manual Testing uses the same page (`useInlineEditor`, detail-tab veto). Flow settings shared rules: `FlowSettingsPanel.RulesHost` (same page and questions, flow-change veto) implements `UnsavedChanges`, so the drawer stashes, shows "Not saved" and saves on Ctrl+S. `RuleSummaryPanel`'s dialog path (without `useInlineEditor`) has no production caller left.
 - No HTML in Swing text (`<html>` labels render badly in Burp); use `WrappedText` for multi-line guidance.
-- Use Burp-native editors, `StyledButton.primary/success/danger/neutral`, `UiTheme.pick(light, dark)`.
+- Use Burp-native editors, `StyledButton.primary/danger/neutral`, `UiTheme.pick(light, dark)`.
 - Network work off the EDT (`SwingWorker`); no business logic in Swing listeners.
 
 ## Persistence (`persistence`, `access.persistence`)

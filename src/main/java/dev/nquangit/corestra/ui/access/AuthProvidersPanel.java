@@ -545,12 +545,12 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
         private final LiveTrafficPanel liveTraffic = new LiveTrafficPanel(this::refreshAnalysis);
         private final JPanel header = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         private final JComboBox<ProfileOption> testProfile = new JComboBox<>();
-        private final JButton testLogin = StyledButton.success("▶ Test login as…");
+        private final JButton testLogin = StyledButton.neutral("▶ Test login as…");
         private final JTextField whoamiTarget = new JTextField(28);
         private final JTextArea whoamiRequest = new JTextArea(6, 60);
         private final AuthOutcomeRulesTable whoamiRules;
         private final JComboBox<ProfileOption> whoamiProfile = new JComboBox<>();
-        private final JButton checkNow = StyledButton.success("▶ Check now");
+        private final JButton checkNow = StyledButton.neutral("▶ Check now");
         private final StatusPill whoamiPill = new StatusPill("not checked", UiPalette.Tone.MUTED);
         private final JTextArea whoamiBody = new JTextArea(6, 60);
         private final JButton more = StyledButton.icon("⋯", "More");

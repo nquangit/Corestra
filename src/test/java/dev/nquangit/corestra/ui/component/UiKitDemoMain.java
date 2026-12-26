@@ -70,7 +70,7 @@ public final class UiKitDemoMain {
             JPanel live = form("Resend methods", ChipField.toggle(List.of("GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE")),
                     "Never re-login paths", new RegexField(30));
             Drawer.open(open, new Drawer.Spec("Corp SSO")
-                    .header(StyledButton.success("▶ Test login as…"))
+                    .header(StyledButton.neutral("▶ Test login as…"))
                     .sections(List.of(
                             new Drawer.Section("Setup", "General", null, general),
                             new Drawer.Section("Setup", "Injection", () -> "3", injection),

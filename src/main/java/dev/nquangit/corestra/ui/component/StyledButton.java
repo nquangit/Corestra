@@ -17,22 +17,22 @@ import java.awt.RenderingHints;
  *
  * <ul>
  *   <li>{@link #primary(String)}: filled Burp orange, white bold text. The one main action of a screen.</li>
- *   <li>{@link #neutral(String)}: hairline border on the field background.</li>
- *   <li>{@link #success(String)} / {@link #danger(String)}: like neutral with green / red text (border too on hover).</li>
+ *   <li>{@link #neutral(String)}: hairline border on the field background. Text is plain: only the main action is bold.</li>
+ *   <li>{@link #danger(String)}: like neutral with red text (border too on hover); only for loss of data.</li>
  *   <li>{@link #ghost(String)}: no border until hovered (toolbar and inline actions).</li>
  *   <li>{@link #icon(String, String)}: square bordered button showing one glyph; the tooltip is its accessible name.</li>
  * </ul>
  * Height follows the font (about 24 px at Burp's default font).
  */
 public final class StyledButton extends JButton {
-    private enum Kind { PRIMARY, NEUTRAL, SUCCESS, DANGER, GHOST, ICON }
+    private enum Kind { PRIMARY, NEUTRAL, DANGER, GHOST, ICON }
 
-    private static final int ARC = 6; // diameter: radius ~3-4 px
+    private static final int ARC = 8; // diameter: radius 4 px
 
     private final Kind baseKind;
     private Kind kind;
-    private Font boldSource;
-    private Font bold;
+    private Font styledSource;
+    private Font styled;
 
     private StyledButton(String text, Kind kind) {
         super(text);
@@ -48,9 +48,17 @@ public final class StyledButton extends JButton {
         putClientProperty("JComponent.minimumWidth", 0);
     }
 
-    /** Switches to the red danger look (e.g. Run becoming Stop while a run is active) and back to the original look. */
+    /** Neutral while a run is active (Run becomes Stop, which loses no data), then the original look again. */
+    public void setRunning(boolean running) {
+        show(running ? Kind.NEUTRAL : baseKind);
+    }
+
+    /** Red text while the button names a failure (e.g. the last run's status), then the original look again. */
     public void setDanger(boolean danger) {
-        Kind next = danger ? Kind.DANGER : baseKind;
+        show(danger ? Kind.DANGER : baseKind);
+    }
+
+    private void show(Kind next) {
         if (next == kind) return;
         kind = next;
         repaint();
@@ -61,9 +69,6 @@ public final class StyledButton extends JButton {
 
     /** Red text, red border on hover: destructive actions such as Delete. */
     public static StyledButton danger(String text)  { return new StyledButton(text, Kind.DANGER); }
-
-    /** Green text, green border on hover: run / confirm actions that are not the main one. */
-    public static StyledButton success(String text) { return new StyledButton(text, Kind.SUCCESS); }
 
     /** Bordered: every other action. */
     public static StyledButton neutral(String text) { return new StyledButton(text, Kind.NEUTRAL); }
@@ -85,25 +90,25 @@ public final class StyledButton extends JButton {
     @Override
     public Color getForeground() {
         if (kind == null) return super.getForeground(); // called from super() before the field is set
-        if (!isEnabled()) return kind == Kind.PRIMARY ? UiPalette.onAccent() : UiPalette.muted();
+        if (!isEnabled()) return kind == Kind.PRIMARY ? UiPalette.onAccent() : UiPalette.disabled();
         return switch (kind) {
             case PRIMARY -> UiPalette.onAccent();
-            case SUCCESS -> UiPalette.Tone.OK.foreground();
             case DANGER -> UiPalette.Tone.BAD.foreground();
             default -> UiPalette.text();
         };
     }
 
-    /** Primary text is bold; derived on read so Burp resetting the font on a theme change keeps it bold. */
+    /** Only primary text is bold (Burp's button font is bold); derived on read so a font reset on a theme change keeps it. */
     @Override
     public Font getFont() {
         Font font = super.getFont();
-        if (kind != Kind.PRIMARY || font == null || font.isBold()) return font;
-        if (font != boldSource) {
-            boldSource = font;
-            bold = font.deriveFont(Font.BOLD);
+        if (font == null || font.isBold() == (kind == Kind.PRIMARY)) return font;
+        int style = kind == Kind.PRIMARY ? font.getStyle() | Font.BOLD : font.getStyle() & ~Font.BOLD;
+        if (font != styledSource || styled.getStyle() != style) {
+            styledSource = font;
+            styled = font.deriveFont(style);
         }
-        return bold;
+        return styled;
     }
 
     @Override
@@ -141,8 +146,8 @@ public final class StyledButton extends JButton {
 
     private Color fill(boolean pressed, boolean hover) {
         if (kind == Kind.PRIMARY) {
-            Color accent = isEnabled() ? UiPalette.accent() : UiTheme.blend(UiPalette.accent(), UiPalette.panel(), 0.5f);
-            return pressed ? UiPalette.shade(UiPalette.accentHover(), 0.12f) : hover ? UiPalette.accentHover() : accent;
+            Color accent = isEnabled() ? UiPalette.accentFill() : UiTheme.blend(UiPalette.accentFill(), UiPalette.panel(), 0.5f);
+            return pressed ? UiPalette.accentHover().darker() : hover ? UiPalette.accentHover() : accent;
         }
         Color base = kind == Kind.GHOST ? UiPalette.panel() : UiPalette.surface();
         if (pressed) return UiPalette.shade(base, 0.14f);
@@ -154,7 +159,6 @@ public final class StyledButton extends JButton {
         return switch (kind) {
             case PRIMARY -> null;
             case GHOST -> hover ? UiPalette.line() : null;
-            case SUCCESS -> hover ? UiPalette.Tone.OK.foreground() : UiPalette.line();
             case DANGER -> hover ? UiPalette.Tone.BAD.foreground() : UiPalette.line();
             default -> enabled ? UiPalette.line() : UiPalette.hairline();
         };

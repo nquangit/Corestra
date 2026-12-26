@@ -69,7 +69,7 @@ final class SessionSelectionSettingsDialog extends JDialog {
         mode.addActionListener(event -> updateMode.run());
         scopeEditor.refresh(); updateMode.run();
         JLabel error = new JLabel(" ");
-        JButton save = StyledButton.success("Save");
+        JButton save = StyledButton.neutral("Save");
         JButton cancel = StyledButton.neutral("Cancel");
         save.addActionListener(event -> {
             try {
