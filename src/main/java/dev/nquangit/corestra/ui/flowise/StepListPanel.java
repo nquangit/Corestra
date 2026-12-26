@@ -270,7 +270,7 @@ public final class StepListPanel extends JPanel {
 
     /**
      * Multi-actor variant: one status per lane (in lane order) per step, drawn as one pill per lane in {@code laneColors}
-     * labelled by {@code laneNames}. The row tint, state label and HTTP badge follow lane {@code focusLane} (the actor
+     * labelled by {@code laneNames}. The number's colour, state label and HTTP badge follow lane {@code focusLane} (the actor
      * being viewed), never another actor's result. Call on the EDT.
      */
     public void setLaneExecutionStatuses(String flowId, Map<String, List<ManualRunProgress.Status>> statuses, List<Color> laneColors,
@@ -530,10 +530,9 @@ public final class StepListPanel extends JPanel {
         StepRow row = new StepRow(selected, marker(index, progress, null, base), 8);
         row.setBackground(listBg);
         if (progress != null) {
-            row.setBackground(tint(progress)); row.putClientProperty("executionState", progress.state());
+            row.putClientProperty("executionState", progress.state());
             row.setToolTipText(Tooltips.text(progressTooltip(progress)));
         }
-        // Progress tints describe unselected rows; selection must always take precedence.
         if (selected) row.setBackground(UiPalette.selectionBackground());
         int height = Math.max(44, row.getFontMetrics(base == null ? row.getFont() : base).getHeight() * 2 + 12);
         row.setMinimumSize(new java.awt.Dimension(0, height));
@@ -838,17 +837,6 @@ public final class StepListPanel extends JPanel {
         return controller.activeFlow() != null && Objects.equals(executionFlowId, controller.activeFlow().id())
                 ? executionStatuses.getOrDefault(step.id(), ManualRunProgress.Status.initial(step.enabled()))
                 : ManualRunProgress.Status.initial(step.enabled());
-    }
-
-    /** Row tint for a run state in Manual Testing; Flowise rows say it with the pill and the number only. */
-    private static Color tint(ManualRunProgress.Status progress) {
-        return switch (progress.state()) {
-            case RUNNING -> UiPalette.Tone.WARN.background();
-            case COMPLETED -> UiPalette.Tone.OK.background();
-            case FAILED -> UiPalette.Tone.BAD.background();
-            case STOPPED -> UiPalette.Tone.MUTED.background();
-            default -> UiPalette.Tone.MUTED.background();
-        };
     }
 
     /** One step row: hover tint, the line joining the numbered markers into a timeline, and the selection frame. */
