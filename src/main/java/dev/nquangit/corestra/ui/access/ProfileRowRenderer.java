@@ -3,6 +3,7 @@ package dev.nquangit.corestra.ui.access;
 import dev.nquangit.corestra.auth.AuthProfile;
 import dev.nquangit.corestra.http.transform.Totp;
 import dev.nquangit.corestra.ui.component.ActorAvatar;
+import dev.nquangit.corestra.ui.component.RowMore;
 import dev.nquangit.corestra.ui.component.StatusPill;
 import dev.nquangit.corestra.ui.component.UiPalette;
 import dev.nquangit.corestra.ui.component.UiTheme;
@@ -47,6 +48,7 @@ public final class ProfileRowRenderer extends JComponent implements ListCellRend
     private boolean cards;
     private boolean zebra;
     private boolean first;
+    private int moreRoom; // the row's "⋯" button sits there
     private String archived; // pill text, null = in use
     private Color background;
     private Map<?, ?> providers = Map.of();
@@ -62,6 +64,7 @@ public final class ProfileRowRenderer extends JComponent implements ListCellRend
         this.value = value;
         selected = isSelected && value instanceof AuthProfile;
         cards = Boolean.TRUE.equals(list.getClientProperty(CARDS));
+        moreRoom = !cards && RowMore.covers(list, index) ? RowMore.ROOM : 0;
         zebra = !cards && value instanceof AuthProfile && positionInGroup(list, index) % 2 == 1;
         first = index == 0 || list.getModel().getElementAt(index - 1) instanceof ProfileRows.Header; // no gap under a folded group
         background = list.getBackground();
@@ -210,7 +213,7 @@ public final class ProfileRowRenderer extends JComponent implements ListCellRend
             if (tone == UiPalette.Tone.BAD) expired++;
             if (tone == UiPalette.Tone.WARN) ended++;
         }
-        Font font = getFont().deriveFont(Font.BOLD, Math.max(9f, getFont().getSize2D() - 1f));
+        Font font = getFont().deriveFont(Math.max(9f, getFont().getSize2D() - 1f));
         g.setFont(font);
         FontMetrics metrics = g.getFontMetrics();
         int height = metrics.getHeight() + 2;
@@ -287,7 +290,7 @@ public final class ProfileRowRenderer extends JComponent implements ListCellRend
         AuthProfilesPanel.AuthStateLabel state = archived != null
                 ? new AuthProfilesPanel.AuthStateLabel(archived, UiPalette.Tone.MUTED) : authState(profile, now);
         String pill = archived != null ? archived : pillText(profile, state, now);
-        g.setFont(small.deriveFont(Font.BOLD));
+        g.setFont(small);
         FontMetrics pillMetrics = g.getFontMetrics();
         int pillHeight = fh + 2;
         int pillY = margin + h - pad - pillHeight + Math.max(1, fh / 6);
@@ -304,7 +307,6 @@ public final class ProfileRowRenderer extends JComponent implements ListCellRend
         Font body = getFont();
         Font bold = body.deriveFont(Font.BOLD);
         Font small = body.deriveFont(Math.max(9f, body.getSize2D() - 1f));
-        Font smallBold = small.deriveFont(Font.BOLD);
         int fh = ActorAvatar.geometryFontHeight(this); // same height the hit test uses
         int pad = Math.max(5, fh / 2);
         if (selected) {
@@ -324,10 +326,10 @@ public final class ProfileRowRenderer extends JComponent implements ListCellRend
         AuthProfilesPanel.AuthStateLabel state = archived != null
                 ? new AuthProfilesPanel.AuthStateLabel(archived, UiPalette.Tone.MUTED) : authState(profile, now);
         String pill = archived != null ? archived : pillText(profile, state, now);
-        g.setFont(smallBold);
+        g.setFont(small);
         FontMetrics pillMetrics = g.getFontMetrics();
         int pillWidth = Math.min(Math.round(fh * (archived == null ? 10f : 20f)), pillMetrics.stringWidth(pill) + fh + 8);
-        int right = toggle.x - Math.max(5, fh / 3);
+        int right = toggle.x - Math.max(5, fh / 3) - moreRoom;
         int pillX = Math.max(0, right - pillWidth);
         StatusPill.paint(g, pill, state.tone(), pillX, Math.max(1, fh / 5), pillWidth, fh + 4, 1f);
         if (!pill.equals(state.text())) hints.add(pillX, Math.max(1, fh / 5), pillWidth, fh + 4, state.text());

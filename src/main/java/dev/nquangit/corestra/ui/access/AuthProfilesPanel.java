@@ -4,6 +4,7 @@ import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.auth.AuthProfile;
 import dev.nquangit.corestra.auth.AuthState;
 import dev.nquangit.corestra.auth.TotpReuse;
+import dev.nquangit.corestra.diagnostics.CorestraLog;
 import dev.nquangit.corestra.session.SessionAction;
 import dev.nquangit.corestra.session.SessionAuthenticationResult;
 import dev.nquangit.corestra.ui.component.BulkDelete;
@@ -12,6 +13,7 @@ import dev.nquangit.corestra.ui.component.ChooserPopup;
 import dev.nquangit.corestra.ui.component.Drawer;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 import dev.nquangit.corestra.ui.component.EnabledToggle;
+import dev.nquangit.corestra.ui.component.FilterField;
 import dev.nquangit.corestra.ui.component.MenuGroup;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.RowActions;
@@ -27,6 +29,7 @@ import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
+import javax.swing.JLabel;
 import javax.swing.DefaultListModel;
 import javax.swing.JList;
 import javax.swing.JOptionPane;
@@ -65,6 +68,8 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
     private final java.awt.CardLayout views = new java.awt.CardLayout();
     private final JPanel viewHost = new JPanel(views);
     private final ProfileCardGroups cards;
+    private final FilterField filterField = new FilterField("Filter profiles", this, text -> refresh());
+    private final JLabel hidden = new JLabel();
     private final dev.nquangit.corestra.ui.component.StyledButton layoutButton =
             dev.nquangit.corestra.ui.component.StyledButton.icon("☰", "Show as rows");
 
@@ -108,6 +113,8 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         RowActions actions = installActions(list);
         tabActions = TabActions.of(actions.headerBar("Auth Profiles"));
         tabActions.add(layoutButton, 0);
+        filterField.setToolTipText("Filter by name, role or provider");
+        tabActions.add(filterField, 0);
         layoutButton.addActionListener(event -> toggleLayout());
         cards = new ProfileCardGroups(this::toggleGroup, this::installActions);
         viewHost.add(EmptyHint.wrap(list, "No auth profiles yet. Add one per real user (actor).",
@@ -115,6 +122,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         javax.swing.JScrollPane cardScroll = new javax.swing.JScrollPane(cards);
         cardScroll.setBorder(javax.swing.BorderFactory.createEmptyBorder());
         viewHost.add(cardScroll, "cards");
+        viewHost.add(AccessTables.filteredOut(hidden, filterField), "filteredOut");
         add(viewHost, BorderLayout.CENTER);
         // A palette jump selects in the row list (it holds every shown profile): follow it in the card view.
         list.addListSelectionListener(event -> {
@@ -213,6 +221,10 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
     }
 
     private void toggleGroup(String key) {
+        if (!filterField.filter().isEmpty()) {
+            Toast.show(list, "Every match is shown while the filter is on; clear it to fold groups.");
+            return;
+        }
         if (!collapsed.remove(key)) collapsed.add(key);
         saveCollapsed();
         refresh();
@@ -296,8 +308,11 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
                 @Override
                 protected void done() {
                     String text;
+                    boolean failed = true;
                     try {
-                        text = SessionActionMenu.describe(action, get());
+                        SessionAuthenticationResult result = get();
+                        failed = result.outcome() == SessionAuthenticationResult.Outcome.FAILED;
+                        text = SessionActionMenu.describe(action, result);
                     } catch (InterruptedException exception) {
                         Thread.currentThread().interrupt();
                         text = action.label() + " was interrupted";
@@ -306,7 +321,12 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
                         text = action.label() + " failed: " + cause.getMessage();
                     }
                     refresh();
-                    Toast.show(list, ChooserPopup.clip(text, 160));
+                    if (failed) { // a toast goes away: the reason stays in the Log
+                        CorestraLog.warn(CorestraLog.Area.AUTH, "Auth Profiles", profile.name() + ": " + text, null);
+                        Toast.error(list, ChooserPopup.clip(text, 140) + " (details in Log)");
+                    } else {
+                        Toast.show(list, ChooserPopup.clip(text, 160));
+                    }
                     afterRun.run();
                 }
             }.execute();
@@ -319,11 +339,9 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
 
     /** Confirms, then clears off the EDT (the clear waits for a running login); {@code afterClear} runs on the EDT. */
     private void clearState(AuthProfile profile, Runnable afterClear) {
-        int result = MessageDialogs.showConfirmDialog(this,
-                "Clear cached auth variables, headers, cookies, and expiry for \"" + profile.name()
-                        + "\"? Credentials will be preserved.",
-                "Clear Auth State", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE);
-        if (result != JOptionPane.OK_OPTION) return;
+        if (!MessageDialogs.confirm(this, "Clear the stored auth variables, headers, cookies and expiry of \"" + profile.name()
+                        + "\"?\nThe credentials stay; the next request that needs this session logs in again.",
+                "Clear Auth State", "Clear auth state", "Keep")) return;
         new SwingWorker<Void, Void>() {
             @Override
             protected Void doInBackground() {
@@ -390,7 +408,8 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
                 .ifPresent(profile -> openEditor(profile, RecordDrawer.shownSection(form.sections()))));
         Drawer.Handle[] handle = new Drawer.Handle[1];
         JButton authActions = StyledButton.neutral("Auth actions ▾");
-        authActions.setToolTipText("Login, refresh, validate, keep-alive or expire this user's session (saves first)");
+        authActions.setToolTipText(existing == null ? "Create this profile first"
+                : "Login, refresh, validate, keep-alive or expire this user's session (saves first)");
         authActions.setEnabled(existing != null);
         authActions.addActionListener(event -> {
             if (!drawer.saveIfChanged(authActions)) return;
@@ -410,7 +429,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         header.add(authActions);
         if (liveTraffic != null) {
             JButton live = StyledButton.neutral("Use for live traffic…");
-            live.setToolTipText("Enable this user's session on live Burp traffic, choose which requests, test one (saves first)");
+            live.setToolTipText(existing == null ? "Create this profile first" : "Enable this user's session on live Burp traffic, choose which requests, test one (saves first)");
             live.setEnabled(existing != null);
             live.addActionListener(event -> {
                 if (drawer.saveIfChanged(live) && !savedId[0].isEmpty()) liveTraffic.accept(live, savedId[0]);
@@ -445,8 +464,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         controller.authProfile(profileId).ifPresent(profile -> openEditor(profile, section));
     }
 
-    /** The record {@code model} describes (a new one gets a placeholder id), or null for an invalid form. */
-    /** The form as a record to compare: the state keeps the form's own time (saving stamps it, a comparison must not). */
+    /** The form as a record to compare, or null for an invalid form: the state keeps the form's own time (saving stamps it, a comparison must not). */
     private static AuthProfile asProfile(AuthProfileFormModel m, String id) {
         if (m == null) return null;
         AuthProfile p = m.toAuthProfile(id.isEmpty() ? "new" : id);
@@ -466,23 +484,23 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
     }
 
     private void deleteProfile(AuthProfile profile) {
-        int result = MessageDialogs.showConfirmDialog(
-                this,
-                "Delete auth profile \"" + profile.name() + "\"?",
-                "Delete Auth Profile",
-                JOptionPane.OK_CANCEL_OPTION,
-                JOptionPane.WARNING_MESSAGE);
-        if (result == JOptionPane.OK_OPTION) {
-            try {
-                controller.deleteAuthProfile(profile.id());
-                refresh();
-            } catch (IllegalArgumentException | IllegalStateException exception) {
-                showEditError(exception);
-            }
+        if (!MessageDialogs.confirm(this, deleteMessage(profile.name(), "Its credentials, stored session and linked Session profile go too.",
+                        disableConsequences(controller, profile)),
+                "Delete Auth Profile", "Delete profile", "Keep")) return;
+        try {
+            controller.deleteAuthProfile(profile.id());
+            refresh();
+        } catch (IllegalArgumentException | IllegalStateException exception) {
+            showEditError(exception);
         }
     }
 
-    /** Clear all: deletes every profile like Delete does, skipping refused ones. */
+    /** What deleting a provider or profile breaks; the consequences are those of switching it off. */
+    static String deleteMessage(String name, String goes, List<String> consequences) {
+        return "Delete \"" + name + "\"?\n" + goes + " This cannot be undone; Archive only puts it out of sight."
+                + (consequences.isEmpty() ? "" : "\n\n• " + String.join("\n• ", consequences));
+    }
+
     /**
      * What Clear all removes: Anonymous profiles belong to their Auth Provider, and archived ones were set aside to
      * keep (and may be folded out of sight).
@@ -606,7 +624,15 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         listModel.clear();
         List<dev.nquangit.corestra.auth.AuthProvider> providers = controller.authProviders();
         shownProviders = providers;
-        List<Object> rows = ProfileRows.rows(providers, profiles, collapsed);
+        String needle = filterField.filter();
+        long total = profiles.stream().filter(profile -> !profile.anonymous()).count(); // Anonymous ones are never listed
+        List<AuthProfile> matching = needle.isEmpty() ? profiles
+                : profiles.stream().filter(profile -> !profile.anonymous() && matches(profile, providers, needle)).toList();
+        // A match in a folded group must show: the archived key means open, any other key folded.
+        List<Object> rows = ProfileRows.rows(providers, matching, needle.isEmpty() ? collapsed : java.util.Set.of(ProfileRows.ARCHIVED_KEY));
+        filterField.setVisible(total >= FilterField.FROM || !needle.isEmpty());
+        filterField.setCount(needle.isEmpty() ? (int) total : matching.size(), (int) total);
+        hidden.setText(total + " hidden by the filter");
         java.util.Map<String, String> archivedNotes = ProfileRows.archivedNotes(providers, profiles);
         list.putClientProperty(ProfileRowRenderer.ARCHIVED, archivedNotes);
         java.util.Map<String, dev.nquangit.corestra.auth.AuthProvider> byId = new java.util.HashMap<>();
@@ -618,12 +644,19 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         // Cards only when there is a profile to show: the row view carries the empty-state hint.
         layoutButton.setText(cardLayout ? "☰" : "▦");
         layoutButton.setToolTipText(cardLayout ? "Show as rows" : "Show as cards");
-        views.show(viewHost, cardLayout && rows.stream().anyMatch(AuthProfile.class::isInstance) ? "cards" : "rows");
+        views.show(viewHost, !needle.isEmpty() && matching.isEmpty() ? "filteredOut" : cardLayout && rows.stream().anyMatch(AuthProfile.class::isInstance) ? "cards" : "rows");
         if (!selected.isEmpty()) select(selected);
+    }
+
+    private static boolean matches(AuthProfile profile, List<dev.nquangit.corestra.auth.AuthProvider> providers, String needle) {
+        String provider = providers.stream().filter(p -> p.id().equals(profile.providerId())).map(p -> p.name()).findFirst()
+                .orElse(AuthProfile.MANUAL_PROVIDER_ID.equals(profile.providerId()) ? "Manual" : "Unknown provider");
+        return (profile.name() + "\n" + profile.role() + "\n" + provider).toLowerCase(java.util.Locale.ROOT).contains(needle);
     }
 
     /** Selects and shows the profile {@code id}, unfolding its group first. */
     void show(String id) {
+        filterField.setText("");
         controller.authProfile(id).ifPresent(profile -> {
             String provider = profile.providerId();
             String key = AuthProfile.MANUAL_PROVIDER_ID.equals(provider) ? ProfileRows.MANUAL_KEY

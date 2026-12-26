@@ -60,7 +60,7 @@ import java.util.List;
 
 /** Request templates: table on top, collapsible detail tabs below (original, rendered preview, unresolved, inputs). */
 final class TemplatesPanel extends JPanel implements AccessTabPanel {
-    private static final int ID_COLUMN = 8;
+    private static final int ID_COLUMN = 7;
     private static final int UNRESOLVED_TAB = 2;
 
     private final AccessUiController controller;
@@ -68,6 +68,7 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
     private final DefaultTableModel tableModel;
     private final UndoSlot removed = new UndoSlot();
     private final JTable table;
+    private AccessRequestTemplate shown; // the one the detail tabs describe
     private final JTextArea original = textArea();
     private final JTextArea rendered = textArea();
     private final DefaultTableModel issueModel;
@@ -89,7 +90,7 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
         this.api = api;
         setBorder(BorderFactory.createEmptyBorder(6, 8, 8, 8));
         tableModel = new DefaultTableModel(
-                new Object[]{"Name", "Method", "Host", "Path / Query", "Source Flow", "Source Step", "Operation", "Enabled", "Id"},
+                new Object[]{"Name", "Method", "Host", "Path / Query", "Source", "Operation", "Enabled", "Id"},
                 0) {
             @Override
             public boolean isCellEditable(int row, int column) {
@@ -98,14 +99,16 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
 
             @Override
             public Class<?> getColumnClass(int columnIndex) {
-                return columnIndex == 7 ? Boolean.class : Object.class;
+                return columnIndex == 6 ? Boolean.class : Object.class;
             }
         };
-        table = EnumLabels.install(new JTable(tableModel));
+        table = AccessTables.table(tableModel, null);
         table.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
-        table.getColumnModel().getColumn(1).setMaxWidth(80);
-        table.getColumnModel().getColumn(7).setMaxWidth(70);
         table.getColumnModel().removeColumn(table.getColumnModel().getColumn(ID_COLUMN));
+        AccessTables.widths(table, 190, 60, 130, 270, 110, 100, 90);
+        table.getColumnModel().getColumn(1).setMaxWidth(80);
+        for (int column : new int[]{0, 2, 4}) table.getColumnModel().getColumn(column).setCellRenderer(AccessTables.cutText(false));
+        table.getColumnModel().getColumn(3).setCellRenderer(AccessTables.cutText(true));
         table.getSelectionModel().addListSelectionListener(event -> {
             if (!event.getValueIsAdjusting()) {
                 showSelectedOriginal();
@@ -144,18 +147,19 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
         insights.setToolTipText(Tooltips.text("Rank templates by access-control risk, infer operation types,"
                 + " parameterize object ids and see which matrix strategies are ready"));
         insights.addActionListener(event -> TemplateInsightsDialog.open(this, controller, this::refresh));
-        EnabledToggle.install(table, 7, "template", () -> true, "",
+        EnabledToggle.install(table, 6, "template", () -> true, "",
                 modelRow -> controller.templates().stream()
                         .filter(template -> template.id().equals(tableModel.getValueAt(modelRow, ID_COLUMN))).findFirst()
                         .map(template -> EnabledToggle.row(template.name(), template.enabled(),
                                 () -> DisableConsequences.template(template.id(), controller.testCases()),
                                 enabled -> controller.setTemplatesEnabled(List.of(template.id()), enabled))),
                 this::refresh);
-        add(actions.headerBar("Request templates").addTrailing(insights).addTrailing(importTemplates), BorderLayout.NORTH);
-        CollapsibleTabs content = new CollapsibleTabs(EmptyHint.wrap(table, "No templates. A template is a request"
+        add(actions.headerBar("Request templates").addTrailing(insights).addTrailing(importTemplates)
+                .addTrailing(AccessTables.filter(table, this, "Filter templates")), BorderLayout.NORTH);
+        CollapsibleTabs content = new CollapsibleTabs(AccessTables.filteredRows(table, EmptyHint.wrap(table, "No templates. A template is a request"
                         + " with {{data.*}} / {{auth.*}} placeholders.",
                 EmptyHint.action("+ Add manual template", () -> showTemplateDialog(null)),
-                EmptyHint.action("Import…", this::showImportTemplatesDialog)), detailTabs());
+                EmptyHint.action("Import…", this::showImportTemplatesDialog))), detailTabs());
         content.setResizeWeight(0.45);
         content.bindToggleKey(this);
         add(content, BorderLayout.CENTER);
@@ -191,7 +195,7 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
 
         details.addTab("Original", new JScrollPane(original));
         details.addTab("Rendered preview", renderedPage);
-        details.addTab("Unresolved variables", EmptyHint.wrap(new JTable(issueModel), "Nothing unresolved."));
+        details.addTab("Unresolved variables", EmptyHint.wrap(AccessTables.table(issueModel, null), "Nothing unresolved in the last preview."));
         details.addTab("Preview inputs", inputsPage);
         return details;
     }
@@ -413,7 +417,10 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
     }
 
     private void showSelectedOriginal() {
-        original.setText(selectedTemplate().map(template -> summary(template.baseRequest())).orElse(""));
+        AccessRequestTemplate selected = selectedTemplate().orElse(null);
+        if (java.util.Objects.equals(selected, shown)) return; // a refresh keeps the preview
+        shown = selected;
+        original.setText(selected == null ? "" : summary(selected.baseRequest()));
         original.setCaretPosition(0);
         rendered.setText("");
         issueModel.setRowCount(0);
@@ -463,33 +470,28 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
     }
 
     private void refresh() {
-        List<String> selected = selectedTemplateIds();
-        tableModel.setRowCount(0);
+        List<Object[]> rows = new ArrayList<>();
         List<FlowDefinition> flows = AccessUi.safeFlows(controller);
         for (AccessRequestTemplate template : controller.templates()) {
             StoredRequestTemplate request = template.baseRequest();
             FlowDefinition flow = flows.stream().filter(item -> item.id().equals(template.sourceFlowId()))
                     .findFirst().orElse(null);
-            tableModel.addRow(new Object[]{
+            rows.add(new Object[]{
                     template.name(),
                     request.method(),
                     request.host(),
                     request.pathAndQuery(),
-                    template.sourceFlowId().isBlank() ? "" : flow == null ? AccessUi.MISSING : flow.name(),
-                    template.sourceStepId().isBlank() ? "" : flow == null ? AccessUi.MISSING
-                            : flow.steps().stream().filter(step -> step.id().equals(template.sourceStepId()))
-                            .map(step -> step.name()).findFirst().orElse(AccessUi.MISSING),
+                    template.sourceFlowId().isBlank() ? "" : flow == null ? AccessUi.MISSING : flow.name()
+                            + (template.sourceStepId().isBlank() ? "" : " › " + flow.steps().stream()
+                            .filter(step -> step.id().equals(template.sourceStepId()))
+                            .map(step -> step.name()).findFirst().orElse(AccessUi.MISSING)),
                     template.operationMetadata().operationType(),
                     template.enabled(),
                     template.id()});
         }
-        for (int row = 0; row < tableModel.getRowCount(); row++) {
-            if (selected.contains(tableModel.getValueAt(row, ID_COLUMN))) {
-                table.addRowSelectionInterval(row, row);
-            }
-        }
+        AccessTables.sync(tableModel, ID_COLUMN, rows);
         refillPreviewCombo(auth, AccessUi.authProfileOptions(controller), null);
-        refillPreviewCombo(data, AccessUi.dataProfileOptions(controller), "");
+        refillPreviewCombo(data, AccessUi.dataProfileOptions(controller), "None");
         showSelectedOriginal();
     }
 
@@ -552,6 +554,15 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
         return new RawParts(requestLine[0], requestLine[1], List.copyOf(headers), body);
     }
 
+    private static int portNumber(JTextField field) {
+        try {
+            int port = Integer.parseInt(field.getText().strip());
+            if (port >= 1 && port <= 65535) return port;
+        } catch (NumberFormatException ignored) { // said below
+        }
+        throw new IllegalArgumentException("Port: \"" + field.getText() + "\" is not a number from 1 to 65535");
+    }
+
     private static final class ImportTemplatesOptionsPanel extends JPanel {
         private final JComboBox<ImportFormat> format = EnumLabels.combo(ImportFormat.values());
         private final JTextField filePath = new JTextField(28);
@@ -582,7 +593,7 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
 
             add(AccessUi.grid(2,
                     "Format", format, "Base path", basePathOverride,
-                    null, file,
+                    "File", file, "", new JPanel(),
                     "Scheme", defaultScheme, "Port", defaultPort,
                     "Host", defaultHost), BorderLayout.NORTH);
             add(checks, BorderLayout.CENTER);
@@ -592,7 +603,7 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
         ImportSource toSource() {
             String pathText = filePath.getText();
             if (pathText == null || pathText.isBlank()) {
-                throw new IllegalArgumentException("Import file is required");
+                throw new IllegalArgumentException("Choose the file to import");
             }
             try {
                 Path path = Path.of(pathText.strip());
@@ -609,7 +620,7 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
             return new ImportOptions(
                     defaultScheme.getText(),
                     defaultHost.getText(),
-                    Integer.parseInt(defaultPort.getText().strip()),
+                    portNumber(defaultPort),
                     basePathOverride.getText(),
                     disabledByDefault.isSelected(),
                     deprecated.isSelected(),
@@ -675,7 +686,11 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
                         diagnosticsSummary(result),
                         template.enabled()});
             }
-            JScrollPane scroll = new JScrollPane(new JTable(model));
+            JTable table = AccessTables.table(model, null);
+            AccessTables.widths(table, 40, 170, 60, 110, 230, 90, 80, 90, 60);
+            table.getColumnModel().getColumn(1).setCellRenderer(AccessTables.cutText(false));
+            table.getColumnModel().getColumn(4).setCellRenderer(AccessTables.cutText(true));
+            JScrollPane scroll = new JScrollPane(table);
             scroll.setPreferredSize(new java.awt.Dimension(760, 260));
             add(scroll, BorderLayout.CENTER);
             add(new ImportDiagnosticsPanel(result), BorderLayout.SOUTH);
@@ -822,12 +837,7 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
 
         StoredRequestTemplate request() {
             RawParts parts = parseRaw(raw.getText());
-            int portNumber;
-            try {
-                portNumber = Integer.parseInt(port.getText().strip());
-            } catch (NumberFormatException exception) {
-                throw new IllegalArgumentException("Port must be a number");
-            }
+            int portNumber = portNumber(port);
             return base == null ? new StoredRequestTemplate(
                     parts.method(),
                     scheme.getText(),

@@ -1,10 +1,12 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.ui.component.EmptyHint;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.http.transform.QrCodes;
 import dev.nquangit.corestra.http.transform.Totp;
 import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.Toast;
+import dev.nquangit.corestra.ui.component.UndoSlot;
 import dev.nquangit.corestra.ui.component.WrappedText;
 
 import javax.swing.AbstractAction;
@@ -89,8 +91,9 @@ final class TotpCredentialsPanel extends JPanel {
                 return column != CODE;
             }
         };
-        table = AccessTables.table(tableModel, "Right-click to add a TOTP secret");
+        table = AccessTables.table(tableModel, null);
         // Ctrl+C copies the code computed now, Ctrl+Shift+C the placeholder; the secret is never copied.
+        UndoSlot removed = new UndoSlot();
         actions = RowActions.on(table).add("Add TOTP secret", this::addRow)
                 .add("Import QR image…", this::importQrFile)
                 .add("Paste QR image (Ctrl+V)", this::pasteQrImage)
@@ -100,7 +103,7 @@ final class TotpCredentialsPanel extends JPanel {
                 })
                 .copyReported("Copy placeholder", true, row -> new RowActions.Copied(
                         text(row, KEY).isBlank() ? null : "{{totp:credentials." + text(row, KEY) + "}}", null))
-                .remove(this::removeSelectedRow)
+                .remove(() -> AccessTables.removeSelected(table, removed, "TOTP secret", KEY)).undo(removed)
                 .clearAll("TOTP secrets", this::clearAllRows).clipboard(clipboard);
         actions.install();
         table.getInputMap(JComponent.WHEN_FOCUSED).put(
@@ -113,11 +116,14 @@ final class TotpCredentialsPanel extends JPanel {
         });
         this.initialValues = initialValues == null ? Map.of() : Map.copyOf(initialValues);
         this.initialValues.forEach((key, value) -> tableModel.addRow(new Object[]{key, value, ""}));
-        add(new JScrollPane(table), BorderLayout.CENTER);
+        add(actions.headerBar("TOTP secrets"), BorderLayout.NORTH);
+        add(EmptyHint.wrap(table, "No TOTP secrets yet.", EmptyHint.action("+ Add TOTP secret", this::addRow),
+                EmptyHint.action("Import QR image…", this::importQrFile),
+                EmptyHint.action("Paste QR image", this::pasteQrImage)), BorderLayout.CENTER);
         JPanel footer = new JPanel(new BorderLayout(0, 4));
         footer.add(inspector, BorderLayout.NORTH);
         footer.add(new WrappedText("Select a row: Ctrl+C copies its current code, Ctrl+Shift+C its placeholder. "
-                + "Right-click > Import QR image… or Ctrl+V pastes a screenshot of a QR code as a new row (or into a selected empty row). "
+                + "⋯ > Import QR image… or Ctrl+V pastes a screenshot of a QR code as a new row (or into a selected empty row). "
                 + "Use {{totp:credentials.<key>}} in auth flow templates, or the totp transform on an "
                 + "inject rule that reads credentials.<key>. Codes are generated at send time; this preview "
                 + "only runs while the tab is open."), BorderLayout.CENTER);
@@ -471,14 +477,6 @@ final class TotpCredentialsPanel extends JPanel {
         tableModel.addRow(new Object[]{"", "", ""});
         int row = table.convertRowIndexToView(tableModel.getRowCount() - 1);
         AccessTables.editNew(table, row, KEY);
-    }
-
-    private void removeSelectedRow() {
-        int row = table.getSelectedRow();
-        if (row >= 0) {
-            AccessTables.commit(table);
-            tableModel.removeRow(table.convertRowIndexToModel(row));
-        }
     }
 
     private void clearAllRows() {

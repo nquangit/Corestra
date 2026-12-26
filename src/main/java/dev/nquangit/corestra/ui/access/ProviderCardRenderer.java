@@ -147,7 +147,6 @@ public final class ProviderCardRenderer extends JComponent implements ListCellRe
             Font body = getFont();
             Font bold = body.deriveFont(Font.BOLD);
             Font small = body.deriveFont(Math.max(9f, body.getSize2D() - 1f));
-            Font smallBold = small.deriveFont(Font.BOLD);
             int fh = ActorAvatar.geometryFontHeight(this); // same height the hit test uses
             int margin = Math.max(3, fh / 4);
             int pad = Math.max(6, fh / 2);
@@ -202,12 +201,12 @@ public final class ProviderCardRenderer extends JComponent implements ListCellRe
             for (int i = 0; i < flowLabels.length; i++) {
                 boolean present = flowNames[i] != null && !flowNames[i].isBlank();
                 int chipX = innerX + i * (chipWidth + chipGap);
-                paintFlowChip(g, flowLabels[i], present, chipX, row, chipWidth, fh + 2, smallBold);
+                paintFlowChip(g, flowLabels[i], present, chipX, row, chipWidth, fh + 2, small);
                 if (present) hints.add(chipX, row, chipWidth, fh + 2, flowLabels[i] + " flow: " + flowNames[i]);
             }
 
             row += fh + Math.max(5, fh / 2);
-            g.setFont(smallBold);
+            g.setFont(small);
             FontMetrics pillMetrics = g.getFontMetrics();
             int healthWidth = Math.min(Math.round(fh * 7f), pillMetrics.stringWidth(card.health().text()) + fh + 8);
             StatusPill.paint(g, card.health().text(), card.health().tone(), innerX, row, healthWidth, fh + 4, 0f);

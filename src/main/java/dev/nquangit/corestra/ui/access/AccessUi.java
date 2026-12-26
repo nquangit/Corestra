@@ -15,9 +15,12 @@ import dev.nquangit.corestra.flow.FlowStep;
 
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
+import javax.swing.JFormattedTextField;
 import javax.swing.JLabel;
 import javax.swing.JLayer;
 import javax.swing.JPanel;
+import javax.swing.JSpinner;
+import javax.swing.SpinnerNumberModel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.UIManager;
@@ -64,6 +67,27 @@ final class AccessUi {
 
     private static String label(String name) {
         return name == null || name.isBlank() ? "(unnamed)" : name.strip();
+    }
+
+    /** Keeps text that is no number in the field when the focus leaves it (by default it falls back silently). */
+    static JSpinner keepsTyped(JSpinner spinner) {
+        ((JSpinner.DefaultEditor) spinner.getEditor()).getTextField().setFocusLostBehavior(JFormattedTextField.COMMIT);
+        return spinner;
+    }
+
+    /** The number shown, typed or set; refuses text that is no number the field takes. */
+    static Number number(JSpinner spinner, String name) {
+        JFormattedTextField field = ((JSpinner.DefaultEditor) spinner.getEditor()).getTextField();
+        try {
+            Number value = (Number) field.getFormatter().stringToValue(field.getText());
+            String digits = field.getText().replaceAll("[\\s\\u00a0\\u202f.,]", "").replaceFirst("^0+(?=\\d)", "");
+            if (!digits.equals(String.valueOf(value.longValue()))) throw new java.text.ParseException(digits, 0); // the format reads "6x" as 6
+            return value;
+        } catch (java.text.ParseException refused) {
+            SpinnerNumberModel range = (SpinnerNumberModel) spinner.getModel();
+            throw new IllegalArgumentException(name + ": \"" + field.getText() + "\" is not a number from "
+                    + ((Number) range.getMinimum()).longValue() + " to " + ((Number) range.getMaximum()).longValue());
+        }
     }
 
     /** Creates a combo of options, optionally starting with a blank choice, with {@code selectedId} selected. */
@@ -244,7 +268,9 @@ final class AccessUi {
             constraints.gridwidth = 1;
             constraints.weightx = 0;
             constraints.fill = GridBagConstraints.NONE;
-            panel.add(new JLabel(span ? "" : label.toString()), constraints);
+            JLabel text = new JLabel(span ? "" : label.toString());
+            text.setLabelFor(field);
+            panel.add(text, constraints);
             constraints.gridx = column * 2 + 1;
             constraints.gridwidth = span ? pairsPerRow * 2 - 1 : 1;
             constraints.weightx = 1;

@@ -125,6 +125,8 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
     private SwingWorker<AccessPlanSummary, Void> planWorker;
     private SwingWorker<AccessTestResult, Void> selectedRunWorker;
     private SwingWorker<RaceRunResult, Void> raceWorker;
+    /** What holds the run slot for another step, see {@link #claim}. */
+    private String otherRun = "";
     private boolean stopping;
 
     MatrixPanel(AccessUiController controller) {
@@ -384,8 +386,16 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
         String[] options = {(config.dryRun() ? "Render " : "Run ") + rows + (rows == 1 ? " row" : " rows"), "Cancel"};
         PlanConfirmationPanel panel = new PlanConfirmationPanel(preview, config.dryRun(),
                 AccessUi.namesById(controller), controller.projectThrottle());
-        return MessageDialogs.showOptionDialog(this, panel, config.dryRun() ? "Confirm Dry Run" : "Confirm Access Plan",
-                JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, options, options[0]) == 0 ? panel : null;
+        while (MessageDialogs.showOptionDialog(this, panel, config.dryRun() ? "Confirm Dry Run" : "Confirm Access Plan",
+                JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, options, options[0]) == 0) {
+            try {
+                panel.throttle();
+                return panel;
+            } catch (IllegalArgumentException noNumber) { // never runs at another speed than the one typed
+                MessageDialogs.showMessageDialog(this, noNumber.getMessage(), "Not started", JOptionPane.ERROR_MESSAGE);
+            }
+        }
+        return null;
     }
 
     private void copySummary() {
@@ -463,9 +473,28 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
         };
     }
 
+    /**
+     * Takes the one run slot for rows run outside this step (Retest, "Test as other actors"); returns why it is taken, or
+     * "" when it is the caller's until {@link #release}. {@code running} says what runs, e.g. "A retest is running."
+     */
+    String claim(String running) {
+        String busy = busy();
+        if (busy.isEmpty()) {
+            otherRun = running;
+            updateRunState();
+        }
+        return busy;
+    }
+
+    void release() {
+        otherRun = "";
+        updateRunState();
+    }
+
     /** What runs now and what to do about it, or "" when nothing does: the one source of every run button's state. */
-    private String busy() {
-        return planWorker != null ? stopping ? "A plan is stopping after its current row." : "A plan is running. Press Stop or wait until it finishes."
+    String busy() {
+        return !otherRun.isEmpty() ? otherRun + " Wait until it finishes."
+                : planWorker != null ? stopping ? "A plan is stopping after its current row." : "A plan is running. Press Stop or wait until it finishes."
                 : raceWorker != null ? "A race is running. Wait until it finishes."
                 : selectedRunWorker != null ? "A Matrix row is running. Wait until it finishes." : "";
     }
@@ -809,7 +838,7 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
         /** The run's throttle when overridden, else null (project setting). */
         dev.nquangit.corestra.http.ThrottleLimits throttle() {
             return !throttleOverride.isSelected() ? null : new dev.nquangit.corestra.http.ThrottleLimits(
-                    ((Number) concurrent.getValue()).intValue(), ((Number) delay.getValue()).longValue());
+                    AccessUi.number(concurrent, "Max concurrent per host").intValue(), AccessUi.number(delay, "Delay (ms)").longValue());
         }
 
         PlanConfirmationPanel(AccessPlanPreview preview, boolean dryRun, Map<String, String> names,
@@ -819,6 +848,8 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                     dev.nquangit.corestra.http.ThrottleLimits.MAX_CONCURRENT, 1));
             delay = new javax.swing.JSpinner(new javax.swing.SpinnerNumberModel((int) project.minDelayMillis(), 0,
                     (int) dev.nquangit.corestra.http.ThrottleLimits.MAX_DELAY_MILLIS, 50));
+            AccessUi.keepsTyped(concurrent);
+            AccessUi.keepsTyped(delay);
             concurrent.setEnabled(false);
             delay.setEnabled(false);
             throttleOverride.setToolTipText("Project throttle: " + project.describe() + " (Project > Sending & evidence)");
@@ -855,7 +886,13 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                         issue.category(),
                         AccessUi.humanize(issue.message(), names)});
             }
-            JTable diagnostics = new JTable(model);
+            JTable diagnostics = AccessTables.table(model, null);
+            diagnostics.getColumnModel().getColumn(0).setPreferredWidth(190);
+            diagnostics.getColumnModel().getColumn(1).setMaxWidth(90);
+            diagnostics.getColumnModel().getColumn(2).setMaxWidth(110);
+            diagnostics.getColumnModel().getColumn(3).setPreferredWidth(260);
+            diagnostics.getColumnModel().getColumn(0).setCellRenderer(AccessTables.cutText(true));
+            diagnostics.getColumnModel().getColumn(3).setCellRenderer(AccessTables.cutText(false));
             JComponent diagnosticsView = EmptyHint.wrap(diagnostics, "No diagnostics.");
             diagnosticsView.setPreferredSize(new Dimension(640, 180));
             add(summary, BorderLayout.NORTH);
@@ -962,6 +999,7 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
         /** @param oneTimeUse target is consumable: start with "at most 1 success" ticked */
         RaceOptionsPanel(AccessTestCase testCase, boolean oneTimeUse) {
             super(new BorderLayout(8, 8));
+            List.of(concurrency, iterations, maxSuccesses).forEach(AccessUi::keepsTyped);
             limitSuccesses.setSelected(oneTimeUse);
             maxSuccesses.setEnabled(oneTimeUse);
             limitSuccesses.addActionListener(event -> maxSuccesses.setEnabled(limitSuccesses.isSelected()));
@@ -1000,8 +1038,8 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
         RaceRunConfig toConfig(String testCaseId) {
             return new RaceRunConfig(
                     testCaseId,
-                    (Integer) concurrency.getValue(),
-                    (Integer) iterations.getValue(),
+                    AccessUi.number(concurrency, "Concurrency").intValue(),
+                    AccessUi.number(iterations, "Iterations").intValue(),
                     synchronize.isSelected(),
                     0L,
                     0L,
@@ -1012,7 +1050,7 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                     postChecks.isSelected(),
                     teardown.isSelected(),
                     false).withMaxSuccesses(limitSuccesses.isSelected()
-                    ? (Integer) maxSuccesses.getValue() : RaceRunConfig.NO_SUCCESS_LIMIT)
+                    ? AccessUi.number(maxSuccesses, "At most").intValue() : RaceRunConfig.NO_SUCCESS_LIMIT)
                     .withSendMode((RaceSendMode) sendMode.getSelectedItem());
         }
 

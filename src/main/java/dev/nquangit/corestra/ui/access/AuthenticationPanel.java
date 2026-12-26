@@ -7,7 +7,6 @@ import javax.swing.JTabbedPane;
 import javax.swing.Timer;
 import java.awt.BorderLayout;
 import java.awt.Color;
-import java.awt.Font;
 import java.util.Objects;
 
 /**
@@ -47,7 +46,6 @@ public final class AuthenticationPanel extends JPanel {
         };
         statusLabel.setBorder(BorderFactory.createEmptyBorder(6, 8, 6, 8));
         statusLabel.setOpaque(true);
-        statusLabel.setFont(statusLabel.getFont().deriveFont(Font.BOLD));
         add(statusLabel, BorderLayout.NORTH);
         add(tabs, BorderLayout.CENTER);
 

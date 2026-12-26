@@ -167,11 +167,56 @@ class AccessUiControllerRaceTest {
         }
     }
 
+    /** Retest took no notice of a plan's rows, and a plan none of a retest: both sent at once. */
+    @Test
+    void aRetestAndAPlanNeverRunTogether() throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless());
+        Run run = new Run();
+        try {
+            run.release.release();
+            String result = run.controller.runTestCase("case-1", Map.of(), Map.of(), Map.of(),
+                    dev.nquangit.corestra.variable.RenderMode.STRICT).id();
+            run.sending.acquire();
+            RetestActions retests = new RetestActions(run.controller, null, dev.nquangit.corestra.http.diff.DiffIgnoreRules::builtIn, () -> { });
+            retests.setMatrix(run.panel);
+            AbstractButton retest = retests.retestFinding(result, new javax.swing.JTextArea());
+
+            run.click("▶ Start plan");
+            run.confirmPlan();
+            assertTrue(run.sending.tryAcquire(5, TimeUnit.SECONDS));
+            SwingUtilities.invokeAndWait(retest::doClick);
+            assertTrue(retest.isEnabled(), "refused");
+            assertEquals(2, run.requests.get());
+            run.release.release();
+            run.awaitIdle();
+
+            SwingUtilities.invokeAndWait(retest::doClick);
+            assertTrue(run.sending.tryAcquire(5, TimeUnit.SECONDS), "the retest sends");
+            assertFalse(run.enabled("▶ Start plan"));
+            assertEquals("A retest is running. Wait until it finishes.", run.button("▶ Start plan").getToolTipText());
+            run.release.release(100);
+            run.awaitIdle();
+        } finally {
+            run.close();
+        }
+    }
+
+    @Test
+    void aHalfTypedNumberStopsTheRaceInsteadOfRunningWithTheOldOne() {
+        MatrixPanel.RaceOptionsPanel panel = new MatrixPanel.RaceOptionsPanel(testCase());
+        javax.swing.JSpinner concurrency = Run.all(panel, javax.swing.JSpinner.class).getFirst();
+        ((javax.swing.JSpinner.DefaultEditor) concurrency.getEditor()).getTextField().setText("5x");
+        IllegalArgumentException refused = org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () -> panel.toConfig("case-1"));
+        assertTrue(refused.getMessage().contains("5x"), refused.getMessage());
+    }
+
     /** The Matrix step in a frame, over a client whose sends wait for {@link #release}. */
     private static final class Run {
         final Semaphore sending = new Semaphore(0), release = new Semaphore(0);
         final AtomicInteger requests = new AtomicInteger();
         final ExecutorService executor = Executors.newFixedThreadPool(RaceRunConfig.MAX_CONCURRENCY);
+        AccessUiController controller;
+        MatrixPanel panel;
         JFrame frame;
         JTable table;
 
@@ -183,7 +228,8 @@ class AccessUiControllerRaceTest {
                 return response();
             };
             SwingUtilities.invokeAndWait(() -> {
-                MatrixPanel panel = new MatrixPanel(controller(repository(), client, executor));
+                controller = controller(repository(), client, executor);
+                panel = new MatrixPanel(controller);
                 OverlayHost host = new OverlayHost(panel);
                 frame = new JFrame();
                 frame.add(host);

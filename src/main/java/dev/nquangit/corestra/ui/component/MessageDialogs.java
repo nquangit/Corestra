@@ -115,6 +115,7 @@ public final class MessageDialogs {
     /** A message as JOptionPane would show it, with long or many-line text wrapped (and scrolled when tall). */
     static Object fit(Object message) {
         if (message instanceof Object[] parts) return Arrays.stream(parts).map(MessageDialogs::fit).toArray();
+        if (message instanceof JComponent content) UiPolish.apply(content); // tables look as they do on screen
         if (!(message instanceof String text) || !needsWrap(text)) return message;
         WrappedText wrapped = new WrappedText(text, WIDTH);
         if (wrapped.getPreferredSize().height <= MAX_HEIGHT) return wrapped;

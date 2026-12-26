@@ -7,15 +7,14 @@ import dev.nquangit.corestra.auth.AuthProvider;
 import dev.nquangit.corestra.diagnostics.CorestraLog;
 import dev.nquangit.corestra.diagnostics.LogTrace;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
+import dev.nquangit.corestra.ui.component.CheckList;
 import dev.nquangit.corestra.ui.component.Drawer;
-import dev.nquangit.corestra.ui.component.FormDialogs;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
+import dev.nquangit.corestra.ui.component.Section;
 import dev.nquangit.corestra.ui.component.Toast;
 import dev.nquangit.corestra.ui.component.WrappedText;
 import dev.nquangit.corestra.variable.RenderMode;
 
-import javax.swing.BorderFactory;
-import javax.swing.BoxLayout;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
@@ -25,7 +24,6 @@ import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import java.awt.BorderLayout;
 import java.awt.Component;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -85,6 +83,11 @@ public final class ActorTestShortcut {
     }
 
     private void start(List<Target> targets, AuthProfile detectedOwner, Component anchor) {
+        String busy = panel.matrix().busy();
+        if (!busy.isEmpty()) { // a dialog: from Burp's own tabs a toast in Corestra would not be seen
+            MessageDialogs.showMessageDialog(anchor, busy, TITLE, JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
         List<AuthProfile> profiles = controller.activeAuthProfiles().stream().filter(AuthProfile::enabled).toList();
         List<AuthProfile> owners = profiles.stream().filter(profile -> !profile.anonymous()).toList();
         if (owners.size() < 1 || profiles.size() < 2) {
@@ -97,14 +100,10 @@ public final class ActorTestShortcut {
         owner.addItem("Choose who owns the request…");
         owners.forEach(profile -> owner.addItem(profile.name()));
         if (detectedOwner != null) owner.setSelectedIndex(owners.indexOf(detectedOwner) + 1);
-        Map<AuthProfile, JCheckBox> boxes = new LinkedHashMap<>();
-        JPanel actors = new JPanel();
-        actors.setLayout(new BoxLayout(actors, BoxLayout.Y_AXIS));
-        for (AuthProfile profile : owners) {
-            JCheckBox box = new JCheckBox(profile.name() + (profile.role().isBlank() ? "" : "  (" + profile.role() + ")"), true);
-            boxes.put(profile, box);
-            actors.add(box);
-        }
+        CheckList<AuthProfile> ticked = new CheckList<>(owners, owners,
+                profile -> profile.name() + (profile.role().isBlank() ? "" : "  (" + profile.role() + ")"), changed -> { });
+        JPanel actors = new JPanel(new BorderLayout(0, 6));
+        actors.add(ticked, BorderLayout.CENTER);
         // One Anonymous row for all providers: it follows the owner's provider until the user picks another.
         List<AuthProfile> anonymous = profiles.stream().filter(AuthProfile::anonymous).toList();
         JCheckBox anonymousBox = new JCheckBox("Anonymous, without the auth of", true);
@@ -122,31 +121,30 @@ public final class ActorTestShortcut {
         followOwner.run();
         if (!anonymous.isEmpty()) {
             JPanel row = new JPanel(new BorderLayout(6, 0));
-            row.setAlignmentX(Component.LEFT_ALIGNMENT);
             row.add(anonymousBox, BorderLayout.WEST);
             row.add(anonymousProvider, BorderLayout.CENTER);
-            actors.add(row);
+            actors.add(row, BorderLayout.SOUTH);
         }
         JPanel form = new JPanel(new BorderLayout(0, 8));
-        JPanel top = new JPanel(new BorderLayout(0, 4));
+        JPanel top = new JPanel(new BorderLayout(0, 8));
         top.add(new WrappedText((targets.size() == 1 ? targets.getFirst().label() : targets.size() + " requests")
                 + ". The owner's run is the ALLOW baseline; every other actor is expected DENY (admins and other roles:"
-                + " Review). Ids in the request become data.* values of the owner. Requests are sent when you press OK."),
+                + " Review). Ids in the request become data.* values of the owner."),
                 BorderLayout.NORTH);
         JPanel ownerRow = new JPanel(new BorderLayout(6, 0));
         ownerRow.add(new JLabel(detectedOwner == null ? "Owner (not named by X-Corestra-User)" : "Owner"), BorderLayout.WEST);
         ownerRow.add(owner, BorderLayout.CENTER);
         top.add(ownerRow, BorderLayout.SOUTH);
         form.add(top, BorderLayout.NORTH);
-        actors.setBorder(BorderFactory.createTitledBorder("Test as"));
-        form.add(actors, BorderLayout.CENTER);
+        form.add(Section.of("Test as", null, actors), BorderLayout.CENTER);
+        String[] options = {"Send requests", "Cancel"};
         while (true) {
-            if (!FormDialogs.showForm(anchor, FormDialogs.pickOnly(form), TITLE, "access.actorTest")) return;
+            if (MessageDialogs.showOptionDialog(anchor, form, TITLE, JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE,
+                    null, options, options[0]) != 0) return;
             int ownerIndex = owner.getSelectedIndex() - 1;
             AuthProfile chosenOwner = ownerIndex < 0 ? null : owners.get(ownerIndex);
-            List<String> others = new java.util.ArrayList<>(boxes.entrySet().stream()
-                    .filter(entry -> entry.getValue().isSelected() && !entry.getKey().equals(chosenOwner))
-                    .map(entry -> entry.getKey().id()).toList());
+            List<String> others = new java.util.ArrayList<>(ticked.ticked().stream()
+                    .filter(profile -> !profile.equals(chosenOwner)).map(AuthProfile::id).toList());
             if (!anonymous.isEmpty() && anonymousBox.isSelected()) {
                 others.add(anonymous.get(anonymousProvider.getSelectedIndex()).id());
             }
@@ -165,6 +163,11 @@ public final class ActorTestShortcut {
             panel.showResult(resultId);
         });
         showAccess.run();
+        String busy = panel.matrix().claim("\"Test as other actors\" is running.");
+        if (!busy.isEmpty()) {
+            MessageDialogs.showMessageDialog(panel, busy, TITLE, JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
         SwingUtilities.invokeLater(() -> {
             Drawer.Handle handle = Drawer.open(panel, new Drawer.Spec("Test as other actors · " + owner.name() + "'s request")
                     .body(view).key("access.actorTest").width(0.6, 520, 1100).footerText("Double-click a row to open it in Results"));
@@ -216,6 +219,7 @@ public final class ActorTestShortcut {
 
             @Override
             protected void done() {
+                panel.matrix().release();
                 view.finished();
                 panel.refreshUi();
                 try {
