@@ -46,6 +46,7 @@ final class RecordDrawer {
     private List<? extends JComponent> targets = List.of();
     private Drawer.Handle handle;
     private boolean locked;
+    private boolean outdatedShown;
     private RecordBase<?> base;
     private Runnable reopen;
 
@@ -59,7 +60,16 @@ final class RecordDrawer {
         this.saver = Objects.requireNonNull(saver, "saver");
         this.lockedView = Objects.requireNonNull(lockedView, "lockedView");
         statePill.setVisible(false);
-        lockTimer = new Timer(500, event -> updateLock());
+        lockTimer = new Timer(500, event -> {
+            updateLock();
+            showOutdated();
+        });
+        statePill.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override
+            public void mouseClicked(java.awt.event.MouseEvent event) {
+                if (outdatedShown) reloadIfChanged();
+            }
+        });
         // Runs only while the drawer is in the window: stops when it is set aside or removed on unload.
         statePill.addHierarchyListener(event -> {
             if ((event.getChangeFlags() & java.awt.event.HierarchyEvent.DISPLAYABILITY_CHANGED) == 0) return;
@@ -68,7 +78,10 @@ final class RecordDrawer {
         });
     }
 
-    /** While shown without edits the drawer calls {@code reopen} when {@code base} is not what is stored any more. */
+    /**
+     * The drawer says so when {@code base} is not what is stored any more. Without edits it calls {@code reopen} when the
+     * user clicks that pill, saves, or brings the drawer back; never by itself, which would move the caret and the view.
+     */
     RecordDrawer reloading(RecordBase<?> base, Runnable reopen) {
         this.base = base;
         this.reopen = reopen;
@@ -200,8 +213,25 @@ final class RecordDrawer {
         targets.forEach(FormDialogs::commitEdits);
     }
 
+    /** Tells that the form shows older values than the stored ones, unless the pill already says something else. */
+    private void showOutdated() {
+        boolean outdated = base != null && !locked && base.changed();
+        if (outdated == outdatedShown || outdated && statePill.isVisible()) return;
+        outdatedShown = outdated;
+        statePill.setVisible(outdated);
+        statePill.setCursor(outdated ? java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR) : null);
+        if (outdated) {
+            statePill.setTone(UiPalette.Tone.INFO);
+            statePill.setText("Changed elsewhere");
+            statePill.setToolTipText(Tooltips.text(base.title() + " was changed or deleted after it was opened here (e.g. by a login)."
+                    + "\nWithout edits: click to show what is stored now. With edits: saving keeps the other changes."));
+        }
+    }
+
     private void showError(String error) {
         if (locked) return;
+        outdatedShown = false;
+        statePill.setCursor(null);
         statePill.setVisible(error != null);
         if (error != null) {
             statePill.setTone(UiPalette.Tone.BAD);
@@ -249,6 +279,7 @@ final class RecordDrawer {
         boolean now = controller.isPlanRunning();
         if (now == locked) return;
         locked = now;
+        outdatedShown = false;
         lockedView.accept(now);
         statePill.setVisible(now);
         if (now) {

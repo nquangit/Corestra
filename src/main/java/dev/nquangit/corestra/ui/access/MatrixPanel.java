@@ -219,7 +219,8 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
             updateRunState();
         });
         progressLabel.setForeground(dev.nquangit.corestra.ui.component.UiPalette.muted());
-        JPanel panel = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
+        // Wraps: Stop must stay on screen beside a pinned drawer.
+        JPanel panel = new JPanel(new dev.nquangit.corestra.ui.component.WrapLayout(FlowLayout.LEFT, 6, 2));
         panel.add(generateButton);
         panel.add(runSelectedButton);
         panel.add(Box.createHorizontalStrut(10));
@@ -229,6 +230,12 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
         panel.add(copySummaryButton);
         panel.add(progressLabel);
         panel.add(throttleLabel);
+        panel.addComponentListener(new java.awt.event.ComponentAdapter() { // a new width can need another row
+            @Override
+            public void componentResized(java.awt.event.ComponentEvent event) {
+                panel.revalidate();
+            }
+        });
         return panel;
     }
 
