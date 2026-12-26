@@ -118,7 +118,7 @@ final class RuleRowText {
         return keys.stream().filter(key -> !available.contains(key) && !external(key)).distinct().toList();
     }
 
-    private static boolean external(String key) {
+    static boolean external(String key) {
         if (key.contains(":")) return true; // {{totp:…}} and other computed placeholders
         for (String scope : List.of("credentials.", "auth.", "data.", "env.", "scenario.", "session.", "runtime.", "legacy.", "profile."))
             if (key.startsWith(scope)) return true;
