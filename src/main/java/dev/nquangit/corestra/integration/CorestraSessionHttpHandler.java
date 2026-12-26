@@ -155,7 +155,7 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
         HttpRequest request;
     }
 
-    /** Fills {@code {{profile.*}}} in live requests before the session's own rules; null = never. */
+    /** Fills {@code {{profile.*}}} in live requests before the session's own rules (null = never); says which variables Proxy leaves out. */
     public void setProfileVariables(ProfileVariableFill fill) {
         this.profileVariables = fill;
     }
@@ -326,7 +326,8 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
             CsrfTokens.Applied csrf = sessionManager.csrf().apply(plan.profileId(), csrfHost(context), mutable, rules,
                     context.toolTypeName().equals("PROXY"), true);
             noteCsrf(requestToBeSent.messageId(), context.toolTypeName(), csrf);
-            MutableHttpRequest templated = renderTemplates(csrf.request(), plan.profileId());
+            Templated rendered = renderTemplates(csrf.request(), plan.profileId(), context);
+            MutableHttpRequest templated = rendered.request();
             if (rules.isEmpty() && templated == mutable) {
                 noteDebug(requestToBeSent.messageId(), debugNote(plan, selectedId, choosingSession, context, 0, List.of(), false));
                 HttpRequest stripped = withoutActorHeader(decision.request);
@@ -334,7 +335,7 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                         : BeforeSession.of(mutable, RequestMutationResult.of(mutable.requestLine(), mutable.headers(), mutable.body(), List.of())));
                 debugApplied("Session selected; nothing to inject", plan, requestToBeSent);
                 decision.rules = csrfNotes(csrf);
-                decision.skipped = csrf.missing().stream().map(note -> "CSRF " + note).toList();
+                decision.skipped = notApplied(csrf, rendered, List.of());
                 if (decision.outcome == null) decision.outcome = "sent with session (nothing to inject)";
                 return RequestToBeSentAction.continueWith(stripped);
             }
@@ -346,7 +347,7 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
             warnProblems(mutated, plan.profileId(), requestToBeSent.messageId());
             decision.rules = rules.stream().map(rule -> rule.name().isBlank() ? String.valueOf(rule.target()) : rule.name()).toList();
             decision.rules = Stream.concat(csrfNotes(csrf).stream(), decision.rules.stream()).toList();
-            decision.skipped = Stream.concat(csrf.missing().stream().map(note -> "CSRF " + note), mutated.problems().stream()).toList();
+            decision.skipped = notApplied(csrf, rendered, mutated.problems());
             noteDebug(requestToBeSent.messageId(), debugNote(plan, selectedId, choosingSession, context,
                     rules.size() - mutated.problems().size(), mutated.problems(), templated != mutable));
             HttpRequest modified = HttpRequestMutationAdapter.apply(decision.request, mutated);
@@ -484,20 +485,40 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
         } catch (RuntimeException ignored) { /* Logging must not affect live traffic. */ }
     }
 
-    /** {@code request} with session placeholders rendered, or the same instance when it has none. */
-    private MutableHttpRequest renderTemplates(MutableHttpRequest request, String profileId) {
+    /** A request with its placeholders rendered, and in words those left as written on purpose. */
+    private record Templated(MutableHttpRequest request, List<String> left) { }
+
+    /** What the session did not do to the request, in words. */
+    private static List<String> notApplied(CsrfTokens.Applied csrf, Templated rendered, List<String> problems) {
+        return Stream.of(csrf.missing().stream().map(note -> "CSRF " + note), rendered.left().stream(), problems.stream())
+                .flatMap(notes -> notes).toList();
+    }
+
+    /** {@code request} with session placeholders rendered (the same instance when none was), except those Proxy leaves out. */
+    private Templated renderTemplates(MutableHttpRequest request, String profileId, SessionTrafficContext context) {
         boolean inLine = RequestTemplateRenderer.hasPlaceholder(request.requestLine());
         boolean inHeaders = request.headers().stream().anyMatch(RequestTemplateRenderer::hasPlaceholder);
         boolean inBody = RequestTemplateRenderer.hasPlaceholder(request.body());
         if (!inLine && !inHeaders && !inBody) {
-            return request;
+            return new Templated(request, List.of());
         }
+        // Any page behind the proxy can write a placeholder into a request of its own.
+        ProfileVariableFill fill = profileVariables;
+        java.util.function.Function<String, String> leftOut = fill == null ? key -> null : fill.leftOut(context);
+        Map<String, String> left = new java.util.LinkedHashMap<>();
+        java.util.function.Predicate<String> allowed = key -> {
+            String reason = leftOut.apply(key);
+            if (reason != null) left.put(RequestTemplateRenderer.placeholder(key), reason);
+            return reason == null;
+        };
+        boolean[] changed = {false};
         Map<String, String> values = new dev.nquangit.corestra.http.transform.DynamicValues()
                 .overlay(sessionManager.requestTemplateValues(profileId));
         long now = clock.millis();
         java.util.LinkedHashSet<String> unresolved = new java.util.LinkedHashSet<>();
         java.util.function.UnaryOperator<String> render = text -> {
-            RequestTemplateRenderer.Rendered rendered = RequestTemplateRenderer.render(text, values, now);
+            RequestTemplateRenderer.Rendered rendered = RequestTemplateRenderer.render(text, values, now, allowed);
+            changed[0] |= rendered.changed();
             unresolved.addAll(rendered.unresolved());
             return rendered.text();
         };
@@ -508,7 +529,9 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                 diagnostics.accept("Corestra: request template left unresolved for this session: " + String.join(", ", unresolved));
             } catch (RuntimeException ignored) { /* Logging must not block the send. */ }
         }
-        return result;
+        left.entrySet().stream().findFirst().ifPresent(first -> fill.note(first.getKey(), context, first.getValue()));
+        return new Templated(changed[0] ? result : request, left.entrySet().stream()
+                .map(entry -> entry.getKey() + " sent as written: " + entry.getValue()).toList());
     }
 
     /** Header lines minus the selection header and Corestra's own actor marker, which must never reach the target. */
@@ -759,7 +782,7 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
             }
             CsrfTokens.Applied csrf = marker.before() == null ? null : sessionManager.csrf().apply(plan.profileId(), csrfHost(context),
                     marker.before().restore(initiating), plan.rules(), false, true);
-            MutableHttpRequest mutable = csrf != null ? renderTemplates(csrf.request(), plan.profileId())
+            MutableHttpRequest mutable = csrf != null ? renderTemplates(csrf.request(), plan.profileId(), context).request()
                     : new MutableHttpRequest(initiating.method() + " " + requestPath(initiating) + " " + requestVersion(initiating),
                             headerLines(initiating), initiating.bodyToString());
             RequestMutationResult resent = injectionService.apply(plan.rules(), java.util.Map.of(), mutable);
@@ -832,15 +855,14 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
         CsrfTokens.Applied csrf = sessionManager.csrf().apply(plan.profileId(), csrfHost(context),
                 new MutableHttpRequest(captured.method() + " " + requestPath(captured) + " " + requestVersion(captured),
                         keep ? headerLines(request) : headerLines(captured), captured.bodyToString()), plan.rules(), false, true);
-        MutableHttpRequest mutable = renderTemplates(csrf.request(), plan.profileId());
-        RequestMutationResult mutated = injectionService.apply(plan.rules(), java.util.Map.of(), mutable);
+        Templated rendered = renderTemplates(csrf.request(), plan.profileId(), context);
+        RequestMutationResult mutated = injectionService.apply(plan.rules(), java.util.Map.of(), rendered.request());
         HttpRequest sent = HttpRequestMutationAdapter.apply(captured, mutated);
         HttpResponse response = sender.send(sent);
         CorestraLog.info(CorestraLog.Area.SESSION, name, "Test send as '" + name + "': " + captured.method() + " "
                 + requestPath(captured) + " → " + (response == null ? "no response" : "HTTP " + response.statusCode()), "");
         return new Probe(name, Stream.concat(csrfNotes(csrf).stream(), plan.rules().stream().map(rule -> rule.name().isBlank()
-                ? String.valueOf(rule.target()) : rule.name())).toList(), Stream.concat(csrf.missing().stream().map(note -> "CSRF " + note),
-                mutated.problems().stream()).toList(), "", sent, response);
+                ? String.valueOf(rule.target()) : rule.name())).toList(), notApplied(csrf, rendered, mutated.problems()), "", sent, response);
     }
 
     /**

@@ -69,6 +69,14 @@ class TakeSessionDialogTest {
             assertEquals(sid.equals("opaque") ? SessionQuickPanel.NO_EXPIRY : SessionQuickPanel.JWT_ENDED,
                     SessionQuickPanel.status(sessions, linked, System.currentTimeMillis()));
         }
+
+        access.saveAuthProfile(new AuthProfile("a", "Alice", "USER", "shop", Map.of(), new AuthState(Map.of("sid", "eyJhbGciOiJIUzI1NiJ9.eyJleHAiOjUwMH0.s"),
+                Map.of(), Map.of(), System.currentTimeMillis() + 3_600_000L, 1L), true));
+        assertEquals(SessionQuickPanel.JWT_ENDED, SessionQuickPanel.status(sessions, linked, System.currentTimeMillis()), "another JWT still lives");
+
+        access.saveAuthProvider(provider("shop", "Shop", false));
+        assertEquals(SessionQuickPanel.USER_OFF, SessionQuickPanel.status(sessions, linked, System.currentTimeMillis()), "nothing is sent");
+        assertTrue(sessions.endedJwtNote(linked).isEmpty());
     }
 
     @Test

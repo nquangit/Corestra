@@ -27,7 +27,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Paints Auth Profile group headings (foldable: ▾/▸, folded = a valid/expired summary), two-line actor rows
+ * Paints Auth Profile group headings (foldable: ▾/▸, folded = a valid/expired/JWT ended summary), two-line actor rows
  * (zebra within a group) and, in the card layout
  * ({@link #CARDS} client property on the list), small actor cards.
  */
@@ -37,6 +37,8 @@ public final class ProfileRowRenderer extends JComponent implements ListCellRend
     static final String CARDS = "corestra.authProfiles.cards";
     /** List client property: Map of archived profile id → pill text; those rows have no switch. */
     static final String ARCHIVED = "corestra.authProfiles.archived";
+    /** Client property of the list and the card view: Map of Auth Provider id → provider, for the state pills. */
+    static final String PROVIDERS = "corestra.authProfiles.providers";
     private static final DateTimeFormatter UPDATED = DateTimeFormatter.ofPattern("HH:mm")
             .withZone(ZoneId.systemDefault());
 
@@ -47,6 +49,7 @@ public final class ProfileRowRenderer extends JComponent implements ListCellRend
     private boolean first;
     private String archived; // pill text, null = in use
     private Color background;
+    private Map<?, ?> providers = Map.of();
 
     /** Creates an Auth Profile row renderer. */
     public ProfileRowRenderer() {
@@ -64,6 +67,7 @@ public final class ProfileRowRenderer extends JComponent implements ListCellRend
         background = list.getBackground();
         archived = value instanceof AuthProfile profile && list.getClientProperty(ARCHIVED) instanceof Map<?, ?> notes
                 ? (String) notes.get(profile.id()) : null;
+        providers = list.getClientProperty(PROVIDERS) instanceof Map<?, ?> known ? known : Map.of();
         setFont(list.getFont());
         setEnabled(list.isEnabled());
         return this;
@@ -85,9 +89,14 @@ public final class ProfileRowRenderer extends JComponent implements ListCellRend
         zebra = false;
         first = firstGroup;
         background = host.getBackground();
+        providers = host.getClientProperty(PROVIDERS) instanceof Map<?, ?> known ? known : Map.of();
         setFont(host.getFont());
         setEnabled(host.isEnabled());
         return this;
+    }
+
+    private AuthProfilesPanel.AuthStateLabel authState(AuthProfile profile, long now) {
+        return AuthProfilesPanel.authState(profile, (dev.nquangit.corestra.auth.AuthProvider) providers.get(profile.providerId()), now);
     }
 
     private static int positionInGroup(JList<?> list, int index) {
@@ -194,16 +203,19 @@ public final class ProfileRowRenderer extends JComponent implements ListCellRend
         long now = System.currentTimeMillis();
         int valid = 0;
         int expired = 0;
+        int ended = 0;
         for (AuthProfile profile : header.profiles()) {
-            UiPalette.Tone tone = AuthProfilesPanel.authState(profile, now).tone();
+            UiPalette.Tone tone = authState(profile, now).tone();
             if (tone == UiPalette.Tone.OK || tone == UiPalette.Tone.INFO) valid++;
             if (tone == UiPalette.Tone.BAD) expired++;
+            if (tone == UiPalette.Tone.WARN) ended++;
         }
         Font font = getFont().deriveFont(Font.BOLD, Math.max(9f, getFont().getSize2D() - 1f));
         g.setFont(font);
         FontMetrics metrics = g.getFontMetrics();
         int height = metrics.getHeight() + 2;
-        for (Object[] part : new Object[][]{{valid, " valid", UiPalette.Tone.OK}, {expired, " expired", UiPalette.Tone.BAD}}) {
+        for (Object[] part : new Object[][]{{valid, " valid", UiPalette.Tone.OK}, {expired, " expired", UiPalette.Tone.BAD},
+                {ended, " JWT ended", UiPalette.Tone.WARN}}) {
             if ((int) part[0] == 0) continue;
             String text = part[0] + (String) part[1];
             int width = metrics.stringWidth(text) + metrics.getHeight() + 18; // StatusPill padding + slack
@@ -273,7 +285,7 @@ public final class ProfileRowRenderer extends JComponent implements ListCellRend
 
         long now = System.currentTimeMillis();
         AuthProfilesPanel.AuthStateLabel state = archived != null
-                ? new AuthProfilesPanel.AuthStateLabel(archived, UiPalette.Tone.MUTED) : AuthProfilesPanel.authState(profile, now);
+                ? new AuthProfilesPanel.AuthStateLabel(archived, UiPalette.Tone.MUTED) : authState(profile, now);
         String pill = archived != null ? archived : pillText(profile, state, now);
         g.setFont(small.deriveFont(Font.BOLD));
         FontMetrics pillMetrics = g.getFontMetrics();
@@ -310,7 +322,7 @@ public final class ProfileRowRenderer extends JComponent implements ListCellRend
         if (archived == null) ActorAvatar.paintSwitch(g, profile.enabled(), isEnabled(), toggle);
         long now = System.currentTimeMillis();
         AuthProfilesPanel.AuthStateLabel state = archived != null
-                ? new AuthProfilesPanel.AuthStateLabel(archived, UiPalette.Tone.MUTED) : AuthProfilesPanel.authState(profile, now);
+                ? new AuthProfilesPanel.AuthStateLabel(archived, UiPalette.Tone.MUTED) : authState(profile, now);
         String pill = archived != null ? archived : pillText(profile, state, now);
         g.setFont(smallBold);
         FontMetrics pillMetrics = g.getFontMetrics();
@@ -393,7 +405,8 @@ public final class ProfileRowRenderer extends JComponent implements ListCellRend
     static String pillText(AuthProfile profile, AuthProfilesPanel.AuthStateLabel state, long now) {
         long expiresAt = profile.state().expiresAtEpochMillis();
         if (AuthProfile.MANUAL_PROVIDER_ID.equals(profile.providerId())
-                || profile.state().lastUpdatedAtEpochMillis() == 0L || expiresAt == 0L) return state.text();
+                || profile.state().lastUpdatedAtEpochMillis() == 0L || expiresAt == 0L
+                || state.tone() == UiPalette.Tone.WARN) return state.text();
         long minutes = Math.abs(expiresAt - now) / 60_000L;
         String span = minutes < 1 ? "< 1 min" : minutes < 120 ? minutes + " min" : (minutes / 60) + " h";
         return expiresAt > now ? "Valid · " + span + " left" : "Expired " + span + " ago";

@@ -246,7 +246,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
                         + " Races keep only the concurrency limit. 0 = no limit.", buildThrottleSection()));
         sidebar.addPage(PROJECT_GROUP, "Sending & evidence", "How Corestra sends requests, and what it copies to Burp Organizer",
                 sending, false);
-        sidebar.addPage(PROJECT_GROUP, ProfileVariablesPage.NAME, "Read a named profile's values in any request with {{profile.<name>.<key>}}",
+        sidebar.addPage(PROJECT_GROUP, ProfileVariablesPage.NAME, "Where {{variables}} are rendered in live traffic: Proxy, Repeater, Intruder",
                 profileVariablesPage = new ProfileVariablesPage(settingsRepo, () -> {
                     currentSettings = settingsRepo.load();
                     touchProject();

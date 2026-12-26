@@ -3,12 +3,20 @@ package dev.nquangit.corestra.ui.access;
 import dev.nquangit.corestra.access.repository.InMemoryAccessRepository;
 import dev.nquangit.corestra.access.template.AccessRequestTemplateRenderer;
 import dev.nquangit.corestra.access.template.AccessScopedVariableStoreFactory;
+import dev.nquangit.corestra.auth.AuthFallbackPolicy;
+import dev.nquangit.corestra.auth.AuthInjectionLocation;
+import dev.nquangit.corestra.auth.AuthInjectionMode;
+import dev.nquangit.corestra.auth.AuthInjectionRule;
 import dev.nquangit.corestra.auth.AuthProfile;
+import dev.nquangit.corestra.auth.AuthProvider;
+import dev.nquangit.corestra.auth.AuthRetryPolicy;
+import dev.nquangit.corestra.auth.AuthState;
 import dev.nquangit.corestra.auth.TotpReuse;
 import dev.nquangit.corestra.variable.TemplateRenderer;
 import dev.nquangit.corestra.variable.VariableResolver;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -22,11 +30,11 @@ class AuthProfileSaveStateTest {
         AccessUiController controller = controller();
         AuthProfile created = controller.saveAuthProfile("", model("Alice", Map.of("username", "alice"), Map.of(), 0L));
         assertEquals(0L, created.state().lastUpdatedAtEpochMillis());
-        assertEquals("Not acquired", AuthProfilesPanel.authState(created, 1_000L).text());
+        assertEquals("Not acquired", AuthProfilesPanel.authState(created, null, 1_000L).text());
 
         AuthProfile renamed = controller.saveAuthProfile(created.id(),
                 model("Alice 2", Map.of("username", "alice", "password", "x"), Map.of(), 0L));
-        assertEquals("Not acquired", AuthProfilesPanel.authState(renamed, 1_000L).text());
+        assertEquals("Not acquired", AuthProfilesPanel.authState(renamed, null, 1_000L).text());
     }
 
     @Test
@@ -42,12 +50,29 @@ class AuthProfileSaveStateTest {
     void anEmptyStateStampedByAnOlderSaveReadsNotAcquired() {
         AccessUiController controller = controller();
         AuthProfile stamped = controller.saveAuthProfile("", model("Dave", Map.of("username", "d"), Map.of(), 42L));
-        assertEquals("Not acquired", AuthProfilesPanel.authState(stamped, 1_000L).text(), "no values, no expiry: nothing acquired");
+        assertEquals("Not acquired", AuthProfilesPanel.authState(stamped, null, 1_000L).text(), "no values, no expiry: nothing acquired");
         AuthProfile real = controller.saveAuthProfile("", model("Erin", Map.of(), Map.of("accessToken", "t"), 42L));
-        assertEquals("Valid · expiry unknown", AuthProfilesPanel.authState(real, 1_000L).text());
-        AuthProfile ended = controller.saveAuthProfile("", model("Finn", Map.of(), Map.of("accessToken", "eyJhbGciOiJIUzI1NiJ9.eyJleHAiOjUwMH0.s"), 42L)); // exp 500
-        assertEquals("Valid · expiry unknown", AuthProfilesPanel.authState(ended, 499_000L).text());
-        assertEquals("JWT ended", AuthProfilesPanel.authState(ended, 501_000L).text(), "known to have ended: never called valid");
+        assertEquals("Valid · expiry unknown", AuthProfilesPanel.authState(real, null, 1_000L).text());
+        AuthProfile ended = controller.saveAuthProfile("", model("Finn", Map.of(), Map.of("sid", "s", "accessToken", "eyJhbGciOiJIUzI1NiJ9.eyJleHAiOjUwMH0.s"), 42L)); // exp 500
+        AuthProvider sends = provider("", "{{auth.accessToken}}");
+        assertEquals("Valid · expiry unknown", AuthProfilesPanel.authState(ended, sends, 499_000L).text());
+        assertEquals("JWT ended", AuthProfilesPanel.authState(ended, sends, 501_000L).text(), "known to have ended: never called valid");
+        assertEquals("Valid · expiry unknown", AuthProfilesPanel.authState(ended, provider("", "{{auth.sid}}"), 501_000L).text(),
+                "a JWT no request carries says nothing");
+        assertEquals("Valid · expiry unknown", AuthProfilesPanel.authState(ended, provider("login", "{{auth.accessToken}}"), 501_000L).text(),
+                "a login brings a new one");
+
+        AuthProfile mixed = new AuthProfile(ended.id(), "Finn", "", "shop", Map.of(),
+                new AuthState(ended.state().variables(), Map.of(), Map.of(), 900_000L, 42L), true); // a refresh token lives on
+        AuthProfilesPanel.AuthStateLabel label = AuthProfilesPanel.authState(mixed, sends, 501_000L);
+        assertEquals("JWT ended", ProfileRowRenderer.pillText(mixed, label, 501_000L));
+        assertTrue(AuthProfilesPanel.authState(mixed, sends, 901_000L).text().startsWith("Expired"));
+    }
+
+    private static AuthProvider provider(String loginFlow, String template) {
+        return new AuthProvider("shop", "Shop", "", true, loginFlow, "", "", List.of(new AuthInjectionRule("r", "R", true,
+                AuthInjectionLocation.HEADER, "X", template, AuthInjectionMode.OVERRIDE)), List.of(), List.of(),
+                AuthFallbackPolicy.LOGIN_ONLY, AuthRetryPolicy.NO_RETRY);
     }
 
     @Test

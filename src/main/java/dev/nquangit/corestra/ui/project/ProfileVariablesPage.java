@@ -19,26 +19,30 @@ import java.awt.Component;
 import java.awt.FlowLayout;
 import java.awt.event.HierarchyEvent;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
+import java.util.stream.Collectors;
 
-/** Project page "Profile variables": which live Burp traffic gets {@code {{profile.*}}} filled in. Saves at once. */
+/** Project page "Variables": which live Burp traffic gets variables filled in. Saves at once. */
 final class ProfileVariablesPage extends JPanel {
-    static final String NAME = "Profile variables";
+    static final String NAME = "Variables";
     private static final String REPEATER = "REPEATER";
     private static final String INTRUDER = "INTRUDER";
 
     private final ProjectSettingsRepository settings;
     private final Runnable saved;
     final ChipField tools = ChipField.toggle(List.of(REPEATER, INTRUDER)).labels(ChipField::titleCase);
-    final JCheckBox proxy = new SwitchBox("Fill profile variables in Proxy traffic");
+    final JCheckBox proxy = new SwitchBox("Render variables in Proxy traffic");
+    final ChipField proxyVariables = ChipField.toggle(Arrays.stream(ProfileVariableConfig.Variable.values()).map(Enum::name).toList())
+            .labels(ChipField::titleCase);
     final SegmentedControl<ProfileVariableConfig.Scope> scope = new SegmentedControl<ProfileVariableConfig.Scope>()
             .addSegment(ProfileVariableConfig.Scope.BURP_TARGET_SCOPE, "Burp target scope", "Hosts in Burp's Target > Scope")
             .addSegment(ProfileVariableConfig.Scope.HOSTS, "These hosts", "Only the hosts listed below");
     final ChipField hosts = ChipField.free("Type a host, then Enter; *.example.com includes subdomains");
     private final JComponent hostsRow;
     private final JComponent limits;
-    private final JComponent warning = new WrappedText("Any page or app using this proxy can ask for a profile's values, "
+    private final JComponent warning = new WrappedText("Any page or app using this proxy can ask for these values, "
             + "but only in requests to the hosts above.");
     private boolean loading;
 
@@ -48,7 +52,8 @@ final class ProfileVariablesPage extends JPanel {
         this.saved = Objects.requireNonNull(saved, "saved");
         hostsRow = new JPanel(new BorderLayout());
         hostsRow.add(hosts, BorderLayout.CENTER);
-        limits = column(row(new JLabel("Only for"), scope), hostsRow, warning);
+        limits = column(row(new JLabel("Render"), proxyVariables), new WrappedText("{{profile.alice.credentials.password}} needs both "
+                + "Profile and Credentials. What is not picked is sent as written."), row(new JLabel("Only for"), scope), hostsRow, warning);
         add(Section.stack(
                 Section.of("How to write one", "The value comes from that profile, whatever session the request uses.",
                         new WrappedText("{{profile.alice.auth.token}} and {{profile.alice.credentials.password}} read Auth Profile Alice, "
@@ -57,11 +62,13 @@ final class ProfileVariablesPage extends JPanel {
                                 + "missing value stops the request.")),
                 Section.of("Burp tools", "Flowise and Manual Testing always fill them.",
                         row(new JLabel("Fill {{profile.*}} in requests from"), tools)),
-                Section.of("Proxy", "For apps, scripts and tools that send through Burp's proxy.",
+                Section.of("Proxy", "For apps, scripts and tools that send through Burp's proxy. Off = every "
+                                + "{{variable}} in Proxy traffic is sent as written. Injection rules are not affected.",
                         column(row(proxy), limits))), BorderLayout.NORTH);
         hosts.input().putClientProperty("JTextField.placeholderText", "Host, then Enter: api.example.com or *.example.com");
         tools.addChangeListener(values -> save());
         proxy.addActionListener(event -> save());
+        proxyVariables.addChangeListener(values -> save());
         scope.addChangeListener(value -> save());
         hosts.addChangeListener(values -> save());
         addHierarchyListener(event -> { // the Sessions view has a switch for the same setting
@@ -80,6 +87,7 @@ final class ProfileVariablesPage extends JPanel {
             if (config.intruder()) on.add(INTRUDER);
             tools.setValues(on);
             proxy.setSelected(config.proxy());
+            proxyVariables.setValues(config.proxyVariables().stream().map(Enum::name).toList());
             scope.setSelected(config.proxyScope());
             hosts.setValues(config.hosts());
         } finally {
@@ -91,7 +99,8 @@ final class ProfileVariablesPage extends JPanel {
     private void save() {
         if (loading) return;
         ProfileVariableConfig config = new ProfileVariableConfig(tools.getValues().contains(REPEATER),
-                tools.getValues().contains(INTRUDER), proxy.isSelected(), scope.getSelected(), hosts.getValues());
+                tools.getValues().contains(INTRUDER), proxy.isSelected(), scope.getSelected(), hosts.getValues(),
+                proxyVariables.getValues().stream().map(ProfileVariableConfig.Variable::valueOf).collect(Collectors.toSet()));
         settings.save(settings.load().withProfileVariables(config));
         showLimits(config);
         saved.run();

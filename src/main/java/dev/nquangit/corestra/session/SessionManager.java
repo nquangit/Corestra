@@ -1002,9 +1002,9 @@ public final class SessionManager {
         return new Ensured(result.profile().orElseGet(SessionProfile::general), notReady);
     }
 
-    /** {@link AuthManager#endedJwtNote} for the user {@code profile} is linked to. */
+    /** {@link AuthManager#endedJwtNote} for the user {@code profile} is linked to; empty when that user is off, as nothing is sent. */
     public Optional<String> endedJwtNote(SessionProfile profile) {
-        return accessRepository == null || !profile.usesLinkedAuthProfile() ? Optional.empty()
+        return accessRepository == null || !profile.usesLinkedAuthProfile() || !offProblem(profile).isEmpty() ? Optional.empty()
                 : accessRepository.authProfile(profile.linkedAuthProfileId()).flatMap(actor -> AuthManager.endedJwtNote(actor.state(),
                         accessRepository.authProvider(actor.providerId()).orElse(null), clock.millis()));
     }
@@ -1016,7 +1016,7 @@ public final class SessionManager {
     }
 
     /** Why a linked profile's user must not be used: their Auth Profile or its Auth Provider is archived or off. Blank otherwise. */
-    private String offProblem(SessionProfile profile) {
+    public String offProblem(SessionProfile profile) {
         AuthProfile actor = !profile.usesLinkedAuthProfile() || accessRepository == null ? null
                 : accessRepository.authProfile(profile.linkedAuthProfileId()).orElse(null);
         if (actor == null) return "";

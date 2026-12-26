@@ -1031,8 +1031,10 @@ public final class SingleAccessTestRunner {
         return relogin.status() == AuthEnsureStatus.SKIPPED ? Optional.of(relogin.reason()) : Optional.empty();
     }
 
-    private static String afterRelogin(AuthEnsureResult relogin) {
-        return relogin.status() == AuthEnsureStatus.LOGGED_IN || relogin.status() == AuthEnsureStatus.REFRESHED
+    /** {@code ensured} may have logged in already; then {@code relogin} can be a validate flow that passed. */
+    private static String afterRelogin(AuthEnsureResult ensured, AuthEnsureResult relogin) {
+        return java.util.stream.Stream.of(ensured, relogin).map(AuthEnsureResult::status)
+                .anyMatch(status -> status == AuthEnsureStatus.LOGGED_IN || status == AuthEnsureStatus.REFRESHED)
                 ? "after a fresh login" : "though the validate flow passed (so no login ran)";
     }
 
@@ -1054,7 +1056,7 @@ public final class SingleAccessTestRunner {
                 Optional<String> noLogin = noLogin(actorId, relogin);
                 if (noLogin.isPresent()) return Optional.of("whoami failed: " + first.reason() + ". " + noLogin.get());
                 WhoamiResult again = whoami(relogin.updatedProfile().orElse(actor), provider, env, mode);
-                return again.ok() ? Optional.empty() : Optional.of("whoami failed even " + afterRelogin(relogin) + ": " + again.reason());
+                return again.ok() ? Optional.empty() : Optional.of("whoami failed even " + afterRelogin(ensured, relogin) + ": " + again.reason());
             }
             if (authManager.runProblem(actorId, AuthFlowPurpose.VALIDATE).isPresent()
                     || !authManager.run(actorId, AuthFlowPurpose.VALIDATE).failed()) {
@@ -1068,7 +1070,7 @@ public final class SingleAccessTestRunner {
             if (noLogin.isPresent()) return Optional.of("validation failed. " + noLogin.get());
             AuthEnsureResult validated = authManager.run(actorId, AuthFlowPurpose.VALIDATE);
             return validated.failed()
-                    ? Optional.of("validation failed even " + afterRelogin(relogin) + ": " + validated.reason())
+                    ? Optional.of("validation failed even " + afterRelogin(ensured, relogin) + ": " + validated.reason())
                     : Optional.empty();
         } catch (RuntimeException failure) {
             return Optional.of("check failed: " + failure.getMessage());

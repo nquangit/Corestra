@@ -1590,28 +1590,11 @@ public final class SessionHandlerPanel extends JPanel {
             statePill.setTone(UiPalette.Tone.INFO);
             return;
         }
-        long now = System.currentTimeMillis();
-        long expiresAt = stateSnapshot.expiresAt();
-        boolean empty = stateSnapshot.updatedAt() <= 0L && stateSnapshot.entries().isEmpty();
-        if (empty) {
-            statePill.setText("no session");
-            statePill.setTone(UiPalette.Tone.MUTED);
-        } else if (expiresAt == 0L) {
-            SessionProfile shown = profileList.getSelectedValue();
-            SessionQuickPanel.Status status = shown != null && sessionManager.endedJwtNote(shown).isPresent()
-                    ? SessionQuickPanel.JWT_ENDED : SessionQuickPanel.NO_EXPIRY;
-            statePill.setText(status.text());
-            statePill.setTone(status.tone());
-        } else if (expiresAt <= now) {
-            SessionProfile shown = profileList.getSelectedValue();
-            boolean sent = shown != null && sessionManager.sentPastExpiry(shown);
-            statePill.setText(sent ? SessionQuickPanel.STILL_SENT.text() : "expired");
-            statePill.setTone(sent ? SessionQuickPanel.STILL_SENT.tone() : UiPalette.Tone.BAD);
-        } else {
-            long minutes = (expiresAt - now) / 60_000L;
-            statePill.setText(minutes < 2 ? "expiring" : "valid · " + (minutes < 120 ? minutes + " min" : minutes / 60 + " h"));
-            statePill.setTone(minutes < 2 ? UiPalette.Tone.WARN : UiPalette.Tone.OK);
-        }
+        SessionProfile shown = profileList.getSelectedValue();
+        SessionQuickPanel.Status status = shown == null ? new SessionQuickPanel.Status("no session", UiPalette.Tone.MUTED)
+                : SessionQuickPanel.status(sessionManager, shown, System.currentTimeMillis()); // the same words as the Sessions view
+        statePill.setText(status.text());
+        statePill.setTone(status.tone());
     }
 
     private void refreshFlowOptions(String selectedFlowId) {
@@ -1772,7 +1755,7 @@ public final class SessionHandlerPanel extends JPanel {
         }
         long expiresAt = stateSnapshot.expiresAt();
         stateInfo.setText(stateSnapshot.updatedAt() <= 0L && stateSnapshot.entries().isEmpty() ? " "
-                : expiresAt == 0L ? "Never expires"
+                : expiresAt == 0L ? "No expiry known"
                 : expiresAt <= System.currentTimeMillis() ? "Expired " + formatStateUpdatedAt(expiresAt)
                 : "Expires " + formatStateUpdatedAt(expiresAt));
         stateSharedNote.setText(profile.usesLinkedAuthProfile()

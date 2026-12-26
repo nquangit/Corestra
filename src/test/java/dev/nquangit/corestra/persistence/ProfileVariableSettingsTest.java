@@ -25,6 +25,13 @@ class ProfileVariableSettingsTest {
         ProjectSettings settings = ProjectSettings.defaults().withProfileVariables(config).withLiveSessions(false).withOrganizerLog(false);
         assertEquals(config, settings.profileVariables());
         assertEquals(settings, mapper.readValue(mapper.writeValueAsString(settings), ProjectSettings.class));
+        assertEquals(java.util.Set.of(ProfileVariableConfig.Variable.values()), config.proxyVariables(), "all unless picked");
+
+        for (var kinds : List.of(java.util.Set.of(ProfileVariableConfig.Variable.AUTH), java.util.Set.<ProfileVariableConfig.Variable>of())) {
+            ProfileVariableConfig picked = new ProfileVariableConfig(true, true, true, Scope.HOSTS, List.of("a.test"), kinds);
+            assertEquals(picked, mapper.readValue(mapper.writeValueAsString(picked), ProfileVariableConfig.class));
+            assertEquals(kinds, picked.withProxy(false).withProxy(true).proxyVariables());
+        }
         assertNotEquals(settings, settings.withProfileVariables(ProfileVariableConfig.defaults()));
     }
 }

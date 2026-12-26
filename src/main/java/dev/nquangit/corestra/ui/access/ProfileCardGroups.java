@@ -67,6 +67,7 @@ final class ProfileCardGroups extends JPanel implements Scrollable {
                 if (current == null) {
                     current = new CardList();
                     current.putClientProperty(ProfileRowRenderer.ARCHIVED, archivedNotes);
+                    current.putClientProperty(ProfileRowRenderer.PROVIDERS, getClientProperty(ProfileRowRenderer.PROVIDERS));
                     lists.add(current);
                     add(current);
                 }

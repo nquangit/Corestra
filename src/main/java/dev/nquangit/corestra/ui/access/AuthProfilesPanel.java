@@ -600,6 +600,10 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         List<Object> rows = ProfileRows.rows(providers, profiles, collapsed);
         java.util.Map<String, String> archivedNotes = ProfileRows.archivedNotes(providers, profiles);
         list.putClientProperty(ProfileRowRenderer.ARCHIVED, archivedNotes);
+        java.util.Map<String, dev.nquangit.corestra.auth.AuthProvider> byId = new java.util.HashMap<>();
+        providers.forEach(provider -> byId.put(provider.id(), provider));
+        list.putClientProperty(ProfileRowRenderer.PROVIDERS, byId);
+        cards.putClientProperty(ProfileRowRenderer.PROVIDERS, byId);
         rows.forEach(listModel::addElement);
         cards.rebuild(rows, archivedNotes);
         // Cards only when there is a profile to show: the row view carries the empty-state hint.
@@ -643,20 +647,18 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         }
     }
 
-    static AuthStateLabel authState(AuthProfile profile, long now) {
+    /** @param provider the profile's Auth Provider: its rules say which stored values are sent; null = unknown */
+    static AuthStateLabel authState(AuthProfile profile, dev.nquangit.corestra.auth.AuthProvider provider, long now) {
         if (AuthProfile.MANUAL_PROVIDER_ID.equals(profile.providerId())) return new AuthStateLabel("Manual", UiPalette.Tone.MUTED);
         long expiresAt = profile.state().expiresAtEpochMillis();
         AuthState state = profile.state();
         // An empty state with no expiry is nothing acquired, even when an older save stamped lastUpdatedAt.
         boolean empty = state.variables().isEmpty() && state.headers().isEmpty() && state.cookies().isEmpty() && expiresAt == 0L;
         if (state.lastUpdatedAtEpochMillis() == 0L || empty) return new AuthStateLabel("Not acquired", UiPalette.Tone.MUTED);
-        if (expiresAt == 0L) {
-            boolean jwtEnded = java.util.stream.Stream.of(state.variables(), state.headers(), state.cookies())
-                    .flatMap(values -> values.values().stream()).map(dev.nquangit.corestra.http.transform.JwtExpiry::expiresAt)
-                    .anyMatch(end -> end.isPresent() && end.getAsLong() <= now);
-            return jwtEnded ? new AuthStateLabel("JWT ended", UiPalette.Tone.WARN)
-                    : new AuthStateLabel("Valid · expiry unknown", UiPalette.Tone.INFO);
+        if (dev.nquangit.corestra.auth.runtime.AuthManager.endedJwtNote(state, provider, now).isPresent()) {
+            return new AuthStateLabel("JWT ended", UiPalette.Tone.WARN);
         }
+        if (expiresAt == 0L) return new AuthStateLabel("Valid · expiry unknown", UiPalette.Tone.INFO);
         String timestamp = STATE_TIME.format(Instant.ofEpochMilli(expiresAt));
         return expiresAt <= now ? new AuthStateLabel("Expired " + timestamp, UiPalette.Tone.BAD)
                 : new AuthStateLabel("Valid until " + timestamp, UiPalette.Tone.OK);

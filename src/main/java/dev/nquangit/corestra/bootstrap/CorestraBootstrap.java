@@ -256,7 +256,7 @@ public final class CorestraBootstrap {
                 accessRepository,
                 authManager,
                 new AuthInjectionRuleRenderer());
-        // {{profile.<name>.<key>}}: Flowise and Manual Testing always, live traffic by Project > Profile variables.
+        // {{profile.<name>.<key>}}: Flowise and Manual Testing always, live traffic by Project > Variables.
         dev.nquangit.corestra.http.transform.ProfileValues.install(() -> dev.nquangit.corestra.integration.ProfileVariableSource.of(
                 accessRepository.authProfiles(), accessRepository.dataProfiles(), sessionManager.profiles(),
                 profile -> !accessRepository.archivedReason(profile).isEmpty()));
@@ -687,7 +687,7 @@ public final class CorestraBootstrap {
         sessionsPanel.setProfileVariables(profileVariables, () -> {
             if (rootPanel.viewRail().shown("Sessions")) rootPanel.viewRail().toggle("Sessions");
             rootPanel.showTab("Project");
-            projectPanel.showPage("Profile variables");
+            projectPanel.showPage("Variables");
         });
         // "Use for live traffic…" (Auth Profile menu/drawer, Sessions view rows): enable, scope, default 401/403, test send.
         var liveTrafficDialog = new dev.nquangit.corestra.ui.session.LiveTrafficDialog(sessionManager,

@@ -177,7 +177,7 @@ Cùng một placeholder lặp lại trong một request nhận cùng một giá 
 - Pipe transform dùng như bình thường: `{{profile.alice.auth.token|urlEncode}}`.
 - **Ctrl+Alt+V** trong Repeater > **Any profile** liệt kê sẵn; ô chọn biến của Inject Rule có nhóm *Profile (any session)*.
 
-Nơi áp dụng (**Project > Profile variables**, lưu theo project):
+Nơi áp dụng (**Project > Variables**, lưu theo project):
 
 | Nơi | Mặc định |
 | --- | --- |
@@ -186,9 +186,16 @@ Nơi áp dụng (**Project > Profile variables**, lưu theo project):
 | Proxy | **Tắt**. Khi bật, chỉ điền cho host trong Burp target scope hoặc trong danh sách host bạn nhập |
 | Access Testing, flow đăng nhập của Auth Provider | Không hỗ trợ; step dừng và báo lỗi |
 
+**Proxy: một công tắc tổng.** **Render variables in Proxy traffic** quyết định mọi `{{biến}}` trong request của Proxy, không chỉ `{{profile.…}}`: tắt (mặc định) thì tất cả được gửi nguyên văn. Khi bật, chọn tiếp bên dưới:
+
+- **Render**: loại nào được điền: **Profile**, **Credentials**, **Auth**, **Session**, **Runtime** (mặc định là tất cả). `{{totp:credentials.otp}}` tính là Credentials. `{{profile.alice.credentials.password}}` cần cả Profile lẫn Credentials.
+- **Only for**: Burp target scope, hoặc danh sách host.
+
+Injection rule không bị ảnh hưởng: session của profile khớp vẫn được gắn vào request Proxy. Trừ `{{profile.…}}`, các biến khác vẫn cần một session xử lý request đó.
+
 Proxy dành cho app, script hoặc tool gửi qua Burp. Mọi trang web hay app đi qua proxy đều có thể tự viết placeholder để xin giá trị, nên hãy giữ danh sách host thật hẹp. Placeholder bị mã hoá thành `%7B%7B…%7D%7D` trong URL hoặc form vẫn được nhận ra và giá trị được mã hoá phần trăm khi điền. Proxy history hiển thị request gốc với placeholder; xem request thật đã gửi ở **Logger**.
 
-View **Sessions** trên rail có công tắc nhanh **Profile variables in Proxy**, và báo khi Proxy vừa gặp một placeholder mà không điền. Tắt **Live session handling** cũng dừng điền trong Repeater, Intruder và Proxy. Import project (Replace) luôn đưa phần Proxy về tắt.
+View **Sessions** trên rail có công tắc nhanh **Variables in Proxy**, và báo khi Proxy vừa gặp một placeholder mà không điền, kèm lý do. Tắt **Live session handling** cũng dừng điền trong Repeater, Intruder và Proxy. Import project (Replace) luôn đưa phần Proxy về tắt.
 
 ### Pipe transform ngay trong placeholder
 

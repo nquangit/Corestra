@@ -590,6 +590,40 @@ class CorestraSessionHttpHandlerTest {
     }
 
     @Test
+    void theSessionsOwnVariablesFollowTheProxySwitch() {
+        var config = new java.util.concurrent.atomic.AtomicReference<>(dev.nquangit.corestra.persistence.ProfileVariableConfig.defaults());
+        ProfileVariableFill fill = new ProfileVariableFill(config::get);
+        SessionDecisions decisions = new SessionDecisions();
+        handler.setDecisions(decisions);
+        handler.setProfileVariables(fill);
+        List<HttpHeader> headers = List.of(header("X-Own", "{{session.accessToken}}"));
+
+        HttpRequest off = handler.handleHttpRequestToBeSent(request(340, "/api", headers)).request();
+        assertEquals("{{session.accessToken}}", off.headerValue("X-Own"));
+        assertEquals("{{session.accessToken}}", fill.lastUnfilled().placeholder(), "the Sessions view says so");
+        assertTrue(decisions.snapshot().getFirst().skipped().getFirst().startsWith("{{session.accessToken}} sent as written: variables in Proxy are off"));
+
+        for (ToolType tool : List.of(ToolType.REPEATER, ToolType.INTRUDER, ToolType.SCANNER)) {
+            assertEquals("old", handler.handleHttpRequestToBeSent(request(341, "/api", headers, tool)).request().headerValue("X-Own"));
+        }
+
+        config.set(config.get().withProxy(true)); // the test host is in Burp's target scope
+        assertEquals("old", handler.handleHttpRequestToBeSent(request(342, "/api", headers)).request().headerValue("X-Own"));
+
+        config.set(new dev.nquangit.corestra.persistence.ProfileVariableConfig(true, true, true,
+                dev.nquangit.corestra.persistence.ProfileVariableConfig.Scope.HOSTS, List.of("other.test")));
+        assertEquals("{{session.accessToken}}",
+                handler.handleHttpRequestToBeSent(request(343, "/api", headers)).request().headerValue("X-Own"));
+
+        config.set(new dev.nquangit.corestra.persistence.ProfileVariableConfig(true, true, true, null, List.of(),
+                java.util.Set.of(dev.nquangit.corestra.persistence.ProfileVariableConfig.Variable.SESSION)));
+        HttpRequest some = handler.handleHttpRequestToBeSent(request(344, "/api",
+                List.of(header("X-Own", "{{session.accessToken}}"), header("X-Id", "{{runtime.uuid}}")))).request();
+        assertEquals("old", some.headerValue("X-Own"));
+        assertEquals("{{runtime.uuid}}", some.headerValue("X-Id"), "only the picked kinds");
+    }
+
+    @Test
     void aMissingProfileValueIsAnsweredInsteadOfSent() {
         var sentTexts = new ArrayList<String>();
         MontoyaObjectFactory before = ObjectFactoryLocator.FACTORY;

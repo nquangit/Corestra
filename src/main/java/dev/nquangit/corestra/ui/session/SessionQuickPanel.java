@@ -77,7 +77,7 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
     private final Consumer<SessionProfileChangeEvent> listener = event -> scheduleRefresh();
     private final Timer refreshSoon = new Timer(250, event -> refreshIfIdle());
     private final Timer clock = new Timer(30_000, event -> refreshIfIdle());
-    final JCheckBox variableSwitch = new dev.nquangit.corestra.ui.component.SwitchBox("Profile variables in Proxy");
+    final JCheckBox variableSwitch = new dev.nquangit.corestra.ui.component.SwitchBox("Variables in Proxy");
     final JLabel variableNote = new JLabel();
     private final JButton variableSettings = StyledButton.ghost("Settings…");
     final JPanel unfilledBar = new JPanel(new BorderLayout(8, 0));
@@ -207,9 +207,9 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
         return bar;
     }
 
-    /** "Profile variables in Proxy": the quick switch of Project > Profile variables. */
+    /** "Variables in Proxy": the quick switch of Project > Variables. */
     private JComponent buildVariableBar() {
-        variableSwitch.setToolTipText(Tooltips.text("Fills {{profile.<name>.<key>}} in Proxy requests to the allowed hosts. "
+        variableSwitch.setToolTipText(Tooltips.text("Renders {{credentials.…}}, {{auth.…}}, {{profile.<name>.…}} … in Proxy requests to the allowed hosts; Settings… picks which. "
                 + "Repeater, Intruder, Flowise and Manual Testing do not need this switch."));
         variableSwitch.addActionListener(event -> setProxyVariables(variableSwitch.isSelected()));
         variableNote.setForeground(UiPalette.muted());
@@ -237,7 +237,7 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
         return bar;
     }
 
-    /** Connects the Proxy notice ("Proxy saw {{profile.…}} …") and the "Settings…" link of the variable switch. */
+    /** Connects the Proxy notice ("Proxy saw {{…}} …") and the "Settings…" link of the variable switch. */
     public void setProfileVariables(ProfileVariableFill fill, Runnable openSettings) {
         variableFill = Objects.requireNonNull(fill, "fill");
         for (var old : variableSettings.getActionListeners()) variableSettings.removeActionListener(old);
@@ -251,8 +251,8 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
         ProfileVariableConfig config = settings.load().profileVariables();
         if (config.proxy() != on) {
             settings.save(settings.load().withProfileVariables(config.withProxy(on)));
-            CorestraLog.info(CorestraLog.Area.SESSION, "Sessions", on ? "Profile variables in Proxy switched on for "
-                    + config.scopeText() : "Profile variables in Proxy switched off", "");
+            CorestraLog.info(CorestraLog.Area.SESSION, "Sessions", on ? "Variables in Proxy switched on for "
+                    + config.proxyText() : "Variables in Proxy switched off", "");
         }
         refresh();
     }
@@ -260,14 +260,13 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
     private void refreshVariables(boolean live) {
         ProfileVariableConfig config = settings.load().profileVariables();
         variableSwitch.setSelected(config.proxy());
-        String state = !config.proxy() ? "off" : !live ? "paused with live session handling" : "on for " + config.scopeText();
+        String state = !config.proxy() ? "off" : !live ? "paused with live session handling" : "on for " + config.proxyText();
         variableNote.setText(state);
         variableNote.setToolTipText(Tooltips.text(state));
         ProfileVariableFill.Unfilled unfilled = variableFill == null || !live ? null : variableFill.lastUnfilled();
         unfilledBar.setVisible(unfilled != null);
         if (unfilled == null) return;
-        String text = "Proxy saw " + unfilled.placeholder() + " to " + unfilled.host() + " and left it as is"
-                + (config.proxy() ? ": the host is not in " + config.scopeText() : "");
+        String text = "Proxy saw " + unfilled.placeholder() + " to " + unfilled.host() + " and left it as is: " + unfilled.reason();
         unfilledText.setText(text);
         unfilledText.setToolTipText(Tooltips.text(text));
         unfilledOn.setVisible(!config.proxy());
@@ -374,14 +373,19 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
 
     static final Status NO_EXPIRY = new Status("valid · no expiry", UiPalette.Tone.OK);
 
+    /** The linked Auth Profile or its Auth Provider is off or archived: its requests are stopped, whatever is stored. */
+    static final Status USER_OFF = new Status("user or provider off", UiPalette.Tone.MUTED);
+
     /** Pasted or taken after a JWT in it had ended: sent on purpose, but not known to be valid. */
     static final Status JWT_ENDED = new Status("JWT ended · still sent", UiPalette.Tone.WARN);
 
     /** {@link #status(SessionProfile, boolean, Optional, long)} of the profile as {@code sessions} holds it. */
     static Status status(SessionManager sessions, SessionProfile profile, long now) {
         Status status = status(profile, sessions.effectivelyEnabled(profile), sessions.stateSnapshot(profile.id()), now);
-        if (status == NO_EXPIRY && sessions.endedJwtNote(profile).isPresent()) return JWT_ENDED;
-        return status.text().equals("expired") && sessions.sentPastExpiry(profile) ? STILL_SENT : status;
+        if (status.tone() == UiPalette.Tone.MUTED) return status;
+        if (!sessions.offProblem(profile).isEmpty()) return USER_OFF;
+        if (status.text().equals("expired")) return sessions.sentPastExpiry(profile) ? STILL_SENT : status;
+        return sessions.endedJwtNote(profile).isPresent() ? JWT_ENDED : status;
     }
 
     /** The pill text and tone for one profile. */

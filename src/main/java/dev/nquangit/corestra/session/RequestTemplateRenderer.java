@@ -13,6 +13,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -50,23 +51,29 @@ public final class RequestTemplateRenderer {
 
     /** Renders owned placeholders using the supplied values and time. */
     public static Rendered render(String text, Map<String, String> values, long epochMillis) {
-        return render(PLACEHOLDER, text, values, epochMillis);
+        return render(text, values, epochMillis, key -> true);
     }
 
-    /** Renders {@code {{profile.*}}} placeholders only. */
-    public static Rendered renderProfiles(String text, Map<String, String> values, long epochMillis) {
-        return render(PROFILE, text, values, epochMillis);
+    /** The same for the keys {@code allowed} accepts; other placeholders stay as written and are not reported. */
+    public static Rendered render(String text, Map<String, String> values, long epochMillis, Predicate<String> allowed) {
+        return render(PLACEHOLDER, text, values, epochMillis, allowed);
+    }
+
+    /** Renders {@code {{profile.*}}} placeholders only, those whose key {@code allowed} accepts. */
+    public static Rendered renderProfiles(String text, Map<String, String> values, long epochMillis, Predicate<String> allowed) {
+        return render(PROFILE, text, values, epochMillis, allowed);
     }
 
     /** Renders percent-encoded {@code {{profile.*}}} placeholders of a URL or form body; values go in percent-encoded. */
-    public static Rendered renderEncodedProfiles(String text, Map<String, String> values, long epochMillis) {
+    public static Rendered renderEncodedProfiles(String text, Map<String, String> values, long epochMillis,
+                                                 Predicate<String> allowed) {
         String source = text == null ? "" : text;
         Set<String> unresolved = new LinkedHashSet<>();
         boolean[] changed = {false};
         String output = ENCODED_PROFILE.matcher(source).replaceAll(match -> {
             String placeholder = URLDecoder.decode(match.group(), StandardCharsets.UTF_8);
             if (!PROFILE.matcher(placeholder).matches()) return Matcher.quoteReplacement(match.group());
-            Rendered rendered = render(PROFILE, placeholder, values, epochMillis);
+            Rendered rendered = render(PROFILE, placeholder, values, epochMillis, allowed);
             unresolved.addAll(rendered.unresolved());
             if (!rendered.changed()) return Matcher.quoteReplacement(match.group());
             changed[0] = true;
@@ -90,7 +97,7 @@ public final class RequestTemplateRenderer {
 
     /** Renders owned and {@code {{profile.*}}} placeholders in one pass. */
     public static Rendered renderAll(String text, Map<String, String> values, long epochMillis) {
-        return render(ANY, text, values, epochMillis);
+        return render(ANY, text, values, epochMillis, key -> true);
     }
 
     /** {@code text} with each placeholder {@link #renderAll} fills replaced by {@code literal}. */
@@ -116,7 +123,8 @@ public final class RequestTemplateRenderer {
         return List.copyOf(found);
     }
 
-    private static Rendered render(Pattern placeholders, String text, Map<String, String> values, long epochMillis) {
+    private static Rendered render(Pattern placeholders, String text, Map<String, String> values, long epochMillis,
+                                   Predicate<String> allowed) {
         String source = text == null ? "" : text;
         Map<String, String> variables = values == null ? Map.of() : values;
         Set<String> unresolved = new LinkedHashSet<>();
@@ -126,6 +134,7 @@ public final class RequestTemplateRenderer {
         int last = 0;
         while (matcher.find()) {
             String key = matcher.group(2).strip();
+            if (!allowed.test(key)) continue;
             String value = variables.get(key);
             if (value != null && matcher.group(1) != null) {
                 try {
