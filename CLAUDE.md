@@ -543,9 +543,10 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
 - `FlowTabsPanel` rebuilds only when `shown(layout)` changes and `StepListPanel` replaces only changed rows: anything new painted on a tab
   or a row must be added to `shown` / `rowChanged`. Tab and group menus are built when opened. Tab colour = a dot, group = a line along the
   top (no fills). Tab menu "Copy as Mermaid diagram" = `FlowMermaid.of` (sequence diagram: enabled steps, names of values, never values).
-- Value lanes (Flowise and Manual step lists, `ui.flowise`): `ValueGraph.of(flow)` (pure, effective rules; the engine's own rule: last enabled
+- Value lanes (Flowise step list only: Manual requests read `{{var}}` in their text, which the graph does not see; `ui.flowise`): `ValueGraph.of(flow)` (pure, effective inject
+  rules with their transform arguments, target rules, variables of If/Then conditions; the engine's own rule: last enabled
   earlier extractor wins, then default variables; Origin STEP | DEFAULT | OUTSIDE | NOWHERE) → `ValueLinks` (selected step only; steps without a
-  rule are matched by `ValueCorrelationService` in a worker 250 ms after the selection rests, only while showing) → `ValueLanes` (row header of the step list:
+  rule are matched by `ValueCorrelationService` on its own single thread 250 ms after the selection rests, only while showing; `suggest` throws `CancellationException` when interrupted) → `ValueLanes` (row header of the step list:
   solid = rule, dashed = match without a rule, amber ring = nothing in the flow sets it; click goes to the step) + `stepValueTag` on linked rows
   ("gives token" / "uses token +1", in place of the E/I badges). Inject pill "from step N" and menu "Go to step N · name" come from the same graph.
 - **State rules**: a form writes only what the user changed, on top of the record stored now; store first, then move the baseline.

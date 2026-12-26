@@ -7,6 +7,7 @@ import dev.nquangit.corestra.ui.flowise.ValueGraph.Origin;
 import dev.nquangit.corestra.ui.flowise.highlight.HighlightPalette;
 
 import javax.swing.JComponent;
+import javax.swing.SwingUtilities;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Component;
@@ -64,6 +65,7 @@ final class ValueLanes extends JComponent {
         this.stepName = stepName;
         MouseAdapter mouse = new MouseAdapter() {
             @Override public void mousePressed(MouseEvent event) {
+                if (!SwingUtilities.isLeftMouseButton(event)) return;
                 Hit hit = at(event.getPoint());
                 int other = hit == null ? -1 : other(hit.edge());
                 if (other >= 0) go.accept(other);
@@ -214,7 +216,9 @@ final class ValueLanes extends JComponent {
             return;
         }
         double end = port;
-        for (Edge reader : readers) {
+        // Readers the filter hides are left out; with no other, an arrow says that there are some.
+        List<Edge> shown = readers.stream().filter(reader -> centre(reader.to()) != null).toList();
+        for (Edge reader : shown.isEmpty() ? readers.subList(0, 1) : shown) {
             Double at = centre(reader.to());
             boolean cut = at == null || at > view.y + view.height;
             double to = at == null ? end + 14 : cut ? view.y + view.height - 8 : at;

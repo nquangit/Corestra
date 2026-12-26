@@ -89,6 +89,7 @@ public final class ValueCorrelationService {
      * @param flow flow containing the step
      * @param targetStep step whose request should receive inject rules
      * @return suggestions ordered by confidence, then request position
+     * @throws java.util.concurrent.CancellationException when the thread is interrupted: large flows take seconds
      */
     public List<CorrelationSuggestion> suggest(FlowDefinition flow, FlowStep targetStep) {
         Objects.requireNonNull(flow, "flow");
@@ -111,6 +112,7 @@ public final class ValueCorrelationService {
                 .forEach(rule -> takenVariables.add(rule.targetVariableName().toLowerCase(Locale.ROOT))));
         StringBuilder requestsSoFar = new StringBuilder();
         for (FlowStep step : earlier) {
+            stopWhenInterrupted();
             requestsSoFar.append(requestText(step.requestTemplate())).append('\n');
             // Decoded, because a typed e-mail address is percent-encoded in the raw request text.
             requestValues(step.requestTemplate()).forEach(sent -> sentValues.add(sent.value()));
@@ -163,6 +165,7 @@ public final class ValueCorrelationService {
         List<CorrelationSuggestion> suggestions = new ArrayList<>();
         Set<String> emitted = new HashSet<>();
         for (RequestValue location : targets) {
+            stopWhenInterrupted();
             Match match = match(location, sources);
             if (match == null || match.source().fromRequest()) {
                 ValueSource sameName = pageCandidates.get(named(location.value(), location.name()));
@@ -219,6 +222,12 @@ public final class ValueCorrelationService {
         }
         suggestions.sort((left, right) -> Integer.compare(left.confidence().ordinal(), right.confidence().ordinal()));
         return List.copyOf(suggestions);
+    }
+
+    private static void stopWhenInterrupted() {
+        if (Thread.currentThread().isInterrupted()) {
+            throw new java.util.concurrent.CancellationException("Stopped");
+        }
     }
 
     // ------------------------------------------------------------------ producers
