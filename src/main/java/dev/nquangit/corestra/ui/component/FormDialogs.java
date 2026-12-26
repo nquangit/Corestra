@@ -1,6 +1,7 @@
 package dev.nquangit.corestra.ui.component;
 
 import javax.swing.BorderFactory;
+import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JDialog;
@@ -93,11 +94,15 @@ public final class FormDialogs {
             @Override public void setValue(Object value) {
                 boolean closed = value == null || Integer.valueOf(CLOSED_OPTION).equals(value); // ✕ or Esc
                 if (closed && changed(content) && !confirmDiscard(this, title)) return;
+                if (Integer.valueOf(JOptionPane.OK_OPTION).equals(value) && content.getClientProperty(OK_BLOCKED) != null) return;
                 super.setValue(closed ? CLOSED_OPTION : value); // null would leave the dialog open
             }
         };
         acceptOnEnter(content, pane);
         JDialog dialog = pane.createDialog(parent, title);
+        java.beans.PropertyChangeListener okState = event -> showOkState(pane, content);
+        content.addPropertyChangeListener(OK_BLOCKED, okState);
+        showOkState(pane, content);
         dialog.setDefaultCloseOperation(JDialog.DO_NOTHING_ON_CLOSE); // setValue above decides
         dialog.setResizable(true);
         if (screen != null) {
@@ -107,6 +112,7 @@ public final class FormDialogs {
         autoFit(dialog, sizeKey);
         dialog.setVisible(true);
         dialog.dispose();
+        content.removePropertyChangeListener(OK_BLOCKED, okState);
         Object value = pane.getValue();
         commitEdits(content);
         return value instanceof Integer option && option == JOptionPane.OK_OPTION;
@@ -122,6 +128,31 @@ public final class FormDialogs {
             }
             @Override public void actionPerformed(java.awt.event.ActionEvent event) { pane.setValue(JOptionPane.OK_OPTION); }
         });
+    }
+
+    private static final String OK_BLOCKED = "corestra.form.okBlocked";
+
+    /** While {@code reason} is not null, OK of the dialog showing {@code content} is off and its tooltip says why. */
+    public static void blockOk(JComponent content, String reason) {
+        content.putClientProperty(OK_BLOCKED, reason);
+    }
+
+    private static void showOkState(JOptionPane pane, JComponent content) {
+        String reason = (String) content.getClientProperty(OK_BLOCKED);
+        JButton ok = okButton(pane, content);
+        if (ok == null) return; // setValue still refuses
+        ok.setEnabled(reason == null);
+        ok.setToolTipText(Tooltips.text(reason));
+    }
+
+    private static JButton okButton(Container root, JComponent content) {
+        for (Component child : root.getComponents()) {
+            if (child == content) continue;
+            if (child instanceof JButton button && Objects.equals(button.getText(),
+                    javax.swing.UIManager.getString("OptionPane.okButtonText"))) return button;
+            if (child instanceof Container container && okButton(container, content) instanceof JButton found) return found;
+        }
+        return null;
     }
 
     private static final String OPENED_WITH = "corestra.form.openedWith", PICK_ONLY = "corestra.form.pickOnly";

@@ -195,7 +195,7 @@ public final class ProjectSerializer {
 
     private List<FlowDefinition> readFlowArray(JsonNode node, String field) {
         if (!node.isArray()) throw new IllegalArgumentException(field + " must be an array");
-        List<FlowDefinition> flows = deserializeFlowsNode(node);
+        List<FlowDefinition> flows = flowSerializer.fromTree(node);
         if (flows.stream().map(FlowDefinition::id).distinct().count() != flows.size()) {
             throw new IllegalArgumentException("Two flows share one id");
         }
@@ -244,12 +244,12 @@ public final class ProjectSerializer {
         try {
             ProjectMetadata metadata = objectMapper.treeToValue(metaNode, ProjectMetadata.class);
             ProjectSettings settings = deserializeSettings(root.get("settings"));
-            List<FlowDefinition> flows = deserializeFlowsNode(flowsNode);
+            List<FlowDefinition> flows = flowSerializer.fromTree(flowsNode);
             AccessWorkspaceDocument accessDocument = accessWorkspaceSerializer.deserialize(root.get("access"));
             AccessWorkspaceDocument accessProjectState = AccessWorkspaceConfiguration.projectState(accessDocument);
             List<SessionProfile> sessionProfiles = deserializeSessionProfiles(root.get("sessions"));
             if (root.has("manualFlows") && !root.get("manualFlows").isArray()) throw new IllegalArgumentException("manualFlows must be an array");
-            List<FlowDefinition> manualFlows = root.has("manualFlows") ? deserializeFlowsNode(root.get("manualFlows")) : List.of();
+            List<FlowDefinition> manualFlows = root.has("manualFlows") ? flowSerializer.fromTree(root.get("manualFlows")) : List.of();
             if (manualFlows.stream().map(FlowDefinition::id).distinct().count() != manualFlows.size()) throw new IllegalArgumentException("Duplicate manual draft IDs");
             return new ProjectDocument(CURRENT_SCHEMA_VERSION, metadata, settings, flows,
                     accessProjectState.workspace(),
@@ -288,12 +288,7 @@ public final class ProjectSerializer {
         if (!(flowsNode instanceof ArrayNode)) {
             throw new IllegalArgumentException("Document is missing flows array");
         }
-        return deserializeFlowsNode(flowsNode);
-    }
-
-    private List<FlowDefinition> deserializeFlowsNode(JsonNode flowsNode) {
-        ObjectNode wrapped = flowSerializer.wrapWithCurrentVersion(flowsNode);
-        return flowSerializer.deserialize(flowSerializer.writeJson(wrapped));
+        return flowSerializer.fromTree(flowsNode);
     }
 
     private ProjectSettings deserializeSettings(JsonNode settingsNode) {

@@ -206,14 +206,15 @@ class AccessUiControllerRaceTest {
             });
         }
 
-        /** Presses OK in the plan confirmation. */
+        /** Presses "Run 1 row" in the plan confirmation. */
         void confirmPlan() throws Exception {
             for (int i = 0; i < 500; i++) {
                 AtomicBoolean pressed = new AtomicBoolean();
                 SwingUtilities.invokeAndWait(() -> {
                     for (Window window : Window.getWindows()) {
                         if (window.isShowing() && window instanceof JDialog d && "Confirm Access Plan".equals(d.getTitle())) {
-                            all(d, JOptionPane.class).getFirst().setValue(JOptionPane.OK_OPTION);
+                            JOptionPane pane = all(d, JOptionPane.class).getFirst();
+                            pane.setValue(pane.getOptions()[0]);
                             pressed.set(true);
                         }
                     }

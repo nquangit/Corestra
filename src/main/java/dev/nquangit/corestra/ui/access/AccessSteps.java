@@ -36,7 +36,7 @@ final class AccessSteps {
                   int evaluationProfiles, int matrixRows, int enabledRows, int results, int suspicious, int errors) {
     }
 
-    /** {@code badge} is "✓", the step number or "?"; {@code bad} paints the meta line in the BAD tone. */
+    /** {@code badge} is "✓" (has content, not "passed"), "!" (look at it), the step number or "?"; {@code bad} = amber. */
     record Meta(String badge, String text, boolean bad) {
     }
 
@@ -46,7 +46,7 @@ final class AccessSteps {
             case DATA -> counted(number, counts.dataProfiles(), plural(counts.dataProfiles(), "profile"), "none yet");
             case TEMPLATES -> counts.templates() == 0 ? new Meta(String.valueOf(number), "none yet", false)
                     : counts.unresolvedTemplates() > 0
-                    ? new Meta("✓", counts.templates() + " · " + counts.unresolvedTemplates() + " unresolved", true)
+                    ? new Meta("!", counts.templates() + " · " + counts.unresolvedTemplates() + " unresolved", true)
                     : new Meta("✓", counts.templates() + (counts.disabledTemplates() > 0
                     ? " · " + counts.disabledTemplates() + " disabled" : ""), false);
             case FLOW_TARGETS -> counted(number, counts.flowTargets(), String.valueOf(counts.flowTargets()), "optional");
@@ -55,7 +55,7 @@ final class AccessSteps {
             case MATRIX -> counted(number, counts.matrixRows(), plural(counts.matrixRows(), "row")
                     + (counts.enabledRows() < counts.matrixRows() ? " · " + counts.enabledRows() + " enabled" : ""), "no rows yet");
             case RESULTS -> counts.results() == 0 ? new Meta(String.valueOf(number), "no runs yet", false)
-                    : counts.suspicious() > 0 ? new Meta("✓", counts.results() + " · " + counts.suspicious() + " suspicious", true)
+                    : counts.suspicious() > 0 ? new Meta("!", counts.results() + " · " + counts.suspicious() + " suspicious", true)
                     : new Meta("✓", counts.results() + (counts.errors() > 0 ? " · " + counts.errors() + " error" : ""), false);
             case GUIDE -> new Meta("?", "setup checklist", false);
         };

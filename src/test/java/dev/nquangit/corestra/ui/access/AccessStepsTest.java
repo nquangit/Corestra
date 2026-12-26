@@ -28,12 +28,12 @@ class AccessStepsTest {
     }
 
     @Test
-    void filledStepsAreCheckedAndProblemsUseTheBadTone() {
+    void aTickMeansContentAndProblemsGetTheAmberMark() {
         AccessSteps.Counts counts = new AccessSteps.Counts(1, 14, 0, 2, 2, 1, 36, 30, 36, 3, 2);
         assertEquals(new AccessSteps.Meta("✓", "1 profile", false), AccessSteps.meta(AccessSteps.Step.DATA, counts));
-        assertEquals(new AccessSteps.Meta("✓", "14 · 2 unresolved", true), AccessSteps.meta(AccessSteps.Step.TEMPLATES, counts));
+        assertEquals(new AccessSteps.Meta("!", "14 · 2 unresolved", true), AccessSteps.meta(AccessSteps.Step.TEMPLATES, counts));
         assertEquals(new AccessSteps.Meta("✓", "36 rows · 30 enabled", false), AccessSteps.meta(AccessSteps.Step.MATRIX, counts));
-        assertEquals(new AccessSteps.Meta("✓", "36 · 3 suspicious", true), AccessSteps.meta(AccessSteps.Step.RESULTS, counts));
+        assertEquals(new AccessSteps.Meta("!", "36 · 3 suspicious", true), AccessSteps.meta(AccessSteps.Step.RESULTS, counts));
     }
 
     @Test

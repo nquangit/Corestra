@@ -13,13 +13,17 @@ import java.awt.event.MouseEvent;
  */
 public final class ProportionalSplitPane extends JSplitPane {
     private double ratio;
+    private int secondAtLeast, pressedAt;
     private boolean ready, dragging;
     private final MouseAdapter dividerMouse = new MouseAdapter() {
-        @Override public void mousePressed(MouseEvent event) { dragging = true; }
+        @Override public void mousePressed(MouseEvent event) {
+            dragging = true;
+            pressedAt = getDividerLocation();
+        }
         @Override public void mouseReleased(MouseEvent event) {
             dragging = false;
             int extent = extent();
-            if (extent > 0) ratio = Math.max(0.05, Math.min(0.95, getDividerLocation() / (double) extent));
+            if (extent > 0 && getDividerLocation() != pressedAt) ratio = Math.max(0.05, Math.min(0.95, getDividerLocation() / (double) extent));
         }
     };
 
@@ -29,6 +33,12 @@ public final class ProportionalSplitPane extends JSplitPane {
         setResizeWeight(ratio);
         ready = true;
         hookDivider();
+    }
+
+    /** Keeps at least {@code pixels} for the second part while the pane is that large. */
+    public ProportionalSplitPane secondAtLeast(int pixels) {
+        secondAtLeast = pixels;
+        return this;
     }
 
     /** The ratio the divider is kept at (0..1 of the space next to the divider). */
@@ -46,7 +56,8 @@ public final class ProportionalSplitPane extends JSplitPane {
     @Override public void doLayout() {
         int extent = extent();
         if (ready && !dragging && extent > 0) {
-            int wanted = (int) Math.round(extent * ratio);
+            // A small window gives the second part its minimum first; the user's ratio is kept for when there is room.
+            int wanted = Math.min((int) Math.round(extent * ratio), Math.max(0, extent - secondAtLeast));
             if (Math.abs(getDividerLocation() - wanted) > 2) setDividerLocation(wanted);
         }
         super.doLayout();

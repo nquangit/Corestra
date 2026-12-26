@@ -3,6 +3,7 @@ package dev.nquangit.corestra.ui.access;
 import dev.nquangit.corestra.ui.component.ThemeBorder;
 import dev.nquangit.corestra.ui.component.Tooltips;
 import burp.api.montoya.MontoyaApi;
+import dev.nquangit.corestra.access.result.AccessTestResult;
 import dev.nquangit.corestra.access.validation.AccessValidationIssue;
 import dev.nquangit.corestra.access.validation.AccessValidationReport;
 import dev.nquangit.corestra.access.validation.AccessValidationSeverity;
@@ -43,6 +44,7 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.GridLayout;
 import java.awt.RenderingHints;
+import java.awt.event.HierarchyEvent;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -69,15 +71,10 @@ public final class AccessTestingPanel extends JPanel {
     private final Map<AccessSteps.Step, AccessSteps.Meta> metas = new EnumMap<>(AccessSteps.Step.class);
     private final CardLayout cards = new CardLayout();
     private final JPanel content = new JPanel(cards);
-    private final JLabel title = new JLabel("") {
-        @Override
-        public Color getForeground() {
-            return UiPalette.muted();
-        }
-    };
     private final Timer lockTimer;
     private boolean running;
     private int ticks;
+    private List<AccessTestResult> shownResults = List.of();
     private Runnable authenticationNavigator = () -> { };
 
     /**
@@ -119,6 +116,7 @@ public final class AccessTestingPanel extends JPanel {
                 "Rows, setup, post-checks, teardown; dry runs and live plans.");
         results = new ResultsPanel(controller, api);
         results.setOnResultsChanged(this::refreshMeta);
+        results.setMatrixNavigator(() -> select(AccessSteps.Step.MATRIX));
         addStep(AccessSteps.Step.RESULTS, results,
                 "Verdicts, raw request/response evidence, post-checks and finding drafts.");
         addStep(AccessSteps.Step.GUIDE, new AccessGuidePanel(),
@@ -132,14 +130,25 @@ public final class AccessTestingPanel extends JPanel {
             if (!event.getValueIsAdjusting()) showSelected();
         });
         JScrollPane stepScroll = new JScrollPane(steps);
-        stepScroll.setBorder(ThemeBorder.hairline(0, 0, 0, 1));
-        stepScroll.setPreferredSize(new Dimension(196, 10));
+        stepScroll.setBorder(BorderFactory.createEmptyBorder());
+        JPanel column = new JPanel(new BorderLayout());
+        column.setBorder(ThemeBorder.hairline(0, 0, 0, 1));
+        column.setPreferredSize(new Dimension(196, 10));
+        column.add(stepScroll, BorderLayout.CENTER);
+        column.add(workspaceButtons(), BorderLayout.SOUTH);
 
         lockTimer = new Timer(500, event -> tick());
-        lockTimer.start();
-        // Stopped in removeNotify: a running Swing timer keeps an unloaded extension (and its credentials) in memory.
-        add(header(), BorderLayout.NORTH);
-        add(stepScroll, BorderLayout.WEST);
+        // Only while on screen: a running Swing timer also keeps an unloaded extension (and its credentials) in memory.
+        addHierarchyListener(event -> {
+            if ((event.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) == 0) return;
+            if (isShowing()) {
+                tick();
+                lockTimer.start();
+            } else {
+                lockTimer.stop();
+            }
+        });
+        add(column, BorderLayout.WEST);
         add(content, BorderLayout.CENTER);
         refreshMeta();
         steps.setSelectedIndex(0);
@@ -176,7 +185,7 @@ public final class AccessTestingPanel extends JPanel {
         content.add(panel, step.name());
     }
 
-    private JPanel header() {
+    private JPanel workspaceButtons() {
         JButton validate = StyledButton.neutral("Validate Project");
         validate.setToolTipText(Tooltips.text("Check references, placeholders, setup, post-checks, teardown and export safety"
                 + " before dry-runs or live plans. Read-only; never sends HTTP."));
@@ -184,16 +193,11 @@ public final class AccessTestingPanel extends JPanel {
         JButton authentication = StyledButton.neutral("Authentication…");
         authentication.setToolTipText("Open the shared Auth Providers and Auth Profiles workspace.");
         authentication.addActionListener(event -> authenticationNavigator.run());
-        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+        JPanel buttons = new JPanel(new GridLayout(2, 1, 0, 6));
+        buttons.setBorder(BorderFactory.createEmptyBorder(8, 12, 10, 12));
         buttons.add(validate);
         buttons.add(authentication);
-        JPanel bar = new JPanel(new BorderLayout(8, 0));
-        bar.setBorder(BorderFactory.createCompoundBorder(
-                ThemeBorder.hairline(0, 0, 1, 0),
-                BorderFactory.createEmptyBorder(4, 10, 4, 4)));
-        bar.add(title, BorderLayout.WEST);
-        bar.add(buttons, BorderLayout.EAST);
-        return bar;
+        return buttons;
     }
 
     private void tick() {
@@ -205,7 +209,6 @@ public final class AccessTestingPanel extends JPanel {
         AccessSteps.Step step = steps.getSelectedValue();
         if (step == null) return;
         cards.show(content, step.name());
-        title.setText((String) pages.get(step).getClientProperty("corestra.stepTooltip"));
         if (pages.get(step) instanceof AccessTabPanel accessTabPanel) accessTabPanel.refreshUi();
         refreshMeta();
     }
@@ -226,10 +229,12 @@ public final class AccessTestingPanel extends JPanel {
 
     private void refreshMeta() {
         AccessSteps.Counts counts;
+        List<AccessTestResult> stored;
         try {
+            stored = controller.results();
             counts = AccessSteps.counts(controller.dataProfiles(), controller.templates(),
                     controller.flowTargets().size(), controller.evaluationProfiles().size(), controller.testCases(),
-                    controller.results());
+                    stored);
         } catch (RuntimeException exception) {
             return; // the next tick tries again; a status line must never break the workspace
         }
@@ -239,6 +244,9 @@ public final class AccessTestingPanel extends JPanel {
             if (!meta.equals(metas.put(step, meta))) changed = true;
         }
         if (changed) steps.repaint();
+        boolean arrived = !stored.equals(shownResults);
+        shownResults = stored;
+        if (arrived && results.isShowing()) results.refreshUi(); // a plan goes on while its results are read
     }
 
     private void updateLockState() {
@@ -278,12 +286,11 @@ public final class AccessTestingPanel extends JPanel {
         }
     }
 
-    /** Stepper row: round badge (number, ✓ or ?), title, muted meta line; selection bar on the left. */
+    /** Stepper row: round badge (number, ✓, ! or ?), title, muted meta line; selection bar on the left. */
     private final class StepRenderer extends JPanel implements ListCellRenderer<AccessSteps.Step> {
         private final JLabel name = new JLabel();
         private final JLabel meta = new JLabel();
         private String badge = "";
-        private boolean done;
         private boolean selected;
         private boolean disabled;
 
@@ -304,14 +311,14 @@ public final class AccessTestingPanel extends JPanel {
             selected = isSelected;
             disabled = locked(step);
             badge = value.badge();
-            done = "✓".equals(badge);
             Font base = list.getFont();
-            name.setFont(base.deriveFont(isSelected ? Font.BOLD : Font.PLAIN));
+            name.setFont(base.deriveFont(Font.PLAIN));
             name.setText(step.title);
             name.setForeground(disabled ? UiPalette.muted() : UiPalette.text());
             meta.setFont(base.deriveFont(Math.max(9f, base.getSize2D() - 1f)));
             meta.setText(disabled ? "locked while the plan runs" : value.text());
-            meta.setForeground(value.bad() && !disabled ? UiPalette.Tone.BAD.foreground() : UiPalette.muted());
+            meta.setForeground(disabled ? UiPalette.muted() : isSelected ? UiPalette.text()
+                    : value.bad() ? UiPalette.Tone.WARN.foreground() : UiPalette.muted());
             setToolTipText(Tooltips.text((String) pages.get(step).getClientProperty("corestra.stepTooltip")));
             return this;
         }
@@ -330,11 +337,12 @@ public final class AccessTestingPanel extends JPanel {
                 int size = 20;
                 int x = 12;
                 int y = (getHeight() - size) / 2;
-                Color fill = done ? UiPalette.Tone.OK.background() : UiPalette.surface();
-                Color ink = disabled ? UiPalette.muted() : done ? UiPalette.Tone.OK.foreground() : UiPalette.text();
+                boolean alert = "!".equals(badge) && !disabled;
+                Color fill = alert ? UiPalette.Tone.WARN.background() : UiPalette.surface();
+                Color ink = alert ? UiPalette.Tone.WARN.foreground() : disabled ? UiPalette.muted() : UiPalette.text();
                 g.setColor(fill);
                 g.fillOval(x, y, size, size);
-                g.setColor(done ? UiPalette.Tone.OK.foreground() : UiPalette.line());
+                g.setColor(alert ? UiPalette.Tone.WARN.foreground() : UiPalette.line());
                 g.setStroke(new BasicStroke(1f));
                 g.drawOval(x, y, size - 1, size - 1);
                 g.setColor(ink);
@@ -416,12 +424,6 @@ public final class AccessTestingPanel extends JPanel {
             }
             return null;
         }
-    }
-
-    @Override
-    public void addNotify() {
-        super.addNotify();
-        if (!lockTimer.isRunning()) lockTimer.start();
     }
 
     @Override

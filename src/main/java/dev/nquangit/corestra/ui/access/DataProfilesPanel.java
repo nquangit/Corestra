@@ -1,6 +1,5 @@
 package dev.nquangit.corestra.ui.access;
 
-import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.util.UniqueLabels;
 
 import dev.nquangit.corestra.auth.AuthProfile;
@@ -10,11 +9,11 @@ import dev.nquangit.corestra.ui.component.EmptyHint;
 import dev.nquangit.corestra.ui.component.EnabledToggle;
 import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.Section;
+import dev.nquangit.corestra.ui.component.UndoSlot;
 
 import javax.swing.BorderFactory;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
-import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JTable;
 import javax.swing.JTextField;
@@ -26,6 +25,7 @@ import java.util.List;
 final class DataProfilesPanel extends JPanel implements AccessTabPanel {
     private final AccessUiController controller;
     private final DefaultTableModel tableModel;
+    private final UndoSlot removed = new UndoSlot();
     private final JTable table;
 
     DataProfilesPanel(AccessUiController controller) {
@@ -52,6 +52,7 @@ final class DataProfilesPanel extends JPanel implements AccessTabPanel {
                 .item("Duplicate", () -> duplicate(false))
                 .item("Duplicate as blank template", () -> duplicate(true))
                 .remove("Delete", () -> selectedProfile().ifPresent(this::deleteProfile))
+                .undo(removed)
                 .clearAll("data profiles", this::deleteAllProfiles)
                 .install();
 
@@ -78,16 +79,7 @@ final class DataProfilesPanel extends JPanel implements AccessTabPanel {
     }
 
     private void deleteProfile(DataProfile profile) {
-        int result = MessageDialogs.showConfirmDialog(
-                this,
-                "Delete data profile \"" + profile.name() + "\"?",
-                "Delete Data Profile",
-                JOptionPane.OK_CANCEL_OPTION,
-                JOptionPane.WARNING_MESSAGE);
-        if (result == JOptionPane.OK_OPTION) {
-            controller.deleteDataProfile(profile.id());
-            refresh();
-        }
+        Deletions.delete(table, 3, removed, controller, List.of(profile), this::refresh);
     }
 
     private void duplicate(boolean blankValues) {

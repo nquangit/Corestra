@@ -7,13 +7,16 @@ import dev.nquangit.corestra.ui.access.AuthenticationPanel;
 import dev.nquangit.corestra.ui.flowise.FlowisePanel;
 import dev.nquangit.corestra.ui.project.ProjectPanel;
 import dev.nquangit.corestra.ui.session.SessionHandlerPanel;
+import dev.nquangit.corestra.ui.component.InlineMessage;
 import dev.nquangit.corestra.ui.component.OverlayHost;
+import dev.nquangit.corestra.ui.component.UiPalette;
 import dev.nquangit.corestra.ui.component.UiPolish;
 import dev.nquangit.corestra.ui.component.ViewRail;
 
 import javax.swing.JPanel;
 import javax.swing.JTabbedPane;
 import java.awt.BorderLayout;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -107,6 +110,7 @@ public final class CorestraRootPanel extends JPanel {
             UiPolish.apply(component);
         });
         add(overlayHost, BorderLayout.CENTER);
+        add(notices, BorderLayout.NORTH);
         // Outside the host: a drawer never covers the rail.
         rail = new ViewRail(overlayHost, tabs);
         rail.arrange("Live traffic", "Sessions", "Shadow", "Global Retry", "Watch");
@@ -289,6 +293,41 @@ public final class CorestraRootPanel extends JPanel {
     /** Navigates to the explicitly installed manual workspace. */
     public void showManualTesting() { if (manualTesting != null) tabs.setSelectedComponent(manualTesting); }
 
+    private final JPanel notices = new JPanel(new BorderLayout()); // above the tabs: seen from every one of them
+    private record SaveProblem(String reason, Runnable retry) { }
+    private final java.util.Map<String, SaveProblem> saveProblems = new java.util.LinkedHashMap<>();
+    private InlineMessage saveMessage;
+
+    /**
+     * Shows above the tabs, until a later save works, that {@code what} could not be saved; {@code reason} null = it is
+     * saved now. Any thread.
+     */
+    public void showSaveProblem(String what, String reason, Runnable retry) {
+        if (!javax.swing.SwingUtilities.isEventDispatchThread()) {
+            javax.swing.SwingUtilities.invokeLater(() -> showSaveProblem(what, reason, retry));
+            return;
+        }
+        if (reason == null) saveProblems.remove(what); else saveProblems.put(what, new SaveProblem(reason, retry));
+        if (saveMessage != null) notices.remove(saveMessage);
+        saveMessage = null;
+        if (!saveProblems.isEmpty()) {
+            String list = saveProblems.entrySet().stream().map(entry -> entry.getKey() + " (" + entry.getValue().reason() + ")")
+                    .collect(java.util.stream.Collectors.joining(", "));
+            InlineMessage message = new InlineMessage(UiPalette.Tone.BAD, "Not saved: " + list
+                    + ". Your changes work now but are lost when Burp closes, unless a later save works.", "Retry", this::retrySaves);
+            saveMessage = message;
+            notices.add(message, BorderLayout.NORTH);
+            UiPolish.apply(message);
+        }
+        notices.revalidate();
+        notices.repaint();
+    }
+
+    private void retrySaves() {
+        saveMessage.setMessage("Saving " + String.join(", ", saveProblems.keySet()) + " again…");
+        List.copyOf(saveProblems.values()).forEach(problem -> problem.retry().run());
+    }
+
     /** Shows a dismissible one-line banner above the tabs announcing a newer release. Call on the EDT. */
     public void showUpdateNotice(String current, String latest, String url) {
         JPanel banner = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 8, 4));
@@ -304,9 +343,9 @@ public final class CorestraRootPanel extends JPanel {
             banner.add(open);
         }
         javax.swing.JButton dismiss = dev.nquangit.corestra.ui.component.StyledButton.neutral("Dismiss");
-        dismiss.addActionListener(e -> { remove(banner); revalidate(); repaint(); });
+        dismiss.addActionListener(e -> { notices.remove(banner); revalidate(); repaint(); });
         banner.add(dismiss);
-        add(banner, BorderLayout.NORTH);
+        notices.add(banner, BorderLayout.SOUTH);
         UiPolish.apply(banner);
         revalidate();
         repaint();

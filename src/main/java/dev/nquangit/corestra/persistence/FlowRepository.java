@@ -18,6 +18,7 @@ public final class FlowRepository {
     private List<FlowDefinition> cachedFlows;
     private final String storageKey;
     private final String quarantineKey;
+    private BackgroundSave<List<FlowDefinition>> background;
 
     /**
      * Creates a flow repository backed by Burp project extension data.
@@ -40,6 +41,14 @@ public final class FlowRepository {
         this.extensionData = Objects.requireNonNull(persistence, "persistence").extensionData();
         this.serializer = Objects.requireNonNull(serializer, "serializer");
         this.migrationService = Objects.requireNonNull(migrationService, "migrationService");
+    }
+
+    /**
+     * From now on saves change memory at once and the stored document within {@code delayMillis}, on another thread.
+     * The caller closes the returned saver on unload and flushes it before anything reads the stored document directly.
+     */
+    public synchronized BackgroundSave<List<FlowDefinition>> saveInBackground(long delayMillis) {
+        return background = new BackgroundSave<>(what(), this::write, delayMillis);
     }
 
     /**
@@ -75,19 +84,26 @@ public final class FlowRepository {
     public synchronized void saveAll(List<FlowDefinition> flowDefinitions) {
         Objects.requireNonNull(flowDefinitions, "flowDefinitions");
         List<FlowDefinition> snapshot = List.copyOf(flowDefinitions);
-        if (snapshot.equals(cachedFlows) && responses(snapshot).equals(responses(cachedFlows))) return;
-        if (snapshot.isEmpty()) {
-            clear();
-            return;
-        }
+        if (cachedFlows != null && same(snapshot, cachedFlows)) return;
+        store(snapshot);
+    }
 
-        extensionData.setString(
-                storageKey,
-                serializer.serialize(snapshot));
+    private void store(List<FlowDefinition> snapshot) {
+        if (background == null) write(snapshot); else background.accept(snapshot);
         cachedFlows = snapshot;
     }
 
-    /** The saved responses in step order: FlowStep.equals leaves them out. */
+    /** Not synchronized: a background write must not hold the lock runs and the UI read flows under. */
+    private void write(List<FlowDefinition> flows) {
+        if (flows.isEmpty()) extensionData.deleteString(storageKey);
+        else extensionData.setString(storageKey, serializer.serialize(flows));
+    }
+
+    /** Equal including the saved responses, which FlowStep.equals leaves out. */
+    static boolean same(List<FlowDefinition> left, List<FlowDefinition> right) {
+        return left == right || left.equals(right) && responses(left).equals(responses(right));
+    }
+
     private static List<String> responses(List<FlowDefinition> flows) {
         return flows.stream().flatMap(flow -> flow.steps().stream()).map(step -> String.valueOf(step.lastResponseRaw())).toList();
     }
@@ -96,12 +112,14 @@ public final class FlowRepository {
      * Removes all persisted flow definitions.
      */
     public synchronized void clear() {
-        extensionData.deleteString(storageKey);
-        cachedFlows = List.of();
+        store(List.of());
+    }
+
+    private String what() {
+        return CorestraSettingsKeys.MANUAL_FLOWS_DOCUMENT.equals(storageKey) ? "Manual Testing flows" : "Flowise flows";
     }
 
     private void quarantineInvalidDocument(String serializedDocument, Exception cause) {
-        Quarantine.move(extensionData, CorestraSettingsKeys.MANUAL_FLOWS_DOCUMENT.equals(storageKey)
-                ? "Manual Testing flows" : "Flowise flows", storageKey, quarantineKey, serializedDocument, cause);
+        Quarantine.move(extensionData, what(), storageKey, quarantineKey, serializedDocument, cause);
     }
 }

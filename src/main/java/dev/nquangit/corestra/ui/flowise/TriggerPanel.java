@@ -132,6 +132,8 @@ public final class TriggerPanel extends JPanel {
         this(controller, null);
     }
 
+    private final dev.nquangit.corestra.ui.component.UndoSlot criteriaUndo = new dev.nquangit.corestra.ui.component.UndoSlot();
+
     /** Creates a trigger editor with optional shared profile sources. */
     public TriggerPanel(FlowWorkspaceController controller, AccessUiController access) {
         super(new BorderLayout());
@@ -150,7 +152,8 @@ public final class TriggerPanel extends JPanel {
                 .edit(this::editCriterion)
                 .item("Duplicate", this::duplicateCriterion)
                 .remove(this::removeCriterion)
-                .clearAll("match rules", this::clearAllCriteria)
+                .add("Clear all", this::clearAllCriteria).group(dev.nquangit.corestra.ui.component.MenuGroup.DELETE).hiddenWhen(() -> criteriaTable.getRowCount() == 0)
+                .undo(criteriaUndo)
                 .install().headerBar("Match rules");
         fromRequest.setName("triggerFromRequest");
         fromRequest.setToolTipText("Add the Method, Host and Path rules of this step's request that are missing");
@@ -530,14 +533,21 @@ public final class TriggerPanel extends JPanel {
         if (step == null || row < 0 || row >= step.triggerRule().criteria().size()) return;
         List<MatchCriterion> updated = new ArrayList<>(step.triggerRule().criteria());
         updated.remove(row);
-        commitCriteria(step, updated);
+        removeCriteria(step, updated);
     }
 
     /** Clear all: commits an empty criteria list, like removing each match rule. */
     void clearAllCriteria() {
         FlowStep step = controller.selectedStep();
         if (step == null || step.triggerRule().criteria().isEmpty()) return;
-        commitCriteria(step, List.of());
+        removeCriteria(step, List.of());
+    }
+
+    private void removeCriteria(FlowStep step, List<MatchCriterion> left) {
+        FlowDefinition before = controller.activeFlow();
+        int removed = step.triggerRule().criteria().size() - left.size();
+        commitCriteria(step, left);
+        if (before != null) RemovalUndo.offer(criteriaUndo, this, controller, RemovalUndo.deleted(removed, "match rule", step.name()), before);
     }
 
     private void commitCriteria(FlowStep step, List<MatchCriterion> newCriteria) {

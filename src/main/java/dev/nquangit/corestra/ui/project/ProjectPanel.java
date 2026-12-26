@@ -18,6 +18,7 @@ import dev.nquangit.corestra.persistence.ProjectSettings;
 import dev.nquangit.corestra.persistence.ProjectSettingsRepository;
 import dev.nquangit.corestra.session.SessionProfileRepository;
 import dev.nquangit.corestra.session.SessionSchedulerService;
+import dev.nquangit.corestra.ui.component.CheckList;
 import dev.nquangit.corestra.ui.component.FormDialogs;
 import dev.nquangit.corestra.ui.component.Section;
 import dev.nquangit.corestra.ui.component.StyledButton;
@@ -28,7 +29,6 @@ import javax.swing.ButtonGroup;
 import javax.swing.JFileChooser;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
-import javax.swing.JList;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JRadioButton;
@@ -58,6 +58,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.Callable;
 import java.util.stream.Collectors;
 
 /**
@@ -209,6 +210,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
         styleSecondary(timestampsLabel);
         styleSecondary(statsLabel);
         styleSecondary(storageUsageLabel);
+        styleSecondary(transferStatus);
 
         add(buildContent(), BorderLayout.CENTER);
 
@@ -402,6 +404,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
         JPanel project = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         project.add(importProjectBtn);
         project.add(exportProjectBtn);
+        transferButtons = List.of(importProjectBtn, exportProjectBtn, importFlowsBtn, exportFlowsBtn);
         JPanel flows = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         flows.add(importFlowsBtn);
         flows.add(exportFlowsBtn);
@@ -411,10 +414,13 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
         undo.add(undoImportLabel);
         styleSecondary(undoImportLabel);
         undoImportBtn.setEnabled(false);
+        JPanel status = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        status.add(transferStatus);
         JPanel section = new JPanel(new GridLayout(0, 1, 0, 4));
         section.add(project);
         section.add(flows);
         section.add(undo);
+        section.add(status);
         return section;
     }
 
@@ -475,12 +481,13 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
         return section;
     }
 
+    private static final String CLEAN_HINT = "Permanently deletes Corestra flows, Authentication and Access Testing data/evidence,"
+            + " Session Handler profiles/state, watches, metadata and settings from this Burp project.";
     private StyledButton cleanButton;
 
     private JComponent buildDangerZone() {
         cleanButton = StyledButton.danger("Clean Burp Project Data");
-        cleanButton.setToolTipText(Tooltips.text("Permanently deletes Corestra flows, Authentication and Access Testing data/evidence,"
-                + " Session Handler profiles/state, watches, metadata and settings from this Burp project."));
+        cleanButton.setToolTipText(Tooltips.text(CLEAN_HINT));
         cleanButton.addActionListener(event -> cleanBurpProjectData());
         StyledButton refreshUsage = StyledButton.neutral("Refresh size");
         refreshUsage.addActionListener(event -> refreshProjectDataUsage());
@@ -552,20 +559,20 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
                     "Restore", JOptionPane.INFORMATION_MESSAGE);
             return;
         }
-        String text = dataMaintenanceService.recoveredText(document);
-        if (text == null) { refreshRecovered(); return; }
-        previewAndApply("Restore " + document.what(), "the copy of " + document.what() + " moved aside"
+        preview("Restore " + document.what(), "the copy of " + document.what() + " moved aside"
                 + (document.atMillis() < 0 ? "" : " on " + DATE_FORMAT.format(new Date(document.atMillis()))),
-                projectSerializer.readStoredSection(document.section(), text));
+                () -> projectSerializer.readStoredSection(document.section(), recoveredText(document)));
+    }
+
+    private String recoveredText(ProjectDataMaintenanceService.RecoveredDocument document) {
+        String text = dataMaintenanceService.recoveredText(document);
+        if (text == null) throw new IllegalStateException("The copy of " + document.what() + " is no longer stored.");
+        return text;
     }
 
     private void exportRecovered(ProjectDataMaintenanceService.RecoveredDocument document) {
-        String text = dataMaintenanceService.recoveredText(document);
-        if (text == null) { refreshRecovered(); return; }
-        JFileChooser chooser = jsonChooser(JFileChooser.SAVE_DIALOG);
-        chooser.setSelectedFile(new File(document.what().replaceAll("[^a-zA-Z0-9._-]", "-") + "-recovered.json"));
-        if (chooser.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) return;
-        writeFile(chooser.getSelectedFile(), text, "Recovered " + document.what() + " exported.");
+        export(document.what().replaceAll("[^a-zA-Z0-9._-]", "-") + "-recovered.json", () -> () -> recoveredText(document),
+                "Recovered " + document.what() + " exported.");
     }
 
     private void deleteRecovered(ProjectDataMaintenanceService.RecoveredDocument document) {
@@ -734,17 +741,18 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
                     showRecovered(state.recovered());
                     showUndo(state.undo());
                     var usage = state.usage();
-                    storageUsageLabel.setText("Current Corestra data: "
+                    usageText = "Current Corestra data: "
                             + ProjectDataMaintenanceService.formatBytes(usage.serializedStringBytes())
                             + (usage.complete() ? "" : " (partial)")
-                            + " in " + usage.entryCount() + " project entries");
+                            + " in " + usage.entryCount() + " project entries";
                     storageUsageLabel.setToolTipText(Tooltips.text("UTF-8 bytes of current persisted strings, including recovery data. "
                             + "Unmeasured non-string entries: " + usage.unmeasuredEntryCount()
                             + "; read failures: " + usage.readFailureCount()
                             + ". Excludes Burp history/Logger traffic, container overhead, previous writes and physical disk usage."));
                 } catch (Exception exception) {
-                    storageUsageLabel.setText("Corestra data size unavailable");
+                    usageText = "Corestra data size unavailable: " + reason(exception);
                 } finally {
+                    if (busy == null) storageUsageLabel.setText(usageText);
                     usageWorker = null;
                     if (usageRefreshPending) refreshProjectDataUsage();
                 }
@@ -755,8 +763,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
 
     /** Measures, confirms, then deletes off the EDT; the button stays disabled until it is done. */
     private void cleanBurpProjectData() {
-        cleanButton.setEnabled(false);
-        storageUsageLabel.setText("Measuring Corestra data…");
+        setBusy("Measuring Corestra data…");
         new javax.swing.SwingWorker<ProjectDataMaintenanceService.StorageUsage, Void>() {
             @Override protected ProjectDataMaintenanceService.StorageUsage doInBackground() {
                 return dataMaintenanceService.storageUsage();
@@ -765,9 +772,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
                 try {
                     confirmAndClean(get());
                 } catch (Exception failed) {
-                    cleanButton.setEnabled(true);
-                    showError("Cleanup failed: " + failed.getMessage());
-                    refreshProjectDataUsage();
+                    cleanupFailed(reason(failed));
                 }
             }
         }.execute();
@@ -785,7 +790,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
                 this, message, "Clean Corestra Project Data",
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE);
         if (choice != JOptionPane.OK_OPTION) {
-            cleanButton.setEnabled(true);
+            setBusy(null);
             refreshProjectDataUsage();
             return;
         }
@@ -794,14 +799,13 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
 
     /** Idle checks, sessions (off the EDT: they wait for running logins), flows, then the stored documents. */
     void cleanProjectData() {
-        cleanButton.setEnabled(false);
+        setBusy("Deleting Corestra data…");
         try {
             beforeProjectDataClear.run();
         } catch (RuntimeException exception) {
             cleanupFailed(exception.getMessage());
             return;
         }
-        storageUsageLabel.setText("Deleting Corestra data…");
         new javax.swing.SwingWorker<Void, Void>() {
             @Override protected Void doInBackground() {
                 clearSessions.run();
@@ -811,7 +815,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
                 try {
                     get();
                 } catch (Exception exception) {
-                    cleanupFailed((exception.getCause() == null ? exception : exception.getCause()).getMessage());
+                    cleanupFailed(reason(exception));
                     return;
                 }
                 clearFlowsAndDocuments();
@@ -820,7 +824,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
     }
 
     private void cleanupFailed(String reason) {
-        cleanButton.setEnabled(true);
+        setBusy(null);
         showError("Cleanup failed: " + reason);
         refreshProjectDataUsage();
     }
@@ -850,7 +854,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
                 return null;
             }
             @Override protected void done() {
-                cleanButton.setEnabled(true);
+                setBusy(null);
                 try {
                     get();
                     currentMeta = ProjectMetadata.createNew();
@@ -863,9 +867,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
                             "Corestra project data was removed. UI preferences outside project data were preserved.",
                             "Project Data Cleaned", JOptionPane.INFORMATION_MESSAGE);
                 } catch (Exception exception) {
-                    Throwable cause = exception instanceof java.util.concurrent.ExecutionException e && e.getCause() != null
-                            ? e.getCause() : exception;
-                    showError("Cleanup failed: " + cause.getMessage());
+                    showError("Cleanup failed: " + reason(exception));
                     refreshProjectDataUsage();
                 }
             }
@@ -908,28 +910,96 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
     }
 
     private void exportProject() {
-        long now = System.currentTimeMillis();
-        currentMeta = currentMeta.withUpdatedAtEpochMillis(now);
-        metadataRepo.save(currentMeta);
-        refreshTimestamps();
-
-        currentSettings = settingsRepo.load();
-        ProjectDocument doc = currentDocument();
-        String json;
-        try {
-            json = projectSerializer.serializeProject(doc);
-        } catch (IllegalArgumentException e) {
-            showError("Serialization failed: " + e.getMessage());
-            return;
-        }
-
-        JFileChooser chooser = jsonChooser(JFileChooser.SAVE_DIALOG);
         String defaultName = currentMeta.name().isBlank() ? "corestra-project"
                 : currentMeta.name().replaceAll("[^a-zA-Z0-9._-]", "-");
-        chooser.setSelectedFile(new File(defaultName + ".json"));
-        if (chooser.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) return;
+        export(defaultName + ".json", () -> {
+            currentMeta = currentMeta.withUpdatedAtEpochMillis(System.currentTimeMillis());
+            metadataRepo.save(currentMeta);
+            refreshTimestamps();
+            currentSettings = settingsRepo.load();
+            ProjectDocument doc = currentDocument();
+            return () -> projectSerializer.serializeProject(doc);
+        }, "Project exported successfully. Secrets are included.");
+    }
 
-        writeFile(chooser.getSelectedFile(), json, "Project exported successfully. Secrets are included.");
+    /** Asks for the file, takes what to write on the EDT ({@code capture}), then builds the text and writes it off it. */
+    private void export(String defaultName, java.util.function.Supplier<Callable<String>> capture, String successMessage) {
+        if (refusedWhileBusy()) return;
+        JFileChooser chooser = jsonChooser(JFileChooser.SAVE_DIALOG);
+        chooser.setSelectedFile(new File(defaultName));
+        if (chooser.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) return;
+        exportTo(chooser.getSelectedFile(), capture.get(), successMessage);
+    }
+
+    void exportTo(File file, Callable<String> text, String successMessage) {
+        transfer("Exporting " + file.getName() + "…", "Export failed: ", () -> {
+            writeAtomically(file.toPath(), text.call());
+            return null;
+        }, done -> MessageDialogs.showMessageDialog(this, successMessage, "Done", JOptionPane.INFORMATION_MESSAGE));
+    }
+
+    // ── One transfer at a time, off the EDT ───────────────────────────────────
+
+    private List<StyledButton> transferButtons = List.of();
+    private final JLabel transferStatus = new JLabel(" ");
+    private String busy;
+    private String usageText = " ";
+    private boolean undoAvailable;
+
+    /** {@code doing} = what runs now (imports, exports, undo and cleanup wait for each other), null = nothing. */
+    private void setBusy(String doing) {
+        busy = doing;
+        transferStatus.setText(doing == null ? " " : doing);
+        storageUsageLabel.setText(doing == null ? usageText : doing);
+        String reason = doing == null ? null : "Wait: " + doing;
+        for (StyledButton button : transferButtons) {
+            button.setEnabled(doing == null);
+            button.setToolTipText(Tooltips.text(reason));
+        }
+        undoImportBtn.setEnabled(doing == null && undoAvailable);
+        undoImportBtn.setToolTipText(Tooltips.text(reason));
+        cleanButton.setEnabled(doing == null);
+        cleanButton.setToolTipText(Tooltips.text(doing == null ? CLEAN_HINT : reason));
+    }
+
+    private boolean refusedWhileBusy() {
+        if (busy != null) showError("Wait for this to finish first: " + busy);
+        return busy != null;
+    }
+
+    /** Runs {@code work} off the EDT, then {@code then} on it; an error is shown as {@code failed} + its reason. */
+    private <T> void transfer(String doing, String failed, Callable<T> work, java.util.function.Consumer<T> then) {
+        setBusy(doing);
+        new javax.swing.SwingWorker<T, Void>() {
+            @Override protected T doInBackground() throws Exception {
+                return work.call();
+            }
+
+            @Override protected void done() {
+                if (closed) return;
+                setBusy(null);
+                refreshRecovered(); // size and undo point as the work left them
+                T result;
+                try {
+                    result = get();
+                } catch (Exception exception) {
+                    showError(failed + reason(exception));
+                    return;
+                }
+                then.accept(result);
+            }
+        }.execute();
+    }
+
+    /** Why a background task failed, in words. */
+    static String reason(Exception failure) {
+        Throwable cause = failure instanceof java.util.concurrent.ExecutionException && failure.getCause() != null
+                ? failure.getCause() : failure;
+        String message = cause.getMessage();
+        // The message of an Error or a file exception is only a detail ("Java heap space", a path).
+        return message == null || message.isBlank() ? cause.getClass().getSimpleName()
+                : cause instanceof Error || cause instanceof java.nio.file.FileSystemException
+                ? cause.getClass().getSimpleName() + ": " + message : message;
     }
 
     // ── Import ────────────────────────────────────────────────────────────────
@@ -969,7 +1039,42 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
                 }
             }
         }
+
+        /** One EDT event: the writes tell Swing listeners, and no user action can come between check and write. */
+        @Override public void inOneStep(Runnable check, Runnable write) {
+            try {
+                javax.swing.SwingUtilities.invokeAndWait(() -> {
+                    if (closed) throw new IllegalStateException("Corestra was unloaded, so nothing was written.");
+                    manualIdleCheck.run(); // a run may have started since the import was prepared
+                    check.run();
+                    List<FlowDefinition> manualBefore = manualFlows();
+                    try {
+                        write.run();
+                    } finally {
+                        showImported(manualBefore);
+                    }
+                });
+            } catch (java.lang.reflect.InvocationTargetException failed) {
+                if (failed.getCause() instanceof Error error) throw error;
+                throw (RuntimeException) failed.getCause();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("Stopped while waiting to write; check the data before going on.", interrupted);
+            }
+        }
     };
+
+    /** A view that cannot refresh must not make written data look like a failed import. */
+    private void showImported(List<FlowDefinition> manualBefore) {
+        try {
+            afterImportWrite(manualBefore);
+        } catch (RuntimeException failed) {
+            CorestraLog.error(CorestraLog.Area.STORAGE, "Project import", "A view could not show the new data",
+                    CorestraLog.describe(failed));
+            javax.swing.SwingUtilities.invokeLater(() -> showError("A view could not show the new data: " + reason(failed)
+                    + "\nReload Corestra to see it."));
+        }
+    }
 
     private void importProject() {
         importFile("Import Project");
@@ -981,66 +1086,75 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
     }
 
     private void importFile(String title) {
-        if (!idle()) return;
+        if (refusedWhileBusy() || !idle()) return;
         JFileChooser chooser = jsonChooser(JFileChooser.OPEN_DIALOG);
         if (chooser.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return;
-        String json = readFile(chooser.getSelectedFile());
-        if (json == null) return;
-        ProjectSerializer.ParsedProject parsed;
-        try {
-            parsed = projectSerializer.readProject(json);
-        } catch (IllegalArgumentException e) {
-            showError("Invalid file: " + e.getMessage());
-            return;
-        }
-        if (parsed.present().isEmpty()) {
-            showError("The file holds no Corestra data.");
-            return;
-        }
-        previewAndApply(title, chooser.getSelectedFile().getName(), parsed);
+        importFrom(title, chooser.getSelectedFile());
     }
 
-    /** Shows the import preview for {@code parsed}; on OK, snapshots the sections it changes and writes them. */
-    private void previewAndApply(String title, String origin, ProjectSerializer.ParsedProject parsed) {
+    void importFrom(String title, File file) {
+        preview(title, file.getName(), () -> {
+            String json;
+            try {
+                json = Files.readString(file.toPath(), StandardCharsets.UTF_8);
+            } catch (java.nio.charset.CharacterCodingException notText) {
+                throw new IllegalStateException("The file is not UTF-8 text");
+            }
+            ProjectSerializer.ParsedProject parsed = projectSerializer.readProject(json);
+            if (parsed.present().isEmpty()) throw new IllegalStateException("The file holds no Corestra data");
+            return parsed;
+        });
+    }
+
+    /** What the preview dialog opens with. */
+    private record Prepared(ProjectSerializer.ParsedProject parsed, ProjectImportService.Plan first,
+                            java.util.Optional<ProjectImportService.UndoPoint> olderUndo) { }
+
+    /** Reads the data, shows the import preview; on OK, snapshots the sections it changes and writes them. */
+    private void preview(String title, String origin, Callable<ProjectSerializer.ParsedProject> read) {
+        if (refusedWhileBusy()) return;
         ProjectDocument local = currentDocument();
-        ImportPreviewPanel preview = new ImportPreviewPanel(origin, parsed,
-                modes -> importService.plan(parsed, local, modes), importService.lastImport(undoStore)
-                .map(point -> DATE_FORMAT.format(new Date(point.atMillis()))).orElse(null));
+        transfer("Reading " + origin + "…", "Nothing was imported from " + origin + ". ", () -> {
+            ProjectSerializer.ParsedProject parsed = read.call();
+            ProjectImportService.Plan first;
+            try {
+                first = importService.plan(parsed, local, Map.of());
+            } catch (RuntimeException shownInThePreview) {
+                first = null; // the preview computes it again and says why it fails; other choices may work
+            }
+            return new Prepared(parsed, first, importService.lastImport(undoStore));
+        }, prepared -> previewAndApply(title, origin, local, prepared));
+    }
+
+    private void previewAndApply(String title, String origin, ProjectDocument local, Prepared prepared) {
+        ImportPreviewPanel preview = new ImportPreviewPanel(origin, prepared.parsed(),
+                modes -> importService.plan(prepared.parsed(), local, modes), prepared.first(),
+                prepared.olderUndo().map(point -> DATE_FORMAT.format(new Date(point.atMillis()))).orElse(null));
         if (!FormDialogs.showForm(this, preview, title, "import.preview")) return;
         ProjectImportService.Plan plan = preview.plan();
-        if (plan == null) {
-            showError("Nothing was imported: the preview could not compute this import.");
-            return;
-        }
         if (plan.changed().isEmpty() || !idle()) return;
-        List<FlowDefinition> manualBefore = manualFlows();
-        try {
-            importService.apply(plan, workspace, undoStore);
-        } catch (RuntimeException failed) {
-            showError(failed.getMessage());
-        } finally {
-            afterImportWrite(manualBefore);
-        }
+        transfer("Importing " + origin + "…", "", () -> {
+            importService.apply(prepared.parsed(), plan, workspace, undoStore);
+            return null;
+        }, done -> transferStatus.setText("Imported " + origin + "."));
     }
 
     private void undoImport() {
-        var point = importService.lastImport(undoStore);
-        if (point.isEmpty() || !idle()) {
-            refreshRecovered();
-            return;
-        }
-        String sections = String.join(", ", point.get().sections().stream().map(ProjectSection::label).toList());
-        if (MessageDialogs.showConfirmDialog(this, "Put back " + sections + " as they were before the import of "
-                        + DATE_FORMAT.format(new Date(point.get().atMillis())) + "? Changes made since then in those sections are lost.",
-                "Undo last import", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.OK_OPTION) return;
-        List<FlowDefinition> manualBefore = manualFlows();
-        try {
-            importService.undo(workspace, undoStore);
-        } catch (RuntimeException failed) {
-            showError(failed.getMessage());
-        } finally {
-            afterImportWrite(manualBefore);
-        }
+        if (refusedWhileBusy() || !idle()) return;
+        transfer("Reading the copy kept before the last import…", "", () -> importService.lastImport(undoStore), point -> {
+            if (point.isEmpty()) {
+                showError("There is no import to undo.");
+                return;
+            }
+            String sections = String.join(", ", point.get().sections().stream().map(ProjectSection::label).toList());
+            if (MessageDialogs.showConfirmDialog(this, "Put back " + sections + " as they were before the import of "
+                            + DATE_FORMAT.format(new Date(point.get().atMillis())) + "? Changes made since then in those sections are lost.",
+                    "Undo last import", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.OK_OPTION) return;
+            transfer("Putting back " + sections + "…", "", () -> {
+                importService.undo(workspace, undoStore);
+                return null;
+            }, done -> transferStatus.setText("Put back " + sections + "."));
+        });
     }
 
     /** Import and Undo refuse while an Access plan or a Manual Testing send runs. */
@@ -1066,7 +1180,8 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
     }
 
     private void showUndo(java.util.Optional<ProjectImportService.UndoPoint> point) {
-        undoImportBtn.setEnabled(point.isPresent());
+        undoAvailable = point.isPresent();
+        undoImportBtn.setEnabled(busy == null && undoAvailable);
         undoImportLabel.setText(point.map(p -> "Import of " + DATE_FORMAT.format(new Date(p.atMillis())) + ": "
                 + String.join(", ", p.sections().stream().map(ProjectSection::label).toList())).orElse("No import to undo"));
     }
@@ -1074,6 +1189,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
     // ── Export flows ──────────────────────────────────────────────────────────
 
     private void exportFlows() {
+        if (refusedWhileBusy()) return;
         List<FlowDefinition> all = controller.flows();
         if (all.isEmpty()) {
             MessageDialogs.showMessageDialog(this, "No flows to export.", "Export Flow(s)", JOptionPane.INFORMATION_MESSAGE);
@@ -1083,34 +1199,20 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
         List<FlowDefinition> selected = showFlowSelectDialog(all);
         if (selected == null || selected.isEmpty()) return;
 
-        String json;
-        try {
-            json = projectSerializer.serializeFlows(selected);
-        } catch (IllegalArgumentException e) {
-            showError("Serialization failed: " + e.getMessage());
-            return;
-        }
-
-        JFileChooser chooser = jsonChooser(JFileChooser.SAVE_DIALOG);
-        chooser.setSelectedFile(new File("flows-export.json"));
-        if (chooser.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) return;
-
-        writeFile(chooser.getSelectedFile(), json, selected.size() + " flow(s) exported.");
+        export("flows-export.json", () -> () -> projectSerializer.serializeFlows(selected), selected.size() + " flow(s) exported.");
     }
 
     // ── Multi-select dialog ───────────────────────────────────────────────────
 
     private List<FlowDefinition> showFlowSelectDialog(List<FlowDefinition> flows) {
-        JList<String> list = new JList<>(flowLabels(flows).toArray(String[]::new));
-        list.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
-        list.setSelectionInterval(0, flows.size() - 1);
-        list.setVisibleRowCount(Math.min(12, Math.max(4, flows.size())));
-
-        if (!FormDialogs.showForm(this, new JScrollPane(list), "Select Flows to Export")) return null;
-
-        List<FlowDefinition> selected = new ArrayList<>();
-        for (int idx : list.getSelectedIndices()) selected.add(flows.get(idx));
-        return selected;
+        List<String> labels = flowLabels(flows);
+        List<Integer> every = java.util.stream.IntStream.range(0, flows.size()).boxed().toList();
+        JPanel form = new JPanel(new BorderLayout());
+        CheckList<Integer> list = new CheckList<>(every, every, labels::get,
+                ticked -> FormDialogs.blockOk(form, ticked.isEmpty() ? "Tick at least one flow" : null));
+        form.add(list);
+        if (!FormDialogs.showForm(this, FormDialogs.pickOnly(form), "Select Flows to Export")) return null;
+        return list.ticked().stream().map(flows::get).toList();
     }
 
     /**
@@ -1142,15 +1244,6 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
         return chooser;
     }
 
-    private void writeFile(File file, String content, String successMessage) {
-        try {
-            writeAtomically(file.toPath(), content);
-            MessageDialogs.showMessageDialog(this, successMessage, "Done", JOptionPane.INFORMATION_MESSAGE);
-        } catch (IOException e) {
-            showError("Write failed: " + e.getMessage());
-        }
-    }
-
     /** Writes a sibling temp file, then moves it over {@code target}: a failed write never leaves half a file. */
     static void writeAtomically(java.nio.file.Path target, String content) throws IOException {
         java.nio.file.Path absolute = target.toAbsolutePath();
@@ -1165,15 +1258,6 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
             }
         } finally {
             Files.deleteIfExists(temp);
-        }
-    }
-
-    private String readFile(File file) {
-        try {
-            return Files.readString(file.toPath(), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            showError("Could not read file: " + e.getMessage());
-            return null;
         }
     }
 

@@ -1,6 +1,7 @@
 package dev.nquangit.corestra.ui.access;
 
 import dev.nquangit.corestra.ui.component.Tooltips;
+import dev.nquangit.corestra.ui.component.UndoSlot;
 import burp.api.montoya.MontoyaApi;
 import dev.nquangit.corestra.access.importer.ImportError;
 import dev.nquangit.corestra.access.importer.ImportFormat;
@@ -35,7 +36,6 @@ import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
-import javax.swing.JComponent;
 import javax.swing.JFileChooser;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
@@ -66,6 +66,7 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
     private final AccessUiController controller;
     private final MontoyaApi api;
     private final DefaultTableModel tableModel;
+    private final UndoSlot removed = new UndoSlot();
     private final JTable table;
     private final JTextArea original = textArea();
     private final JTextArea rendered = textArea();
@@ -125,6 +126,7 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
                 .item("Disable", () -> setSelectedEnabled(false))
                 .item("Create owner-vs-others Matrix rows…", this::createOwnerVsOthersRows).group(dev.nquangit.corestra.ui.component.MenuGroup.SUGGEST)
                 .remove("Delete", this::deleteSelectedTemplates)
+                .undo(removed)
                 .clearAll("templates", this::deleteAllTemplates)
                 .install();
 
@@ -283,27 +285,7 @@ final class TemplatesPanel extends JPanel implements AccessTabPanel {
     }
 
     private void deleteSelectedTemplates() {
-        List<AccessRequestTemplate> selected = selectedTemplates();
-        if (selected.isEmpty()) {
-            return;
-        }
-        String message = selected.size() == 1
-                ? "Delete template \"" + selected.getFirst().name() + "\"?"
-                : "Delete " + selected.size() + " templates?";
-        int result = MessageDialogs.showConfirmDialog(
-                this,
-                message,
-                "Delete Template",
-                JOptionPane.OK_CANCEL_OPTION,
-                JOptionPane.WARNING_MESSAGE);
-        if (result == JOptionPane.OK_OPTION) {
-            try {
-                selected.forEach(template -> controller.deleteTemplate(template.id()));
-            } catch (RuntimeException exception) {
-                MessageDialogs.showMessageDialog(this, exception.getMessage(), "Delete Template", JOptionPane.ERROR_MESSAGE);
-            }
-            refresh();
-        }
+        Deletions.delete(table, ID_COLUMN, removed, controller, selectedTemplates(), this::refresh);
     }
 
     /** Clear all: deletes every template like Delete does, skipping refused ones. */

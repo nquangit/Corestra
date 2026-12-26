@@ -187,7 +187,7 @@ class ManualTestingPanelTest {
             assertNull(findNamed(panel,"manualSave"));
             try{
                 var steps=field("steps",dev.nquangit.corestra.ui.flowise.StepListPanel.class);
-                Method row=steps.getClass().getDeclaredMethod("buildRowContextMenu",FlowStep.class);row.setAccessible(true);
+                Method row=steps.getClass().getDeclaredMethod("rowMenu",FlowStep.class);row.setAccessible(true);
                 var labels=menuLabels((JPopupMenu)row.invoke(steps,manual.selectedStep()));
                 assertEquals("Add request",labels.getFirst());assertTrue(labels.contains("Promote to Access Testing…"),labels.toString());
                 Method empty=steps.getClass().getDeclaredMethod("emptyAreaMenu");empty.setAccessible(true);
