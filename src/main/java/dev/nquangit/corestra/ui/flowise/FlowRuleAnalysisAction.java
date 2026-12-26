@@ -66,7 +66,7 @@ public final class FlowRuleAnalysisAction {
                 }
                 includeConflicts = choice == 1;
             }
-            apply(parent, controller, flow, plan, includeConflicts, -1, finish);
+            apply(parent, controller, flow, plan, includeConflicts, -1, finish, "");
         });
     }
 
@@ -81,17 +81,17 @@ public final class FlowRuleAnalysisAction {
      */
     public static void autoApply(Component parent, FlowWorkspaceController controller, String flowId,
                                  List<String> newStepIds) {
-        autoApply(parent, controller, flowId, newStepIds, (before, after) -> after);
+        autoApply(parent, controller, flowId, newStepIds, (before, after) -> after, "");
     }
 
-    /** {@link #autoApply(Component, FlowWorkspaceController, String, List)} with a post-apply {@code finish}. */
+    /** {@link #autoApply(Component, FlowWorkspaceController, String, List)} with a post-apply {@code finish} and a {@code note} added to the summary (may be empty). */
     public static void autoApply(Component parent, FlowWorkspaceController controller, String flowId,
-                                 List<String> newStepIds, BinaryOperator<FlowDefinition> finish) {
+                                 List<String> newStepIds, BinaryOperator<FlowDefinition> finish, String note) {
         FlowDefinition flow = current(controller, flowId);
         if (flow == null || newStepIds.isEmpty()) {
             return;
         }
-        analyze(parent, flow, newStepIds, plan -> apply(parent, controller, flow, plan, false, newStepIds.size(), finish));
+        analyze(parent, flow, newStepIds, plan -> apply(parent, controller, flow, plan, false, newStepIds.size(), finish, note));
     }
 
     private static void analyze(Component parent, FlowDefinition flow, List<String> stepIds,
@@ -120,7 +120,7 @@ public final class FlowRuleAnalysisAction {
 
     private static void apply(Component parent, FlowWorkspaceController controller, FlowDefinition analysed,
                               FlowRuleAutoApplier.Plan plan, boolean includeConflicts, int stepsAdded,
-                              BinaryOperator<FlowDefinition> finish) {
+                              BinaryOperator<FlowDefinition> finish, String note) {
         // Apply to the flow as it is now; the applier re-checks slots and variables against it.
         FlowDefinition flow = current(controller, analysed.id());
         if (flow == null) {
@@ -130,7 +130,7 @@ public final class FlowRuleAnalysisAction {
         if (result.extractRules() + result.injectRules() > 0) {
             controller.updateFlow(finish.apply(flow, result.flow()));
         }
-        MessageDialogs.showMessageDialog(parent, summary(stepsAdded, result, plan), TITLE,
+        MessageDialogs.showMessageDialog(parent, summary(stepsAdded, result, plan) + (note.isEmpty() ? "" : "\n\n" + note), TITLE,
                 JOptionPane.INFORMATION_MESSAGE);
     }
 

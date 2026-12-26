@@ -171,14 +171,19 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
 
         if (accessController != null) {
             JMenuItem addToTemplates = new JMenuItem("Add to Access Templates");
-            addToTemplates.addActionListener(e -> addToAccessTemplates(pairs));
+            addToTemplates.addActionListener(e -> sender.inSentOrder(pairs, this::addToAccessTemplates));
             root.add(addToTemplates);
             if (actorTests != null) {
                 JMenuItem testAs = new JMenuItem(dev.nquangit.corestra.ui.access.ActorTestShortcut.TITLE);
                 testAs.setToolTipText(Tooltips.text("Owner vs others: Matrix rows for the actors you pick, run now,"
                         + " results in a drawer in Access Testing"));
-                testAs.addActionListener(e -> actorTests.testCaptured(pairs.stream()
-                        .map(pair -> CaptureRequestIntoFlowAction.toTemplate(pair.request())).toList(), anchor));
+                testAs.addActionListener(e -> sender.inSentOrder(pairs, order -> {
+                    if (!order.note().isEmpty()) {
+                        Toast.warn(anchor, order.note());
+                    }
+                    actorTests.testCaptured(order.pairs().stream()
+                            .map(pair -> CaptureRequestIntoFlowAction.toTemplate(pair.request())).toList(), anchor);
+                }));
                 root.add(testAs);
             }
             var webSockets = webSocketActors;
@@ -400,9 +405,9 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
         return menu;
     }
 
-    private void addToAccessTemplates(List<HttpRequestResponse> pairs) {
+    private void addToAccessTemplates(SentOrder order) {
         int created = 0;
-        for (HttpRequestResponse pair : pairs) {
+        for (HttpRequestResponse pair : order.pairs()) {
             StoredRequestTemplate request = CaptureRequestIntoFlowAction.toTemplate(pair.request());
             AccessRequestTemplate template = accessController.saveCapturedRequestTemplate(
                     request.method() + " " + request.pathAndQuery(),
@@ -414,7 +419,8 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
         }
         MessageDialogs.showMessageDialog(
                 null,
-                "Created " + created + " disabled Access Template" + (created == 1 ? "." : "s."),
+                "Created " + created + " disabled Access Template" + (created == 1 ? "." : "s.")
+                        + (order.note().isEmpty() ? "" : "\n\n" + order.note()),
                 "Corestra Access Templates",
                 JOptionPane.INFORMATION_MESSAGE);
     }

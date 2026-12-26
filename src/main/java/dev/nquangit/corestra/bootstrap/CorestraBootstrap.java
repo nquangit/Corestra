@@ -602,7 +602,7 @@ public final class CorestraBootstrap {
         // Hotkeys + context menu share one send path; hotkeys live in Burp preferences (all projects).
         var flowSender = new dev.nquangit.corestra.actions.FlowSender(controller, manualController,
                 manualPanel::assertIdle, rootPanel::showManualTesting, () -> settingsRepo.load().manualFlowGroups(),
-                groups -> settingsRepo.save(settingsRepo.load().withManualFlowGroups(groups)));
+                groups -> settingsRepo.save(settingsRepo.load().withManualFlowGroups(groups)), () -> api.proxy().history());
         java.util.function.Supplier<java.util.List<dev.nquangit.corestra.session.SessionHeaderChoice>> sessionHeaders =
                 () -> dev.nquangit.corestra.session.SessionHeaderChoices.from(
                         settingsRepo.load().sessionSelection(), sessionManager.profilesAnonymousLast());
