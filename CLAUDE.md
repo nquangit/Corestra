@@ -539,11 +539,13 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
 
 - `FlowWorkspaceController` owns active flow / selected step / results; publish via its listeners. `addSelectionVeto` checks run
   before `setActiveFlow`/`setSelectedStep`/`selectFlowSettings` (both return false when refused; the inline rule editor asks there).
+  Open a flow at a step with `setActiveFlow(flow, step)` (asks once; an answer of Save changes the flow, so it is read again afterwards).
   It stores first, then changes memory, then notifies (one failing listener does not stop the others). A refused save logs, shows a toast
   and throws `IllegalStateException`: editors catch it and stay open, switches go back to the stored value.
   Several flows or steps go in one save (`addFlows`, `CaptureRequestIntoFlowAction.captureAll`), never one save per item.
 - `FlowTabsPanel` rebuilds only when `shown(layout)` changes and `StepListPanel` replaces only changed rows: anything new painted on a tab
-  or a row must be added to `shown` / `rowChanged`. Tab and group menus are built when opened. Tab colour = a dot, group = a line along the
+  or a row must be added to `shown` / `rowChanged`. The list follows the running step until the user scrolls it away.
+  Tab and group menus are built when opened. Tab colour = a dot, group = a line along the
   top (no fills). Tab menu "Copy as Mermaid diagram" = `FlowMermaid.of` (sequence diagram: enabled steps, names of values, never values).
 - Value lanes (Flowise step list only: Manual requests read `{{var}}` in their text, which the graph does not see; `ui.flowise`): `ValueGraph.of(flow)` (pure, effective inject
   rules with their transform arguments, target rules, variables of If/Then conditions; the engine's own rule: last enabled
@@ -551,6 +553,8 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   rule are matched by `ValueCorrelationService` on its own single thread 250 ms after the selection rests, only while showing; `suggest` throws `CancellationException` when interrupted) → `ValueLanes` (row header of the step list:
   solid = rule, dashed = match without a rule, amber ring = nothing in the flow sets it; click goes to the step) + `stepValueTag` on linked rows
   ("gives token" / "uses token +1", in place of the E/I badges). Inject pill "from step N" and menu "Go to step N · name" come from the same graph.
+- Number spinners: `ui.component.NumberField.keepsTyped(spinner)` once, `commit(spinner, name)`/`read` on save: Swing's own reads "30s" as 30 and
+  drops a refused text on focus loss. An `UndoSlot` action ends open cells before it moves rows.
 - **State rules**: a form writes only what the user changed, on top of the record stored now; store first, then move the baseline.
   Session Handler saves only on Save/Ctrl+S (`SaveBar`, `UnsavedChanges`; live traffic keeps the saved version): one named `FormField` per form
   part (a new field needs one in `formFields` and its line in `save`), `problems()` checks edited parts only, `showStored` refreshes the parts not
