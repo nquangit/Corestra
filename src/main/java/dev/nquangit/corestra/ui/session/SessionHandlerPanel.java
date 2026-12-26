@@ -192,6 +192,11 @@ public final class SessionHandlerPanel extends JPanel {
     private JPanel extractionTab;
     private final StatusPill statePill = new StatusPill("no session", UiPalette.Tone.MUTED);
     private String statusText = " ";
+    /** The profile an action runs for and what the pill says meanwhile; blank when none does. */
+    private String runningProfileId = "";
+    private String runningText = "";
+    /** While shown: minutes left and retry countdowns pass, and a user or provider may be switched off elsewhere. */
+    private final javax.swing.Timer pillClock = new javax.swing.Timer(5_000, event -> refreshPills());
     private final JPanel injectionCards = new JPanel(new CardLayout());
     private final JPanel extractionCards = new JPanel(new CardLayout());
     private final List<WrappedText> linkedRuleNotes = new ArrayList<>();
@@ -377,8 +382,9 @@ public final class SessionHandlerPanel extends JPanel {
         actionsButton.addActionListener(event -> showActionMenu(actionsButton, 0, actionsButton.getHeight()));
         actionsButton.setToolTipText("Login, refresh, validate, keep-alive or expire this session on demand.");
         statePill.setToolTipText("State of the selected profile's session; results of actions appear as toasts");
-        statePill.addHierarchyListener(event -> { // the user or provider may have been switched off on another tab
-            if ((event.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0 && statePill.isShowing()) updateStatePill(null);
+        statePill.addHierarchyListener(event -> {
+            if ((event.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) == 0) return;
+            if (statePill.isShowing()) { refreshPills(); pillClock.start(); } else pillClock.stop();
         });
 
         JPanel actions = new JPanel();
@@ -1378,9 +1384,8 @@ public final class SessionHandlerPanel extends JPanel {
         if (event != null && (event.type() == SessionProfileChangeType.BINDING_CHANGED
                 || event.type() == SessionProfileChangeType.HEALTH_CHANGED)) {
             SwingUtilities.invokeLater(() -> {
-                profileList.repaint();
+                refreshPills();
                 updateBindStrip();
-                updateStatePill(null);
             });
             return;
         }
@@ -1411,7 +1416,7 @@ public final class SessionHandlerPanel extends JPanel {
         } finally {
             refreshing = false;
         }
-        updateStatePill(null);
+        updateStatePill();
     }
 
     private void scheduleSelectedStateRefresh(String profileId) {
@@ -1590,17 +1595,22 @@ public final class SessionHandlerPanel extends JPanel {
     }
 
     /** The state pill: running, or the loaded profile's session validity. */
-    private void updateStatePill(String running) {
-        if (running != null) {
-            statePill.setText(running);
+    private void updateStatePill() {
+        SessionProfile shown = profileList.getSelectedValue();
+        if (shown != null && shown.id().equals(runningProfileId)) {
+            statePill.setText(runningText);
             statePill.setTone(UiPalette.Tone.INFO);
             return;
         }
-        SessionProfile shown = profileList.getSelectedValue();
         SessionQuickPanel.Status status = shown == null ? new SessionQuickPanel.Status("no session", UiPalette.Tone.MUTED)
                 : SessionQuickPanel.status(sessionManager, shown, System.currentTimeMillis()); // the same words as the Sessions view
         statePill.setText(status.text());
         statePill.setTone(status.tone());
+    }
+
+    private void refreshPills() {
+        profileList.repaint();
+        updateStatePill();
     }
 
     private void refreshFlowOptions(String selectedFlowId) {
@@ -1769,7 +1779,7 @@ public final class SessionHandlerPanel extends JPanel {
                 + " refresh or live extract overwrites edited values."
                 : "The next login or extraction overwrites edited values.");
         undoButton.setEnabled(undoSnapshot != null && profile.id().equals(undoProfileId));
-        updateStatePill(null);
+        updateStatePill();
     }
 
     static String formatStateUpdatedAt(long epochMillis) {
@@ -1892,7 +1902,7 @@ public final class SessionHandlerPanel extends JPanel {
             sessionManager.saveProfile(saved);
             updateProfileListElement(saved);
             updateBindStrip(); // the list update above fires no selection event, so the strip would keep the old mode
-            updateStatePill(null);
+            updateStatePill();
             setStatus(saved.linkedMode() ? "Saved" : AuthProviderFlowAnalyzer
                     .liveResendRisk(saved.authConfig().retryPolicy(), saved.authConfig().liveResend())
                     .map(risk -> "Saved. Warning: " + risk).orElse("Saved"));
@@ -2084,7 +2094,9 @@ public final class SessionHandlerPanel extends JPanel {
         runAuthButton.setEnabled(false);
         actionsButton.setEnabled(false);
         setStatus(action.label() + " is running...");
-        updateStatePill(action.label() + " running…");
+        runningProfileId = profile.id();
+        runningText = action.label() + " running…";
+        updateStatePill();
         new SwingWorker<SessionAuthenticationResult, Void>() {
             @Override
             protected SessionAuthenticationResult doInBackground() {
@@ -2109,7 +2121,8 @@ public final class SessionHandlerPanel extends JPanel {
                 } finally {
                     runAuthButton.setEnabled(true);
                     actionsButton.setEnabled(true);
-                    updateStatePill(null);
+                    runningProfileId = "";
+                    updateStatePill();
                 }
             }
         }.execute();

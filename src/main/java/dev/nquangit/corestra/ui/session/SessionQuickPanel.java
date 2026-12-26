@@ -295,7 +295,7 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
 
     /** A rebuild would close an open bind list: wait until it is closed. */
     private void refreshIfIdle() {
-        if (rowsById.values().stream().anyMatch(row -> row.bind.isPopupVisible())) refreshSoon.restart();
+        if (rowsById.values().stream().anyMatch(Row::inUse)) refreshSoon.restart();
         else refresh();
     }
 
@@ -390,8 +390,9 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
         boolean on = sessions.effectivelyEnabled(profile);
         Status status = status(profile, on, sessions.stateSnapshot(profile.id()), now);
         if (profile.idleLinked() || !on) return status;
-        // Bound: its requests are sent as the target, whoever its own user is.
-        if (sessions.boundTarget(profile.id()).isEmpty() && !sessions.offProblem(profile).isEmpty()) return USER_OFF;
+        Optional<SessionProfile> target = sessions.boundTarget(profile.id());
+        if (target.isPresent()) return status(sessions, target.get(), now); // its requests are sent as the target (one hop)
+        if (!sessions.offProblem(profile).isEmpty()) return USER_OFF;
         Optional<SessionHealth.Status> health = sessions.health(profile.id());
         if (health.isPresent()) return healthStatus(health.get(), now);
         if (status.tone() == UiPalette.Tone.MUTED) return status;
@@ -501,6 +502,7 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
 
             Status status = status(sessions, profile, now);
             Optional<SessionHealth.Status> health = status != USER_OFF && sessions.effectivelyEnabled(profile)
+                    && sessions.boundTarget(profile.id()).isEmpty() // the target's own row has Retry now
                     ? sessions.health(profile.id()) : Optional.empty();
             pill = new StatusPill(status.text(), status.tone());
             health.ifPresent(h -> pill.setToolTipText(Tooltips.text("Last problem: " + h.lastProblem())));
@@ -553,6 +555,12 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
             right.add(actions, BorderLayout.CENTER);
             right.add(edge, BorderLayout.EAST);
             add(right, BorderLayout.EAST);
+        }
+
+        /** Whether a rebuild now would close an open combo or swallow a click in progress. */
+        boolean inUse() {
+            return bind.isPopupVisible() || java.util.stream.Stream.of(actions, edge).flatMap(line -> java.util.Arrays.stream(line.getComponents()))
+                    .anyMatch(child -> child instanceof javax.swing.AbstractButton button && button.getModel().isPressed());
         }
 
         /** Children in one line that shrink to their minimum sizes instead of running over the edge. */

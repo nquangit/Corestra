@@ -627,6 +627,9 @@ class CorestraSessionHttpHandlerTest {
         assertEquals("/api?a=old&b=%7B%7Bruntime.uuid%7D%7D", handler.handleHttpRequestToBeSent(request(345, typed, List.of())).request().path());
         assertEquals(typed, handler.handleHttpRequestToBeSent(request(346, typed, List.of(), ToolType.REPEATER)).request().path());
 
+        String piped = "/api?a=%7B%7Bsession.accessToken|upper%7D%7D"; // browsers encode the braces, not ':' or '|' in a path
+        assertEquals("/api?a=OLD", handler.handleHttpRequestToBeSent(request(349, piped, List.of())).request().path());
+
         // An opening nothing closes, long enough to overflow the stack of a recursive pattern.
         String open = "/api?a=%7B%7B" + "a".repeat(200_000);
         assertEquals(open, handler.handleHttpRequestToBeSent(request(348, open, List.of())).request().path());

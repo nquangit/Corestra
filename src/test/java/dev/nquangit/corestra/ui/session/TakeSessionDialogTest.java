@@ -85,6 +85,8 @@ class TakeSessionDialogTest {
         var target = sessions.createLinkedProfile("b", "Bob", true).orElseThrow();
         sessions.bind(linked.id(), target.id());
         assertNotEquals(SessionQuickPanel.USER_OFF, SessionQuickPanel.status(sessions, linked, System.currentTimeMillis()), "sent as Bob");
+        access.saveAuthProvider(provider("other", "Other", false));
+        assertEquals(SessionQuickPanel.USER_OFF, SessionQuickPanel.status(sessions, linked, System.currentTimeMillis()), "Bob is off");
     }
 
     @Test
