@@ -2,7 +2,9 @@ package dev.nquangit.corestra.actions;
 
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import burp.api.montoya.http.message.HttpRequestResponse;
+import burp.api.montoya.proxy.ProxyHttpRequestResponse;
 import burp.api.montoya.ui.contextmenu.MessageEditorHttpRequestResponse;
+import dev.nquangit.corestra.diagnostics.CorestraLog;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowGroup;
 import dev.nquangit.corestra.flow.FlowGroups;
@@ -13,6 +15,7 @@ import dev.nquangit.corestra.ui.flowise.FlowRuleAnalysisAction;
 import dev.nquangit.corestra.ui.flowise.FlowWorkspaceController;
 
 import javax.swing.JOptionPane;
+import javax.swing.SwingWorker;
 import java.awt.Component;
 import java.util.ArrayList;
 import java.util.List;
@@ -32,6 +35,7 @@ public final class FlowSender {
     private final Runnable showManualTesting;
     private final java.util.function.Supplier<List<FlowGroup>> manualGroups;
     private final java.util.function.Consumer<List<FlowGroup>> saveManualGroups;
+    private final java.util.function.Supplier<List<ProxyHttpRequestResponse>> proxyHistory;
 
     /**
      * @param flowise Flowise workspace
@@ -41,16 +45,19 @@ public final class FlowSender {
      */
     public FlowSender(FlowWorkspaceController flowise, FlowWorkspaceController manual, Runnable manualGuard,
                       Runnable showManualTesting) {
-        this(flowise, manual, manualGuard, showManualTesting, List::of, groups -> { });
+        this(flowise, manual, manualGuard, showManualTesting, List::of, groups -> { }, List::of);
     }
 
     /**
      * @param manualGroups Manual Testing flow groups (labels "Group → Flow", new request groups)
      * @param saveManualGroups stores Manual Testing flow groups
+     * @param proxyHistory Burp's Proxy history, read off the EDT to find the order requests were sent in
      */
     public FlowSender(FlowWorkspaceController flowise, FlowWorkspaceController manual, Runnable manualGuard,
                       Runnable showManualTesting, java.util.function.Supplier<List<FlowGroup>> manualGroups,
-                      java.util.function.Consumer<List<FlowGroup>> saveManualGroups) {
+                      java.util.function.Consumer<List<FlowGroup>> saveManualGroups,
+                      java.util.function.Supplier<List<ProxyHttpRequestResponse>> proxyHistory) {
+        this.proxyHistory = Objects.requireNonNull(proxyHistory, "proxyHistory");
         this.manualGroups = Objects.requireNonNull(manualGroups, "manualGroups");
         this.saveManualGroups = Objects.requireNonNull(saveManualGroups, "saveManualGroups");
         this.flowise = Objects.requireNonNull(flowise, "flowise");
@@ -112,10 +119,14 @@ public final class FlowSender {
      * Sends every request into its own new Manual Testing flow (one step each), all in one new group named by the
      * user. Nothing is sent over the network; no rules are correlated across the flows.
      */
-    public void sendAsGroup(List<HttpRequestResponse> pairs, Component anchor) {
-        if (manual == null || pairs.isEmpty()) {
+    public void sendAsGroup(List<HttpRequestResponse> selected, Component anchor) {
+        if (manual == null || selected.isEmpty()) {
             return;
         }
+        inSentOrder(selected, order -> addAsGroup(order, anchor));
+    }
+
+    private void addAsGroup(SentOrder order, Component anchor) {
         try {
             manualGuard.run();
             String name = (String) MessageDialogs.showInputDialog(anchor, "Group name", "New manual group",
@@ -123,9 +134,12 @@ public final class FlowSender {
             if (name == null || name.isBlank()) {
                 return;
             }
-            List<String> ids = addAsGroup(name, pairs);
+            List<String> ids = addAsGroup(name, order.pairs());
             showManualTesting.run();
             Toast.show(anchor, "Corestra: added " + ids.size() + " manual flows in group " + name.strip());
+            if (!order.note().isEmpty()) {
+                Toast.warn(anchor, order.note());
+            }
         } catch (RuntimeException exception) {
             MessageDialogs.showMessageDialog(anchor, exception.getMessage(), "Corestra", JOptionPane.ERROR_MESSAGE);
         }
@@ -156,11 +170,51 @@ public final class FlowSender {
         return CaptureRequestIntoFlowAction.defaultName(pair.request());
     }
 
-    /** Appends the requests to flow {@code flowId} (a new, prompted one when null) and auto-correlates 2+ steps. */
-    public void send(FlowWorkspaceController target, String flowId, List<HttpRequestResponse> pairs, Component anchor) {
-        if (pairs.isEmpty()) {
+    /**
+     * Appends the requests, in the order they were sent, to flow {@code flowId} (a new, prompted one when null) and
+     * auto-correlates 2+ steps.
+     */
+    public void send(FlowWorkspaceController target, String flowId, List<HttpRequestResponse> selected, Component anchor) {
+        if (selected.isEmpty()) {
             return;
         }
+        inSentOrder(selected, order -> add(target, flowId, order, anchor));
+    }
+
+    /**
+     * Hands the selected requests to {@code next} on the EDT in the order they were sent. Proxy history is read off the
+     * EDT; {@link SentOrder#note()} must reach the user when that order is not known.
+     */
+    void inSentOrder(List<HttpRequestResponse> selected, java.util.function.Consumer<SentOrder> next) {
+        if (selected.size() < 2) {
+            next.accept(new SentOrder(selected, ""));
+            return;
+        }
+        new SwingWorker<SentOrder, Void>() {
+            @Override
+            protected SentOrder doInBackground() {
+                return SentOrder.of(selected, proxyHistory);
+            }
+
+            @Override
+            protected void done() {
+                SentOrder order;
+                try {
+                    order = get();
+                } catch (Exception failure) {
+                    Throwable cause = failure.getCause() == null ? failure : failure.getCause();
+                    order = new SentOrder(selected, "Proxy history could not be read (" + cause.getMessage() + ")");
+                }
+                if (!order.note().isEmpty()) {
+                    CorestraLog.warn(CorestraLog.Area.EXTENSION, "Add requests", order.note(), "");
+                }
+                next.accept(order);
+            }
+        }.execute();
+    }
+
+    private void add(FlowWorkspaceController target, String flowId, SentOrder order, Component anchor) {
+        List<HttpRequestResponse> pairs = order.pairs();
         boolean toManual = target == manual;
         String kind = toManual ? "Manual flow" : "Flowise flow";
         try {
@@ -193,7 +247,7 @@ public final class FlowSender {
             if (stepIds.size() >= 2) {
                 // Manual Testing shows applied inject rules as {{placeholders}} in the editor, so edits stay visible.
                 FlowRuleAnalysisAction.autoApply(null, target, id, stepIds, toManual
-                        ? new ManualFlowImporter()::inlineChangedInjectRules : (before, after) -> after);
+                        ? new ManualFlowImporter()::inlineChangedInjectRules : (before, after) -> after, order.note());
             }
         } catch (RuntimeException exception) {
             MessageDialogs.showMessageDialog(anchor, exception.getMessage(), "Corestra", JOptionPane.ERROR_MESSAGE);
@@ -210,8 +264,8 @@ public final class FlowSender {
     }
 
     /**
-     * The editor's request when present, else the selected entries that carry a request, in the order they were sent
-     * (Logger and Proxy history may list newest first); the selection order is kept when an entry has no timing data.
+     * The editor's request when present, else the selected entries that carry a request, as listed. Runs whenever the
+     * context menu opens, so the order they were sent in is looked up only once a destination is picked ({@link #inSentOrder}).
      */
     static List<HttpRequestResponse> collect(Optional<MessageEditorHttpRequestResponse> editor,
                                              List<HttpRequestResponse> selected) {
@@ -228,18 +282,8 @@ public final class FlowSender {
                     result.add(rr);
                 }
             }
-            if (result.stream().allMatch(rr -> sentAt(rr) != null)) result.sort(java.util.Comparator.comparing(FlowSender::sentAt));
         }
         return result;
-    }
-
-    private static java.time.ZonedDateTime sentAt(HttpRequestResponse pair) {
-        try {
-            return pair.timingData() == null ? null
-                    : pair.timingData().map(burp.api.montoya.http.handler.TimingData::timeRequestSent).orElse(null);
-        } catch (RuntimeException unavailable) {
-            return null; // some Burp tools build pairs without timing
-        }
     }
 
     private static String flowName(FlowWorkspaceController target, String id) {

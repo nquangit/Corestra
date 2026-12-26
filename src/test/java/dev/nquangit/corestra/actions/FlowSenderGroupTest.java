@@ -28,7 +28,7 @@ class FlowSenderGroupTest {
         return (T) Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, handler);
     }
 
-    private static FlowWorkspaceController controller() {
+    static FlowWorkspaceController controller() {
         Map<String, String> store = new HashMap<>();
         PersistedObject data = proxy(PersistedObject.class, (p, m, a) -> switch (m.getName()) {
             case "getString" -> store.get(a[0]);
@@ -50,7 +50,7 @@ class FlowSenderGroupTest {
         var flowise = controller(); var manual = controller();
         AtomicReference<List<FlowGroup>> groups = new AtomicReference<>(List.of(new FlowGroup("old", "Old", 0, false, List.of("x"))));
         List<List<FlowGroup>> saves = new ArrayList<>();
-        var sender = new FlowSender(flowise, manual, null, null, groups::get, g -> { saves.add(g); groups.set(g); });
+        var sender = new FlowSender(flowise, manual, null, null, groups::get, g -> { saves.add(g); groups.set(g); }, List::of);
 
         List<String> ids = sender.addAsGroup("  IDOR  ", List.of(pair("/a"), pair("/b")));
 
