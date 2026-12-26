@@ -23,9 +23,11 @@ import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JMenuItem;
+import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JTable;
 import javax.swing.JTextArea;
+import javax.swing.JTextField;
 import javax.swing.SwingWorker;
 import javax.swing.table.DefaultTableModel;
 import java.awt.BorderLayout;
@@ -100,9 +102,15 @@ final class RetestActions {
             Toast.info(button, "No results yet: run Matrix rows first.");
             return;
         }
-        String name = MessageDialogs.showInputDialog(button, "Baseline name (" + entries.size() + " rows with results)",
-                "Before fix " + TIME.format(Instant.now()));
-        if (name == null || name.isBlank()) return;
+        JTextField field = new JTextField("Before fix " + TIME.format(Instant.now()), 30);
+        String[] options = {"Save baseline", "Cancel"};
+        if (MessageDialogs.showOptionDialog(button, new Object[]{"Baseline name (" + entries.size() + " rows with results)", field},
+                "Save results as baseline", JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, options, options[0]) != 0) return;
+        String name = field.getText();
+        if (name.isBlank()) {
+            Toast.warn(button, "Baseline not saved: it needs a name");
+            return;
+        }
         RetestBaseline baseline = new RetestBaseline(UUID.randomUUID().toString(), name.strip(), System.currentTimeMillis(), entries);
         try {
             if (api == null) unsaved.add(baseline);

@@ -29,4 +29,20 @@ class ProportionalSplitPaneTest {
             assertEquals((2000 - split.getDividerSize()) * 0.3, split.getDividerLocation(), 2);
         });
     }
+
+    @Test void aSmallWindowKeepsTheSecondPartsMinimumButNotAsTheUsersRatio() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var split = new ProportionalSplitPane(JSplitPane.VERTICAL_SPLIT, new JPanel(), new JPanel(), 0.4).secondAtLeast(220);
+            split.setSize(800, 300); split.doLayout();
+            int extent = 300 - split.getDividerSize();
+            assertEquals(extent - 220, split.getDividerLocation(), 2);
+            var divider = ((javax.swing.plaf.basic.BasicSplitPaneUI) split.getUI()).getDivider();
+            for (int id : new int[]{MouseEvent.MOUSE_PRESSED, MouseEvent.MOUSE_RELEASED}) { // a click is no drag
+                divider.dispatchEvent(new MouseEvent(divider, id, 0, 0, 1, 1, 1, false, MouseEvent.BUTTON1));
+            }
+            assertEquals(0.4, split.ratio());
+            split.setSize(800, 1000); split.doLayout();
+            assertEquals((1000 - split.getDividerSize()) * 0.4, split.getDividerLocation(), 2);
+        });
+    }
 }
