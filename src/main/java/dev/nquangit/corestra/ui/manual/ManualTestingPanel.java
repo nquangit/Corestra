@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.manual;
 
+import dev.nquangit.corestra.http.WireText;
 import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.ChooserPopup;
@@ -795,7 +796,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     java.util.function.BiFunction<String, String, Optional<String>> fullValueEditor;
     /** Burp's raw editor over the UTF-8 bytes of {@code value}; read-only while a run uses the variables. */
     private Optional<String> editFullValue(MontoyaApi api, String key, String value) {
-        var bytes = burp.api.montoya.core.ByteArray.byteArray(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        var bytes = burp.api.montoya.core.ByteArray.byteArray(WireText.bytes(WireText.of(value)));
         var editor = running ? api.userInterface().createRawEditor(EditorOptions.READ_ONLY) : api.userInterface().createRawEditor();
         editor.setContents(bytes);
         JPanel form = new JPanel(new BorderLayout(0, 6));
@@ -803,7 +804,9 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         form.add(new WrappedText(running ? "Read-only while a run is active." : "OK saves your change to this actor's variable."), BorderLayout.SOUTH);
         form.setPreferredSize(new Dimension(820, 480));
         boolean saved = FormDialogs.showForm(this, form, key.isBlank() ? "Full value" : "Full value of " + key, "manual.fullValue");
-        return saved && editor.isModified() ? Optional.of(new String(editor.getContents().getBytes(), java.nio.charset.StandardCharsets.UTF_8)) : Optional.empty();
+        if (!saved || !editor.isModified()) return Optional.empty();
+        String edited = new String(editor.getContents().getBytes(), java.nio.charset.StandardCharsets.ISO_8859_1);
+        return Optional.of(value.equals(WireText.readable(value)) ? WireText.readable(edited) : edited); // a value from a response keeps its form
     }
     private void openFullValue(int row) {
         if (row < 0 || row >= variables.getRowCount()) return;
@@ -1360,7 +1363,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
             displayedFlow = nextFlow; displayedStep = nextStep;
             if (selected == null) { request.setRequest(HttpRequest.httpRequest("")); response.setResponse(HttpResponse.httpResponse("")); displayedTemplate = null; target.setText(""); }
             else if (changed || !committing && !Objects.equals(displayedTemplate, selected.requestTemplate())) { // a failed save keeps the typed text
-                request.setRequest(HttpRequest.httpRequest(dev.nquangit.corestra.http.WireText.keepBytes(
+                request.setRequest(HttpRequest.httpRequest(WireText.keepBytes(
                         ManualRequestCodec.format(selected.requestTemplate()))));
                 displayedTemplate = selected.requestTemplate(); target.setText(ManualRequestCodec.origin(displayedTemplate));
             }

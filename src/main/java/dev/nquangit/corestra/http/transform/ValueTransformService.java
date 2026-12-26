@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.nquangit.corestra.http.WireText;
 import dev.nquangit.corestra.http.json.JsonPathSelector;
 
 import javax.crypto.Mac;
@@ -124,14 +125,22 @@ public final class ValueTransformService {
     }
 
     /**
-     * Applies transforms in declaration order.
+     * Applies transforms in declaration order. They see characters: text read from a message (one char per byte,
+     * {@link WireText}) is decoded first and the result goes back to that form.
      *
      * @param input source value
      * @param transforms transform specifications
      * @return transformed value or an actionable failure
      */
     public ValueTransformResult apply(String input, List<String> transforms) {
-        return applyChain(new PipelineValue(Objects.requireNonNull(input, "input"), null, false), transforms);
+        List<String> chain = transforms == null ? List.of() : transforms;
+        if (chain.isEmpty()) return ValueTransformResult.success(Objects.requireNonNull(input, "input"));
+        String text = WireText.readable(Objects.requireNonNull(input, "input"));
+        // An argument can hold a rendered {{variable}}.
+        List<String> readable = chain.stream().map(spec -> spec == null ? "" : WireText.readable(spec)).toList();
+        ValueTransformResult result = applyChain(new PipelineValue(text, null, false), readable);
+        return !result.success() || text.equals(input) && readable.equals(chain) ? result
+                : ValueTransformResult.success(WireText.of(result.value()));
     }
 
     /**
