@@ -33,5 +33,12 @@ class ProfileVariableSettingsTest {
             assertEquals(kinds, picked.withProxy(false).withProxy(true).proxyVariables());
         }
         assertNotEquals(settings, settings.withProfileVariables(ProfileVariableConfig.defaults()));
+
+        ProjectSettings newer = mapper.readValue("{\"liveSessions\":false,\"profileVariables\":{\"proxy\":true,\"proxyVariables\":[\"AUTH\",\"COOKIE\"]}}",
+                ProjectSettings.class);
+        assertFalse(newer.liveSessions(), "a kind of a newer Corestra costs no other setting");
+        assertEquals(java.util.Set.of(ProfileVariableConfig.Variable.AUTH), newer.profileVariables().proxyVariables());
+        assertEquals(java.util.Set.of(), mapper.readValue("{\"proxyVariables\":[\"COOKIE\"]}", ProfileVariableConfig.class).proxyVariables(),
+                "never widened to all");
     }
 }

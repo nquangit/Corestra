@@ -100,7 +100,7 @@ Trong mỗi nhóm, token mới nhất được chọn. Hai trường hợp Cores
   chính trang của nó có token mới.
 
 Injection rule của Auth Provider ghi cùng field hoặc cùng cookie sẽ thắng; Auto Trigger chạy sau nên cũng thắng. Trong
-traffic live, giá trị viết `{{auth.…}}` cũng được giữ; `{{profile.…}}` thì không.
+traffic live, giá trị viết `{{auth.…}}` cũng được giữ (trong Proxy chỉ được điền khi bật **Variables in Proxy**, nếu không thì gửi nguyên văn); `{{profile.…}}` thì không.
 
 **Cookie đi cùng token:** khi thay token, cookie CSRF có sẵn trong request (`csrftoken`, `XSRF-TOKEN`,
 `.AspNetCore.Antiforgery.*`, `__RequestVerificationToken`…) cũng được đổi sang cookie của trang đã cấp token. Request không có

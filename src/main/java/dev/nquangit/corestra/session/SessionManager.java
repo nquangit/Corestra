@@ -1005,7 +1005,8 @@ public final class SessionManager {
     /** {@link AuthManager#endedJwtNote} for the user {@code profile} is linked to; empty when that user is off, as nothing is sent. */
     public Optional<String> endedJwtNote(SessionProfile profile) {
         return accessRepository == null || !profile.usesLinkedAuthProfile() || !offProblem(profile).isEmpty() ? Optional.empty()
-                : accessRepository.authProfile(profile.linkedAuthProfileId()).flatMap(actor -> AuthManager.endedJwtNote(actor.state(),
+                : accessRepository.authProfile(profile.linkedAuthProfileId()).filter(actor -> actor.manualAuth() || accessRepository.authProvider(actor.providerId()).isPresent())
+                        .flatMap(actor -> AuthManager.endedJwtNote(actor.state(),
                         accessRepository.authProvider(actor.providerId()).orElse(null), clock.millis()));
     }
 

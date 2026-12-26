@@ -199,7 +199,7 @@ everything and registers tabs, context menus, the session-handling action and HT
   runs): the provider TTL is not applied (JWT `exp` or 0 = until replaced), stored values are used without a login; a JWT the rules send past its `exp` = `takeAgainProblem`
   (stops, no login try, no backoff), any other passed expiry is sent with one WARN (`sentPastExpiry`/`warnPastExpiry`); a matched failure rule warns once per session (state kept: a 401 may be a correct denial), Access rows
   skip the auth retry. `usedUntilReplaced` (`!renews`, also with a login flow the policy never runs) = sent while a failed re-login backs off. `policyRunsNothing` = SKIPPED, no generation advance. Hand edits that
-  leave the expiry alone get the new values' one (`editedExpiry`, State tab; the Auth Profile drawer shows no expiry, so always there); the JWTs sent unchanged = expiry kept; a pasted JWT that has ended stores 0 and says so (`endedJwtNote`: toast/status line + WARN; pills "JWT ended" exactly when `endedJwtNote` is there: never for a JWT no enabled rule sends, a provider that renews, or a user who is off).
+  leave the expiry alone get the new values' one (`editedExpiry`, State tab; the Auth Profile drawer shows no expiry, so always there); the JWTs sent unchanged = expiry kept; a pasted JWT that has ended stores 0 and says so (`endedJwtNote`: toast/status line + WARN; pills "JWT ended": never for a JWT no enabled rule sends or a provider that renews; Session pills also not for a user who is off, which reads "user or provider off"; manual Auth Profiles always read "Manual"). `SessionQuickPanel.status(sessions, profile, now)` = the one session pill (Sessions rows, Session Handler list and pill): disabled > user off > login health > stored state.
   Not covered: `TriggerInputService` drops any expired state, Access sends a manual profile without `ensureAuth`.
 - **Shadow replay** (`shadow`, rail view `ui.shadow.ShadowPanel`, Autorize-style, off by default, settings `ProjectSettings.shadow`
   = `ShadowConfig`): `ShadowHttpHandler` is registered **last** among live handlers (notes chosen-tool message ids on the request
@@ -359,7 +359,7 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
   Intruder on; Proxy off and always limited to Burp scope or a host list; Replace import turns Proxy off). `proxy` is the master switch
   of every variable in Proxy traffic: the session's own (`renderTemplates` asks `ProfileVariableFill.leftOut`, null = render) follow it too, narrowed by
   `proxyVariables` (kinds PROFILE/CREDENTIALS/AUTH/SESSION/RUNTIME, absent = all; `profile.x.credentials.y` needs both); `%7B%7B…%7D%7D` in paths and forms via
-  `RequestTemplateRenderer.renderEncodedProfiles`; problem = 503. UI: Project > Variables (`ProfileVariablesPage`), Sessions view quick switch + "Proxy saw …" note.
+  `RequestTemplateRenderer.renderEncodedProfiles` (the session's own variables: Proxy only, `renderEncoded`); problem = 503. UI: Project > Variables (`ProfileVariablesPage`), Sessions view quick switch + "Proxy saw …" note.
 - Pipe transforms `{{key | t1 | t2:arg}}` (`http.transform.PlaceholderPipe`: parse with `\|` escape, args keep spaces;
   apply via `ValueTransformService`, errors name the key only) in all four renderers: session `RequestTemplateRenderer`
   (failure → unresolved), `InjectValueTemplate` (rename keeps the pipe suffix), `ManualRequestTemplate`, Access
@@ -589,7 +589,7 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   `ui.access.DisableConsequences`; drawers keep one header Enabled checkbox, `confirmUntick`).
 - Authentication lists are painted JLists, not tables: Auth Providers = card grid (`HORIZONTAL_WRAP`, `ui.access.ProviderCardRenderer`:
   kind glyph inferred from injection rules, Login/Refresh/Validate/Keep-alive chips, Health pill, rule counts, "Used by" avatars);
-  Auth Profiles = groups by provider, foldable (heading click; folded = valid/expired pills), two layouts switched by the ☰/▦
+  Auth Profiles = groups by provider, foldable (heading click; folded = valid/expired/JWT ended pills), two layouts switched by the ☰/▦
   button on the sub-tab strip, last used kept in pref `corestra.authProfiles.layout` (absent = cards), folds in
   `corestra.authProfiles.collapsed`: rows (one JList, `ProfileRows.rows` header items, `ProfileRows.SelectionModel` skips
   headers, zebra) and cards (`ProfileCardGroups`: per group a heading strip + its own

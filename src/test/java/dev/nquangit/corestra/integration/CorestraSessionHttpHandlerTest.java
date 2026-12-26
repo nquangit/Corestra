@@ -621,6 +621,17 @@ class CorestraSessionHttpHandlerTest {
                 List.of(header("X-Own", "{{session.accessToken}}"), header("X-Id", "{{runtime.uuid}}")))).request();
         assertEquals("old", some.headerValue("X-Own"));
         assertEquals("{{runtime.uuid}}", some.headerValue("X-Id"), "only the picked kinds");
+
+        // What a browser sends for a placeholder typed into the address bar; Repeater keeps it.
+        String typed = "/api?a=%7B%7Bsession.accessToken%7D%7D&b=%7B%7Bruntime.uuid%7D%7D";
+        assertEquals("/api?a=old&b=%7B%7Bruntime.uuid%7D%7D", handler.handleHttpRequestToBeSent(request(345, typed, List.of())).request().path());
+        assertEquals(typed, handler.handleHttpRequestToBeSent(request(346, typed, List.of(), ToolType.REPEATER)).request().path());
+
+        // {{profile.…}} left as written is listed next to the session's own.
+        handler.handleHttpRequestToBeSent(request(347, "/api", List.of(header("X-P", "{{profile.nobody.auth.token}}"), header("X-Id", "{{runtime.uuid}}"))));
+        assertEquals(List.of("{{profile.nobody.auth.token}} sent as written: Profile variables are off in Proxy",
+                "{{runtime.uuid}} sent as written: Runtime variables are off in Proxy"), decisions.snapshot().getFirst().skipped().stream()
+                .filter(note -> note.contains("sent as written")).toList());
     }
 
     @Test

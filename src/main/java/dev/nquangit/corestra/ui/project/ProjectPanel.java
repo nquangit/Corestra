@@ -102,6 +102,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
     private final JTextField proxyPortField = new JTextField();
     private boolean refreshingSettingsControls;
     private ProfileVariablesPage profileVariablesPage;
+    private Runnable variablesChanged = () -> { };
     private List<FlowDefinition> countedFlows;
     private javax.swing.SwingWorker<StoredState, Void> usageWorker;
 
@@ -250,6 +251,7 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
                 profileVariablesPage = new ProfileVariablesPage(settingsRepo, () -> {
                     currentSettings = settingsRepo.load();
                     touchProject();
+                    variablesChanged.run();
                 }), false);
         sidebar.addPage(PROJECT_GROUP, "Import / Export", "Move projects and flows between Burp projects", buildTransferSection(), false);
         sidebar.addPage(PROJECT_GROUP, "Transform groups", "Named transform chains reused in any rule with group:NAME",
@@ -269,6 +271,16 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
     /** Shows settings page {@code name}. */
     public void showPage(String name) {
         sidebar.show(name);
+    }
+
+    /** Shows what the Sessions view's "Variables in Proxy" switch saved. */
+    public void reloadVariables() {
+        profileVariablesPage.reload();
+    }
+
+    /** {@code listener} runs after the Variables page saved. */
+    public void setVariablesListener(Runnable listener) {
+        variablesChanged = Objects.requireNonNull(listener, "listener");
     }
 
     /** Every settings page name, in sidebar order (command palette). */

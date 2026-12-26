@@ -548,6 +548,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
     });
     /** Profiles as last listed (state included). */
     private List<AuthProfile> shownProfiles = List.of();
+    private List<dev.nquangit.corestra.auth.AuthProvider> shownProviders = List.of(); // their rules decide the state pills
 
     /** Auth state may have changed outside this panel (a live login, an expire); any thread. Reloads soon, while shown. */
     public void authStateChanged() {
@@ -557,9 +558,9 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         });
     }
 
-    /** Rebuilds the rows when a stored profile differs from the one listed. */
+    /** Rebuilds the rows when a stored profile or provider differs from the one listed. */
     void reloadIfChanged() {
-        if (!controller.authProfiles().equals(shownProfiles)) refresh();
+        if (!controller.authProfiles().equals(shownProfiles) || !controller.authProviders().equals(shownProviders)) refresh();
     }
 
     List<AuthProfile> shownProfiles() {
@@ -597,6 +598,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         assignAvatarColours(profiles);
         listModel.clear();
         List<dev.nquangit.corestra.auth.AuthProvider> providers = controller.authProviders();
+        shownProviders = providers;
         List<Object> rows = ProfileRows.rows(providers, profiles, collapsed);
         java.util.Map<String, String> archivedNotes = ProfileRows.archivedNotes(providers, profiles);
         list.putClientProperty(ProfileRowRenderer.ARCHIVED, archivedNotes);

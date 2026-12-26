@@ -41,8 +41,20 @@ public final class ProfileVariableFill {
      */
     public record Unfilled(String placeholder, String host, String reason, ProfileVariableConfig settings) { }
 
-    /** The request to send, or why it must not be sent. */
-    record Result(HttpRequest request, String problem, Set<String> warnings) { }
+    /** The request to send, or why it must not be sent; {@code left} = the placeholders sent as written, in words. */
+    record Result(HttpRequest request, String problem, Set<String> warnings, List<String> left) { }
+
+    /** "{{auth.token}} sent as written: variables in Proxy are off" for each key of {@code left}. */
+    static List<String> inWords(Map<String, String> left) {
+        return left.entrySet().stream()
+                .map(entry -> RequestTemplateRenderer.placeholder(entry.getKey()) + " sent as written: " + entry.getValue()).toList();
+    }
+
+    /** Whether the body of a request with these header lines is percent-encoded. */
+    static boolean isForm(List<String> headers) {
+        return headers.stream().map(line -> line.toLowerCase(Locale.ROOT))
+                .anyMatch(line -> line.startsWith("content-type:") && line.contains("x-www-form-urlencoded"));
+    }
 
     /** The last Proxy request left as it was under the current settings, or null. */
     public Unfilled lastUnfilled() {
@@ -64,13 +76,12 @@ public final class ProfileVariableFill {
             if (placeholder == null) placeholder = RequestTemplateRenderer.firstProfilePlaceholder(header);
         }
         if (placeholder == null) placeholder = RequestTemplateRenderer.firstProfilePlaceholder(context.body());
-        if (placeholder == null) return new Result(request, null, Set.of());
+        if (placeholder == null) return new Result(request, null, Set.of(), List.of());
         ProfileVariableConfig settings = config.get();
-        if (!settings.allows(context.toolTypeName(), context.burpInScope(), context.host())) {
-            if (isProxy(context)) note(placeholder, context, why("", context, settings));
-            return new Result(request, null, Set.of());
+        if (!isProxy(context) && !settings.allows(context.toolTypeName(), context.burpInScope(), context.host())) {
+            return new Result(request, null, Set.of(), List.of());
         }
-        try {
+        try { // in Proxy, leftOut says per placeholder why it stays
             ProfileValues.Values values = ProfileValues.over(Map.of());
             Set<String> problems = new LinkedHashSet<>();
             Map<String, String> left = new LinkedHashMap<>();
@@ -80,27 +91,28 @@ public final class ProfileVariableFill {
                 if (reason != null) left.put(key, reason);
                 return reason == null;
             };
-            boolean form = sent.stream().map(line -> line.toLowerCase(Locale.ROOT))
-                    .anyMatch(line -> line.startsWith("content-type:") && line.contains("x-www-form-urlencoded"));
             UnaryOperator<String> raw = text -> rendered(RequestTemplateRenderer.renderProfiles(text, values, now, allowed), values, problems);
             UnaryOperator<String> encoded = text ->
                     rendered(RequestTemplateRenderer.renderEncodedProfiles(text, values, now, allowed), values, problems);
             String filledPath = encoded.apply(raw.apply(path));
             List<String> headers = sent.stream().map(raw).toList();
             String body = raw.apply(context.body());
-            if (form) body = encoded.apply(body);
+            if (isForm(sent)) body = encoded.apply(body);
             left.entrySet().stream().findFirst()
                     .ifPresent(first -> note(RequestTemplateRenderer.placeholder(first.getKey()), context, first.getValue()));
             // A stored value never starts a header or request of its own.
             if (hasLineBreak(filledPath) || headers.stream().anyMatch(ProfileVariableFill::hasLineBreak)) {
                 problems.add("a value with a line break cannot go into the request line or a header");
             }
-            if (!problems.isEmpty()) return new Result(null, String.join("; ", problems), Set.of());
+            if (!problems.isEmpty()) return new Result(null, String.join("; ", problems), Set.of(), List.of());
+            if (filledPath.equals(path) && headers.equals(sent) && body.equals(context.body())) {
+                return new Result(request, null, Set.of(), inWords(left));
+            }
             String line = request.method() + " " + filledPath + " " + request.httpVersion();
             return new Result(HttpRequestMutationAdapter.apply(request,
-                    RequestMutationResult.of(line, headers, body, List.of())), null, new LinkedHashSet<>(values.warnings()));
+                    RequestMutationResult.of(line, headers, body, List.of())), null, new LinkedHashSet<>(values.warnings()), inWords(left));
         } catch (RuntimeException failure) { // never send the placeholder or a half-filled request
-            return new Result(null, "could not be filled: " + failure.getMessage(), Set.of());
+            return new Result(null, "could not be filled: " + failure.getMessage(), Set.of(), List.of());
         }
     }
 

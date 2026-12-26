@@ -377,6 +377,9 @@ public final class SessionHandlerPanel extends JPanel {
         actionsButton.addActionListener(event -> showActionMenu(actionsButton, 0, actionsButton.getHeight()));
         actionsButton.setToolTipText("Login, refresh, validate, keep-alive or expire this session on demand.");
         statePill.setToolTipText("State of the selected profile's session; results of actions appear as toasts");
+        statePill.addHierarchyListener(event -> { // the user or provider may have been switched off on another tab
+            if ((event.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0 && statePill.isShowing()) updateStatePill(null);
+        });
 
         JPanel actions = new JPanel();
         actions.setLayout(new BoxLayout(actions, BoxLayout.X_AXIS));
@@ -1372,10 +1375,12 @@ public final class SessionHandlerPanel extends JPanel {
     }
 
     private void handleProfileChange(SessionProfileChangeEvent event) {
-        if (event != null && event.type() == SessionProfileChangeType.BINDING_CHANGED) {
+        if (event != null && (event.type() == SessionProfileChangeType.BINDING_CHANGED
+                || event.type() == SessionProfileChangeType.HEALTH_CHANGED)) {
             SwingUtilities.invokeLater(() -> {
                 profileList.repaint();
                 updateBindStrip();
+                updateStatePill(null);
             });
             return;
         }
@@ -1406,6 +1411,7 @@ public final class SessionHandlerPanel extends JPanel {
         } finally {
             refreshing = false;
         }
+        updateStatePill(null);
     }
 
     private void scheduleSelectedStateRefresh(String profileId) {
@@ -1886,6 +1892,7 @@ public final class SessionHandlerPanel extends JPanel {
             sessionManager.saveProfile(saved);
             updateProfileListElement(saved);
             updateBindStrip(); // the list update above fires no selection event, so the strip would keep the old mode
+            updateStatePill(null);
             setStatus(saved.linkedMode() ? "Saved" : AuthProviderFlowAnalyzer
                     .liveResendRisk(saved.authConfig().retryPolicy(), saved.authConfig().liveResend())
                     .map(risk -> "Saved. Warning: " + risk).orElse("Saved"));

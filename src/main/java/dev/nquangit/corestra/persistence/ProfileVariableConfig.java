@@ -2,6 +2,7 @@ package dev.nquangit.corestra.persistence;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import dev.nquangit.corestra.diagnostics.CorestraLog;
 import dev.nquangit.corestra.shadow.ShadowDecider;
 
 import java.util.Collections;
@@ -56,9 +57,21 @@ public record ProfileVariableConfig(boolean repeater, boolean intruder, boolean 
     static ProfileVariableConfig fromJson(@JsonProperty("repeater") Boolean repeater, @JsonProperty("intruder") Boolean intruder,
                                           @JsonProperty("proxy") boolean proxy, @JsonProperty("proxyScope") Scope proxyScope,
                                           @JsonProperty("hosts") List<String> hosts,
-                                          @JsonProperty("proxyVariables") Set<Variable> proxyVariables) {
+                                          @JsonProperty("proxyVariables") Set<String> proxyVariables) {
         return new ProfileVariableConfig(repeater == null || repeater, intruder == null || intruder, proxy, proxyScope, hosts,
-                proxyVariables);
+                proxyVariables == null ? null : proxyVariables.stream().map(ProfileVariableConfig::kindOf)
+                        .filter(Objects::nonNull).collect(Collectors.toSet()));
+    }
+
+    /** A kind saved by a newer Corestra is left out: it must not cost the project its other settings. */
+    private static Variable kindOf(String name) {
+        try {
+            return Variable.valueOf(String.valueOf(name));
+        } catch (IllegalArgumentException unknown) {
+            CorestraLog.warn(CorestraLog.Area.STORAGE, "Project settings", "Left out unknown kind of variable in Proxy '" + name
+                    + "' (saved by a newer Corestra?)", "");
+            return null;
+        }
     }
 
     /** Repeater and Intruder on, Proxy off. */

@@ -251,6 +251,7 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                 }
                 filled.warnings().forEach(note -> log(CorestraLog.Level.WARN, note, () -> describe(requestToBeSent)));
                 decision.request = filled.request();
+                decision.skipped = filled.left();
             }
             // An Auto Trigger rule that inherits the session keeps its legacy path: any matching profile, whatever its sources.
             boolean inheritedByTrigger = extension && captureSession.test(context);
@@ -335,7 +336,7 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                         : BeforeSession.of(mutable, RequestMutationResult.of(mutable.requestLine(), mutable.headers(), mutable.body(), List.of())));
                 debugApplied("Session selected; nothing to inject", plan, requestToBeSent);
                 decision.rules = csrfNotes(csrf);
-                decision.skipped = notApplied(csrf, rendered, List.of());
+                decision.skipped = Stream.concat(decision.skipped.stream(), notApplied(csrf, rendered, List.of()).stream()).toList();
                 if (decision.outcome == null) decision.outcome = "sent with session (nothing to inject)";
                 return RequestToBeSentAction.continueWith(stripped);
             }
@@ -347,7 +348,7 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
             warnProblems(mutated, plan.profileId(), requestToBeSent.messageId());
             decision.rules = rules.stream().map(rule -> rule.name().isBlank() ? String.valueOf(rule.target()) : rule.name()).toList();
             decision.rules = Stream.concat(csrfNotes(csrf).stream(), decision.rules.stream()).toList();
-            decision.skipped = notApplied(csrf, rendered, mutated.problems());
+            decision.skipped = Stream.concat(decision.skipped.stream(), notApplied(csrf, rendered, mutated.problems()).stream()).toList();
             noteDebug(requestToBeSent.messageId(), debugNote(plan, selectedId, choosingSession, context,
                     rules.size() - mutated.problems().size(), mutated.problems(), templated != mutable));
             HttpRequest modified = HttpRequestMutationAdapter.apply(decision.request, mutated);
@@ -499,7 +500,11 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
         boolean inLine = RequestTemplateRenderer.hasPlaceholder(request.requestLine());
         boolean inHeaders = request.headers().stream().anyMatch(RequestTemplateRenderer::hasPlaceholder);
         boolean inBody = RequestTemplateRenderer.hasPlaceholder(request.body());
-        if (!inLine && !inHeaders && !inBody) {
+        // A browser percent-encodes what the user types into its address bar or a form.
+        boolean proxy = "PROXY".equalsIgnoreCase(context.toolTypeName());
+        boolean lineEncoded = proxy && RequestTemplateRenderer.hasEncodedBraces(request.requestLine());
+        boolean bodyEncoded = proxy && ProfileVariableFill.isForm(request.headers()) && RequestTemplateRenderer.hasEncodedBraces(request.body());
+        if (!inLine && !inHeaders && !inBody && !lineEncoded && !bodyEncoded) {
             return new Templated(request, List.of());
         }
         // Any page behind the proxy can write a placeholder into a request of its own.
@@ -508,7 +513,7 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
         Map<String, String> left = new java.util.LinkedHashMap<>();
         java.util.function.Predicate<String> allowed = key -> {
             String reason = leftOut.apply(key);
-            if (reason != null) left.put(RequestTemplateRenderer.placeholder(key), reason);
+            if (reason != null) left.put(key, reason);
             return reason == null;
         };
         boolean[] changed = {false};
@@ -516,22 +521,26 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                 .overlay(sessionManager.requestTemplateValues(profileId));
         long now = clock.millis();
         java.util.LinkedHashSet<String> unresolved = new java.util.LinkedHashSet<>();
-        java.util.function.UnaryOperator<String> render = text -> {
-            RequestTemplateRenderer.Rendered rendered = RequestTemplateRenderer.render(text, values, now, allowed);
+        java.util.function.Function<RequestTemplateRenderer.Rendered, String> keep = rendered -> {
             changed[0] |= rendered.changed();
             unresolved.addAll(rendered.unresolved());
             return rendered.text();
         };
-        MutableHttpRequest result = new MutableHttpRequest(render.apply(request.requestLine()),
-                request.headers().stream().map(render).toList(), render.apply(request.body()));
+        java.util.function.UnaryOperator<String> render = text -> keep.apply(RequestTemplateRenderer.render(text, values, now, allowed));
+        String line = lineEncoded ? keep.apply(RequestTemplateRenderer.renderEncoded(request.requestLine(), values, now, allowed))
+                : request.requestLine();
+        String body = bodyEncoded ? keep.apply(RequestTemplateRenderer.renderEncoded(request.body(), values, now, allowed))
+                : request.body();
+        MutableHttpRequest result = new MutableHttpRequest(render.apply(line),
+                request.headers().stream().map(render).toList(), render.apply(body));
         if (!unresolved.isEmpty()) {
             try {
                 diagnostics.accept("Corestra: request template left unresolved for this session: " + String.join(", ", unresolved));
             } catch (RuntimeException ignored) { /* Logging must not block the send. */ }
         }
-        left.entrySet().stream().findFirst().ifPresent(first -> fill.note(first.getKey(), context, first.getValue()));
-        return new Templated(changed[0] ? result : request, left.entrySet().stream()
-                .map(entry -> entry.getKey() + " sent as written: " + entry.getValue()).toList());
+        left.entrySet().stream().findFirst().ifPresent(first ->
+                fill.note(RequestTemplateRenderer.placeholder(first.getKey()), context, first.getValue()));
+        return new Templated(changed[0] ? result : request, ProfileVariableFill.inWords(left));
     }
 
     /** Header lines minus the selection header and Corestra's own actor marker, which must never reach the target. */

@@ -79,6 +79,7 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
     private final Timer clock = new Timer(30_000, event -> refreshIfIdle());
     final JCheckBox variableSwitch = new dev.nquangit.corestra.ui.component.SwitchBox("Variables in Proxy");
     final JLabel variableNote = new JLabel();
+    private Runnable variablesChanged = () -> { };
     private final JButton variableSettings = StyledButton.ghost("Settings…");
     final JPanel unfilledBar = new JPanel(new BorderLayout(8, 0));
     final JLabel unfilledText = new JLabel();
@@ -237,8 +238,12 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
         return bar;
     }
 
-    /** Connects the Proxy notice ("Proxy saw {{…}} …") and the "Settings…" link of the variable switch. */
-    public void setProfileVariables(ProfileVariableFill fill, Runnable openSettings) {
+    /**
+     * Connects the Proxy notice ("Proxy saw {{…}} …") and the "Settings…" link of the variable switch; {@code changed} runs
+     * after the switch saved, so that an open settings page never writes the old value back.
+     */
+    public void setProfileVariables(ProfileVariableFill fill, Runnable openSettings, Runnable changed) {
+        variablesChanged = Objects.requireNonNull(changed, "changed");
         variableFill = Objects.requireNonNull(fill, "fill");
         for (var old : variableSettings.getActionListeners()) variableSettings.removeActionListener(old);
         variableSettings.addActionListener(event -> openSettings.run());
@@ -253,6 +258,7 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
             settings.save(settings.load().withProfileVariables(config.withProxy(on)));
             CorestraLog.info(CorestraLog.Area.SESSION, "Sessions", on ? "Variables in Proxy switched on for "
                     + config.proxyText() : "Variables in Proxy switched off", "");
+            variablesChanged.run();
         }
         refresh();
     }
@@ -283,8 +289,8 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
 
     /** Coalesces bursts of state events from live traffic into one rebuild. */
     private void scheduleRefresh() {
-        if (SwingUtilities.isEventDispatchThread()) refreshSoon.restart();
-        else SwingUtilities.invokeLater(refreshSoon::restart);
+        if (SwingUtilities.isEventDispatchThread()) refreshSoon.start(); // not restart: steady traffic would keep putting it off
+        else SwingUtilities.invokeLater(refreshSoon::start);
     }
 
     /** A rebuild would close an open bind list: wait until it is closed. */
@@ -294,7 +300,7 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
     }
 
     /** Rebuilds the pause bar and every row from the stored profiles. */
-    void refresh() {
+    public void refresh() {
         boolean live = settings.load().liveSessions();
         liveSwitch.setSelected(live);
         liveNote.setText(live ? "on" : "paused: live traffic passes through untouched");
@@ -379,11 +385,16 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
     /** Pasted or taken after a JWT in it had ended: sent on purpose, but not known to be valid. */
     static final Status JWT_ENDED = new Status("JWT ended · still sent", UiPalette.Tone.WARN);
 
-    /** {@link #status(SessionProfile, boolean, Optional, long)} of the profile as {@code sessions} holds it. */
+    /** The one pill every session list shows: what happens to the profile's requests first, then its stored state. */
     static Status status(SessionManager sessions, SessionProfile profile, long now) {
-        Status status = status(profile, sessions.effectivelyEnabled(profile), sessions.stateSnapshot(profile.id()), now);
+        boolean on = sessions.effectivelyEnabled(profile);
+        Status status = status(profile, on, sessions.stateSnapshot(profile.id()), now);
+        if (profile.idleLinked() || !on) return status;
+        // Bound: its requests are sent as the target, whoever its own user is.
+        if (sessions.boundTarget(profile.id()).isEmpty() && !sessions.offProblem(profile).isEmpty()) return USER_OFF;
+        Optional<SessionHealth.Status> health = sessions.health(profile.id());
+        if (health.isPresent()) return healthStatus(health.get(), now);
         if (status.tone() == UiPalette.Tone.MUTED) return status;
-        if (!sessions.offProblem(profile).isEmpty()) return USER_OFF;
         if (status.text().equals("expired")) return sessions.sentPastExpiry(profile) ? STILL_SENT : status;
         return sessions.endedJwtNote(profile).isPresent() ? JWT_ENDED : status;
     }
@@ -488,10 +499,9 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
             avatarLabel.setVerticalAlignment(JLabel.TOP);
             add(avatarLabel, BorderLayout.WEST);
 
-            Optional<SessionHealth.Status> health = sessions.effectivelyEnabled(profile)
+            Status status = status(sessions, profile, now);
+            Optional<SessionHealth.Status> health = status != USER_OFF && sessions.effectivelyEnabled(profile)
                     ? sessions.health(profile.id()) : Optional.empty();
-            Status status = health.map(h -> healthStatus(h, now))
-                    .orElseGet(() -> status(sessions, profile, now));
             pill = new StatusPill(status.text(), status.tone());
             health.ifPresent(h -> pill.setToolTipText(Tooltips.text("Last problem: " + h.lastProblem())));
             pill.setMinimumSize(pill.getPreferredSize());

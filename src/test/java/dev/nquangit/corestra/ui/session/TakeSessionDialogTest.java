@@ -77,6 +77,14 @@ class TakeSessionDialogTest {
         access.saveAuthProvider(provider("shop", "Shop", false));
         assertEquals(SessionQuickPanel.USER_OFF, SessionQuickPanel.status(sessions, linked, System.currentTimeMillis()), "nothing is sent");
         assertTrue(sessions.endedJwtNote(linked).isEmpty());
+        access.saveAuthProfile(new AuthProfile("a", "Alice", "USER", "shop", Map.of(), AuthState.empty(), true));
+        assertEquals(SessionQuickPanel.USER_OFF, SessionQuickPanel.status(sessions, linked, System.currentTimeMillis()), "a login would not help");
+
+        access.saveAuthProvider(provider("other", "Other", true));
+        access.saveAuthProfile(profile("b", "Bob", "other", true));
+        var target = sessions.createLinkedProfile("b", "Bob", true).orElseThrow();
+        sessions.bind(linked.id(), target.id());
+        assertNotEquals(SessionQuickPanel.USER_OFF, SessionQuickPanel.status(sessions, linked, System.currentTimeMillis()), "sent as Bob");
     }
 
     @Test

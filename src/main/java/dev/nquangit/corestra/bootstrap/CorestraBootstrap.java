@@ -688,7 +688,8 @@ public final class CorestraBootstrap {
             if (rootPanel.viewRail().shown("Sessions")) rootPanel.viewRail().toggle("Sessions");
             rootPanel.showTab("Project");
             projectPanel.showPage("Variables");
-        });
+        }, projectPanel::reloadVariables);
+        projectPanel.setVariablesListener(sessionsPanel::refresh);
         // "Use for live traffic…" (Auth Profile menu/drawer, Sessions view rows): enable, scope, default 401/403, test send.
         var liveTrafficDialog = new dev.nquangit.corestra.ui.session.LiveTrafficDialog(sessionManager,
                 accessUiController::authProvider, accessUiController::addDefaultFailureRules,

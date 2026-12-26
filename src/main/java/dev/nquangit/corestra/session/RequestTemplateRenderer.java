@@ -26,8 +26,8 @@ public final class RequestTemplateRenderer {
             "\\{\\{\\s*(totp:)?((?:auth|session|credentials|data|runtime)\\.[A-Za-z0-9_.-]+)\\s*(\\|[^{}]*)?\\}\\}");
     /** Named profiles, filled from {@link dev.nquangit.corestra.http.transform.ProfileValues} whatever the session. */
     private static final Pattern PROFILE = Pattern.compile("\\{\\{\\s*(totp:)?(profile\\.[^\\s|{}]+)\\s*(\\|[^{}]*)?\\}\\}");
-    /** The same, as a browser or form writes it: {@code %7B%7Bprofile.alice.auth.token%7D%7D}. */
-    private static final Pattern ENCODED_PROFILE = Pattern.compile(
+    /** Any of ours, as a browser or form writes it: {@code %7B%7Bprofile.alice.auth.token%7D%7D}. */
+    private static final Pattern ENCODED = Pattern.compile(
             "(?i)%7B%7B((?:[a-z0-9_.*+-]|%(?!7[BD])[0-9a-f]{2})+)%7D%7D");
     /** Both kinds in one pass, so an inserted value is never read as a placeholder itself; a key may hold spaces and accents. */
     private static final Pattern ANY = Pattern.compile(
@@ -67,13 +67,23 @@ public final class RequestTemplateRenderer {
     /** Renders percent-encoded {@code {{profile.*}}} placeholders of a URL or form body; values go in percent-encoded. */
     public static Rendered renderEncodedProfiles(String text, Map<String, String> values, long epochMillis,
                                                  Predicate<String> allowed) {
+        return renderEncoded(PROFILE, text, values, epochMillis, allowed);
+    }
+
+    /** The same for the session's own placeholders ({@code %7B%7Bauth.token%7D%7D}). */
+    public static Rendered renderEncoded(String text, Map<String, String> values, long epochMillis, Predicate<String> allowed) {
+        return renderEncoded(PLACEHOLDER, text, values, epochMillis, allowed);
+    }
+
+    private static Rendered renderEncoded(Pattern kind, String text, Map<String, String> values, long epochMillis,
+                                          Predicate<String> allowed) {
         String source = text == null ? "" : text;
         Set<String> unresolved = new LinkedHashSet<>();
         boolean[] changed = {false};
-        String output = ENCODED_PROFILE.matcher(source).replaceAll(match -> {
+        String output = ENCODED.matcher(source).replaceAll(match -> {
             String placeholder = URLDecoder.decode(match.group(), StandardCharsets.UTF_8);
-            if (!PROFILE.matcher(placeholder).matches()) return Matcher.quoteReplacement(match.group());
-            Rendered rendered = render(PROFILE, placeholder, values, epochMillis, allowed);
+            if (!kind.matcher(placeholder).matches()) return Matcher.quoteReplacement(match.group());
+            Rendered rendered = render(kind, placeholder, values, epochMillis, allowed);
             unresolved.addAll(rendered.unresolved());
             if (!rendered.changed()) return Matcher.quoteReplacement(match.group());
             changed[0] = true;
@@ -87,7 +97,7 @@ public final class RequestTemplateRenderer {
         if (text == null || !text.contains("profile.")) return null;
         Matcher plain = PROFILE.matcher(text);
         if (plain.find()) return plain.group();
-        Matcher encoded = ENCODED_PROFILE.matcher(text);
+        Matcher encoded = ENCODED.matcher(text);
         while (encoded.find()) {
             String placeholder = URLDecoder.decode(encoded.group(), StandardCharsets.UTF_8);
             if (PROFILE.matcher(placeholder).matches()) return placeholder;
@@ -177,6 +187,11 @@ public final class RequestTemplateRenderer {
     /** Returns whether text contains an owned placeholder. */
     public static boolean hasPlaceholder(String text) {
         return text != null && PLACEHOLDER.matcher(text).find();
+    }
+
+    /** Whether {@code text} may hold a percent-encoded placeholder ({@link #renderEncoded} decides). */
+    public static boolean hasEncodedBraces(String text) {
+        return text != null && ENCODED.matcher(text).find();
     }
 
     /** Returns the ordinary placeholder for a key. */
