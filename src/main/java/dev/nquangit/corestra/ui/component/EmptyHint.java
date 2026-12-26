@@ -78,6 +78,11 @@ public final class EmptyHint {
 
     /** Wraps an existing table in a scroll pane that paints {@code hint} below the header while the table is empty. */
     public static JComponent wrap(JTable table, String hint) {
+        return wrap(table, () -> hint);
+    }
+
+    /** Like {@link #wrap(JTable, String)} with a hint that depends on why the table is empty. */
+    public static JComponent wrap(JTable table, java.util.function.Supplier<String> hint) {
         table.setFillsViewportHeight(true);
         JLayer<JScrollPane> layer = new JLayer<>(new JScrollPane(table), new LayerUI<>() {
             @Override
@@ -88,7 +93,7 @@ public final class EmptyHint {
                 Graphics2D g = (Graphics2D) graphics.create();
                 try {
                     g.translate(0, header);
-                    paintHint(table, g, hint, new Rectangle(0, 0, component.getWidth(), component.getHeight()));
+                    paintHint(table, g, hint.get(), new Rectangle(0, 0, component.getWidth(), component.getHeight()));
                 } finally {
                     g.dispose();
                 }

@@ -359,17 +359,110 @@ class ManualTestingPanelTest {
             assertEquals(ManualRunOptions.Mode.FIXED,lane(2).sessionMode());assertEquals("s-bob",lane(2).sessionProfileId());assertFalse(lane(2).stripIdentity());
             assertTrue(asked.getFirst().contains("captured cookies"),asked.toString());});
     }
-    @Test void chipsShowShortSessionLabelsAndXRemovesAfterConfirmation() throws Exception {
+    @Test void chipsShowShortSessionLabelsAndXRemovesWithUndo() throws Exception {
         SwingUtilities.invokeAndWait(()->{twoLanes();
             assertEquals("default",panel.sessionLabel(lane(0)));assertEquals("no session",panel.sessionLabel(lane(1)));
             assertEquals("ask once",panel.sessionLabel(withMode(lane(1),ManualRunOptions.Mode.ASK)));
-            List<String> asked=new ArrayList<>();panel.confirmRemove=name->{asked.add(name);return false;};
-            var bar=field("laneBar",JPanel.class);
+            var bar=field("laneBar",JPanel.class);var removed=lane(1);
             ((JButton)findAllNamed(bar,"laneRemove").get(1)).doClick();
-            assertEquals(List.of("A2"),asked);assertEquals(2,chips());
-            panel.confirmRemove=name->{asked.add(name);return true;};
-            ((JButton)findAllNamed(bar,"laneRemove").get(1)).doClick();
-            assertEquals(1,chips());assertEquals(List.of("A1"),panel.lanes(manual.activeFlow().id()).stream().map(ManualLane::name).toList());});
+            assertEquals(1,chips());assertEquals(List.of("A1"),panel.lanes(manual.activeFlow().id()).stream().map(ManualLane::name).toList());
+            assertEquals("Undo: Removed actor A2",panel.laneUndo.label());
+            panel.laneUndo.run();
+            assertEquals(2,chips());assertEquals(removed,lane(1));assertFalse(panel.laneUndo.available());});
+    }
+    @Test void undoOfARemovedActorBringsBackItsPlaceVariablesAndResults() throws Exception {
+        responder.set(r->ManualTestMessages.response("token"));
+        SwingUtilities.invokeAndWait(()->{twoLanes();field("variables",DefaultTableModel.class).addRow(new String[]{"mine","alice"});invokeRun(0);});
+        waitIdle();
+        SwingUtilities.invokeAndWait(()->{
+            String flow=manual.activeFlow().id();var first=lane(0);var before=panel.laneResults(flow).get(first.id());
+            assertFalse(before.isEmpty());
+            panel.removeLane(first.id());
+            assertFalse(panel.laneResults(flow).containsKey(first.id()));
+            panel.laneUndo.run();
+            assertEquals(first,lane(0),"in its old place");
+            assertEquals(before,panel.laneResults(flow).get(first.id()));
+            assertEquals("alice",table().get("mine"));
+            assertEquals(2,((Map<?,?>)field("runLanes",Map.class)).size(),"Flow Log and Watch still know its run");
+        });
+    }
+    @Test void removedVariablesComeBackToTheirActorAndNeverOverwriteOneSetSince() throws Exception {
+        SwingUtilities.invokeAndWait(()->{twoLanes();var vars=field("variables",DefaultTableModel.class);var t=field("variableTable",JTable.class);
+            vars.addRow(new String[]{"a","1"});vars.addRow(new String[]{"b","2"});vars.addRow(new String[]{"c","3"});
+            t.setRowSelectionInterval(0,1);
+            t.getActionMap().get(t.getInputMap(JComponent.WHEN_FOCUSED).get(KeyStroke.getKeyStroke("DELETE"))).actionPerformed(null);
+            assertEquals(Map.of("c","3"),table());
+            vars.addRow(new String[]{"b","new"});selectLane(1);
+            panel.variableUndo.run();
+            assertEquals(Map.of("a","1","b","new","c","3"),table(),"back on the actor it came from");
+            assertEquals("a",vars.getValueAt(0,0));
+            assertTrue(field("status",JTextField.class).getText().contains("left as they are now: b"));});
+    }
+    @Test void aLongVariableIsEditedWholeAndNeverInItsCell() throws Exception {
+        String big="x".repeat(ManualVariablesView.SHOWN+10);
+        List<String> shown=new ArrayList<>();
+        SwingUtilities.invokeAndWait(()->{copy();var vars=field("variables",DefaultTableModel.class);var t=field("variableTable",JTable.class);
+            vars.addRow(new String[]{"page",big});
+            panel.fullValueEditor=(key,value)->{shown.add(key+value.length());return Optional.of(value+"!");};
+            assertFalse(t.editCellAt(0,1));});
+        SwingUtilities.invokeAndWait(()->{
+            assertEquals(List.of("page"+big.length()),shown);
+            assertEquals(big+"!",table().get("page"));
+            var t=field("variableTable",JTable.class);
+            t.editCellAt(0,1,new java.awt.event.KeyEvent(t,java.awt.event.KeyEvent.KEY_PRESSED,0,0,java.awt.event.KeyEvent.VK_A,'a'));});
+        SwingUtilities.invokeAndWait(()->assertEquals(1,shown.size(),"typing over the row does not open it"));
+    }
+    private List<String> settings(){return findAllNamed(panel,"manualSetting").stream().map(c->((JButton)c).getText()).toList();}
+    @Test void theBarNamesEverySettingThatChangesWhatIsSentOnlyWhileItIsNotTheDefault() throws Exception {
+        SwingUtilities.invokeAndWait(()->{twoLanes();
+            assertEquals(List.of(),settings());
+            field("runMode",JComboBox.class).setSelectedIndex(2);
+            panel.toggleBreakpoint(manual.activeFlow().steps().get(1).id());
+            manual.updateFlow(withSteps(manual.activeFlow(),s->s.id().equals(manual.activeFlow().steps().get(1).id())
+                    ?s.withManualInjectRulesEnabled(false).withSendModeOverride(dev.nquangit.corestra.persistence.HttpSendMode.PROXY_PIPELINE):s));
+            field("tool",JComboBox.class).setSelectedItem("PROXY");field("origins",JTextField.class).setText("https://other.test");field("keepVariables",JCheckBox.class).setSelected(true);
+            panel.optionsForm=form->true;panel.showOptions();
+            assertEquals(List.of("Selected actor only","1 breakpoint","No inject rules: step 2","step 2 via Proxy","Rules as PROXY","1 extra origin","Keeps variables"),settings());
+            field("runMode",JComboBox.class).setSelectedIndex(0);
+            panel.toggleBreakpoint(manual.activeFlow().steps().get(1).id());
+            assertFalse(settings().contains("1 breakpoint"));assertFalse(settings().contains("Selected actor only"));});
+    }
+    private static FlowDefinition withSteps(FlowDefinition f,java.util.function.UnaryOperator<FlowStep> change){
+        return new FlowDefinition(f.id(),f.name(),f.description(),f.enabled(),f.steps().stream().map(change).toList(),f.rules(),f.aggregation(),f.triggerConfig());}
+    @Test void settingsWithoutRoomAreCountedAndNamedAndTheStatusKeepsItsWidth() throws Exception {
+        SwingUtilities.invokeAndWait(()->{
+            copy();for(int i=1;i<ManualLane.MAX_LANES;i++)panel.addLane();
+            field("tool",JComboBox.class).setSelectedItem("PROXY");field("origins",JTextField.class).setText("https://other.test");field("keepVariables",JCheckBox.class).setSelected(true);
+            panel.optionsForm=form->true;panel.showOptions();
+            var bar=field("bar",JPanel.class);bar.setSize(1240,RunBar.HEIGHT);bar.doLayout();
+            long shown=findAllNamed(bar,"manualSetting").stream().filter(java.awt.Component::isVisible).count();
+            var more=(JButton)findNamed(bar,"manualMoreSettings");
+            assertEquals(shown<3,more.isVisible());
+            if(more.isVisible()){assertEquals("+"+(3-shown),more.getText());assertTrue(more.getToolTipText().contains("Keeps variables"));}
+            assertTrue(field("status",JTextField.class).getParent().getWidth()>=RunBar.STATUS_MIN,"status "+field("status",JTextField.class).getParent().getWidth());});
+    }
+    @Test void theStatusTooltipHoldsTheWholeText() throws Exception {
+        SwingUtilities.invokeAndWait(()->{copy();panel.addLane();
+            var status=field("status",JTextField.class);
+            panel.removeLane(lane(1).id());
+            assertEquals("Removed actor A2.",status.getText());assertEquals(status.getText(),status.getToolTipText());});
+    }
+    @Test void aRunResultLeavesTheBarWithItsFlow() throws Exception {
+        responder.set(r->ManualTestMessages.response("ok"));
+        SwingUtilities.invokeAndWait(()->{copy();invokeRun(2);});
+        waitIdle();
+        SwingUtilities.invokeAndWait(()->{
+            assertEquals("Completed, 2 requests",field("status",JTextField.class).getText());
+            var second=validFlow("second");manual.addFlow(second);manual.setActiveFlow(second);
+            assertFalse(field("status",JTextField.class).getText().contains("Completed"));});
+    }
+    @Test void deletingAFlowOrResettingAsksWithTheVerb() throws Exception {
+        SwingUtilities.invokeAndWait(()->{copy();List<String> asked=new ArrayList<>();
+            panel.confirm=(message,verb)->{asked.add(verb);return false;};
+            var reset=java.util.Arrays.stream(panel.moreMenu().getComponents()).filter(c->c instanceof JMenuItem i&&i.getText().equals("Reset runtime…")).map(JMenuItem.class::cast).findFirst().orElseThrow();
+            field("variables",DefaultTableModel.class).addRow(new String[]{"a","1"});
+            reset.doClick();
+            assertEquals(List.of("Reset runtime"),asked);assertEquals(Map.of("a","1"),table());});
     }
     private static List<JComponent> findAllNamed(java.awt.Component c,String name){List<JComponent> out=new ArrayList<>();
         if(c instanceof JComponent j&&name.equals(j.getName()))out.add(j);
@@ -545,7 +638,7 @@ class ManualTestingPanelTest {
             // Labels in the global Watch results ("Manual · <lane>"): lane name, else a stable "Run N".
             assertEquals(lane(1).name(),panel.watchLaneLabel(lane(1).id()));
             assertEquals("Run 1",panel.watchLaneLabel("other-run"));assertEquals("Run 2",panel.watchLaneLabel("another"));assertEquals("Run 1",panel.watchLaneLabel("other-run"));
-            assertTrue(field("progressLabel",JLabel.class).getText().contains(lane(1).name()));
+            assertTrue(((JLabel)findAllNamed(field("laneBar",JPanel.class),"laneSummary").get(1)).getToolTipText().startsWith(lane(1).name()+" · last run: "));
             assertTrue(tabName(0).getToolTipText().startsWith("Last run per actor: Done · Done · "),tabName(0).getToolTipText());
             // Lane dots are labelled with actor names.
             assertTrue(findNamed(laneRow(0),"laneStatusDots").getToolTipText().startsWith("A1: "));
@@ -768,7 +861,7 @@ class ManualTestingPanelTest {
                 assertTrue(chip.getX()+chip.getWidth()<=bar.getWidth(),"chip cut off");
                 assertTrue(chip.getToolTipText().startsWith("very.long.actor.name."),"full name in tooltip");
             }
-            var options=findNamed(panel,"manualOptions");var east=options.getParent();
+            var options=findNamed(panel,"manualMore");var east=options.getParent();
             assertTrue(east.getX()+east.getWidth()<=1240&&options.isVisible());
             assertTrue(bar.getX()>0&&bar.getX()+bar.getWidth()<=east.getX());
         });
@@ -838,7 +931,7 @@ class ManualTestingPanelTest {
                 assertEquals(ManualRunProgress.State.COMPLETED, rowState(0)); assertEquals(ManualRunProgress.State.COMPLETED, rowState(1));
                 assertEquals("302", rowCode(0)); assertEquals("403", rowCode(1));
                 assertEquals(selection.get(), manual.selectedStep().id()); assertTrue(edited.get().contains("prepared-for-next-run"));
-                assertTrue(field("progressLabel", JLabel.class).getText().contains("2/2 done"));
+                assertTrue(findNamed(field("laneBar", JPanel.class), "laneSummary").getToolTipText().contains("2/2 done"));
             });
         } finally { releaseFirst.countDown(); releaseSecond.countDown(); }
     }
@@ -1077,13 +1170,13 @@ class ManualTestingPanelTest {
         SwingUtilities.invokeAndWait(() -> {
             copy(); var first = manual.activeFlow();
             var split = (JSplitPane) ((java.awt.BorderLayout) findNamed(panel, "manualBody").getLayout()).getLayoutComponent(java.awt.BorderLayout.CENTER);
-            split.setSize(1100, 700); split.doLayout(); split.setDividerLocation(320); split.doLayout();
+            split.setSize(1100, 700); split.doLayout(); split.setDividerLocation(360); split.doLayout();
             field("request", HttpRequestEditor.class).uiComponent().setMinimumSize(new java.awt.Dimension(1800, 800));
             field("response", HttpResponseEditor.class).uiComponent().setMinimumSize(new java.awt.Dimension(1800, 800));
-            panel.copyFrom(source.flows().getFirst()); split.doLayout(); assertEquals(320, split.getLeftComponent().getWidth());
-            manual.setActiveFlow(first); split.setSize(1400, 700); split.doLayout(); assertEquals(320, split.getLeftComponent().getWidth());
-            var view = (FlowEditorLogPanel) ((java.awt.Container) split.getRightComponent()).getComponent(0); view.showLog(true); split.doLayout(); assertEquals(320, split.getLeftComponent().getWidth());
-            view.showLog(false); split.doLayout(); assertEquals(320, split.getLeftComponent().getWidth());
+            panel.copyFrom(source.flows().getFirst()); split.doLayout(); assertEquals(360, split.getLeftComponent().getWidth());
+            manual.setActiveFlow(first); split.setSize(1400, 700); split.doLayout(); assertEquals(360, split.getLeftComponent().getWidth());
+            var view = (FlowEditorLogPanel) ((java.awt.Container) split.getRightComponent()).getComponent(0); view.showLog(true); split.doLayout(); assertEquals(360, split.getLeftComponent().getWidth());
+            view.showLog(false); split.doLayout(); assertEquals(360, split.getLeftComponent().getWidth());
             assertEquals(6, editorCount.get());
         });
     }
