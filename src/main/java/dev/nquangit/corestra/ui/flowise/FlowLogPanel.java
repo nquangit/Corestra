@@ -45,7 +45,7 @@ public final class FlowLogPanel extends JPanel {
     private static final String NO_REQUEST = "GET / HTTP/1.1\r\nHost: unavailable\r\n\r\n";
     private final FlowWorkspaceController controller;
     private final FlowExecutionLog log;
-    private final FilterField filter = new FilterField("Filter by flow, step, request, code or error", this, text -> refresh());
+    private final FilterField filter = new FilterField("Filter requests", this, text -> refresh());
     private final DefaultTableModel model;
     private final JTable table;
     private final HttpRequestEditor requestEditor;

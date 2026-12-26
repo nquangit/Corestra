@@ -139,6 +139,7 @@ final class ValueTransformHelp {
     private static void showTester(JTextArea transforms) {
         JTextArea syntax = new JTextArea(SYNTAX, 19, 72);
         syntax.setEditable(false);
+        syntax.setFont(new java.awt.Font(java.awt.Font.MONOSPACED, java.awt.Font.PLAIN, syntax.getFont().getSize())); // columns made of spaces
         JTextArea sample = new JTextArea("example-token", 3, 72);
         JTextArea output = new JTextArea(4, 72);
         output.setEditable(false);

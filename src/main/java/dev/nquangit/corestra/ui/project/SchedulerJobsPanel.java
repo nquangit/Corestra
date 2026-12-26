@@ -138,7 +138,7 @@ public final class SchedulerJobsPanel extends JPanel implements AutoCloseable {
 
     static final class JobsTableModel extends AbstractTableModel {
         private static final String[] COLUMNS = {"Handler", "Actor", "Flow / Mode", "State", "Interval",
-                "Started", "Finished", "Duration", "Next run (estimated)", "Last result"};
+                "Started", "Finished", "Duration", "Next run", "Last result"};
         private static final DateTimeFormatter TODAY = DateTimeFormatter.ofPattern("HH:mm:ss");
         private static final DateTimeFormatter OTHER_DAY = DateTimeFormatter.ofPattern("d MMM HH:mm", java.util.Locale.ENGLISH);
         private List<SessionScheduledJob> jobs = List.of();

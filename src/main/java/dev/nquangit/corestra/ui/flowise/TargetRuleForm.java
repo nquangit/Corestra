@@ -99,7 +99,7 @@ final class TargetRuleForm extends JPanel implements UnsavedChanges {
         sni.add(sniMode, constraints(0, 0, 1, 1, 0));
         sni.add(sniField, constraints(1, 0, 1, 1, 1));
         addRow(row++, "SNI", sni);
-        addWide(row++, new WrappedText("Custom SNI needs the Montoya send mode.", 300));
+        addWide(row++, new WrappedText("Custom SNI needs the Standard send mode; Proxy Pipeline cannot set it.", 300));
 
         stateLine.setName("targetRuleState");
         addWide(row++, stateLine);

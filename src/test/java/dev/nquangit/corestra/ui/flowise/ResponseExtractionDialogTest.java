@@ -67,6 +67,27 @@ class ResponseExtractionDialogTest {
         } finally { SwingUtilities.invokeAndWait(() -> { for (Window w : Window.getWindows()) if (w instanceof JDialog) w.dispose(); }); }
     }
 
+    @Test void selectAllTicksOnlyTheFieldsTheFilterShows() throws Exception {
+        Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+        StringBuilder body = new StringBuilder("{\"id\":7");
+        for (int i = 0; i < 20; i++) body.append(",\"field").append(i).append("\":\"v").append(i).append('"');
+        var response = new HttpMessageSnapshot("HTTP/1.1 200 OK", List.of("Content-Type: application/json"), body.append('}').toString());
+        AtomicReference<List<ExtractRule>> saved = new AtomicReference<>();
+        JDialog[] active = new JDialog[1];
+        try {
+            SwingUtilities.invokeLater(() -> ResponseExtractionDialog.open(new JPanel(), response, List.of(), saved::set));
+            await(() -> { active[0] = dialog(); return active[0] != null && find(active[0], JTable.class).getRowCount() > 0; });
+            SwingUtilities.invokeAndWait(() -> {
+                var filter = find(active[0], dev.nquangit.corestra.ui.component.FilterField.class);
+                assertTrue(filter.isVisible());
+                filter.setText("/field7");
+                button(active[0], "Select all").doClick();
+                button(active[0], "Apply selected").doClick();
+            });
+            assertEquals(List.of("field7"), saved.get().stream().map(ExtractRule::targetVariableName).toList());
+        } finally { SwingUtilities.invokeAndWait(() -> { JDialog dialog = dialog(); if (dialog != null) dialog.dispose(); }); }
+    }
+
     private static JDialog question(JDialog asked) {
         for (Window w : Window.getWindows()) if (w instanceof JDialog d && d.isShowing() && d != asked) return d;
         return null;

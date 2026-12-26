@@ -1,5 +1,7 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import javax.swing.table.TableRowSorter;
+import dev.nquangit.corestra.ui.component.FilterField;
 import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import burp.api.montoya.http.message.responses.HttpResponse;
@@ -51,6 +53,7 @@ public final class ResponseExtractionDialog {
             @Override public boolean isCellEditable(int row, int column) { return column == 0 || column == 4; }
         };
         JTable table = new JTable(model); table.setAutoCreateRowSorter(true); table.setFillsViewportHeight(true);
+        FilterField[] filter = new FilterField[1];
         table.getColumnModel().getColumn(0).setMaxWidth(45);
         table.getColumnModel().getColumn(2).setPreferredWidth(240);
         table.getColumnModel().getColumn(3).setPreferredWidth(260);
@@ -67,12 +70,27 @@ public final class ResponseExtractionDialog {
         JTextArea notes = new JTextArea("Analyzing the displayed response… No request is sent.", 3, 70);
         notes.setLineWrap(true); notes.setWrapStyleWord(true); notes.setEditable(false); notes.setOpaque(false);
         JPanel content = new JPanel(new BorderLayout(6, 6)); content.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
-        content.add(new JLabel("Select fields, edit variable names, then Apply. Samples use the same extraction logic as execution."), BorderLayout.NORTH);
+        filter[0] = new FilterField("Filter fields", content, text -> {
+            if (table.isEditing()) table.getCellEditor().stopCellEditing();
+            ((TableRowSorter<?>) table.getRowSorter()).setRowFilter(text.isEmpty() ? null : new RowFilter<Object, Object>() {
+                @Override public boolean include(Entry<?, ?> row) {
+                    for (int column = 1; column < row.getValueCount(); column++)
+                        if (row.getStringValue(column).toLowerCase(Locale.ROOT).contains(text)) return true;
+                    return false;
+                }
+            });
+            filter[0].setCount(table.getRowCount(), model.getRowCount());
+        });
+        filter[0].setVisible(false);
+        JPanel head = new JPanel(new BorderLayout(6, 0));
+        head.add(new JLabel("Select fields, edit variable names, then Apply. Samples use the same extraction logic as execution."), BorderLayout.CENTER);
+        head.add(filter[0], BorderLayout.EAST);
+        content.add(head, BorderLayout.NORTH);
         content.add(new JScrollPane(table), BorderLayout.CENTER);
         JPanel footer = new JPanel(new BorderLayout()); footer.add(notes, BorderLayout.CENTER);
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT));
         var all = StyledButton.neutral("Select all"); var none = StyledButton.neutral("Clear selection");
-        all.addActionListener(e -> { for (int row = 0; row < model.getRowCount(); row++) model.setValueAt(true, row, 0); });
+        all.addActionListener(e -> { for (int row = 0; row < table.getRowCount(); row++) table.setValueAt(true, row, 0); }); // only the rows shown
         none.addActionListener(e -> { for (int row = 0; row < model.getRowCount(); row++) model.setValueAt(false, row, 0); });
         var save = StyledButton.primary("Apply selected"); save.setEnabled(false); save.setToolTipText("Waiting for the analysis");
         JLabel problem = new JLabel(" ") {
@@ -109,6 +127,7 @@ public final class ResponseExtractionDialog {
                 try {
                     var result = get(); candidates.addAll(result.candidates());
                     for (var c : candidates) model.addRow(new Object[]{false, EnumLabels.label(c.type()), c.selector(), c.preview(), c.variable()});
+                    filter[0].setVisible(candidates.size() >= FilterField.FROM);
                     notes.setText(candidates.size() + " suggestion(s). " + String.join("\n", result.notes()));
                     save.setEnabled(!candidates.isEmpty());
                     save.setToolTipText(candidates.isEmpty() ? "Nothing found to extract" : null);

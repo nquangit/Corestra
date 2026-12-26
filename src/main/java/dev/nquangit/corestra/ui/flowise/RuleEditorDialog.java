@@ -736,14 +736,14 @@ public final class RuleEditorDialog extends JDialog {
             boolean showVariable = !isStatic && !isInteractive;
             promptLabel.setVisible(!isAwsSigV4 && isInteractive); promptField.setVisible(!isAwsSigV4 && isInteractive);
             interactiveOptions.setVisible(!isAwsSigV4 && isInteractive);
-            sourceKeyLabel.setText(isTemplate ? "Variable to insert" : "Variable key:");
+            sourceKeyLabel.setText(isTemplate ? "Variable to insert" : "Variable key");
             sourceKeyLabel.setVisible(!isAwsSigV4 && showVariable);
             sourceKeyCombo.setVisible(!isAwsSigV4 && showVariable);
             previewTitle.setVisible(!isAwsSigV4 && showVariable);
             previewLabel.setVisible(!isAwsSigV4 && showVariable);
             previewRow.setVisible(!isAwsSigV4 && showVariable);
             saveToProfileButton.setVisible(!isAwsSigV4 && showVariable && accessController != null);
-            staticValueLabel.setText(isTemplate ? "Value template" : "Static value:");
+            staticValueLabel.setText(isTemplate ? "Value template" : "Static value");
             staticValueLabel.setVisible(!isAwsSigV4 && (isStatic || isTemplate));
             staticValueField.setVisible(!isAwsSigV4 && (isStatic || isTemplate));
             staticValueRow.setVisible(!isAwsSigV4 && (isStatic || isTemplate));
