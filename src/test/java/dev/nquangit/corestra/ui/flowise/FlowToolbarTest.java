@@ -14,6 +14,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class FlowToolbarTest {
+    @org.junit.jupiter.api.BeforeEach void emptyStore() {
+        FlowisePerformanceTest.store = new java.util.concurrent.ConcurrentHashMap<>(); // shared by the test classes of one JVM
+    }
+
     private static FlowDefinition flow() {
         FlowDefinition base = FlowisePerformanceTest.flow("A");
         FlowStep first = base.steps().getFirst();

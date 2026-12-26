@@ -34,6 +34,7 @@ class FlowWorkspacePopOutTest {
     private MontoyaObjectFactory previous;
 
     @BeforeEach void setUp() {
+        FlowisePerformanceTest.store = new java.util.concurrent.ConcurrentHashMap<>(); // shared by the test classes of one JVM
         previous = ObjectFactoryLocator.FACTORY;
         ObjectFactoryLocator.FACTORY = FlowisePerformanceTest.mock(MontoyaObjectFactory.class,
                 (p, m, a) -> FlowisePerformanceTest.value(m));
