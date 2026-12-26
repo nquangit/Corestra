@@ -104,13 +104,16 @@ public final class FlowRuleAnalysisAction {
 
             @Override
             protected void done() {
+                FlowRuleAutoApplier.Plan plan;
                 try {
-                    onDone.accept(get());
+                    plan = get();
                 } catch (Exception exception) {
                     Throwable cause = exception.getCause() == null ? exception : exception.getCause();
                     MessageDialogs.showMessageDialog(parent, "Analysis failed: " + cause.getMessage(), TITLE,
                             JOptionPane.ERROR_MESSAGE);
+                    return;
                 }
+                onDone.accept(plan); // a refused save tells the user itself
             }
         }.execute();
     }

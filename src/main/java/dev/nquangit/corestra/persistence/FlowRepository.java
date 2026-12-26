@@ -75,7 +75,7 @@ public final class FlowRepository {
     public synchronized void saveAll(List<FlowDefinition> flowDefinitions) {
         Objects.requireNonNull(flowDefinitions, "flowDefinitions");
         List<FlowDefinition> snapshot = List.copyOf(flowDefinitions);
-        if (snapshot.equals(cachedFlows)) return;
+        if (snapshot.equals(cachedFlows) && responses(snapshot).equals(responses(cachedFlows))) return;
         if (snapshot.isEmpty()) {
             clear();
             return;
@@ -85,6 +85,11 @@ public final class FlowRepository {
                 storageKey,
                 serializer.serialize(snapshot));
         cachedFlows = snapshot;
+    }
+
+    /** The saved responses in step order: FlowStep.equals leaves them out. */
+    private static List<String> responses(List<FlowDefinition> flows) {
+        return flows.stream().flatMap(flow -> flow.steps().stream()).map(step -> String.valueOf(step.lastResponseRaw())).toList();
     }
 
     /**

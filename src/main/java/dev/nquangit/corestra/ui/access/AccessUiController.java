@@ -109,7 +109,7 @@ public final class AccessUiController {
     private final AccessTemplateImportService importService;
     private final Supplier<List<FlowDefinition>> flowSupplier;
     private final Consumer<FlowDefinition> flowUpdater;
-    private volatile Consumer<FlowDefinition> flowAdder;
+    private volatile Consumer<List<FlowDefinition>> flowAdder;
     private volatile java.util.function.Function<String, String> urlFetcher;
     private final FlowTargetHasher flowTargetHasher = new FlowTargetHasher();
     private volatile Consumer<AuthProfile> authProfileCreatedListener = ignored -> { };
@@ -475,8 +475,8 @@ public final class AccessUiController {
         return runner.checkWhoami(profileId, provider, repository.snapshot(), Map.of());
     }
 
-    /** Installs how a new Flowise flow is added (bootstrap: the Flowise controller); null = templates unavailable. */
-    public void setFlowAdder(Consumer<FlowDefinition> adder) {
+    /** Installs how new Flowise flows are added, all or none (bootstrap: the Flowise controller); null = templates unavailable. */
+    public void setFlowAdder(Consumer<List<FlowDefinition>> adder) {
         this.flowAdder = adder;
     }
 
@@ -485,11 +485,11 @@ public final class AccessUiController {
         return flowAdder != null;
     }
 
-    /** Adds a new flow to Flowise. */
-    public void addFlow(FlowDefinition flow) {
+    /** Adds new flows to Flowise in one save. */
+    public void addFlows(List<FlowDefinition> flows) {
         ensureEditable();
         if (flowAdder == null) throw new IllegalStateException("Flowise is not available in this UI context");
-        flowAdder.accept(Objects.requireNonNull(flow, "flow"));
+        flowAdder.accept(List.copyOf(flows));
     }
 
     /** Installs the one-shot GET used by OIDC discovery (url → response body); null = discovery unavailable. */

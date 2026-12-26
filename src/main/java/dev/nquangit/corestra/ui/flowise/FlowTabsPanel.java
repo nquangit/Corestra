@@ -656,20 +656,16 @@ public final class FlowTabsPanel extends JTabbedPane {
         group(groupId).ifPresent(g -> {
             List<FlowDefinition> members = members(g);
             if (members.isEmpty()) return;
-            List<String> copyIds = new ArrayList<>();
-            for (FlowDefinition f : members) {
-                // Only the group name gets "(copy)"; labels show "Group → Flow", so copies stay distinct.
-                FlowDefinition copy = host.copyOf(f, f.name());
-                controller.addFlow(copy);
-                copyIds.add(copy.id());
-            }
+            // Only the group name gets "(copy)"; labels show "Group → Flow", so copies stay distinct.
+            List<FlowDefinition> copies = members.stream().map(f -> host.copyOf(f, f.name())).toList();
+            controller.addFlows(copies);
             FlowGroup copy = new FlowGroup(UUID.randomUUID().toString(),
                     Duplicates.copyName(g.name(), groups().stream().map(FlowGroup::name).toList()),
-                    g.color(), false, copyIds);
+                    g.color(), false, copies.stream().map(FlowDefinition::id).toList());
             List<FlowGroup> next = FlowGroups.add(groups(), copy);
+            saveGroups(next); // before the order: a refused reorder must not leave the copies loose
             controller.reorderFlows(FlowGroups.moveGroup(controller.flows(), next, copy.id(),
                     new FlowGroups.Label(g, members.size()), true));
-            saveGroups(next);
         });
     }
 

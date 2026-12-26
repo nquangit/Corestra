@@ -244,7 +244,13 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
             return;
         }
         AuthProviderTemplateDialog.show(list, controller.urlFetcher()).ifPresent(result -> {
-            AuthProvider saved = saveTemplate(controller, result);
+            AuthProvider saved;
+            try {
+                saved = saveTemplate(controller, result);
+            } catch (IllegalArgumentException | IllegalStateException exception) {
+                MessageDialogs.showMessageDialog(this, exception.getMessage(), "Cannot create Auth Provider", JOptionPane.ERROR_MESSAGE);
+                return;
+            }
             refresh();
             select(saved.id());
             openEditor(saved);
@@ -253,7 +259,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
 
     /** Adds the template's flows to Flowise, then saves its provider (a new id); logs what was created. */
     static AuthProvider saveTemplate(AccessUiController controller, dev.nquangit.corestra.auth.template.OAuthTemplates.Result result) {
-        result.flows().forEach(controller::addFlow);
+        controller.addFlows(result.flows());
         AuthProvider saved = controller.saveAuthProvider("", AuthProviderFormModel.from(result.provider()));
         dev.nquangit.corestra.diagnostics.CorestraLog.info(dev.nquangit.corestra.diagnostics.CorestraLog.Area.AUTH,
                 "Auth Providers", "Created Auth Provider '" + saved.name() + "' from a template with "

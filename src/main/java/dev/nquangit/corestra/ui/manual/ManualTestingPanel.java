@@ -762,7 +762,9 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         settingsRepo.save(settingsRepo.load().withManualFlowGroups(FlowGroups.add(groups, new FlowGroup(UUID.randomUUID().toString(), name,
                 group.color(), false, copy.flows().stream().map(FlowDefinition::id).toList()))));
         List<FlowDefinition> combined = new ArrayList<>(controller.flows()); combined.addAll(copy.flows());
-        controller.replaceAll(combined); controller.setActiveFlow(copy.flows().getFirst());
+        try { controller.replaceAll(combined); }
+        catch (RuntimeException refused) { settingsRepo.save(settingsRepo.load().withManualFlowGroups(groups)); throw refused; } // no group without its flows
+        controller.setActiveFlow(copy.flows().getFirst());
         status("Copied group ‘" + name + "’: " + copy.flows().size() + " manual flow(s); " + copy.notices().size() + " injection rule(s) retained in Rules, "
                 + copy.inlined().size() + " static one(s) inlined. Nothing was sent.");
         showRetained(copy);
@@ -832,7 +834,6 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private void deleteDraft(FlowDefinition flow) {
         var f = current(flow).orElse(null); if (f == null) return;
         if (MessageDialogs.showConfirmDialog(this, "Delete manual flow ‘" + f.name() + "’?", "Delete manual flow", JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION) {
-            if (f.id().equals(displayedFlow)) { displayedFlow = null; displayedStep = null; }
             controller.removeFlow(f);
         }
     }
@@ -1145,7 +1146,8 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
                     var old = controller.flows().stream().filter(f -> f.id().equals(displayedFlow)).findFirst().orElse(null);
                     if (old != null) { controller.setActiveFlow(old); old.steps().stream().filter(s -> s.id().equals(displayedStep)).findFirst().ifPresent(controller::setSelectedStep); return; }
                 }
-                if (!Objects.equals(displayedFlow, nextFlow)) stashDisplayedLane();
+                String shown = displayedFlow;
+                if (!shown.equals(nextFlow) && controller.flows().stream().anyMatch(f -> f.id().equals(shown))) stashDisplayedLane();
             }
             active = controller.activeFlow(); selected = controller.selectedStep();
             if (!Objects.equals(displayedFlow, nextFlow)) {

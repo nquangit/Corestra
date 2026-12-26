@@ -135,20 +135,24 @@ public final class FlowSender {
     List<String> addAsGroup(String name, List<HttpRequestResponse> pairs) {
         List<FlowDefinition> flows = new ArrayList<>();
         for (HttpRequestResponse pair : pairs) {
-            flows.add(new FlowDefinition(UUID.randomUUID().toString(),
-                    CaptureRequestIntoFlowAction.defaultName(pair.request()), "", true, List.of(), null, null, null));
+            flows.add(new FlowDefinition(UUID.randomUUID().toString(), CaptureRequestIntoFlowAction.defaultName(pair.request()), "", true,
+                    List.of(CaptureRequestIntoFlowAction.step(pair)), null, null, null));
         }
         List<String> ids = flows.stream().map(FlowDefinition::id).toList();
         List<FlowGroup> groups = manualGroups.get();
         // Group first: the Manual tab strip lays the flows out in it as soon as they are added.
         saveManualGroups.accept(FlowGroups.add(groups, new FlowGroup(UUID.randomUUID().toString(), name.strip(),
                 groups.size() % FlowGroup.COLORS, false, ids)));
-        CaptureRequestIntoFlowAction capture = new CaptureRequestIntoFlowAction(manual);
-        for (int i = 0; i < flows.size(); i++) {
-            manual.addFlow(flows.get(i));
-            capture.capture(ids.get(i), pairs.get(i));
+        try {
+            manual.addFlows(flows);
+        } catch (RuntimeException refused) {
+            saveManualGroups.accept(groups); // no group without its flows
+            throw refused;
         }
-        manual.flows().stream().filter(f -> f.id().equals(ids.getFirst())).findFirst().ifPresent(manual::setActiveFlow);
+        for (int i = 0; i < flows.size(); i++) {
+            manual.setCapturedResponse(flows.get(i).steps().getFirst().id(), pairs.get(i).response());
+        }
+        manual.setActiveFlow(flows.getFirst());
         return ids;
     }
 
@@ -168,7 +172,11 @@ public final class FlowSender {
                 manualGuard.run();
             }
             String id = flowId;
-            if (id == null) {
+            List<String> stepIds;
+            CaptureRequestIntoFlowAction capture = new CaptureRequestIntoFlowAction(target);
+            if (id != null) {
+                stepIds = capture.captureAll(id, pairs);
+            } else {
                 String name = (String) MessageDialogs.showInputDialog(anchor, kind + " name", "New " + kind.toLowerCase(),
                         JOptionPane.PLAIN_MESSAGE, null, null,
                         CaptureRequestIntoFlowAction.defaultName(pairs.getFirst().request()));
@@ -177,13 +185,9 @@ public final class FlowSender {
                 }
                 FlowDefinition flow = new FlowDefinition(UUID.randomUUID().toString(), name.strip(), "", true,
                         List.of(), null, null, null);
-                target.addFlow(flow);
-                if (target.activeFlow() == null) {
-                    target.setActiveFlow(flow);
-                }
+                stepIds = capture.add(flow, pairs);
                 id = flow.id();
             }
-            List<String> stepIds = captureAll(target, id, pairs);
             if (toManual) {
                 showManualTesting.run();
             }
@@ -198,15 +202,6 @@ public final class FlowSender {
         } catch (RuntimeException exception) {
             MessageDialogs.showMessageDialog(anchor, exception.getMessage(), "Corestra", JOptionPane.ERROR_MESSAGE);
         }
-    }
-
-    static List<String> captureAll(FlowWorkspaceController target, String flowId, List<HttpRequestResponse> pairs) {
-        CaptureRequestIntoFlowAction capture = new CaptureRequestIntoFlowAction(target);
-        List<String> stepIds = new ArrayList<>();
-        for (HttpRequestResponse pair : pairs) {
-            stepIds.add(capture.capture(flowId, pair));
-        }
-        return stepIds;
     }
 
     /**

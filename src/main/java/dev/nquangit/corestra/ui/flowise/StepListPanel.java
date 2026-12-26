@@ -355,7 +355,7 @@ public final class StepListPanel extends JPanel {
     /** Whether row {@code i} shows something else now: its step, or a flow setting named in its tooltip. */
     private static boolean rowChanged(FlowDefinition shown, FlowDefinition now, int i) {
         FlowStep before = shown.steps().get(i), after = now.steps().get(i);
-        if (!before.equals(after)) return true;
+        if (!before.equals(after) || !Objects.equals(before.lastResponseRaw(), after.lastResponseRaw())) return true; // not in equals
         return !shown.rules().equals(now.rules())
                 && (OrganizerLogMode.effective(shown, before) != OrganizerLogMode.effective(now, after)
                 || !Objects.equals(FlowStepEffective.of(shown, before).targetRule(), FlowStepEffective.of(now, after).targetRule()));
@@ -1501,9 +1501,6 @@ public final class StepListPanel extends JPanel {
         AggregationPlan agg = active.aggregation();
         if (agg.enabled() && agg.finalStepId().equals(step.id()))
             agg = AggregationPlan.disabled();
-        if (step.id().equals(selectedStepId)) {
-            controller.setSelectedStep(null);
-        }
         controller.updateFlow(new FlowDefinition(active.id(), active.name(),
                 active.description(), active.enabled(), updated, active.rules(),
                 agg, active.triggerConfig()));

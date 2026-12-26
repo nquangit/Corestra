@@ -255,9 +255,7 @@ final class AddStepActions {
 
     private void add(Component anchor, String flowId, List<HttpRequestResponse> pairs) {
         try {
-            CaptureRequestIntoFlowAction capture = new CaptureRequestIntoFlowAction(controller);
-            List<String> stepIds = new ArrayList<>();
-            for (HttpRequestResponse pair : pairs) stepIds.add(capture.capture(flowId, pair));
+            List<String> stepIds = new CaptureRequestIntoFlowAction(controller).captureAll(flowId, pairs);
             Toast.success(anchor, "Added " + stepIds.size() + (stepIds.size() == 1 ? " step" : " steps"));
             if (stepIds.size() >= 2) FlowRuleAnalysisAction.autoApply(null, controller, flowId, stepIds);
         } catch (RuntimeException failure) {

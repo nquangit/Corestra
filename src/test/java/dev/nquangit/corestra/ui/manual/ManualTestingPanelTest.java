@@ -41,6 +41,7 @@ class ManualTestingPanelTest {
         assertEquals(List.of("Login #1", "Login #2"), ((List<?>) items.invoke(null, flows)).stream().map(Object::toString).toList());
     }
     private boolean storeFull;
+    private String refusedKey;
     private final Map<String,String> saved=new HashMap<>();
     private final Map<String,String> prefs=new HashMap<>();
     private final List<List<byte[]>> comparerCalls=new java.util.concurrent.CopyOnWriteArrayList<>();
@@ -59,7 +60,7 @@ class ManualTestingPanelTest {
         old=ObjectFactoryLocator.FACTORY;ObjectFactoryLocator.FACTORY=factory();
         SwingUtilities.invokeAndWait(()->{
             var data=proxy(PersistedObject.class,(p,m,a)->switch(m.getName()){
-                case "getString"->saved.get(a[0]);case "setString"->{if(storeFull)throw new IllegalStateException("project file is full");saved.put((String)a[0],(String)a[1]);yield null;}
+                case "getString"->saved.get(a[0]);case "setString"->{if(storeFull||a[0].equals(refusedKey))throw new IllegalStateException("project file is full");saved.put((String)a[0],(String)a[1]);yield null;}
                 case "deleteString"->{saved.remove(a[0]);yield null;}case "stringKeys"->Set.copyOf(saved.keySet());default->null;
             });
             var preferences=proxy(burp.api.montoya.persistence.Preferences.class,(p,m,a)->switch(m.getName()){
@@ -236,6 +237,26 @@ class ManualTestingPanelTest {
             var tabs=field("flowTabs",dev.nquangit.corestra.ui.flowise.FlowTabsPanel.class);
             assertEquals(5,tabs.getTabCount()); // group label, three flows, "+"
             assertEquals(0,sends.get());
+        });
+    }
+    @Test void aRefusedDeleteKeepsWhatIsTypedAndARefusedGroupCopyLeavesNoGroup() throws Exception {
+        SwingUtilities.invokeAndWait(()->{
+            copy(); var second=validFlow("source2"); source.addFlow(second); panel.copyFrom(second);
+            var variables=field("variables",javax.swing.table.DefaultTableModel.class);
+            int rows=variables.getRowCount();
+            variables.addRow(new Object[]{"typed","value"});
+            refusedKey="corestra.manual.flows.document";
+            assertThrows(IllegalStateException.class,()->manual.removeFlow(manual.activeFlow()));
+            assertEquals(rows+1,variables.getRowCount());
+
+            var settings=new ProjectSettingsRepository(persistence);
+            assertThrows(IllegalStateException.class,()->panel.copyGroupFrom(new FlowGroup("g","Login",4,false,List.of("source")),List.of(source.flows().getFirst())));
+            assertEquals(List.of(),settings.load().manualFlowGroups());
+            assertEquals(2,manual.flows().size());
+
+            refusedKey=null;
+            manual.removeFlow(manual.activeFlow()); // the editor shows it: nothing of it is kept or written back
+            assertEquals(1,manual.flows().size());
         });
     }
     @Test void duplicateCopiesSavedEditsAndProfileSelectionUnderUniqueNameAfterOriginal() throws Exception {

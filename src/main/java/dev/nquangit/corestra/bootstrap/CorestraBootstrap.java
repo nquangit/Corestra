@@ -342,7 +342,7 @@ public final class CorestraBootstrap {
                 controller::updateFlow);
         accessUiController.setRequestPreparer(raceRequestPreparer); // Send to Repeater as …: render only, no TOTP wait
         accessUiController.setThrottle(hostThrottle::status, () -> settingsRepo.load().throttle());
-        accessUiController.setFlowAdder(controller::addFlow); // Auth Provider templates add their flows to Flowise
+        accessUiController.setFlowAdder(controller::addFlows); // Auth Provider templates add their flows to Flowise
         MontoyaHttpClient discoveryClient = new MontoyaHttpClient(api, trafficOrigin);
         accessUiController.setUrlFetcher(url -> {
             var response = discoveryClient.send(burp.api.montoya.http.message.requests.HttpRequest.httpRequestFromUrl(url));

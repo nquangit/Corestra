@@ -250,9 +250,13 @@ public final class FlowWorkspaceController {
      * @throws IllegalStateException if the project store refused the change (nothing changed, the user was told)
      */
     public void addFlow(FlowDefinition flow) {
-        Objects.requireNonNull(flow, "flow");
-        List<FlowDefinition> next = java.util.stream.Stream.concat(flows.stream(), java.util.stream.Stream.of(flow)).toList();
-        store(next, "Flow \"" + flow.name() + "\" was not added");
+        addFlows(List.of(Objects.requireNonNull(flow, "flow")));
+    }
+
+    /** {@link #addFlow} for several flows in one save: all of them are added, or none. */
+    public void addFlows(List<FlowDefinition> added) {
+        List<FlowDefinition> next = java.util.stream.Stream.concat(flows.stream(), added.stream()).toList();
+        store(next, added.size() == 1 ? "Flow \"" + added.getFirst().name() + "\" was not added" : added.size() + " flows were not added");
         flows = next;
         notifyListeners();
     }

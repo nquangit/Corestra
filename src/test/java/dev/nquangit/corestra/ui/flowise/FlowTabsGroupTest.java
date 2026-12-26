@@ -81,6 +81,24 @@ class FlowTabsGroupTest {
         });
     }
 
+    @Test void aRefusedDuplicateGroupAddsNothing() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            for (String id : List.of("A", "B", "C")) controller.addFlow(FlowisePerformanceTest.flow(id));
+            ProjectSettingsRepository settings = new ProjectSettingsRepository(FlowisePerformanceTest.persistence());
+            List<FlowGroup> groups = List.of(new FlowGroup("g", "Login", 2, false, List.of("B", "C")));
+            settings.save(settings.load().withFlowGroups(groups));
+            var tabs = tabs();
+            FlowisePerformanceTest.storeFull = true;
+            try {
+                org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () -> tabs.duplicateGroup("g"));
+            } finally {
+                FlowisePerformanceTest.storeFull = false;
+            }
+            assertEquals(List.of("A", "B", "C"), order());
+            assertEquals(groups, settings.load().flowGroups());
+        });
+    }
+
     @Test void aStepEditRebuildsNoTabAndReadsTheSettingsOnce() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             controller.replaceAll(java.util.stream.IntStream.range(0, 30).mapToObj(i -> FlowisePerformanceTest.flow("F" + i)).toList());
