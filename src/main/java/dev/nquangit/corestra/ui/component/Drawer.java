@@ -13,7 +13,6 @@ import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import javax.swing.border.Border;
-import java.awt.BasicStroke;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.Component;
@@ -934,11 +933,7 @@ public final class Drawer {
             g2.clip(clip);
             g2.drawString(name, INDENT, baseline);
             g2.setClip(null);
-            if (isFocusOwner()) {
-                g2.setColor(KitColors.focus());
-                g2.setStroke(new BasicStroke(1.2f));
-                g2.drawRect(4, 1, w - 9, h - 3);
-            }
+            if (isFocusOwner()) FocusRing.paint(g2, 4, 1, w - 8, h - 2, 0);
             g2.dispose();
         }
     }

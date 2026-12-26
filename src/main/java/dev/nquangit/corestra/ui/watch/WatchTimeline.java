@@ -182,10 +182,7 @@ final class WatchTimeline extends JComponent {
                     g.drawString(pick == 0 ? "A" : "B", cx - 3, y - RADIUS - 6);
                 }
             }
-            if (isFocusOwner()) {
-                g.setColor(UiPalette.selectionBar());
-                g.drawRect(1, 1, getWidth() - 3, getHeight() - 3);
-            }
+            if (isFocusOwner()) dev.nquangit.corestra.ui.component.FocusRing.paint(g, 0, 0, getWidth(), getHeight(), 0);
         } finally {
             g.dispose();
         }

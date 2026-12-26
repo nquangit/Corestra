@@ -12,7 +12,6 @@ import javax.swing.Scrollable;
 import javax.swing.SwingConstants;
 import javax.swing.UIManager;
 import javax.swing.border.AbstractBorder;
-import java.awt.BasicStroke;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
@@ -374,14 +373,11 @@ public final class ConditionGroups<R> extends JPanel implements Scrollable {
         protected void paintComponent(Graphics g) {
             Graphics2D g2 = (Graphics2D) g.create();
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            int in = hasFocus() ? FocusRing.SPACE : 0;
+            if (in > 0) FocusRing.paint(g2, 0, 0, getWidth(), getHeight(), 6);
             if (isEnabled() && (getModel().isRollover() || getModel().isPressed())) {
                 g2.setColor(getModel().isPressed() ? KitColors.selection() : KitColors.bar());
-                g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 6, 6);
-            }
-            if (hasFocus()) {
-                g2.setColor(KitColors.focus());
-                g2.setStroke(new BasicStroke(1.5f));
-                g2.drawRoundRect(1, 1, getWidth() - 3, getHeight() - 3, 6, 6);
+                g2.fillRoundRect(in, in, getWidth() - 1 - 2 * in, getHeight() - 1 - 2 * in, 6 - 2 * in, 6 - 2 * in);
             }
             g2.dispose();
             super.paintComponent(g);

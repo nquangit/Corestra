@@ -241,7 +241,7 @@ public final class ShadowSettingsForm extends JPanel {
     private void methodsChanged(List<String> now) {
         for (String method : now) {
             if (methodsBefore.contains(method) || ShadowConfig.SAFE_METHODS.contains(method)) continue;
-            if (!MessageDialogs.confirm(this, "Replaying " + method + " sends every captured " + method
+            if (!MessageDialogs.ask(this, "Replaying " + method + " sends every captured " + method
                     + " request again, once per actor. It may create, change or delete data on the target. Replay " + method
                     + " requests?", "Shadow · Replay " + method, "Replay " + method, "Keep off")) {
                 methodChips.setValues(methodsBefore);

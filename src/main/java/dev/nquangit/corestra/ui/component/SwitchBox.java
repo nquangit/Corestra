@@ -1,7 +1,6 @@
 package dev.nquangit.corestra.ui.component;
 
 import javax.swing.JCheckBox;
-import java.awt.BasicStroke;
 import java.awt.Dimension;
 import java.awt.FontMetrics;
 import java.awt.Graphics;
@@ -34,7 +33,7 @@ public class SwitchBox extends JCheckBox {
         Rectangle track = ActorAvatar.switchBounds(0, getHeight(), fontHeight);
         String text = getText();
         track.x = getHorizontalAlignment() == CENTER && (text == null || text.isEmpty())
-                ? (getWidth() - track.width) / 2 : getInsets().left; // centred in table cells
+                ? (getWidth() - track.width) / 2 : Math.max(FocusRing.SPACE, getInsets().left); // centred in table cells
         return track;
     }
 
@@ -47,8 +46,8 @@ public class SwitchBox extends JCheckBox {
         Insets insets = getInsets();
         String text = getText();
         int textWidth = text == null || text.isEmpty() ? 0 : Math.max(4, fh / 3) + metrics.stringWidth(text);
-        return new Dimension(insets.left + track.width + textWidth + insets.right + 2,
-                insets.top + Math.max(fh, track.height + 4) + insets.bottom);
+        return new Dimension(Math.max(FocusRing.SPACE, insets.left) + track.width + textWidth + Math.max(1, insets.right) + 2,
+                Math.max(insets.top + Math.max(fh, track.height + 4) + insets.bottom, track.height + 2 * FocusRing.SPACE));
     }
 
     @Override
@@ -76,10 +75,8 @@ public class SwitchBox extends JCheckBox {
             Rectangle track = track(fh);
             ActorAvatar.paintSwitch(g, isSelected(), isEnabled(), track);
             if (isFocusOwner()) { // keyboard users need to see where Space goes
-                g.setColor(UiPalette.selectionBar());
-                g.setStroke(new BasicStroke(1f));
-                g.drawRoundRect(track.x - 2, track.y - 2, track.width + 3, track.height + 3, track.height + 4,
-                        track.height + 4);
+                int out = FocusRing.SPACE;
+                FocusRing.paint(g, track.x - out, track.y - out, track.width + 2 * out, track.height + 2 * out, track.height + 2 * out);
             }
             String text = getText();
             if (text != null && !text.isEmpty()) {

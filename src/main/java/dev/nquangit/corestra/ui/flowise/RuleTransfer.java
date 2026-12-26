@@ -247,7 +247,7 @@ final class RuleTransfer {
     }
 
     private static boolean askSecrets(Component parent) {
-        return MessageDialogs.confirm(parent,
+        return MessageDialogs.ask(parent,
                 "Some inject rules contain literal values (STATIC) or AWS SigV4 credentials. They are copied to the clipboard "
                         + "as plain text, where other applications can read them.",
                 "Copy rules with secrets", "Copy rules", "Do not copy");

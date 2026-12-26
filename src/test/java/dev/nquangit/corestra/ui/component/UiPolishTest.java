@@ -72,6 +72,7 @@ class UiPolishTest {
                 UIManager.put("Panel.background", background);
                 readable(UiPalette.onAccent(), UiPalette.accentFill(), "main button");
                 readable(UiPalette.onAccent(), UiPalette.accentHover(), "main button, hovered");
+                readable(UiPalette.onAccent(), UiPalette.dangerFill(), "confirming button");
                 readable(UiPalette.muted(), background, "secondary text");
                 for (UiPalette.Tone tone : UiPalette.Tone.values()) {
                     readable(tone.foreground(), tone.background(), tone + " pill");

@@ -3,6 +3,8 @@ package dev.nquangit.corestra.ui.flowise;
 import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.auth.AuthProfile;
 import dev.nquangit.corestra.access.data.DataProfile;
+import dev.nquangit.corestra.actions.HotkeyAction;
+import dev.nquangit.corestra.actions.Hotkeys;
 import dev.nquangit.corestra.actions.RunFlowAction;
 import dev.nquangit.corestra.flow.AggregationPlan;
 import dev.nquangit.corestra.flow.FlowDefinition;
@@ -17,12 +19,14 @@ import dev.nquangit.corestra.manual.ManualRunProgress;
 import dev.nquangit.corestra.ui.component.ChooserPopup;
 import dev.nquangit.corestra.ui.access.AccessUiController;
 import dev.nquangit.corestra.ui.component.FormDialogs;
+import dev.nquangit.corestra.ui.component.HotkeyBinder;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.component.Toast;
 import dev.nquangit.corestra.ui.component.UiPalette;
 import dev.nquangit.corestra.ui.component.WrappedText;
 
+import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
@@ -42,6 +46,7 @@ import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import java.awt.BorderLayout;
 import java.awt.Graphics;
+import java.awt.event.ActionEvent;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -100,9 +105,7 @@ final class FlowToolbar extends JPanel {
         runFlow.setName(FlowWorkspaceController.RUN_FLOW_BUTTON);
         setBorder(BorderFactory.createEmptyBorder(4, 6, 6, 12));
 
-        runStep.setToolTipText("Execute only the selected step (for debugging), reusing values extracted by the last run");
         runFromHere.setToolTipText("Execute from the selected step to the end, reusing values extracted by the last run");
-        stop.setToolTipText("Stop the running flow; no further step is sent after the request in flight");
         strictChip.setToolTipText(STRICT_TIP);
         context.setName("flowRunContext");
         via.setName("flowRunVia");
@@ -152,6 +155,25 @@ final class FlowToolbar extends JPanel {
 
         controller.addFlowChangeListener(this::updateButtons);
         updateButtons();
+    }
+
+    /** Run step and Stop by key while focus is inside {@code scope}; a step that cannot run now says why on the status. */
+    void bindKeys(JComponent scope) {
+        bind(scope, HotkeyAction.FLOWISE_RUN_STEP, () -> {
+            FlowDefinition active = controller.activeFlow();
+            if (runStep.isEnabled()) runStep();
+            else if (running == null && active != null && controller.flowEngine() != null)
+                showStatus(active.id(), "Select a step to run", null, false, null);
+        });
+        bind(scope, HotkeyAction.FLOWISE_STOP, this::stopRun);
+    }
+
+    private static void bind(JComponent scope, HotkeyAction key, Runnable action) {
+        String name = "corestra." + key.id();
+        scope.getActionMap().put(name, new AbstractAction() {
+            @Override public void actionPerformed(ActionEvent event) { action.run(); }
+        });
+        HotkeyBinder.bind(scope, WHEN_ANCESTOR_OF_FOCUSED_COMPONENT, key, name);
     }
 
     /** {@code button} with the bar's 8 px before it; both go when it is hidden. A chip may be cut in a narrow window. */
@@ -438,8 +460,12 @@ final class FlowToolbar extends JPanel {
         runFlow.setToolTipText(canRun && !hasEnabledStep ? "This flow has no enabled step to run"
                 : "Execute the active flow from the first to the last enabled step");
         runStep.setEnabled(canRun && hasStep);
+        runStep.setToolTipText("Execute only the selected step (for debugging), reusing values extracted by the last run"
+                + Hotkeys.hint(HotkeyAction.FLOWISE_RUN_STEP));
         runFromHere.setEnabled(hasEnabledStep && hasStep);
         stop.setEnabled(busy && !stopRequested);
+        stop.setToolTipText("Stop the running flow; no further step is sent after the request in flight"
+                + Hotkeys.hint(HotkeyAction.FLOWISE_STOP));
         stop.setText(busy && stopRequested ? "Stopping…" : "Stop");
         JButton shown = busy ? stop : runFlow, hidden = busy ? runFlow : stop;
         boolean focused = hidden.isFocusOwner();

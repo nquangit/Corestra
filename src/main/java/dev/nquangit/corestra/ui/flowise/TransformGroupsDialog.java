@@ -128,7 +128,7 @@ public final class TransformGroupsDialog {
                     .filter(i -> groups.get(i).name().equalsIgnoreCase(initialName)).findFirst().orElse(-1);
             String error = validate(chosen, lines, groups, at);
             if (error == null) {
-                if (at >= 0 && !initialName.equalsIgnoreCase(chosen) && !MessageDialogs.confirm(parent,
+                if (at >= 0 && !initialName.equalsIgnoreCase(chosen) && !MessageDialogs.ask(parent,
                         "Rules refer to groups by name. Rules using group:" + initialName + " will fail until you update them.",
                         "Rename group", "Rename to " + chosen, "Keep editing")) continue;
                 TransformGroup group = new TransformGroup(chosen, lines);

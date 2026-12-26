@@ -397,8 +397,8 @@ final class LaneBar extends JPanel {
             g2.fillRoundRect(0, 0, getWidth(), getHeight(), 10, 10);
             g2.setColor(new Color(r, gr, b, 110));
             g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 10, 10);
-            if (selected) { g2.setColor(UiPalette.accent()); g2.fillRoundRect(5, getHeight() - 4, getWidth() - 10, 3, 3, 3); g2.setColor(new Color(r, gr, b, 110)); }
-            if (isFocusOwner()) { g2.setStroke(new BasicStroke(1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 1f, new float[]{2f}, 0f)); g2.drawRoundRect(2, 2, getWidth() - 5, getHeight() - 8, 8, 8); }
+            if (selected) { g2.setColor(UiPalette.accent()); g2.fillRoundRect(5, getHeight() - 4, getWidth() - 10, 3, 3, 3); }
+            if (isFocusOwner()) dev.nquangit.corestra.ui.component.FocusRing.paint(g2, 1, 1, getWidth() - 2, getHeight() - (selected ? 6 : 2), 8);
             g2.dispose();
         }
     }
