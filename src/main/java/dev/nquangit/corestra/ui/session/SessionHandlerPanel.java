@@ -2646,10 +2646,8 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
         String detail = profile.usesLinkedAuthProfile()
                 ? "This clears the linked actor's shared auth state while preserving credentials."
                 : "This clears the standalone Session state.";
-        int choice = MessageDialogs.showConfirmDialog(this,
-                "Clear stored values for \"" + profile.name() + "\"?\n" + detail,
-                "Clear Session State", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE);
-        if (choice == JOptionPane.OK_OPTION) {
+        if (MessageDialogs.confirm(this, "Clear stored values for \"" + profile.name() + "\"?\n" + detail,
+                "Clear Session State", "Clear values", "Keep")) {
             // Off the EDT: clearing waits for a login holding the profile lock (network, TOTP wait).
             new javax.swing.SwingWorker<Void, Void>() {
                 @Override protected Void doInBackground() {

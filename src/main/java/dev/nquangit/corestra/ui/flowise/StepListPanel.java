@@ -1802,23 +1802,10 @@ public final class StepListPanel extends JPanel {
         if (active == null) {
             return;
         }
-        int choice = MessageDialogs.showConfirmDialog(
-                this,
-                confirmationText("Create a disabled Access Template from this step?", active, step),
-                "Convert to Access Template",
-                JOptionPane.OK_CANCEL_OPTION,
-                JOptionPane.QUESTION_MESSAGE);
-        if (choice != JOptionPane.OK_OPTION) {
-            return;
-        }
         try {
             AccessRequestTemplate template =
                     accessController.createTemplateFromFlowStep(active, step, OperationMetadata.unknown());
-            MessageDialogs.showMessageDialog(
-                    this,
-                    "Created disabled Access Template:\n" + template.name(),
-                    "Access Template Created",
-                    JOptionPane.INFORMATION_MESSAGE);
+            Toast.success(this, "Created Access template \"" + template.name() + "\" (off): Access Testing > Templates");
         } catch (RuntimeException exception) {
             MessageDialogs.showMessageDialog(this, exception.getMessage(),
                     "Access Template", JOptionPane.ERROR_MESSAGE);
@@ -1849,11 +1836,7 @@ public final class StepListPanel extends JPanel {
                     form.authProfileId(),
                     form.dataProfileId(),
                     form.expected());
-            MessageDialogs.showMessageDialog(
-                    this,
-                    "Created disabled matrix row:\n" + row.name(),
-                    "Matrix Target Created",
-                    JOptionPane.INFORMATION_MESSAGE);
+            Toast.success(this, "Created Matrix row \"" + row.name() + "\" (off): Access Testing > Matrix");
         } catch (RuntimeException exception) {
             MessageDialogs.showMessageDialog(this, exception.getMessage(),
                     "Add Matrix Target", JOptionPane.ERROR_MESSAGE);

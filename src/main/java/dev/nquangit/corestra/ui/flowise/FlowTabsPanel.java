@@ -19,6 +19,7 @@ import dev.nquangit.corestra.persistence.ProjectSettingsRepository;
 import dev.nquangit.corestra.ui.component.ChooserPopup;
 import dev.nquangit.corestra.ui.component.InlineEditor;
 import dev.nquangit.corestra.ui.component.MenuGroup;
+import dev.nquangit.corestra.ui.component.Toast;
 import dev.nquangit.corestra.ui.component.UiTheme;
 import dev.nquangit.corestra.util.Duplicates;
 
@@ -897,29 +898,15 @@ public final class FlowTabsPanel extends JTabbedPane {
     }
 
     private void deleteFlow(FlowDefinition flow) {
-        int confirm = MessageDialogs.showConfirmDialog(
-                this, "Delete flow \"" + flow.name() + "\"?", "Delete Flow",
-                JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
-        if (confirm == JOptionPane.YES_OPTION) controller.removeFlow(flow);
+        int steps = flow.steps().size();
+        if (MessageDialogs.confirm(this, "Delete flow \"" + flow.name() + "\" with " + steps + (steps == 1 ? " step" : " steps")
+                + "? This cannot be undone.", "Delete Flow", "Delete flow", "Keep")) controller.removeFlow(flow);
     }
 
     private void addFlowAsAccessTarget(FlowDefinition flow) {
-        int confirm = MessageDialogs.showConfirmDialog(
-                this,
-                "Create a disabled Access flow target from \"" + flow.name() + "\"?\nNo HTTP request will be sent.",
-                "Add Flow as Access Target",
-                JOptionPane.OK_CANCEL_OPTION,
-                JOptionPane.QUESTION_MESSAGE);
-        if (confirm != JOptionPane.OK_OPTION) {
-            return;
-        }
         try {
             AccessFlowTarget target = accessController.createFlowTargetFromFlow(flow, "", List.of());
-            MessageDialogs.showMessageDialog(
-                    this,
-                    "Created disabled Access flow target:\n" + target.name(),
-                    "Flow Target Created",
-                    JOptionPane.INFORMATION_MESSAGE);
+            Toast.success(this, "Created Access flow target \"" + target.name() + "\" (off): Access Testing > Flow Targets");
         } catch (RuntimeException exception) {
             MessageDialogs.showMessageDialog(this, exception.getMessage(),
                     "Flow Target", JOptionPane.ERROR_MESSAGE);
@@ -939,11 +926,7 @@ public final class FlowTabsPanel extends JTabbedPane {
                     form.authProfileId(),
                     form.dataProfileId(),
                     form.expected());
-            MessageDialogs.showMessageDialog(
-                    this,
-                    "Created disabled Matrix row from flow target:\n" + target.name(),
-                    "Matrix Target Created",
-                    JOptionPane.INFORMATION_MESSAGE);
+            Toast.success(this, "Created Matrix row for \"" + target.name() + "\" (off): Access Testing > Matrix");
         } catch (RuntimeException exception) {
             MessageDialogs.showMessageDialog(this, exception.getMessage(),
                     "Matrix Target", JOptionPane.ERROR_MESSAGE);
@@ -951,22 +934,9 @@ public final class FlowTabsPanel extends JTabbedPane {
     }
 
     private void createTemplatesFromFlowSteps(FlowDefinition flow) {
-        int confirm = MessageDialogs.showConfirmDialog(
-                this,
-                "Create disabled Access Templates from enabled steps in \"" + flow.name() + "\"?\nNo HTTP request will be sent.",
-                "Create Templates from Flow Steps",
-                JOptionPane.OK_CANCEL_OPTION,
-                JOptionPane.QUESTION_MESSAGE);
-        if (confirm != JOptionPane.OK_OPTION) {
-            return;
-        }
         try {
             List<?> saved = accessController.createTemplatesFromFlowSteps(flow);
-            MessageDialogs.showMessageDialog(
-                    this,
-                    "Created or reused " + saved.size() + " Access Templates.",
-                    "Templates Created",
-                    JOptionPane.INFORMATION_MESSAGE);
+            Toast.success(this, "Created or reused " + saved.size() + " Access Templates (new ones are off): Access Testing > Templates");
         } catch (RuntimeException exception) {
             MessageDialogs.showMessageDialog(this, exception.getMessage(),
                     "Create Templates", JOptionPane.ERROR_MESSAGE);

@@ -726,8 +726,8 @@ public final class ManualCompareView extends JPanel implements AutoCloseable {
             if (cell != null && !cell.missing()) {
                 int index = cell.group().isEmpty() ? 0 : Math.min(cell.group().charAt(0) - 'A', GROUP_LIGHT.length - 1);
                 if (!selected) setBackground(UiTheme.pick(GROUP_LIGHT[Math.max(0, index)], GROUP_DARK[Math.max(0, index)]));
-                if (!selected) setForeground(cell.status() >= 400 ? UiTheme.pick(new Color(0xa32525), new Color(0xff8a8a))
-                        : cell.status() >= 300 ? UiTheme.pick(new Color(0x7a5800), new Color(0xffd27a)) : table.getForeground());
+                if (!selected) setForeground(cell.status() >= 400 ? UiPalette.Tone.BAD.foreground()
+                        : cell.status() >= 300 ? UiPalette.Tone.WARN.foreground() : table.getForeground());
                 setToolTipText(Tooltips.text(name(lane.id()) + " · " + matrixModel.rows.get(row).stepName() + ": HTTP " + cell.status() + ", " + cell.size() + " bytes"
                         + (cell.redirect().isEmpty() ? "" : ", Location " + cell.redirect()) + ", body group " + cell.group() + (cell.afterRules() ? " (equal only after the ignore rules)" : "")
                         + ", " + cell.durationMillis() + " ms" + (cell.seen() > 0 ? ", " + cell.seen() + " reference value(s) seen ("

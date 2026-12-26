@@ -247,10 +247,10 @@ final class RuleTransfer {
     }
 
     private static boolean askSecrets(Component parent) {
-        return MessageDialogs.showConfirmDialog(parent,
+        return MessageDialogs.confirm(parent,
                 "Some inject rules contain literal values (STATIC) or AWS SigV4 credentials. They are copied to the clipboard "
                         + "as plain text, where other applications can read them. Copy anyway?",
-                "Copy rules with secrets", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.OK_OPTION;
+                "Copy rules with secrets", "Copy rules", "Do not copy");
     }
 
     private static void writeSystemClipboard(String text) {
