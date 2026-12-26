@@ -85,6 +85,8 @@ public final class StepTargetPanel extends JPanel {
 
         overrideBox.addActionListener(event -> setOverride(overrideBox.isSelected()));
         useFlowBox.addActionListener(event -> setUseFlow(useFlowBox.isSelected()));
+        controller.addSelectionVeto((flow, step) -> form == null || flow != null && step != null
+                && flow.id().equals(displayedFlowId) && step.id().equals(displayedStepId) || form.mayLeave());
         controller.addFlowChangeListener(this::refresh);
         refresh();
     }

@@ -4,6 +4,7 @@ import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.flow.StoredRequestTemplate;
 import dev.nquangit.corestra.flow.TargetRule;
+import dev.nquangit.corestra.ui.component.UnsavedChanges;
 import dev.nquangit.corestra.ui.component.UiPalette;
 import dev.nquangit.corestra.ui.component.WrappedText;
 
@@ -37,7 +38,7 @@ import java.util.function.Consumer;
  * loss or Enter, a combo or check box on change; {@link #onCommit} hears only valid rules that differ from the last one
  * committed or loaded. Invalid input shows its error in {@link #stateLine} and nothing is committed.
  */
-final class TargetRuleForm extends JPanel {
+final class TargetRuleForm extends JPanel implements UnsavedChanges {
     private static final String ANY = "Any";
     private static final String GLOB = "Host glob";
     private static final String REGEX = "Regex";
@@ -50,6 +51,8 @@ final class TargetRuleForm extends JPanel {
     private TargetRule saved;
     private boolean loading;
     private Consumer<TargetRule> onCommit = rule -> { };
+    /** The question about an invalid edit; replaced in tests. */
+    java.util.function.Function<String, RuleEditSession.Leave> leaveAsker = problem -> RuleEditSession.Leave.ask(this, problem);
     final JTextField nameField = new JTextField(12);
     final JCheckBox enabledBox = new dev.nquangit.corestra.ui.component.SwitchBox("Enabled");
     final JComboBox<String> matchMode = new JComboBox<>(new String[]{ANY, GLOB, REGEX});
@@ -109,6 +112,9 @@ final class TargetRuleForm extends JPanel {
         previewPanel.add(new JScrollPane(preview), BorderLayout.CENTER);
         addWide(row, previewPanel);
 
+        int comboWidth = java.util.stream.Stream.of(matchMode, hostMode, sniMode).mapToInt(combo -> combo.getPreferredSize().width).max().orElse(0);
+        for (JComboBox<String> combo : List.of(matchMode, hostMode, sniMode)) // the fields beside them line up
+            combo.setPreferredSize(new java.awt.Dimension(comboWidth, combo.getPreferredSize().height));
         wireListeners();
         load(flow, stepOrNull, existing);
     }
@@ -165,6 +171,29 @@ final class TargetRuleForm extends JPanel {
         onCommit.accept(rule); // throws when not saved: the edits then stay in the form, marked "Not saved yet"
         saved = rule;
         updatePreview();
+        return true;
+    }
+
+    /** An edit of the rule on screen that is not stored (invalid, still being typed or refused by the store). */
+    @Override public boolean hasUnsavedChanges() {
+        return getParent() != null && getParent().isVisible() && !ruleValue().equals(saved);
+    }
+
+    @Override public boolean saveChanges() {
+        try {
+            return commit();
+        } catch (IllegalStateException notSaved) { // the controller told the user; the state line stays "Not saved yet"
+            return false;
+        }
+    }
+
+    /** Before another rule or step is shown: saves a valid edit, asks about an invalid one; false = stay. */
+    boolean mayLeave() {
+        if (!hasUnsavedChanges()) return true;
+        String error = error();
+        if (error == null) return saveChanges();
+        if (leaveAsker.apply("This target rule is not saved: " + error) != RuleEditSession.Leave.DISCARD) return false;
+        saved = ruleValue(); // nothing left to keep: the next load replaces the fields
         return true;
     }
 
@@ -272,6 +301,9 @@ final class TargetRuleForm extends JPanel {
         matchField.setEnabled(!ANY.equals(matchMode.getSelectedItem()));
         hostField.setEnabled(hostMode.getSelectedIndex() == TargetRule.HostMode.CUSTOM.ordinal());
         sniField.setEnabled(sniMode.getSelectedIndex() == TargetRule.SniMode.CUSTOM.ordinal());
+        matchField.setToolTipText(matchField.isEnabled() ? null : "Any host matches: pick Host glob or Regex to type one");
+        hostField.setToolTipText(hostField.isEnabled() ? null : "Pick Custom to type a Host header");
+        sniField.setToolTipText(sniField.isEnabled() ? null : "Pick Custom to type an SNI name");
         updatePreview();
     }
 
@@ -279,7 +311,10 @@ final class TargetRuleForm extends JPanel {
         if (id == null) return;
         TargetRule rule = ruleValue();
         String error = error();
-        stateLine.setText(error != null ? error : rule.equals(saved) ? "Saved · changes save when you leave a field or press Enter."
+        boolean nameless = nameField.getText().isBlank();
+        nameField.putClientProperty("JComponent.outline", nameless ? "error" : null);
+        matchField.putClientProperty("JComponent.outline", error != null && !nameless ? "error" : null);
+        stateLine.setText(error != null ? "Not saved: " + error : rule.equals(saved) ? "Saved · changes save when you leave a field or press Enter."
                 : "Not saved yet · press Enter or leave the field.");
         List<String> lines = new ArrayList<>(previewLines(flow, stepOrNull, rule));
         if (rule.connectTo().isBlank() && rule.host().isBlank() && rule.sni().isBlank()
@@ -292,7 +327,7 @@ final class TargetRuleForm extends JPanel {
 
     private JLabel addRow(int row, String label, Component field) {
         GridBagConstraints left = constraints(0, row, 1, 1, 0);
-        left.anchor = GridBagConstraints.LINE_END;
+        left.anchor = GridBagConstraints.LINE_START;
         JLabel text = new JLabel(label);
         add(text, left);
         GridBagConstraints right = constraints(1, row, 1, 1, 1);

@@ -166,8 +166,12 @@ class FlowSettingsPanelTest {
             form.matchMode.setSelectedItem("Regex");
             assertFalse(form.commit());
             assertEquals("*", rules().targetRules().getFirst().match(), "nothing saved while invalid");
-            assertTrue(form.stateLine.getText().startsWith("invalid match regex"), form.stateLine.getText());
+            assertTrue(form.stateLine.getText().startsWith("Not saved: invalid match regex"), form.stateLine.getText());
 
+            form.leaveAsker = problem -> RuleEditSession.Leave.KEEP;
+            panel.addTarget();
+            assertEquals(1, rules().targetRules().size(), "the invalid edit stays open");
+            form.leaveAsker = problem -> RuleEditSession.Leave.DISCARD;
             panel.addTarget();
             assertEquals(List.of("Target", "Target 2"), rules().targetRules().stream().map(dev.nquangit.corestra.flow.TargetRule::name).toList());
             assertEquals(1, panel.targetTable.getSelectedRow());

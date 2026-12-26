@@ -156,7 +156,7 @@ class RuleSummaryPanelInlineEditorTest {
             panel.addExtractRule();
             assertNull(panel.editorPage().session.ruleId());
             ((JTextField) find(panel.editorPage(), c -> "extractSelector".equals(c.getName()))).setText("X-New");
-            fieldAfterLabel("Save to:").setText("fresh");
+            fieldAfterLabel("Save to").setText("fresh");
             panel.saveEditor();
             assertNull(panel.editorPage());
             assertEquals(List.of("Token", "Sid", "New Extract Rule"), names());

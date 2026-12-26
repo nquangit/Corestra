@@ -133,7 +133,8 @@ public final class ConditionActionPanel extends JPanel implements UnsavedChanges
         content.add(bar, BorderLayout.NORTH);
         content.add(EmptyHint.wrap(table, flowSettings
                 ? "No flow-wide If/Then rules (e.g. stop the flow on 401)."
-                : "No If/Then rules: the flow continues after this step's response."), BorderLayout.CENTER);
+                : "No If/Then rules: the flow continues after this step's response.",
+                EmptyHint.action("+ Add rule", this::addRule)), BorderLayout.CENTER);
         cards.add(content, "list");
         add(cards, BorderLayout.CENTER);
         cards.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(KeyStroke.getKeyStroke("ESCAPE"), "corestra.ifThenCancel");
