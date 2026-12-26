@@ -103,6 +103,59 @@ class ManualCompareViewTest {
         });
     }
 
+    @Test void anEmptyViewSaysWhyAndOffersTheOneActionThatHelps() throws Exception {
+        onEdt(() -> {
+            List<String> calls = new ArrayList<>();
+            var view = new ManualCompareView(x -> { }, step -> { }, null);
+            view.worker = Runnable::run; view.edt = Runnable::run;
+            view.setEmptyActions(() -> calls.add("flow"), () -> calls.add("actor"), () -> calls.add("run"));
+            var none = new ManualLaneMatrix.Lane("alice", "alice", Map.of(), Map.of());
+            var bobNone = new ManualLaneMatrix.Lane("bob", "bob", Map.of(), Map.of());
+            view.setData("Flow", List.of(STEP), List.of(none), new HashMap<>(), () -> { });
+            emptyAction(view).doClick();
+            view.setData("Flow", List.of(STEP), List.of(none, bobNone), new HashMap<>(), () -> { });
+            emptyAction(view).doClick();
+            assertEquals(List.of("actor", "run"), calls);
+            view.setRunning(true);
+            assertNull(emptyAction(view), "a run is already on its way");
+            view.setRunning(false);
+            var alice = lane("alice", "{\"id\":1}", 1, Map.of()); var bob = lane("bob", "{\"id\":1}", 2, Map.of());
+            view.setData("Flow", List.of(STEP), List.of(alice, bob), new HashMap<>(), () -> { });
+            assertTrue(findTable(view).getParent().getParent().getParent().getParent().isVisible());
+            var hide = (javax.swing.JToggleButton) named(view, "manualCompareHideEqual");
+            hide.doClick();
+            assertEquals("Show all", emptyAction(view).getText());
+            emptyAction(view).doClick();
+            assertEquals(1, findTable(view).getRowCount());
+            view.close();
+            return null;
+        });
+    }
+
+    @Test void theStepColumnStaysWhileActorsScrollSideways() throws Exception {
+        onEdt(() -> {
+            var view = new ManualCompareView(x -> { }, step -> { }, null);
+            view.worker = Runnable::run; view.edt = Runnable::run;
+            view.setData("Flow", List.of(STEP), List.of(lane("alice", "{}", 1, Map.of()), lane("bob", "{}", 2, Map.of())), new HashMap<>(), () -> { });
+            var steps = (JTable) named(view, "manualCompareSteps");
+            assertEquals("1 · Order", steps.getValueAt(0, 0));
+            assertEquals(0, findTable(view).getColumnModel().getColumn(1).getPreferredWidth());
+            steps.setRowSelectionInterval(0, 0);
+            assertEquals(0, findTable(view).getSelectedRow());
+            view.close();
+            return null;
+        });
+    }
+
+    private static javax.swing.JButton emptyAction(java.awt.Container view) { return (javax.swing.JButton) named(view, "manualCompareEmptyAction"); }
+    private static java.awt.Component named(java.awt.Container root, String name) {
+        for (java.awt.Component c : root.getComponents()) {
+            if (name.equals(c.getName())) return c;
+            if (c instanceof java.awt.Container k) { var hit = named(k, name); if (hit != null) return hit; }
+        }
+        return null;
+    }
+
     private static JTable findTable(java.awt.Container root) {
         for (java.awt.Component c : root.getComponents()) {
             if (c instanceof JTable t && "manualCompareMatrix".equals(t.getName())) return t;

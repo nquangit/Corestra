@@ -112,7 +112,7 @@ public final class ManualSessionHttpClient implements HttpClient {
     }
 
     /** Every run of an actor goes on with the session of its first send, so running again alone cannot help. */
-    private static final String RESET_FIRST = "right-click the actor and choose Reset this actor (or Run menu > Reset runtime), then run from the first step";
+    private static final String RESET_FIRST = "right-click the actor and choose Reset this actor (or ⋯ > Reset runtime), then run from the first step";
 
     /** Logs a refused send as an ERROR naming the reason (cancellation is not an error) and returns it, with Manual Testing's advice, for rethrow. */
     private static SessionBindingException refused(SessionBindingException refused, HttpRequest request) {

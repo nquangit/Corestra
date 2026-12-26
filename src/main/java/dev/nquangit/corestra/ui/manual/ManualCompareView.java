@@ -72,6 +72,19 @@ public final class ManualCompareView extends JPanel implements AutoCloseable {
     private final JMenuItem sendStep = new JMenuItem("Send step to Comparer");
     private final MatrixModel matrixModel = new MatrixModel();
     private final JTable matrix = new JTable(matrixModel);
+    /** "# · Step" beside the matrix: stays in view while the actors scroll sideways. */
+    private final JTable stepNames = new JTable(new AbstractTableModel() {
+        @Override public int getRowCount() { return matrixModel.getRowCount(); }
+        @Override public int getColumnCount() { return 1; }
+        @Override public String getColumnName(int column) { return "Step"; }
+        @Override public Object getValueAt(int row, int column) { return matrixModel.getValueAt(row, 0) + " · " + matrixModel.getValueAt(row, 1); }
+    });
+    private final CardLayout cards = new CardLayout();
+    private final JPanel body = new JPanel(cards), empty = new JPanel(new BorderLayout());
+    private final JComponent solo;
+    private Runnable newFlow = () -> { }, addActor = () -> { }, runAll = () -> { };
+    private boolean running;
+    private String emptyTitle = "";
     private final JLabel status = new JLabel(" ");
 
     private final JLabel pairTitle = new JLabel("Select a cell to compare with the reference.");
@@ -124,6 +137,7 @@ public final class ManualCompareView extends JPanel implements AutoCloseable {
         ignoreButton.setToolTipText("Volatile fields left out when grouping equal responses (they stay visible in the diff)");
         ignoreButton.addActionListener(e -> editIgnoreRules());
         top.add(ignoreButton);
+        hideEqual.setName("manualCompareHideEqual");
         hideEqual.addActionListener(e -> showMatrix());
         top.add(hideEqual);
         sendStep.setToolTipText("Send the selected step's responses of all actors to Burp Comparer");
@@ -150,17 +164,85 @@ public final class ManualCompareView extends JPanel implements AutoCloseable {
         matrix.getSelectionModel().addListSelectionListener(e -> { if (!e.getValueIsAdjusting()) cellSelected(); });
         matrix.getColumnModel().getSelectionModel().addListSelectionListener(e -> { if (!e.getValueIsAdjusting()) cellSelected(); });
         installCellMenu();
-        // AUTO_RESIZE_OFF: the scroll pane inside the hint layer scrolls horizontally at 8 actors.
-        JComponent matrixScroll = EmptyHint.wrap(matrix, "Run the flow with at least two actors to compare their responses.");
+        // AUTO_RESIZE_OFF: many actors scroll sideways; the step names stay.
+        matrix.setFillsViewportHeight(true);
+        JScrollPane matrixScroll = new JScrollPane(matrix);
+        matrixScroll.setRowHeaderView(stepNames);
+        matrixScroll.setCorner(ScrollPaneConstants.UPPER_LEFT_CORNER, stepNames.getTableHeader());
+        installStepNames();
+        JPanel matrixArea = new JPanel(new BorderLayout());
+        solo = new dev.nquangit.corestra.ui.component.InlineMessage(UiPalette.Tone.INFO, "Only one actor: there is nothing to compare its answers with.",
+                "Add actor", () -> addActor.run());
+        solo.setVisible(false);
+        matrixArea.add(solo, BorderLayout.NORTH); matrixArea.add(matrixScroll, BorderLayout.CENTER);
 
-        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, matrixScroll, pairPanel());
+        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, matrixArea, pairPanel());
         split.setResizeWeight(.45); split.setBorder(null);
-        add(split, BorderLayout.CENTER);
+        body.add(split, "split"); body.add(empty, "empty");
+        add(body, BorderLayout.CENTER);
         add(status, BorderLayout.SOUTH);
         // One-line labels in the ~450 px column are clipped: the full text is in the tooltip.
         for (JLabel label : List.of(status, pairTitle))
             label.addPropertyChangeListener("text", e -> label.setToolTipText(Tooltips.text(label.getText().isBlank() ? null : label.getText())));
         status.setMinimumSize(new java.awt.Dimension(0, 0));
+    }
+
+    /** What the empty view offers: a manual flow, another actor, a run. */
+    void setEmptyActions(Runnable newFlow, Runnable addActor, Runnable runAll) { this.newFlow = newFlow; this.addActor = addActor; this.runAll = runAll; }
+
+    /** While a run is active the empty view waits for it instead of offering one. */
+    void setRunning(boolean value) { if (running != value) { running = value; showEmptyOrMatrix(); } }
+
+    /** Nothing to compare: says why, with the one action that changes it. */
+    private void showEmptyOrMatrix() {
+        boolean none = lanes.stream().allMatch(lane -> lane.exchanges().isEmpty());
+        int equal = result == null ? 0 : result.rows().size();
+        solo.setVisible(!none && lanes.size() == 1);
+        if (none && lanes.isEmpty()) showEmpty("No manual flow", "Compare shows what each actor got for every request of a flow.", "New flow…", newFlow);
+        else if (none && running) showEmpty("Waiting for answers", "They appear here when the run ends.", null, null);
+        else if (none && lanes.size() == 1) showEmpty("Only one actor", "Compare needs a second actor that sends the same requests.", "Add actor", addActor);
+        else if (none) showEmpty("Not run yet", "No actor has an answer to compare. The run sends every request of this flow for each actor.", "Run all requests", runAll);
+        else if (matrixModel.rows.isEmpty() && equal > 0) showEmpty(equal == 1 ? "The step is equal" : "All " + equal + " steps are equal",
+                "Every actor got the same answer, after the ignore rules. Hide all-equal steps hides them.", "Show all", hideEqual::doClick);
+        else { emptyTitle = ""; cards.show(body, "split"); }
+    }
+
+    private void showEmpty(String title, String why, String action, Runnable run) {
+        cards.show(body, "empty");
+        if (title.equals(emptyTitle)) return;
+        emptyTitle = title;
+        empty.removeAll();
+        if (action == null) empty.add(dev.nquangit.corestra.ui.component.EmptyStateCard.create(title, why));
+        else {
+            JButton button = StyledButton.neutral(action);
+            button.setName("manualCompareEmptyAction");
+            button.addActionListener(e -> run.run());
+            empty.add(dev.nquangit.corestra.ui.component.EmptyStateCard.create(title, why, button));
+        }
+        empty.revalidate(); empty.repaint();
+    }
+
+    /** The step column shares rows, selection and menu with the matrix. */
+    private void installStepNames() {
+        stepNames.setName("manualCompareSteps");
+        stepNames.setAutoResizeMode(JTable.AUTO_RESIZE_LAST_COLUMN);
+        stepNames.setSelectionModel(matrix.getSelectionModel());
+        stepNames.setFocusable(false);
+        stepNames.setDefaultRenderer(Object.class, new DefaultTableCellRenderer() {
+            @Override public Component getTableCellRendererComponent(JTable table, Object value, boolean selected, boolean focus, int row, int column) {
+                super.getTableCellRendererComponent(table, value, selected, false, row, column);
+                setToolTipText(Tooltips.text(Objects.toString(value, "")));
+                return this;
+            }
+        });
+        matrix.addPropertyChangeListener("rowHeight", e -> stepNames.setRowHeight(matrix.getRowHeight()));
+        stepNames.setRowHeight(matrix.getRowHeight());
+        MouseAdapter toMatrix = new MouseAdapter() {
+            @Override public void mousePressed(MouseEvent e) { forward(e); }
+            @Override public void mouseReleased(MouseEvent e) { forward(e); }
+            private void forward(MouseEvent e) { if (e.isPopupTrigger()) matrix.dispatchEvent(SwingUtilities.convertMouseEvent(stepNames, e, matrix)); }
+        };
+        stepNames.addMouseListener(toMatrix);
     }
 
     private JComponent pairPanel() {
@@ -267,7 +349,8 @@ public final class ManualCompareView extends JPanel implements AutoCloseable {
                 result = built;
                 showMatrix();
                 if (onResult != null) onResult.accept(built.rows().stream().anyMatch(r -> !r.allEqual()));
-                status.setText("Facts only (no verdict). Same letter = equal status and body after the ignore rules; * = equal only because of them. ⚑ = values of the reference seen.");
+                status.setText("Same letter = same answer · * after ignore rules · ⚑ reference values seen");
+                status.setToolTipText(Tooltips.text("Facts only, no verdict. Same letter = equal status and body after the ignore rules; * = equal only because of them. ⚑ = values of the reference seen."));
                 if (pairStep != null) schedulePair(); // refresh the open pair with the new exchanges
             });
         });
@@ -280,7 +363,14 @@ public final class ManualCompareView extends JPanel implements AutoCloseable {
         matrixModel.fireTableStructureChanged();
         var columns = matrix.getColumnModel();
         for (int i = 0; i < columns.getColumnCount(); i++)
-            columns.getColumn(i).setPreferredWidth(i == 0 ? 30 : i == 1 ? 170 : i < 2 + lanes.size() ? 130 : i == 2 + lanes.size() ? 95 : 260);
+            if (i < 2) { columns.getColumn(i).setMinWidth(0); columns.getColumn(i).setMaxWidth(0); } // shown by stepNames
+            else columns.getColumn(i).setPreferredWidth(i < 2 + lanes.size() ? laneWidth(i) : i == 2 + lanes.size() ? 95 : 260);
+        ((AbstractTableModel) stepNames.getModel()).fireTableDataChanged();
+        var names = stepNames.getFontMetrics(stepNames.getFont());
+        int widest = 0;
+        for (int i = 0; i < matrixModel.rows.size(); i++) widest = Math.max(widest, names.stringWidth(Objects.toString(stepNames.getValueAt(i, 0))));
+        stepNames.setPreferredScrollableViewportSize(new Dimension(Math.clamp(widest + 14, 90, 190), 0));
+        showEmptyOrMatrix();
         columns.getColumn(matrixModel.markColumn()).setCellEditor(new DefaultCellEditor(new JComboBox<>(ManualMark.Kind.values())));
         int count = ignoreHits();
         ignoreButton.setText("Ignore rules (" + rules.rules().size() + ")…");
@@ -289,6 +379,15 @@ public final class ManualCompareView extends JPanel implements AutoCloseable {
         for (int i = 0; i < matrixModel.rows.size(); i++)
             if (matrixModel.rows.get(i).stepId().equals(step) && column >= 0 && column < matrix.getColumnCount()) { matrix.changeSelection(i, column, false, false); return; }
         if (row >= 0 && row < matrix.getRowCount() && column >= 0 && column < matrix.getColumnCount()) matrix.changeSelection(row, column, false, false);
+    }
+
+    /** The actor's name, run time and answers in full, within reason. */
+    private int laneWidth(int column) {
+        int widest = matrix.getFontMetrics(matrix.getTableHeader().getFont()).stringWidth(matrixModel.getColumnName(column));
+        var metrics = matrix.getFontMetrics(matrix.getFont());
+        for (int row = 0; row < matrixModel.rows.size(); row++)
+            if (matrixModel.getValueAt(row, column) instanceof ManualLaneMatrix.Cell cell) widest = Math.max(widest, metrics.stringWidth(cellText(cell)));
+        return Math.clamp(widest + 18, 110, 200);
     }
 
     private int ignoreHits() {
@@ -484,8 +583,9 @@ public final class ManualCompareView extends JPanel implements AutoCloseable {
         else if (detail != null && Objects.equals(detail.step(), selectedStepId()))
             detail.diff().fields().stream().map(ResponseDiff.Field::path).distinct().limit(500).forEach(paths::addItem);
         if (paths.getItemCount() == 0) paths.addItem("$.");
-        int answer = MessageDialogs.showConfirmDialog(this, paths, "Ignore a JSON path (project rule)", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
-        if (answer != JOptionPane.OK_OPTION) return;
+        int answer = MessageDialogs.showOptionDialog(this, paths, "Ignore a JSON path (project rule)", JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE,
+                null, new Object[]{"Ignore path", "Cancel"}, "Ignore path");
+        if (answer != 0) return;
         String chosen = Objects.toString(paths.getEditor().getItem(), "").strip();
         List<ManualIgnoreRules.Rule> next = new ArrayList<>(rules.userRules());
         next.add(new ManualIgnoreRules.Rule(ManualIgnoreRules.Where.JSON_PATH, chosen, false));

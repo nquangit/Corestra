@@ -4,6 +4,7 @@ import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.manual.ManualLane;
 import dev.nquangit.corestra.manual.ManualRunProgress;
 import dev.nquangit.corestra.ui.component.StyledButton;
+import dev.nquangit.corestra.ui.component.UiPalette;
 import dev.nquangit.corestra.ui.component.UiTheme;
 
 import javax.swing.*;
@@ -17,9 +18,9 @@ import java.util.Map;
 import java.util.function.Function;
 
 /**
- * Toolbar chips, one per actor lane, always on one line: when they do not fit, chips first drop their session text
- * (still in the tooltip), then the chips that still do not fit move to a "+N ▾" menu; the selected chip always stays
- * visible. Click selects, double-click or Enter edits, × or Delete removes (asks first), right-click for more; ＋ adds a lane.
+ * Toolbar chips, one per actor lane, always on one line: when they do not fit, chips first drop a default session's text
+ * (still in the tooltip; any other session stays named), then the chips that still do not fit move to a "+N ▾" menu; the selected chip always stays
+ * visible. Click selects, double-click or Enter edits, × or Delete removes (with undo), right-click for more; ＋ adds a lane.
  */
 final class LaneBar extends JPanel {
     /** What the bar asks the workspace to do; the workspace calls {@link #setLanes} back after any change. */
@@ -36,7 +37,7 @@ final class LaneBar extends JPanel {
     private static final int[][] PALETTE = {
             {0x2563EB, 0x60A5FA}, {0xD97706, 0xFBBF24}, {0x7C3AED, 0xA78BFA}, {0x0D9488, 0x2DD4BF},
             {0xDB2777, 0xF472B6}, {0x92400E, 0xD6A06B}, {0x475569, 0x94A3B8}, {0x4D7C0F, 0xA3E635}};
-    static final int NAME_WIDTH = 120, SESSION_WIDTH = 80;
+    static final int NAME_WIDTH = 120, SESSION_WIDTH = 120;
 
     static Color color(int index) {
         int[] c = PALETTE[Math.floorMod(index, PALETTE.length)];
@@ -44,7 +45,7 @@ final class LaneBar extends JPanel {
     }
 
     private final Actions actions;
-    private final JButton add = StyledButton.neutral("＋");
+    private final JButton add = StyledButton.icon("+", "Add an actor that runs the same requests with its own profiles and session");
     private final JButton overflow = StyledButton.neutral("");
     private final JSeparator separator = new JSeparator(SwingConstants.VERTICAL);
     private final List<Chip> chips = new ArrayList<>();
@@ -67,7 +68,6 @@ final class LaneBar extends JPanel {
         setOpaque(false);
         getAccessibleContext().setAccessibleName("Actors");
         add.setName("laneAdd");
-        add.setToolTipText("Add an actor (lane) that runs the same requests with its own profiles and session");
         add.addActionListener(e -> actions.add());
     }
 
@@ -103,7 +103,7 @@ final class LaneBar extends JPanel {
         for (int i = 0; i < chips.size(); i++) {
             Chip chip = chips.get(i);
             if (chip.isVisible()) continue;
-            JMenuItem item = new JMenuItem(dev.nquangit.corestra.ui.component.ChooserPopup.clip(chip.lane.name() + " · " + chip.session, 60),
+            JMenuItem item = new JMenuItem(dev.nquangit.corestra.ui.component.ChooserPopup.clip(chip.lane.name() + (chip.session.isEmpty() ? "" : " · " + chip.session), 60),
                     new Dot(chip.accent));
             item.setToolTipText(Tooltips.text(chip.getToolTipText()));
             item.setEnabled(editable);
@@ -145,15 +145,46 @@ final class LaneBar extends JPanel {
         return total;
     }
 
+    /** Width of everything with default sessions left out; the bar works narrower too, with a "+N" menu. */
+    int compactWidth() { return fixedWidth() + chips.stream().mapToInt(chip -> chip.compactWidth() + OneLine.GAP).sum(); }
+
+    /** How much of {@code available} the bar uses. */
+    int usedWidth(int available) {
+        int full = getPreferredSize().width;
+        if (full <= available) return full;
+        if (compactWidth() <= available) return compactWidth();
+        Fit fit = fit(available);
+        int used = fixedWidth() + overflowWidth("+" + Math.max(1, chips.size()) + " ▾") + OneLine.GAP;
+        for (int i = 0; i < chips.size(); i++) if (fit.visible()[i]) used += chips.get(i).compactWidth() + OneLine.GAP;
+        return Math.clamp(used, 0, Math.max(0, available));
+    }
+
+    /** {@link #fit(int, int[], int[], int, int, int)} for the chips on the bar when it is {@code width} wide. */
+    private Fit fit(int width) {
+        int selected = -1;
+        for (int i = 0; i < chips.size(); i++) if (chips.get(i).isSelectedChip()) selected = i;
+        return fit(width - fixedWidth(), chips.stream().mapToInt(Chip::fullWidth).toArray(), chips.stream().mapToInt(Chip::compactWidth).toArray(),
+                OneLine.GAP, overflowWidth("+" + Math.max(1, chips.size()) + " ▾"), selected); // widest label: the fit never depends on it
+    }
+
+    /** The overflow button's width for {@code label}, measured without changing its text. */
+    private int overflowWidth(String label) {
+        java.awt.FontMetrics fm = overflow.getFontMetrics(overflow.getFont());
+        String current = overflow.getText() == null ? "" : overflow.getText();
+        return overflow.getPreferredSize().width - fm.stringWidth(current) + fm.stringWidth(label);
+    }
+
+    private int fixedWidth() { return separator.getPreferredSize().width + add.getPreferredSize().width + 2 * OneLine.GAP; }
+
     /** Separator, chips, ＋ and the overflow button on one centred line; see {@link #fit}. */
     private final class OneLine implements java.awt.LayoutManager {
-        private static final int GAP = 3;
+        static final int GAP = 3;
 
         @Override public void addLayoutComponent(String name, Component comp) { }
         @Override public void removeLayoutComponent(Component comp) { }
 
         @Override public Dimension preferredLayoutSize(java.awt.Container parent) {
-            int width = separator.getPreferredSize().width + add.getPreferredSize().width + 2 * GAP, height = add.getPreferredSize().height;
+            int width = fixedWidth(), height = add.getPreferredSize().height;
             for (Chip chip : chips) { width += chip.fullWidth() + GAP; height = Math.max(height, chip.getPreferredSize().height); }
             Insets in = parent.getInsets();
             return new Dimension(width + in.left + in.right, height + 4 + in.top + in.bottom);
@@ -166,22 +197,14 @@ final class LaneBar extends JPanel {
         @Override public void layoutContainer(java.awt.Container parent) {
             Insets in = parent.getInsets();
             int height = parent.getHeight() - in.top - in.bottom;
-            int[] full = new int[chips.size()], compact = new int[chips.size()];
-            int selected = -1;
-            for (int i = 0; i < chips.size(); i++) {
-                full[i] = chips.get(i).fullWidth(); compact[i] = chips.get(i).compactWidth();
-                if (chips.get(i).isSelectedChip()) selected = i;
-            }
-            int fixed = separator.getPreferredSize().width + add.getPreferredSize().width + 2 * GAP;
-            int overflowWidth = overflowWidth("+" + Math.max(1, chips.size()) + " ▾"); // widest label: the fit never depends on it
-            Fit fit = fit(parent.getWidth() - in.left - in.right - fixed, full, compact, GAP, overflowWidth, selected);
+            Fit fit = fit(parent.getWidth() - in.left - in.right);
             int x = in.left;
             x = place(separator, x, in.top, height, separator.getPreferredSize().width);
             for (int i = 0; i < chips.size(); i++) {
                 Chip chip = chips.get(i);
                 chip.setCompact(fit.compact());
                 chip.setVisible(fit.visible()[i]);
-                if (fit.visible()[i]) x = place(chip, x, in.top, height, fit.compact() ? compact[i] : full[i]);
+                if (fit.visible()[i]) x = place(chip, x, in.top, height, fit.compact() ? chip.compactWidth() : chip.fullWidth());
             }
             int hidden = fit.hidden();
             overflow.setVisible(hidden > 0);
@@ -192,13 +215,6 @@ final class LaneBar extends JPanel {
                 x = place(overflow, x, in.top, height, overflowWidth(label));
             }
             place(add, x, in.top, height, add.getPreferredSize().width);
-        }
-
-        /** The overflow button's width for {@code label}, measured without changing its text. */
-        private int overflowWidth(String label) {
-            java.awt.FontMetrics fm = overflow.getFontMetrics(overflow.getFont());
-            String current = overflow.getText() == null ? "" : overflow.getText();
-            return overflow.getPreferredSize().width - fm.stringWidth(current) + fm.stringWidth(label);
         }
 
         private int place(Component c, int x, int top, int height, int width) {
@@ -228,13 +244,14 @@ final class LaneBar extends JPanel {
 
     /**
      * One actor: colour dot, name (ellipsis), muted session label, last-run summary and ×, in a rounded border tinted by the
-     * actor colour. The selected chip keeps the same colours and gets a bold name plus an orange bar along its bottom edge
+     * actor colour. The selected chip keeps the same colours and gets an orange bar along its bottom edge
      * (like a selected Burp tab), the same while focused or locked during a run.
      */
     final class Chip extends JPanel {
         final ManualLane lane;
         final Color accent;
         final String session;
+        private final boolean optional; // the session text may be left out
         private boolean compact;
         private final JLabel name, sessionLabel;
         // Rounded, softly tinted badge; never opaque, so it blends with the chip tint.
@@ -255,13 +272,13 @@ final class LaneBar extends JPanel {
             @Override public Dimension getMinimumSize() { return getPreferredSize(); }
             @Override public Dimension getMaximumSize() { return getPreferredSize(); }
             @Override public Color getForeground() {
-                return isEnabled() && getModel().isRollover() ? dev.nquangit.corestra.ui.component.UiPalette.Tone.BAD.foreground() : super.getForeground();
+                return isEnabled() && getModel().isRollover() ? UiPalette.Tone.BAD.foreground() : super.getForeground();
             }
             @Override protected void paintComponent(Graphics g) {
                 if (isEnabled() && getModel().isRollover()) {
                     Graphics2D g2 = (Graphics2D) g.create();
                     g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                    g2.setColor(dev.nquangit.corestra.ui.component.UiPalette.Tone.BAD.background());
+                    g2.setColor(UiPalette.Tone.BAD.background());
                     g2.fillOval(0, 0, getWidth() - 1, getHeight() - 1);
                     g2.dispose();
                 }
@@ -272,18 +289,19 @@ final class LaneBar extends JPanel {
         private boolean selected;
 
         Chip(ManualLane lane, Color accent, String session, String description, int laneCount) {
-            this.lane = lane; this.accent = accent; this.session = session;
+            this.lane = lane; this.accent = accent; this.session = lane.stripIdentity() ? (session.isEmpty() ? "" : session + ", ") + "stripped" : session;
             setName("laneChip");
             setOpaque(false); setFocusable(true);
             setLayout(new BoxLayout(this, BoxLayout.X_AXIS));
             setBorder(BorderFactory.createEmptyBorder(2, 7, 4, laneCount > 1 ? 3 : 8)); // bottom room for the selection bar
             name = capped(lane.name(), new Dot(accent), NAME_WIDTH);
             name.setIconTextGap(5);
-            sessionLabel = capped(" · " + session, null, SESSION_WIDTH);
-            dev.nquangit.corestra.ui.component.ThemeChanges.foreground(sessionLabel, dev.nquangit.corestra.ui.component.UiPalette::muted);
+            optional = this.session.equals("default"); // nothing special is sent: goes first when room is short
+            sessionLabel = capped(this.session.isEmpty() ? "" : " · " + this.session, null, SESSION_WIDTH);
+            dev.nquangit.corestra.ui.component.ThemeChanges.foreground(sessionLabel, UiPalette::muted);
             sessionLabel.setFont(sessionLabel.getFont().deriveFont(sessionLabel.getFont().getSize2D() - 1f));
             summary.setName("laneSummary"); summary.setOpaque(false); summary.setVisible(false);
-            summary.setFont(summary.getFont().deriveFont(Font.BOLD, summary.getFont().getSize2D() - 1f));
+            summary.setFont(summary.getFont().deriveFont(Font.PLAIN, summary.getFont().getSize2D() - 1f));
             summary.setBorder(BorderFactory.createEmptyBorder(0, 6, 0, 6));
             add(name); add(sessionLabel); add(Box.createHorizontalStrut(4)); add(summary);
             String tip = lane.name() + " — " + description + ". Click to select; double-click or Enter to edit; right-click for more.";
@@ -294,7 +312,7 @@ final class LaneBar extends JPanel {
             close.setMargin(new Insets(0, 0, 0, 0)); close.setBorder(BorderFactory.createEmptyBorder()); close.setRolloverEnabled(true);
             close.setHorizontalAlignment(SwingConstants.CENTER); close.setAlignmentY(CENTER_ALIGNMENT);
             close.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-            close.setToolTipText(Tooltips.text("Remove " + lane.name() + " (asks first)"));
+            close.setToolTipText(Tooltips.text("Remove " + lane.name() + " (can be undone)"));
             close.getAccessibleContext().setAccessibleName("Remove actor " + lane.name());
             close.addActionListener(e -> { if (editable) actions.remove(lane.id()); });
             close.setVisible(laneCount > 1);
@@ -307,7 +325,7 @@ final class LaneBar extends JPanel {
             menu.add(item("Duplicate actor", laneCount < ManualLane.MAX_LANES, () -> actions.duplicate(lane.id())));
             menu.add(item("Reset this actor", true, () -> actions.reset(lane.id())));
             menu.addSeparator();
-            menu.add(item("Remove actor…", laneCount > 1, () -> actions.remove(lane.id())));
+            menu.add(item("Remove actor", laneCount > 1, () -> actions.remove(lane.id())));
             MouseAdapter mouse = new MouseAdapter() {
                 @Override public void mousePressed(MouseEvent e) { popup(e); }
                 @Override public void mouseReleased(MouseEvent e) { popup(e); }
@@ -333,19 +351,18 @@ final class LaneBar extends JPanel {
         }
 
         /** Width with the session text, and without it (compact). */
-        int fullWidth() { return getPreferredSize().width + (compact ? sessionLabel.getPreferredSize().width : 0); }
-        int compactWidth() { return getPreferredSize().width - (compact ? 0 : sessionLabel.getPreferredSize().width); }
+        int fullWidth() { return getPreferredSize().width + (compact && optional ? sessionLabel.getPreferredSize().width : 0); }
+        int compactWidth() { return getPreferredSize().width - (compact || !optional ? 0 : sessionLabel.getPreferredSize().width); }
 
-        /** Hides the session text (it stays in the tooltip) when the bar is short of room. */
+        /** Hides a default session's text (it stays in the tooltip) when the bar is short of room. */
         void setCompact(boolean value) {
             if (compact == value) return;
             compact = value;
-            sessionLabel.setVisible(!value);
+            sessionLabel.setVisible(!value || !optional);
         }
 
         void setSelected(boolean value) {
             selected = value;
-            name.setFont(name.getFont().deriveFont(value ? Font.BOLD : Font.PLAIN));
             getAccessibleContext().setAccessibleDescription(value ? "selected" : null);
             revalidate(); repaint();
         }
@@ -359,10 +376,10 @@ final class LaneBar extends JPanel {
             summary.setText(progress.shortSummary());
             summary.setToolTipText(Tooltips.text(lane.name() + " · last run: " + progress.summary()));
             summary.setForeground(switch (state) {
-                case FAILED -> dev.nquangit.corestra.ui.component.UiPalette.Tone.BAD.foreground();
-                case COMPLETED -> dev.nquangit.corestra.ui.component.UiPalette.Tone.OK.foreground();
-                case RUNNING -> dev.nquangit.corestra.ui.component.UiPalette.Tone.WARN.foreground();
-                default -> dev.nquangit.corestra.ui.component.UiPalette.Tone.MUTED.foreground();
+                case FAILED -> UiPalette.Tone.BAD.foreground();
+                case COMPLETED -> UiPalette.Tone.OK.foreground();
+                case RUNNING -> UiPalette.Tone.WARN.foreground();
+                default -> UiPalette.Tone.MUTED.foreground();
             });
             revalidate(); repaint();
         }
@@ -380,14 +397,11 @@ final class LaneBar extends JPanel {
             g2.fillRoundRect(0, 0, getWidth(), getHeight(), 10, 10);
             g2.setColor(new Color(r, gr, b, 110));
             g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 10, 10);
-            if (selected) { g2.setColor(SELECTED_BAR); g2.fillRoundRect(5, getHeight() - 4, getWidth() - 10, 3, 3, 3); g2.setColor(new Color(r, gr, b, 110)); }
+            if (selected) { g2.setColor(UiPalette.accent()); g2.fillRoundRect(5, getHeight() - 4, getWidth() - 10, 3, 3, 3); g2.setColor(new Color(r, gr, b, 110)); }
             if (isFocusOwner()) { g2.setStroke(new BasicStroke(1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 1f, new float[]{2f}, 0f)); g2.drawRoundRect(2, 2, getWidth() - 5, getHeight() - 8, 8, 8); }
             g2.dispose();
         }
     }
-
-    /** Burp-style orange selection bar; not red, which means "failed" elsewhere in Manual Testing. */
-    static final Color SELECTED_BAR = new Color(0xFF6633);
 
     /** Caps a label's width; Swing then elides the text with "…". */
     private static JLabel capped(String text, Icon icon, int width) {
