@@ -18,6 +18,7 @@ import dev.nquangit.corestra.persistence.ProjectSettings;
 import dev.nquangit.corestra.persistence.ProjectSettingsRepository;
 import dev.nquangit.corestra.session.SessionProfileRepository;
 import dev.nquangit.corestra.session.SessionSchedulerService;
+import dev.nquangit.corestra.ui.component.CheckList;
 import dev.nquangit.corestra.ui.component.FormDialogs;
 import dev.nquangit.corestra.ui.component.Section;
 import dev.nquangit.corestra.ui.component.StyledButton;
@@ -28,7 +29,6 @@ import javax.swing.ButtonGroup;
 import javax.swing.JFileChooser;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
-import javax.swing.JList;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JRadioButton;
@@ -1205,16 +1205,14 @@ public final class ProjectPanel extends JPanel implements AutoCloseable {
     // ── Multi-select dialog ───────────────────────────────────────────────────
 
     private List<FlowDefinition> showFlowSelectDialog(List<FlowDefinition> flows) {
-        JList<String> list = new JList<>(flowLabels(flows).toArray(String[]::new));
-        list.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
-        list.setSelectionInterval(0, flows.size() - 1);
-        list.setVisibleRowCount(Math.min(12, Math.max(4, flows.size())));
-
-        if (!FormDialogs.showForm(this, new JScrollPane(list), "Select Flows to Export")) return null;
-
-        List<FlowDefinition> selected = new ArrayList<>();
-        for (int idx : list.getSelectedIndices()) selected.add(flows.get(idx));
-        return selected;
+        List<String> labels = flowLabels(flows);
+        List<Integer> every = java.util.stream.IntStream.range(0, flows.size()).boxed().toList();
+        JPanel form = new JPanel(new BorderLayout());
+        CheckList<Integer> list = new CheckList<>(every, every, labels::get,
+                ticked -> FormDialogs.blockOk(form, ticked.isEmpty() ? "Tick at least one flow" : null));
+        form.add(list);
+        if (!FormDialogs.showForm(this, FormDialogs.pickOnly(form), "Select Flows to Export")) return null;
+        return list.ticked().stream().map(flows::get).toList();
     }
 
     /**
