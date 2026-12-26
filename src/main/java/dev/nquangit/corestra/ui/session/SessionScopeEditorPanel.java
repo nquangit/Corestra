@@ -8,7 +8,9 @@ import dev.nquangit.corestra.session.SessionCriterionType;
 import dev.nquangit.corestra.session.SessionToolSources;
 import dev.nquangit.corestra.ui.component.ConditionalCells;
 import dev.nquangit.corestra.ui.component.FormDialogs;
+import dev.nquangit.corestra.ui.component.MenuGroup;
 import dev.nquangit.corestra.ui.component.RowActions;
+import dev.nquangit.corestra.ui.component.UndoSlot;
 
 import javax.swing.BorderFactory;
 import javax.swing.DefaultListCellRenderer;
@@ -54,6 +56,11 @@ final class SessionScopeEditorPanel extends JPanel {
     private SessionToolSources sources = SessionToolSources.DEFAULT;
 
     SessionScopeEditorPanel(SessionScopeTableModel model, JTable table, Consumer<Runnable> mutate) {
+        this(model, table, mutate, null);
+    }
+
+    /** {@code undo}: filled by {@code mutate} when a change removed rows; null = removals cannot be undone. */
+    SessionScopeEditorPanel(SessionScopeTableModel model, JTable table, Consumer<Runnable> mutate, UndoSlot undo) {
         super(new BorderLayout(0, 6));
         this.model = model;
         this.table = table;
@@ -89,19 +96,26 @@ final class SessionScopeEditorPanel extends JPanel {
             }
         });
         table.getSelectionModel().addListSelectionListener(event -> updateExample());
-        RowActions.on(ruleList)
+        RowActions ruleActions = RowActions.on(ruleList)
                 .add("Add scope rule", this::addRuleAction)
                 .edit("Rename rule…", this::renameSelectedRule)
-                .remove("Remove rule", this::removeRuleAction)
-                .clearAll("scope rules", this::clearRulesAction)
-                .install();
-        RowActions.on(table)
+                .remove("Remove rule", this::removeRuleAction);
+        RowActions conditionActions = RowActions.on(table)
                 .add("Add condition", this::addConditionAction)
                 .add("Add scope rule", this::addRuleAction)
                 .item("Move condition to…", this::moveSelectedCondition)
-                .remove("Remove condition", this::removeConditionAction)
-                .clearAll("conditions", this::clearConditionsAction)
-                .install();
+                .remove("Remove condition", this::removeConditionAction);
+        if (undo == null) {
+            ruleActions.clearAll("scope rules", this::clearRulesAction);
+            conditionActions.clearAll("conditions", this::clearConditionsAction);
+        } else { // no question: it can be taken back
+            ruleActions.add("Clear all scope rules", this::clearRulesAction).group(MenuGroup.DELETE)
+                    .hiddenWhen(() -> groups.size() < 2).undo(undo);
+            conditionActions.add("Clear all conditions", this::clearConditionsAction).group(MenuGroup.DELETE)
+                    .hiddenWhen(() -> table.getRowCount() == 0).undo(undo);
+        }
+        ruleActions.install();
+        conditionActions.install();
 
         JPanel left = new JPanel(new BorderLayout(0, 4));
         left.add(new JLabel("Scope groups"), BorderLayout.NORTH);
@@ -124,7 +138,7 @@ final class SessionScopeEditorPanel extends JPanel {
         summary.setFont(UIManager.getFont("Label.font"));
         JScrollPane summaryScroll = new JScrollPane(summary);
         summaryScroll.setBorder(BorderFactory.createEmptyBorder());
-        summaryScroll.setToolTipText("Effective scope as saved. Check it before enabling the profile.");
+        summaryScroll.setToolTipText("What the scope above means. Check it before you save.");
         JPanel preview = new JPanel(new BorderLayout(0, 2));
         preview.add(dev.nquangit.corestra.ui.component.Section.header("Preview", null), BorderLayout.NORTH);
         preview.add(summaryScroll, BorderLayout.CENTER);
