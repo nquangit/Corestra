@@ -5,62 +5,84 @@ import dev.nquangit.corestra.access.matrix.AccessTestCase;
 import dev.nquangit.corestra.access.result.AccessEvidence;
 import dev.nquangit.corestra.access.result.AccessTestResult;
 import dev.nquangit.corestra.access.result.Verdict;
+import dev.nquangit.corestra.http.diff.RawHttpMessage;
 import dev.nquangit.corestra.ui.component.Drawer;
-import dev.nquangit.corestra.ui.component.EmptyHint;
+import dev.nquangit.corestra.ui.component.EmptyStateCard;
 import dev.nquangit.corestra.ui.component.EnumLabels;
+import dev.nquangit.corestra.ui.component.FilterField;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
+import dev.nquangit.corestra.ui.component.ProportionalSplitPane;
 import dev.nquangit.corestra.ui.component.RowActions;
-import dev.nquangit.corestra.ui.component.Section;
+import dev.nquangit.corestra.ui.component.RowMore;
 import dev.nquangit.corestra.ui.component.SegmentedControl;
 import dev.nquangit.corestra.ui.component.StatusPill;
 import dev.nquangit.corestra.ui.component.StyledButton;
 import dev.nquangit.corestra.ui.component.Toast;
 import dev.nquangit.corestra.ui.component.UiPalette.Tone;
+import dev.nquangit.corestra.ui.component.WrapLayout;
 
 import javax.swing.AbstractButton;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
-import javax.swing.JComponent;
 import javax.swing.JFileChooser;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
+import javax.swing.JTabbedPane;
 import javax.swing.JTable;
 import javax.swing.JTextArea;
-import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
 import javax.swing.RowFilter;
-import javax.swing.event.DocumentEvent;
-import javax.swing.event.DocumentListener;
+import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
+import javax.swing.table.TableColumn;
+import javax.swing.table.TableColumnModel;
 import javax.swing.table.TableRowSorter;
 import java.awt.BorderLayout;
+import java.awt.CardLayout;
+import java.awt.Component;
+import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.FontMetrics;
+import java.awt.Point;
 import java.awt.Toolkit;
 import java.awt.datatransfer.StringSelection;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
+import java.awt.event.HierarchyEvent;
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-/** Run results: verdict filter, Burp request/response editors for the evidence, post-check summary, finding drafts. */
+/**
+ * Run results: one row per Matrix row (its latest run) over the evidence of the selected one, in one row of tabs
+ * (Request + Response | Vs owner | Checks). Results that arrive while they are read change cells and add rows; the
+ * selection, the scroll position, the filter and the run on show stay.
+ */
 final class ResultsPanel extends JPanel implements AccessTabPanel {
-    private static final int VERDICT = 3;
-    private static final int OWNER = 5;
-    private static final int ID = 7;
-    private static final DateTimeFormatter FINISHED = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
-            .withZone(ZoneId.systemDefault());
+    private static final int EXPECTED = 2, VERDICT = 3, REASON = 4, OWNER = 5, FINISHED = 6, ID = 7, STATUS = 8, ROW = 9;
+    /** Narrower than this, request and response are two tabs instead of two halves. */
+    private static final int SIDE_BY_SIDE_FROM = 700;
+    private static final DateTimeFormatter FULL_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private static final DateTimeFormatter TODAY = DateTimeFormatter.ofPattern("HH:mm:ss");
+    private static final DateTimeFormatter OLDER = DateTimeFormatter.ofPattern("d MMM HH:mm", Locale.ENGLISH);
 
     /** Verdict filter segments; {@code null} verdict = all. */
     enum Filter {
@@ -81,10 +103,17 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
     private final JTable table;
     private final TableRowSorter<DefaultTableModel> sorter;
     private final SegmentedControl<Filter> filter = new SegmentedControl<>();
-    private final JTextField search = new JTextField(16);
-    private final RawMessageView request;
-    private final RawMessageView response;
+    private final FilterField search = new FilterField("Filter rows", this, text -> userFilter());
+    private final MontoyaApi api;
+    /** Burp's editors are heavy: created with the first evidence shown, then only moved between split and tabs. */
+    private RawMessageView request;
+    private RawMessageView response;
+    private final JPanel requestPage = new JPanel(new BorderLayout());
+    private final JPanel responsePage = new JPanel(new BorderLayout());
+    private final ProportionalSplitPane messages = new ProportionalSplitPane(JSplitPane.HORIZONTAL_SPLIT, requestPage, responsePage, 0.5);
+    private final JTabbedPane details = new JTabbedPane();
     private final JTextArea postChecks = new JTextArea();
+    private final JScrollPane checksPage = new JScrollPane(postChecks);
     private final OwnerDiffView ownerDiff;
     private final RetestActions retest;
     /** Run after Retest stores results, so the Access stepper badges follow at once. */
@@ -92,25 +121,46 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
     /** Kept runs of the selected row, newest first; the table lists only the latest run of each row. */
     private final JComboBox<RunChoice> run = new JComboBox<>();
     private boolean fillingRuns;
+    private final JButton latestRun = StyledButton.ghost("Show latest");
     private Map<String, String> names = Map.of();
+    private final Map<String, Integer> statuses = new HashMap<>();
+    private final TableColumn ownerColumn;
+    private boolean ownerColumnShown;
+    private final CardLayout tableCards = new CardLayout();
+    private final JPanel tableArea = new JPanel(tableCards);
+    private final JScrollPane tableScroll;
+    private final JLabel hidden = new JLabel();
+    private final CardLayout cards = new CardLayout();
+    private final JPanel content = new JPanel(cards);
+    private Runnable openMatrix = () -> { };
+    /** Row kept in the table although the filter leaves it out: the one being read, until the user filters again. */
+    private String pinned = "";
+    private boolean refreshing;
+    /** Hidden since the last refresh: the view may follow the newest run of the row again. */
+    private boolean away;
+    private AccessEvidence shownEvidence;
 
     ResultsPanel(AccessUiController controller) {
         this(controller, null);
     }
 
     ResultsPanel(AccessUiController controller, MontoyaApi api) {
-        super(new BorderLayout(8, 4));
+        super(new BorderLayout(8, 6));
         this.controller = controller;
         setBorder(BorderFactory.createEmptyBorder(6, 8, 8, 8));
-        request = RawMessageView.request(api, false);
-        response = RawMessageView.response(api);
+        this.api = api;
         ownerDiff = new OwnerDiffView(controller, api, this::fillOwnerSummaries);
         retest = new RetestActions(controller, api, ownerDiff::rules, () -> {
             refreshUi();
             onResultsChanged.run();
         });
         tableModel = new DefaultTableModel(
-                new Object[]{"Test case", "Actor", "Expected", "Verdict", "Reason", "Vs owner", "Finished", "Id"}, 0) {
+                new Object[]{"Test case", "Actor", "Expected", "Verdict", "Reason", "Vs owner", "Finished", "Id", "Status", "Row"}, 0) {
+            @Override
+            public Class<?> getColumnClass(int column) {
+                return column == STATUS ? Integer.class : column == FINISHED ? Long.class : Object.class;
+            }
+
             @Override
             public boolean isCellEditable(int row, int column) {
                 return false;
@@ -118,15 +168,22 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
         };
         table = EnumLabels.install(new JTable(tableModel));
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        table.getColumnModel().getColumn(VERDICT).setCellRenderer(StatusPill.renderer(ResultsPanel::tone, EnumLabels::label));
-        table.getColumnModel().getColumn(VERDICT).setPreferredWidth(90);
-        table.getColumnModel().getColumn(VERDICT).setMaxWidth(120);
-        table.getColumnModel().getColumn(2).setMaxWidth(90);
-        table.getColumnModel().getColumn(4).setPreferredWidth(320);
-        table.setPreferredScrollableViewportSize(new java.awt.Dimension(640, 170));
+        TableColumnModel columns = table.getColumnModel();
+        columns.getColumn(0).setCellRenderer(AccessTables.cutText(true));
+        columns.getColumn(1).setCellRenderer(AccessTables.cutText(false));
+        columns.getColumn(VERDICT).setCellRenderer(StatusPill.renderer(ResultsPanel::tone, EnumLabels::label));
+        columns.getColumn(STATUS).setCellRenderer(new StatusRenderer());
+        columns.getColumn(REASON).setCellRenderer(AccessTables.cutText(false));
+        columns.getColumn(OWNER).setCellRenderer(AccessTables.cutText(false));
+        columns.getColumn(FINISHED).setCellRenderer(new FinishedRenderer());
         sorter = new TableRowSorter<>(tableModel);
         table.setRowSorter(sorter);
-        table.getColumnModel().removeColumn(table.getColumnModel().getColumn(ID));
+        ownerColumn = columns.getColumn(OWNER);
+        columns.removeColumn(columns.getColumn(ROW));
+        columns.moveColumn(STATUS, VERDICT); // the view only: Status reads best right before the verdict
+        columns.removeColumn(columns.getColumn(table.convertColumnIndexToView(ID)));
+        columns.removeColumn(ownerColumn);
+        sizeColumns();
         ResultBurpActions burp = new ResultBurpActions(controller, api, this);
         RowActions.on(table).edit("Finding draft…", this::showFindingDraft)
                 .item("Send to Repeater as…", () -> burp.sendToRepeater(shownResultId())).hiddenWhen(() -> api == null)
@@ -137,7 +194,7 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
                         .getValueAt(table.convertRowIndexToModel(table.getSelectedRow()), VERDICT)))
                 .install();
         table.getSelectionModel().addListSelectionListener(event -> {
-            if (!event.getValueIsAdjusting()) {
+            if (!event.getValueIsAdjusting() && !refreshing) {
                 refreshRuns();
                 showEvidence();
             }
@@ -151,66 +208,131 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
             filter.addSegment(value, value.label, value.verdict == null ? "Every result"
                     : "Results with verdict " + value.label);
         }
-        filter.addChangeListener(value -> applyFilter());
-        search.setToolTipText("Filter by test case, actor or reason");
-        search.putClientProperty("JTextField.placeholderText", "Filter…");
-        search.getDocument().addDocumentListener(new DocumentListener() {
-            @Override public void insertUpdate(DocumentEvent e) { applyFilter(); }
-            @Override public void removeUpdate(DocumentEvent e) { applyFilter(); }
-            @Override public void changedUpdate(DocumentEvent e) { applyFilter(); }
-        });
+        filter.addChangeListener(value -> userFilter());
+        search.setToolTipText("Filter by test case, actor, status or reason");
         JButton draft = StyledButton.neutral("Finding draft…");
         draft.setToolTipText("Markdown finding draft for the selected result (double-click a row)");
         draft.addActionListener(event -> showFindingDraft());
-        JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        JPanel bar = new JPanel(new WrapLayout(FlowLayout.LEFT, 6, 2));
         bar.add(filter);
         bar.add(search);
-        bar.add(new JLabel("Run"));
-        bar.add(run);
+        JPanel runs = new JPanel(new BorderLayout(6, 0)); // label and list fold together
+        runs.add(new JLabel("Run"), BorderLayout.WEST);
+        runs.add(run);
+        bar.add(runs);
+        bar.add(latestRun);
         bar.add(draft);
         bar.add(retest.button());
         run.setToolTipText("Earlier runs of the selected row, newest first; the finding draft follows the run shown");
+        run.setPrototypeDisplayValue(new RunChoice("", "#5 · 25 Dec 10:14 · Suspicious (latest)"));
         run.addActionListener(event -> {
             if (!fillingRuns) showEvidence();
         });
+        latestRun.setToolTipText("The run shown is not the newest one of this row");
+        latestRun.setVisible(false);
+        latestRun.addActionListener(event -> run.setSelectedIndex(0));
 
-        JSplitPane evidenceSplit = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT,
-                Section.of("Request", null, request.panel()),
-                Section.of("Response", null, response.panel()));
-        evidenceSplit.setResizeWeight(0.5);
-        evidenceSplit.setBorder(BorderFactory.createEmptyBorder());
-        java.awt.CardLayout cards = new java.awt.CardLayout();
-        JPanel details = new JPanel(cards);
-        details.add(scrolled(postChecks, 90), Detail.CHECKS.name());
-        details.add(ownerDiff, Detail.OWNER.name());
-        SegmentedControl<Detail> detail = new SegmentedControl<>();
-        detail.addSegment(Detail.CHECKS, "Post-checks, flow steps and teardown", null);
-        detail.addSegment(Detail.OWNER, "Vs owner", "This response against the owner row's (ALLOW, same target and data)");
-        detail.addChangeListener(value -> cards.show(details, value.name()));
-        JPanel lower = new JPanel(new BorderLayout(0, 4));
-        JPanel detailBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
-        detailBar.add(detail);
-        lower.add(detailBar, BorderLayout.NORTH);
-        lower.add(details, BorderLayout.CENTER);
-        JSplitPane lowerSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, evidenceSplit, lower);
-        lowerSplit.setResizeWeight(0.7);
-        evidenceSplit.setPreferredSize(new java.awt.Dimension(640, 260));
-        lowerSplit.setBorder(BorderFactory.createEmptyBorder());
-        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, EmptyHint.wrap(table,
-                "No results yet. Run Matrix rows; double-click a result for its finding draft."), lowerSplit);
-        split.setResizeWeight(0.4);
+        requestPage.add(new JLabel("Select a result to see its request and response.", JLabel.CENTER));
+        for (JPanel page : List.of(requestPage, responsePage)) page.setMinimumSize(new Dimension(80, 60));
+        messages.setBorder(BorderFactory.createEmptyBorder());
+        details.addTab("Request + Response", messages);
+        details.addTab("Vs owner", null, ownerDiff, "This response against the owner row's (ALLOW, same target and data)");
+        details.addTab("Checks (0)", null, checksPage, "Post-checks, flow steps and teardown");
+        details.addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentResized(ComponentEvent event) {
+                arrangeMessages(details.getWidth() < SIDE_BY_SIDE_FROM);
+            }
+        });
+
+        table.setFillsViewportHeight(true);
+        tableScroll = new JScrollPane(table);
+        JButton showAll = StyledButton.neutral("Show all");
+        showAll.addActionListener(event -> showAll());
+        JPanel filteredOut = new JPanel(new FlowLayout(FlowLayout.CENTER, 8, 12));
+        filteredOut.add(hidden);
+        filteredOut.add(showAll);
+        tableArea.add(tableScroll, "rows");
+        tableArea.add(filteredOut, "filteredOut");
+        ProportionalSplitPane split = new ProportionalSplitPane(JSplitPane.VERTICAL_SPLIT, tableArea, details, 0.4).secondAtLeast(220);
         split.setBorder(BorderFactory.createEmptyBorder());
+        JButton toMatrix = StyledButton.neutral("Go to Matrix");
+        toMatrix.addActionListener(event -> openMatrix.run());
+        content.add(EmptyStateCard.create("No results yet", "Every Matrix row that ran is listed here with its verdict and"
+                + " the request and response behind it. Run rows in the Matrix step.", toMatrix), "empty");
+        content.add(split, "results");
         add(bar, BorderLayout.NORTH);
-        add(split, BorderLayout.CENTER);
+        add(content, BorderLayout.CENTER);
+        addHierarchyListener(event -> {
+            if ((event.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0 && !isShowing()) away = true;
+        });
         refreshUi();
+    }
+
+    @Override
+    public void addNotify() {
+        super.addNotify();
+        sizeColumns(); // Burp's font is known now
+    }
+
+    /** Key facts get the width their widest text needs; Test case and Reason share the rest. */
+    private void sizeColumns() {
+        FontMetrics metrics = table.getFontMetrics(table.getFont());
+        int verdict = 0;
+        for (Verdict value : Verdict.values()) {
+            verdict = Math.max(verdict, new StatusPill(EnumLabels.label(value), Tone.MUTED).getPreferredSize().width);
+        }
+        fix(STATUS, metrics.stringWidth("Status") + 24);
+        fix(VERDICT, verdict + 14);
+        fix(EXPECTED, metrics.stringWidth("Expected") + 20);
+        fix(FINISHED, metrics.stringWidth("25 Dec 10:14") + RowMore.ROOM + 12);
+        column(0).setPreferredWidth(260);
+        column(1).setPreferredWidth(90);
+        column(1).setMaxWidth(200);
+        column(REASON).setPreferredWidth(260);
+        ownerColumn.setPreferredWidth(metrics.stringWidth("differs in 88 fields") + 14);
+        ownerColumn.setMaxWidth(ownerColumn.getPreferredWidth() + 60);
+    }
+
+    private void fix(int column, int width) {
+        column(column).setMinWidth(width);
+        column(column).setPreferredWidth(width);
+        column(column).setMaxWidth(width + 30);
+    }
+
+    private TableColumn column(int modelColumn) {
+        return table.getColumnModel().getColumn(table.convertColumnIndexToView(modelColumn));
+    }
+
+    /** One row of tabs: request and response side by side in the first, or as two tabs of their own when narrow. */
+    private void arrangeMessages(boolean narrow) {
+        if (narrow == (details.indexOfComponent(messages) < 0)) return;
+        Component chosen = details.getSelectedComponent();
+        if (narrow) {
+            details.removeTabAt(0);
+            details.insertTab("Request", null, requestPage, null, 0);
+            details.insertTab("Response", null, responsePage, null, 1);
+            details.setSelectedComponent(chosen == messages ? requestPage : chosen);
+        } else {
+            details.removeTabAt(1);
+            details.removeTabAt(0);
+            messages.setLeftComponent(requestPage);
+            messages.setRightComponent(responsePage);
+            requestPage.setVisible(true); // the tabs hid the one not selected
+            responsePage.setVisible(true);
+            details.insertTab("Request + Response", null, messages, null, 0);
+            details.setSelectedComponent(chosen == requestPage || chosen == responsePage ? messages : chosen);
+        }
+    }
+
+    /** Opens the Matrix step from the empty state. */
+    void setMatrixNavigator(Runnable openMatrix) {
+        this.openMatrix = openMatrix;
     }
 
     void setOnResultsChanged(Runnable onResultsChanged) {
         this.onResultsChanged = java.util.Objects.requireNonNullElse(onResultsChanged, () -> { });
     }
-
-    /** What the area under the request/response editors shows. */
-    private enum Detail { CHECKS, OWNER }
 
     /** Writes the owner diff summaries into the Vs owner column (they arrive from a worker). */
     private void fillOwnerSummaries() {
@@ -218,12 +340,53 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
             String summary = ownerDiff.summaryOf((String) tableModel.getValueAt(row, ID));
             if (!summary.equals(tableModel.getValueAt(row, OWNER))) tableModel.setValueAt(summary, row, OWNER);
         }
+        showOwnerColumn();
     }
 
-    private static JScrollPane scrolled(JTextArea area, int height) {
-        JScrollPane scroll = new JScrollPane(area);
-        scroll.setPreferredSize(new java.awt.Dimension(640, height));
-        return scroll;
+    /** "Vs owner" is a column only while a row has something in it. */
+    private void showOwnerColumn() {
+        boolean any = false;
+        for (int row = 0; row < tableModel.getRowCount() && !any; row++) any = !"".equals(tableModel.getValueAt(row, OWNER));
+        if (any == ownerColumnShown) return;
+        ownerColumnShown = any;
+        TableColumnModel columns = table.getColumnModel();
+        if (!any) {
+            columns.removeColumn(ownerColumn);
+            return;
+        }
+        columns.addColumn(ownerColumn);
+        columns.moveColumn(columns.getColumnCount() - 1, table.convertColumnIndexToView(FINISHED));
+    }
+
+    /** "10:14:32" today, "25 Dec 10:14" before; "" when it never finished. */
+    static String finished(long millis, LocalDate today) {
+        if (millis == 0) return "";
+        ZonedDateTime at = at(millis);
+        return at.format(at.toLocalDate().equals(today) ? TODAY : OLDER);
+    }
+
+    private static ZonedDateTime at(long millis) {
+        return Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault());
+    }
+
+    /** Right-aligned like every number, with air before the verdict pill. */
+    private static final class StatusRenderer extends DefaultTableCellRenderer {
+        @Override
+        public Component getTableCellRendererComponent(JTable table, Object value, boolean selected, boolean focused, int row, int column) {
+            super.getTableCellRendererComponent(table, value, selected, focused, row, column);
+            setHorizontalAlignment(RIGHT);
+            setBorder(BorderFactory.createEmptyBorder(0, 3, 0, 10));
+            return this;
+        }
+    }
+
+    private static final class FinishedRenderer extends DefaultTableCellRenderer {
+        @Override
+        protected void setValue(Object value) {
+            long millis = value instanceof Long finished ? finished : 0;
+            setText(finished(millis, LocalDate.now()));
+            setToolTipText(millis == 0 ? null : at(millis).format(FULL_TIME));
+        }
     }
 
     static Tone tone(Object verdict) {
@@ -294,8 +457,8 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
         body.setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 12));
         body.add(new JScrollPane(area), BorderLayout.CENTER);
         String finished = controller.results().stream().filter(result -> result.id().equals(resultId) && result.finishedAtEpochMillis() != 0)
-                .findFirst().map(result -> " · " + FINISHED.format(Instant.ofEpochMilli(result.finishedAtEpochMillis()))).orElse("");
-        Drawer.open(this, new Drawer.Spec("Finding draft · " + names.getOrDefault(selectedTestCaseId(), "result") + finished)
+                .findFirst().map(result -> " · " + at(result.finishedAtEpochMillis()).format(FULL_TIME)).orElse("");
+        Drawer.open(this, new Drawer.Spec("Finding draft · " + names.getOrDefault(selectedRowId(), "result") + finished)
                 .body(body)
                 .draft("access.finding", () -> !area.getText().equals(markdown) && controller.savedFindingDraft(resultId)
                         .filter(saved -> saved.markdown().equals(area.getText())).isEmpty(), "Discard the edits not saved to this draft?")
@@ -305,25 +468,51 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
 
     @Override
     public void refreshUi() {
-        String selected = selectedResultId();
-        tableModel.setRowCount(0);
+        String reading = selectedRowId();
         names = AccessUi.namesById(controller);
         Map<String, AccessTestCase> cases = controller.testCases().stream()
                 .collect(Collectors.toMap(AccessTestCase::id, Function.identity(), (a, b) -> a));
         List<AccessTestResult> results = controller.results();
+        // Listed rows keep their place (the repository moves a rerun row to the end); new ones go last.
+        Map<String, Object[]> rows = new LinkedHashMap<>();
+        for (int row = 0; row < tableModel.getRowCount(); row++) rows.put((String) tableModel.getValueAt(row, ROW), null);
         for (AccessTestResult result : results) {
             AccessTestCase testCase = cases.get(result.testCaseId());
-            tableModel.addRow(new Object[]{
+            rows.put(result.testCaseId(), new Object[]{
                     names.getOrDefault(result.testCaseId(), "(deleted row)"),
                     testCase == null ? "" : AccessUi.name(names, testCase.target().targetAuthProfileId()),
                     testCase == null ? "" : testCase.expected(),
                     result.verdict(),
                     AccessUi.humanize(result.reason(), names),
                     ownerDiff.summaryOf(result.id()),
-                    result.finishedAtEpochMillis() == 0 ? ""
-                            : FINISHED.format(Instant.ofEpochMilli(result.finishedAtEpochMillis())),
-                    result.id()});
+                    result.finishedAtEpochMillis() == 0 ? null : result.finishedAtEpochMillis(),
+                    result.id(),
+                    status(result.id()),
+                    result.testCaseId()});
         }
+        rows.values().removeIf(java.util.Objects::isNull);
+
+        Point corner = tableScroll.getViewport().getViewPosition();
+        int top = table.rowAtPoint(corner);
+        String topRow = top < 0 ? "" : rowId(top);
+        int offset = top < 0 ? 0 : corner.y - table.getCellRect(top, 0, true).y;
+        refreshing = true;
+        try {
+            pinned = reading;
+            AccessTables.sync(tableModel, ROW, List.copyOf(rows.values()));
+            applyFilter();
+            int again = viewRow(reading);
+            if (again >= 0 && again != table.getSelectedRow()) table.setRowSelectionInterval(again, again);
+        } finally {
+            refreshing = false;
+        }
+        showOwnerColumn();
+        int moved = viewRow(topRow);
+        if (moved >= 0 && table.getCellRect(moved, 0, true).y + offset != corner.y) {
+            tableScroll.validate();
+            tableScroll.getViewport().setViewPosition(new Point(corner.x, table.getCellRect(moved, 0, true).y + offset));
+        }
+
         int index = 0;
         for (Filter value : Filter.values()) {
             long count = value.verdict == null ? results.size()
@@ -332,10 +521,19 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
             index++;
         }
         filter.revalidate();
-        select(selected);
+        cards.show(content, results.isEmpty() ? "empty" : "results");
         refreshRuns();
+        away = false;
         showEvidence();
         ownerDiff.refresh();
+    }
+
+    /** HTTP status of a result's response, or null when there was none (Reason says why). */
+    private Integer status(String resultId) {
+        return statuses.computeIfAbsent(resultId, id -> controller.evidenceByResultId(id).map(AccessEvidence::responseRaw)
+                .filter(raw -> !raw.isBlank())
+                .map(raw -> RawHttpMessage.parse((raw.lines().findFirst().orElse("") + "\r\n\r\n").getBytes(StandardCharsets.UTF_8)).status())
+                .filter(status -> status > 0).orElse(null));
     }
 
     /** One kept run of the selected row in the Run picker. */
@@ -348,7 +546,8 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
 
     private void refreshRuns() {
         String shown = run.getSelectedItem() instanceof RunChoice choice ? choice.id() : "";
-        String testCaseId = selectedTestCaseId();
+        boolean follow = away && run.getSelectedIndex() == 0;
+        String testCaseId = selectedRowId();
         List<AccessTestResult> history = testCaseId.isBlank() ? List.of() : controller.resultHistory(testCaseId);
         fillingRuns = true;
         try {
@@ -357,9 +556,9 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
                 AccessTestResult result = history.get(index);
                 run.addItem(new RunChoice(result.id(), "#" + (history.size() - index) + " · "
                         + (result.finishedAtEpochMillis() == 0 ? "not finished"
-                        : FINISHED.format(Instant.ofEpochMilli(result.finishedAtEpochMillis())))
+                        : finished(result.finishedAtEpochMillis(), LocalDate.now()))
                         + " · " + EnumLabels.label(result.verdict()) + (index == 0 ? " (latest)" : "")));
-                if (result.id().equals(shown)) run.setSelectedIndex(index);
+                if (!follow && result.id().equals(shown)) run.setSelectedIndex(index);
             }
             run.setEnabled(history.size() > 1);
         } finally {
@@ -372,36 +571,58 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
         return run.getSelectedItem() instanceof RunChoice choice ? choice.id() : selectedResultId();
     }
 
+    private void userFilter() {
+        pinned = "";
+        applyFilter();
+    }
+
+    private void showAll() {
+        search.setText("");
+        filter.setSelected(Filter.ALL);
+        userFilter();
+    }
+
     private void applyFilter() {
         Filter selected = filter.getSelected();
-        String text = search.getText().strip().toLowerCase(Locale.ROOT);
+        String text = search.filter();
         sorter.setRowFilter(new RowFilter<>() {
             @Override
             public boolean include(Entry<? extends DefaultTableModel, ? extends Integer> entry) {
+                if (!pinned.isEmpty() && pinned.equals(entry.getValue(ROW))) return true;
                 if (selected != null && selected.verdict != null && entry.getValue(VERDICT) != selected.verdict) return false;
                 if (text.isEmpty()) return true;
-                for (int column : new int[]{0, 1, 4}) {
+                for (int column : new int[]{0, 1, REASON, STATUS}) {
                     if (entry.getStringValue(column).toLowerCase(Locale.ROOT).contains(text)) return true;
                 }
                 return false;
             }
         });
+        int total = tableModel.getRowCount();
+        search.setCount(table.getRowCount(), total);
+        hidden.setText(total + " hidden by the filter");
+        tableCards.show(tableArea, total > 0 && table.getRowCount() == 0 ? "filteredOut" : "rows");
     }
 
     private void showEvidence() {
         String resultId = shownResultId();
+        latestRun.setVisible(run.getSelectedIndex() > 0);
         ownerDiff.show(resultId);
         AccessEvidence evidence = resultId.isBlank() ? null : controller.evidenceByResultId(resultId).orElse(null);
-        if (evidence == null) {
-            request.setText("");
-            response.setText("");
-            postChecks.setText("");
-            return;
+        if (evidence == shownEvidence) return; // a refresh leaves the editors where the user scrolled them
+        shownEvidence = evidence;
+        if (request == null) {
+            request = RawMessageView.request(api, false);
+            response = RawMessageView.response(api);
+            requestPage.removeAll();
+            requestPage.add(request.component());
+            responsePage.add(response.component());
         }
-        request.setText(evidence.renderedRequestRaw());
-        response.setText(evidence.responseRaw());
-        postChecks.setText(flowStepSummary(evidence) + postCheckSummary(evidence) + teardownSummary(evidence));
+        request.setText(evidence == null ? "" : evidence.renderedRequestRaw());
+        response.setText(evidence == null ? "" : evidence.responseRaw());
+        postChecks.setText(evidence == null ? "" : flowStepSummary(evidence) + postCheckSummary(evidence) + teardownSummary(evidence));
         postChecks.setCaretPosition(0);
+        details.setTitleAt(details.indexOfComponent(checksPage), "Checks (" + (evidence == null ? 0 : evidence.flowStepEvidence().size()
+                + evidence.postCheckEvidence().size() + evidence.teardownEvidence().size()) + ")");
     }
 
     private String flowStepSummary(AccessEvidence evidence) {
@@ -512,26 +733,37 @@ final class ResultsPanel extends JPanel implements AccessTabPanel {
 
     private String selectedResultId() {
         int row = table.getSelectedRow();
-        if (row < 0) {
-            return "";
-        }
-        return (String) tableModel.getValueAt(table.convertRowIndexToModel(row), ID);
+        return row < 0 ? "" : (String) tableModel.getValueAt(table.convertRowIndexToModel(row), ID);
     }
 
-    private String selectedTestCaseId() {
-        String id = selectedResultId();
-        return controller.results().stream().filter(result -> result.id().equals(id))
-                .map(AccessTestResult::testCaseId).findFirst().orElse("");
+    /** Matrix row id of the selected result, or "". */
+    private String selectedRowId() {
+        int row = table.getSelectedRow();
+        return row < 0 ? "" : rowId(row);
     }
 
-    void select(String id) {
-        if (id == null || id.isBlank()) {
-            return;
-        }
+    private String rowId(int viewRow) {
+        return (String) tableModel.getValueAt(table.convertRowIndexToModel(viewRow), ROW);
+    }
+
+    private int viewRow(String rowId) {
+        for (int row = 0; row < table.getRowCount(); row++) if (rowId(row).equals(rowId)) return row;
+        return -1;
+    }
+
+    /** Selects the row of a result, also when the filter hides it, and shows that run of it. */
+    void select(String resultId) {
         for (int row = 0; row < tableModel.getRowCount(); row++) {
-            if (id.equals(tableModel.getValueAt(row, ID))) {
-                int view = table.convertRowIndexToView(row);
-                if (view >= 0) table.setRowSelectionInterval(view, view);
+            String rowId = (String) tableModel.getValueAt(row, ROW);
+            List<AccessTestResult> history = controller.resultHistory(rowId);
+            for (int index = 0; index < history.size(); index++) {
+                if (!history.get(index).id().equals(resultId)) continue;
+                pinned = rowId;
+                applyFilter();
+                int view = viewRow(rowId);
+                table.setRowSelectionInterval(view, view);
+                table.scrollRectToVisible(table.getCellRect(view, 0, true));
+                if (index < run.getItemCount()) run.setSelectedIndex(index);
                 return;
             }
         }

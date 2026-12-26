@@ -13,6 +13,7 @@ import dev.nquangit.corestra.access.result.FlowStepEvidence;
 import dev.nquangit.corestra.access.result.Verdict;
 import dev.nquangit.corestra.access.teardown.TeardownEvidence;
 import dev.nquangit.corestra.access.teardown.TeardownStepEvidence;
+import dev.nquangit.corestra.ui.component.FilterField;
 import org.junit.jupiter.api.Test;
 
 import javax.swing.JTable;
@@ -20,6 +21,9 @@ import javax.swing.JTextArea;
 import javax.swing.SwingUtilities;
 import java.awt.Component;
 import java.awt.Container;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -147,6 +151,123 @@ class ResultsPanelTest {
                 if ("result-owner".equals(model.getValueAt(r, 7))) assertEquals("", model.getValueAt(r, 5), "owner rows are not compared");
             }
         });
+    }
+
+    @Test
+    void statusHasItsOwnColumnAndIsBlankWithoutAResponse() throws Exception {
+        InMemoryAccessRepository repository = new InMemoryAccessRepository();
+        save(repository, "answered", "{}");
+        repository.saveResult(new AccessTestResult("result-silent", "silent", RunStatus.FAILED, Verdict.ERROR, "timed out",
+                1L, 0L, "", "", List.of()));
+        SwingUtilities.invokeAndWait(() -> {
+            JTable table = find(new ResultsPanel(new AccessUiController(repository)), JTable.class);
+            assertEquals(List.of("Test case", "Actor", "Expected", "Status", "Verdict", "Reason", "Finished"), titles(table),
+                    "Vs owner is hidden while it is empty for every row");
+            assertEquals(200, table.getValueAt(0, 3));
+            assertEquals(null, table.getValueAt(1, 3));
+            assertEquals("timed out", table.getValueAt(1, 5));
+        });
+    }
+
+    @Test
+    void finishedIsShortTodayAndNamesTheDayBefore() {
+        long at = LocalDateTime.of(2026, 12, 25, 10, 14, 32).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
+        assertEquals("10:14:32", ResultsPanel.finished(at, LocalDate.of(2026, 12, 25)));
+        assertEquals("25 Dec 10:14", ResultsPanel.finished(at, LocalDate.of(2026, 12, 26)));
+        assertEquals("", ResultsPanel.finished(0, LocalDate.of(2026, 12, 26)));
+    }
+
+    @Test
+    void resultsThatArriveWhileReadingMoveNothing() throws Exception {
+        InMemoryAccessRepository repository = new InMemoryAccessRepository();
+        for (String id : List.of("a", "b", "c")) save(repository, id, "{\"row\":\"" + id + "\"}");
+        SwingUtilities.invokeAndWait(() -> {
+            ResultsPanel panel = new ResultsPanel(new AccessUiController(repository));
+            JTable table = find(panel, JTable.class);
+            javax.swing.JTabbedPane tabs = find(panel, javax.swing.JTabbedPane.class);
+            table.setRowSelectionInterval(1, 1);
+            tabs.setSelectedIndex(2);
+            panel.select("result-b");
+
+            repository.saveResult(new AccessTestResult("again-b", "b", RunStatus.COMPLETED, Verdict.SUSPICIOUS, "", 1L, 3L, "", "", List.of()));
+            save(repository, "d", "{}");
+            panel.refreshUi();
+
+            assertEquals(4, table.getRowCount());
+            assertEquals(1, table.getSelectedRow(), "the rerun row keeps its place");
+            assertEquals(Verdict.SUSPICIOUS, table.getValueAt(1, 4));
+            assertEquals(2, tabs.getSelectedIndex());
+            assertTrue(shown(panel).contains("{\"row\":\"b\"}"), "the run being read stays");
+            button(panel, "Show latest").doClick();
+            assertFalse(shown(panel).contains("{\"row\":\"b\"}"));
+        });
+    }
+
+    @Test
+    void theRowBeingReadStaysWhenItsNewVerdictLeavesTheFilter() throws Exception {
+        InMemoryAccessRepository repository = new InMemoryAccessRepository();
+        for (String id : List.of("a", "b")) save(repository, id, "{}");
+        SwingUtilities.invokeAndWait(() -> {
+            ResultsPanel panel = new ResultsPanel(new AccessUiController(repository));
+            JTable table = find(panel, JTable.class);
+            button(panel, "OK 2").doClick();
+            table.setRowSelectionInterval(0, 0);
+            repository.saveResult(new AccessTestResult("again-a", "a", RunStatus.COMPLETED, Verdict.REVIEW, "", 1L, 3L, "", "", List.of()));
+            panel.refreshUi();
+            assertEquals(2, table.getRowCount());
+            assertEquals(0, table.getSelectedRow());
+        });
+    }
+
+    @Test
+    void filteredToNothingSaysSoAndShowAllBringsTheRowsBack() throws Exception {
+        InMemoryAccessRepository repository = new InMemoryAccessRepository();
+        for (String id : List.of("a", "b")) save(repository, id, "{}");
+        SwingUtilities.invokeAndWait(() -> {
+            ResultsPanel panel = new ResultsPanel(new AccessUiController(repository));
+            JTable table = find(panel, JTable.class);
+            FilterField filter = find(panel, FilterField.class);
+            filter.setText("nothing has this");
+            assertEquals("0 of 2", filter.countText());
+            assertFalse(find(panel, javax.swing.JScrollPane.class).isVisible());
+            assertTrue(findAll(panel, javax.swing.JLabel.class).stream().anyMatch(label -> "2 hidden by the filter".equals(label.getText())));
+            button(panel, "Show all").doClick();
+            assertEquals(2, table.getRowCount());
+
+            filter.setText("nothing has this");
+            panel.select("result-b"); // "Open" elsewhere shows its row although the filter hides it
+            assertEquals("b", table.getModel().getValueAt(table.convertRowIndexToModel(table.getSelectedRow()), 9));
+        });
+    }
+
+    @Test
+    void narrowEvidenceShowsRequestAndResponseAsTabs() throws Exception {
+        InMemoryAccessRepository repository = new InMemoryAccessRepository();
+        save(repository, "a", "{}");
+        SwingUtilities.invokeAndWait(() -> {
+            ResultsPanel panel = new ResultsPanel(new AccessUiController(repository));
+            find(panel, JTable.class).setRowSelectionInterval(0, 0);
+            javax.swing.JTabbedPane tabs = find(panel, javax.swing.JTabbedPane.class);
+            for (int width : new int[]{600, 1000, 600}) {
+                tabs.setSize(width, 300);
+                for (var listener : tabs.getComponentListeners()) {
+                    listener.componentResized(new java.awt.event.ComponentEvent(tabs, java.awt.event.ComponentEvent.COMPONENT_RESIZED));
+                }
+                assertEquals(width < 700 ? List.of("Request", "Response", "Vs owner", "Checks (0)")
+                        : List.of("Request + Response", "Vs owner", "Checks (0)"),
+                        java.util.stream.IntStream.range(0, tabs.getTabCount()).mapToObj(tabs::getTitleAt).toList());
+                assertTrue(shown(panel).contains("GET /a HTTP/1.1"));
+                assertEquals(0, tabs.getSelectedIndex());
+            }
+        });
+    }
+
+    private static List<String> titles(JTable table) {
+        return java.util.stream.IntStream.range(0, table.getColumnCount()).mapToObj(table::getColumnName).toList();
+    }
+
+    private static javax.swing.AbstractButton button(Container panel, String text) {
+        return findAll(panel, javax.swing.AbstractButton.class).stream().filter(b -> text.equals(b.getText())).findFirst().orElseThrow();
     }
 
     private static AccessTestCase row(String id, ExpectedResult expected) {

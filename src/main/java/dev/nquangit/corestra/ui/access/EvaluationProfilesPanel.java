@@ -5,14 +5,13 @@ import dev.nquangit.corestra.access.evaluate.IndicatorType;
 import dev.nquangit.corestra.ui.component.BulkDelete;
 import dev.nquangit.corestra.ui.component.Drawer;
 import dev.nquangit.corestra.ui.component.EmptyHint;
-import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.Section;
+import dev.nquangit.corestra.ui.component.UndoSlot;
 
 import javax.swing.BorderFactory;
 import javax.swing.JCheckBox;
 import javax.swing.JComponent;
-import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JTable;
 import javax.swing.JTextField;
@@ -37,6 +36,7 @@ final class EvaluationProfilesPanel extends JPanel implements AccessTabPanel {
 
     private final AccessUiController controller;
     private final DefaultTableModel tableModel;
+    private final UndoSlot removed = new UndoSlot();
     private final JTable table;
 
     EvaluationProfilesPanel(AccessUiController controller) {
@@ -65,6 +65,7 @@ final class EvaluationProfilesPanel extends JPanel implements AccessTabPanel {
                         table, 6, "Evaluation Profile",
                         () -> controller.duplicateEvaluationProfile(profile.id()).id(), this::refresh)))
                 .remove("Delete", () -> selectedProfile().ifPresent(this::deleteProfile))
+                .undo(removed)
                 .clearAll("evaluation profiles", this::deleteAllProfiles)
                 .install();
 
@@ -86,16 +87,7 @@ final class EvaluationProfilesPanel extends JPanel implements AccessTabPanel {
     }
 
     private void deleteProfile(EvaluationProfile profile) {
-        int result = MessageDialogs.showConfirmDialog(
-                this,
-                "Delete evaluation profile \"" + profile.name() + "\"?",
-                "Delete Evaluation Profile",
-                JOptionPane.OK_CANCEL_OPTION,
-                JOptionPane.WARNING_MESSAGE);
-        if (result == JOptionPane.OK_OPTION) {
-            controller.deleteEvaluationProfile(profile.id());
-            refresh();
-        }
+        Deletions.delete(table, 6, removed, controller, List.of(profile), this::refresh);
     }
 
     /** Clear all: deletes every profile like Delete does, skipping refused ones. */

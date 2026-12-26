@@ -754,8 +754,9 @@ public final class InMemoryAccessRepository implements AuthStore {
 
     private <V> void putAfter(LinkedHashMap<String, V> map, String afterId, String id, V value) {
         Objects.requireNonNull(value, "value");
-        String anchor = normalizeId(afterId);
+        String anchor = "".equals(afterId) ? "" : normalizeId(afterId);
         LinkedHashMap<String, V> ordered = new LinkedHashMap<>();
+        if (anchor.isEmpty()) ordered.put(id, value); // "" = first
         map.forEach((key, existing) -> {
             if (key.equals(id)) {
                 return;
