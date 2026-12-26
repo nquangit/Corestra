@@ -19,6 +19,7 @@ import dev.nquangit.corestra.ui.flowise.FlowWorkspaceController;
 import dev.nquangit.corestra.ui.manual.ManualTestingPanel;
 import dev.nquangit.corestra.ui.project.ProjectPanel;
 import dev.nquangit.corestra.ui.session.SessionActionMenu;
+import dev.nquangit.corestra.ui.session.SessionHandlerPanel;
 
 import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
@@ -58,7 +59,12 @@ public final class PaletteCommands {
         }));
         registry.register(() -> sessions.listedProfiles().stream().map(profile -> new CommandRegistry.Command(GO_TO,
                 "Session Handler › " + profile.displayName(), profile.enabled() ? "Session profile" : "Session profile (disabled)",
-                () -> select(root, "Session Handler", null, v -> v instanceof SessionProfile p && p.id().equals(profile.id())))).toList());
+                () -> { // through the panel: its filter may hide the row
+                    Component tab = root.showTab("Session Handler");
+                    SessionHandlerPanel panel = tab == null ? null : CommandPalette.find(tab, SessionHandlerPanel.class);
+                    if (panel != null) panel.selectProfile(profile.id());
+                    else Toast.show(root, "Opened Session Handler; select the row there");
+                })).toList());
         registry.register(() -> {
             List<CommandRegistry.Command> out = new ArrayList<>();
             for (AuthProvider provider : access.activeAuthProviders()) out.add(new CommandRegistry.Command(GO_TO,
