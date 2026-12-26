@@ -26,7 +26,7 @@ import java.util.function.Consumer;
  */
 public final class FlowRuleAnalysisAction {
     private static final String TITLE = "Analyze & apply rules";
-    private static final String[] OPTIONS = {"Apply new only (skip conflicts)", "Apply all (overwrite)", "Cancel"};
+    private static final String[] OPTIONS = {"Apply new only", "Apply all, overwrite conflicts", "Change nothing"};
 
     private FlowRuleAnalysisAction() {
     }
@@ -160,7 +160,7 @@ public final class FlowRuleAnalysisAction {
         int conflicts = plan.conflicts().size();
         JPanel panel = new JPanel(new BorderLayout(0, 6));
         panel.add(new JLabel((plan.items().size() - conflicts) + " new rule(s) apply cleanly; " + conflicts
-                + " conflict with existing rules:"), BorderLayout.NORTH);
+                + " conflict with existing rules"), BorderLayout.NORTH);
         JScrollPane scroll = new JScrollPane(new JList<>(conflictLines(flow, plan).toArray(String[]::new)));
         scroll.setPreferredSize(new Dimension(720, Math.min(320, 40 + conflicts * 20)));
         panel.add(scroll, BorderLayout.CENTER);

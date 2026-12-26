@@ -1666,11 +1666,20 @@ public final class StepListPanel extends JPanel {
         try {
             next = new FlowDefinition(active.id(), active.name(), active.description(), active.enabled(), updated, active.rules(), agg, active.triggerConfig());
         } catch (IllegalArgumentException needed) {
-            RemovalUndo.refused(this, "\"" + ChooserPopup.clip(step.name(), 40) + "\" was not deleted: another step or the flow's trigger requires it");
+            RemovalUndo.refused(this, "\"" + ChooserPopup.clip(step.name(), 40) + "\" was not deleted: " + neededBy(active, step.id()));
             return;
         }
         controller.updateFlow(next);
         RemovalUndo.offer(undo, this, controller, "Deleted step \"" + ChooserPopup.clip(step.name(), 40) + "\"", active);
+    }
+
+    /** Who requires the step, by name. */
+    private static String neededBy(FlowDefinition flow, String stepId) {
+        List<String> users = flow.steps().stream().filter(other -> other.preconditions().stream()
+                        .anyMatch(needs -> needs.preconditionType() == FlowStep.PreconditionType.STEP_COMPLETED && stepId.equals(needs.subjectKey())))
+                .map(other -> "step \"" + other.name() + "\"").collect(java.util.stream.Collectors.toCollection(ArrayList::new));
+        if (flow.triggerConfig().prerequisiteStepIds().contains(stepId)) users.add("the flow's trigger");
+        return "required by " + String.join(", ", users) + ".";
     }
 
     /** Edits the step name in place; the edit targets this flow/step by id even if the list changes meanwhile. */

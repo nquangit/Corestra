@@ -5,6 +5,9 @@ import dev.nquangit.corestra.flow.FlowStep;
 import dev.nquangit.corestra.flow.rule.ExtractRule;
 import dev.nquangit.corestra.flow.rule.InjectRule;
 
+import dev.nquangit.corestra.ui.component.MessageDialogs;
+
+import javax.swing.JOptionPane;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -12,7 +15,7 @@ import java.util.UUID;
 
 /**
  * Where an inline rule edit saves: the flow, step and rule ids captured when the editor page opened. The flow may
- * change while the page is open, so every save re-resolves them by id against the flows as they are now. No Swing.
+ * change while the page is open, so every save re-resolves them by id against the flows as they are now.
  *
  * @param ruleId the edited rule's id, or {@code null} for a new rule (appended on save)
  */
@@ -34,7 +37,19 @@ record RuleEditSession(String flowId, String stepId, String ruleId, boolean extr
     }
 
     /** What the user leaves the page with when the edited step is no longer the one shown. */
-    enum Leave { SAVE, DISCARD, KEEP }
+    enum Leave {
+        SAVE, DISCARD, KEEP;
+
+        /** The one question of every rule editor; {@code saveProblem} (null = none) is why saving cannot work, then Save is not offered. */
+        static Leave ask(java.awt.Component parent, String saveProblem) {
+            Object[] options = saveProblem == null ? new Object[]{"Save", "Discard", "Keep editing"} : new Object[]{"Discard", "Keep editing"};
+            int choice = MessageDialogs.showOptionDialog(parent, saveProblem == null ? "This rule has unsaved changes." : saveProblem,
+                    "Unsaved rule", JOptionPane.DEFAULT_OPTION, saveProblem == null ? JOptionPane.QUESTION_MESSAGE : JOptionPane.WARNING_MESSAGE,
+                    null, options, options[saveProblem == null ? 0 : 1]);
+            if (choice < 0) return KEEP;
+            return "Save".equals(options[choice]) ? SAVE : "Discard".equals(options[choice]) ? DISCARD : KEEP;
+        }
+    }
 
     /** Whether showing {@code activeFlowId}/{@code selectedStepId} means the user left the edited step. */
     boolean leftBy(String activeFlowId, String selectedStepId) {

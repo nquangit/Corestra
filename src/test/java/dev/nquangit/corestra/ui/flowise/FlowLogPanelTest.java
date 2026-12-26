@@ -56,6 +56,7 @@ class FlowLogPanelTest {
             // The filter includes the real path, rather than requiring an opaque step ID.
             find(panel[0], JTextField.class).setText("new-parent");
             assertEquals(1, table[0].getRowCount()); assertEquals("GET /new-parent HTTP/1.1", table[0].getValueAt(0, 2));
+            assertEquals("1 of 3", ((dev.nquangit.corestra.ui.component.FilterField) find(panel[0], JTextField.class)).countText());
             assertEquals(2, FlowisePerformanceTest.created);
         });
     }

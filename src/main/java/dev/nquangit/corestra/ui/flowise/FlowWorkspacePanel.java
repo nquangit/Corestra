@@ -159,9 +159,9 @@ public final class FlowWorkspacePanel extends JPanel {
      */
     void setViewRail(ViewRail rail, java.awt.Component tab) {
         this.rail = Objects.requireNonNull(rail, "rail");
-        rail.addView(TARGET_VIEW, ViewRail.Icon.TARGET, "Target: connect origin, Host and SNI of the selected step", targetView, tab, viewRegion);
+        rail.addView(TARGET_VIEW, ViewRail.Icon.TARGET, "Target: origin, Host and SNI of the selected step", targetView, tab, viewRegion);
         rail.addView(IF_THEN_VIEW, ViewRail.Icon.BRANCH, "If/Then: conditions and actions of the selected step", ifThenView, tab, viewRegion);
-        rail.addView(TRIGGER_VIEW, ViewRail.Icon.TRIGGER, "Trigger: auto trigger and aggregation of the selected step", triggerView, tab, viewRegion);
+        rail.addView(TRIGGER_VIEW, ViewRail.Icon.TRIGGER, "Trigger: auto trigger of the selected step", triggerView, tab, viewRegion);
         leftColumn.setRailViews(rail, IF_THEN_VIEW, TRIGGER_VIEW, TARGET_VIEW);
         controller.addFlowChangeListener(this::updateCounts);
         updateCounts();

@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.flowise;
 
+import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.flow.FlowDefinition;
 import dev.nquangit.corestra.flow.FlowRuleSet;
@@ -17,7 +18,6 @@ import dev.nquangit.corestra.ui.component.TableHeaderBar;
 import dev.nquangit.corestra.ui.component.MenuGroup;
 import dev.nquangit.corestra.ui.component.RowActions;
 import dev.nquangit.corestra.ui.component.UndoSlot;
-import dev.nquangit.corestra.ui.component.Toast;
 import dev.nquangit.corestra.ui.component.WrappedText;
 import dev.nquangit.corestra.util.Duplicates;
 
@@ -91,6 +91,8 @@ public final class FlowSettingsPanel extends JPanel {
         @Override public java.awt.Color getForeground() { return dev.nquangit.corestra.ui.component.UiPalette.muted(); }
     };
     private String targetFormFlowId;
+    final JLabel variablesProblem = new JLabel();
+    private String variablesFlowId;
     private String selectedTargetId;
 
     private final UndoSlot injectUndo = new UndoSlot(), extractUndo = new UndoSlot(), targetUndo = new UndoSlot(), variablesUndo = new UndoSlot();
@@ -175,9 +177,14 @@ public final class FlowSettingsPanel extends JPanel {
         ifThenPanel.add(ifThen, BorderLayout.CENTER);
         ifThenPanel.add(ifThenExclude, BorderLayout.SOUTH);
         ifThenPage = ifThenPanel;
+        variablesProblem.setVisible(false);
+        dev.nquangit.corestra.ui.component.ThemeChanges.foreground(variablesProblem, () -> dev.nquangit.corestra.ui.component.UiPalette.Tone.BAD.foreground());
+        JPanel variables = new JPanel(new BorderLayout(0, 4));
+        variables.add(variablesProblem, BorderLayout.NORTH);
+        variables.add(EmptyHint.wrap(variablesTable, "No default variables.", EmptyHint.action("+ Add variable", this::addVariable)),
+                BorderLayout.CENTER);
         variablesPage = page(variablesBar, "Initial values of every run. Run Context or lane values win; values extracted during "
-                + "the run win over both. Edit cells in place.", EmptyHint.wrap(variablesTable, "No default variables.",
-                EmptyHint.action("+ Add variable", this::addVariable)));
+                + "the run win over both. Edit cells in place.", variables);
         JComponent targetList = page(targetBar, "The first enabled rule whose Match fits a step's captured host decides where it "
                 + "connects; a step's own target rule wins. Fields render at send time ({{var}}, pipes, $1).",
                 EmptyHint.wrap(targetTable, "No target rules (e.g. dev → prod).", EmptyHint.action("+ Add target rule", this::addTarget)));
@@ -203,9 +210,16 @@ public final class FlowSettingsPanel extends JPanel {
         targetTable.getSelectionModel().addListSelectionListener(event -> {
             if (refreshing || event.getValueIsAdjusting()) return;
             TargetRule rule = selectedTarget();
-            selectedTargetId = rule == null ? null : rule.id();
+            String next = rule == null ? null : rule.id();
+            if (targetForm != null && !Objects.equals(next, selectedTargetId) && targetForm.hasUnsavedChanges()) {
+                if (!targetForm.mayLeave()) next = selectedTargetId;
+                selectTarget(next); // the question or its save moved the selection
+            }
+            selectedTargetId = next;
             bindTargetForm();
         });
+        controller.addSelectionVeto((flow, step) -> targetForm == null || flow != null && flow.id().equals(targetFormFlowId)
+                || targetForm.mayLeave());
 
         flowEnabledBox.setToolTipText("Master switch — when disabled this flow is skipped by session handling and auto-trigger");
         flowEnabledBox.addActionListener(event -> saveFlowSwitches());
@@ -217,7 +231,7 @@ public final class FlowSettingsPanel extends JPanel {
         switches.add(sessionHandlingBox);
         flowSwitches = Section.of("Flow", "Disabled flows are skipped by session handling and auto-trigger.", switches);
         flowSwitches.setVisible(false); // Flowise only; Manual Testing flows are never triggered
-        JLabel organizerLabel = new JLabel("Steps without their own:");
+        JLabel organizerLabel = new JLabel("Steps without their own");
         organizerLabel.setLabelFor(organizerLog);
         organizerLabel.setToolTipText(Tooltips.text(OrganizerLogControl.HINT));
         JPanel organizer = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 6, 0));
@@ -319,13 +333,13 @@ public final class FlowSettingsPanel extends JPanel {
         try {
             injectModel.setRowCount(0);
             for (InjectRule rule : rules.sharedInjectRules()) {
-                injectModel.addRow(new Object[]{rule.enabled(), rule.name(), rule.target(),
+                injectModel.addRow(new Object[]{rule.enabled(), rule.name(), EnumLabels.label(rule.target()),
                         rule.target().usesTargetSelector() ? rule.targetSelector() : "", RuleSummaryPanel.valueText(rule),
                         skips(flow, rules.excludedSteps(rule.id()))});
             }
             extractModel.setRowCount(0);
             for (ExtractRule rule : rules.sharedExtractRules()) {
-                extractModel.addRow(new Object[]{rule.enabled(), rule.name(), rule.extractorType(),
+                extractModel.addRow(new Object[]{rule.enabled(), rule.name(), EnumLabels.label(rule.extractorType()),
                         rule.extractorType().usesSourceSelector() ? rule.sourceSelector() : "", rule.targetVariableName(),
                         skips(flow, rules.excludedSteps(rule.id()))});
             }
@@ -349,9 +363,11 @@ public final class FlowSettingsPanel extends JPanel {
             sharedExclude.sync(flow);
             targetExclude.sync(flow);
             ifThenExclude.sync(flow);
+            boolean keepTyped = variablesProblem.isVisible() && flow != null && flow.id().equals(variablesFlowId);
+            variablesProblem.setVisible(keepTyped);
             List<Object[]> rows = new ArrayList<>();
             rules.defaultVariables().forEach((key, value) -> rows.add(new Object[]{key, value}));
-            if (!sameRows(rows)) {
+            if (!keepTyped && !sameRows(rows)) {
                 variablesModel.setRowCount(0);
                 rows.forEach(variablesModel::addRow);
             }
@@ -451,7 +467,8 @@ public final class FlowSettingsPanel extends JPanel {
         private final java.awt.CardLayout cards = new java.awt.CardLayout();
         private RuleEditorPage page;
         private boolean saveAsNewPending;
-        private java.util.function.Supplier<RuleEditSession.Leave> leaveAsker = this::askLeave;
+        private java.util.function.Supplier<RuleEditSession.Leave> leaveAsker = () -> RuleEditSession.Leave.ask(this,
+                editedFlow() == null ? "This rule cannot be saved: its flow was deleted or replaced." : null);
 
         RulesHost(JComponent list) {
             setLayout(cards);
@@ -579,21 +596,6 @@ public final class FlowSettingsPanel extends JPanel {
             return page == null;
         }
 
-        private RuleEditSession.Leave askLeave() {
-            if (editedFlow() == null) { // the flow is gone (import, undo): Save cannot work, so it is not offered
-                Object[] options = {"Discard", "Keep editing"};
-                int choice = dev.nquangit.corestra.ui.component.MessageDialogs.showOptionDialog(this,
-                        "This rule cannot be saved: its flow was deleted or replaced.", "Unsaved rule",
-                        javax.swing.JOptionPane.YES_NO_OPTION, javax.swing.JOptionPane.WARNING_MESSAGE, null, options, options[1]);
-                return choice == 0 ? RuleEditSession.Leave.DISCARD : RuleEditSession.Leave.KEEP;
-            }
-            Object[] options = {"Save", "Discard", "Keep editing"};
-            int choice = dev.nquangit.corestra.ui.component.MessageDialogs.showOptionDialog(this, "This rule has unsaved changes.",
-                    "Unsaved rule", javax.swing.JOptionPane.YES_NO_CANCEL_OPTION, javax.swing.JOptionPane.QUESTION_MESSAGE,
-                    null, options, options[0]);
-            return choice == 0 ? RuleEditSession.Leave.SAVE : choice == 1 ? RuleEditSession.Leave.DISCARD : RuleEditSession.Leave.KEEP;
-        }
-
         /** Replaces the Save / Discard / Keep editing question; for tests. */
         void setLeaveAsker(java.util.function.Supplier<RuleEditSession.Leave> asker) {
             leaveAsker = Objects.requireNonNull(asker, "asker");
@@ -711,6 +713,7 @@ public final class FlowSettingsPanel extends JPanel {
     void addTarget() {
         FlowDefinition flow = controller.activeFlow();
         if (flow == null) return;
+        if (targetForm != null && !targetForm.mayLeave()) return;
         List<String> names = rules().targetRules().stream().map(TargetRule::name).toList();
         String name = "Target";
         for (int n = 2; names.contains(name); n++) name = "Target " + n;
@@ -732,6 +735,17 @@ public final class FlowSettingsPanel extends JPanel {
         if (targetForm == null || !targetFormHost.isVisible()) return;
         targetForm.nameField.requestFocusInWindow();
         targetForm.nameField.selectAll();
+    }
+
+    private void selectTarget(String id) {
+        List<TargetRule> targets = rules().targetRules();
+        refreshing = true;
+        try {
+            targetTable.clearSelection();
+            for (int row = 0; row < targets.size(); row++) if (targets.get(row).id().equals(id)) targetTable.setRowSelectionInterval(row, row);
+        } finally {
+            refreshing = false;
+        }
     }
 
     /** The single selected target rule, or null. */
@@ -951,7 +965,7 @@ public final class FlowSettingsPanel extends JPanel {
     // -------------------------------------------------------------------------
 
     private void addVariable() {
-        if (controller.activeFlow() == null) return;
+        if (controller.activeFlow() == null || variablesProblem.isVisible()) return; // the red line says what to do first
         LinkedHashMap<String, String> next = new LinkedHashMap<>(rules().defaultVariables());
         String key = "variable";
         for (int n = 2; next.containsKey(key); n++) key = "variable" + n;
@@ -967,22 +981,29 @@ public final class FlowSettingsPanel extends JPanel {
     private void removeVariables() {
         int[] rows = variablesTable.getSelectedRows();
         if (rows.length == 0) return;
-        LinkedHashMap<String, String> next = new LinkedHashMap<>(rules().defaultVariables());
-        for (int row : rows) next.remove(cell(variablesModel, row, 0));
-        removing(variablesUndo, rules().defaultVariables().size() - next.size(), "default variable", () -> saveVariables(next));
+        removing(variablesUndo, rows.length, "default variable", () -> {
+            refreshing = true;
+            for (int i = rows.length - 1; i >= 0; i--) variablesModel.removeRow(rows[i]);
+            refreshing = false;
+            saveVariablesFromTable();
+        });
     }
 
-    /** Saves the table as typed; blank keys are dropped, a repeated key keeps its first value. */
+    /** Saves the table as typed; blank keys are dropped. A repeated key saves nothing: the rows stay as typed under a red line. */
     void saveVariablesFromTable() {
         LinkedHashMap<String, String> next = new LinkedHashMap<>();
-        boolean duplicate = false;
         for (int row = 0; row < variablesModel.getRowCount(); row++) {
             String key = cell(variablesModel, row, 0);
             if (key.isEmpty()) continue;
-            if (next.containsKey(key)) { duplicate = true; continue; }
+            if (next.containsKey(key)) {
+                variablesFlowId = controller.activeFlow() == null ? null : controller.activeFlow().id();
+                variablesProblem.setText("Two variables are named \"" + ChooserPopup.clip(key, 40) + "\". Rename or delete one; the table is not saved until then.");
+                variablesProblem.setVisible(true);
+                return;
+            }
             next.put(key, Objects.toString(variablesModel.getValueAt(row, 1), ""));
         }
-        if (duplicate) Toast.show(this, "Duplicate key ignored");
+        variablesProblem.setVisible(false);
         saveVariables(next);
     }
 
