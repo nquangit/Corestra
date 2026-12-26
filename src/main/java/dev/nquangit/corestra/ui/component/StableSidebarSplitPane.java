@@ -13,7 +13,7 @@ import java.awt.FlowLayout;
 
 /** Keeps a user-sized sidebar independent of changing editor contents and temporary zero-sized tab layouts. */
 public final class StableSidebarSplitPane extends JSplitPane {
-    private static final int MIN_SIDEBAR_WIDTH = 160;
+    private int minSidebarWidth = 160;
     static final int COLLAPSED_WIDTH = 28;
     private int sidebarWidth, expandedWidth;
     private Component collapsedSidebar; // the real sidebar while a narrow strip replaces it
@@ -30,8 +30,8 @@ public final class StableSidebarSplitPane extends JSplitPane {
     /** Creates a draggable sidebar whose width stays fixed while extra window space goes to the editor. */
     public StableSidebarSplitPane(Component sidebar, Component editor, int initialWidth) {
         super(JSplitPane.HORIZONTAL_SPLIT, sidebar, editor);
-        sidebarWidth = Math.max(MIN_SIDEBAR_WIDTH, initialWidth); initialized = true;
-        sidebar.setMinimumSize(new Dimension(MIN_SIDEBAR_WIDTH, 0));
+        sidebarWidth = Math.max(minSidebarWidth, initialWidth); initialized = true;
+        sidebar.setMinimumSize(new Dimension(minSidebarWidth, 0));
         sidebar.setPreferredSize(new Dimension(sidebarWidth, 300)); editor.setMinimumSize(new Dimension(0, 0));
         setResizeWeight(0); setContinuousLayout(true); setDividerSize(5); setBorder(BorderFactory.createEmptyBorder());
         super.setDividerLocation(sidebarWidth);
@@ -46,7 +46,7 @@ public final class StableSidebarSplitPane extends JSplitPane {
         String saved = FormDialogs.read(key);
         if (saved != null) {
             try {
-                sidebarWidth = Math.max(MIN_SIDEBAR_WIDTH, Integer.parseInt(saved.strip()));
+                sidebarWidth = Math.max(minSidebarWidth, Integer.parseInt(saved.strip()));
                 getLeftComponent().setPreferredSize(new Dimension(sidebarWidth, 300));
                 super.setDividerLocation(sidebarWidth);
             } catch (NumberFormatException ignored) {
@@ -59,8 +59,15 @@ public final class StableSidebarSplitPane extends JSplitPane {
     }
 
     void saveWidth() {
-        if (widthKey != null && !isSidebarCollapsed() && sidebarWidth >= MIN_SIDEBAR_WIDTH)
+        if (widthKey != null && !isSidebarCollapsed() && sidebarWidth >= minSidebarWidth)
             FormDialogs.write(widthKey, Integer.toString(sidebarWidth));
+    }
+
+    /** The narrowest the user can drag the sidebar (default 160); {@link #setMaxSidebarRatio} wins in a small window. */
+    public void setMinSidebarWidth(int width) {
+        minSidebarWidth = width;
+        if (!isSidebarCollapsed()) sidebarWidth = Math.max(width, sidebarWidth);
+        revalidate();
     }
 
     /** Caps the sidebar at this fraction of the available width, on resize and on drag (default 1 = no cap). */
@@ -151,7 +158,7 @@ public final class StableSidebarSplitPane extends JSplitPane {
             setSidebarCollapsed(false);
         }
         if (initialized && !layingOut && location >= 0) {
-            sidebarWidth = location == 0 ? 0 : Math.max(MIN_SIDEBAR_WIDTH, location);
+            sidebarWidth = location == 0 ? 0 : Math.max(minSidebarWidth, location);
             if (maxSidebarRatio < 1 && getWidth() > 0) sidebarWidth = Math.min(sidebarWidth, maxWidth());
             location = sidebarWidth;
             if (widthSave != null && !isSidebarCollapsed()) widthSave.restart();

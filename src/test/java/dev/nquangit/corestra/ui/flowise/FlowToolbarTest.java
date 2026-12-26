@@ -46,7 +46,7 @@ class FlowToolbarTest {
         var persistence = FlowisePerformanceTest.persistence();
         var controller = new FlowWorkspaceController(new dev.nquangit.corestra.persistence.FlowRepository(persistence,
                 new dev.nquangit.corestra.persistence.FlowSerializer(), new dev.nquangit.corestra.persistence.PersistenceMigrationService()));
-        String tip = new FlowToolbar(controller, null, null, null, null).render.getToolTipText();
+        String tip = FlowToolbar.RENDER_TIP;
         assertTrue(tip.contains("Session Handler") && tip.contains("not shown"), tip);
     }
 
@@ -56,13 +56,13 @@ class FlowToolbarTest {
                 new dev.nquangit.corestra.persistence.FlowSerializer(), new dev.nquangit.corestra.persistence.PersistenceMigrationService()));
         var a = FlowisePerformanceTest.flow("A"); var b = FlowisePerformanceTest.flow("B");
         controller.addFlow(a); controller.addFlow(b); controller.setActiveFlow(a);
-        FlowToolbar toolbar = new FlowToolbar(controller, null, null, null, null);
+        FlowToolbar toolbar = new FlowToolbar(controller, null, null, null);
 
-        toolbar.strict.setSelected(true);
+        toolbar.setStrict(true);
         controller.setActiveFlow(b);
-        assertFalse(toolbar.strict.isSelected(), "another flow starts with Strict off");
+        assertFalse(toolbar.strict(), "another flow starts with Strict off");
         controller.setActiveFlow(a);
-        assertTrue(toolbar.strict.isSelected());
+        assertTrue(toolbar.strict());
     }
 
     @Test void theRunStatusBelongsToTheFlowThatRan() {
@@ -71,7 +71,7 @@ class FlowToolbarTest {
                 new dev.nquangit.corestra.persistence.FlowSerializer(), new dev.nquangit.corestra.persistence.PersistenceMigrationService()));
         var a = FlowisePerformanceTest.flow("A"); var b = FlowisePerformanceTest.flow("B");
         controller.addFlow(a); controller.addFlow(b); controller.setActiveFlow(a);
-        FlowToolbar toolbar = new FlowToolbar(controller, null, null, null, null);
+        FlowToolbar toolbar = new FlowToolbar(controller, null, null, null);
 
         toolbar.showResult("A", ExecutionResult.success("A", "A", List.of()));
         assertTrue(toolbar.status.getText().matches("Last run: OK · \\d\\d:\\d\\d · 0 steps"), toolbar.status.getText());
@@ -87,7 +87,7 @@ class FlowToolbarTest {
                 new dev.nquangit.corestra.persistence.FlowSerializer(), new dev.nquangit.corestra.persistence.PersistenceMigrationService()));
         var a = FlowisePerformanceTest.flow("A"); var b = FlowisePerformanceTest.flow("B");
         controller.addFlow(a); controller.addFlow(b); controller.setActiveFlow(a);
-        FlowToolbar toolbar = new FlowToolbar(controller, null, null, null, null);
+        FlowToolbar toolbar = new FlowToolbar(controller, null, null, null);
         var release = new java.util.concurrent.CountDownLatch(1);
         javax.swing.SwingUtilities.invokeAndWait(() -> {
             toolbar.execute(progress -> { release.await(); return ExecutionResult.success("A", "A", List.of()); },

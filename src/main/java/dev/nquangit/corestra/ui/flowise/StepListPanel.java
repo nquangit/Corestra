@@ -3,6 +3,7 @@ package dev.nquangit.corestra.ui.flowise;
 import dev.nquangit.corestra.ui.component.ThemeBorder;
 import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.ui.component.EnumLabels;
+import dev.nquangit.corestra.ui.component.FilterField;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.auth.AuthProfile;
 import dev.nquangit.corestra.access.data.DataProfile;
@@ -25,8 +26,11 @@ import dev.nquangit.corestra.flow.execution.StepExecutionRecord;
 import dev.nquangit.corestra.ui.component.ChooserPopup;
 import dev.nquangit.corestra.ui.component.InlineEditor;
 import dev.nquangit.corestra.ui.component.MenuGroup;
+import dev.nquangit.corestra.ui.component.PathText;
+import dev.nquangit.corestra.ui.component.Toast;
 import dev.nquangit.corestra.ui.component.UiPalette;
 import dev.nquangit.corestra.ui.component.UiTheme;
+import dev.nquangit.corestra.ui.component.UndoSlot;
 import dev.nquangit.corestra.manual.ManualRunProgress;
 
 import javax.swing.BorderFactory;
@@ -113,6 +117,12 @@ public final class StepListPanel extends JPanel {
     private boolean locked;
     private Consumer<FlowStep> conditionHintAction = ignored -> { };
     private ExecutionResult renderedResult;
+    final UndoSlot undo = new UndoSlot();
+    // Filtered-out rows are only invisible, so component index == step index stays true.
+    private final FilterField filter;
+    private final JPanel filterBar = new JPanel(new BorderLayout(0, 2));
+    private final JButton noMatch = dev.nquangit.corestra.ui.component.StyledButton.ghost("");
+    private String filteredFlowId;
 
     /** Chooses roomier Flowise rows or the existing compact manual-testing layout. */
     public enum Presentation { COMPACT, FLOWISE }
@@ -173,26 +183,41 @@ public final class StepListPanel extends JPanel {
         // Pinned above the steps but outside listContainer, so component index == step index stays true
         // and the row can never be dragged, dropped on or deleted.
         settingsRow = buildSettingsRow();
-        add(settingsRow, BorderLayout.NORTH);
         addFooter.setName("addStepFooter");
         addFooter.setHorizontalAlignment(javax.swing.SwingConstants.LEFT);
         addFooter.setToolTipText("Add a request to this flow");
         addFooter.addActionListener(e -> addFooterPressed());
         addFooter.setVisible(false);
-        JPanel footer = new JPanel(new BorderLayout());
-        footer.setBorder(BorderFactory.createCompoundBorder(
-                ThemeBorder.hairline(1, 0, 0, 0), BorderFactory.createEmptyBorder(2, 4, 2, 4)));
+        filter = new FilterField("Filter steps by name, method, path or host", this, text -> showMatching());
+        filter.setName("stepFilter");
+        noMatch.setName("stepFilterNoMatch");
+        noMatch.addActionListener(e -> filter.setText(""));
+        filterBar.setBorder(BorderFactory.createEmptyBorder(4, 8, 4, 8));
+        filterBar.add(filter, BorderLayout.CENTER);
+        filterBar.add(noMatch, BorderLayout.SOUTH);
+        filterBar.setVisible(false);
+        JPanel top = new JPanel(new BorderLayout());
+        top.add(settingsRow, BorderLayout.NORTH);
+        top.add(filterBar, BorderLayout.CENTER);
+        add(top, BorderLayout.NORTH);
         // Rows bake theme colours when built: rebuild them after Burp switches light/dark.
         dev.nquangit.corestra.ui.component.ThemeChanges.onChange(this, this::rebuildRows);
-        footer.add(addFooter, BorderLayout.WEST);
-        add(footer, BorderLayout.SOUTH);
+        if (presentation == Presentation.FLOWISE) addHeaderControl(addFooter);
+        else {
+            JPanel footer = new JPanel(new BorderLayout());
+            footer.setBorder(BorderFactory.createCompoundBorder(
+                    ThemeBorder.hairline(1, 0, 0, 0), BorderFactory.createEmptyBorder(2, 4, 2, 4)));
+            footer.add(addFooter, BorderLayout.WEST);
+            add(footer, BorderLayout.SOUTH);
+        }
         // Rows have their own listeners, so only presses on the empty area reach these components.
         MouseAdapter emptyArea = new MouseAdapter() {
             @Override public void mousePressed(MouseEvent e) { maybeShow(e); }
             @Override public void mouseReleased(MouseEvent e) { maybeShow(e); }
             private void maybeShow(MouseEvent e) {
-                if (!e.isPopupTrigger() || addActions.isEmpty() || !isEnabled() || locked) return;
-                emptyAreaMenu().show(e.getComponent(), e.getX(), e.getY());
+                if (!e.isPopupTrigger() || !isEnabled() || locked) return;
+                JPopupMenu menu = emptyAreaMenu();
+                if (menu.getComponentCount() > 0) menu.show(e.getComponent(), e.getX(), e.getY());
             }
         };
         listContainer.addMouseListener(emptyArea);
@@ -263,7 +288,7 @@ public final class StepListPanel extends JPanel {
             var s = executionStatuses.get(active.steps().get(i).id());
             if (s != null && s.state() == ManualRunProgress.State.RUNNING && !s.equals(previous.get(active.steps().get(i).id()))) {
                 JPanel row = (JPanel) listContainer.getComponent(i);
-                row.scrollRectToVisible(new Rectangle(0, 0, row.getWidth(), row.getHeight()));
+                if (row.isVisible()) row.scrollRectToVisible(new Rectangle(0, 0, row.getWidth(), row.getHeight()));
                 break;
             }
         }
@@ -275,7 +300,7 @@ public final class StepListPanel extends JPanel {
         refresh();
     }
 
-    /** The rows follow the viewport width, so the × at the end of a row is never under the vertical scroll bar. */
+    /** The rows follow the viewport width, so the end of a row is never under the vertical scroll bar. */
     private static class RowsPanel extends JPanel implements javax.swing.Scrollable {
         @Override public Dimension getPreferredScrollableViewportSize() { return getPreferredSize(); }
         @Override public int getScrollableUnitIncrement(java.awt.Rectangle visible, int orientation, int direction) { return 16; }
@@ -326,6 +351,7 @@ public final class StepListPanel extends JPanel {
             renderedFlow = active;
             renderedStatuses = executionStatuses; renderedLaneStatuses = laneStatuses;
             if (!replaced) return;
+            showMatching();
             listContainer.revalidate();
             listContainer.repaint();
             return;
@@ -342,8 +368,53 @@ public final class StepListPanel extends JPanel {
             listContainer.add(buildRow(steps.get(i), i, dark, listBg));
         }
         listContainer.add(Box.createVerticalGlue());
+        showMatching();
         listContainer.revalidate();
         listContainer.repaint();
+    }
+
+    /** Hides the rows the filter leaves out; the selected step always shows, because Run step and Run from here act on it. */
+    private void showMatching() {
+        FlowDefinition flow = renderedFlow;
+        List<FlowStep> steps = flow == null ? List.of() : flow.steps();
+        boolean offered = steps.size() >= FilterField.FROM, sameFlow = flow != null && flow.id().equals(filteredFlowId);
+        filteredFlowId = flow == null ? null : flow.id();
+        if (filtering() && !(offered && sameFlow)) { // rows never stay hidden without the field that hides them
+            filter.setText(""); // comes back here
+            return;
+        }
+        filterBar.setVisible(offered);
+        String[] words = filter.filter().split("\\s+");
+        int matching = 0;
+        for (int i = 0; i < steps.size(); i++) {
+            FlowStep step = steps.get(i);
+            boolean matches = !filtering() || matches(step, words);
+            if (matches) matching++;
+            boolean shown = matches || step.id().equals(selectedStepId);
+            Component row = listContainer.getComponent(i);
+            if (row.isVisible() != shown) row.setVisible(shown);
+        }
+        filter.setCount(matching, steps.size());
+        noMatch.setText("No step matches · Show all"); // the selected one may still show
+        noMatch.setVisible(matching == 0 && offered);
+    }
+
+    private boolean filtering() { return !filter.filter().isEmpty(); }
+
+    private static boolean matches(FlowStep step, String[] words) {
+        String text = (step.name() + " " + methodOf(step.requestTemplate()) + " " + endpointSummary(step.requestTemplate())).toLowerCase(java.util.Locale.ROOT);
+        return java.util.Arrays.stream(words).allMatch(text::contains);
+    }
+
+    /** Host (and port) of step {@code i} when it differs from the step before it, else empty: one flow mostly talks to one host. */
+    private static String newHost(FlowDefinition flow, int i) {
+        String host = authority(flow.steps().get(i).requestTemplate());
+        return i > 0 && host.equals(authority(flow.steps().get(i - 1).requestTemplate())) ? "" : host;
+    }
+
+    private static String authority(StoredRequestTemplate template) {
+        String all = endpointSummary(template);
+        return template == null ? "" : all.substring(0, all.length() - Objects.toString(template.pathAndQuery(), "").length());
     }
 
     /** Whether {@code now} is the flow already on screen with the same steps in the same order. */
@@ -356,6 +427,7 @@ public final class StepListPanel extends JPanel {
     private static boolean rowChanged(FlowDefinition shown, FlowDefinition now, int i) {
         FlowStep before = shown.steps().get(i), after = now.steps().get(i);
         if (!before.equals(after) || !Objects.equals(before.lastResponseRaw(), after.lastResponseRaw())) return true; // not in equals
+        if (!newHost(shown, i).equals(newHost(now, i))) return true;
         return !shown.rules().equals(now.rules())
                 && (OrganizerLogMode.effective(shown, before) != OrganizerLogMode.effective(now, after)
                 || !Objects.equals(FlowStepEffective.of(shown, before).targetRule(), FlowStepEffective.of(now, after).targetRule()));
@@ -395,7 +467,7 @@ public final class StepListPanel extends JPanel {
         JPanel row = new JPanel(new BorderLayout(8, 0));
         row.setName("flowSettingsRow");
         row.setOpaque(true);
-        settingsLabel.setFont(settingsLabel.getFont().deriveFont(Font.BOLD));
+        settingsLabel.setFont(settingsLabel.getFont().deriveFont(presentation == Presentation.FLOWISE ? Font.PLAIN : Font.BOLD));
         settingsBadge.setOpaque(true);
         settingsBadge.setBorder(BorderFactory.createEmptyBorder(1, 6, 1, 6));
         row.add(settingsLabel, BorderLayout.CENTER);
@@ -417,13 +489,13 @@ public final class StepListPanel extends JPanel {
         settingsRow.setBackground(selected ? UiPalette.selectionBackground() : listBg);
         settingsRow.setBorder(BorderFactory.createCompoundBorder(
                 new ThemeBorder(0, selected ? 4 : 0, 2, 0, selected ? UiPalette::selectionBar : UiPalette::hairline),
-                BorderFactory.createEmptyBorder(roomy ? 9 : 6, (roomy ? 10 : 8) - (selected ? 4 : 0), roomy ? 9 : 6, roomy ? 9 : 7)));
+                BorderFactory.createEmptyBorder(roomy ? 2 : 6, (roomy ? 10 : 8) - (selected ? 4 : 0), roomy ? 2 : 6, roomy ? 2 : 7)));
         int count = active.rules().activeCount();
         settingsBadge.setText(Integer.toString(count));
         settingsBadge.setVisible(count > 0);
         settingsBadge.setToolTipText(Tooltips.text(count + " enabled shared rule(s) and default variable(s)"));
-        settingsBadge.setBackground(UiPalette.Tone.INFO.background());
-        settingsBadge.setForeground(UiPalette.Tone.INFO.foreground());
+        settingsBadge.setBackground(UiPalette.Tone.MUTED.background()); // a count, not a state
+        settingsBadge.setForeground(UiPalette.Tone.MUTED.foreground());
         settingsRow.revalidate();
         settingsRow.repaint();
     }
@@ -437,7 +509,7 @@ public final class StepListPanel extends JPanel {
         StepRow row = new StepRow(selected, marker(index, progress, null, base), 8);
         row.setBackground(listBg);
         if (progress != null) {
-            row.setBackground(tint(progress, listBg, true)); row.putClientProperty("executionState", progress.state());
+            row.setBackground(tint(progress)); row.putClientProperty("executionState", progress.state());
             row.setToolTipText(Tooltips.text(progressTooltip(progress)));
         }
         // Progress tints describe unselected rows; selection must always take precedence.
@@ -526,13 +598,13 @@ public final class StepListPanel extends JPanel {
             row.setMaximumSize(new java.awt.Dimension(Integer.MAX_VALUE, taller));
         }
 
-        JLabel removeBtn = removeButton(step, base);
-        // Right side: remove button; metadata stays under the request name.
+        JButton more = moreButton(step);
+        // Right side: the row menu; metadata stays under the request name.
         JPanel eastPanel = new JPanel();
         eastPanel.setLayout(new BoxLayout(eastPanel, BoxLayout.X_AXIS));
         eastPanel.setOpaque(false);
         eastPanel.setAlignmentY(Component.CENTER_ALIGNMENT);
-        eastPanel.add(removeBtn);
+        eastPanel.add(more);
 
         // Align request controls with the name; the row and its text already support dragging.
         JPanel leftPanel = new JPanel(new BorderLayout());
@@ -552,16 +624,16 @@ public final class StepListPanel extends JPanel {
         row.finish(leftPanel);
 
         // ── Interaction: click to select + drag to reorder + right-click menu ─
-        // enableBox and removeBtn are excluded: each handles its own events via its own listener.
-        Set<Component> excluded = new java.util.HashSet<>(Set.of(enableBox, removeBtn));
+        // enableBox and more are excluded: each handles its own events via its own listener.
+        Set<Component> excluded = new java.util.HashSet<>(Set.of(enableBox, more));
         if (breakpoint != null) excluded.add(breakpoint);
         attachRowListeners(row, step, index, excluded);
         return row;
     }
 
     /**
-     * Flowise row, two lines like Manual Testing: number | [breakpoint] check box | name · last status (code · ms) | ×
-     * over method pill (fixed width) · host/path · E/I/⑂ If/⚡ badges. Notes and rule counts are in the tooltip.
+     * Flowise row, 44 px, two lines: number | name · host (only where it changes) · last status (code · ms) | switch
+     * over method · path · E/I/If/⚡ badges | "⋯". Notes and rule counts are in the tooltip.
      */
     private JPanel buildLineRow(FlowStep step, int index, boolean dark, Color listBg) {
         boolean selected = step.id().equals(selectedStepId);
@@ -569,7 +641,8 @@ public final class StepListPanel extends JPanel {
         ManualRunProgress.Status progress = progressOf(step);
         StepExecutionRecord record = lastRecord(step);
         StepRow row = new StepRow(selected, marker(index, progress, record, base), 6);
-        row.setBackground(selected ? UiPalette.selectionBackground() : progress == null ? listBg : tint(progress, listBg, false));
+        row.setBackground(selected ? UiPalette.selectionBackground() : listBg);
+        row.setBorder(BorderFactory.createEmptyBorder(4, 10, 4, 6));
         if (progress != null) row.putClientProperty("executionState", progress.state());
 
         StoredRequestTemplate tmpl = step.requestTemplate();
@@ -579,25 +652,18 @@ public final class StepListPanel extends JPanel {
 
         JCheckBox enableBox = enableBox(step);
         JButton breakpoint = breakpointGutterEnabled ? breakpointButton(step) : null;
-        JPanel controls = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 0, 0));
-        controls.setOpaque(false);
-        if (breakpoint != null) controls.add(breakpoint);
-        controls.add(enableBox);
-        JPanel left = new JPanel(new BorderLayout());
-        left.setOpaque(false);
-        left.add(controls, BorderLayout.NORTH);
 
-        // Line 1: name · status.
+        // Line 1: name · host · status.
         JLabel nameLabel = nameLabel(step, selected, dark, base, 0);
         nameLabel.setToolTipText(Tooltips.text(tooltip));
         JPanel title = new JPanel(new BorderLayout(6, 0));
         title.setOpaque(false);
         title.setMinimumSize(new java.awt.Dimension(0, nameLabel.getPreferredSize().height));
-        title.add(nameLabel, BorderLayout.CENTER);
+        title.add(new NameLine(nameLabel, newHost(controller.activeFlow(), index), tooltip, selected, base), BorderLayout.CENTER);
         JLabel status = lineStatusBadge(step, progress, record, dark, base);
         if (status != null) title.add(status, BorderLayout.EAST);
 
-        // Line 2: fixed-width method pill · host/path · badges.
+        // Line 2: method (fixed width) · path · badges.
         JLabel badge = buildMethodBadge(method.length() > 7 ? method.substring(0, 6) + "…" : method, dark, base);
         badge.setName("flowiseMethodBadge");
         Dimension pill = badge.getPreferredSize();
@@ -606,12 +672,12 @@ public final class StepListPanel extends JPanel {
         badge.setMinimumSize(pill);
         badge.setMaximumSize(pill);
         badge.setToolTipText(Tooltips.text(method + " " + endpointOf(tmpl)));
-        JLabel endpointLabel = new JLabel(endpointSummary(tmpl));
+        if (selected && !method.equals("DELETE")) badge.setForeground(UiPalette.text());
+        JLabel endpointLabel = new MiddleCut(tmpl == null ? "" : Objects.toString(tmpl.pathAndQuery(), ""));
         endpointLabel.setName("flowiseEndpoint");
         endpointLabel.setToolTipText(Tooltips.text(method + " " + endpointOf(tmpl)));
         endpointLabel.setMinimumSize(new java.awt.Dimension(0, 0));
-        endpointLabel.setForeground(selected ? (dark ? new Color(0xC2D9F5) : new Color(0x35557A))
-                : (dark ? new Color(0xA6B0BD) : new Color(0x5B6778)));
+        endpointLabel.setForeground(selected ? UiPalette.text() : UiPalette.muted());
         if (base != null) endpointLabel.setFont(base.deriveFont(base.getSize2D() - 1f));
         JPanel badges = new JPanel();
         badges.setLayout(new BoxLayout(badges, BoxLayout.X_AXIS));
@@ -621,7 +687,7 @@ public final class StepListPanel extends JPanel {
         JLabel ifBadge = null;
         String hint = ConditionActionText.stepHint(step.conditionActionRules());
         if (!hint.isEmpty()) {
-            ifBadge = smallBadge("⑂ If", hint + " · click to open If/Then", UiPalette.Tone.MUTED, base);
+            ifBadge = smallBadge("If", hint + " · click to open If/Then", UiPalette.Tone.MUTED, base);
             ifBadge.setName("stepIfThenBadge");
             ifBadge.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             ifBadge.addMouseListener(new MouseAdapter() {
@@ -647,27 +713,28 @@ public final class StepListPanel extends JPanel {
         endpointLine.add(endpointLabel, BorderLayout.CENTER);
         endpointLine.add(badges, BorderLayout.EAST);
 
-        JPanel textBlock = new JPanel(new BorderLayout(0, 3));
+        JPanel textBlock = new JPanel(new BorderLayout(0, 1));
         textBlock.setOpaque(false);
         textBlock.setMinimumSize(new java.awt.Dimension(0, 0));
         textBlock.add(title, BorderLayout.NORTH);
         textBlock.add(endpointLine, BorderLayout.CENTER);
 
-        JLabel removeBtn = removeButton(step, base);
+        JButton more = moreButton(step);
         JPanel right = new JPanel(new BorderLayout());
         right.setOpaque(false);
-        right.add(removeBtn, BorderLayout.NORTH);
+        right.add(enableBox, BorderLayout.NORTH);
+        right.add(more, BorderLayout.SOUTH);
 
         row.add(textBlock, BorderLayout.CENTER);
         row.add(right, BorderLayout.EAST);
-        row.finish(left);
+        row.finish(breakpoint);
         java.awt.Insets in = row.getInsets();
         int height = Math.max(44, textBlock.getPreferredSize().height + in.top + in.bottom);
         row.setMinimumSize(new java.awt.Dimension(0, height));
         row.setPreferredSize(new java.awt.Dimension(FlowWorkspacePanel.LEFT_COLUMN_WIDTH, height));
         row.setMaximumSize(new java.awt.Dimension(Integer.MAX_VALUE, height));
 
-        Set<Component> excluded = new java.util.HashSet<>(Set.of(enableBox, removeBtn));
+        Set<Component> excluded = new java.util.HashSet<>(Set.of(enableBox, more));
         if (breakpoint != null) excluded.add(breakpoint);
         if (ifBadge != null) excluded.add(ifBadge);
         attachRowListeners(row, step, index, excluded);
@@ -689,13 +756,18 @@ public final class StepListPanel extends JPanel {
             shown = new ManualRunProgress.Status(ManualRunProgress.State.COMPLETED, 0, code, "");
         }
         boolean timed = record != null && shown.state() != ManualRunProgress.State.RUNNING;
-        String text = pillText(shown) + (timed ? " · " + duration(record) : "");
+        String text = (shown.statusCode() > 0 && shown.state() != ManualRunProgress.State.RUNNING ? pillText(shown) : shown.state().label()) + (timed ? " · " + duration(record) : "");
         JLabel label = buildHttpStatusBadge(shown, dark, base);
         label.setText(text);
         if (shown.state() == ManualRunProgress.State.FAILED && shown.statusCode() == 0) {
             label.setForeground(UiPalette.Tone.BAD.foreground());
             label.setBackground(UiPalette.Tone.BAD.background());
         }
+        if (shown.state() == ManualRunProgress.State.RUNNING) {
+            label.setForeground(UiPalette.Tone.WARN.foreground());
+            label.setBackground(UiPalette.Tone.WARN.background());
+        }
+        if (base != null) label.setFont(base.deriveFont(Font.PLAIN, base.getSize2D() - 1f));
         if (!live && record == null) { // saved with the request: not a result of a run here
             label.setForeground(UiPalette.Tone.MUTED.foreground());
             label.setBackground(UiPalette.Tone.MUTED.background());
@@ -737,14 +809,14 @@ public final class StepListPanel extends JPanel {
                 : ManualRunProgress.Status.initial(step.enabled());
     }
 
-    /** Row tint for a run state; the one-line Flowise rows leave not-run/skipped rows untinted. */
-    private static Color tint(ManualRunProgress.Status progress, Color listBg, boolean tintIdle) {
+    /** Row tint for a run state in Manual Testing; Flowise rows say it with the pill and the number only. */
+    private static Color tint(ManualRunProgress.Status progress) {
         return switch (progress.state()) {
             case RUNNING -> UiPalette.Tone.WARN.background();
             case COMPLETED -> UiPalette.Tone.OK.background();
             case FAILED -> UiPalette.Tone.BAD.background();
             case STOPPED -> UiPalette.Tone.MUTED.background();
-            default -> tintIdle ? UiPalette.Tone.MUTED.background() : listBg;
+            default -> UiPalette.Tone.MUTED.background();
         };
     }
 
@@ -769,18 +841,18 @@ public final class StepListPanel extends JPanel {
             setBorder(BorderFactory.createEmptyBorder(6, 10, 7, 7));
         }
 
-        /** Puts the marker left of {@code controls}; call once every child is in the row. */
+        /** Puts the marker left of {@code controls} (null = none); call once every child is in the row. */
         void finish(JComponent controls) {
             JPanel west = new JPanel(new BorderLayout(6, 0));
             west.setOpaque(false);
             west.add(marker, BorderLayout.WEST);
-            west.add(controls, BorderLayout.CENTER);
+            if (controls != null) west.add(controls, BorderLayout.CENTER);
             add(west, BorderLayout.WEST);
             installOnTree(this, hoverListener, Set.of());
         }
 
-        /** Whether the × is painted: only on the row the pointer is on, and on the selected one. */
-        boolean showsRemove() { return hover || selected; }
+        /** Whether the "⋯" is painted: only on the row the pointer is on, and on the selected one. */
+        boolean showsMore() { return hover || selected; }
 
         private void setHover(boolean value) {
             if (hover == value) return;
@@ -803,7 +875,6 @@ public final class StepListPanel extends JPanel {
                 // Keep selection visible when the editor owns focus and across progress updates.
                 g.setColor(UiPalette.selectionBar());
                 g.fillRect(0, 0, 4, getHeight());
-                g.drawRect(0, 0, getWidth() - 1, getHeight() - 1);
             }
             g.dispose();
         }
@@ -879,38 +950,96 @@ public final class StepListPanel extends JPanel {
                 ? (dark ? new Color(0xCDD5E0) : new Color(0x1E293B))
                 : (dark ? new Color(0x64748B) : new Color(0x8491A2));
         if (selected) nameFg = dark ? new Color(0xF1F7FF) : new Color(0x123B68);
+        boolean flowise = presentation == Presentation.FLOWISE;
+        if (flowise) nameFg = step.enabled() || selected ? UiPalette.text() : UiPalette.muted();
         JLabel nameLabel = new JLabel(step.name());
         nameLabel.setForeground(nameFg);
-        if (base != null) nameLabel.setFont(base.deriveFont(selected ? Font.BOLD : Font.PLAIN, base.getSize2D() + grow));
+        if (base != null) nameLabel.setFont(base.deriveFont(selected && !flowise ? Font.BOLD : Font.PLAIN, base.getSize2D() + grow));
         nameLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
         nameLabels.put(step.id(), nameLabel);
         nameLabel.setMinimumSize(new java.awt.Dimension(0, nameLabel.getPreferredSize().height));
         return nameLabel;
     }
 
-    private JLabel removeButton(FlowStep step, Font base) {
+    /** The row menu for the mouse: takes its room on every row, painted on the hovered and the selected one, so nothing moves. */
+    private JButton moreButton(FlowStep step) {
         // Excluded from the row's selection/drag listener.
-        JLabel removeBtn = new JLabel("×") {
-            @Override protected void paintComponent(Graphics g) {
-                if (SwingUtilities.getAncestorOfClass(StepRow.class, this) instanceof StepRow row && row.showsRemove()) super.paintComponent(g);
+        JButton more = new JButton() {
+            @Override protected void paintComponent(Graphics graphics) {
+                if (!isEnabled() || !(SwingUtilities.getAncestorOfClass(StepRow.class, this) instanceof StepRow row) || !row.showsMore()) return;
+                Graphics2D g = (Graphics2D) graphics.create();
+                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                if (getModel().isRollover()) {
+                    g.setColor(UiPalette.shade(row.getBackground(), 0.1f));
+                    g.fillRoundRect(0, 0, getWidth(), getHeight(), 8, 8);
+                }
+                g.setColor(UiPalette.text());
+                for (int i = -1; i <= 1; i++) g.fill(new java.awt.geom.Ellipse2D.Double(getWidth() / 2.0 + i * 5 - 1.25, getHeight() / 2.0 - 1.25, 2.5, 2.5));
+                g.dispose();
             }
         };
-        Color removeFg = UiPalette.muted();
-        removeBtn.setForeground(removeFg);
-        removeBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        removeBtn.setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 0));
-        removeBtn.setToolTipText("Remove this step");
-        if (base != null) removeBtn.setFont(base.deriveFont(base.getSize2D() + 2f));
-        removeBtn.addMouseListener(new MouseAdapter() {
-            @Override public void mouseClicked(MouseEvent e) {
-                if (SwingUtilities.isLeftMouseButton(e) && !locked) removeStep(step);
-            }
-            @Override public void mouseEntered(MouseEvent e) { removeBtn.setForeground(UiPalette.Tone.BAD.foreground()); }
-            @Override public void mouseExited(MouseEvent e)  {
-                removeBtn.setForeground(removeFg);
-            }
-        });
-        return removeBtn;
+        more.setName("stepMore");
+        more.setToolTipText("Step actions (Shift+F10)");
+        more.getAccessibleContext().setAccessibleName("Step actions");
+        more.setFocusable(false); // Shift+F10 is the keyboard's way in
+        more.setBorderPainted(false);
+        more.setContentAreaFilled(false);
+        more.setOpaque(false);
+        more.setEnabled(!locked);
+        Dimension size = new Dimension(28, 18);
+        more.setPreferredSize(size);
+        more.setMinimumSize(size);
+        more.setMaximumSize(size);
+        more.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        more.addActionListener(e -> openMenu(latest(step), SwingUtilities.convertPoint(more, 0, more.getHeight(), listContainer)));
+        return more;
+    }
+
+    /** A path or host on one line; too long, it is cut in the middle, because the end tells two requests apart. */
+    private static final class MiddleCut extends JLabel {
+        MiddleCut(String text) { super(text); }
+
+        @Override protected void paintComponent(Graphics graphics) {
+            Graphics2D g = (Graphics2D) graphics.create();
+            g.setFont(getFont());
+            g.setColor(getForeground());
+            FontMetrics metrics = g.getFontMetrics();
+            javax.swing.plaf.basic.BasicGraphicsUtils.drawString(this, g, PathText.middle(metrics, getText(), getWidth()), 0,
+                    (getHeight() - metrics.getHeight()) / 2 + metrics.getAscent());
+            g.dispose();
+        }
+    }
+
+    /** Step name, then the muted host in the room that is left. The name label is child 0 (inline rename). */
+    private static final class NameLine extends JPanel {
+        private final JLabel host;
+
+        NameLine(JLabel name, String text, String tooltip, boolean selected, Font base) {
+            super(null);
+            setOpaque(false);
+            host = new MiddleCut(text);
+            host.setName("flowiseHost");
+            host.setForeground(selected ? UiPalette.text() : UiPalette.muted());
+            host.setToolTipText(Tooltips.text(tooltip));
+            if (base != null) host.setFont(base.deriveFont(base.getSize2D() - 1f));
+            add(name);
+            add(host);
+        }
+
+        @Override public void doLayout() {
+            Component name = getComponent(0);
+            int wanted = host.getText().isEmpty() ? 0 : Math.min(host.getPreferredSize().width, 110) + 8; // another host is a fact: it keeps some room beside a long name
+            int width = Math.min(name.getPreferredSize().width, Math.max(0, getWidth() - wanted));
+            name.setBounds(0, 0, width, getHeight());
+            host.setBounds(width + 8, 0, Math.max(0, getWidth() - width - 8), getHeight());
+        }
+
+        @Override public Dimension getPreferredSize() {
+            Dimension name = getComponent(0).getPreferredSize();
+            return new Dimension(name.width + 8 + host.getPreferredSize().width, name.height);
+        }
+
+        @Override public Dimension getMinimumSize() { return new Dimension(0, getPreferredSize().height); }
     }
 
     private static String methodOf(StoredRequestTemplate tmpl) {
@@ -1159,19 +1288,14 @@ public final class StepListPanel extends JPanel {
 
     private void attachRowListeners(JPanel row, FlowStep step, int rowIndex, Set<Component> excluded) {
         MouseAdapter ma = new MouseAdapter() {
-            private boolean dragging = false;
+            private boolean dragging = false, refusedDrag;
 
             private void showPopup(MouseEvent event) {
-                Point location = SwingUtilities.convertPoint(event.getComponent(), event.getPoint(), listContainer);
                 dragging = false;
                 draggedStepId = null;
                 dropTargetIndex = -1;
                 dropIndicatorY = -1;
-                controller.setSelectedStep(step);
-                if (locked) return;
-                // Selection can replace the clicked row; anchor the menu to the stable container.
-                // Built on open: flow settings (and the step) may have changed since the row was made.
-                buildRowContextMenu(step).show(listContainer, location.x, location.y);
+                openMenu(step, SwingUtilities.convertPoint(event.getComponent(), event.getPoint(), listContainer));
             }
 
             @Override public void mousePressed(MouseEvent e) {
@@ -1181,13 +1305,18 @@ public final class StepListPanel extends JPanel {
                 }
                 if (!SwingUtilities.isLeftMouseButton(e)) return;
                 listContainer.requestFocusInWindow(); // rule copy/paste keys work while the list has focus
-                dragging = false;
+                dragging = refusedDrag = false;
                 // Do NOT select or refresh here — that would destroy this row panel
                 // mid-operation and break coordinate conversion during drag.
             }
 
             @Override public void mouseDragged(MouseEvent e) {
                 if (!SwingUtilities.isLeftMouseButton(e) || locked) return;
+                if (filtering()) {
+                    if (!refusedDrag) Toast.info(StepListPanel.this, "Clear the filter to move steps: hidden steps may sit between the ones shown");
+                    refusedDrag = true;
+                    return;
+                }
                 if (!dragging) {
                     dragging = true;
                     draggedStepId = step.id();
@@ -1230,7 +1359,7 @@ public final class StepListPanel extends JPanel {
         };
 
         // Install on the row and all its children. Components in `excluded` handle their own
-        // events (enableBox via ActionListener, removeBtn via its own MouseListener).
+        // events (enableBox via ActionListener, "⋯" via its own).
         installOnTree(row, ma, excluded);
     }
 
@@ -1241,6 +1370,15 @@ public final class StepListPanel extends JPanel {
         if (c instanceof java.awt.Container ct) {
             for (Component child : ct.getComponents()) installOnTree(child, ma, excluded);
         }
+    }
+
+    /** Selects {@code step} and opens its menu at {@code at} of the list; the same menu for right click, "⋯" and Shift+F10. */
+    private void openMenu(FlowStep step, Point at) {
+        controller.setSelectedStep(step);
+        if (locked) return;
+        // Selection can replace the clicked row; anchor the menu to the stable container.
+        // Built on open: flow settings (and the step) may have changed since the row was made.
+        rowMenu(step).show(listContainer, at.x, at.y);
     }
 
     private void updateDropTarget(int mouseY) {
@@ -1296,7 +1434,7 @@ public final class StepListPanel extends JPanel {
     // Context menu
     // ─────────────────────────────────────────────────────────────────────────
 
-    private JPopupMenu buildRowContextMenu(FlowStep step) {
+    JPopupMenu rowMenu(FlowStep step) {
         List<MenuGroup.Entry> entries = new ArrayList<>();
         entries.addAll(addEntries());
         JMenuItem duplicateItem = entry(MenuGroup.CREATE, "Duplicate", null, () -> duplicateStep(step)).item();
@@ -1329,8 +1467,15 @@ public final class StepListPanel extends JPanel {
         for (var extra : rowActions) {
             entries.add(entry(extra.group(), extra.label(), null, () -> extra.action().accept(latest(step))));
         }
-        entries.add(entry(MenuGroup.DELETE, "Delete…", null, () -> removeStep(step)));
+        entries.addAll(undoEntry());
+        entries.add(entry(MenuGroup.DELETE, "Delete", null, () -> removeStep(step)));
         return MenuGroup.popup(entries);
+    }
+
+    /** "Undo: Deleted step …", while there is one. */
+    private List<MenuGroup.Entry> undoEntry() {
+        return undo.available() ? List.of(entry(MenuGroup.EDIT, ChooserPopup.clip(undo.label(), 80),
+                dev.nquangit.corestra.actions.HotkeyAction.UNDO_REMOVE, undo::run)) : List.of();
     }
 
     /** "Skip all flow settings here" / "Use all flow settings here", each enabled only when it changes something. */
@@ -1374,6 +1519,26 @@ public final class StepListPanel extends JPanel {
         bindKey(dev.nquangit.corestra.actions.HotkeyAction.PASTE_RULES, "corestra.steps.pasteRules", () -> {
             FlowStep step = controller.selectedStep();
             if (step != null) pasteStepRules(step.id());
+        });
+        dev.nquangit.corestra.ui.component.HotkeyBinder.bind(this, WHEN_ANCESTOR_OF_FOCUSED_COMPONENT,
+                dev.nquangit.corestra.actions.HotkeyAction.UNDO_REMOVE, "corestra.steps.undo");
+        getActionMap().put("corestra.steps.undo", new javax.swing.AbstractAction() {
+            @Override public void actionPerformed(java.awt.event.ActionEvent event) { undo.run(); }
+            @Override public boolean isEnabled() { // while renaming or filtering, Ctrl+Z belongs to the text
+                return undo.available() && !locked && !(java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner()
+                        instanceof javax.swing.text.JTextComponent);
+            }
+        });
+        for (String key : new String[]{"shift F10", "CONTEXT_MENU"})
+            listContainer.getInputMap(WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(javax.swing.KeyStroke.getKeyStroke(key), "corestra.steps.menu");
+        listContainer.getActionMap().put("corestra.steps.menu", new javax.swing.AbstractAction() {
+            @Override public void actionPerformed(java.awt.event.ActionEvent event) {
+                FlowDefinition flow = controller.activeFlow();
+                int index = flow == null || selectedStepId == null ? -1 : indexOf(flow, selectedStepId);
+                if (index < 0) return;
+                Rectangle row = listContainer.getComponent(index).getBounds();
+                openMenu(flow.steps().get(index), new Point(row.x + 40, row.y + row.height));
+            }
         });
     }
 
@@ -1466,24 +1631,22 @@ public final class StepListPanel extends JPanel {
     // ─────────────────────────────────────────────────────────────────────────
 
     private void removeStep(FlowStep step) {
-        int choice = MessageDialogs.showConfirmDialog(
-                this,
-                "Remove step \"" + step.name() + "\"?",
-                "Confirm Remove",
-                JOptionPane.YES_NO_OPTION,
-                JOptionPane.WARNING_MESSAGE);
-        if (choice != JOptionPane.YES_OPTION) return;
-
         FlowDefinition active = controller.activeFlow();
-        if (active == null) return;
+        if (active == null || indexOf(active, step.id()) < 0) return;
         List<FlowStep> updated = new ArrayList<>(active.steps());
         updated.removeIf(s -> s.id().equals(step.id()));
         AggregationPlan agg = active.aggregation();
         if (agg.enabled() && agg.finalStepId().equals(step.id()))
             agg = AggregationPlan.disabled();
-        controller.updateFlow(new FlowDefinition(active.id(), active.name(),
-                active.description(), active.enabled(), updated, active.rules(),
-                agg, active.triggerConfig()));
+        FlowDefinition next;
+        try {
+            next = new FlowDefinition(active.id(), active.name(), active.description(), active.enabled(), updated, active.rules(), agg, active.triggerConfig());
+        } catch (IllegalArgumentException needed) {
+            Toast.warn(this, "\"" + ChooserPopup.clip(step.name(), 40) + "\" was not deleted: another step or the flow's trigger requires it");
+            return;
+        }
+        controller.updateFlow(next);
+        RemovalUndo.offer(undo, this, controller, "Deleted step \"" + ChooserPopup.clip(step.name(), 40) + "\"", active);
     }
 
     /** Edits the step name in place; the edit targets this flow/step by id even if the list changes meanwhile. */
@@ -1570,7 +1733,9 @@ public final class StepListPanel extends JPanel {
 
     /** Menu for a right-click below the rows; empty unless {@link #setAddAction} was called. */
     JPopupMenu emptyAreaMenu() {
-        return MenuGroup.popup(addEntries());
+        List<MenuGroup.Entry> entries = new ArrayList<>(addEntries());
+        entries.addAll(undoEntry());
+        return MenuGroup.popup(entries);
     }
     /** Hook run before duplicating or pasting rules; returning false aborts (Manual Testing saves its editor first). */
     public void setBeforeDuplicate(java.util.function.BooleanSupplier hook) { beforeDuplicate = java.util.Objects.requireNonNull(hook); }
