@@ -103,7 +103,7 @@ final class RuleRowText {
      * so nothing is reported after one.
      */
     static List<String> missingVariables(FlowDefinition flow, FlowStep step, InjectRule rule) {
-        List<String> keys = rule.referencedVariableKeys();
+        Set<String> keys = ValueGraph.reads(rule);
         if (keys.isEmpty()) return List.of();
         Set<String> available = new HashSet<>(flow.rules().defaultVariables().keySet());
         for (FlowStep earlier : FlowStepEffective.materialize(flow).steps()) {
@@ -118,11 +118,16 @@ final class RuleRowText {
         return keys.stream().filter(key -> !available.contains(key) && !external(key)).distinct().toList();
     }
 
-    private static boolean external(String key) {
-        if (key.contains(":")) return true; // {{totp:…}} and other computed placeholders
-        for (String scope : List.of("credentials.", "auth.", "data.", "env.", "scenario.", "session.", "runtime.", "legacy.", "profile."))
+    static boolean external(String key) {
+        if (computed(key)) return true;
+        for (String scope : List.of("credentials.", "auth.", "data.", "env.", "scenario.", "session.", "legacy."))
             if (key.startsWith(scope)) return true;
         return false;
+    }
+
+    /** Filled in at send time ({@code {{totp:…}}}, {@code {{runtime.uuid}}}): no step can set it. */
+    static boolean computed(String key) {
+        return key.contains(":") || key.startsWith("runtime.") || key.startsWith("pkce.") || key.startsWith("profile.");
     }
 
     /** Line 1: what the rule does, e.g. {@code token ← JSON $.token}. */

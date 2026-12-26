@@ -87,6 +87,58 @@ class StepListTimelineTest {
         });
     }
 
+    @Test void linesAndNamesLinkTheSelectedStepToTheStepsItGetsValuesFrom() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var steps = controller.activeFlow().steps();
+            update(steps.get(0).withExtractRules(List.of(RuleRowTextTest.extract("t", dev.nquangit.corestra.flow.rule.ExtractRule.SourceSide.RESPONSE,
+                    dev.nquangit.corestra.flow.rule.ExtractRule.ExtractorType.JSON_PATH, "token", "token", List.of(), null, null))), controller.activeFlow().rules());
+            for (int i : new int[]{2, 3}) update(steps.get(i).withInjectRules(List.of(RuleRowTextTest.inject("t",
+                    dev.nquangit.corestra.flow.rule.InjectRule.Target.REQUEST_HEADER, "X", dev.nquangit.corestra.flow.rule.InjectRule.ValueSourceType.VARIABLE,
+                    "token", "", dev.nquangit.corestra.flow.rule.InjectRule.WriteStrategy.OVERWRITE, List.of()))), controller.activeFlow().rules());
+            StepListPanel list = new StepListPanel(controller, null, StepListPanel.Presentation.FLOWISE);
+            controller.setSelectedStep(controller.activeFlow().steps().get(2));
+            assertEquals(Arrays.asList("gives token", null, null, null), tags(list));
+            controller.setSelectedStep(controller.activeFlow().steps().get(0));
+            assertEquals(Arrays.asList(null, null, "uses token", "uses token"), tags(list));
+
+            controller.setSelectedStep(controller.activeFlow().steps().get(2));
+            list.setSize(420, 400);
+            layout(list);
+            ValueLanes lanes = all(list, ValueLanes.class).getFirst();
+            assertTrue(lanes.getWidth() > 0);
+            lanes.paint(new java.awt.image.BufferedImage(60, 400, java.awt.image.BufferedImage.TYPE_INT_RGB).createGraphics());
+            int between = all(list, StepListPanel.StepRow.class).get(1).getY() + 20; // the line passes row 2
+            int x = java.util.stream.IntStream.range(0, lanes.getWidth()).filter(at -> lanes.getToolTipText(at(lanes, at, between)) != null).findFirst().orElseThrow();
+            assertTrue(lanes.getToolTipText(at(lanes, x, between)).startsWith("token: from step 1 · a, to Header X of step 3 · c"));
+            lanes.dispatchEvent(at(lanes, x, between));
+            assertEquals("a", controller.selectedStep().id());
+
+            // Step 1 gives to 3 and 4: hiding 3 must not take the line to 4 away.
+            all(list, StepListPanel.StepRow.class).get(2).setVisible(false);
+            lanes.paint(new java.awt.image.BufferedImage(60, 400, java.awt.image.BufferedImage.TYPE_INT_RGB).createGraphics());
+            int last = (int) all(list, StepListPanel.StepRow.class).get(3).getBounds().getCenterY();
+            assertTrue(java.util.stream.IntStream.range(0, lanes.getWidth()).mapToObj(at -> lanes.getToolTipText(at(lanes, at, last)))
+                    .anyMatch(text -> text != null && text.contains("step 4")));
+
+            StepListPanel manual = new StepListPanel(controller);
+            assertTrue(all(manual, ValueLanes.class).isEmpty());
+        });
+    }
+
+    private static MouseEvent at(java.awt.Component target, int x, int y) {
+        return new MouseEvent(target, MouseEvent.MOUSE_PRESSED, 0, 0, x, y, 1, false, MouseEvent.BUTTON1);
+    }
+
+    private static void layout(java.awt.Container root) {
+        root.doLayout();
+        for (java.awt.Component child : root.getComponents()) if (child instanceof java.awt.Container container) layout(container);
+    }
+
+    private static List<String> tags(StepListPanel list) {
+        return all(list, StepListPanel.StepRow.class).stream().map(row -> all(row, javax.swing.JLabel.class).stream()
+                .filter(label -> "stepValueTag".equals(label.getName())).map(javax.swing.JLabel::getText).findFirst().orElse(null)).toList();
+    }
+
     @Test void oneStepEditReplacesOnlyItsRow() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             for (StepListPanel.Presentation presentation : StepListPanel.Presentation.values()) {
