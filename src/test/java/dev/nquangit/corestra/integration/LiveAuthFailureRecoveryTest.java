@@ -626,6 +626,10 @@ class LiveAuthFailureRecoveryTest {
 
     @Test
     void notReadyResponseIsAPlainTextServiceUnavailable() {
+        String named = CorestraSessionHttpHandler.notReadyText("session 'Quế' not ready", "login failed");
+        String namedBody = named.substring(named.indexOf("\r\n\r\n") + 4);
+        assertTrue(namedBody.contains("Qu\u00e1\u00ba\u00bf"), namedBody); // UTF-8 bytes, one char each
+        assertTrue(named.contains("Content-Length: " + namedBody.length() + "\r\n"), named);
         String text = CorestraSessionHttpHandler.notReadyText("session 'Alice' not ready", "login failed:\r\nbad");
         assertTrue(text.startsWith("HTTP/1.1 503 Service Unavailable\r\n"), text);
         assertTrue(text.contains("\r\nX-Corestra-Blocked: session 'Alice' not ready (login failed: bad)\r\n"), text);

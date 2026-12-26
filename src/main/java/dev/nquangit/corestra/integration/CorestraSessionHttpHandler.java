@@ -10,6 +10,7 @@ import burp.api.montoya.http.handler.ResponseReceivedAction;
 import burp.api.montoya.http.message.requests.HttpRequest;
 import burp.api.montoya.http.message.responses.HttpResponse;
 import burp.api.montoya.http.handler.RequestAction;
+import dev.nquangit.corestra.http.WireText;
 import dev.nquangit.corestra.auth.LiveResendPolicy;
 import dev.nquangit.corestra.session.LiveAuthRecovery;
 import dev.nquangit.corestra.diagnostics.CorestraLog;
@@ -428,11 +429,11 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
 
     /** The response Burp shows for a stopped request: "Corestra: session 'Alice' not ready (login failed: …)". */
     static String notReadyText(String what, String reason) {
-        String body = "Corestra: " + what + " (" + reason + ")\n"
-                + "The request was not sent. Sessions view (rail) shows the session; Log has the details.\n";
-        return "HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/plain; charset=utf-8\r\n"
+        String body = WireText.of("Corestra: " + what + " (" + reason + ")\n"
+                + "The request was not sent. Sessions view (rail) shows the session; Log has the details.\n");
+        return WireText.of("HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/plain; charset=utf-8\r\n"
                 + StoppedResponse.HEADER + ": " + (what + " (" + reason + ")").replaceAll("[\\r\\n]+", " ") + "\r\n"
-                + "Content-Length: " + body.getBytes(java.nio.charset.StandardCharsets.UTF_8).length + "\r\n\r\n" + body;
+                + "Content-Length: " + body.length() + "\r\n\r\n" + body); // one char = one byte
     }
 
     private static HttpResponse notReadyResponse(String what, String reason) {
@@ -533,7 +534,7 @@ public final class CorestraSessionHttpHandler implements HttpHandler, AutoClosea
                 : request.body();
         MutableHttpRequest result = new MutableHttpRequest(render.apply(line),
                 request.headers().stream().map(render).toList(),
-                dev.nquangit.corestra.http.WireText.edited(request.body(), render.apply(body)));
+                WireText.edited(request.body(), render.apply(body)));
         if (!unresolved.isEmpty()) {
             try {
                 diagnostics.accept("Corestra: request template left unresolved for this session: " + String.join(", ", unresolved));
