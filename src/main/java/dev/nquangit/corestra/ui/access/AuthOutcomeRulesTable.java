@@ -326,7 +326,8 @@ public final class AuthOutcomeRulesTable extends JPanel {
             canEdit = enabled;
             for (Component c : List.of(on, type, selector, operator, value, list, negate, scope)) c.setEnabled(enabled);
             StepConditionOperator op = (StepConditionOperator) operator.getSelectedItem();
-            caseSensitive.setEnabled(enabled && op != null && AuthOutcomeRows.textual(op));
+            caseSensitive.setEnabled(enabled);
+            caseSensitive.setVisible(op != null && AuthOutcomeRows.textual(op)); // no meaning for a number, as in Global Retry
         }
 
         @Override

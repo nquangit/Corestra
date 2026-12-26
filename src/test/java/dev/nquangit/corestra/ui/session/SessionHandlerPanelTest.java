@@ -677,6 +677,7 @@ class SessionHandlerPanelTest {
         runOnEdt(() -> ttl.setValue(120L));
         SessionProfile stored = repository.profile("p1").orElseThrow();
         assertEquals("Typing", stored.name());
+        assertEquals("Saved over a newer value set elsewhere", panel.statusText());
         assertEquals(120L, stored.authConfig().ttlSeconds());
         assertEquals(scope, stored.scope());
 
@@ -688,6 +689,71 @@ class SessionHandlerPanelTest {
         });
         assertEquals(newer, repository.profile("p1").orElseThrow().scope());
         assertEquals("Bob", repository.profile("p1").orElseThrow().name());
+    }
+
+    @Test
+    void rulesRestoredAfterASwitchToLinkedAreShownAndKept() throws Exception {
+        SessionProfileRepository repository = new SessionProfileRepository();
+        SessionProfile rules = generalWithRules();
+        SessionProfile before = profile("p1", "Owner", true).withConfig("Owner", SessionScope.burpTargetScope(),
+                SessionAuthConfig.defaults(), SessionSchedulerConfig.disabled(), rules.injectionRules(), rules.extractionRules());
+        repository.saveProfile(before);
+        SessionHandlerPanel panel = panel(repository);
+        JList<?> list = field(panel, "profileList", JList.class);
+        JComboBox<?> source = field(panel, "authSourceCombo", JComboBox.class);
+        JTable injection = field(panel, "injectionTable", JTable.class);
+        JTextField name = field(panel, "nameField", JTextField.class);
+        runOnEdt(() -> list.setSelectedIndex(1));
+        runOnEdt(() -> {
+            field(panel, "injectionModel", javax.swing.table.DefaultTableModel.class).setRowCount(0); // what the confirmed switch does
+            field(panel, "extractionModel", javax.swing.table.DefaultTableModel.class).setRowCount(0);
+            source.setSelectedIndex(1 - source.getSelectedIndex());
+        });
+        assertTrue(repository.profile("p1").orElseThrow().linkedMode());
+
+        runOnEdt(() -> {
+            repository.saveProfile(before); // undo import
+            panel.refreshProfiles();
+        });
+        assertEquals(before.injectionRules().size(), injection.getRowCount());
+        runOnEdt(name::postActionEvent);
+        assertEquals(before.injectionRules(), repository.profile("p1").orElseThrow().injectionRules());
+        assertEquals(before.extractionRules(), repository.profile("p1").orElseThrow().extractionRules());
+    }
+
+    @Test
+    void aDeletedLoginFlowIsNamedMissingAndCanBeCleared() throws Exception {
+        SessionProfileRepository repository = new SessionProfileRepository();
+        repository.saveProfile(profile("p1", "Owner", true).withConfig("Owner", SessionScope.burpTargetScope(),
+                new SessionAuthConfig("gone", 60L, List.of()), SessionSchedulerConfig.disabled(), List.of(), List.of()));
+        SessionHandlerPanel panel = panel(repository);
+        JList<?> list = field(panel, "profileList", JList.class);
+        JComboBox<?> flow = field(panel, "authFlowCombo", JComboBox.class);
+        runOnEdt(() -> list.setSelectedIndex(1));
+
+        assertEquals("Missing flow (deleted)", String.valueOf(flow.getSelectedItem()));
+        runOnEdt(() -> flow.setSelectedIndex(0));
+        assertEquals("", repository.profile("p1").orElseThrow().authConfig().mainAuthFlowId());
+    }
+
+    @Test
+    void aFinishedLoginLeavesTheProfileBeingEditedAlone() throws Exception {
+        SessionProfileRepository repository = new SessionProfileRepository();
+        repository.saveProfile(profile("p1", "Alice", true));
+        repository.saveProfile(profile("p2", "Bob", true));
+        SessionHandlerPanel panel = panel(repository);
+        JList<?> list = field(panel, "profileList", JList.class);
+        JTextField name = field(panel, "nameField", JTextField.class);
+        JButton run = field(panel, "runAuthButton", JButton.class);
+        runOnEdt(() -> {
+            list.setSelectedIndex(1);
+            run.doClick();
+            list.setSelectedIndex(2);
+            name.setText("Bobby"); // being typed when the login ends
+        });
+        waitForStatus(run, panel, "Alice: Authentication");
+        assertEquals(2, list.getSelectedIndex());
+        assertEquals("Bobby", name.getText());
     }
 
     @Test

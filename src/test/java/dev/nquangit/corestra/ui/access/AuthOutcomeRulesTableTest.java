@@ -116,6 +116,18 @@ class AuthOutcomeRulesTableTest {
     }
 
     @Test
+    void aaIsNotOfferedForANumber() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var rules = new AuthOutcomeRulesTable("Failure Rules", List.of(
+                    new AuthFailureRule("a", "A", true, AuthRuleType.STATUS_CODE, "", "400",
+                            new AuthRuleOptions(StepConditionOperator.NUMERIC_GTE, 0, false, false, AuthRuleScope.ANY)),
+                    new AuthFailureRule("b", "B", true, AuthRuleType.BODY_CONTAINS, "expired", "")), false);
+            assertEquals(List.of(false, true), all(rules, JToggleButton.class).stream()
+                    .filter(b -> "Aa".equals(b.getText())).map(java.awt.Component::isVisible).toList());
+        });
+    }
+
+    @Test
     void aaMeansMatchCaseAsInTheOtherEditorsAndTheStoredFlagKeepsItsMeaning() throws Exception {
         AuthFailureRule legacy = new AuthFailureRule("a", "A", true, AuthRuleType.BODY_CONTAINS, "expired", "");
         AuthFailureRule ignoring = new AuthFailureRule("b", "B", true, AuthRuleType.BODY, "", "expired",

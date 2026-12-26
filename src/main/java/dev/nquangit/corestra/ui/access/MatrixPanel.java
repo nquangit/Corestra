@@ -315,6 +315,7 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                 config.env(), config.scenario(), config.legacy(), config.stopOnFirstError(), config.includeDisabledRows(),
                 config.dryRun(), confirmed.throttle());
         stopping = false;
+        controller.clearPlanStop();
         progressLabel.setText("Starting...");
         planWorker = new SwingWorker<>() {
             @Override

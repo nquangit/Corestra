@@ -180,6 +180,28 @@ class AccessPlanRunnerTest {
     }
 
     @Test
+    void aStopPressedAsThePlanEndedDoesNotEndTheNextOne() {
+        QueueHttpClient httpClient = new QueueHttpClient(403, 403);
+        InMemoryAccessRepository repository = repository();
+        repository.saveTestCase(testCase("case-1", true, ExpectedResult.DENY, SetupConfig.none()));
+        AccessPlanRunner runner = runner(repository, httpClient);
+
+        runner.run(AccessPlanRunConfig.defaults(), new AccessPlanListener() {
+            @Override
+            public void onRowFinished(String testCaseId, AccessRunResult result, int index, int total) {
+                runner.requestStop();
+                runner.clearStopRequest();
+                assertTrue(runner.isStopRequested(), "a stop of the running plan stays");
+            }
+        });
+        runner.requestStop(); // the button is still on while the last results are stored
+        runner.clearStopRequest(); // what starting a plan does
+
+        assertFalse(runner.run(AccessPlanRunConfig.defaults(), null).stopped());
+        assertEquals(2, httpClient.count());
+    }
+
+    @Test
     void stopRequestedAfterFirstRowPreventsSecondRow() {
         QueueHttpClient httpClient = new QueueHttpClient(403, 403);
         InMemoryAccessRepository repository = repository();

@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.session;
 
+import dev.nquangit.corestra.diagnostics.CorestraLog;
 import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.ui.component.EnumLabels;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
@@ -1722,7 +1723,8 @@ public final class SessionHandlerPanel extends JPanel {
                 return;
             }
         }
-        authFlowCombo.setSelectedIndex(0);
+        authFlowCombo.addItem(new FlowOption(id, "Missing flow (deleted)")); // still stored: "(none)" clears it
+        authFlowCombo.setSelectedIndex(authFlowCombo.getItemCount() - 1);
     }
 
     private void refreshLinkedAuthProfileOptions(String selectedProfileId) {
@@ -1973,13 +1975,19 @@ public final class SessionHandlerPanel extends JPanel {
                     latest.state(),
                     !linked && injectionForm.edited() ? readInjectionRules() : latest.injectionRules(),
                     !linked && extractionForm.edited() ? readExtractionRules() : latest.extractionRules()));
+            boolean replaced = edited.stream().anyMatch(field -> field.replaces(latest, saved));
             edited.forEach(field -> field.accept(saved));
+            // Switching to Linked empties the rule tables; load them so rules restored later (undo import) are shown again.
+            if (saved.linkedMode()) List.of(injectionForm, extractionForm).forEach(field -> field.load(saved));
             updateProfileListElement(saved);
             updateBindStrip(); // the list update above fires no selection event, so the strip would keep the old mode
             updateStatePill();
-            setStatus(saved.linkedMode() ? "Saved" : AuthProviderFlowAnalyzer
+            String done = replaced ? "Saved over a newer value set elsewhere" : "Saved";
+            if (replaced) CorestraLog.info(CorestraLog.Area.SESSION, saved.name(),
+                    "The form's value replaced one changed elsewhere while it was open", "");
+            setStatus(saved.linkedMode() ? done : AuthProviderFlowAnalyzer
                     .liveResendRisk(saved.authConfig().retryPolicy(), saved.authConfig().liveResend())
-                    .map(risk -> "Saved. Warning: " + risk).orElse("Saved"));
+                    .map(risk -> done + ". Warning: " + risk).orElse(done));
             return true;
         } catch (RuntimeException exception) {
             setStatus("Not saved: " + exception.getMessage());
@@ -2157,7 +2165,7 @@ public final class SessionHandlerPanel extends JPanel {
                                 "Clear state failed", dev.nquangit.corestra.diagnostics.CorestraLog.describe(cause));
                         dev.nquangit.corestra.ui.component.Toast.error(SessionHandlerPanel.this, "Clear state failed: " + cause.getMessage());
                     }
-                    refreshProfiles(profile.id());
+                    refreshProfiles(); // the user may have moved to another profile meanwhile
                 }
             }.execute();
         }
@@ -2204,23 +2212,27 @@ public final class SessionHandlerPanel extends JPanel {
             protected void done() {
                 try {
                     SessionAuthenticationResult result = get();
-                    refreshProfiles(profile.id());
-                    setStatus(action == SessionAction.AUTO ? formatAuthenticationResult(result)
+                    refreshProfiles(); // the user may have moved to another profile meanwhile
+                    status(action == SessionAction.AUTO ? formatAuthenticationResult(result)
                             : SessionActionMenu.describe(action, result));
                 } catch (InterruptedException exception) {
                     Thread.currentThread().interrupt();
-                    setStatus("Authentication was interrupted.");
+                    status("Authentication was interrupted.");
                 } catch (ExecutionException exception) {
                     Throwable cause = exception.getCause() == null ? exception : exception.getCause();
                     String detail = cause.getMessage() == null || cause.getMessage().isBlank()
                             ? cause.getClass().getSimpleName() : cause.getMessage();
-                    setStatus("Authentication failed: " + detail);
+                    status("Authentication failed: " + detail);
                 } finally {
                     runAuthButton.setEnabled(true);
                     actionsButton.setEnabled(true);
                     running.remove(profile.id());
                     updateStatePill();
                 }
+            }
+
+            private void status(String text) {
+                setStatus(profile.id().equals(loadedProfileId) ? text : profile.name() + ": " + text);
             }
         }.execute();
     }
@@ -2303,6 +2315,12 @@ public final class SessionHandlerPanel extends JPanel {
 
         boolean edited() {
             return !Objects.equals(editor.get(), shownEditor);
+        }
+
+        /** The stored value moved on since it was shown, and the saved one is another. */
+        boolean replaces(SessionProfile latest, SessionProfile saved) {
+            Object now = stored.apply(latest);
+            return !Objects.equals(now, shownStored) && !Objects.equals(now, stored.apply(saved));
         }
     }
 

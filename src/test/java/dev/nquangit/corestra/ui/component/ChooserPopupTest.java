@@ -116,7 +116,37 @@ class ChooserPopupTest {
                     assertTrue(needed.height <= list.getFixedCellHeight(), "row " + i + " fits: " + needed);
                 }
                 popup.validate();
-                assertEquals(list.getParent().getWidth(), list.getCellBounds(501, 501).width, "a long name ends inside the popup");
+            });
+        } finally {
+            SwingUtilities.invokeAndWait(() -> {
+                MenuSelectionManager.defaultManager().clearSelectedPath();
+                if (frame[0] != null) frame[0].dispose();
+            });
+        }
+    }
+
+    @Test
+    void aLongDetailNeverCutsTheName() throws Exception {
+        Assumptions.assumeFalse(GraphicsEnvironment.isHeadless());
+        JFrame[] frame = new JFrame[1];
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                frame[0] = new JFrame();
+                frame[0].setSize(900, 700);
+                frame[0].setVisible(true);
+                String name = "{{credentials.refresh_token_of_the_admin}}";
+                assertTrue(ChooserPopup.show(frame[0].getRootPane(), "Insert variable", "",
+                        List.of(new ChooserPopup.Option(name, "W".repeat(60), false, false, () -> { }))));
+                JPopupMenu popup = (JPopupMenu) MenuSelectionManager.defaultManager().getSelectedPath()[0];
+                popup.validate();
+                JList<ChooserPopup.Row> list = find(popup, JList.class);
+                Container row = (Container) list.getCellRenderer().getListCellRendererComponent(list,
+                        list.getModel().getElementAt(0), 0, false, false);
+                row.setSize(list.getCellBounds(0, 0).getSize());
+                row.doLayout();
+                javax.swing.JLabel shown = find(row, javax.swing.JLabel.class);
+                assertTrue(shown.getText().endsWith(name), shown.getText());
+                assertTrue(shown.getWidth() >= shown.getPreferredSize().width, shown.getWidth() + " of " + shown.getPreferredSize());
             });
         } finally {
             SwingUtilities.invokeAndWait(() -> {

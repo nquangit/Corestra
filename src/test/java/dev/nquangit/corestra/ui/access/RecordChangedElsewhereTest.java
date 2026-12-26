@@ -54,7 +54,8 @@ class RecordChangedElsewhereTest {
     private static final AuthState OLD = state("old", 1_000L);
     private static final AuthState NEW = state("new", 2_000L);
 
-    private final AccessUiController controller = new AccessUiController(new InMemoryAccessRepository());
+    private final InMemoryAccessRepository repository = new InMemoryAccessRepository();
+    private final AccessUiController controller = new AccessUiController(repository);
     private final List<String> asked = new ArrayList<>();
     private final ArrayDeque<String> answers = new ArrayDeque<>();
     private JFrame frame;
@@ -154,6 +155,40 @@ class RecordChangedElsewhereTest {
         assertEquals("newer", stored(alice).state().variables().get("accessToken"));
         assertTrue(asked.getFirst().contains("session values"), asked.toString());
         assertEquals("typed", table("accessToken").getValueAt(0, 1));
+    }
+
+    @Test
+    void takingBackASavedSessionValueIsStored() throws Exception {
+        AuthProfile alice = profile("Alice");
+        open(alice);
+        for (String token : List.of("typed", "old")) {
+            edt(() -> {
+                table("accessToken").setValueAt(token, 0, 1);
+                return null;
+            });
+            saveKey();
+            assertEquals(token, stored(alice).state().variables().get("accessToken"));
+        }
+    }
+
+    @Test
+    void sessionValuesNeverStampedAreNotTakenForAnEdit() throws Exception {
+        AuthProfile alice = controller.saveAuthProfile("", new AuthProfileFormModel("Alice", "user", AuthProfile.MANUAL_PROVIDER_ID,
+                true, Map.of(), Map.of(), Map.of(), Map.of(), 0L, 0L, TotpReuse.PROJECT_DEFAULT));
+        repository.saveAuthProfile(new AuthProfile(alice.id(), "Alice", "user", AuthProfile.MANUAL_PROVIDER_ID, Map.of(),
+                new AuthState(Map.of("accessToken", "imported"), Map.of(), Map.of(), 0L, 0L), true));
+        open(stored(alice));
+        edt(() -> {
+            table("accessToken").setValueAt("typed", 0, 1);
+            return null;
+        });
+        saveKey();
+        store(alice, "Alice", "user", state("rotated", System.currentTimeMillis() + 5_000L)); // a login
+        type("Role", "auditor");
+        saveKey();
+        assertEquals(List.of(), asked);
+        assertEquals("auditor", stored(alice).role());
+        assertEquals("rotated", stored(alice).state().variables().get("accessToken"));
     }
 
     @Test

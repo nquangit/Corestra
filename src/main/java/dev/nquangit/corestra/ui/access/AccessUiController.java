@@ -2284,6 +2284,13 @@ public final class AccessUiController {
         }
     }
 
+    /** Call when the user starts a plan, before its worker runs: a stop meant for the last plan must not end this one. */
+    public void clearPlanStop() {
+        if (planRunner != null) {
+            planRunner.clearStopRequest();
+        }
+    }
+
     /**
      * Returns whether a plan is currently running.
      *

@@ -259,8 +259,10 @@ public final class ChooserPopup {
                         new Row(new Option("Ag", "Ag", true, false, null), null))
                 .mapToInt(row -> render(row, false).getPreferredSize().height).max().orElseThrow();
         list.setFixedCellHeight(rowHeight);
-        list.setFixedCellWidth(1); // the list is as wide as the popup; longer names end in "…"
-        int width = Math.max(340, Math.min(560, widest(flatten(current.getFirst(), null)) + 40));
+        int widest = Math.max(widest(flatten(current.getFirst(), null)),
+                widest(current.getFirst().stream().filter(Option::folder).toList()));
+        list.setFixedCellWidth(widest); // a row wider than the popup loses the end of its detail, never its name
+        int width = Math.max(340, Math.min(560, widest + 40));
         int maxHeight = (int) (GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds().height * 0.6);
 
         Runnable refill = () -> {

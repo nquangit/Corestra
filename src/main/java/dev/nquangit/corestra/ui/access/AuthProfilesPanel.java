@@ -446,8 +446,12 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
     }
 
     /** The record {@code model} describes (a new one gets a placeholder id), or null for an invalid form. */
-    private static AuthProfile asProfile(AuthProfileFormModel model, String id) {
-        return model == null ? null : model.toAuthProfile(id.isEmpty() ? "new" : id);
+    /** The form as a record to compare: the state keeps the form's own time (saving stamps it, a comparison must not). */
+    private static AuthProfile asProfile(AuthProfileFormModel m, String id) {
+        if (m == null) return null;
+        AuthProfile p = m.toAuthProfile(id.isEmpty() ? "new" : id);
+        return new AuthProfile(p.id(), p.name(), p.role(), p.providerId(), p.credentials(), new AuthState(m.variables(), m.headers(),
+                m.cookies(), m.expiresAtEpochMillis(), m.lastUpdatedAtEpochMillis()), p.enabled(), p.totpReuse());
     }
 
     private static List<Object> fingerprint(AuthProfileFormModel m) {
