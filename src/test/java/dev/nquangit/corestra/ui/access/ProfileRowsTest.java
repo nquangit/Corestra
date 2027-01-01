@@ -100,4 +100,13 @@ class ProfileRowsTest {
     private static AuthProfile profile(String id, String name, String providerId) {
         return new AuthProfile(id, name, "", providerId, Map.of(), AuthState.empty(), true);
     }
+
+    @Test
+    void groupsComeFirstByNameAndTheRestStaysUnderItsProvider() {
+        List<AuthProfile> profiles = List.of(profile("g", "maker", "first").withGroup("GLOBEX"), profile("x", "me", "first"),
+                profile("a", "maker", "first").withGroup("acme"), profile("a2", "root", AuthProfile.MANUAL_PROVIDER_ID).withGroup("ACME"));
+        List<Object> rows = ProfileRows.rows(List.of(provider("first", "First")), profiles);
+        assertEquals(List.of("acme · 2", "maker", "root", "GLOBEX · 1", "maker", "First · 1", "me"), rows.stream().map(ProfileRowsTest::label).toList());
+        assertEquals("group:acme", ProfileRows.groupKey("ACME"));
+    }
 }

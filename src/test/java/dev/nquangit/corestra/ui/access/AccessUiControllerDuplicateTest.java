@@ -97,7 +97,7 @@ class AccessUiControllerDuplicateTest {
         assertEquals(copy.credentials(), resaved.credentials());
         assertEquals(TotpReuse.ALLOW_REUSE, resaved.totpReuse());
         SwingUtilities.invokeAndWait(() -> {
-            var form = new AuthProfilesPanel.AuthProfileFormPanel(List.of(), AuthProfileFormModel.from(resaved));
+            var form = new AuthProfilesPanel.AuthProfileFormPanel(List.of(), AuthProfileFormModel.from(resaved), List.of());
             assertEquals("", form.totpCredentials.secretAt(0));
             assertEquals(copy.credentials(), controller.saveAuthProfile(copy.id(), form.toModel()).credentials());
         });

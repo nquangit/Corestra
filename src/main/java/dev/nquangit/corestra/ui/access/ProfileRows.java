@@ -20,15 +20,26 @@ final class ProfileRows {
     static final String UNKNOWN_KEY = "unknown";
     /** Last group; the only one folded by default, so its key in the folded set means "open". */
     static final String ARCHIVED_KEY = "archived";
+    private static final String GROUP_PREFIX = "group:";
+
+    /** Heading key of a group (company); upper and lower case are the same group. */
+    static String groupKey(String group) {
+        return GROUP_PREFIX + group.toLowerCase(java.util.Locale.ROOT);
+    }
 
     /**
-     * Group heading. {@code key} = provider id, {@link #MANUAL_KEY} or {@link #UNKNOWN_KEY};
+     * Group heading. {@code key} = {@link #groupKey}, provider id, {@link #MANUAL_KEY} or {@link #UNKNOWN_KEY};
      * {@code profiles} are the group's members (also when collapsed, for the heading's summary).
      */
     record Header(String title, AuthProvider providerOrNull, int count, String key, boolean collapsed,
                   List<AuthProfile> profiles) {
         Header(String title, AuthProvider providerOrNull, int count) {
             this(title, providerOrNull, count, title, false, List.of());
+        }
+
+        /** The group (company) this heading stands for, "" for a provider's heading. */
+        String group() {
+            return key.startsWith(GROUP_PREFIX) ? title : "";
         }
     }
 
@@ -38,16 +49,21 @@ final class ProfileRows {
         return rows(providers, profiles, Set.of());
     }
 
-    /** Rows of the list: each group's heading, then its profiles unless its key is in {@code collapsed}. */
+    /** Rows of the list, the user's own groups first, who is in none under their provider: each group's heading, then its profiles unless its key is in {@code collapsed}. */
     static List<Object> rows(List<AuthProvider> providers, List<AuthProfile> profiles, Set<String> collapsed) {
         List<AuthProvider> safeProviders = providers == null ? List.of() : providers;
         Map<String, String> archived = archivedNotes(safeProviders, profiles);
         List<AuthProfile> managed = profiles == null ? List.of()
                 : profiles.stream().filter(profile -> !profile.anonymous()).toList(); // one per provider, nothing to manage
-        List<AuthProfile> safeProfiles = managed.stream().filter(profile -> !archived.containsKey(profile.id())).toList();
+        List<AuthProfile> active = managed.stream().filter(profile -> !archived.containsKey(profile.id())).toList();
+        List<AuthProfile> safeProfiles = active.stream().filter(profile -> profile.group().isEmpty()).toList();
         List<Object> rows = new ArrayList<>();
         Set<String> known = new LinkedHashSet<>();
         Comparator<AuthProfile> names = Comparator.comparing(AuthProfile::name, String.CASE_INSENSITIVE_ORDER);
+        Map<String, List<AuthProfile>> groups = new java.util.TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        active.stream().filter(profile -> !profile.group().isEmpty())
+                .forEach(profile -> groups.computeIfAbsent(profile.group(), name -> new ArrayList<>()).add(profile));
+        groups.forEach((name, members) -> add(rows, name, null, groupKey(name), members.stream().sorted(names).toList(), collapsed));
         List<String> providerLabels = UniqueLabels.of(safeProviders.stream().map(AuthProvider::name).toList());
         for (int providerIndex = 0; providerIndex < safeProviders.size(); providerIndex++) {
             AuthProvider provider = safeProviders.get(providerIndex);
@@ -70,6 +86,12 @@ final class ProfileRows {
             if (open) rows.addAll(away);
         }
         return List.copyOf(rows);
+    }
+
+    /** What the lists call a profile's Auth Provider; {@code providers} by id. */
+    static String providerName(AuthProfile profile, Map<?, ?> providers) {
+        return providers.get(profile.providerId()) instanceof AuthProvider known ? known.name()
+                : AuthProfile.MANUAL_PROVIDER_ID.equals(profile.providerId()) ? "Manual" : "Unknown provider";
     }
 
     /** Archived profiles: id → "archived", or "with provider X" when only the Auth Provider is archived. */

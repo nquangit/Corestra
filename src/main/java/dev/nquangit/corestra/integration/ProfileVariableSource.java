@@ -27,7 +27,7 @@ public final class ProfileVariableSource {
             boolean away = archived.test(profile);
             if (away && inUse.contains(ProfileValues.slug(profile.name()))) continue; // never makes a name ambiguous
             profiles.add(new ProfileValues.Profile(profile.name(), Set.of("auth", "credentials"), profile.enabled() && !away,
-                    profile.state().expiresAtEpochMillis(), values(profile)));
+                    profile.state().expiresAtEpochMillis(), values(profile), profile.group()));
         }
         for (SessionProfile profile : sessions) {
             if (profile.linkedMode()) continue;

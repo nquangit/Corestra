@@ -48,8 +48,8 @@ class CookieJarFormTest {
     void theProfileFormCarriesTheCookiesThroughWithoutShowingTheirText() {
         String jar = "sid=1; Domain=app.test; HostOnly; Path=/\nlang=vi; Path=/";
         AuthProfileFormModel model = new AuthProfileFormModel("Bob", "", "p", true, Map.of(), Map.of("cookieJar", jar, "t", "1"), Map.of(), Map.of(),
-                0L, 1L, TotpReuse.PROJECT_DEFAULT);
-        var form = new AuthProfilesPanel.AuthProfileFormPanel(List.of(), model);
+                0L, 1L, TotpReuse.PROJECT_DEFAULT, "");
+        var form = new AuthProfilesPanel.AuthProfileFormPanel(List.of(), model, List.of());
         assertEquals(Map.of("cookieJar", jar, "t", "1"), form.toModel().variables());
         var badges = form.sections().stream().filter(s -> s.name().equals("Auth variables") || s.name().equals("Cookies")).map(s -> s.badge().get()).toList();
         assertEquals(List.of("1", "2"), badges);
@@ -59,13 +59,13 @@ class CookieJarFormTest {
     void theCookiesPageNamesTheSessionsCookiesInOneLine() {
         String jar = String.join("\n", java.util.stream.IntStream.range(0, 9).mapToObj(i -> "c" + i + "=1; Domain=app.test; HostOnly; Path=/").toList());
         var form = new AuthProfilesPanel.AuthProfileFormPanel(List.of(), new AuthProfileFormModel("Bob", "", "p", true, Map.of(),
-                Map.of("cookieJar", jar), Map.of(), Map.of(), 0L, 1L, TotpReuse.PROJECT_DEFAULT));
+                Map.of("cookieJar", jar), Map.of(), Map.of(), 0L, 1L, TotpReuse.PROJECT_DEFAULT, ""), List.of());
         Container cookies = form.pages().getLast();
         assertTrue(texts(cookies).stream().anyMatch(text -> text.startsWith("The session holds 9 cookies: c0, c1, c2, c3, c4, c5, …. See and change them")
                 || text.startsWith("The session holds 9 cookies: c0, c1, c2, c3, c4, c5, … See and change them")), texts(cookies).toString());
         assertFalse(texts(cookies).contains("No values yet."), "nine cookies are values");
         var none = new AuthProfilesPanel.AuthProfileFormPanel(List.of(), new AuthProfileFormModel("Bob", "", "p", true, Map.of(),
-                Map.of(), Map.of(), Map.of(), 0L, 1L, TotpReuse.PROJECT_DEFAULT));
+                Map.of(), Map.of(), Map.of(), 0L, 1L, TotpReuse.PROJECT_DEFAULT, ""), List.of());
         assertTrue(texts(none.pages().getLast()).contains("No values yet."), texts(none.pages().getLast()).toString());
     }
 

@@ -38,8 +38,13 @@ public final class ProfileValues {
      * @param enabled a disabled profile is never read
      * @param expiresAt when its login state ends (epoch millis, 0 = unknown); applies to {@code auth} and {@code session}
      * @param values values by ordinary key, e.g. {@code auth.token}
+     * @param group the Auth Profile's group, "" for none; for pickers only, no placeholder names it
      */
-    public record Profile(String name, Set<String> namespaces, boolean enabled, long expiresAt, Map<String, String> values) {
+    public record Profile(String name, Set<String> namespaces, boolean enabled, long expiresAt, Map<String, String> values, String group) {
+        public Profile(String name, Set<String> namespaces, boolean enabled, long expiresAt, Map<String, String> values) {
+            this(name, namespaces, enabled, expiresAt, values, "");
+        }
+
         /** {@code profile.<name>.<key>}. */
         public String keyOf(String key) {
             return PREFIX + slug(name) + "." + key;

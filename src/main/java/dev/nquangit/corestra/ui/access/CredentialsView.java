@@ -138,7 +138,10 @@ public final class CredentialsView extends JPanel {
     };
     private final Timer ticker = new Timer(1_000, event -> tick());
     private BiConsumer<String, String> prefWriter = (key, value) -> { };
-    private List<String> personIds = List.of();
+    /** Every key "Collapse all" folds: groups and people. */
+    private List<String> foldKeys = List.of();
+    /** Person id → heading of the group (company) it stands under; empty while no profile has a group. */
+    private Map<String, RowId> companies = Map.of();
 
     /** Clipboard, clock, profile navigation and live snapshot suppliers are supplied by the workspace. */
     public CredentialsView(Supplier<List<AuthProvider>> providers, Supplier<List<AuthProfile>> profiles,
@@ -157,6 +160,7 @@ public final class CredentialsView extends JPanel {
                     .group(MenuGroup.CLIPBOARD).hiddenWhen(() -> !(selected() instanceof Value))
                     .blockedBy(() -> selected() instanceof Value value ? value.problem() : null)
                 .item("Open Auth Profile", () -> openAuthProfile.accept(selected().id().person()))
+                    .hiddenWhen(() -> selected() instanceof Heading heading && heading.companyHeading())
                 .add("Collapse all groups", () -> foldAll(true)).group(MenuGroup.EDIT).blockedBy(this::filterFoldReason)
                 .add("Expand all groups", () -> foldAll(false)).group(MenuGroup.EDIT).blockedBy(this::filterFoldReason)
                 .install();
@@ -212,54 +216,86 @@ public final class CredentialsView extends JPanel {
         List<Row> rows = new ArrayList<>();
         List<String> people = new ArrayList<>();
         List<String> empty = new ArrayList<>();
-        List<Object> ordered = ProfileRows.rows(providers.get(), profiles.get());
-        List<String> labels = UniqueLabels.of(ordered.stream().filter(AuthProfile.class::isInstance)
-                .map(AuthProfile.class::cast).map(AuthProfile::name)
-                .toList());
-        int person = 0;
+        List<AuthProvider> known = providers.get();
+        Map<String, AuthProvider> byId = new HashMap<>();
+        known.forEach(provider -> byId.put(provider.id(), provider));
+        // group (company) → its people, who is in none last
+        Map<String, List<AuthProfile>> sections = new java.util.LinkedHashMap<>();
+        Map<String, String> providerTitles = new HashMap<>();
+        for (Object row : ProfileRows.rows(known, profiles.get())) {
+            if (!(row instanceof ProfileRows.Header header)) continue;
+            sections.computeIfAbsent(header.group(), name -> new ArrayList<>()).addAll(header.profiles());
+            header.profiles().forEach(profile -> providerTitles.put(profile.id(),
+                    header.group().isEmpty() ? header.title() : ProfileRows.providerName(profile, byId)));
+        }
+        boolean grouped = sections.keySet().stream().anyMatch(name -> !name.isEmpty());
+        Map<String, RowId> companyOf = new HashMap<>();
+        List<String> companyKeys = new ArrayList<>();
         int shown = 0;
-        for (Object row : ordered) {
-            if (!(row instanceof ProfileRows.Header group)) continue;
-            for (AuthProfile profile : group.profiles()) {
-                String name = labels.get(person++);
-                List<Entry> credentials = CredentialCopyAction.entries(name, profile);
+        for (Map.Entry<String, List<AuthProfile>> section : sections.entrySet()) {
+            String company = section.getKey();
+            String companyKey = ProfileRows.groupKey(company);
+            boolean companyFolded = grouped && query.isEmpty() && folds.contains(companyKey);
+            List<Row> sectionRows = new ArrayList<>();
+            int inSection = 0;
+            int expired = 0;
+            List<String> labels = UniqueLabels.of(section.getValue().stream().map(AuthProfile::name).toList());
+            for (int person = 0; person < labels.size(); person++) {
+                AuthProfile profile = section.getValue().get(person);
+                String name = labels.get(person);
+                String fullName = AuthProfile.label(name, company);
+                String provider = providerTitles.get(profile.id());
+                List<Entry> credentials = CredentialCopyAction.entries(fullName, profile);
                 List<StateEntry> session = sessionEntries(profile.state());
                 if (credentials.isEmpty() && session.isEmpty()) {
-                    empty.add(name);
+                    empty.add(fullName);
                     continue;
                 }
                 people.add(profile.id());
-                boolean wholePerson = matches(query, name) || matches(query, profile.role()) || matches(query, group.title());
+                boolean wholePerson = matches(query, name) || matches(query, profile.role()) || matches(query, provider) || matches(query, company);
                 List<Entry> loginMatches = wholePerson ? credentials
                         : credentials.stream().filter(value -> matches(query, value.key())).toList();
                 List<StateEntry> sessionMatches = query.isEmpty() ? session
                         : session.stream().filter(value -> matches(query, label(value))).toList();
                 if (!wholePerson && loginMatches.isEmpty() && sessionMatches.isEmpty()) continue;
                 shown++;
+                inSection++;
+                if (grouped) companyOf.put(profile.id(), RowId.company(companyKey));
+                AuthProfilesPanel.AuthStateLabel state = AuthProfilesPanel.authState(profile, byId.get(profile.providerId()), now);
+                if (state.tone() == UiPalette.Tone.BAD || state.tone() == UiPalette.Tone.WARN) expired++;
+                if (companyFolded) continue;
                 boolean personFolded = query.isEmpty() && folds.contains(profile.id());
                 int count = loginMatches.size() + (wholePerson ? session.size() : sessionMatches.size());
-                rows.add(new Heading(RowId.person(profile.id()), name, profile.role(), profile.enabled(), group.title(),
+                sectionRows.add(new Heading(RowId.person(profile.id()), name, profile.role(), profile.enabled(), provider,
                         null, "", profile.name(), count, personFolded));
                 if (personFolded) continue;
-                for (Entry entry : loginMatches) rows.add(loginRow(profile.id(), entry));
+                for (Entry entry : loginMatches) sectionRows.add(loginRow(profile.id(), entry));
                 if (!session.isEmpty() && (wholePerson || !sessionMatches.isEmpty())) {
                     boolean sessionOpen = query.isEmpty() ? folds.contains(profile.id() + SESSION_SUFFIX) : !sessionMatches.isEmpty();
-                    AuthProfilesPanel.AuthStateLabel state = AuthProfilesPanel.authState(profile, group.providerOrNull(), now);
-                    rows.add(new Heading(RowId.session(profile.id()), name, "", true,
+                    sectionRows.add(new Heading(RowId.session(profile.id()), name, "", true,
                             ProfileRowRenderer.pillText(profile, state, now), state.tone(), state.text(), "",
                             wholePerson ? session.size() : sessionMatches.size(), !sessionOpen));
                     if (sessionOpen) {
                         for (StateEntry value : wholePerson ? session : sessionMatches) {
                             String place = value.bucket() == Bucket.JAR_COOKIE ? value.place() : "";
                             RowId id = new RowId(profile.id(), value.bucket().name(), value.key(), place);
-                            Entry entry = new Entry(name, profile.role(), label(value), value.value(), profile.enabled(), false);
-                            rows.add(new Value(id, entry, null, 2_000));
+                            Entry entry = new Entry(fullName, profile.role(), label(value), value.value(), profile.enabled(), false);
+                            sectionRows.add(new Value(id, entry, null, 2_000));
                         }
                     }
                 }
             }
+            if (grouped && inSection > 0) {
+                companyKeys.add(companyKey);
+                boolean attention = companyFolded && expired > 0;
+                rows.add(new Heading(RowId.company(companyKey), dev.nquangit.corestra.util.Groups.heading(company), "", true,
+                        attention ? expired + " expired" : "", attention ? UiPalette.Tone.BAD : null,
+                        attention ? expired + " expired" : "", "", inSection, companyFolded));
+            }
+            rows.addAll(sectionRows);
         }
-        personIds = people;
+        companies = companyOf;
+        foldKeys = java.util.stream.Stream.concat(companyKeys.stream(), people.stream()).toList();
         replaceRows(rows);
         filter.setVisible(people.size() >= FilterField.FROM || !query.isEmpty());
         filter.setCount(shown, people.size());
@@ -318,6 +354,7 @@ public final class CredentialsView extends JPanel {
             int index = indexOf(before.id());
             if (index < 0) index = indexOf(before.parent());
             if (index < 0) index = indexOf(RowId.person(before.id().person()));
+            if (index < 0) index = indexOf(companies.get(before.id().person())); // folded with its group
             list.setSelectedIndex(index);
         }
         int newFirst = indexOf(firstId);
@@ -355,7 +392,9 @@ public final class CredentialsView extends JPanel {
     }
 
     private void direction(boolean collapse) {
-        if (selected() instanceof Heading heading) fold(heading, collapse);
+        if (collapse && selected() instanceof Heading heading && heading.folded() && companies.containsKey(heading.id().person())) {
+            select(companies.get(heading.id().person())); // already folded: up to its group
+        } else if (selected() instanceof Heading heading) fold(heading, collapse);
         else if (collapse && selected() instanceof Value value) select(value.parent());
     }
 
@@ -368,12 +407,13 @@ public final class CredentialsView extends JPanel {
             return;
         }
         Row before = selected();
-        if (collapse && before != null && !before.id().equals(id) && before.id().person().equals(id.person())
-                && (heading.personHeading() || id.equals(before.parent()))) {
+        if (collapse && before != null && !before.id().equals(id) && (id.equals(companies.get(before.id().person()))
+                || before.id().person().equals(id.person()) && (heading.personHeading() || id.equals(before.parent())))) {
             foldedSelection.put(id, before.id());
         }
-        String key = id.person() + (heading.personHeading() ? "" : SESSION_SUFFIX);
-        if (collapse == heading.personHeading()) folds.add(key); else folds.remove(key);
+        boolean session = !heading.personHeading() && !heading.companyHeading(); // folded unless listed
+        String key = id.person() + (session ? SESSION_SUFFIX : "");
+        if (collapse != session) folds.add(key); else folds.remove(key);
         saveFolds();
         RowId reopen = collapse ? null : foldedSelection.remove(id);
         select(indexOf(reopen) >= 0 ? reopen : id);
@@ -383,13 +423,13 @@ public final class CredentialsView extends JPanel {
         if (filterFoldReason() != null) return;
         Row before = selected();
         if (collapse && before != null) {
-            RowId person = RowId.person(before.id().person());
+            RowId person = companies.getOrDefault(before.id().person(), RowId.person(before.id().person()));
             if (!person.equals(before.id())) foldedSelection.put(person, before.id());
         }
         folds.removeIf(key -> collapse || !key.endsWith(SESSION_SUFFIX));
-        if (collapse) folds.addAll(personIds);
+        if (collapse) folds.addAll(foldKeys);
         saveFolds();
-        if (!collapse && before instanceof Heading heading && heading.personHeading()) {
+        if (!collapse && before instanceof Heading heading && (heading.personHeading() || heading.companyHeading())) {
             select(foldedSelection.remove(heading.id()));
         }
     }
@@ -450,16 +490,18 @@ public final class CredentialsView extends JPanel {
 
     private record RowId(String person, String group, String key, String place) {
         static RowId person(String id) { return new RowId(id, "person", "", ""); }
+        static RowId company(String key) { return new RowId(key, "company", "", ""); }
         static RowId session(String id) { return new RowId(id, "session", "", ""); }
     }
 
     /** @param tone of the pill that shows {@code fact}; null = plain text. {@code detail} = the fact in full */
     private record Heading(RowId id, String name, String role, boolean enabled, String fact, UiPalette.Tone tone,
                            String detail, String avatar, int count, boolean folded) implements Row {
+        boolean companyHeading() { return id.group().equals("company"); }
         boolean personHeading() { return id.group().equals("person"); }
         String suffix() { return (role.isBlank() ? "" : " (" + role + ")") + (enabled ? "" : " (off)"); }
-        @Override public String accessibleName() { return personHeading() ? name + suffix() : TOKENS + " of " + name; }
-        @Override public RowId parent() { return RowId.person(id.person()); }
+        @Override public String accessibleName() { return companyHeading() ? name : personHeading() ? name + suffix() : TOKENS + " of " + name; }
+        @Override public RowId parent() { return companyHeading() ? id : RowId.person(id.person()); }
     }
 
     private record Value(RowId id, Entry entry, String problem, int previewLimit) implements Row {
@@ -506,7 +548,7 @@ public final class CredentialsView extends JPanel {
             getAccessibleContext().setAccessibleName(row.accessibleName());
             String description = switch (row) {
                 case Heading heading -> (heading.folded() ? "Collapsed" : "Expanded") + " · " + heading.count()
-                        + " values · " + (heading.tone() == null ? heading.fact() : heading.detail());
+                        + (heading.companyHeading() ? " people" : " values") + " · " + (heading.tone() == null ? heading.fact() : heading.detail());
                 case Value v -> v.problem() != null ? v.problem() : copyStatus(v, clock.getAsLong());
             };
             getAccessibleContext().setAccessibleDescription(description);
@@ -534,7 +576,7 @@ public final class CredentialsView extends JPanel {
             g.setColor(selected ? UiPalette.selectionBackground() : row instanceof Heading ? UiPalette.panel() : UiPalette.surface());
             g.fillRect(0, 0, getWidth(), getHeight());
             if (row instanceof Heading heading) {
-                if (heading.personHeading()) { // lines as around the groups of Auth Profiles
+                if (heading.personHeading() || heading.companyHeading()) { // lines as around the groups of Auth Profiles
                     g.setColor(UiPalette.line());
                     if (index > 0) g.drawLine(0, 0, getWidth(), 0);
                     if (!heading.folded()) g.drawLine(0, getHeight() - 1, getWidth(), getHeight() - 1);
@@ -551,7 +593,7 @@ public final class CredentialsView extends JPanel {
         private Font small() { return getFont().deriveFont(Math.max(11f, getFont().getSize2D() - 1)); }
 
         private int heading(Graphics2D g, Heading heading, int width) {
-            int x = heading.personHeading() ? pad() * 2 : pad() * 3;
+            int x = heading.companyHeading() ? pad() : heading.personHeading() ? pad() * 2 : pad() * 3;
             int center = getHeight() / 2;
             int chevronSize = Math.max(6, pad());
             if (g != null) new Chevron(heading.folded(), chevronSize).paintIcon(this, g, x, center - chevronSize / 2);
@@ -569,7 +611,7 @@ public final class CredentialsView extends JPanel {
             int titleWidth = right - x - factWidth - pad();
             Font bold = getFont().deriveFont(Font.BOLD);
             FontMetrics titleMetrics = getFontMetrics(bold);
-            String title = heading.personHeading() ? heading.name() : TOKENS;
+            String title = heading.personHeading() || heading.companyHeading() ? heading.name() : TOKENS;
             String detail = heading.suffix() + " · " + heading.count();
             int titlePixels = titleMetrics.stringWidth(title);
             int bottom;

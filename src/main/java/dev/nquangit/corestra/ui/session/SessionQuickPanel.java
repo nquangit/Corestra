@@ -309,6 +309,9 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
         liveNote.setText(live ? "on" : "paused: live traffic passes through untouched");
         liveNote.setForeground(live ? UiPalette.muted() : UiPalette.Tone.WARN.foreground());
         refreshVariables(live);
+        String focused = java.util.Arrays.stream(rows.getComponents()).filter(Component::isFocusOwner).filter(GroupStrip.class::isInstance)
+                .map(strip -> ((GroupStrip) strip).heading().key()).findFirst().orElse(null);
+        int shown = 0;
         rows.removeAll();
         rowsById.clear();
         List<SessionProfile> profiles = sessions.listedProfiles();
@@ -323,18 +326,95 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
             long now = System.currentTimeMillis();
             sessions.requestedWhileOff().forEach((id, value) -> profiles.stream().filter(p -> p.id().equals(id))
                     .findFirst().ifPresent(profile -> rows.add(enableOffer(profile, value))));
-            for (SessionProfile profile : profiles) {
-                if (!profile.name().toLowerCase(java.util.Locale.ROOT).contains(filter.filter())) continue;
+            List<SessionProfile> matching = profiles.stream().filter(profile -> (sessions.groupOf(profile) + " " + profile.name())
+                    .toLowerCase(java.util.Locale.ROOT).contains(filter.filter())).toList();
+            shown = matching.size();
+            for (Object item : groups.rows(matching, sessions::groupOf, "", !filter.filter().isEmpty())) {
+                if (item instanceof SessionGroups.Heading heading) {
+                    rows.add(new GroupStrip(heading));
+                    continue;
+                }
+                SessionProfile profile = (SessionProfile) item;
                 Row row = new Row(profile, now);
                 rowsById.put(profile.id(), row);
                 rows.add(row);
             }
-            filter.setCount(rowsById.size(), profiles.size());
-            if (rowsById.isEmpty()) rows.add(new JLabel("No session matches the filter."));
+            filter.setCount(shown, profiles.size());
+            if (shown == 0) rows.add(new JLabel("No session matches the filter."));
         }
         fitRows();
         rows.revalidate();
         rows.repaint();
+        for (Component part : rows.getComponents()) {
+            if (part instanceof GroupStrip strip && strip.heading().key().equals(focused)) { strip.requestFocusInWindow(); break; }
+        }
+    }
+
+    private final SessionGroups groups = new SessionGroups("corestra.sessions.collapsed");
+
+    /** Reads and then keeps the folded groups in the user's preferences. */
+    public void usePreferences(java.util.function.Function<String, String> reader, java.util.function.BiConsumer<String, String> writer) {
+        groups.usePreferences(reader, writer);
+        refresh();
+    }
+
+    private void fold(SessionGroups.Heading heading, boolean fold) {
+        if (!filter.filter().isEmpty()) {
+            Toast.show(this, "Every match is shown while the filter is on; clear it to fold groups.");
+            return;
+        }
+        groups.fold(heading.group(), fold);
+        refresh();
+    }
+
+    private void foldAll(boolean fold) {
+        groups.foldAll(!fold ? List.of() : java.util.Arrays.stream(rows.getComponents()).filter(GroupStrip.class::isInstance)
+                .map(strip -> ((GroupStrip) strip).heading().group()).toList());
+        refresh();
+    }
+
+    /** A group heading between the rows; a click, Space or Enter folds or unfolds, ← folds, → unfolds. */
+    private final class GroupStrip extends SessionGroups.Strip {
+        GroupStrip(SessionGroups.Heading heading) {
+            super(sessions);
+            show(heading, SessionQuickPanel.this.getFont(), 0);
+            setAlignmentX(Component.LEFT_ALIGNMENT);
+            javax.swing.ToolTipManager.sharedInstance().registerComponent(this);
+            setFocusable(true);
+            setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
+            for (String key : List.of("SPACE", "ENTER", "LEFT", "RIGHT")) {
+                on(key, () -> { if (!key.equals(heading.folded() ? "LEFT" : "RIGHT")) fold(heading, !heading.folded()); });
+            }
+            for (String key : List.of("shift F10", "CONTEXT_MENU")) on(key, () -> menu().show(this, 16, getHeight()));
+            addFocusListener(new java.awt.event.FocusListener() {
+                @Override public void focusGained(java.awt.event.FocusEvent event) { scrollRectToVisible(new java.awt.Rectangle(getSize())); repaint(); }
+                @Override public void focusLost(java.awt.event.FocusEvent event) { repaint(); }
+            });
+            addMouseListener(new java.awt.event.MouseAdapter() {
+                @Override public void mousePressed(java.awt.event.MouseEvent event) {
+                    if (event.isPopupTrigger()) menu().show(GroupStrip.this, event.getX(), event.getY());
+                    else if (javax.swing.SwingUtilities.isLeftMouseButton(event)) fold(heading, !heading.folded());
+                }
+                @Override public void mouseReleased(java.awt.event.MouseEvent event) {
+                    if (event.isPopupTrigger()) menu().show(GroupStrip.this, event.getX(), event.getY());
+                }
+            });
+        }
+
+        private void on(String key, Runnable action) {
+            getInputMap(WHEN_FOCUSED).put(javax.swing.KeyStroke.getKeyStroke(key), key);
+            getActionMap().put(key, new javax.swing.AbstractAction() {
+                @Override public void actionPerformed(java.awt.event.ActionEvent event) { action.run(); }
+            });
+        }
+
+        private javax.swing.JPopupMenu menu() {
+            return SessionGroups.menu(heading(), !filter.filter().isEmpty() ? null
+                    : () -> { if (SessionGroups.bringTogether(this, sessions, heading().group())) refresh(); },
+                    () -> foldAll(true), () -> foldAll(false));
+        }
+
+        @Override public Dimension getMaximumSize() { return new Dimension(Integer.MAX_VALUE, getPreferredSize().height); }
     }
 
     /** Sends the rail note; true while a session fails to log in. */

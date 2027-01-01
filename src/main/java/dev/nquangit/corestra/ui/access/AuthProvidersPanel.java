@@ -860,7 +860,7 @@ final class AuthProvidersPanel extends JPanel implements AccessTabPanel {
             testProfile.removeAllItems();
             List<AuthProfile> users = providerId == null || providerId.isBlank() ? List.of()
                     : controller.authProfiles().stream().filter(p -> providerId.equals(p.providerId())).toList();
-            List<String> labels = UniqueLabels.of(users.stream().map(AuthProfile::name).toList());
+            List<String> labels = UniqueLabels.of(users.stream().map(AuthProfile::label).toList());
             for (int i = 0; i < users.size(); i++) testProfile.addItem(new ProfileOption(users.get(i).id(), labels.get(i)));
             if (previous != null) testProfile.setSelectedItem(previous);
             boolean any = testProfile.getItemCount() > 0;

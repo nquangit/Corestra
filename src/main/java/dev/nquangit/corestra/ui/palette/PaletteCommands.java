@@ -62,7 +62,7 @@ public final class PaletteCommands {
             manualPanel.selectFlow(id);
         }));
         registry.register(() -> sessions.listedProfiles().stream().map(profile -> new CommandRegistry.Command(GO_TO,
-                "Session Handler › " + profile.displayName(), profile.enabled() ? "Session profile" : "Session profile (disabled)",
+                "Session Handler › " + sessions.label(profile), profile.enabled() ? "Session profile" : "Session profile (disabled)",
                 () -> { // through the panel: its filter may hide the row
                     Component tab = root.showTab("Session Handler");
                     SessionHandlerPanel panel = tab == null ? null : CommandPalette.find(tab, SessionHandlerPanel.class);
@@ -75,8 +75,11 @@ public final class PaletteCommands {
                     "Authentication › " + provider.name(), "Auth Provider",
                     () -> select(root, "Auth Providers", named(provider.id(), provider.name()))));
             for (AuthProfile profile : access.activeAuthProfiles()) if (!profile.anonymous()) out.add(new CommandRegistry.Command(GO_TO,
-                    "Authentication › " + profile.name(), "Auth Profile",
-                    () -> select(root, "Auth Profiles", named(profile.id(), profile.name()))));
+                    "Authentication › " + profile.label(), "Auth Profile", () -> { // through the panel: it opens a folded group
+                        root.showTab("Auth Profiles");
+                        AuthenticationPanel panel = CommandPalette.find(root, AuthenticationPanel.class);
+                        if (panel != null) panel.showAuthProfile(profile.id());
+                    }));
             for (DataProfile profile : access.dataProfiles()) out.add(new CommandRegistry.Command(GO_TO,
                     "Authentication › " + profile.name(), "Data Profile", () -> {
                         root.showTab("Data Profiles");
@@ -108,7 +111,7 @@ public final class PaletteCommands {
                 children.add(new CommandRegistry.Command(LOG_IN, action.label(), problem,
                         problem == null ? () -> runAuth(root, sessions, profile.id(), action) : null));
             }
-            out.add(new CommandRegistry.Command(LOG_IN, "Run Auth Now · " + profile.displayName(), "Session Handler", null, children));
+            out.add(new CommandRegistry.Command(LOG_IN, "Run Auth Now · " + sessions.label(profile), "Session Handler", null, children));
         }
         out.add(new CommandRegistry.Command(VIEWS, "Open Log", "Runtime log" + Hotkeys.hint(HotkeyAction.VIEW_LOG), () -> root.showTab("Log")));
         out.add(new CommandRegistry.Command(VIEWS, "Open Sessions", "Quick session switches, binds and auth"

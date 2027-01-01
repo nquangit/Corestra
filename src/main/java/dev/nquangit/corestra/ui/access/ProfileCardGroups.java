@@ -36,15 +36,18 @@ import java.util.function.Function;
 final class ProfileCardGroups extends JPanel implements Scrollable {
     private final Consumer<String> toggleGroup;
     private final Consumer<JList<Object>> install;
+    private final Function<ProfileRows.Header, javax.swing.JPopupMenu> menu;
     private final List<CardList> lists = new ArrayList<>();
     private CardList active;
 
     /**
      * @param toggleGroup folds/unfolds the group of a heading key
      * @param install     installs menus, the switch and key bindings on each new card list
+     * @param menu        the menu of a heading
      */
-    ProfileCardGroups(Consumer<String> toggleGroup, Consumer<JList<Object>> install) {
+    ProfileCardGroups(Consumer<String> toggleGroup, Consumer<JList<Object>> install, Function<ProfileRows.Header, javax.swing.JPopupMenu> menu) {
         super(null);
+        this.menu = menu;
         this.toggleGroup = toggleGroup;
         this.install = install;
         setOpaque(true);
@@ -182,13 +185,28 @@ final class ProfileCardGroups extends JPanel implements Scrollable {
                     }
                 });
             }
+            for (String stroke : List.of("shift F10", "CONTEXT_MENU")) {
+                getInputMap(WHEN_FOCUSED).put(javax.swing.KeyStroke.getKeyStroke(stroke), "menu");
+            }
+            getActionMap().put("menu", new AbstractAction() {
+                @Override public void actionPerformed(ActionEvent event) { menu.apply(header).show(HeaderStrip.this, 16, getHeight()); }
+            });
             addFocusListener(new java.awt.event.FocusListener() {
                 @Override public void focusGained(java.awt.event.FocusEvent event) { scrollRectToVisible(new Rectangle(getSize())); repaint(); }
                 @Override public void focusLost(java.awt.event.FocusEvent event) { repaint(); }
             });
             addMouseListener(new MouseAdapter() {
                 @Override public void mousePressed(MouseEvent event) {
-                    if (SwingUtilities.isLeftMouseButton(event)) toggleGroup.accept(header.key());
+                    if (event.isPopupTrigger()) showMenu(event);
+                    else if (SwingUtilities.isLeftMouseButton(event)) toggleGroup.accept(header.key());
+                }
+
+                @Override public void mouseReleased(MouseEvent event) {
+                    if (event.isPopupTrigger()) showMenu(event);
+                }
+
+                private void showMenu(MouseEvent event) {
+                    menu.apply(header).show(HeaderStrip.this, event.getX(), event.getY());
                 }
             });
         }

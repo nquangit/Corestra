@@ -678,8 +678,7 @@ public final class AuthManager {
             long expiresAt = next.expiresAtEpochMillis() != profile.state().expiresAtEpochMillis() ? next.expiresAtEpochMillis() // set by hand
                     : editedExpiry(profile.state(), next, accessRepository.authProvider(profile.providerId()).orElse(null), clock.millis());
             AuthState stored = new AuthState(next.variables(), next.headers(), next.cookies(), expiresAt, next.lastUpdatedAtEpochMillis());
-            accessRepository.saveAuthProfile(new AuthProfile(profile.id(), profile.name(), profile.role(),
-                    profile.providerId(), profile.credentials(), stored, profile.enabled(), profile.totpReuse(), profile.archived()));
+            accessRepository.saveAuthProfile(profile.withState(stored));
             warnEndedJwt(profile.name(), stored, accessRepository.authProvider(profile.providerId()).orElse(null), clock.millis());
             return Optional.empty();
         } finally {
@@ -703,8 +702,7 @@ public final class AuthManager {
             if (profile == null) return Optional.empty();
             AuthState next = change.apply(profile.state());
             if (next == null || next.equals(profile.state())) return Optional.of(profile);
-            AuthProfile updated = new AuthProfile(profile.id(), profile.name(), profile.role(), profile.providerId(),
-                    profile.credentials(), next, profile.enabled(), profile.totpReuse(), profile.archived());
+            AuthProfile updated = profile.withState(next);
             accessRepository.saveAuthProfile(updated);
             if (next.variables().isEmpty() && next.headers().isEmpty() && next.cookies().isEmpty()) // cleared: what belonged to that session is over
                 storedSessions.computeIfAbsent(id, ignored -> new AtomicLong()).incrementAndGet();
@@ -1295,9 +1293,8 @@ public final class AuthManager {
         AuthState old = profile.state();
         LinkedHashMap<String, String> variables = new LinkedHashMap<>(old.variables());
         variables.keySet().removeAll(provider.liveExtractKeys());
-        return new AuthProfile(profile.id(), profile.name(), profile.role(), profile.providerId(), profile.credentials(),
-                new AuthState(variables, old.headers(), old.cookies(), old.expiresAtEpochMillis(), old.lastUpdatedAtEpochMillis()),
-                profile.enabled(), profile.totpReuse(), profile.archived());
+        return profile.withState(
+                new AuthState(variables, old.headers(), old.cookies(), old.expiresAtEpochMillis(), old.lastUpdatedAtEpochMillis()));
     }
 
     private AuthProfile updateAuthState(
@@ -1328,17 +1325,9 @@ public final class AuthManager {
                 oldState.cookies(),
                 expiresAt,
                 clock.millis());
-        return new AuthProfile(
-                profile.id(),
-                profile.name(),
-                profile.role(),
-                profile.providerId(),
-                profile.credentials(),
-                updatedState,
-                profile.enabled(),
-                profile.totpReuse(),
-                // the user may archive it while its login runs
-                accessRepository.authProfile(profile.id()).map(AuthProfile::archived).orElse(profile.archived()));
+        // the user may archive it or move it to another group while its login runs
+        AuthProfile stored = accessRepository.authProfile(profile.id()).orElse(profile);
+        return profile.withState(updatedState).withArchived(stored.archived()).withGroup(stored.group());
     }
 
     private static final long SECONDS_LIMIT = 100_000_000_000L;

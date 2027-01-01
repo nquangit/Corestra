@@ -369,6 +369,7 @@ public final class CorestraBootstrap {
         SessionHandlerPanel sessionHandlerPanel = new SessionHandlerPanel(sessionManager, flowRepository::loadAll, settingsRepo);
         sessionHandlerPanel.setAuthProviderOpener(providerId -> dev.nquangit.corestra.ui.access.AuthProviderEditor
                 .open(sessionHandlerPanel, accessUiController, providerId));
+        sessionHandlerPanel.usePreferences(api.persistence().preferences()::getString, api.persistence().preferences()::setString);
         sessionHandlerPanel.setSchedulerSnapshot(sessionSchedulerService::snapshot);
         registry.registerCloseable(sessionHandlerPanel::logUnsavedOnUnload);
         // Authentication: Auth Profiles layout/folds remembered per user; Auth Profile <-> Session profile links.
@@ -393,7 +394,7 @@ public final class CorestraBootstrap {
         // Values typed in the drawer are another session, as in Session Handler > State.
         accessUiController.setAuthProfileEditedListener((before, after) -> {
             if (!before.state().equals(after.state())) sessionManager.linkedStateEdited(after.id());
-            if (sessionManager.renameLinkedProfile(after.id(), before.name(), after.name())) {
+            if (sessionManager.renameLinkedProfile(after.id(), before.name(), before.group(), after.name())) {
                 javax.swing.SwingUtilities.invokeLater(sessionHandlerPanel::refreshProfiles);
             }
         });
@@ -638,6 +639,7 @@ public final class CorestraBootstrap {
                     rootPanel.showTab("Session Handler");
                     sessionHandlerPanel.showSchedule(id);
                 }));
+        sessionsPanel.usePreferences(api.persistence().preferences()::getString, api.persistence().preferences()::setString);
         registry.registerCloseable(sessionsPanel);
         rootPanel.installSessions(sessionsPanel, api);
         var credentialsView = new dev.nquangit.corestra.ui.access.CredentialsView(

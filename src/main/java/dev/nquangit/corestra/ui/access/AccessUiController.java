@@ -325,14 +325,53 @@ public final class AccessUiController {
         return !repository.archivedReason(profile).isEmpty();
     }
 
-    /** The profile's name, with "(archived)" when it is out of use. */
+    /** The profile's name with its group, and "(archived)" when it is out of use. */
     public String label(AuthProfile profile) {
-        return archived(profile) ? profile.name() + " (archived)" : profile.name();
+        return profile.label() + (archived(profile) ? " (archived)" : "");
+    }
+
+    /** The groups (companies) the Auth Profiles are in, in alphabetical order. */
+    public List<String> authProfileGroups() {
+        java.util.TreeSet<String> names = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        repository.authProfiles().stream().map(AuthProfile::group).filter(group -> !group.isEmpty()).forEach(names::add);
+        return List.copyOf(names);
+    }
+
+    /** The stored spelling of a typed group name: "acme corp" joins an existing "ACME Corp" that another profile is in. */
+    private String groupAsStored(String typed, String exceptProfileId) {
+        String name = AuthProfile.groupName(typed);
+        return repository.authProfiles().stream().filter(profile -> !profile.id().equals(exceptProfileId))
+                .map(AuthProfile::group).filter(name::equalsIgnoreCase).findFirst().orElse(name);
+    }
+
+    /** Puts Auth Profiles in a group ("" = in none). Display only: names, sessions and the order of both lists stay. */
+    public void setAuthProfileGroup(java.util.Collection<String> profileIds, String group) {
+        ensureEditable();
+        String name = groupAsStored(group, "");
+        changeGroup(profile -> profileIds.contains(profile.id()), name);
+    }
+
+    /** Renames a group for everyone in it; a name that another group has joins the two. */
+    public void renameAuthProfileGroup(String from, String to) {
+        ensureEditable();
+        String name = normalizeRequiredText(AuthProfile.groupName(to), "group name");
+        // only its own members have it: a change of upper and lower case is a rename too
+        String joined = repository.authProfiles().stream().map(AuthProfile::group)
+                .filter(group -> !group.equalsIgnoreCase(from) && group.equalsIgnoreCase(name)).findFirst().orElse(name);
+        changeGroup(profile -> profile.group().equalsIgnoreCase(from), joined);
+    }
+
+    private void changeGroup(java.util.function.Predicate<AuthProfile> whose, String group) {
+        List<AuthProfile> changed = repository.authProfiles().stream()
+                .filter(profile -> !profile.anonymous() && whose.test(profile) && !profile.group().equals(group)).toList();
+        if (changed.isEmpty()) return;
+        changed.forEach(profile -> repository.saveAuthProfile(profile.withGroup(group)));
+        archiveListener.run();
     }
 
     private Runnable archiveListener = () -> { };
 
-    /** Sets the callback run after an Auth Provider or Auth Profile was archived or restored. */
+    /** Sets the callback run after an Auth Provider or Auth Profile was archived, restored or moved to another group. */
     public void setArchiveListener(Runnable listener) {
         archiveListener = Objects.requireNonNull(listener, "listener");
     }
@@ -689,8 +728,7 @@ public final class AccessUiController {
             return true;
         }
         if (existing.name().equals(name)) return false;
-        AuthProfile renamed = new AuthProfile(existing.id(), name, existing.role(), existing.providerId(),
-                existing.credentials(), existing.state(), existing.enabled(), existing.totpReuse());
+        AuthProfile renamed = existing.withName(name);
         repository.saveAuthProfile(renamed);
         try {
             authProfileEditedListener.accept(existing, renamed);
@@ -742,12 +780,14 @@ public final class AccessUiController {
         Optional<AuthProfile> previous = repository.authProfile(id);
         previous.ifPresent(profile -> requireNotAnonymous(profile, "edited"));
         AuthProfile typed = form.toAuthProfile(id)
-                .withArchived(previous.map(AuthProfile::archived).orElse(false)); // not a form field
+                .withArchived(previous.map(AuthProfile::archived).orElse(false)) // not a form field
+                .withGroup(groupAsStored(form.group(), id));
         AuthProfile profile = previous.isPresent() || typed.state().expiresAtEpochMillis() == 0L
                 ? withExpiryOfItsValues(previous.map(AuthProfile::state).orElse(AuthState.empty()), typed) : typed;
         repository.saveAuthProfile(profile);
         boolean newValues = previous.isEmpty() || !sameValues(previous.get().state(), profile.state());
         if (newValues) AuthManager.warnEndedJwt(profile.name(), profile.state(), repository.authProvider(profile.providerId()).orElse(null), System.currentTimeMillis());
+        if (previous.isPresent() && !previous.get().group().equals(profile.group())) archiveListener.run();
         if (previous.isEmpty()) notifyAuthProfileCreated(profile);
         else if (newValues || !previous.get().name().equals(profile.name())) {
             try {
@@ -772,9 +812,8 @@ public final class AccessUiController {
     private AuthProfile withExpiryOfItsValues(AuthState old, AuthProfile typed) {
         AuthState state = typed.state();
         long expiry = AuthManager.editedExpiry(old, state, repository.authProvider(typed.providerId()).orElse(null), System.currentTimeMillis());
-        return expiry == state.expiresAtEpochMillis() ? typed : new AuthProfile(typed.id(), typed.name(), typed.role(), typed.providerId(),
-                typed.credentials(), new AuthState(state.variables(), state.headers(), state.cookies(), expiry, state.lastUpdatedAtEpochMillis()),
-                typed.enabled(), typed.totpReuse(), typed.archived());
+        return expiry == state.expiresAtEpochMillis() ? typed : typed.withState(
+                new AuthState(state.variables(), state.headers(), state.cookies(), expiry, state.lastUpdatedAtEpochMillis()));
     }
 
     /**
@@ -828,9 +867,7 @@ public final class AccessUiController {
                         credentials,
                         AuthState.empty(),
                         true)
-                : new AuthProfile(
-                        current.id(), current.name(), current.role(), current.providerId(), credentials,
-                        current.state(), current.enabled(), current.totpReuse(), current.archived());
+                : current.withCredentials(credentials);
         repository.saveAuthProfile(saved);
         if (current == null) notifyAuthProfileCreated(saved);
         return saved;
@@ -852,9 +889,7 @@ public final class AccessUiController {
             var result = actions.run(normalizedId, dev.nquangit.corestra.session.SessionAction.CLEAR);
             if (result.succeeded()) return repository.authProfile(normalizedId).orElse(current);
         }
-        AuthProfile cleared = new AuthProfile(
-                current.id(), current.name(), current.role(), current.providerId(), current.credentials(),
-                dev.nquangit.corestra.auth.AuthState.empty(), current.enabled(), current.totpReuse(), current.archived());
+        AuthProfile cleared = current.withState(AuthState.empty());
         repository.saveAuthProfile(cleared);
         return cleared;
     }
@@ -1760,6 +1795,7 @@ public final class AccessUiController {
                 : new AuthProfile(idGenerator.newId("auth"), name, p.role(), p.providerId(), p.credentials(),
                         AuthProfile.MANUAL_PROVIDER_ID.equals(p.providerId()) ? p.state() : AuthState.empty(), false,
                         p.totpReuse());
+        copy = copy.withGroup(p.group());
         repository.insertAuthProfileAfter(p.id(), copy);
         notifyAuthProfileCreated(copy);
         return copy;

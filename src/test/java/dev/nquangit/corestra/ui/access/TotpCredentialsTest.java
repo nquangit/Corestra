@@ -65,7 +65,7 @@ class TotpCredentialsTest {
         SwingUtilities.invokeAndWait(() -> {
             var profile = new AuthProfile("alice", "Alice", "", AuthProfile.MANUAL_PROVIDER_ID,
                     Map.of("otp", Totp.EMPTY_URI), AuthState.empty(), false);
-            var form = new AuthProfilesPanel.AuthProfileFormPanel(List.of(), AuthProfileFormModel.from(profile));
+            var form = new AuthProfilesPanel.AuthProfileFormPanel(List.of(), AuthProfileFormModel.from(profile), List.of());
             var panel = form.totpCredentials;
             assertEquals("", panel.secretAt(0));
             assertEquals(Map.of("otp", Totp.EMPTY_URI), panel.values());
@@ -118,7 +118,7 @@ class TotpCredentialsTest {
                 Map.of("otp", ""), AuthState.empty(), true);
         var form = new AuthProfilesPanel.AuthProfileFormPanel[1];
         SwingUtilities.invokeAndWait(() -> {
-            form[0] = new AuthProfilesPanel.AuthProfileFormPanel(List.of(), AuthProfileFormModel.from(profile));
+            form[0] = new AuthProfilesPanel.AuthProfileFormPanel(List.of(), AuthProfileFormModel.from(profile), List.of());
             JTable table = findTable(form[0].pages().get(1));
             table.editCellAt(0, 1);
             ((javax.swing.JTextField) table.getEditorComponent()).setText(URI);

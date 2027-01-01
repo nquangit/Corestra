@@ -317,4 +317,15 @@ class ChooserPopupTest {
     private static List<String> texts(List<ChooserPopup.Row> rows) {
         return rows.stream().map(r -> r.header() != null ? "# " + r.header() : r.option().label()).toList();
     }
+
+    @Test
+    void twoLevelsOfOneLabelOpenAndAreFoundByTheirPath() {
+        ChooserPopup.Option acme = ChooserPopup.Option.folder("maker", "", List.of(option("a-pass"))).inGroup("ACME").known("maker · ACME");
+        ChooserPopup.Option globex = ChooserPopup.Option.folder("maker", "", List.of(option("g-pass"))).known("maker · GLOBEX").inGroup("GLOBEX");
+        List<ChooserPopup.Option> top = List.of(acme, globex);
+        assertEquals("g-pass", ChooserPopup.level(top, List.of("maker · GLOBEX")).getFirst().label());
+        assertEquals(List.of(), ChooserPopup.validPath(top, List.of("maker")));
+        List<ChooserPopup.Row> found = ChooserPopup.everywhere(top, List.of(), "globex maker pass").stream().filter(r -> r.option() != null).toList();
+        assertEquals(List.of("g-pass"), found.stream().map(r -> r.option().label()).toList());
+    }
 }

@@ -17,6 +17,7 @@ import dev.nquangit.corestra.ui.component.Drawer;
 import dev.nquangit.corestra.ui.component.EmptyHint;
 import dev.nquangit.corestra.ui.component.EnabledToggle;
 import dev.nquangit.corestra.ui.component.FilterField;
+import dev.nquangit.corestra.ui.component.FormDialogs;
 import dev.nquangit.corestra.ui.component.MenuGroup;
 import dev.nquangit.corestra.ui.component.MessageDialogs;
 import dev.nquangit.corestra.ui.component.RowActions;
@@ -92,7 +93,8 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
                 int index = locationToIndex(event.getPoint());
                 Rectangle cell = index < 0 ? null : getCellBounds(index, index);
                 if (cell != null && cell.contains(event.getPoint()) && listModel.get(index) instanceof ProfileRows.Header header) {
-                    if (event.getID() == MouseEvent.MOUSE_PRESSED && javax.swing.SwingUtilities.isLeftMouseButton(event)) {
+                    if (event.isPopupTrigger()) headingMenu(header).show(this, event.getX(), event.getY());
+                    else if (event.getID() == MouseEvent.MOUSE_PRESSED && javax.swing.SwingUtilities.isLeftMouseButton(event)) {
                         onHeading = true;
                         toggleGroup(header.key());
                     }
@@ -127,10 +129,10 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         RowActions actions = installActions(list);
         tabActions = TabActions.of(actions.headerBar("Auth Profiles"));
         tabActions.add(layoutButton, 0);
-        filterField.setToolTipText("Filter by name, role or provider");
+        filterField.setToolTipText("Filter by name, role, group or provider");
         tabActions.add(filterField, 0);
         layoutButton.addActionListener(event -> toggleLayout());
-        cards = new ProfileCardGroups(this::toggleGroup, this::installActions);
+        cards = new ProfileCardGroups(this::toggleGroup, this::installActions, this::headingMenu);
         viewHost.add(EmptyHint.wrap(list, "No auth profiles yet. Add one per real user (actor).",
                 EmptyHint.action("+ Add profile", whenEditable(() -> openEditor(null)))), "rows");
         javax.swing.JScrollPane cardScroll = new javax.swing.JScrollPane(cards);
@@ -151,8 +153,10 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
     private RowActions installActions(JList<Object> target) {
         RowActions actions = RowActions.on(target)
                 .add("Add profile", whenEditable(() -> openEditor(null)))
+                .add("New group…", whenEditable(() -> editGroup("")))
                 .edit(() -> { if (!toggleHeading()) whenEditable(() -> selectedProfile().ifPresent(this::openEditor)).run(); })
                 .hiddenWhen(() -> selectedProfile().isEmpty())
+                .item("Edit group…", whenEditable(() -> editGroup(selectedGroup()))).hiddenWhen(() -> selectedGroup().isEmpty())
                 .item("Duplicate", whenEditable(() -> duplicate(false)))
                 .item("Duplicate as blank template", whenEditable(() -> duplicate(true)))
                 .item("Open session profile", () -> selectedProfile().ifPresent(profile -> sessionOpener.accept(profile.id())))
@@ -235,6 +239,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
     private String groupKey(AuthProfile profile) {
         String provider = profile.providerId();
         return controller.archived(profile) ? ProfileRows.ARCHIVED_KEY
+                : !profile.group().isEmpty() ? ProfileRows.groupKey(profile.group())
                 : AuthProfile.MANUAL_PROVIDER_ID.equals(provider) ? ProfileRows.MANUAL_KEY
                 : controller.authProviders().stream().anyMatch(p -> p.id().equals(provider)) ? provider : ProfileRows.UNKNOWN_KEY;
     }
@@ -250,6 +255,76 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         if (cardLayout || !(list.getSelectedValue() instanceof ProfileRows.Header header)) return false;
         toggleGroup(header.key());
         return true;
+    }
+
+    /** The group of the selected profile, or the one whose folded heading is selected; "" for none. */
+    private String selectedGroup() {
+        return selectedProfile().map(AuthProfile::group).orElseGet(() ->
+                !cardLayout && list.getSelectedValue() instanceof ProfileRows.Header header ? header.group() : "");
+    }
+
+    private javax.swing.JPopupMenu headingMenu(ProfileRows.Header header) {
+        List<MenuGroup.Entry> items = new ArrayList<>();
+        if (!header.group().isEmpty()) items.add(menuItem("Edit group…", whenEditable(() -> editGroup(header.group()))));
+        items.add(new MenuGroup.Entry(MenuGroup.CREATE, menuItem("New group…", whenEditable(() -> editGroup(""))).item()));
+        if (filterField.filter().isEmpty()) {
+            items.add(menuItem("Collapse all groups", this::collapseAll));
+            items.add(menuItem("Expand all groups", this::expandAll));
+        }
+        return MenuGroup.popup(items);
+    }
+
+    private static MenuGroup.Entry menuItem(String label, Runnable action) {
+        javax.swing.JMenuItem item = new javax.swing.JMenuItem(label);
+        item.addActionListener(event -> action.run());
+        return new MenuGroup.Entry(MenuGroup.EDIT, item);
+    }
+
+    /** Name and members of a group in one dialog; {@code group} "" = a new one, with the selected profile ticked. */
+    private void editGroup(String group) {
+        List<AuthProfile> people = controller.authProfiles().stream()
+                .filter(profile -> !profile.anonymous() && (!controller.archived(profile) || !group.isEmpty() && profile.group().equalsIgnoreCase(group)))
+                .toList();
+        List<AuthProfile> members = group.isEmpty() ? selectedInUse().stream().flatMap(profile -> people.stream().filter(p -> p.id().equals(profile.id()))).toList()
+                : people.stream().filter(profile -> profile.group().equalsIgnoreCase(group)).toList();
+        JTextField name = new JTextField(group, 28);
+        JPanel content = new JPanel(new BorderLayout(0, 8));
+        dev.nquangit.corestra.ui.component.CheckList<AuthProfile>[] ticked = new dev.nquangit.corestra.ui.component.CheckList[1];
+        Runnable check = () -> FormDialogs.blockOk(content, AuthProfile.groupName(name.getText()).isEmpty() ? "Type a name, such as the company"
+                : group.isEmpty() && ticked[0].ticked().isEmpty() ? "Tick who is in the group" : null);
+        ticked[0] = new dev.nquangit.corestra.ui.component.CheckList<>(people, members, controller::label, changed -> check.run());
+        name.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+            @Override public void insertUpdate(javax.swing.event.DocumentEvent event) { check.run(); }
+            @Override public void removeUpdate(javax.swing.event.DocumentEvent event) { check.run(); }
+            @Override public void changedUpdate(javax.swing.event.DocumentEvent event) { check.run(); }
+        });
+        JPanel top = new JPanel(new BorderLayout(0, 6));
+        top.add(RecordDrawer.form("Group", name), BorderLayout.NORTH);
+        top.add(new WrappedText("Lists and popups show these users together under this name. It changes nothing in what is sent."), BorderLayout.CENTER);
+        content.add(top, BorderLayout.NORTH);
+        content.add(ticked[0], BorderLayout.CENTER);
+        FormDialogs.startAt(content, name);
+        check.run();
+        if (!FormDialogs.showForm(this, content, group.isEmpty() ? "New group" : "Edit group", "access.profileGroup", group.isEmpty() ? "Create" : "Save")) return;
+        try {
+            applyGroup(group, name.getText(), members, ticked[0].ticked());
+        } catch (IllegalArgumentException | IllegalStateException exception) {
+            showEditError(exception);
+        }
+        refresh();
+    }
+
+    /** Renames {@code group} (not for a new one, "") and makes {@code ticked} its members. */
+    void applyGroup(String group, String typed, List<AuthProfile> members, List<AuthProfile> ticked) {
+        if (!group.isEmpty()) {
+            controller.renameAuthProfileGroup(group, typed);
+            if (collapsed.remove(ProfileRows.groupKey(group))) {
+                collapsed.add(ProfileRows.groupKey(AuthProfile.groupName(typed)));
+                saveCollapsed();
+            }
+        }
+        controller.setAuthProfileGroup(ticked.stream().filter(profile -> !members.contains(profile) || group.isEmpty()).map(AuthProfile::id).toList(), typed);
+        controller.setAuthProfileGroup(members.stream().filter(profile -> !ticked.contains(profile)).map(AuthProfile::id).toList(), "");
     }
 
     private void saveCollapsed() {
@@ -417,7 +492,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
     private void openEditor(AuthProfile existing, String section) {
         AuthProfileFormPanel form = new AuthProfileFormPanel(controller.authProviderOptions(existing == null ? "" : existing.providerId()), existing == null
                 ? null
-                : AuthProfileFormModel.from(existing));
+                : AuthProfileFormModel.from(existing), controller.authProfileGroups());
         boolean[] jar = {existing != null && keepsCookies(existing)};
         RecordBase<AuthProfile> base = new RecordBase<>("Auth Profile", AuthProfile.class,
                 profile -> controller.authProfile(profile.id()).map(now -> withoutJar(now, jar[0])),
@@ -518,8 +593,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
     private static AuthProfile asProfile(AuthProfileFormModel m, String id) {
         if (m == null) return null;
         AuthProfile p = m.toAuthProfile(id.isEmpty() ? "new" : id);
-        return new AuthProfile(p.id(), p.name(), p.role(), p.providerId(), p.credentials(), new AuthState(m.variables(), m.headers(),
-                m.cookies(), m.expiresAtEpochMillis(), m.lastUpdatedAtEpochMillis()), p.enabled(), p.totpReuse());
+        return p.withState(new AuthState(m.variables(), m.headers(), m.cookies(), m.expiresAtEpochMillis(), m.lastUpdatedAtEpochMillis()));
     }
 
     private boolean keepsCookies(AuthProfile profile) {
@@ -543,7 +617,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
     private static List<Object> fingerprint(AuthProfileFormModel m) {
         if (m == null) return List.of("invalid");
         return List.of(m.name(), m.role(), m.providerId(), m.enabled(), m.credentials(), m.variables(), m.headers(),
-                m.cookies(), m.expiresAtEpochMillis(), m.lastUpdatedAtEpochMillis(), m.totpReuse());
+                m.cookies(), m.expiresAtEpochMillis(), m.lastUpdatedAtEpochMillis(), m.totpReuse(), m.group());
     }
 
     private static boolean sameState(AuthProfileFormModel a, AuthProfileFormModel b) {
@@ -731,7 +805,8 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
     private static boolean matches(AuthProfile profile, List<dev.nquangit.corestra.auth.AuthProvider> providers, String needle) {
         String provider = providers.stream().filter(p -> p.id().equals(profile.providerId())).map(p -> p.name()).findFirst()
                 .orElse(AuthProfile.MANUAL_PROVIDER_ID.equals(profile.providerId()) ? "Manual" : "Unknown provider");
-        return (profile.name() + "\n" + profile.role() + "\n" + provider).toLowerCase(java.util.Locale.ROOT).contains(needle);
+        String text = (profile.name() + "\n" + profile.role() + "\n" + profile.group() + "\n" + provider).toLowerCase(java.util.Locale.ROOT);
+        return text.contains(needle) || java.util.Arrays.stream(needle.split("\\s+")).allMatch(text::contains); // "globex maker"
     }
 
     /** Selects and shows the profile {@code id}, unfolding its group first. */
@@ -809,6 +884,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         private final JTextField name = new JTextField(28);
         private final JTextField role = new JTextField(28);
         private final JComboBox<AuthProviderOption> provider = new JComboBox<>();
+        final JComboBox<String> group = new JComboBox<>();
         final JCheckBox enabled = new dev.nquangit.corestra.ui.component.SwitchBox("Enabled", true);
         private final KeyValueTablePanel credentials;
         final TotpCredentialsPanel totpCredentials;
@@ -824,7 +900,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         private final List<Drawer.Section> sections;
         private final List<JComponent> pages = new ArrayList<>();
 
-        AuthProfileFormPanel(List<AuthProviderOption> providerOptions, AuthProfileFormModel model) {
+        AuthProfileFormPanel(List<AuthProviderOption> providerOptions, AuthProfileFormModel model, List<String> groups) {
             super(new BorderLayout());
             AuthProfileFormModel initial = model == null
                     ? new AuthProfileFormModel("New Auth Profile", "", true, java.util.Map.of(), java.util.Map.of(), java.util.Map.of())
@@ -832,6 +908,11 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
             enabled.setOpaque(false);
             name.setText(initial.name());
             role.setText(initial.role());
+            group.setEditable(true);
+            group.addItem("");
+            groups.forEach(group::addItem);
+            group.setSelectedItem(initial.group());
+            group.setToolTipText("Company or tenant this user belongs to: lists and popups show its users together. It changes nothing in what is sent");
             enabled.setSelected(initial.enabled());
             totpReuse.setSelectedItem(totpReuseLabel(initial.totpReuse()));
             totpReuse.setToolTipText(Tooltips.text("Wait when a server blocks an already-used code; allow reuse when it accepts "
@@ -851,7 +932,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
             provider.setToolTipText("The Auth Provider whose flows log this user in; Manual = values below only");
 
             JComponent general = RecordDrawer.page(Section.stack(Section.of("General", null,
-                    RecordDrawer.form("Name", name, "Role", role, "Provider", provider))), null);
+                    RecordDrawer.form("Name", name, "Role", role, "Group", group, "Provider", provider))), null);
             JComponent credentialsPage = RecordDrawer.page(new WrappedText("Per-user login inputs. Auth flows read them as "
                     + "credentials.username, credentials.password and similar keys."), credentials);
             JComponent totpPage = RecordDrawer.page(Section.stack(Section.of("Code reuse", null,
@@ -910,7 +991,9 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
                     cookies.values(),
                     expiresAtEpochMillis,
                     lastUpdatedAtEpochMillis,
-                    selectedTotpReuse());
+                    selectedTotpReuse(),
+                    // what stands in the field, also before Enter
+                    ((JTextField) group.getEditor().getEditorComponent()).getText());
         }
 
         private java.util.Map<String, String> withJar(java.util.Map<String, String> values) {

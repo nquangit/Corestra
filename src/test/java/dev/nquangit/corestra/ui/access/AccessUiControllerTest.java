@@ -132,7 +132,7 @@ class AccessUiControllerTest {
 
     @Test
     void authProfileFormUsesDrawerSections() throws Exception {
-        var form = new AuthProfilesPanel.AuthProfileFormPanel(List.of(AuthProviderOption.manual()), null);
+        var form = new AuthProfilesPanel.AuthProfileFormPanel(List.of(AuthProviderOption.manual()), null, List.of());
         assertEquals(List.of("General", "Credentials", "TOTP", "Auth variables", "Headers", "Cookies"),
                 form.sections().stream().map(dev.nquangit.corestra.ui.component.Drawer.Section::name).toList());
         assertEquals("New Auth Profile", form.toModel().name());
