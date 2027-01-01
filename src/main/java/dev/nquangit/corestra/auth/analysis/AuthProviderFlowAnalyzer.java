@@ -26,6 +26,11 @@ import dev.nquangit.corestra.flow.control.StepActionType;
 import dev.nquangit.corestra.flow.execution.FlowCookies;
 import dev.nquangit.corestra.flow.rule.ExtractRule;
 import dev.nquangit.corestra.flow.rule.InjectRule;
+import dev.nquangit.corestra.flow.rule.InjectValueTemplate;
+import dev.nquangit.corestra.http.transform.DynamicValues;
+import dev.nquangit.corestra.http.transform.PkceValues;
+import dev.nquangit.corestra.http.transform.ProfileValues;
+import dev.nquangit.corestra.http.transform.ValueTransformService;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -193,6 +198,76 @@ public final class AuthProviderFlowAnalyzer {
         if (!valid) {
             issues.add(new AuthProviderFlowIssue(Severity.ERROR, "Invalid keep-alive outcome rule",
                     "Use a supported rule type with a non-empty expression; status codes must be 100–599."));
+        }
+    }
+
+    /**
+     * The credentials a user of {@code provider} has to bring, without {@code credentials.}, in the order the flows read them
+     * (login, refresh, validate, keep-alive, each with the flows it triggers), then those of its session rules. Left out: what
+     * a flow has a default for or an extractor gives. A value captured in a request that no rule replaces cannot be seen here.
+     *
+     * @return key → whether it holds a TOTP secret
+     */
+    public static Map<String, Boolean> credentialInputs(AuthProvider provider, List<FlowDefinition> flows) {
+        LinkedHashMap<String, FlowDefinition> byId = new LinkedHashMap<>();
+        flows.forEach(flow -> byId.put(flow.id(), flow));
+        LinkedHashMap<String, Boolean> read = new LinkedHashMap<>();
+        LinkedHashSet<String> given = new LinkedHashSet<>();
+        provider.liveExtractRules().stream().filter(ExtractRule::enabled).forEach(rule -> given.add(canonicalOutputKey(rule.targetVariableName().strip())));
+        for (String id : List.of(provider.loginFlowId(), provider.refreshFlowId(), provider.validateFlowId(), provider.keepAlive().flowId())) {
+            readKeys(byId.get(id.strip()), Set.of(), byId, new LinkedHashSet<>(), read, given);
+        }
+        LinkedHashMap<String, Boolean> needed = new LinkedHashMap<>();
+        read.forEach((key, totp) -> {
+            boolean named = key.startsWith("credentials.");
+            // A name without a scope is the user's credential too, unless a flow extracts it.
+            if (!given.contains(key) && (named || !key.startsWith("auth.") && !hasNonAuthScope(key))) {
+                needed.merge(named ? key.substring("credentials.".length()) : key, totp, Boolean::logicalOr);
+            }
+        });
+        for (AuthInjectionRule rule : provider.injectionRules()) {
+            if (!rule.enabled()) continue;
+            LinkedHashMap<String, Boolean> ofRule = new LinkedHashMap<>();
+            addTemplate(rule.valueTemplate(), ofRule);
+            ofRule.forEach((key, totp) -> {
+                if (key.startsWith("credentials.")) needed.merge(key.substring("credentials.".length()), totp, Boolean::logicalOr);
+            });
+        }
+        needed.remove("");
+        return needed;
+    }
+
+    private static void readKeys(FlowDefinition stored, Set<String> inherited, Map<String, FlowDefinition> byId, Set<String> open,
+                                 Map<String, Boolean> read, Set<String> given) {
+        if (stored == null || !open.add(stored.id())) return;
+        FlowDefinition flow = dev.nquangit.corestra.flow.FlowStepEffective.materialize(stored);
+        LinkedHashSet<String> defaults = new LinkedHashSet<>(inherited);
+        flow.rules().defaultVariables().forEach((key, value) -> { if (value != null && !value.isBlank()) defaults.add(key); });
+        for (FlowStep step : flow.steps()) {
+            if (!step.enabled()) continue;
+            LinkedHashMap<String, Boolean> ofStep = new LinkedHashMap<>();
+            step.injectRules().stream().filter(InjectRule::enabled).forEach(rule -> {
+                boolean totp = ValueTransformService.sendTimeOnlyError(rule.transformChain()).isPresent();
+                rule.referencedVariableKeys().forEach(key -> ofStep.merge(key, totp, Boolean::logicalOr));
+                if (rule.valueSourceType() == InjectRule.ValueSourceType.TEMPLATE) addTemplate(rule.staticValue(), ofStep);
+                rule.transformChain().forEach(transform -> addTemplate(transform, ofStep));
+            });
+            if (step.targetRule() != null && step.targetRule().enabled()) {
+                step.targetRule().variableKeys().forEach(key -> ofStep.putIfAbsent(key, false));
+            }
+            ofStep.forEach((key, totp) -> { if (!defaults.contains(key)) read.merge(key, totp, Boolean::logicalOr); });
+            step.extractRules().stream().filter(ExtractRule::enabled).forEach(rule -> given.add(canonicalOutputKey(rule.targetVariableName().strip())));
+            FlowCookies.triggered(step).forEach(id -> readKeys(byId.get(id), defaults, byId, open, read, given));
+        }
+    }
+
+    private static void addTemplate(String template, Map<String, Boolean> keys) {
+        try {
+            InjectValueTemplate.variableKeys(template).stream().filter(key -> !DynamicValues.isRuntimeKey(key)
+                    && !PkceValues.isPkceKey(key) && !ProfileValues.isProfileKey(key)).forEach(key -> keys.putIfAbsent(key, false));
+            InjectValueTemplate.totpKeys(template).forEach(key -> keys.replace(key, true));
+        } catch (IllegalArgumentException malformed) {
+            // the provider's own check names it
         }
     }
 

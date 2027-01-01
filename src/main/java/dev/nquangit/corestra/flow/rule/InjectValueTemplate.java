@@ -31,6 +31,13 @@ public final class InjectValueTemplate {
         return List.copyOf(keys);
     }
 
+    /** The keys among {@link #variableKeys} that hold a TOTP secret: {@code {{totp:key}}} or {@code {{key|totp}}}. */
+    public static List<String> totpKeys(String template) {
+        return placeholders(template).stream()
+                .filter(placeholder -> placeholder.totp() || ValueTransformService.sendTimeOnlyError(placeholder.transforms()).isPresent())
+                .map(Placeholder::key).distinct().toList();
+    }
+
     /** Resolves every placeholder once; a missing value rejects the entire template. */
     public static String render(String template, Map<String, String> variables) {
         Objects.requireNonNull(variables, "variables");

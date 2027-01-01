@@ -121,6 +121,23 @@ final class KeyValueTablePanel extends JPanel {
         return values;
     }
 
+    /** Adds a row without a value, for a key the user has to fill in. */
+    void addBlank(String key) {
+        tableModel.addRow(new Object[]{key, ""});
+    }
+
+    /** Removes the row of {@code key} while it has no value; returns whether one went. */
+    boolean removeBlank(String key) {
+        AccessTables.commit(table);
+        for (int row = 0; row < tableModel.getRowCount(); row++) {
+            if (valueAt(row, 0).equals(key) && valueAt(row, 1).isBlank()) {
+                tableModel.removeRow(row);
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void setValues(Map<String, String> values) {
         tableModel.setRowCount(0);
         if (values != null) {
