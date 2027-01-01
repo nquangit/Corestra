@@ -202,6 +202,8 @@ password = bob-password
 deviceId = bob-device
 ```
 
+Khi chọn hoặc đổi **Provider**, Corestra tự thêm dòng trống cho mỗi credential mà provider đọc: flow login, refresh, validate, keep-alive (kể cả flow được chúng gọi qua If/Then) và rule inject của provider. Biến dùng để tạo mã TOTP vào trang **TOTP**. Dòng đã có giữ nguyên giá trị; đổi sang provider khác chỉ bỏ những dòng Corestra vừa thêm mà vẫn còn trống. Biến có giá trị mặc định trong flow không được thêm. Username/password còn nằm cứng trong request đã capture (chưa có Inject Rule) thì Corestra không biết: tạo Inject Rule đọc `credentials.<key>` trước.
+
 Không đặt token runtime vào Credentials. Credentials là đầu vào ổn định của login flow. Token/cookie do flow extract sẽ được Corestra lưu trong **Auth Variables** của đúng profile.
 
 Trong bảng Credentials, nhập key `username`, không phải `credentials.username`; prefix được runtime thêm khi đưa vào flow. Tương tự, Auth Variables dùng key `accessToken`, không phải `auth.accessToken`. Tên key phân biệt hoa/thường và phải khớp với Inject Rule của flow. Trường Role là nhãn phân loại của Corestra; nó không đổi quyền phía server và không thay việc chọn đúng credentials.
