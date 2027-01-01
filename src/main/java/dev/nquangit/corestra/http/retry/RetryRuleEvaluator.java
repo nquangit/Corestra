@@ -155,7 +155,7 @@ public final class RetryRuleEvaluator {
                 case RESPONSE_FULL_MESSAGE -> List.of(message.fullMessage());
                 case RESPONSE_JSON_PATH -> json().map(root -> JsonPathSelector.select(root, condition.selector())
                         .stream().map(JsonPathSelector::comparableText).toList()).orElse(List.of());
-                case BODY_LENGTH -> List.of(Integer.toString(message.body().length()));
+                case BODY_LENGTH -> List.of(Integer.toString(message.response().body().length()));
                 case REQUEST_METHOD -> List.of(message.requestMethod());
                 case REQUEST_PATH -> List.of(message.requestPath());
                 case REQUEST_HEADER -> message.requestHeader(condition.selector()).map(List::of).orElse(List.of());

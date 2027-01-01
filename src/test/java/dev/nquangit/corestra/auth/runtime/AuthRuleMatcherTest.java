@@ -118,4 +118,44 @@ class AuthRuleMatcherTest {
                 + "\"expression\":\"401\",\"expectedValue\":\"\"}", AuthFailureRule.class);
         assertEquals(AuthRuleOptions.LEGACY, old.options());
     }
+
+    /** Montoya hands a response over as one char per byte. */
+    @Test
+    void accentedTextMatchesAResponseReadAsBytes() {
+        String raw = "HTTP/1.1 200 OK\r\nX-Note: " + wire("Thất bại") + "\r\n\r\n" + wire("{\"msg\":\"Sai mật khẩu\",\"code\":7}");
+        assertTrue(match(List.of(rule("body", AuthRuleType.BODY, "", "sai mật KHẨU", CONTAINS, 0, false, true)), raw, Map.of()).isPresent());
+        assertTrue(match(List.of(rule("json", AuthRuleType.JSON_PATH, "msg", "Sai mật khẩu", EQUALS, 0, false, false)), raw, Map.of()).isPresent());
+        assertTrue(match(List.of(rule("filter", AuthRuleType.JSON_PATH, "$[?(@.msg=='Sai mật khẩu')].code", "7", EQUALS, 0, false, false)),
+                raw.replace("{", "[{").replace("}", "}]"), Map.of()).isPresent());
+        assertTrue(match(List.of(rule("header", AuthRuleType.HEADER, "X-Note", "Thất bại", EQUALS, 0, false, false)), raw, Map.of()).isPresent());
+        assertTrue(match(List.of(rule("full", AuthRuleType.FULL_RESPONSE, "", "Thất bại[\\s\\S]*mật khẩu", MATCHES_REGEX, 0, false, false)), raw, Map.of()).isPresent());
+        assertTrue(match(List.of(rule("variable", AuthRuleType.VARIABLE, "msg", "Sai mật khẩu", EQUALS, 0, false, false)), raw,
+                Map.of("auth.msg", wire("Sai mật khẩu"))).isPresent());
+    }
+
+    /** Many bodies, so that some of them hold a CR LF among their compressed bytes. */
+    @Test
+    void aCompressedBodyIsReadAlsoWhenItsBytesHoldALineBreak() throws Exception {
+        int lineBreaks = 0;
+        java.util.Random random = new java.util.Random(7);
+        for (int i = 0; i < 2000; i++) {
+            StringBuilder noise = new StringBuilder();
+            for (int n = 0; n < 200; n++) noise.append((char) ('a' + random.nextInt(26)));
+            String body = gzip("{\"noise\":\"" + noise + "\",\"msg\":\"Sai mật khẩu\"}");
+            if (body.contains("\r\n")) lineBreaks++;
+            assertTrue(match(List.of(rule("json", AuthRuleType.JSON_PATH, "msg", "Sai mật khẩu", EQUALS, 0, false, false)),
+                    "HTTP/1.1 200 OK\r\ncontent-encoding: gzip\r\n\r\n" + body, Map.of()).isPresent());
+        }
+        assertTrue(lineBreaks > 0);
+    }
+
+    private static String wire(String text) {
+        return new String(text.getBytes(java.nio.charset.StandardCharsets.UTF_8), java.nio.charset.StandardCharsets.ISO_8859_1);
+    }
+
+    private static String gzip(String text) throws java.io.IOException {
+        var out = new java.io.ByteArrayOutputStream();
+        try (var zip = new java.util.zip.GZIPOutputStream(out)) { zip.write(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)); }
+        return out.toString(java.nio.charset.StandardCharsets.ISO_8859_1);
+    }
 }
