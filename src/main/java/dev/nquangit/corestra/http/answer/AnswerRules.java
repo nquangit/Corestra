@@ -123,7 +123,7 @@ public final class AnswerRules {
         try { message = RetryMessage.parse(rawResponse, method(rawRequest), path(rawRequest)); }
         catch (IllegalArgumentException unreadable) { return Answer.byStatus(status); }
         boolean accepted = matches(rule.accepted(), message, status), refused = matches(rule.refused(), message, status);
-        String shown = shown(rule, status, message.response().body()), name = WHY + rule.id();
+        String shown = shown(rule, status, message.body()), name = WHY + rule.id();
         if (accepted != refused) return new Answer(accepted ? Answer.Meaning.ACCEPTED : Answer.Meaning.REFUSED, shown, name, false);
         if (accepted) return new Answer(Answer.Meaning.UNCLEAR, shown, name + " says both accepted and refused", false);
         // A rule about 200 answers takes nothing away from what a plain 403 or a login page says.

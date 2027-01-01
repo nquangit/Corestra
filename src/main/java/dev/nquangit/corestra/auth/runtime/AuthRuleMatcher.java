@@ -6,6 +6,7 @@ import dev.nquangit.corestra.auth.AuthRuleScope;
 import dev.nquangit.corestra.auth.AuthRuleType;
 import dev.nquangit.corestra.auth.AuthSuccessRule;
 import dev.nquangit.corestra.flow.control.StepConditionOperator;
+import dev.nquangit.corestra.http.WireText;
 import dev.nquangit.corestra.http.extract.HttpMessageSnapshot;
 import dev.nquangit.corestra.http.retry.RetryCondition;
 import dev.nquangit.corestra.http.retry.RetryConditionSource;
@@ -150,7 +151,7 @@ public final class AuthRuleMatcher {
         String key = name == null ? "" : name.strip();
         for (String candidate : List.of(key, "auth." + key, key.startsWith("auth.") ? key.substring(5) : key)) {
             String value = variables.get(candidate);
-            if (value != null) return List.of(value);
+            if (value != null) return List.of(WireText.readable(value));
         }
         return List.of();
     }

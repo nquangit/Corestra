@@ -1,5 +1,7 @@
 package dev.nquangit.corestra.http.extract;
 
+import dev.nquangit.corestra.http.WireText;
+
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -30,6 +32,21 @@ public final class ContentDecoding {
         } catch (IOException | RuntimeException alreadyDecoded) {
             return body; // Burp usually hands bodies over decoded; keep them when they are not compressed after all
         }
+    }
+
+    /**
+     * A raw message (one char per byte) with its body decompressed, still one char per byte. Call it before line ends are changed:
+     * compressed bytes may hold a CR LF.
+     */
+    public static String message(String raw) {
+        int crlf = raw.indexOf("\r\n\r\n"), lf = raw.indexOf("\n\n");
+        int start = crlf >= 0 && (lf < 0 || crlf < lf) ? crlf + 4 : lf >= 0 ? lf + 2 : raw.length();
+        for (String line : raw.substring(0, start).split("\r?\n")) {
+            if (!line.regionMatches(true, 0, "Content-Encoding:", 0, 17)) continue;
+            String body = raw.substring(start), decoded = text(body, line.substring(17));
+            return decoded.equals(body) ? raw : raw.substring(0, start) + WireText.of(decoded);
+        }
+        return raw;
     }
 
     private static boolean zlibHeader(byte[] bytes) {

@@ -3,6 +3,8 @@ package dev.nquangit.corestra.flow.control;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
+import dev.nquangit.corestra.http.WireText;
+import dev.nquangit.corestra.http.extract.ContentDecoding;
 import dev.nquangit.corestra.http.json.JsonPathSelector;
 import dev.nquangit.corestra.flow.execution.ExecutionContext;
 import dev.nquangit.corestra.flow.execution.StepExecutionRecord;
@@ -194,9 +196,9 @@ public final class StepConditionEvaluator {
             }
             case VARIABLE -> Optional.ofNullable(context.variables().get(condition.selector()));
             case RESPONSE_FULL_MESSAGE -> record.receivedResponse() == null || record.receivedResponse().isEmpty()
-                    ? Optional.empty() : Optional.of(record.receivedResponse());
+                    ? Optional.empty() : Optional.of(ContentDecoding.message(record.receivedResponse()));
             case REQUEST_FULL_MESSAGE -> record.renderedRequest() == null || record.renderedRequest().isEmpty()
-                    ? Optional.empty() : Optional.of(record.renderedRequest());
+                    ? Optional.empty() : Optional.of(ContentDecoding.message(record.renderedRequest()));
         };
     }
 
@@ -223,7 +225,9 @@ public final class StepConditionEvaluator {
         if (expected == null) {
             return false;
         }
-        String actualValue = actual.get();
+        // messages and captured values hold one char per byte, a typed value holds characters
+        String actualValue = WireText.readable(actual.get());
+        expected = WireText.readable(expected);
         return switch (operator) {
             case EQUALS -> normalize(actualValue, condition).equals(normalize(expected, condition));
             case NOT_EQUALS -> !normalize(actualValue, condition).equals(normalize(expected, condition));
@@ -342,7 +346,7 @@ public final class StepConditionEvaluator {
 
     private record MessageParts(String firstLine, List<String> headers, String body) {
         private static MessageParts parse(String raw) {
-            String safe = raw == null ? "" : raw;
+            String safe = raw == null ? "" : ContentDecoding.message(raw);
             String normalized = safe.replace("\r\n", "\n");
             int split = normalized.indexOf("\n\n");
             String head = split >= 0 ? normalized.substring(0, split) : normalized;
@@ -355,7 +359,7 @@ public final class StepConditionEvaluator {
                     headers.add(lines[i]);
                 }
             }
-            return new MessageParts(first, List.copyOf(headers), body);
+            return new MessageParts(first, List.copyOf(headers), WireText.readable(body));
         }
 
         private Optional<String> header(String name) {

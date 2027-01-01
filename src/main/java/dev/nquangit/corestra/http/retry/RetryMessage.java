@@ -1,6 +1,8 @@
 package dev.nquangit.corestra.http.retry;
 
 import dev.nquangit.corestra.flow.rule.ExtractRule;
+import dev.nquangit.corestra.http.WireText;
+import dev.nquangit.corestra.http.extract.ContentDecoding;
 import dev.nquangit.corestra.http.extract.HttpMessageSnapshot;
 
 import java.util.ArrayList;
@@ -39,7 +41,7 @@ public record RetryMessage(HttpMessageSnapshot response, int status, String requ
      * @throws IllegalArgumentException when the status line is missing or malformed
      */
     public static RetryMessage parse(String rawResponse, String requestMethod, String requestPath) {
-        String raw = rawResponse == null ? "" : rawResponse.replace("\r\n", "\n");
+        String raw = rawResponse == null ? "" : ContentDecoding.message(rawResponse).replace("\r\n", "\n");
         int split = raw.indexOf("\n\n");
         String head = split < 0 ? raw : raw.substring(0, split);
         String body = split < 0 ? "" : raw.substring(split + 2);
@@ -61,19 +63,19 @@ public record RetryMessage(HttpMessageSnapshot response, int status, String requ
                 List.of());
     }
 
-    /** Returns the response body. */
+    /** Returns the response body as a reader sees it: decompressed, with real characters; {@link #response()} keeps the bytes. */
     public String body() {
-        return response.body();
+        return WireText.readable(ContentDecoding.text(response.body(), responseHeader("Content-Encoding").orElse("")));
     }
 
     /** Returns status line and headers. */
     public String headerBlock() {
-        return response.regexInput(ExtractRule.RegexSource.HEADERS);
+        return WireText.readable(response.regexInput(ExtractRule.RegexSource.HEADERS));
     }
 
     /** Returns status line, headers, blank line and body. */
     public String fullMessage() {
-        return response.regexInput(ExtractRule.RegexSource.FULL_MESSAGE);
+        return headerBlock() + "\r\n\r\n" + body();
     }
 
     /** Returns the first response header value with the given name, ignoring case. */
@@ -91,7 +93,7 @@ public record RetryMessage(HttpMessageSnapshot response, int status, String requ
         for (String line : lines) {
             int colon = line.indexOf(':');
             if (colon > 0 && line.substring(0, colon).strip().equalsIgnoreCase(name.strip())) {
-                return Optional.of(line.substring(colon + 1).strip());
+                return Optional.of(WireText.readable(line.substring(colon + 1).strip()));
             }
         }
         return Optional.empty();
