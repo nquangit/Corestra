@@ -33,6 +33,15 @@ CSRF/XSRF được giữ). Vẫn chạy khi provider bị tắt.
   không chọn sẵn chúng: muốn test Anonymous thì chọn thêm. Muốn bỏ auth khỏi traffic của profile khác thì **⇄ bind** profile đó sang Anonymous.
 - **Read-only**: không sửa, xoá riêng, nhân bản hay thêm credential; Clear all bỏ qua nó.
 
+### Nhóm user theo công ty
+
+Trường **Group** (không bắt buộc) trong form, hoặc chuột phải → **New group…**, gom user theo công ty. Ví dụ app ngân hàng có khách cá nhân và hai doanh nghiệp: đặt `maker`, `checker` vào `ACME Corp`, cặp khác vào `GLOBEX Ltd`, tài khoản của bạn vào `Personal`.
+
+- Auth Profiles và view **Credentials** xếp user theo nhóm; ai chưa có nhóm vẫn nằm dưới Auth Provider của mình. Chuột phải tiêu đề → **Edit group…** đổi tên nhóm hoặc thêm/bớt người.
+- Session Handler và view **Sessions** giữ nguyên thứ tự ưu tiên, chỉ thêm tiêu đề nhóm; một nhóm nằm rải rác có nhiều tiêu đề. **Bring ACME Corp together…** gom lại và hỏi trước, vì thứ tự quyết định session nào nhận request.
+- Các popup (`Ctrl+Alt+O`, `Ctrl+Alt+Q`, `Ctrl+Alt+S`, mục **Any profile** của `Ctrl+Alt+V`) có tiêu đề nhóm; chỗ chọn user khác ghi `maker · GLOBEX Ltd`.
+- Nhóm chỉ để nhìn cho khỏi nhầm, **không đổi gì trong request hay verdict**. Hai user trùng tên ở hai nhóm vẫn dùng chung chữ `{{profile.maker…}}`, nên Corestra dừng request đó: muốn dùng biến này thì đặt tên khác nhau. Session profile của user thứ hai tên `maker GLOBEX Ltd`, và `X-Corestra-User` dùng đúng tên đó.
+
 ### Archive: cất Auth Provider / Auth Profile không còn dùng
 
 Chuột phải một provider hoặc profile > **Archive** để cất đi mà không xoá. Credential, token, flow và mọi công tắc giữ
