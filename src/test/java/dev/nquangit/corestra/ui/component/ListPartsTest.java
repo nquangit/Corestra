@@ -58,6 +58,10 @@ class ListPartsTest {
         space(rows, 2);
         assertEquals(List.of(), list.ticked());
 
+        assertEquals("maker #2", dev.nquangit.corestra.util.Groups.below("maker", "ACME", "maker · ACME #2"));
+        assertEquals("maker · ACME", dev.nquangit.corestra.util.Groups.below("maker · ACME", "ACME", "maker · ACME"), "its own name stays whole");
+        assertEquals("x · Admin", dev.nquangit.corestra.util.Groups.below("x · Admin", "A", "x · Admin · A"));
+
         list.filter().setText("globex");
         assertEquals(List.of("GLOBEX", "maker", "checker"), texts(rows), "the filter finds the company too");
         list.filter().setText("maker");

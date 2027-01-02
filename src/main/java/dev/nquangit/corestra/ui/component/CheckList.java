@@ -44,7 +44,7 @@ public final class CheckList<T> extends JPanel {
             int row = locationToIndex(event.getPoint());
             if (row < 0) return null;
             String text = text(shown.get(row));
-            return getFontMetrics(getFont()).stringWidth(text) + 40 + indent(shown.get(row)) > getWidth() ? Tooltips.text(text) : null;
+            return getFontMetrics(shown.get(row) instanceof Heading ? getFont().deriveFont(Font.BOLD) : getFont()).stringWidth(text) + 40 + indent(shown.get(row)) > getWidth() ? Tooltips.text(text) : null;
         }
     };
     private final JCheckBox all = new JCheckBox();
@@ -63,7 +63,7 @@ public final class CheckList<T> extends JPanel {
     /** With the {@code group} (company) of each item, "" = none: headings appear once an item has one. */
     public CheckList(List<T> items, Collection<T> ticked, Function<T, String> label, Function<T, String> group, Consumer<List<T>> changed) {
         super(new BorderLayout());
-        this.items = Groups.ordered(items, group);
+        this.items = List.copyOf(items);
         this.group = group;
         grouped = Groups.used(items, group);
         this.label = label;
@@ -111,7 +111,7 @@ public final class CheckList<T> extends JPanel {
         list.setVisibleRowCount(Math.min(8, shown.size()));
     }
 
-    /** The ticked items, in list order. */
+    /** The ticked items, in the order given, whatever the groups. */
     public List<T> ticked() {
         return items.stream().filter(ticked::contains).toList();
     }
@@ -124,7 +124,7 @@ public final class CheckList<T> extends JPanel {
         shown.clear();
         List<Object> rows = new java.util.ArrayList<>();
         Heading<T> heading = null;
-        for (T item : items) {
+        for (T item : Groups.ordered(items, group)) {
             String name = grouped ? Groups.heading(group.apply(item)) : "";
             if (!(label.apply(item) + "\n" + name).toLowerCase(java.util.Locale.ROOT).contains(text)) continue;
             if (grouped && (heading == null || !heading.name().equalsIgnoreCase(name))) rows.add(heading = new Heading<>(name, new java.util.ArrayList<>()));

@@ -1,6 +1,5 @@
 package dev.nquangit.corestra.ui.access;
 
-import dev.nquangit.corestra.util.Groups;
 import dev.nquangit.corestra.auth.AuthProfile;
 import dev.nquangit.corestra.auth.AuthProvider;
 import dev.nquangit.corestra.auth.AuthState;
@@ -311,15 +310,14 @@ public final class AccessUiController {
         return repository.authProfiles();
     }
 
-    /** Auth Profiles a picker offers, group by group: without the archived ones (archived themselves or with their Auth Provider). */
+    /** Auth Profiles a picker offers: without the archived ones (archived themselves or with their Auth Provider). */
     public List<AuthProfile> activeAuthProfiles() {
-        return Groups.ordered(repository.authProfiles().stream().filter(profile -> !archived(profile)).toList(), AuthProfile::group);
+        return repository.authProfiles().stream().filter(profile -> !archived(profile)).toList();
     }
 
     /** {@link #activeAuthProfiles}, plus the archived {@code selectedId} a form already uses. */
     public List<AuthProfile> activeAuthProfiles(String selectedId) {
-        return Groups.ordered(repository.authProfiles().stream()
-                .filter(profile -> !archived(profile) || profile.id().equals(selectedId)).toList(), AuthProfile::group);
+        return repository.authProfiles().stream().filter(profile -> !archived(profile) || profile.id().equals(selectedId)).toList();
     }
 
     /** Whether the profile, or its Auth Provider, is archived. */

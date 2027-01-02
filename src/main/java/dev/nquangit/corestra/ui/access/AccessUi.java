@@ -1,6 +1,5 @@
 package dev.nquangit.corestra.ui.access;
 
-import dev.nquangit.corestra.util.Groups;
 import dev.nquangit.corestra.ui.component.NumberField;
 import dev.nquangit.corestra.util.UniqueLabels;
 
@@ -203,13 +202,13 @@ final class AccessUi {
     /** Auth Profiles in use, plus the archived ones a form already refers to ({@code selected} ids). */
     static List<Option> authProfileOptions(AccessUiController controller, String... selected) {
         List<String> keep = java.util.Arrays.asList(selected);
-        return options(AuthProfile.anonymousLast(Groups.ordered(controller.authProfiles(), AuthProfile::group)).stream()
+        return options(AuthProfile.anonymousLast(controller.authProfiles()).stream()
                 .filter(profile -> !controller.archived(profile) || keep.contains(profile.id())).toList(),
                 AuthProfile::id, controller::label);
     }
 
     static List<Option> dataProfileOptions(AccessUiController controller) {
-        return options(Groups.ordered(controller.dataProfiles(), controller::group), DataProfile::id, controller::label);
+        return options(controller.dataProfiles(), DataProfile::id, controller::label);
     }
 
     static List<Option> evaluationProfileOptions(AccessUiController controller) {

@@ -1228,18 +1228,16 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
             List<AccessUi.Option> all = AccessUi.templateOptions(controller);
             templates = new CheckList<>(all, all, AccessUi.Option::label, ticked -> picked.run());
             all = AccessUi.dataProfileOptions(controller);
-            Map<String, String> owners = new java.util.HashMap<>(); // the group of who owns the data
-            controller.dataProfiles().forEach(data -> owners.put(data.id(), controller.group(data)));
-            dataProfiles = new CheckList<>(all, all, option -> Groups.below(option.label(), owners.getOrDefault(option.id(), "")),
-                    option -> owners.getOrDefault(option.id(), ""), ticked -> picked.run());
+            dataProfiles = new CheckList<>(all, all, option -> controller.dataProfile(option.id())
+                    .map(data -> Groups.below(data.name(), controller.group(data), option.label())).orElse(option.label()),
+                    option -> controller.dataProfile(option.id()).map(controller::group).orElse(""), ticked -> picked.run());
             Set<String> anonymous = controller.authProfiles().stream().filter(AuthProfile::anonymous)
                     .map(AuthProfile::id).collect(java.util.stream.Collectors.toSet());
-            Map<String, String> groups = new java.util.HashMap<>();
-            controller.authProfiles().forEach(profile -> groups.put(profile.id(), profile.group()));
             all = AccessUi.authProfileOptions(controller);
             authProfiles = new CheckList<>(all, all.stream().filter(option -> !anonymous.contains(option.id())).toList(), // Anonymous ones only when picked
-                    option -> Groups.below(option.label(), groups.getOrDefault(option.id(), "")),
-                    option -> groups.getOrDefault(option.id(), ""), ticked -> picked.run());
+                    option -> controller.authProfile(option.id())
+                    .map(profile -> Groups.below(profile.name(), profile.group(), option.label())).orElse(option.label()),
+                    option -> controller.authProfile(option.id()).map(AuthProfile::group).orElse(""), ticked -> picked.run());
 
             JPanel expected = AccessUi.grid(4,
                     "Admin", adminExpected, "Role escalation", roleEscalationExpected,

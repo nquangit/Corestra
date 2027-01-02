@@ -37,8 +37,8 @@ final class LaneBar extends JPanel {
     private static final int[][] PALETTE = {
             {0x2563EB, 0x60A5FA}, {0xD97706, 0xFBBF24}, {0x7C3AED, 0xA78BFA}, {0x0D9488, 0x2DD4BF},
             {0xDB2777, 0xF472B6}, {0x92400E, 0xD6A06B}, {0x475569, 0x94A3B8}, {0x4D7C0F, 0xA3E635}};
-    static final int NAME_WIDTH = 190, // with its company: "maker · GLOBEX Ltd"
-             SESSION_WIDTH = 120;
+    static final int NAME_WIDTH = 150, // with its company: "maker · GLOBEX Ltd"
+            SESSION_WIDTH = 120;
 
     static Color color(int index) {
         int[] c = PALETTE[Math.floorMod(index, PALETTE.length)];

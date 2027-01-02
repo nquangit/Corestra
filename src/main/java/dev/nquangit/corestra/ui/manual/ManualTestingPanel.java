@@ -91,7 +91,12 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     private final LaneBar laneBar = new LaneBar(new LaneActions());
     /** Which actors a run uses; shown only with two or more actors. Index 0 = all one by one, 1 = all in parallel, 2 = selected only. */
     private final JComboBox<String> runMode = new JComboBox<>(new String[]{"All actors · one by one", "All actors · in parallel", "Selected actor only"});
-    private final JComboBox<LaneItem> responseLane = new JComboBox<>();
+    private final JComboBox<LaneItem> responseLane = new JComboBox<>() { // a long company must not push the response bar away
+        @Override public Dimension getPreferredSize() {
+            Dimension size = super.getPreferredSize(); size.width = Math.min(size.width, 16 * getFontMetrics(getFont()).charWidth('m')); return size;
+        }
+        @Override public String getToolTipText() { return Tooltips.text((getSelectedItem() == null ? "" : getSelectedItem() + "\n") + "Whose response to show; follows the selected actor chip"); }
+    };
     private final JPanel responseLaneRow = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 1));
     private final JLabel laneSummary = new JLabel(" ");
     private final JButton copyVariables;
@@ -234,8 +239,8 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     String watchLaneKey(String runId) { var key = runLanes.get(runId); return key == null ? runId : key.laneId(); }
     /** Lane name for a lane id (displayed flow first); null when unknown. EDT. */
     private String laneName(String laneId) {
-        if (displayedFlow != null) { var lane = lane(displayedFlow, laneId); if (lane.isPresent()) return lane.get().name(); }
-        for (var flow : controller.flows()) { var lane = lane(flow.id(), laneId); if (lane.isPresent()) return lane.get().name(); }
+        if (displayedFlow != null) { var lane = lane(displayedFlow, laneId); if (lane.isPresent()) return shown(lane.get()).name(); }
+        for (var flow : controller.flows()) { var lane = lane(flow.id(), laneId); if (lane.isPresent()) return shown(lane.get()).name(); }
         return null;
     }
 
@@ -311,7 +316,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         JPanel requestView = new JPanel(new BorderLayout()); requestView.add(leftCards, BorderLayout.CENTER); requestView.add(leftHeader, BorderLayout.NORTH);
         JPanel responseView = new JPanel(new BorderLayout()); responseView.add(rightCards, BorderLayout.CENTER);
         responseLane.setName("manualResponseLane");
-        responseLane.setToolTipText("Whose response to show; follows the selected actor chip");
+        responseLane.setToolTipText("");
         responseLane.setRenderer(new DefaultListCellRenderer() {
             @Override public Component getListCellRendererComponent(JList<?> list, Object value, int index, boolean selected, boolean focus) {
                 super.getListCellRendererComponent(list, value, index, selected, focus);
@@ -1142,7 +1147,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         var all = lanes(flow.id());
         var chosen = all.size() > 1 && runMode.getSelectedIndex() != 2 ? all : List.of(selectedLane(flow.id()));
         boolean multi = chosen.size() > 1;
-        if (multi) ManualLane.validate(chosen, sessions.bindings()); // binds may have changed since the lanes were saved
+        if (multi) ManualLane.validate(chosen.stream().map(this::shown).toList(), sessions.bindings()); // binds may have changed since the lanes were saved
         followLogins();
         List<ManualLaneRunner.Lane> inputs = new ArrayList<>();
         Map<String, String> names = new HashMap<>();
@@ -1475,9 +1480,14 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         removeHierarchyListener(shownAgain);
         super.removeNotify();
     }
+    private List<String> namesOnScreen = List.of();
     /** Groups are edited on another tab: the actors take the new company names when this one comes back. */
     private final java.awt.event.HierarchyListener shownAgain = e -> {
-        if ((e.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0 && isShowing() && !closed && !running) { refreshLanes(); showProgress(); }
+        if ((e.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0 && isShowing() && !closed && !running && displayedFlow != null
+                && !lanes(displayedFlow).stream().map(lane -> shown(lane).name()).toList().equals(namesOnScreen)) {
+            try { refreshLanes(); } catch (IllegalArgumentException unfinished) { } // a variable row still being typed: the names are on, Compare waits
+            showProgress();
+        }
     };
     private final java.util.concurrent.atomic.AtomicBoolean followQueued = new java.util.concurrent.atomic.AtomicBoolean();
     /** Profile values still as loaded follow the profile; edited, swapped or removed ones stay as they are. */
@@ -1771,6 +1781,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         boolean was = refreshing; refreshing = true;
         try {
             var lanes = displayedFlow == null ? List.<ManualLane>of() : lanes(displayedFlow).stream().map(this::shown).toList();
+            namesOnScreen = lanes.stream().map(ManualLane::name).toList();
             laneBar.setLanes(lanes, displayedLane, this::chipSession, this::laneDescription);
             boolean multi = lanes.size() > 1;
             runMode.setVisible(multi); applyRange(); responseLaneRow.setVisible(multi); copyVariables.setVisible(multi);
@@ -1814,7 +1825,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         String data = lane.dataProfileId().isEmpty() ? "none" : datas.stream().filter(d -> d.id().equals(lane.dataProfileId()))
                 .findFirst().map(access::label).orElse("(missing)");
         String session = lane.sessionMode() == ManualRunOptions.Mode.NONE ? "—" : sessionLabel(lane);
-        return lane.name() + " · Auth " + auth + " · Data " + data + " · Session " + session + (lane.stripIdentity() ? " · captured identity stripped" : "");
+        return lane.name() + (auth.equals(lane.name()) ? "" : " · Auth " + auth) + " · Data " + data + " · Session " + session + (lane.stripIdentity() ? " · captured identity stripped" : "");
     }
     private String laneDescription(ManualLane lane) {
         var auths = access.authProfiles(); var datas = access.dataProfiles();
@@ -1854,8 +1865,9 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         rows.add(new ChooserPopup.Option("Actor without Auth Profile", "", false, true, adding(null, placeholder)));
         return rows;
     }
-    private Runnable adding(AuthProfile auth, boolean placeholder) { return menuItem("", () -> addActor(auth, placeholder))::doClick; }
-    /** The actor as the screen names it, with the company of its user as it is now: "maker · GLOBEX Ltd". Never stored. */
+    private Runnable adding(AuthProfile auth, boolean placeholder) { return guarded(() -> addActor(auth, placeholder)); }
+    /** The actor as the screen names it, with the company of its user as it is now: "maker · GLOBEX Ltd". Never stored with the actor; only a promoted
+     *  Matrix row keeps it in its name, which is text written once. */
     private ManualLane shown(ManualLane lane) {
         return lane.authProfileId().isEmpty() ? lane : access.authProfile(lane.authProfileId())
                 .map(auth -> lane.withName(AuthProfile.label(lane.name(), auth.group()))).orElse(lane);
@@ -1878,7 +1890,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         // The Auth Profile's name, else the lowest unused "A<n>", so removals never produce duplicates.
         String name;
         if (auth != null) name = names.contains(auth.label()) ? dev.nquangit.corestra.util.Duplicates.copyName(auth.name(), lanes(displayedFlow).stream().map(ManualLane::name).toList()) : auth.name();
-        else { int n = 1; while (names.contains("A" + n)) n++; name = "A" + n; }
+        else { var stored = lanes(displayedFlow).stream().map(ManualLane::name).toList(); int n = 1; while (stored.contains("A" + n)) n++; name = "A" + n; }
         Boolean session = auth == null ? Boolean.TRUE : linkedSessionReady(auth);
         if (session == null) return;
         var lane = ManualLane.forAuthProfile(name, auth == null ? "" : auth.id(), "", sessions.profiles());
@@ -1929,7 +1941,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     }
     /** Copies the displayed actor's variables to the others for one send; {@link #returnVariables} takes them back. */
     private void lendVariables(List<ManualLane> lanes) {
-        var flowId = displayedFlow; var from = selectedLane(flowId).name();
+        var flowId = displayedFlow; var from = shown(selectedLane(flowId)).name();
         Map<LaneKey, Map<String, String>> own = new LinkedHashMap<>();
         for (var lane : lanes) if (!lane.id().equals(displayedLane)) {
             var key = new LaneKey(flowId, lane.id());
@@ -1982,7 +1994,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         if (replaceFirst) next.removeFirst();
         next.add(index, lane);
         String note = lane.stripIdentity() ? " It strips the captured identity (no session of its own)." : "";
-        try { ManualLane.validate(next); }
+        try { ManualLane.validate(next.stream().map(this::shown).toList()); }
         catch (IllegalArgumentException conflict) {
             // No session of its own: strip the captured cookies/headers, or it would silently send as the capturer.
             lane = new ManualLane(lane.id(), lane.name(), lane.authProfileId(), lane.dataProfileId(), ManualRunOptions.Mode.NONE, "", true);

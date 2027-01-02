@@ -600,7 +600,7 @@ public final class CorestraBootstrap {
         registry.registerCloseable(watchPanel);
         watchPanel.setIgnoredEverywhere(ignoredEverywhere);
         watchPanel.setAccounts(() -> dev.nquangit.corestra.auth.AuthProfile.anonymousLast(accessRepository.authProfiles()).stream()
-                .map(profile -> new WatchPanel.Account(profile.id(), profile.label(), accessUiController.archived(profile), profile.group())).toList());
+                .map(profile -> new WatchPanel.Account(profile.id(), profile.name(), accessUiController.archived(profile), profile.group())).toList());
         // Manual Testing is built earlier; its transport late-binds the Watch hook (off until the user enables it).
         var manualWatch = new dev.nquangit.corestra.manual.ManualWatchHook(watchRepository::load, watchEngine, extractionService);
         manualWatch.setProbeContexts(watchProbeContexts);

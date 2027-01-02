@@ -144,8 +144,8 @@ class WatchPanelTest {
         repository.save(List.of(WatchConfigFixtures.fullWatch("w1").withActors(List.of())));
         onEdt(() -> {
             WatchPanel panel = new WatchPanel(repository, null, null);
-            panel.setAccounts(() -> List.of(new WatchPanel.Account("g", "maker · GLOBEX", false, "GLOBEX"),
-                    new WatchPanel.Account("a", "maker · ACME", false, "ACME"), new WatchPanel.Account("n", "walk-in")));
+            panel.setAccounts(() -> List.of(new WatchPanel.Account("g", "maker", false, "GLOBEX"),
+                    new WatchPanel.Account("a", "maker", false, "ACME"), new WatchPanel.Account("n", "walk-in")));
             panel.selectWatch("w1");
             List<String> names = findAll(panel, javax.swing.JComponent.class).stream()
                     .map(c -> c instanceof javax.swing.JCheckBox b ? b.getText() : c instanceof javax.swing.JLabel l ? l.getText() : null)

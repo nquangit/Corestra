@@ -36,7 +36,7 @@ class DataProfilesPanelTest {
         }
         repository.saveDataProfile(new DataProfile("free", "Shared", "", Map.of(), true));
         AccessUiController controller = new AccessUiController(repository);
-        assertEquals(List.of("Accounts · ACME", "Accounts · GLOBEX", "Shared"),
+        assertEquals(List.of("Accounts · GLOBEX", "Accounts · ACME", "Shared"),
                 AccessUi.dataProfileOptions(controller).stream().map(AccessUi.Option::label).toList());
         SwingUtilities.invokeAndWait(() -> {
             javax.swing.JTable table = find(new DataProfilesPanel(controller));
