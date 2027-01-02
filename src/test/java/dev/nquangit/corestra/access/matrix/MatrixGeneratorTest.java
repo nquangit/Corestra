@@ -201,6 +201,45 @@ class MatrixGeneratorTest {
     }
 
     @Test
+    void makerAndCheckerOfDifferentGroupsWithoutTenantAreNamedButKeepTheirExpectedResult() {
+        MatrixGenerationResult result = groups("ACME Corp", "GLOBEX Ltd", Map.of(), Map.of("tenantId", "t-2"));
+        assertExpected(result, "checker", ExpectedResult.REVIEW);
+        assertEquals(1, result.warnings().size());
+        String warning = result.warnings().get(0);
+        assertTrue(warning.startsWith("1 row pairs") && warning.contains("fill tenantId in Data Profile \"Orders\" and"), warning);
+        assertTrue(result.rows().stream().anyMatch(row -> row.name().contains("Other-group checker approval")));
+        assertTrue(result.generatedRows().stream().anyMatch(row -> row.generationReason().contains("(ACME Corp, GLOBEX Ltd)")));
+
+        warning = groups("ACME Corp", "GLOBEX Ltd", Map.of("tenantId", "t-1"), Map.of()).warnings().get(0);
+        assertTrue(warning.contains("in an enabled Data Profile of \"Checker · GLOBEX Ltd\" and"), warning);
+    }
+
+    @Test
+    void makerAndCheckerAreNotWarnedAboutWhenNothingIsUnclear() {
+        assertEquals(List.of(), groups("ACME Corp", "acme corp", Map.of(), Map.of()).warnings());
+        assertEquals(List.of(), groups("ACME Corp", "", Map.of(), Map.of()).warnings());
+        MatrixGenerationResult known = groups("ACME Corp", "GLOBEX Ltd", Map.of("tenantId", "t-1"), Map.of("tenantId", "t-2"));
+        assertEquals(List.of(), known.warnings());
+        assertExpected(known, "checker", ExpectedResult.DENY);
+    }
+
+    private static MatrixGenerationResult groups(
+            String makerGroup, String checkerGroup, Map<String, String> order, Map<String, String> checkerData) {
+        AccessWorkspace workspace = AccessWorkspace.builder()
+                .authProfile(AuthProfile.manual("maker", "Maker", "MAKER").withGroup(makerGroup))
+                .authProfile(AuthProfile.manual("checker", "Checker", "CHECKER").withGroup(checkerGroup))
+                .dataProfile(DataProfile.enabled("orders", "Orders", "maker", order))
+                .dataProfile(DataProfile.enabled("checker-data", "Checker data", "checker", checkerData))
+                .template(template("template-1", "/orders/{{data.accountId}}"))
+                .build();
+        return generator().generate(new MatrixGenerationRequest(
+                MatrixGenerationStrategy.MAKER_CHECKER, Set.of("template-1"), Set.of("orders"), Set.of("maker", "checker"),
+                "tenantId", "branchId", "MAKER", "CHECKER", "ADMIN",
+                ExpectedResult.REVIEW, ExpectedResult.DENY, ExpectedResult.DENY, ExpectedResult.DENY, ExpectedResult.DENY,
+                ExpectedResult.REVIEW, ExpectedResult.REVIEW, true, false, false, false, false, false), workspace);
+    }
+
+    @Test
     void crossTenantUsesTenantMetadataAndReportsMissingMetadataSkips() {
         MatrixGenerator generator = generator();
         MatrixGenerationRequest request = advancedRequest(

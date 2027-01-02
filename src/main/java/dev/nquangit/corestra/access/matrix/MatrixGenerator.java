@@ -17,11 +17,14 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Generates suggested access matrix rows from existing auth profiles, data profiles, and templates.
  */
 public final class MatrixGenerator {
+    private static final int MAX_NAMED = 4;
+    private static final String ORDINARY_APPROVAL = "Checker approval";
     private final AccessIdGenerator idGenerator;
     private final RoleClassifier roleClassifier = new RoleClassifier();
 
@@ -259,6 +262,8 @@ public final class MatrixGenerator {
         if (checkers.isEmpty()) {
             warnings.add("MAKER_CHECKER found no enabled auth profile with checker role " + request.checkerRole() + ".");
         }
+        int otherGroup = 0;
+        Set<String> withoutTenant = new LinkedHashSet<>();
         for (AccessRequestTemplate template : templates) {
             for (DataProfile dataProfile : dataProfiles) {
                 AuthProfile owner = authById(authProfiles, dataProfile.ownerAuthProfileId());
@@ -283,11 +288,17 @@ public final class MatrixGenerator {
                         continue;
                     }
                     ExpectedChoice choice = makerCheckerExpected(request, dataProfile, checker, allDataProfiles);
-                    state.add(row(template, checker, dataProfile, choice.expected(), request.generatedRowsEnabled(),
-                                    choice.name()),
+                    List<String> missing = missingTenant(request, dataProfile, owner, checker, allDataProfiles, choice);
+                    boolean added = state.add(row(template, checker, dataProfile, choice.expected(),
+                                    request.generatedRowsEnabled(), missing.isEmpty() ? choice.name() : "Other-group checker approval"),
                             MatrixGenerationStrategy.MAKER_CHECKER,
-                            choice.reason(),
+                            missing.isEmpty() ? choice.reason() : "Groups differ (" + owner.group() + ", "
+                                    + checker.group() + ") but the tenant is not known: counted as an ordinary approval",
                             choice.confidence());
+                    if (added && !missing.isEmpty()) {
+                        otherGroup++;
+                        withoutTenant.addAll(missing);
+                    }
                 }
                 for (AuthProfile admin : admins) {
                     if (admin.id().equals(owner.id())) {
@@ -300,6 +311,15 @@ public final class MatrixGenerator {
                             GenerationConfidence.REVIEW_REQUIRED);
                 }
             }
+        }
+        if (otherGroup > 0) {
+            String where = "fill " + request.tenantKey() + " in " + withoutTenant.stream().limit(MAX_NAMED)
+                            .collect(Collectors.joining(" and "))
+                            + (withoutTenant.size() > MAX_NAMED ? ", and " + (withoutTenant.size() - MAX_NAMED) + " more" : "");
+            warnings.add(otherGroup + (otherGroup == 1 ? " row pairs" : " rows pair")
+                    + " a maker and a checker of different groups, but the tenant of one or both is not known, so "
+                    + (otherGroup == 1 ? "it counts as an ordinary checker approval" : "they count as ordinary checker approvals")
+                    + ". If the groups are different companies, set Expected here, or " + where + " and generate again.");
         }
     }
 
@@ -510,6 +530,31 @@ public final class MatrixGenerator {
         }
     }
 
+    /**
+     * Where the tenant is missing that would tell a checker of another company from an ordinary one; empty when nothing
+     * hints at that (same or no group) or when it would expect the same. The groups themselves never decide.
+     */
+    private List<String> missingTenant(
+            MatrixGenerationRequest request,
+            DataProfile dataProfile,
+            AuthProfile owner,
+            AuthProfile checker,
+            List<DataProfile> allDataProfiles,
+            ExpectedChoice choice) {
+        if (!ORDINARY_APPROVAL.equals(choice.name()) || owner.group().isBlank() || checker.group().isBlank() || owner.group().equalsIgnoreCase(checker.group())
+                || choice.expected() == request.defaultCrossTenantExpected()) {
+            return List.of();
+        }
+        List<String> missing = new ArrayList<>();
+        if (metadataForData(dataProfile, request).tenantId().isBlank()) {
+            missing.add("Data Profile \"" + dataProfile.name() + "\"");
+        }
+        if (metadataForAuth(checker, allDataProfiles, request).tenantId().isBlank()) {
+            missing.add("an enabled Data Profile of \"" + checker.label() + "\"");
+        }
+        return missing;
+    }
+
     private ExpectedChoice makerCheckerExpected(
             MatrixGenerationRequest request,
             DataProfile dataProfile,
@@ -533,7 +578,7 @@ public final class MatrixGenerator {
         }
         return new ExpectedChoice(
                 request.defaultCheckerApproveExpected(),
-                "Checker approval",
+                ORDINARY_APPROVAL,
                 "Checker role acting on maker-owned object",
                 GenerationConfidence.REVIEW_REQUIRED);
     }
@@ -779,7 +824,7 @@ public final class MatrixGenerator {
             }
         }
 
-        private void add(
+        private boolean add(
                 AccessTestCase row,
                 MatrixGenerationStrategy strategy,
                 String reason,
@@ -788,9 +833,10 @@ public final class MatrixGenerator {
             if (existingKeys.contains(key) || rowsByKey.containsKey(key)) {
                 duplicateCount++;
                 skip("AccessTestCase", row.id(), "Duplicate generated row: " + reason);
-                return;
+                return false;
             }
             rowsByKey.put(key, new GeneratedMatrixRow(row, strategy, reason, confidence));
+            return true;
         }
 
         private void skip(String objectType, String objectId, String reason) {

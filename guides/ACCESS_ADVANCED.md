@@ -228,7 +228,7 @@ Selector dùng chung bộ chọn JSON: dot path như trên, hoặc JSONPath như
 | OWNER_VS_OTHERS | Data Profiles có owner; actor cùng/khác owner |
 | ANONYMOUS_ACCESS | Manual anonymous profile không có auth; target không hardcode cookie/token |
 | ROLE_ESCALATION / CROSS_ROLE | Role của Auth Profiles và policy thật của endpoint |
-| MAKER_CHECKER | Actor được gắn role MAKER/CHECKER; object owner đúng người tạo |
+| MAKER_CHECKER | Actor được gắn role MAKER/CHECKER; object owner đúng người tạo; có nhiều công ty thì điền tenantId ở Data Profile của cả maker và checker |
 | CROSS_TENANT / CROSS_BRANCH | Values tenantId/branchId trong các Data Profiles có owner |
 | OBJECT_OWNERSHIP_VARIANTS | Object có owner và metadata đủ cho các filter đã chọn |
 

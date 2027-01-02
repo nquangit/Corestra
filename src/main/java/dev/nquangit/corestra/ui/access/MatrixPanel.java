@@ -56,6 +56,8 @@ import dev.nquangit.corestra.ui.component.SegmentedControl;
 import dev.nquangit.corestra.ui.component.StatusPill;
 import dev.nquangit.corestra.ui.component.Toast;
 import dev.nquangit.corestra.ui.component.UndoSlot;
+import dev.nquangit.corestra.ui.component.InlineMessage;
+import dev.nquangit.corestra.ui.component.UiPalette;
 import dev.nquangit.corestra.ui.component.WrappedText;
 import dev.nquangit.corestra.ui.component.UiPalette.Tone;
 import dev.nquangit.corestra.access.matrix.RunStatus;
@@ -591,7 +593,7 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
                         return;
                     }
                     if (preview[0] != null) body.remove(preview[0]);
-                    preview[0] = new MatrixGenerationPreviewPanel(controller, generated.generatedRows());
+                    preview[0] = new MatrixGenerationPreviewPanel(controller, generated);
                     preview[0].setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 12));
                     body.add(preview[0], "preview");
                     cards.show(body, "preview");
@@ -1321,10 +1323,17 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
         private final List<GeneratedMatrixRow> rows;
         private final DefaultTableModel model;
 
-        MatrixGenerationPreviewPanel(AccessUiController controller, List<GeneratedMatrixRow> rows) {
+        MatrixGenerationPreviewPanel(AccessUiController controller, MatrixGenerationResult generated) {
             super(new BorderLayout(8, 8));
             this.controller = controller;
-            this.rows = List.copyOf(rows);
+            this.rows = generated.generatedRows();
+            if (!generated.warnings().isEmpty()) {
+                Map<String, String> names = AccessUi.namesById(controller);
+                InlineMessage warning = new InlineMessage(UiPalette.Tone.WARN, generated.warnings().stream()
+                        .map(text -> AccessUi.humanize(text, names)).collect(java.util.stream.Collectors.joining("\n")));
+                warning.setName("matrixPreviewWarning");
+                add(warning, BorderLayout.NORTH);
+            }
             model = new DefaultTableModel(
                     new Object[]{
                             "Add",
@@ -1359,6 +1368,10 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
             previewTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
             previewTable.getColumnModel().getColumn(5)
                     .setCellEditor(new DefaultCellEditor(EnumLabels.combo(ExpectedResult.values())));
+            AccessTables.widths(previewTable, 40, 190, 110, 150, 110, 70, 90, 150, 80, 60);
+            for (int column : new int[]{1, 2, 3, 4, 7}) {
+                previewTable.getColumnModel().getColumn(column).setCellRenderer(AccessTables.cutText(false));
+            }
             for (GeneratedMatrixRow generatedRow : this.rows) {
                 AccessTestCase row = generatedRow.row();
                 model.addRow(new Object[]{
