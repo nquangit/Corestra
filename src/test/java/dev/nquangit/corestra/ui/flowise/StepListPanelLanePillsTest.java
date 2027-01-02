@@ -52,10 +52,20 @@ class StepListPanelLanePillsTest {
         var labels = StepListPanel.pillNames(List.of("maker · ACME Corp", "maker · GLOBEX Ltd", "checker · GLOBEX Ltd"));
         assertEquals(List.of("maker ACME Corp", "maker GLOBEX Ltd", "checker"), labels.getFirst());
         assertTrue(labels.contains(List.of("maker ACME…", "maker GLOB…", "checker")), labels.toString());
-        assertTrue(labels.contains(List.of("ACME Corp", "GLOBEX Ltd", "checker")), "too narrow for both: what differs stays");
+        assertTrue(labels.contains(List.of("mak ACME", "mak GLOB", "checker")), labels.toString());
+        assertFalse(labels.contains(List.of("ACME Corp", "GLOBEX Ltd", "checker")), "a company beside a name hides whose company that one has");
+        assertTrue(StepListPanel.pillNames(List.of("maker · ACME Corp", "maker · GLOBEX Ltd")).contains(List.of("ACME Corp", "GLOBEX Ltd")), "one name: only the company differs");
         assertEquals(List.of("maker", "maker", "checker"), labels.getLast());
         assertEquals(List.of(List.of("maker", "checker")), StepListPanel.pillNames(List.of("maker · ACME Corp", "checker · GLOBEX Ltd")));
         assertEquals(List.of("maker", "maker ACME Corp"), StepListPanel.pillNames(List.of("maker", "maker · ACME Corp")).getFirst());
+    }
+
+    @Test void twoMakersAndTwoCheckersKeepTheFirstLettersOfBoth() {
+        var labels = StepListPanel.pillNames(List.of("maker · ACME Corp", "maker · GLOBEX Ltd", "checker · ACME Corp", "checker · GLOBEX Ltd", "admin"));
+        assertTrue(labels.contains(List.of("ma ACM", "ma GLO", "ch ACM", "ch GLO", "adm")), labels.toString());
+        for (var shown : labels.subList(0, labels.size() - 1)) assertEquals(5, new HashSet<>(shown).size(), shown.toString());
+        for (var shown : StepListPanel.pillNames(List.of("maker · ACME", "manager · ACME", "maker · GLOBEX", "manager · GLOBEX")))
+            assertTrue(new HashSet<>(shown).size() == 4 || shown.equals(List.of("maker", "manager", "maker", "manager")), shown.toString());
     }
 
     @Test void aCompanyIsNeverCutUntilTwoReadTheSame() {
