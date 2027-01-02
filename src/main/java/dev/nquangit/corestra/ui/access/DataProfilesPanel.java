@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.util.Groups;
 import dev.nquangit.corestra.util.UniqueLabels;
 
 import dev.nquangit.corestra.auth.AuthProfile;
@@ -143,7 +144,7 @@ final class DataProfilesPanel extends JPanel implements AccessTabPanel {
     }
 
     private void refresh() {
-        AccessTables.sync(tableModel, 3, controller.dataProfiles().stream().map(profile -> new Object[]{
+        AccessTables.sync(tableModel, 3, Groups.ordered(controller.dataProfiles(), controller::group).stream().map(profile -> new Object[]{
                 profile.name(),
                 ownerName(profile.ownerAuthProfileId()),
                 profile.enabled(),

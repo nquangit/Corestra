@@ -1171,7 +1171,7 @@ public final class RuleEditorDialog extends JDialog {
             }
         } else {
             for (DataProfile profile : accessController.dataProfiles()) {
-                profileCombo.addItem(new ProfileChoice(profile.id(), profile.name(), false));
+                profileCombo.addItem(new ProfileChoice(profile.id(), accessController.label(profile), false));
             }
         }
         ProfileChoice createChoice = new ProfileChoice("", "Create new profile…", true);

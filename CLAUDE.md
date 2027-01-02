@@ -771,6 +771,8 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   profile "Open Auth Profile" (wired in bootstrap). **Group** (`AuthProfile.group`, a company; "" = none) is display only: it never decides who sends, a verdict, `X-Corestra-User` or
   `{{profile.…}}`. Under a heading the plain name, elsewhere `profile.label()`/`controller.label(profile)` ("maker · GLOBEX Ltd"), in every picker (two people may have one name); popups = `actions.People` (`label`/`path` unique).
   Auth Profiles and Credentials sort by group; lists in priority order (Session Handler, Sessions) never do: `ui.session.SessionGroups` = a heading over each run of neighbours, "Bring … together" asks and moves. A new linked Session profile whose name is taken is called "maker GLOBEX Ltd".
+  Tick lists: `CheckList(items, ticked, label, group, changed)` = a heading ticks its rows shown; `ticked()` keeps the order given. Manual actors: `ManualTestingPanel.shown(lane)` adds the company for everything on screen, `ManualLane.name` never holds it. Data Profiles take the group of their owner
+  (`controller.label(data)`/`group(data)`). `activeAuthProfiles()` and the `AccessUi` options stay in stored order (forms preselect the first one): order by group only where a list is painted.
   Session Handler list = two-line avatar rows + painted enabled switch
   (`SessionHandlerPanel.ProfileCellRenderer`, `text()` unchanged). Avatars via `ui.component.ActorAvatar` (initials, colour by
   role else name, glyphs for anonymous/General/standalone/empty slot). On/off controls (owner decision 2026-12-21, #334):

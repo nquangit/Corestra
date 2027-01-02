@@ -715,7 +715,7 @@ final class FlowToolbar extends JPanel {
             if (!profile.enabled()) continue;
             boolean foreign = !authProfileId.isBlank() && !profile.ownerAuthProfileId().isBlank()
                     && !profile.ownerAuthProfileId().equals(authProfileId);
-            JMenuItem item = radio(datas, ChooserLabel.of(profile.name()), profile.id().equals(dataProfileId), () -> pickData(profile.id()));
+            JMenuItem item = radio(datas, ChooserLabel.of(accessController.label(profile)), profile.id().equals(dataProfileId), () -> pickData(profile.id()));
             item.setEnabled(!foreign);
             if (foreign) item.setToolTipText("Belongs to another Auth Profile");
             data.add(item);
@@ -779,7 +779,7 @@ final class FlowToolbar extends JPanel {
     }
 
     private String dataName() {
-        return accessController.dataProfile(dataProfileId).map(DataProfile::name).map(ChooserLabel::of).orElse("missing");
+        return accessController.dataProfile(dataProfileId).map(accessController::label).map(ChooserLabel::of).orElse("missing");
     }
 
     private String contextText() {

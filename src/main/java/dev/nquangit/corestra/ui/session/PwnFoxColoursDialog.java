@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.session;
 
+import dev.nquangit.corestra.util.Groups;
 import dev.nquangit.corestra.auth.AuthProfile;
 import dev.nquangit.corestra.persistence.ProjectSettingsRepository;
 import dev.nquangit.corestra.session.SessionManager;
@@ -28,7 +29,7 @@ final class PwnFoxColoursDialog {
     static void open(Component parent, ProjectSettingsRepository repository, SessionManager sessions) {
         Map<String, String> current = repository.load().sessionSelection().pwnFoxColours();
         List<AuthProfile> inUse = sessions.authProfilesInUse();
-        List<AuthProfile> profiles = AuthProfile.anonymousLast(sessions.linkedAuthProfiles()).stream()
+        List<AuthProfile> profiles = AuthProfile.anonymousLast(Groups.ordered(sessions.linkedAuthProfiles(), AuthProfile::group)).stream()
                 .filter(profile -> inUse.contains(profile) || current.containsValue(profile.id())).toList();
         List<String> labels = UniqueLabels.of(profiles.stream()
                 .map(profile -> profile.label() + (inUse.contains(profile) ? "" : " (archived)")).toList());

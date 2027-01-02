@@ -330,6 +330,16 @@ public final class AccessUiController {
         return profile.label() + (archived(profile) ? " (archived)" : "");
     }
 
+    /** The group (company) of who owns the data, "" without an owner or group. */
+    public String group(DataProfile data) {
+        return authProfile(data.ownerAuthProfileId()).map(AuthProfile::group).orElse("");
+    }
+
+    /** The data profile's name with the group of its owner: two companies may both have "Accounts". */
+    public String label(DataProfile data) {
+        return AuthProfile.label(data.name(), group(data));
+    }
+
     /** The groups (companies) the Auth Profiles are in, in alphabetical order. */
     public List<String> authProfileGroups() {
         java.util.TreeSet<String> names = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);

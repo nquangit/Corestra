@@ -1182,7 +1182,8 @@ public final class StepListPanel extends JPanel {
         JComponent pills = new JComponent() {
             private static final int GAP = 4, VGAP = 2, DOT = 8, PAD = 5;
             String fullName(int i) { return i < names.size() ? names.get(i) : "Actor " + (i + 1); }
-            String name(int i) { String n = fullName(i); return n.length() > 10 ? n.substring(0, 9) + "…" : n; }
+            /** Without the company ("maker · GLOBEX Ltd"): cut at 10 letters nothing else would be left of it; the dot and the tooltip tell. */
+            String name(int i) { String n = fullName(i).split(" · ", 2)[0]; return n.length() > 10 ? n.substring(0, 9) + "…" : n; }
             int lineHeight(FontMetrics fm) { return fm.getHeight() + 2; }
             int width(FontMetrics fm, int i, boolean named) {
                 return PAD + DOT + 3 + (named ? fm.stringWidth(name(i) + " ") : 0) + fm.stringWidth(pillText(statuses.get(i))) + PAD;
@@ -2015,7 +2016,7 @@ public final class StepListPanel extends JPanel {
             }
             data.addItem(new ComboItem("", ""));
             for (DataProfile profile : controller.dataProfiles()) {
-                data.addItem(new ComboItem(profile.id(), profile.name()));
+                data.addItem(new ComboItem(profile.id(), controller.label(profile)));
             }
             expected.setSelectedItem(ExpectedResult.REVIEW);
             add(labelled("Target Auth", auth));

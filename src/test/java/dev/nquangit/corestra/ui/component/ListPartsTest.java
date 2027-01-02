@@ -41,6 +41,51 @@ class ListPartsTest {
     }
 
     @Test
+    void aGroupHeadingTicksItsRowsShown() {
+        List<String> items = new ArrayList<>(List.of("maker@GLOBEX", "walk-in@", "maker@ACME", "checker@GLOBEX"));
+        for (int i = 0; i < 12; i++) items.add("user" + i + "@Personal");
+        CheckList<String> list = new CheckList<>(items, List.of("maker@GLOBEX"), item -> item.split("@")[0],
+                item -> item.endsWith("@") ? "" : item.split("@")[1], ticked -> { });
+        javax.swing.JList<?> rows = find(list, javax.swing.JList.class);
+        assertEquals(List.of("ACME", "maker", "GLOBEX", "maker", "checker"), texts(rows).subList(0, 5));
+        assertEquals(List.of("No group", "walk-in"), texts(rows).subList(18, 20), "who is in no group comes last");
+        assertEquals("indeterminate", cell(rows, 2).getClientProperty("JButton.selectedState"), "one of two is ticked");
+        assertEquals("Select all 16", find(list, JCheckBox.class).getText(), "headings do not count");
+
+        space(rows, 2);
+        assertEquals(List.of("maker@GLOBEX", "checker@GLOBEX"), list.ticked());
+        assertTrue(cell(rows, 2).isSelected());
+        space(rows, 2);
+        assertEquals(List.of(), list.ticked());
+
+        assertEquals("maker #2", dev.nquangit.corestra.util.Groups.below("maker", "ACME", "maker · ACME #2"));
+        assertEquals("maker · ACME", dev.nquangit.corestra.util.Groups.below("maker · ACME", "ACME", "maker · ACME"), "its own name stays whole");
+        assertEquals("x · Admin", dev.nquangit.corestra.util.Groups.below("x · Admin", "A", "x · Admin · A"));
+
+        list.filter().setText("globex");
+        assertEquals(List.of("GLOBEX", "maker", "checker"), texts(rows), "the filter finds the company too");
+        list.filter().setText("maker");
+        space(rows, 2); // GLOBEX, with only its maker shown
+        assertEquals(List.of("maker@GLOBEX"), list.ticked(), "a hidden row is left alone");
+    }
+
+    private static void space(javax.swing.JList<?> rows, int row) {
+        rows.setSelectedIndex(row);
+        Object name = rows.getInputMap().get(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_SPACE, 0));
+        rows.getActionMap().get(name).actionPerformed(new java.awt.event.ActionEvent(rows, 0, ""));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static JCheckBox cell(javax.swing.JList<?> rows, int row) {
+        return (JCheckBox) ((javax.swing.JList<Object>) rows).getCellRenderer().getListCellRendererComponent(
+                (javax.swing.JList<Object>) rows, rows.getModel().getElementAt(row), row, false, false);
+    }
+
+    private static List<String> texts(javax.swing.JList<?> rows) {
+        return IntStream.range(0, rows.getModel().getSize()).mapToObj(i -> cell(rows, i).getText()).toList();
+    }
+
+    @Test
     void aShortListHasNoFilter() {
         assertEquals(null, new CheckList<>(List.of("a", "b"), List.of(), item -> item, ticked -> { }).filter());
     }

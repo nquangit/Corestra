@@ -35,6 +35,11 @@ public record ManualLane(@JsonProperty("id") String id, @JsonProperty("name") St
         return new ManualLane(id, name, authProfileId, dataProfileId, sessionMode, sessionProfileId, value);
     }
 
+    /** Same lane under another name. */
+    public ManualLane withName(String value) {
+        return new ManualLane(id, value, authProfileId, dataProfileId, sessionMode, sessionProfileId, stripIdentity);
+    }
+
     private static String clean(String value) { return value == null ? "" : value.strip(); }
 
     /** New lane for an Auth Profile: FIXED on its enabled linked Session profile, else SCOPED. Random UUID id. */

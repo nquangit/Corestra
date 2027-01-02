@@ -148,7 +148,7 @@ final class AccessUi {
         }
         controller.authProviders().forEach(item -> names.put(item.id(), item.name() + (item.archived() ? " (archived)" : "")));
         controller.authProfiles().forEach(item -> names.put(item.id(), controller.label(item)));
-        controller.dataProfiles().forEach(item -> names.put(item.id(), item.name()));
+        controller.dataProfiles().forEach(item -> names.put(item.id(), controller.label(item)));
         controller.evaluationProfiles().forEach(item -> names.put(item.id(), item.name()));
         controller.templates().forEach(item -> names.put(item.id(), item.name()));
         controller.flowTargets().forEach(item -> names.put(item.id(), item.name()));
@@ -208,7 +208,7 @@ final class AccessUi {
     }
 
     static List<Option> dataProfileOptions(AccessUiController controller) {
-        return options(controller.dataProfiles(), DataProfile::id, DataProfile::name);
+        return options(controller.dataProfiles(), DataProfile::id, controller::label);
     }
 
     static List<Option> evaluationProfileOptions(AccessUiController controller) {

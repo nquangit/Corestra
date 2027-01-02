@@ -138,6 +138,23 @@ class WatchPanelTest {
         });
     }
 
+    @Test
+    void accountsStandUnderTheirCompany() throws Exception {
+        WatchRepository repository = new WatchRepository();
+        repository.save(List.of(WatchConfigFixtures.fullWatch("w1").withActors(List.of())));
+        onEdt(() -> {
+            WatchPanel panel = new WatchPanel(repository, null, null);
+            panel.setAccounts(() -> List.of(new WatchPanel.Account("g", "maker", false, "GLOBEX"),
+                    new WatchPanel.Account("a", "maker", false, "ACME"), new WatchPanel.Account("n", "walk-in")));
+            panel.selectWatch("w1");
+            List<String> names = findAll(panel, javax.swing.JComponent.class).stream()
+                    .map(c -> c instanceof javax.swing.JCheckBox b ? b.getText() : c instanceof javax.swing.JLabel l ? l.getText() : null)
+                    .filter(text -> text != null && List.of("maker", "walk-in", "ACME", "GLOBEX", "No group").contains(text)).toList();
+            assertEquals(List.of("ACME", "maker", "GLOBEX", "maker", "No group", "walk-in"), names);
+            panel.close();
+        });
+    }
+
     private static <T extends java.awt.Component> T find(java.awt.Container root, Class<T> type, String name) {
         return findAll(root, type).stream().filter(c -> name.equals(c.getName())).findFirst().orElseThrow();
     }

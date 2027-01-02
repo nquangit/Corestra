@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.util.Groups;
 import dev.nquangit.corestra.ui.component.CheckList;
 import dev.nquangit.corestra.ui.component.RowMore;
 import dev.nquangit.corestra.ui.component.Tooltips;
@@ -1227,12 +1228,16 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
             List<AccessUi.Option> all = AccessUi.templateOptions(controller);
             templates = new CheckList<>(all, all, AccessUi.Option::label, ticked -> picked.run());
             all = AccessUi.dataProfileOptions(controller);
-            dataProfiles = new CheckList<>(all, all, AccessUi.Option::label, ticked -> picked.run());
+            dataProfiles = new CheckList<>(all, all, option -> controller.dataProfile(option.id())
+                    .map(data -> Groups.below(data.name(), controller.group(data), option.label())).orElse(option.label()),
+                    option -> controller.dataProfile(option.id()).map(controller::group).orElse(""), ticked -> picked.run());
             Set<String> anonymous = controller.authProfiles().stream().filter(AuthProfile::anonymous)
                     .map(AuthProfile::id).collect(java.util.stream.Collectors.toSet());
             all = AccessUi.authProfileOptions(controller);
             authProfiles = new CheckList<>(all, all.stream().filter(option -> !anonymous.contains(option.id())).toList(), // Anonymous ones only when picked
-                    AccessUi.Option::label, ticked -> picked.run());
+                    option -> controller.authProfile(option.id())
+                    .map(profile -> Groups.below(profile.name(), profile.group(), option.label())).orElse(option.label()),
+                    option -> controller.authProfile(option.id()).map(AuthProfile::group).orElse(""), ticked -> picked.run());
 
             JPanel expected = AccessUi.grid(4,
                     "Admin", adminExpected, "Role escalation", roleEscalationExpected,
@@ -1420,7 +1425,7 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
         }
 
         private String dataName(String id) {
-            return id == null || id.isBlank() ? "" : controller.dataProfile(id).map(DataProfile::name).orElse(AccessUi.MISSING);
+            return id == null || id.isBlank() ? "" : controller.dataProfile(id).map(controller::label).orElse(AccessUi.MISSING);
         }
     }
 

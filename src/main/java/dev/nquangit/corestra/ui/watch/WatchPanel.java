@@ -1,5 +1,7 @@
 package dev.nquangit.corestra.ui.watch;
 
+import dev.nquangit.corestra.ui.component.WidthTrackingPanel;
+import dev.nquangit.corestra.util.Groups;
 import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.ui.component.UnsavedChanges;
 import dev.nquangit.corestra.ui.access.AccessTables;
@@ -73,7 +75,7 @@ import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.GridBagConstraints;
-import java.awt.GridBagLayout;
+import dev.nquangit.corestra.ui.component.ShrinkingGridBagLayout;
 import java.awt.Insets;
 import java.util.ArrayList;
 import java.util.List;
@@ -103,10 +105,15 @@ public final class WatchPanel extends JPanel implements AutoCloseable, UnsavedCh
     private ToIntBiFunction<String, String[]> ask = (message, options) -> MessageDialogs.showOptionDialog(this, message, "Watch",
             JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, options, options[options.length - 1]);
 
-    /** An Auth Profile a watch can probe as. */
-    public record Account(String id, String name, boolean archived) {
+    /**
+     * An Auth Profile a watch can probe as.
+     *
+     * @param name  without the group, which stands above it
+     * @param group the group (company), "" without one
+     */
+    public record Account(String id, String name, boolean archived, String group) {
         public Account(String id, String name) {
-            this(id, name, false);
+            this(id, name, false, "");
         }
     }
 
@@ -499,9 +506,9 @@ public final class WatchPanel extends JPanel implements AutoCloseable, UnsavedCh
         JPanel name = new JPanel(new BorderLayout(8, 0));
         name.add(nameField, BorderLayout.CENTER);
         name.add(enabledBox, BorderLayout.EAST);
-        JPanel identity = new JPanel(new GridBagLayout());
+        JPanel identity = new JPanel(new ShrinkingGridBagLayout());
         formRow(identity, 0, "Name", name);
-        JPanel scope = new JPanel(new GridBagLayout());
+        JPanel scope = new JPanel(new ShrinkingGridBagLayout());
         int row = 0;
         row = formRow(scope, row, "Methods", methodsField);
         row = helpRow(scope, row, "No method = any method.");
@@ -527,8 +534,24 @@ public final class WatchPanel extends JPanel implements AutoCloseable, UnsavedCh
             if (all.stream().noneMatch(a -> a.id().equals(id))) all.add(new Account(id, "(deleted profile)"));
         }
         if (all.isEmpty()) actorsPanel.add(new JLabel("No Auth Profiles yet (Authentication tab)."));
-        for (Account account : all) {
-            if (account.archived() && !actorDraft.contains(account.id())) continue;
+        all.removeIf(account -> account.archived() && !actorDraft.contains(account.id()));
+        boolean grouped = Groups.used(all, Account::group);
+        actorsPanel.setLayout(grouped ? new BoxLayout(actorsPanel, BoxLayout.Y_AXIS) : new WrapLayout(FlowLayout.LEFT, 6, 0));
+        JPanel row = actorsPanel;
+        String above = null;
+        for (Account account : Groups.ordered(all, Account::group)) {
+            if (grouped && !account.group().equalsIgnoreCase(above)) {
+                above = account.group();
+                JLabel heading = new JLabel(Groups.heading(above));
+                heading.setFont(heading.getFont().deriveFont(java.awt.Font.BOLD));
+                heading.setBorder(BorderFactory.createEmptyBorder(actorsPanel.getComponentCount() == 0 ? 0 : 6, 6, 2, 0));
+                row = new JPanel(new WrapLayout(FlowLayout.LEFT, 6, 0));
+                row.setBorder(BorderFactory.createEmptyBorder(0, 10, 0, 0));
+                for (JComponent part : List.of(heading, row)) {
+                    part.setAlignmentX(LEFT_ALIGNMENT);
+                    actorsPanel.add(part);
+                }
+            }
             JCheckBox box = new JCheckBox(account.name() + (account.archived() ? " (archived)" : ""), actorDraft.contains(account.id()));
             box.setEnabled(current != null && (box.isSelected() || actorDraft.size() < WatchDefinition.MAX_ACTORS));
             box.addActionListener(e -> {
@@ -538,7 +561,7 @@ public final class WatchPanel extends JPanel implements AutoCloseable, UnsavedCh
                 actorDraft = List.copyOf(next);
                 renderActors();
             });
-            actorsPanel.add(box);
+            row.add(box);
         }
         actorsPanel.revalidate();
         actorsPanel.repaint();
@@ -606,7 +629,7 @@ public final class WatchPanel extends JPanel implements AutoCloseable, UnsavedCh
         for (JCheckBox box : List.of(headersBox, envelopeBox, textBlockBox, annotationsBox)) {
             display.add(box);
         }
-        JPanel timing = new JPanel(new GridBagLayout());
+        JPanel timing = new JPanel(new ShrinkingGridBagLayout());
         int row = 0;
         row = formRow(timing, row, "Probe timeout (ms)", probeTimeout);
         row = formRow(timing, row, "Settle interval (ms)", settleInterval);
@@ -1303,7 +1326,7 @@ public final class WatchPanel extends JPanel implements AutoCloseable, UnsavedCh
     }
 
     private static JComponent wrapNorth(JComponent component) {
-        JPanel panel = new JPanel(new BorderLayout());
+        JPanel panel = new WidthTrackingPanel(new BorderLayout()); // rows wrap instead of scrolling sideways
         panel.add(component, BorderLayout.NORTH);
         return new JScrollPane(panel);
     }

@@ -1136,7 +1136,7 @@ public final class FlowTabsPanel extends JTabbedPane {
             }
             data.addItem(new ComboItem("", ""));
             for (DataProfile profile : accessController.dataProfiles()) {
-                data.addItem(new ComboItem(profile.id(), profile.name()));
+                data.addItem(new ComboItem(profile.id(), accessController.label(profile)));
             }
             expected.setSelectedItem(ExpectedResult.REVIEW);
             add(new JLabel("Target Auth"));

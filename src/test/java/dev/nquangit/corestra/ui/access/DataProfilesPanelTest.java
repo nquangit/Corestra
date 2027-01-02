@@ -28,6 +28,24 @@ class DataProfilesPanelTest {
     }
 
     @Test
+    void dataIsOrderedAndNamedByTheCompanyOfItsOwner() throws Exception {
+        InMemoryAccessRepository repository = new InMemoryAccessRepository();
+        for (String company : List.of("GLOBEX", "ACME")) {
+            repository.saveAuthProfile(new dev.nquangit.corestra.auth.AuthProfile(company, "maker", "", "manual", Map.of(), null, true).withGroup(company));
+            repository.saveDataProfile(new DataProfile("d" + company, "Accounts", company, Map.of(), true));
+        }
+        repository.saveDataProfile(new DataProfile("free", "Shared", "", Map.of(), true));
+        AccessUiController controller = new AccessUiController(repository);
+        assertEquals(List.of("Accounts · GLOBEX", "Accounts · ACME", "Shared"),
+                AccessUi.dataProfileOptions(controller).stream().map(AccessUi.Option::label).toList());
+        SwingUtilities.invokeAndWait(() -> {
+            javax.swing.JTable table = find(new DataProfilesPanel(controller));
+            assertEquals("maker · ACME", table.getValueAt(0, 1));
+            assertEquals("Shared", table.getValueAt(2, 0));
+        });
+    }
+
+    @Test
     void savingAProfileKeepsTheOrderOfItsKeys() {
         java.util.LinkedHashMap<String, String> values = new java.util.LinkedHashMap<>();
         for (String key : List.of("orderId", "customer", "address", "voucher", "phone", "branch", "amount", "note")) values.put(key, "v");

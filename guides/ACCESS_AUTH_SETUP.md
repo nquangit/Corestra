@@ -40,6 +40,7 @@ Trường **Group** (không bắt buộc) trong form, hoặc chuột phải → 
 - Auth Profiles và view **Credentials** xếp user theo nhóm; ai chưa có nhóm vẫn nằm dưới Auth Provider của mình. Chuột phải tiêu đề → **Edit group…** đổi tên nhóm hoặc thêm/bớt người.
 - Session Handler và view **Sessions** giữ nguyên thứ tự ưu tiên, chỉ thêm tiêu đề nhóm; một nhóm nằm rải rác có nhiều tiêu đề. **Bring ACME Corp together…** gom lại và hỏi trước, vì thứ tự quyết định session nào nhận request.
 - Các popup (`Ctrl+Alt+O`, `Ctrl+Alt+Q`, `Ctrl+Alt+S`, mục **Any profile** của `Ctrl+Alt+V`) có tiêu đề nhóm; chỗ chọn user khác ghi `maker · GLOBEX Ltd`.
+- Manual Testing: danh sách **＋** có tiêu đề nhóm, actor hiện là `maker · GLOBEX Ltd`; Watch xếp tài khoản dưới từng công ty. Ở **Generate Matrix…** và **Test this request as other actors…**, tích vào tên công ty là chọn cả công ty. Data Profile đi theo nhóm của chủ sở hữu.
 - Nhóm chỉ để nhìn cho khỏi nhầm, **không đổi gì trong request hay verdict**. Hai user trùng tên ở hai nhóm vẫn dùng chung chữ `{{profile.maker…}}`, nên Corestra dừng request đó: muốn dùng biến này thì đặt tên khác nhau. Session profile của user thứ hai tên `maker GLOBEX Ltd`, và `X-Corestra-User` dùng đúng tên đó.
 
 ### Archive: cất Auth Provider / Auth Profile không còn dùng
