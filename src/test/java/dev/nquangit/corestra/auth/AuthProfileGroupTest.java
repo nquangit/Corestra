@@ -34,6 +34,7 @@ class AuthProfileGroupTest {
     @Test void theLabelNamesTheGroupOnceAndAnonymousHasNone() {
         assertEquals("maker · GLOBEX Ltd", maker().label());
         assertEquals("maker GLOBEX Ltd", maker().withName("maker GLOBEX Ltd").label());
+        assertEquals("maker · MA", maker().withGroup("MA").label(), "letters inside the name do not name the group");
         assertEquals("", AuthProfile.anonymous("a", "Anonymous", "p").withGroup("ACME").group());
     }
 }

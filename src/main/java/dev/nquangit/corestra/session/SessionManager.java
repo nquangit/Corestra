@@ -633,7 +633,10 @@ public final class SessionManager {
             String group = groupOfAuthProfile(id);
             boolean generatedName = java.util.stream.Stream.of("", oldGroup, group)
                     .map(of -> java.util.regex.Pattern.quote(of.isEmpty() ? before : before + " " + of))
-                    .anyMatch(generated -> linked.name().matches(generated + "( \\(\\d+\\))?"));
+                    .anyMatch(generated -> linked.name().matches(generated + "( \\(\\d+\\))?"))
+                    // named after a group that was renamed since: its generated criterion still says the whole name
+                    || linked.name().startsWith(before + " ") && linked.scope().criteria().stream().anyMatch(c -> c.type() == SessionCriterionType.HEADER
+                    && c.selector().equalsIgnoreCase(ACTOR_HEADER) && c.pattern().equals(actorHeaderPattern(actorHeaderValue(linked.name()))));
             String name = linked.name();
             if (generatedName) {
                 List<String> taken = profiles.stream().filter(p -> !p.id().equals(linked.id())).map(SessionProfile::name).toList();

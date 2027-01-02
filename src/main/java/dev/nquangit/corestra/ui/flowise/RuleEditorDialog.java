@@ -1167,7 +1167,7 @@ public final class RuleEditorDialog extends JDialog {
         if (credential) {
             for (AuthProfile profile : accessController.activeAuthProfiles()) {
                 if (profile.anonymous()) continue; // holds no credentials, owns no data
-                profileCombo.addItem(new ProfileChoice(profile.id(), profile.name(), false));
+                profileCombo.addItem(new ProfileChoice(profile.id(), profile.label(), false));
             }
         } else {
             for (DataProfile profile : accessController.dataProfiles()) {
@@ -1192,7 +1192,7 @@ public final class RuleEditorDialog extends JDialog {
             relationCombo.addItem(new ProfileChoice("", "No owner", false));
             for (AuthProfile profile : accessController.activeAuthProfiles()) {
                 if (profile.anonymous()) continue; // holds no credentials, owns no data
-                relationCombo.addItem(new ProfileChoice(profile.id(), profile.name(), false));
+                relationCombo.addItem(new ProfileChoice(profile.id(), profile.label(), false));
             }
         }
         JTextField valueField = new JTextField(24);

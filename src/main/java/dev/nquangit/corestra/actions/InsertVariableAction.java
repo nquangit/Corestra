@@ -87,11 +87,11 @@ public final class InsertVariableAction {
         return groups;
     }
 
-    /** Profile name → its group; a name that users of several groups have is in {@link #SHARED_NAME}, as no placeholder can tell them apart. */
+    /** Profile name → its group; a name that Auth Profiles of several groups have is in {@link #SHARED_NAME}, as no placeholder can tell them apart. */
     private static Map<String, String> profileGroups() {
         Map<String, String> groups = new java.util.HashMap<>();
         for (ProfileValues.Profile profile : ProfileValues.all()) {
-            groups.merge(profile.name(), profile.group(), (a, b) -> a.equalsIgnoreCase(b) ? a : SHARED_NAME);
+            if (profile.namespaces().contains("credentials")) groups.merge(profile.name(), profile.group(), (a, b) -> a.equalsIgnoreCase(b) ? a : SHARED_NAME);
         }
         return groups;
     }

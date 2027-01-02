@@ -91,7 +91,7 @@ final class TriggerTab extends JPanel {
         if (step.triggerRule().inputBindings().sameUserAsSession()) return "the session's user";
         String id = step.triggerRule().inputBindings().authProfileId();
         if (access == null || id == null || id.isBlank()) return "";
-        return access.authProfile(id).map(profile -> profile.name()).orElse("(missing Auth Profile)");
+        return access.authProfile(id).map(profile -> profile.label()).orElse("(missing Auth Profile)");
     }
 
     /** Rail badge: 1 while {@code step}'s auto trigger is enabled, else 0. */

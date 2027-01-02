@@ -31,7 +31,7 @@ final class PwnFoxColoursDialog {
         List<AuthProfile> profiles = AuthProfile.anonymousLast(sessions.linkedAuthProfiles()).stream()
                 .filter(profile -> inUse.contains(profile) || current.containsValue(profile.id())).toList();
         List<String> labels = UniqueLabels.of(profiles.stream()
-                .map(profile -> profile.name() + (inUse.contains(profile) ? "" : " (archived)")).toList());
+                .map(profile -> profile.label() + (inUse.contains(profile) ? "" : " (archived)")).toList());
         JPanel form = new JPanel(new GridBagLayout());
         GridBagConstraints c = new GridBagConstraints();
         c.gridx = 0; c.gridy = 0; c.gridwidth = 2; c.fill = GridBagConstraints.HORIZONTAL; c.weightx = 1;

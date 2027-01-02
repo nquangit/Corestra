@@ -183,9 +183,11 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
             int index = locationToIndex(event.getPoint());
             java.awt.Rectangle cell = index < 0 ? null : getCellBounds(index, index);
             if (event.getID() == java.awt.event.MouseEvent.MOUSE_PRESSED) onHeading = false;
+            // the rows moved under the pointer when the press folded the group: what follows is not meant for the row there now
+            if (onHeading && (event.getID() == java.awt.event.MouseEvent.MOUSE_RELEASED || event.getID() == java.awt.event.MouseEvent.MOUSE_CLICKED)) return;
             if (cell != null && cell.contains(event.getPoint()) && profileListModel.get(index) instanceof SessionGroups.Heading heading) {
                 if (event.isPopupTrigger()) {
-                    SessionGroups.menu(heading, filtered() ? null : () -> bringTogether(heading.group()),
+                    if (!filtered()) SessionGroups.menu(heading, () -> bringTogether(heading.group()),
                             () -> foldAllGroups(true), () -> foldAllGroups(false)).show(this, event.getX(), event.getY());
                 } else if (event.getID() == java.awt.event.MouseEvent.MOUSE_PRESSED && SwingUtilities.isLeftMouseButton(event)) {
                     onHeading = true;
@@ -1865,6 +1867,12 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
             }
             return;
         }
+        List<String> stored = sessionManager.listedProfiles().stream().map(SessionProfile::id).toList();
+        List<String> order = listed.stream().map(SessionProfile::id).filter(stored::contains).toList();
+        if (!order.equals(stored.stream().filter(order::contains).toList())) { // moved elsewhere: the order is the priority
+            refreshProfiles();
+            return;
+        }
         updateProfileListElement(latest);
         if (profileId.equals(loadedProfileId)) showStored(latest, false);
     }
@@ -2072,6 +2080,10 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
             boolean savedProfileIsSelected = selected != null && selected.id().equals(saved.id());
             listed = listed.stream().map(p -> p.id().equals(saved.id()) ? saved : p).toList();
             for (int i = 0; i < profileListModel.size(); i++) {
+                if (profileListModel.get(i) instanceof SessionGroups.Heading heading && heading.members().stream().anyMatch(p -> p.id().equals(saved.id()))) {
+                    profileListModel.set(i, new SessionGroups.Heading(heading.group(), heading.members().stream().map(p -> p.id().equals(saved.id()) ? saved : p).toList(),
+                            heading.folded(), heading.split()));
+                }
                 if (profileListModel.get(i) instanceof SessionProfile p && p.id().equals(saved.id())) {
                     profileListModel.set(i, saved);
                     if (savedProfileIsSelected) {

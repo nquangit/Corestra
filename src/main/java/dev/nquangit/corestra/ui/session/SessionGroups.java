@@ -46,7 +46,15 @@ final class SessionGroups {
      */
     record Heading(String group, List<SessionProfile> members, boolean folded, boolean split) {
         String title() { return Groups.heading(group); }
-        String key() { return group.toLowerCase(Locale.ROOT); }
+        String key() { return SessionGroups.key(group); }
+
+        /** Nothing, so that typing a letter in the list never stops at a heading. */
+        @Override public String toString() { return ""; }
+    }
+
+    /** How a group is kept among the folded ones; a space = "No group", which no group can be called and a blank line would lose. */
+    private static String key(String group) {
+        return group.isEmpty() ? " " : group.toLowerCase(Locale.ROOT);
     }
 
     private final String preference;
@@ -61,7 +69,7 @@ final class SessionGroups {
     void usePreferences(Function<String, String> reader, BiConsumer<String, String> writer) {
         folded.clear();
         String stored = reader.apply(preference);
-        if (stored != null) stored.lines().forEach(folded::add); // a blank line = "No group"
+        if (stored != null) stored.lines().forEach(folded::add);
         this.writer = writer;
     }
 
@@ -84,7 +92,7 @@ final class SessionGroups {
         for (List<SessionProfile> run : runs) {
             String group = groupOf.apply(run.getFirst());
             boolean plain = group.isEmpty() && run == runs.getFirst();
-            boolean closed = !plain && !all && folded.contains(group.toLowerCase(Locale.ROOT));
+            boolean closed = !plain && !all && folded(group);
             if (!plain) rows.add(new Heading(group, List.copyOf(run), closed, !group.isEmpty()
                     && runs.stream().filter(other -> groupOf.apply(other.getFirst()).equalsIgnoreCase(group)).count() > 1));
             run.stream().filter(profile -> !closed || profile.id().equals(keep)).forEach(rows::add);
@@ -93,7 +101,7 @@ final class SessionGroups {
     }
 
     boolean folded(String group) {
-        return folded.contains(group.toLowerCase(Locale.ROOT));
+        return folded.contains(key(group));
     }
 
     boolean anyFolded() {
@@ -101,13 +109,12 @@ final class SessionGroups {
     }
 
     void fold(String group, boolean fold) {
-        String key = group.toLowerCase(Locale.ROOT);
-        if (fold ? folded.add(key) : folded.remove(key)) save();
+        if (fold ? folded.add(key(group)) : folded.remove(key(group))) save();
     }
 
     void foldAll(List<String> groups) {
         folded.clear();
-        groups.forEach(group -> folded.add(group.toLowerCase(Locale.ROOT)));
+        groups.forEach(group -> folded.add(key(group)));
         save();
     }
 
@@ -128,10 +135,10 @@ final class SessionGroups {
         return position;
     }
 
-    /** What the heading's right click offers. */
+    /** What the heading's right click offers; not for a filtered list, where every group stands open. */
     static JPopupMenu menu(Heading heading, Runnable together, Runnable collapseAll, Runnable expandAll) {
         List<MenuGroup.Entry> items = new ArrayList<>();
-        if (heading.split() && together != null) items.add(item(togetherText(heading.group()), together));
+        if (heading.split()) items.add(item(togetherText(heading.group()), together));
         items.add(item("Collapse all groups", collapseAll));
         items.add(item("Expand all groups", expandAll));
         return MenuGroup.popup(items);
@@ -172,6 +179,10 @@ final class SessionGroups {
             int step = lead >= 0 && index1 < lead ? -1 : 1;
             int target = index1;
             while (target >= 0 && target < model.getSize() && heading(target)) target += step;
+            if (target < 0 || target >= model.getSize()) { // only headings that way, as End has below a folded last group
+                target = index1;
+                while (target >= 0 && target < model.getSize() && heading(target)) target -= step;
+            }
             if (target >= 0 && target < model.getSize()) super.setSelectionInterval(target, target);
         }
 

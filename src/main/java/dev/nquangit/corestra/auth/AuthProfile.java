@@ -277,8 +277,8 @@ public final class AuthProfile {
 
     /** {@code name} with its group, unless the name already says it. */
     public static String label(String name, String group) {
-        return group == null || group.isBlank() || name.toLowerCase(java.util.Locale.ROOT).contains(group.toLowerCase(java.util.Locale.ROOT))
-                ? name : name + " · " + group;
+        return group == null || group.isBlank() || java.util.regex.Pattern.compile("(?iu)(?<![\\p{L}\\p{N}])" + java.util.regex.Pattern.quote(group)
+                + "(?![\\p{L}\\p{N}])").matcher(name).find() ? name : name + " · " + group;
     }
 
     /** A typed group name as it is stored: one line, single spaces. */

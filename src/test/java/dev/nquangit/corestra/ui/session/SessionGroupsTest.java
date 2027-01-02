@@ -112,6 +112,77 @@ class SessionGroupsTest {
         });
     }
 
+    /** The press folds two runs, so another row's switch comes under the pointer: release and click must not reach it. */
+    @Test void aClickOnAHeadingNeverReachesTheRowThatMovesUnderThePointer() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            manager.saveProfile(manager.profiles().getLast().withEnabled(false));
+            SessionHandlerPanel panel = new SessionHandlerPanel(manager, List::of, new ProjectSettingsRepository());
+            JList<?> list = list(panel);
+            list.setSize(300, 2000);
+            panel.selectProfile(id("General"));
+            var cell = list.getCellBounds(5, 5);
+            for (int x = cell.x + 4; x < cell.width; x += 6) {
+                for (int type : new int[]{MouseEvent.MOUSE_PRESSED, MouseEvent.MOUSE_RELEASED, MouseEvent.MOUSE_CLICKED}) {
+                    list.dispatchEvent(new MouseEvent(list, type, 0, type == MouseEvent.MOUSE_PRESSED ? MouseEvent.BUTTON1_DOWN_MASK : 0,
+                            x, cell.y + cell.height / 2, 1, false, MouseEvent.BUTTON1));
+                }
+                assertEquals("General", ((SessionProfile) list.getSelectedValue()).name());
+                assertFalse(manager.profiles().getLast().enabled(), "x = " + x);
+                panel.usePreferences(key -> null, (key, value) -> { }); // every group open again
+            }
+        });
+    }
+
+    @Test void theListFollowsAChangeOfOrderOrOfAProfileMadeElsewhere() throws Exception {
+        SessionHandlerPanel[] panel = new SessionHandlerPanel[1];
+        SwingUtilities.invokeAndWait(() -> {
+            panel[0] = new SessionHandlerPanel(manager, List::of, new ProjectSettingsRepository());
+            panel[0].selectProfile(id("checker"));
+        });
+        manager.saveProfile(manager.profiles().stream().filter(p -> p.name().equals("checker")).findFirst().orElseThrow().withEnabled(false));
+        SwingUtilities.invokeAndWait(() -> {
+            JList<?> list = list(panel[0]);
+            list.getActionMap().get(list.getInputMap().get(javax.swing.KeyStroke.getKeyStroke("LEFT"))).actionPerformed(null);
+            assertEquals(8, list.getModel().getSize(), "the key still finds the group of a profile that was saved");
+            panel[0].usePreferences(key -> null, (key, value) -> { });
+        });
+        assertTrue(manager.bringGroupTogether("ACME"));
+        SwingUtilities.invokeAndWait(() -> {
+            var model = list(panel[0]).getModel();
+            assertEquals(order(), IntStream.range(0, model.getSize()).mapToObj(model::getElementAt).filter(SessionProfile.class::isInstance)
+                    .map(row -> ((SessionProfile) row).name()).toList());
+        });
+    }
+
+    @Test void noGroupStaysFoldedAndEndReachesTheLastSession() {
+        SessionGroups groups = new SessionGroups("k");
+        groups.usePreferences(prefs::get, prefs::put);
+        groups.fold("", true);
+        SessionGroups again = new SessionGroups("k");
+        again.usePreferences(prefs::get, prefs::put);
+        assertTrue(again.folded(""));
+        var model = new javax.swing.DefaultListModel<Object>();
+        model.addAll(again.rows(manager.profiles(), manager::groupOf, "", false));
+        var selection = new SessionGroups.Selection(model);
+        selection.setSelectionInterval(0, 0);
+        selection.setSelectionInterval(model.size() - 1, model.size() - 1);
+        assertEquals(model.size() - 2, selection.getMinSelectionIndex());
+        assertEquals("", model.lastElement().toString(), "typing a letter never stops at a heading");
+    }
+
+    @Test void aGeneratedNameIsStillKnownAfterItsGroupWasRenamed() {
+        access.saveAuthProfile(access.authProfile("gm").orElseThrow().withGroup("GLOBEX Ltd"));
+        assertTrue(manager.renameLinkedProfile("gm", "maker", "GLOBEX Ltd", "approver"));
+        assertEquals(List.of("General", "maker", "approver", "checker", "me"), order());
+        manager.saveProfile(renamed("approver", "approver spare"));
+        assertFalse(manager.renameLinkedProfile("gm", "approver", "", "boss") && order().contains("boss"), "a name typed by hand stays");
+    }
+
+    private SessionProfile renamed(String name, String to) {
+        SessionProfile p = manager.profiles().stream().filter(each -> each.name().equals(name)).findFirst().orElseThrow();
+        return p.withConfig(to, p.scope(), p.authConfig(), p.scheduler(), p.injectionRules(), p.extractionRules());
+    }
+
     @Test void theSessionsViewFoldsAndFindsByGroup() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             SessionQuickPanel panel = new SessionQuickPanel(manager, new ProjectSettingsRepository(), id -> { });

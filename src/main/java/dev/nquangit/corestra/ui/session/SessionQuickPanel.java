@@ -309,8 +309,8 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
         liveNote.setText(live ? "on" : "paused: live traffic passes through untouched");
         liveNote.setForeground(live ? UiPalette.muted() : UiPalette.Tone.WARN.foreground());
         refreshVariables(live);
-        String focused = java.util.Arrays.stream(rows.getComponents()).filter(Component::isFocusOwner).filter(GroupStrip.class::isInstance)
-                .map(strip -> ((GroupStrip) strip).heading().key()).findFirst().orElse(null);
+        String focused = strips().filter(Component::isFocusOwner).map(strip -> strip.heading().key()).findFirst().orElse(null);
+        long run = strips().takeWhile(strip -> !strip.isFocusOwner()).filter(strip -> strip.heading().key().equals(focused)).count(); // a group may have several
         int shown = 0;
         rows.removeAll();
         rowsById.clear();
@@ -345,9 +345,11 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
         fitRows();
         rows.revalidate();
         rows.repaint();
-        for (Component part : rows.getComponents()) {
-            if (part instanceof GroupStrip strip && strip.heading().key().equals(focused)) { strip.requestFocusInWindow(); break; }
-        }
+        strips().filter(strip -> strip.heading().key().equals(focused)).skip(run).findFirst().ifPresent(Component::requestFocusInWindow);
+    }
+
+    private java.util.stream.Stream<GroupStrip> strips() {
+        return java.util.Arrays.stream(rows.getComponents()).filter(GroupStrip.class::isInstance).map(GroupStrip.class::cast);
     }
 
     private final SessionGroups groups = new SessionGroups("corestra.sessions.collapsed");
@@ -368,8 +370,7 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
     }
 
     private void foldAll(boolean fold) {
-        groups.foldAll(!fold ? List.of() : java.util.Arrays.stream(rows.getComponents()).filter(GroupStrip.class::isInstance)
-                .map(strip -> ((GroupStrip) strip).heading().group()).toList());
+        groups.foldAll(!fold ? List.of() : strips().map(strip -> strip.heading().group()).toList());
         refresh();
     }
 
@@ -385,18 +386,21 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
             for (String key : List.of("SPACE", "ENTER", "LEFT", "RIGHT")) {
                 on(key, () -> { if (!key.equals(heading.folded() ? "LEFT" : "RIGHT")) fold(heading, !heading.folded()); });
             }
-            for (String key : List.of("shift F10", "CONTEXT_MENU")) on(key, () -> menu().show(this, 16, getHeight()));
+            for (String key : List.of("shift F10", "CONTEXT_MENU")) on(key, () -> showMenu(16, getHeight()));
             addFocusListener(new java.awt.event.FocusListener() {
-                @Override public void focusGained(java.awt.event.FocusEvent event) { scrollRectToVisible(new java.awt.Rectangle(getSize())); repaint(); }
+                @Override public void focusGained(java.awt.event.FocusEvent event) {
+                    if (event.getCause().name().startsWith("TRAVERSAL")) scrollRectToVisible(new java.awt.Rectangle(getSize())); // not when a refresh gives it back
+                    repaint();
+                }
                 @Override public void focusLost(java.awt.event.FocusEvent event) { repaint(); }
             });
             addMouseListener(new java.awt.event.MouseAdapter() {
                 @Override public void mousePressed(java.awt.event.MouseEvent event) {
-                    if (event.isPopupTrigger()) menu().show(GroupStrip.this, event.getX(), event.getY());
+                    if (event.isPopupTrigger()) showMenu(event.getX(), event.getY());
                     else if (javax.swing.SwingUtilities.isLeftMouseButton(event)) fold(heading, !heading.folded());
                 }
                 @Override public void mouseReleased(java.awt.event.MouseEvent event) {
-                    if (event.isPopupTrigger()) menu().show(GroupStrip.this, event.getX(), event.getY());
+                    if (event.isPopupTrigger()) showMenu(event.getX(), event.getY());
                 }
             });
         }
@@ -408,10 +412,10 @@ public final class SessionQuickPanel extends JPanel implements AutoCloseable {
             });
         }
 
-        private javax.swing.JPopupMenu menu() {
-            return SessionGroups.menu(heading(), !filter.filter().isEmpty() ? null
-                    : () -> { if (SessionGroups.bringTogether(this, sessions, heading().group())) refresh(); },
-                    () -> foldAll(true), () -> foldAll(false));
+        private void showMenu(int x, int y) {
+            if (!filter.filter().isEmpty()) return; // a filter leaves folds and order as they are
+            SessionGroups.menu(heading(), () -> { if (SessionGroups.bringTogether(this, sessions, heading().group())) refresh(); },
+                    () -> foldAll(true), () -> foldAll(false)).show(this, x, y);
         }
 
         @Override public Dimension getMaximumSize() { return new Dimension(Integer.MAX_VALUE, getPreferredSize().height); }

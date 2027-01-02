@@ -146,6 +146,12 @@ class AuthProfileSaveStateTest {
         assertEquals(List.of("ACME Corp"), controller.authProfileGroups(), "joined");
         controller.renameAuthProfileGroup("ACME Corp", "ACME JSC");
         assertEquals("ACME JSC", controller.authProfile(other).orElseThrow().group());
+        controller.setAuthProfileGroup(List.of(maker), "GLOBEX");
+        try {
+            javax.swing.SwingUtilities.invokeAndWait(() -> new AuthProfilesPanel(controller).applyGroup("", "New Co",
+                    List.of(controller.authProfile(maker).orElseThrow()), List.of(controller.authProfile(other).orElseThrow())));
+        } catch (Exception failure) { throw new AssertionError(failure); }
+        assertEquals(List.of("GLOBEX", "New Co"), controller.authProfileGroups(), "a new group takes nobody else out of theirs");
         controller.setAuthProfileGroup(List.of(maker, other), "");
         assertEquals(List.of(), controller.authProfileGroups());
     }

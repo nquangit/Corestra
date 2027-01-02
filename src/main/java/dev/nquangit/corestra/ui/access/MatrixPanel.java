@@ -1416,7 +1416,7 @@ final class MatrixPanel extends JPanel implements AccessTabPanel {
         }
 
         private String authName(String id) {
-            return controller.authProfile(id).map(AuthProfile::name).orElse(AccessUi.MISSING);
+            return controller.authProfile(id).map(AuthProfile::label).orElse(AccessUi.MISSING);
         }
 
         private String dataName(String id) {

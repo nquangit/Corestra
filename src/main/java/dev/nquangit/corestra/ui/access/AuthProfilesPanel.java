@@ -324,6 +324,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
             }
         }
         controller.setAuthProfileGroup(ticked.stream().filter(profile -> !members.contains(profile) || group.isEmpty()).map(AuthProfile::id).toList(), typed);
+        if (group.isEmpty()) return; // a new group takes nobody out of the one they are in
         controller.setAuthProfileGroup(members.stream().filter(profile -> !ticked.contains(profile)).map(AuthProfile::id).toList(), "");
     }
 

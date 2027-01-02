@@ -124,6 +124,16 @@ class CredentialCopyActionTest {
         assertEquals(List.of("globex-pw"), picked);
     }
 
+    /** "maker" in the role "admin" reads like a user called "maker (admin)": each row still opens its own values. */
+    @Test
+    void aNameThatReadsLikeAnotherOnesNameAndRoleKeepsItsOwnPath() {
+        List<AuthProfile> people = List.of(person("1", "maker", "admin", "", true, Map.of("password", "one")),
+                person("2", "maker (admin)", "", "", true, Map.of("password", "two")));
+        List<String> paths = CredentialCopyAction.options(people, 0, entry -> { }).stream().map(ChooserPopup.Option::path).toList();
+        assertEquals(2, java.util.Set.copyOf(paths).size(), paths.toString());
+        assertEquals(paths, CredentialCopyAction.entries(people).stream().map(CredentialCopyAction.Entry::user).toList(), "the last user reopens");
+    }
+
     private static AuthProfile person(String id, String name, String role, String group, boolean enabled, Map<String, String> credentials) {
         return new AuthProfile(id, name, role, AuthProfile.MANUAL_PROVIDER_ID, credentials, AuthState.empty(), enabled).withGroup(group);
     }
