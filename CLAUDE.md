@@ -170,7 +170,7 @@ everything and registers tabs, context menus, the session-handling action and HT
   first ＋ on an untouched flow (`ManualLaneStore.untouched`) replaces A1; disabled linked Session profile → Enable & use / strip.
   "Test as the other actors" (step menu, Compare cell menu) = lend variables for that send (`lendVariables`/`returnVariables`) + run step for all lanes + open Compare. Profile values follow the profile (`followLogins`, `authStateChanged`) unless edited. A lane may use another Auth Profile's Data Profile (cross-actor/IDOR;
   listed last as "— data of <owner>", never dropped). Step rows follow the selected lane (`StepListPanel.setLaneExecutionStatuses(…, focusLane)`,
-  per-lane pills); chips show `ManualRunProgress.shortSummary()` via `LaneBar.setSummaries`. UI: `ui.manual.LaneBar` chips; panel state keyed by
+  per-lane pills; two actors of one name also show the company, `StepListPanel.pillNames`); chips show `ManualRunProgress.shortSummary()` via `LaneBar.setSummaries`. UI: `ui.manual.LaneBar` chips; panel state keyed by
   `LaneKey(flowId, laneId)`, `runLanes` maps runId → lane (Flow Log filter, Watch resolver). Breakpoints:
   `ManualSegments` + `ManualLaneRunner.runWithBreakpoints` (pause handler off the EDT, `ManualSwapDialog`,
   `ManualSwapModel.SwapEvent`); `StepListPanel.setBreakpointGutter` is opt-in. Breakpoint Request tab: `ManualLaneRunner.render`
