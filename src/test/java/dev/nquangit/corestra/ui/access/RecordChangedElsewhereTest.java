@@ -223,7 +223,7 @@ class RecordChangedElsewhereTest {
     @Test
     void sessionValuesNeverStampedAreNotTakenForAnEdit() throws Exception {
         AuthProfile alice = controller.saveAuthProfile("", new AuthProfileFormModel("Alice", "user", AuthProfile.MANUAL_PROVIDER_ID,
-                true, Map.of(), Map.of(), Map.of(), Map.of(), 0L, 0L, TotpReuse.PROJECT_DEFAULT));
+                true, Map.of(), Map.of(), Map.of(), Map.of(), 0L, 0L, TotpReuse.PROJECT_DEFAULT, ""));
         repository.saveAuthProfile(new AuthProfile(alice.id(), "Alice", "user", AuthProfile.MANUAL_PROVIDER_ID, Map.of(),
                 new AuthState(Map.of("accessToken", "imported"), Map.of(), Map.of(), 0L, 0L), true));
         open(stored(alice));
@@ -505,7 +505,7 @@ class RecordChangedElsewhereTest {
 
     private AuthProfile profile(String name) {
         return controller.saveAuthProfile("", new AuthProfileFormModel(name, "user", AuthProfile.MANUAL_PROVIDER_ID, true,
-                Map.of(), OLD.variables(), Map.of(), Map.of(), 0L, 1_000L, TotpReuse.PROJECT_DEFAULT));
+                Map.of(), OLD.variables(), Map.of(), Map.of(), 0L, 1_000L, TotpReuse.PROJECT_DEFAULT, ""));
     }
 
     /** What an import, a list action or a login does to the record while its drawer is open. */

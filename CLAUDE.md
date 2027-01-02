@@ -768,7 +768,10 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   HORIZONTAL_WRAP JList; one wrap JList gives every cell one height, headings included; one selection across groups, ↑/↓ hop
   groups); `ProfileRowRenderer` paints all, pill = relative expiry, 30 s repaint while shown; the list reloads from the repository when a stored profile differs (`AuthProfilesPanel.reloadIfChanged`: that tick, and `AuthenticationPanel.authStateChanged` on every Session profile event, wired in bootstrap) so a live login shows on the card as in Sessions. "+"/"⋯" sit at the right of that bar
   (`AccessTabPanel.tabActions`), no title row. Auth Profile "Open session profile" ↔ Session
-  profile "Open Auth Profile" (wired in bootstrap); Session Handler list = two-line avatar rows + painted enabled switch
+  profile "Open Auth Profile" (wired in bootstrap). **Group** (`AuthProfile.group`, a company; "" = none) is display only: it never decides who sends, a verdict, `X-Corestra-User` or
+  `{{profile.…}}`. Under a heading the plain name, elsewhere `profile.label()`/`controller.label(profile)` ("maker · GLOBEX Ltd"), in every picker (two people may have one name); popups = `actions.People` (`label`/`path` unique).
+  Auth Profiles and Credentials sort by group; lists in priority order (Session Handler, Sessions) never do: `ui.session.SessionGroups` = a heading over each run of neighbours, "Bring … together" asks and moves. A new linked Session profile whose name is taken is called "maker GLOBEX Ltd".
+  Session Handler list = two-line avatar rows + painted enabled switch
   (`SessionHandlerPanel.ProfileCellRenderer`, `text()` unchanged). Avatars via `ui.component.ActorAvatar` (initials, colour by
   role else name, glyphs for anonymous/General/standalone/empty slot). On/off controls (owner decision 2026-12-21, #334):
   a switch for every on/off state (Enabled of records/rows, feature switches) and every option that is a persistent setting,

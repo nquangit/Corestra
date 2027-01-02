@@ -166,18 +166,44 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
 
     private final SessionManager sessionManager;
     private final Supplier<List<FlowDefinition>> flowsSupplier;
-    private final DefaultListModel<SessionProfile> profileListModel = new DefaultListModel<>();
-    private final JList<SessionProfile> profileList = new JList<>(profileListModel) {
+    private final DefaultListModel<Object> profileListModel = new DefaultListModel<>();
+    private final JList<Object> profileList = new JList<>(profileListModel) {
         @Override public String getToolTipText(java.awt.event.MouseEvent event) {
             return dev.nquangit.corestra.ui.component.PaintedHints.inList(this, event.getPoint());
         }
 
+        private boolean onHeading;
+
+        @Override public void setFixedCellHeight(int height) {
+            super.setFixedCellHeight(-1); // headings are lower than sessions
+        }
+
         /** With unsaved edits a click on another row's switch only toggles it: selecting the row would ask to leave. */
         @Override protected void processMouseEvent(java.awt.event.MouseEvent event) {
+            int index = locationToIndex(event.getPoint());
+            java.awt.Rectangle cell = index < 0 ? null : getCellBounds(index, index);
+            if (event.getID() == java.awt.event.MouseEvent.MOUSE_PRESSED) onHeading = false;
+            // the rows moved under the pointer when the press folded the group: what follows is not meant for the row there now
+            if (onHeading && (event.getID() == java.awt.event.MouseEvent.MOUSE_RELEASED || event.getID() == java.awt.event.MouseEvent.MOUSE_CLICKED)) return;
+            if (cell != null && cell.contains(event.getPoint()) && profileListModel.get(index) instanceof SessionGroups.Heading heading) {
+                if (event.isPopupTrigger()) {
+                    if (!filtered()) SessionGroups.menu(heading, () -> bringTogether(heading.group()),
+                            () -> foldAllGroups(true), () -> foldAllGroups(false)).show(this, event.getX(), event.getY());
+                } else if (event.getID() == java.awt.event.MouseEvent.MOUSE_PRESSED && SwingUtilities.isLeftMouseButton(event)) {
+                    onHeading = true;
+                    foldGroup(heading.group(), !heading.folded());
+                }
+                return;
+            }
             boolean pressOrRelease = event.getID() == java.awt.event.MouseEvent.MOUSE_PRESSED
                     || event.getID() == java.awt.event.MouseEvent.MOUSE_RELEASED;
             if (pressOrRelease && SwingUtilities.isLeftMouseButton(event) && onSwitch(event.getPoint()) && hasUnsavedChanges()) return;
             super.processMouseEvent(event);
+        }
+
+        @Override protected void processMouseMotionEvent(java.awt.event.MouseEvent event) {
+            if (onHeading && event.getID() == java.awt.event.MouseEvent.MOUSE_DRAGGED) return; // it selects no row on the way
+            super.processMouseMotionEvent(event);
         }
     };
     private volatile java.util.function.Consumer<String> authProfileOpener;
@@ -255,7 +281,7 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
     private boolean refreshing;
     private final WrappedText archivedNote = new WrappedText("");
     private final WrappedText orderHint = new WrappedText("");
-    private final FilterField filterField = new FilterField("Filter by name, provider or host", this, text -> filterChanged());
+    private final FilterField filterField = new FilterField("Filter by name, group, provider or host", this, text -> filterChanged());
     private final JLabel pageName = new JLabel();
     private final JLabel savedVersionNote = muted("uses the saved version");
     private final JLabel linkedOffNote = muted("Off: Source is Standalone Flow");
@@ -447,10 +473,19 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
     }
 
     private JPanel buildProfileSide() {
-        profileList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         profileList.setCellRenderer(new ProfileCellRenderer());
-        updateProfileRowHeight();
-        profileList.addPropertyChangeListener("font", event -> updateProfileRowHeight());
+        profileList.setSelectionModel(new SessionGroups.Selection(profileListModel));
+        profileList.setFixedCellHeight(-1);
+        for (boolean fold : new boolean[]{true, false}) {
+            profileList.getInputMap().put(javax.swing.KeyStroke.getKeyStroke(fold ? "LEFT" : "RIGHT"), "corestra.fold" + fold);
+            profileList.getActionMap().put("corestra.fold" + fold, new javax.swing.AbstractAction() {
+                @Override public void actionPerformed(java.awt.event.ActionEvent event) {
+                    if (selectedProfile() != null && headings().anyMatch(heading -> heading.members().contains(selectedProfile()))) {
+                        foldGroup(sessionManager.groupOf(selectedProfile()), fold);
+                    }
+                }
+            });
+        }
         // TransferHandler, not a mouse listener: a press must keep selecting the profile.
         if (!java.awt.GraphicsEnvironment.isHeadless()) profileList.setDragEnabled(true);
         profileList.setDropMode(DropMode.INSERT);
@@ -466,13 +501,20 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
                 .item("Unbind / back to own session", this::unbindSelectedProfile)
                 .item("Move up", dev.nquangit.corestra.actions.HotkeyAction.MOVE_UP, () -> moveSelectedProfile(-1))
                 .item("Move down", dev.nquangit.corestra.actions.HotkeyAction.MOVE_DOWN, () -> moveSelectedProfile(1))
+                .item("Bring group together…", () -> bringTogether(sessionManager.groupOf(selectedProfile())))
+                .shownAs(() -> SessionGroups.togetherText(sessionManager.groupOf(selectedProfile())))
+                .hiddenWhen(() -> filtered() || headings().noneMatch(heading -> heading.split() && heading.members().contains(selectedProfile())))
+                .add("Collapse all groups", () -> foldAllGroups(true)).group(MenuGroup.EDIT).hiddenWhen(() -> filtered() || headings().findAny().isEmpty())
+                .add("Expand all groups", () -> foldAllGroups(false)).group(MenuGroup.EDIT).hiddenWhen(() -> filtered() || headings().findAny().isEmpty() || !groups.anyFolded())
                 .remove("Delete profile", this::deleteSelectedProfile)
                 .clearAll("session profiles", () -> listedForDelete().size(), this::deleteAllProfiles)
                 .install();
         EnabledToggle.install(profileList, "Session profile", () -> true, "",
-                index -> index < 0 || index >= profileListModel.getSize() ? java.util.Optional.empty()
-                        : java.util.Optional.of(toggleRow(profileListModel.getElementAt(index))),
+                index -> index < 0 || index >= profileListModel.getSize()
+                        || !(profileListModel.getElementAt(index) instanceof SessionProfile profile) ? java.util.Optional.empty()
+                        : java.util.Optional.of(toggleRow(profile)),
                 (index, point) -> {
+                    if (!(profileListModel.getElementAt(index) instanceof SessionProfile)) return false;
                     java.awt.Rectangle cell = profileList.getCellBounds(index, index);
                     int fh = ActorAvatar.geometryFontHeight(profileList);
                     return ActorAvatar.switchHit(
@@ -497,14 +539,51 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
     private boolean onSwitch(java.awt.Point point) {
         int index = profileList.locationToIndex(point);
         java.awt.Rectangle cell = index < 0 ? null : profileList.getCellBounds(index, index);
-        if (cell == null || !cell.contains(point)) return false;
+        if (cell == null || !cell.contains(point) || !(profileListModel.get(index) instanceof SessionProfile)) return false;
         int fh = ActorAvatar.geometryFontHeight(profileList);
         return ActorAvatar.switchHit(ProfileCellRenderer.switchBounds(cell.width, profileList.getVisibleRect().width, cell.height, fh),
                 fh, new java.awt.Point(point.x - cell.x, point.y - cell.y));
     }
 
-    private void updateProfileRowHeight() {
-        profileList.setFixedCellHeight(Math.round(profileList.getFontMetrics(profileList.getFont()).getHeight() * 2.5f));
+    /** Folded group headings of the list. */
+    private final SessionGroups groups = new SessionGroups("corestra.sessionHandler.collapsed");
+    /** The listed profiles in priority order, also those in a folded group. */
+    private List<SessionProfile> listed = List.of();
+
+    /** Reads and then keeps the folded groups in the user's preferences. */
+    public void usePreferences(java.util.function.Function<String, String> reader, java.util.function.BiConsumer<String, String> writer) {
+        groups.usePreferences(reader, writer);
+        fillList(loadedProfileId);
+    }
+
+    private SessionProfile selectedProfile() {
+        return profileList.getSelectedValue() instanceof SessionProfile profile ? profile : null;
+    }
+
+    private java.util.stream.Stream<SessionGroups.Heading> headings() {
+        return java.util.Collections.list(profileListModel.elements()).stream()
+                .filter(SessionGroups.Heading.class::isInstance).map(SessionGroups.Heading.class::cast);
+    }
+
+    private void foldGroup(String group, boolean fold) {
+        if (filtered()) {
+            Toast.show(profileList, "Every match is shown while the filter is on; clear it to fold groups.");
+            return;
+        }
+        groups.fold(group, fold);
+        fillList(loadedProfileId);
+    }
+
+    private void foldAllGroups(boolean fold) {
+        if (filtered()) return;
+        groups.foldAll(fold ? headings().map(SessionGroups.Heading::group).toList() : List.of());
+        fillList(loadedProfileId);
+    }
+
+    private void bringTogether(String group) {
+        if (!SessionGroups.bringTogether(this, sessionManager, group)) return;
+        refreshProfiles(loadedProfileId);
+        setStatus("The sessions of " + group + " stand together. The first enabled profile whose scope matches wins.");
     }
 
     private JPanel buildEditor() {
@@ -1012,7 +1091,7 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
     }
 
     private void addStateEntry() {
-        SessionProfile profile = profileList.getSelectedValue();
+        SessionProfile profile = selectedProfile();
         if (profile == null) return;
         // a new cookie starts at the host of the others: "every host" is a choice, not a default
         StateEntry blank = sessionManager.showsCookies(profile) ? new StateEntry(StateEntry.Bucket.JAR_COOKIE, "", "").cookie("", "",
@@ -1024,7 +1103,7 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
     }
 
     private void editStateEntry() {
-        SessionProfile profile = profileList.getSelectedValue();
+        SessionProfile profile = selectedProfile();
         int row = stateTable.getSelectedRow();
         if (profile == null || row < 0) return;
         int index = stateTable.convertRowIndexToModel(row);
@@ -1034,7 +1113,7 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
     }
 
     private void deleteStateEntries() {
-        SessionProfile profile = profileList.getSelectedValue();
+        SessionProfile profile = selectedProfile();
         if (profile == null || stateTable.getSelectedRowCount() == 0) return;
         saveState(profile, java.util.Arrays.stream(stateTable.getSelectedRows())
                 .mapToObj(row -> new StateChange(stateEntry(stateTable.convertRowIndexToModel(row)), null)).toList(), null, null);
@@ -1094,7 +1173,7 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
                 Toast.error(saveButton, invalid.getMessage());
                 return;
             }
-            SessionProfile shown = profileList.getSelectedValue();
+            SessionProfile shown = selectedProfile();
             if (shown == null || !shown.id().equals(profile.id())) { // the drawer waited while another profile was opened
                 Toast.warn(saveButton, "Select \"" + profile.name() + "\" in the list first, then Save");
                 return;
@@ -1121,7 +1200,7 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
 
     /** Sets the state expiry (0 = never) without touching the values. */
     private void setStateExpiry(long expiresAt) {
-        SessionProfile profile = profileList.getSelectedValue();
+        SessionProfile profile = selectedProfile();
         if (profile == null) return;
         saveState(profile, List.of(), expiresAt, null);
     }
@@ -1145,7 +1224,7 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
     private record StateEdit(String profileId, List<StateChange> changes, long expiryWas, long expiryNow, long session) { }
 
     private void undoStateEdit() {
-        SessionProfile profile = profileList.getSelectedValue();
+        SessionProfile profile = selectedProfile();
         if (profile == null || lastEdit == null || !profile.id().equals(lastEdit.profileId())) {
             Toast.show(stateTable, "Nothing to undo");
             return;
@@ -1235,7 +1314,7 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
     private void wireListeners() {
         profileList.addListSelectionListener(event -> {
             if (event.getValueIsAdjusting() || refreshing) return;
-            SessionProfile selected = profileList.getSelectedValue();
+            SessionProfile selected = selectedProfile();
             if (selected == null || selected.id().equals(loadedProfileId)) return; // loading again would drop open edits
             if (hasUnsavedChanges()) {
                 selectProfileWithoutLoading(loadedProfileId); // the form still shows this one while asking
@@ -1243,6 +1322,9 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
                 selectProfileWithoutLoading(selected.id());
             }
             loadSelectedProfile();
+            // the profile that was open stood in for its folded group: it goes back into it
+            if (headings().anyMatch(heading -> heading.folded() && heading.members().stream().noneMatch(p -> p.id().equals(selected.id()))
+                    && heading.members().stream().anyMatch(profileListModel::contains))) fillList(selected.id());
         });
         enabledCheck.addActionListener(event -> {
             SessionProfile stored = storedProfile(loadedProfileId);
@@ -1353,7 +1435,7 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
 
     private void onBindChoice() {
         if (bindUpdating) return;
-        SessionProfile source = profileList.getSelectedValue();
+        SessionProfile source = selectedProfile();
         SessionBinds.Choice choice = (SessionBinds.Choice) bindCombo.getSelectedItem();
         if (source == null || choice == null) return;
         String status = SessionBinds.apply(sessionManager, source, choice);
@@ -1363,7 +1445,7 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
     }
 
     private void unbindSelectedProfile() {
-        SessionProfile selected = profileList.getSelectedValue();
+        SessionProfile selected = selectedProfile();
         if (selected == null) return;
         if (sessionManager.unbind(selected.id())) {
             setStatus(selected.name() + " uses its own session again.");
@@ -1377,7 +1459,7 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
     }
 
     private void updateBindStrip() {
-        SessionProfile selected = profileList.getSelectedValue();
+        SessionProfile selected = selectedProfile();
         bindUpdating = true;
         try {
             bindCombo.removeAllItems();
@@ -1428,22 +1510,21 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
     }
 
     private void moveSelectedProfile(int delta) {
-        int index = profileList.getSelectedIndex();
-        if (index < 0) return;
-        moveProfile(index, index + delta);
+        int index = listed.indexOf(selectedProfile());
+        if (index >= 0) moveProfile(index, index + delta);
     }
 
-    /** Moves the profile at {@code from} to list position {@code to}; General stays first. */
+    /** Moves the profile at {@code from} to position {@code to} in {@link #listed}; General stays first. */
     private boolean moveProfile(int from, int to) {
         if (filtered()) {
             setStatus("Cannot reorder a filtered list: clear the filter first.");
             return false;
         }
-        if (from <= 0 || from >= profileListModel.size()) return false;
-        int target = Math.max(1, Math.min(to, profileListModel.size() - 1));
+        if (from <= 0 || from >= listed.size()) return false;
+        int target = Math.max(1, Math.min(to, listed.size() - 1));
         if (target == from) return false;
-        String id = profileListModel.get(from).id();
-        sessionManager.moveProfileNextTo(id, profileListModel.get(target).id(), target > from);
+        String id = listed.get(from).id();
+        sessionManager.moveProfileNextTo(id, listed.get(target).id(), target > from);
         refreshProfiles(id);
         setStatus("Moved. The first enabled profile whose scope matches wins.");
         return true;
@@ -1453,10 +1534,10 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
     private final class ProfileReorderHandler extends TransferHandler {
         private String draggedId; // only drags started in this list move a profile; MOVE-only also disables Ctrl+C
         @Override public int getSourceActions(JComponent c) {
-            return profileList.getSelectedIndex() > 0 && !filtered() ? MOVE : NONE; // the hint below says why
+            return selectedProfile() != null && !selectedProfile().isGeneral() && !filtered() ? MOVE : NONE; // the hint below says why
         }
         @Override protected java.awt.datatransfer.Transferable createTransferable(JComponent c) {
-            SessionProfile selected = profileList.getSelectedValue();
+            SessionProfile selected = selectedProfile();
             if (selected == null || selected.isGeneral()) return null;
             draggedId = selected.id();
             return new java.awt.datatransfer.StringSelection(selected.name());
@@ -1473,9 +1554,9 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
         @Override public boolean importData(TransferSupport support) {
             if (!canImport(support)) return false;
             int from = -1; // looked up by id: the list may have been refreshed during the drag
-            for (int i = 0; i < profileListModel.size(); i++) if (profileListModel.get(i).id().equals(draggedId)) from = i;
+            for (int i = 0; i < listed.size(); i++) if (listed.get(i).id().equals(draggedId)) from = i;
             if (from < 0) return false;
-            int drop = ((JList.DropLocation) support.getDropLocation()).getIndex();
+            int drop = SessionGroups.position(java.util.Collections.list(profileListModel.elements()), ((JList.DropLocation) support.getDropLocation()).getIndex());
             return moveProfile(from, drop > from ? drop - 1 : drop);
         }
     }
@@ -1511,9 +1592,11 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
                 });
     }
 
-    final class ProfileCellRenderer extends JComponent implements ListCellRenderer<SessionProfile>,
+    final class ProfileCellRenderer extends JComponent implements ListCellRenderer<Object>,
             dev.nquangit.corestra.ui.component.PaintedHints.Source {
         enum State { ON, ON_VIA_BIND, OFF }
+
+        private final SessionGroups.Strip headingStrip = new SessionGroups.Strip(sessionManager);
 
         private final dev.nquangit.corestra.ui.component.PaintedHints hints = new dev.nquangit.corestra.ui.component.PaintedHints();
 
@@ -1537,8 +1620,9 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
         private boolean moreButton;
 
         @Override
-        public java.awt.Component getListCellRendererComponent(JList<? extends SessionProfile> list,
-                SessionProfile profile, int index, boolean isSelected, boolean cellHasFocus) {
+        public java.awt.Component getListCellRendererComponent(JList<?> list, Object value, int index, boolean isSelected, boolean cellHasFocus) {
+            if (value instanceof SessionGroups.Heading heading) return headingStrip.show(heading, list.getFont(), list.getVisibleRect().width);
+            SessionProfile profile = (SessionProfile) value;
             nameText = profile == null ? "" : profile.name();
             String target = profile == null ? "" : sessionManager.boundTarget(profile.id()).map(SessionProfile::name).orElse("");
             switchOn = profile == null || profile.enabled();
@@ -1778,9 +1862,15 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
         if (profileId == null) return;
         SessionProfile latest = storedProfile(profileId);
         if (latest == null) { // deleted: rebuild the list once, for the first event that finds its row
-            if (java.util.Collections.list(profileListModel.elements()).stream().anyMatch(p -> p.id().equals(profileId))) {
+            if (listed.stream().anyMatch(p -> p.id().equals(profileId))) {
                 refreshProfiles();
             }
+            return;
+        }
+        List<String> stored = sessionManager.listedProfiles().stream().map(SessionProfile::id).toList();
+        List<String> order = listed.stream().map(SessionProfile::id).filter(stored::contains).toList();
+        if (!order.equals(stored.stream().filter(order::contains).toList())) { // moved elsewhere: the order is the priority
+            refreshProfiles();
             return;
         }
         updateProfileListElement(latest);
@@ -1859,7 +1949,7 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
     private void refreshProfiles(String selectedId) {
         if (!loadedProfileId.isBlank() && storedProfile(loadedProfileId) == null) forgetDeleted();
         fillList(hasUnsavedChanges() ? loadedProfileId : selectedId);
-        SessionProfile selected = profileList.getSelectedValue();
+        SessionProfile selected = selectedProfile();
         if (selected != null && selected.id().equals(loadedProfileId)) showStored(selected, true);
         else loadSelectedProfile();
     }
@@ -1889,10 +1979,12 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
                 .filter(profile -> matching.contains(profile) || profile.id().equals(selectedId)).toList();
         quietly(() -> {
             profileListModel.clear();
-            profileListModel.addAll(shown);
+            listed = shown;
+            List<Object> rows = groups.rows(shown, sessionManager::groupOf, selectedId, !needle.isEmpty());
+            profileListModel.addAll(rows);
             int selected = 0;
-            for (int i = 0; i < shown.size(); i++) if (shown.get(i).id().equals(selectedId)) selected = i;
-            if (!shown.isEmpty()) profileList.setSelectedIndex(selected);
+            for (int i = 0; i < rows.size(); i++) if (rows.get(i) instanceof SessionProfile p && p.id().equals(selectedId)) selected = i;
+            if (!rows.isEmpty()) profileList.setSelectedIndex(selected);
         });
         int archived = sessionManager.hiddenByArchive();
         archivedNote.setText(archived + (archived == 1 ? " session is" : " sessions are")
@@ -1913,13 +2005,13 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
         return !filterField.filter().isEmpty();
     }
 
-    /** Name, provider or a host pattern of the scope (its regex backslashes left out) holds {@code needle}. */
+    /** Name, group, provider or a host pattern of the scope (its regex backslashes left out) holds {@code needle}. */
     private boolean matches(SessionProfile profile, String needle) {
         if (needle.isEmpty()) return true;
         java.util.stream.Stream<SessionScopeCriterion> criteria = java.util.stream.Stream.concat(profile.scope().criteria().stream(),
                 profile.scope().rules().stream().flatMap(rule -> rule.criteria().stream()));
         return java.util.stream.Stream.concat(
-                java.util.stream.Stream.of(profile.name(), profile.linkedMode()
+                java.util.stream.Stream.of(sessionManager.groupOf(profile) + " " + profile.name(), profile.linkedMode()
                         ? sessionManager.linkedAuthProviderName(profile.linkedAuthProfileId()) : ""),
                 criteria.filter(criterion -> criterion.type() == SessionCriterionType.HOST)
                         .map(criterion -> criterion.pattern().replace("\\", "")))
@@ -1932,7 +2024,7 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
     }
 
     private java.util.Optional<String> linkedAuthProfileOfSelection() {
-        SessionProfile selected = profileList.getSelectedValue();
+        SessionProfile selected = selectedProfile();
         String id = selected == null ? null : selected.linkedAuthProfileId();
         return id == null || id.isBlank() ? java.util.Optional.empty() : java.util.Optional.of(id);
     }
@@ -1944,11 +2036,16 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
 
     /** Selects the profile as a click would (unsaved edits ask first), clearing a filter that hides it; unknown ids are ignored. */
     public void selectProfile(String profileId) {
-        if (filtered() && java.util.Collections.list(profileListModel.elements()).stream().noneMatch(p -> p.id().equals(profileId))) {
+        if (filtered() && listed.stream().noneMatch(p -> p.id().equals(profileId))) {
             filterField.setText("");
         }
+        SessionProfile wanted = listed.stream().filter(p -> p.id().equals(profileId)).findFirst().orElse(null);
+        if (wanted != null && !profileListModel.contains(wanted)) { // opening a profile opens its group
+            groups.fold(sessionManager.groupOf(wanted), false);
+            fillList(loadedProfileId);
+        }
         for (int i = 0; i < profileListModel.size(); i++) {
-            if (profileListModel.get(i).id().equals(profileId)) {
+            if (profileListModel.get(i) instanceof SessionProfile p && p.id().equals(profileId)) {
                 profileList.setSelectedIndex(i);
                 profileList.ensureIndexIsVisible(i);
                 return;
@@ -1966,7 +2063,7 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
         refreshing = true;
         try {
             for (int i = 0; i < profileListModel.size(); i++) {
-                if (profileListModel.get(i).id().equals(profileId)) {
+                if (profileListModel.get(i) instanceof SessionProfile p && p.id().equals(profileId)) {
                     profileList.setSelectedIndex(i);
                     return;
                 }
@@ -1979,10 +2076,15 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
     private void updateProfileListElement(SessionProfile saved) {
         refreshing = true;
         try {
-            SessionProfile selected = profileList.getSelectedValue();
+            SessionProfile selected = selectedProfile();
             boolean savedProfileIsSelected = selected != null && selected.id().equals(saved.id());
+            listed = listed.stream().map(p -> p.id().equals(saved.id()) ? saved : p).toList();
             for (int i = 0; i < profileListModel.size(); i++) {
-                if (profileListModel.get(i).id().equals(saved.id())) {
+                if (profileListModel.get(i) instanceof SessionGroups.Heading heading && heading.members().stream().anyMatch(p -> p.id().equals(saved.id()))) {
+                    profileListModel.set(i, new SessionGroups.Heading(heading.group(), heading.members().stream().map(p -> p.id().equals(saved.id()) ? saved : p).toList(),
+                            heading.folded(), heading.split()));
+                }
+                if (profileListModel.get(i) instanceof SessionProfile p && p.id().equals(saved.id())) {
                     profileListModel.set(i, saved);
                     if (savedProfileIsSelected) {
                         profileList.setSelectedIndex(i);
@@ -2037,7 +2139,7 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
 
     /** The state pill: running, or the loaded profile's session validity. */
     private void updateStatePill() {
-        SessionProfile shown = profileList.getSelectedValue();
+        SessionProfile shown = selectedProfile();
         if (shown != null && running.containsKey(shown.id())) {
             statePill.setText(running.get(shown.id()));
             statePill.setTone(UiPalette.Tone.INFO);
@@ -2082,7 +2184,7 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
         linkedAuthProfileCombo.removeAllItems();
         linkedAuthProfileCombo.addItem(new AuthProfileOption("", "None — no user (does nothing until bound)"));
         // One Session profile per Auth Profile: hide Auth Profiles another Session profile already uses.
-        SessionProfile editing = profileList.getSelectedValue(); // set before loadedProfileId while loading
+        SessionProfile editing = selectedProfile(); // set before loadedProfileId while loading
         String owner = editing == null ? loadedProfileId : editing.id();
         java.util.Set<String> taken = sessionManager.profiles().stream()
                 .filter(p -> !p.id().equals(owner)).map(SessionProfile::linkedAuthProfileId)
@@ -2091,7 +2193,7 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
         List<AuthProfile> profiles = sessionManager.linkedAuthProfiles().stream()
                 .filter(p -> inUse.contains(p) && !taken.contains(p.id()) || p.id().equals(selectedProfileId)).toList();
         List<String> labels = UniqueLabels.of(profiles.stream().map(profile -> profile.role() == null
-                || profile.role().isBlank() ? profile.name() : profile.name() + " — " + profile.role()).toList());
+                || profile.role().isBlank() ? profile.label() : profile.label() + " — " + profile.role()).toList());
         for (int i = 0; i < profiles.size(); i++) {
             linkedAuthProfileCombo.addItem(new AuthProfileOption(profiles.get(i).id(), labels.get(i)));
         }
@@ -2133,7 +2235,7 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
         if (refreshing) {
             return;
         }
-        SessionProfile selected = profileList.getSelectedValue();
+        SessionProfile selected = selectedProfile();
         if (selected == null) {
             return;
         }
@@ -2253,7 +2355,7 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
 
     /** Copies the stored profile; edits in the form stay where they are. */
     private void duplicateSelectedProfile() {
-        SessionProfile profile = profileList.getSelectedValue();
+        SessionProfile profile = selectedProfile();
         if (profile == null) return;
         try {
             SessionProfile copy = sessionManager.duplicateProfile(profile.id());
@@ -2274,7 +2376,7 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
     }
 
     private void deleteSelectedProfile() {
-        SessionProfile profile = profileList.getSelectedValue();
+        SessionProfile profile = selectedProfile();
         if (profile == null) {
             return;
         }
@@ -2295,9 +2397,9 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
         refreshProfiles(SessionProfile.GENERAL_ID);
     }
 
-    /** What Clear all deletes: the profiles on screen, so never one the filter hides, nor General. */
+    /** What Clear all deletes: the listed profiles, so never one the filter hides, nor General; a folded group's are listed. */
     private List<SessionProfile> listedForDelete() {
-        return java.util.Collections.list(profileListModel.elements()).stream().filter(profile -> !profile.isGeneral()).toList();
+        return listed.stream().filter(profile -> !profile.isGeneral()).toList();
     }
 
     /** Clear all: deletes the listed profiles like Delete profile does; General and Anonymous profiles are kept. */
@@ -2762,7 +2864,7 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
     }
 
     private void clearSelectedState() {
-        SessionProfile profile = profileList.getSelectedValue();
+        SessionProfile profile = selectedProfile();
         if (profile == null) {
             return;
         }
@@ -3166,12 +3268,12 @@ public final class SessionHandlerPanel extends JPanel implements UnsavedChanges 
     }
 
     private List<String> selectedInjectionVariableTemplates() {
-        SessionProfile profile = profileList.getSelectedValue();
+        SessionProfile profile = selectedProfile();
         return profile == null ? List.of() : sessionManager.availableInjectionVariableTemplates(profile);
     }
 
     private String selectedInjectionVariableNamespace() {
-        SessionProfile profile = profileList.getSelectedValue();
+        SessionProfile profile = selectedProfile();
         return profile != null && profile.usesLinkedAuthProfile() ? "auth" : "session";
     }
 

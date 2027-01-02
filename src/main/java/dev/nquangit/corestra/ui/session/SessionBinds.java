@@ -23,7 +23,8 @@ final class SessionBinds {
         choices.add(new Choice("", source.idleLinked() ? "None — no user" : "None — own session", ""));
         if (!source.linkedMode()) return choices;
         List<SessionProfile> profiles = sessions.profilesAnonymousLast();
-        List<String> names = UniqueLabels.of(profiles.stream().map(SessionProfile::name).toList());
+        List<String> names = UniqueLabels.of(profiles.stream()
+                .map(profile -> dev.nquangit.corestra.auth.AuthProfile.label(profile.name(), sessions.groupOf(profile))).toList());
         for (int i = 0; i < profiles.size(); i++) {
             SessionProfile candidate = profiles.get(i);
             if (candidate.id().equals(source.id()) || !candidate.usesLinkedAuthProfile()) continue;

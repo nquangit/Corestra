@@ -152,7 +152,7 @@ final class DataProfilesPanel extends JPanel implements AccessTabPanel {
 
     private String ownerName(String id) {
         if (id == null || id.isBlank()) return "";
-        return controller.authProfile(id).map(AuthProfile::name).orElse("Missing profile");
+        return controller.authProfile(id).map(AuthProfile::label).orElse("Missing profile");
     }
 
     private static final class DataProfileFormPanel extends JPanel {

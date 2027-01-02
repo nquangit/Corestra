@@ -75,12 +75,19 @@ public final class ChooserPopup {
      * @param onPick runs when picked; null shows the row muted and not pickable (the detail says why)
      * @param group optional section header shown above consecutive rows of the same group
      * @param children non-empty for a drill-down row: picking it opens this level
+     * @param path what the level is called where its group heading is not in sight (crumb, search headings) and known by:
+     *             unique in its level; absent = the label
      */
     public record Option(String label, String detail, boolean current, boolean action, Runnable onPick,
-                         String group, List<Option> children) {
+                         String group, List<Option> children, String path) {
         public Option {
+            path = path == null ? label : path;
             detail = detail == null ? "" : detail;
             children = children == null ? List.of() : List.copyOf(children);
+        }
+
+        public Option(String label, String detail, boolean current, boolean action, Runnable onPick, String group, List<Option> children) {
+            this(label, detail, current, action, onPick, group, children, null);
         }
 
         /** A plain row. */
@@ -93,9 +100,14 @@ public final class ChooserPopup {
             return new Option(label, detail, false, false, () -> { }, null, children);
         }
 
+        /** This drill-down row known as {@code path}: two rows of different groups may have one label. */
+        public Option known(String path) {
+            return new Option(label, detail, current, action, onPick, group, children, path);
+        }
+
         /** This row under the section header {@code name}. */
         public Option inGroup(String name) {
-            return new Option(label, detail, current, action, onPick, name, children);
+            return new Option(label, detail, current, action, onPick, name, children, path);
         }
 
         /** Whether picking this row opens a level instead of running {@code onPick}. */
@@ -163,7 +175,7 @@ public final class ChooserPopup {
     /** The rows for {@code query} over every level, those below {@code path} first. */
     static List<Row> everywhere(List<Option> top, List<String> path, String query) {
         List<Option> first = new ArrayList<>(top);
-        if (!path.isEmpty()) first.sort(Comparator.comparing(o -> !(o.folder() && o.label().equals(path.getFirst())))); // stable
+        if (!path.isEmpty()) first.sort(Comparator.comparing(o -> !(o.folder() && o.path().equals(path.getFirst())))); // stable
         return rows(first, query);
     }
 
@@ -204,19 +216,19 @@ public final class ChooserPopup {
         List<Option> flat = new ArrayList<>();
         for (Option option : level) {
             if (option.folder()) {
-                flat.addAll(flatten(option.children(), parent == null ? option.label() : parent + " / " + option.label()));
+                flat.addAll(flatten(option.children(), parent == null ? option.path() : parent + " / " + option.path()));
             } else {
-                flat.add(parent == null ? option : option.inGroup(parent));
+                flat.add(parent == null ? option : option.inGroup(option.group() == null ? parent : parent + " / " + option.group()));
             }
         }
         return flat;
     }
 
-    /** The options at {@code path} (labels of drill-down rows), or the top level when the path no longer exists. */
+    /** The options at {@code path} ({@link Option#path} of drill-down rows), or the top level when the path no longer exists. */
     public static List<Option> level(List<Option> top, List<String> path) {
         List<Option> level = top;
         for (String label : validPath(top, path)) {
-            level = level.stream().filter(o -> o.folder() && o.label().equals(label)).findFirst().orElseThrow().children();
+            level = level.stream().filter(o -> o.folder() && o.path().equals(label)).findFirst().orElseThrow().children();
         }
         return level;
     }
@@ -226,7 +238,7 @@ public final class ChooserPopup {
         List<String> valid = new ArrayList<>();
         List<Option> level = top;
         for (String label : path) {
-            Option next = level.stream().filter(o -> o.folder() && o.label().equals(label)).findFirst().orElse(null);
+            Option next = level.stream().filter(o -> o.folder() && o.path().equals(label)).findFirst().orElse(null);
             if (next == null) break;
             valid.add(label);
             level = next.children();
@@ -392,7 +404,7 @@ public final class ChooserPopup {
             Row chosen = list.getSelectedValue();
             if (chosen == null || !chosen.pickable()) return;
             if (chosen.option().folder()) {
-                path.add(chosen.option().label());
+                path.add(chosen.option().path());
                 search.setText("");
                 refill.run();
                 return;

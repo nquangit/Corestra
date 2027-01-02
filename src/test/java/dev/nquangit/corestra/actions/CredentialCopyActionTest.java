@@ -72,8 +72,8 @@ class CredentialCopyActionTest {
     @Test
     void invalidSecretsAreShownButNotPickable() {
         List<ChooserPopup.Option> options = CredentialCopyAction.options(List.of(
-                new CredentialCopyAction.Entry("A", "", "ok", URI, true),
-                new CredentialCopyAction.Entry("B", "", "bad", "otpauth://totp/x?secret=!!", true)), 0, entry -> { });
+                person("a", "A", "", "", true, Map.of("ok", URI)),
+                person("b", "B", "", "", true, Map.of("bad", "otpauth://totp/x?secret=!!"))), 0, entry -> { });
         assertNotNull(options.get(0).children().get(0).onPick());
         assertNull(options.get(1).children().get(0).onPick());
     }
@@ -81,11 +81,11 @@ class CredentialCopyActionTest {
     @Test
     void valuesAreGroupedUnderTheirUser() {
         List<ChooserPopup.Option> options = CredentialCopyAction.options(List.of(
-                new CredentialCopyAction.Entry("alice", "user", "username", "a", true),
-                new CredentialCopyAction.Entry("alice", "user", "password", "p", true),
-                new CredentialCopyAction.Entry("bob", "", "username", "b", false)), 0, entry -> { });
+                person("1", "alice", "user", "", true, new java.util.LinkedHashMap<>(Map.of("username", "a", "password", "p"))),
+                person("2", "bob", "", "", false, Map.of("username", "b"))), 0, entry -> { });
         assertEquals(List.of("alice (user)", "bob  (off)"), options.stream().map(ChooserPopup.Option::label).toList());
-        assertEquals(List.of("username", "password"), options.get(0).children().stream().map(ChooserPopup.Option::label).toList());
+        assertEquals(List.of("password", "username"), options.get(0).children().stream().map(ChooserPopup.Option::label).sorted().toList());
+        assertNull(options.getFirst().group(), "no headings without groups");
         assertEquals("2 values", options.get(0).detail());
     }
 
@@ -108,5 +108,33 @@ class CredentialCopyActionTest {
         var entry = new CredentialCopyAction.Entry("Alice", "owner", "pass", "p1", true);
         String said = CredentialCopyAction.copy(entry, 0, text -> { throw new IllegalStateException("cannot open system clipboard"); });
         org.junit.jupiter.api.Assertions.assertTrue(said.contains("NOT copied"), said);
+    }
+
+    @Test
+    void usersOfOneNameStayApartUnderTheirGroups() {
+        List<String> picked = new java.util.ArrayList<>();
+        List<ChooserPopup.Option> options = CredentialCopyAction.options(List.of(
+                person("1", "maker", "MAKER", "GLOBEX Ltd", true, Map.of("password", "globex-pw")),
+                person("2", "me", "", "", true, Map.of("password", "me-pw")),
+                person("3", "maker", "MAKER", "ACME Corp", true, Map.of("password", "acme-pw"))), 0, entry -> picked.add(entry.secret()));
+        assertEquals(List.of("ACME Corp", "GLOBEX Ltd", "No group"), options.stream().map(ChooserPopup.Option::group).toList());
+        assertEquals(List.of("maker (MAKER)", "maker (MAKER)", "me"), options.stream().map(ChooserPopup.Option::label).toList());
+        assertEquals("maker · GLOBEX Ltd (MAKER)", options.get(1).path());
+        options.get(1).children().getFirst().onPick().run();
+        assertEquals(List.of("globex-pw"), picked);
+    }
+
+    /** "maker" in the role "admin" reads like a user called "maker (admin)": each row still opens its own values. */
+    @Test
+    void aNameThatReadsLikeAnotherOnesNameAndRoleKeepsItsOwnPath() {
+        List<AuthProfile> people = List.of(person("1", "maker", "admin", "", true, Map.of("password", "one")),
+                person("2", "maker (admin)", "", "", true, Map.of("password", "two")));
+        List<String> paths = CredentialCopyAction.options(people, 0, entry -> { }).stream().map(ChooserPopup.Option::path).toList();
+        assertEquals(2, java.util.Set.copyOf(paths).size(), paths.toString());
+        assertEquals(paths, CredentialCopyAction.entries(people).stream().map(CredentialCopyAction.Entry::user).toList(), "the last user reopens");
+    }
+
+    private static AuthProfile person(String id, String name, String role, String group, boolean enabled, Map<String, String> credentials) {
+        return new AuthProfile(id, name, role, AuthProfile.MANUAL_PROVIDER_ID, credentials, AuthState.empty(), enabled).withGroup(group);
     }
 }

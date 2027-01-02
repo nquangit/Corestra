@@ -88,7 +88,7 @@ Use this order for most access-control testing:
 
 1. Capture important requests into Flowise.
 2. Build login, refresh, validation, setup, target, post-check, and teardown flows.
-3. Configure shared Auth Providers and Auth Profiles under **Authentication** (pages **Auth Providers**, **Auth Profiles**, **Data Profiles** and **Session Handler**, switched at the top left). Auth Providers show as cards; Auth Profiles are grouped by provider (click a group heading to fold it) and switch between cards (default) and rows with the **▦ / ☰** button next to **+** / **⋯**: Corestra remembers the last layout and the folded groups. Right-click a profile → **Open session profile**; right-click a linked Session profile → **Open Auth Profile**.
+3. Configure shared Auth Providers and Auth Profiles under **Authentication** (pages **Auth Providers**, **Auth Profiles**, **Data Profiles** and **Session Handler**, switched at the top left). Auth Providers show as cards; Auth Profiles are grouped by provider (click a group heading to fold it) and switch between cards (default) and rows with the **▦ / ☰** button next to **+** / **⋯**: Corestra remembers the last layout and the folded groups. The optional **Group** of an Auth Profile (right-click → **New group…**) keeps the users of one company together in every list and popup; it changes nothing in requests. Right-click a profile → **Open session profile**; right-click a linked Session profile → **Open Auth Profile**.
 4. Create Data Profiles for owned objects (**Authentication > Data Profiles**).
 5. Convert requests or import OpenAPI/Postman definitions into Access Templates.
 6. Generate or manually create Matrix rows.

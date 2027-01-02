@@ -237,7 +237,7 @@ final class TemplateInsightsDialog extends JPanel {
             return;
         }
         JComboBox<AccessUi.Option> owner = AccessUi.combo(AccessUi.options(profiles, AuthProfile::id,
-                profile -> profile.name() + (profile.role().isBlank() ? "" : " (" + profile.role() + ")")), null, "");
+                profile -> profile.label() + (profile.role().isBlank() ? "" : " (" + profile.role() + ")")), null, "");
         owner.setToolTipText("The actor who captured these objects");
         JComboBox<AccessUi.Option> data = AccessUi.combo(AccessUi.dataProfileOptions(controller),
                 "New Data Profile", "");

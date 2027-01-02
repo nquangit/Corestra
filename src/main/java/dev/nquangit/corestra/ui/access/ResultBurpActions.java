@@ -51,7 +51,7 @@ final class ResultBurpActions {
         List<ChooserPopup.Option> anonymous = new ArrayList<>();
         for (AuthProfile actor : controller.activeAuthProfiles()) {
             if (!actor.enabled() && !actor.id().equals(rowActor)) continue;
-            ChooserPopup.Option option = new ChooserPopup.Option(actor.name(), actor.id().equals(rowActor) ? "row's actor"
+            ChooserPopup.Option option = new ChooserPopup.Option(actor.label(), actor.id().equals(rowActor) ? "row's actor"
                     : actor.role(), actor.id().equals(rowActor), false, () -> sendAs(row.get(), actor));
             if (actor.id().equals(rowActor)) options.addFirst(option);
             else (actor.anonymous() ? anonymous : options).add(option);

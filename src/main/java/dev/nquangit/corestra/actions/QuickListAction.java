@@ -17,12 +17,11 @@ import dev.nquangit.corestra.ui.component.ChooserPopup.Option;
 import dev.nquangit.corestra.ui.component.Toast;
 import dev.nquangit.corestra.ui.flowise.FlowWorkspaceController;
 import dev.nquangit.corestra.ui.scenario.CallDialog;
-import dev.nquangit.corestra.util.UniqueLabels;
+import dev.nquangit.corestra.util.Groups;
 
 import javax.swing.text.JTextComponent;
 import java.awt.Component;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -141,19 +140,23 @@ public final class QuickListAction {
 
         String ownId = "";
         if (!person.profileId().isEmpty()) {
-            SessionProfile session = sessionProfiles.get().stream().filter(profile -> profile.id().equals(person.profileId())).findFirst().orElse(null);
+            String sessionId = person.profileId();
+            SessionProfile session = sessionProfiles.get().stream().filter(profile -> profile.id().equals(sessionId)).findFirst().orElse(null);
             if (session != null) {
                 ownId = authProfileOf.apply(session);
                 for (AuthProfile profile : authProfiles.get()) {
-                    if (profile.id().equals(ownId)) values(place, profile.name(), profile, now).forEach(row -> rows.add(row.inGroup(person.name())));
+                    if (!profile.id().equals(ownId)) continue;
+                    person = new Person(person.profileId(), AuthProfile.label(person.name(), profile.group()), person.why(), person.problem());
+                    for (Option row : values(place, profile.name(), profile, now)) rows.add(row.inGroup(person.name()));
                 }
-                InsertVariableAction.variables(templateValues.apply(session), now)
-                        .forEach(variable -> rows.add(variable(place, variable, person.name(), left).inGroup(person.name())));
+                for (InsertVariableAction.Variable variable : InsertVariableAction.variables(templateValues.apply(session), now)) {
+                    rows.add(variable(place, variable, person.name(), left).inGroup(person.name()));
+                }
             }
         }
         actions(place, request).forEach(row -> rows.add(row.inGroup(THIS_REQUEST)));
         String group = rows.isEmpty() || person.profileId().isEmpty() ? PEOPLE : OTHERS;
-        people(place, ownId, left, now).forEach(row -> rows.add(row.inGroup(group)));
+        people(place, ownId, left, now).forEach(row -> rows.add(row.inGroup(row.group() == null ? group : group + " · " + row.group())));
         rows.add(Option.folder(InsertVariableAction.RUNTIME_GROUP, "uuid, timestamp, random…", InsertVariableAction.RUNTIME.stream()
                 .map(variable -> variable(place, variable, "", left)).toList()).inGroup(GENERATED));
 
@@ -212,7 +215,7 @@ public final class QuickListAction {
             rows.add(place.target() == null ? new Option("Become someone else", "this request cannot be edited, send it to Repeater first", false, false, null)
                     : candidates.isEmpty() ? new Option("Become someone else", "no Session Handler profile yet", false, false, null)
                     : Option.folder("Become someone else", "sets the headers of the session", does("Enter changes the headers of this request",
-                    SessionSelectAction.options(candidates, profile -> anonymous.contains(profile.linkedAuthProfileId()), place.editor(), place.anchor()))));
+                    SessionSelectAction.options(candidates, profile -> anonymous.contains(profile.linkedAuthProfileId()), SessionSelectAction.groups(authProfiles.get()), place.editor(), place.anchor()))));
         }
         return rows;
     }
@@ -233,34 +236,33 @@ public final class QuickListAction {
     /** {@code rows} saying what Enter does; none of them stays through every filter. */
     private static List<Option> does(String says, List<Option> rows) {
         return rows.stream().map(row -> new Option(row.label(), row.detail(), row.current(), false,
-                row.onPick() == null || row.folder() ? row.onPick() : new Step(says, row.onPick()), row.group(), does(says, row.children()))).toList();
+                row.onPick() == null || row.folder() ? row.onPick() : new Step(says, row.onPick()), row.group(), does(says, row.children()), row.path())).toList();
     }
 
     /** One level per person or data profile: its values, then the variables that read it whatever the session. */
     private List<Option> people(Place place, String ownId, Check left, long now) {
         Map<String, List<InsertVariableAction.Variable>> variables = InsertVariableAction.profileVariables(now);
-        Map<String, List<Option>> people = new LinkedHashMap<>();
+        List<Option> rows = new ArrayList<>();
         List<AuthProfile> profiles = authProfiles.get();
-        List<String> names = UniqueLabels.of(profiles.stream().map(AuthProfile::name).toList());
-        for (int i = 0; i < profiles.size(); i++) {
-            AuthProfile profile = profiles.get(i);
-            List<InsertVariableAction.Variable> readable = variables.remove(profile.name());
-            if (profile.id().equals(ownId)) continue;
-            List<Option> values = new ArrayList<>(values(place, names.get(i), profile, now));
-            if (readable != null) for (InsertVariableAction.Variable variable : readable) values.add(variable(place, variable, names.get(i), left));
-            if (!values.isEmpty()) {
-                people.computeIfAbsent(new CredentialCopyAction.Entry(names.get(i), profile.role(), "", "", profile.enabled()).user(), user -> new ArrayList<>()).addAll(values);
-            }
+        for (People person : People.of(profiles)) {
+            if (person.profile().id().equals(ownId)) continue;
+            List<Option> values = new ArrayList<>(values(place, person.label(), person.profile(), now));
+            variables.getOrDefault(person.profile().name(), List.of()).forEach(variable -> values.add(variable(place, variable, person.label(), left)));
+            if (!values.isEmpty()) rows.add(level(person.row(person.shown()), values).known(person.row(person.label())).inGroup(
+                    person.profile().group().isEmpty() ? null : person.heading()));
         }
-        variables.forEach((name, readable) -> people.computeIfAbsent(name, user -> new ArrayList<>())
-                .addAll(readable.stream().map(variable -> variable(place, variable, name, left)).toList()));
-        return people.entrySet().stream().map(person -> Option.folder(person.getKey(),
-                person.getValue().size() + (person.getValue().size() == 1 ? " value" : " values"), person.getValue())).toList();
+        profiles.forEach(profile -> variables.remove(profile.name()));
+        variables.forEach((name, readable) -> rows.add(level(name, readable.stream().map(variable -> variable(place, variable, name, left)).toList())));
+        return rows;
+    }
+
+    private static Option level(String name, List<Option> values) {
+        return Option.folder(name, values.size() + (values.size() == 1 ? " value" : " values"), values);
     }
 
     /** {@code rows} with the TOTP codes of {@code now}. */
     static List<Option> at(List<Option> rows, long now) {
-        return rows.stream().map(row -> row.folder() ? new Option(row.label(), row.detail(), row.current(), row.action(), row.onPick(), row.group(), at(row.children(), now))
+        return rows.stream().map(row -> row.folder() ? new Option(row.label(), row.detail(), row.current(), row.action(), row.onPick(), row.group(), at(row.children(), now), row.path())
                 : row.onPick() instanceof Value value && value.entry().totp()
                 ? new Option(row.label(), CredentialCopyAction.detail(value.entry(), now), false, false, value, row.group(), List.of()) : row).toList();
     }

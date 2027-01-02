@@ -65,7 +65,7 @@ class TotpCredentialsTest {
         SwingUtilities.invokeAndWait(() -> {
             var profile = new AuthProfile("alice", "Alice", "", AuthProfile.MANUAL_PROVIDER_ID,
                     Map.of("otp", Totp.EMPTY_URI), AuthState.empty(), false);
-            var form = new AuthProfilesPanel.AuthProfileFormPanel(List.of(), AuthProfileFormModel.from(profile));
+            var form = new AuthProfilesPanel.AuthProfileFormPanel(List.of(), AuthProfileFormModel.from(profile), List.of());
             var panel = form.totpCredentials;
             assertEquals("", panel.secretAt(0));
             assertEquals(Map.of("otp", Totp.EMPTY_URI), panel.values());
@@ -118,7 +118,7 @@ class TotpCredentialsTest {
                 Map.of("otp", ""), AuthState.empty(), true);
         var form = new AuthProfilesPanel.AuthProfileFormPanel[1];
         SwingUtilities.invokeAndWait(() -> {
-            form[0] = new AuthProfilesPanel.AuthProfileFormPanel(List.of(), AuthProfileFormModel.from(profile));
+            form[0] = new AuthProfilesPanel.AuthProfileFormPanel(List.of(), AuthProfileFormModel.from(profile), List.of());
             JTable table = findTable(form[0].pages().get(1));
             table.editCellAt(0, 1);
             ((javax.swing.JTextField) table.getEditorComponent()).setText(URI);
@@ -138,7 +138,7 @@ class TotpCredentialsTest {
         SwingUtilities.invokeAndWait(() -> {
             var options = List.of(AuthProviderOption.manual(), new AuthProviderOption("web", "Web"), new AuthProviderOption("app", "App"));
             var form = new AuthProfilesPanel.AuthProfileFormPanel(options, new AuthProfileFormModel("Bob", "", AuthProfile.MANUAL_PROVIDER_ID, true,
-                    Map.of("note", "mine", "username", "bob"), Map.of(), Map.of(), Map.of(), 0L, 0L));
+                    Map.of("note", "mine", "username", "bob"), Map.of(), Map.of(), Map.of(), 0L, 0L), List.of());
             Map<String, Boolean> web = new java.util.LinkedHashMap<>(), app = new java.util.LinkedHashMap<>();
             web.put("username", false); web.put("password", false); web.put("branch", false); web.put("otp", true);
             app.put("username", false); app.put("password", false); app.put("pin", false);

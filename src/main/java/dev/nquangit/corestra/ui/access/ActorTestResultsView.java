@@ -127,7 +127,7 @@ final class ActorTestResultsView extends JPanel {
     }
 
     private String actor(AccessTestCase row) {
-        return controller.authProfile(row.target().targetAuthProfileId()).map(AuthProfile::name).orElse("(deleted actor)");
+        return controller.authProfile(row.target().targetAuthProfileId()).map(AuthProfile::label).orElse("(deleted actor)");
     }
 
     /** Status code of a raw response ("HTTP/1.1 403 Forbidden" → "403"), empty when there is none. */

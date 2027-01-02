@@ -243,4 +243,23 @@ class CredentialsViewTest {
         Object action = list.getInputMap().get(stroke);
         list.getActionMap().get(action).actionPerformed(new ActionEvent(list, ActionEvent.ACTION_PERFORMED, "test"));
     }
+
+    @Test
+    void companiesAreHeadingsThatFoldAndAreRememberedAndFound() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var prefs = new HashMap<String, String>();
+            List<AuthProfile> people = List.of(profile("1", "maker", "pw", "globex-pw").withGroup("GLOBEX"), profile("2", "me", "pw", "x"),
+                    profile("3", "maker", "pw", "acme-pw").withGroup("ACME"));
+            var view = new CredentialsView(List::of, () -> people, ignored -> { }, ignored -> { }, () -> 0L);
+            view.usePreferences(prefs::get, prefs::put);
+            JList<?> list = list(view);
+            int all = list.getModel().getSize();
+            assertEquals(9, all, names(list).toString());
+            press(list, 0);
+            assertEquals(all - 2, list(view).getModel().getSize(), names(list).toString());
+            var reopened = new CredentialsView(List::of, () -> people, ignored -> { }, ignored -> { }, () -> 0L);
+            reopened.usePreferences(prefs::get, prefs::put);
+            assertEquals(all - 2, list(reopened).getModel().getSize());
+        });
+    }
 }

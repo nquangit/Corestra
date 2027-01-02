@@ -197,4 +197,16 @@ class QuickListActionTest {
         assertNotEquals(row(rows, "otp · code now").detail(), row(QuickListAction.at(rows, NOW + 40_000), "otp · code now").detail());
         assertNotEquals(row(rows, "Bob (USER)", "otp · code now").detail(), row(QuickListAction.at(rows, NOW + 40_000), "Bob (USER)", "otp · code now").detail());
     }
+
+    @Test void twoUsersOfOneNameStandUnderTheirCompanies() {
+        user("globex", "maker", "globex-pw");
+        user("acme", "maker", "acme-pw");
+        access.saveAuthProfile(access.authProfile("globex").orElseThrow().withGroup("GLOBEX Ltd"));
+        access.saveAuthProfile(access.authProfile("acme").orElseThrow().withGroup("ACME Corp"));
+        List<Option> makers = list.listing(place("Alice", "REPEATER", null)).rows().stream().filter(o -> o.label().equals("maker (USER)")).toList();
+        assertEquals(List.of("Other people · ACME Corp", "Other people · GLOBEX Ltd"), makers.stream().map(Option::group).toList());
+        assertEquals(List.of("maker · ACME Corp (USER)", "maker · GLOBEX Ltd (USER)"), makers.stream().map(Option::path).toList());
+        ((Action) row(List.of(makers.get(1)), "maker (USER)", "password").onPick()).run();
+        assertEquals(List.of("globex-pw"), copied);
+    }
 }

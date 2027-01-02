@@ -1830,7 +1830,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         JMenu anonymous = new JMenu("Anonymous");
         boolean several = free.stream().filter(AuthProfile::anonymous).count() > 1;
         for (var auth : free) {
-            JMenuItem item = menuItem(auth.name(), () -> addActor(auth, placeholder));
+            JMenuItem item = menuItem(auth.label(), () -> addActor(auth, placeholder));
             if (several && auth.anonymous()) anonymous.add(item); else menu.add(item);
         }
         if (several) menu.add(anonymous);
@@ -2098,8 +2098,8 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
     }
     List<ProfileChoice> authChoices(String selectedId) {
         var auths = access.authProfiles();
-        return choices(selectedId, auths.stream().filter(a -> a.enabled() && !access.archived(a)).map(a -> Map.entry(a.id(), a.name())).toList(),
-                id -> auths.stream().filter(a -> a.id().equals(id)).findFirst().map(a -> access.archived(a) ? access.label(a) : a.name() + " (disabled)").orElse("(missing) deleted Auth Profile"));
+        return choices(selectedId, auths.stream().filter(a -> a.enabled() && !access.archived(a)).map(a -> Map.entry(a.id(), a.label())).toList(),
+                id -> auths.stream().filter(a -> a.id().equals(id)).findFirst().map(a -> access.archived(a) ? access.label(a) : a.label() + " (disabled)").orElse("(missing) deleted Auth Profile"));
     }
     List<ProfileChoice> dataChoices(String authId, String selectedId) {
         var datas = access.dataProfiles();
@@ -2115,7 +2115,7 @@ public final class ManualTestingPanel extends JPanel implements AutoCloseable {
         return !data.ownerAuthProfileId().isBlank() && !data.ownerAuthProfileId().equals(authId);
     }
     private String authName(String authId) {
-        return access.authProfiles().stream().filter(a -> a.id().equals(authId)).findFirst().map(AuthProfile::name).orElse("(missing Auth Profile)");
+        return access.authProfiles().stream().filter(a -> a.id().equals(authId)).findFirst().map(AuthProfile::label).orElse("(missing Auth Profile)");
     }
     /** The owner's name when the lane's Data Profile belongs to another Auth Profile, else null. */
     private String crossOwner(ManualLane lane) {

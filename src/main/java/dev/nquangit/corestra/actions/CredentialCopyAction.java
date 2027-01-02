@@ -5,13 +5,10 @@ import dev.nquangit.corestra.http.transform.Totp;
 import dev.nquangit.corestra.http.transform.TotpReplayGuard;
 import dev.nquangit.corestra.ui.component.ChooserPopup;
 import dev.nquangit.corestra.ui.component.Toast;
-import dev.nquangit.corestra.util.UniqueLabels;
 
 import java.awt.Component;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
@@ -36,7 +33,7 @@ public final class CredentialCopyAction {
     /**
      * One credential.
      *
-     * @param profile Auth Profile label (duplicate names get a position suffix)
+     * @param profile Auth Profile label (with its group; duplicate names get a position suffix)
      * @param role Auth Profile role, may be empty
      * @param key credential key
      * @param secret stored value (an otpauth URI for TOTP)
@@ -60,12 +57,9 @@ public final class CredentialCopyAction {
         }
     }
 
-    /** Non-blank credentials of every Auth Profile, in profile order. */
+    /** Non-blank credentials of every Auth Profile, group by group. */
     public static List<Entry> entries(List<AuthProfile> profiles) {
-        List<String> names = UniqueLabels.of(profiles.stream().map(AuthProfile::name).toList());
-        List<Entry> entries = new ArrayList<>();
-        for (int i = 0; i < profiles.size(); i++) entries.addAll(entries(names.get(i), profiles.get(i)));
-        return List.copyOf(entries);
+        return People.of(profiles).stream().flatMap(person -> entries(person.label(), person.profile()).stream()).toList();
     }
 
     /** Non-blank credentials of {@code profile}, shown as {@code name}. */
@@ -119,17 +113,20 @@ public final class CredentialCopyAction {
         }
     }
 
-    /** Popup rows for {@code entries} at {@code epochMillis}: one drill-down row per user, its values inside. */
-    public static List<ChooserPopup.Option> options(List<Entry> entries, long epochMillis, Consumer<Entry> onPick) {
-        Map<String, List<ChooserPopup.Option>> users = new LinkedHashMap<>();
-        for (Entry entry : entries) {
-            String detail = detail(entry, epochMillis);
-            boolean valid = !entry.totp() || !detail.startsWith("invalid:");
-            users.computeIfAbsent(entry.user(), user -> new ArrayList<>()).add(new ChooserPopup.Option(
-                    entry.key(), detail, false, false, valid ? () -> onPick.accept(entry) : null));
+    /** Popup rows at {@code epochMillis}: one drill-down row per user under its group's heading, its values inside. */
+    public static List<ChooserPopup.Option> options(List<AuthProfile> profiles, long epochMillis, Consumer<Entry> onPick) {
+        List<ChooserPopup.Option> users = new ArrayList<>();
+        for (People person : People.of(profiles)) {
+            List<ChooserPopup.Option> values = new ArrayList<>();
+            for (Entry entry : entries(person.label(), person.profile())) {
+                String detail = detail(entry, epochMillis);
+                boolean valid = !entry.totp() || !detail.startsWith("invalid:");
+                values.add(new ChooserPopup.Option(entry.key(), detail, false, false, valid ? () -> onPick.accept(entry) : null));
+            }
+            if (!values.isEmpty()) users.add(ChooserPopup.Option.folder(person.row(person.shown()),
+                    values.size() + (values.size() == 1 ? " value" : " values"), values).known(person.row(person.label())).inGroup(person.heading()));
         }
-        return users.entrySet().stream().map(user -> ChooserPopup.Option.folder(user.getKey(),
-                user.getValue().size() + (user.getValue().size() == 1 ? " value" : " values"), user.getValue())).toList();
+        return users;
     }
 
     /**
@@ -145,7 +142,8 @@ public final class CredentialCopyAction {
     /** Shows the live-updating picker at {@code anchor}; a toast when there is nothing to show. */
     public static void choose(Component anchor, Supplier<List<AuthProfile>> profiles, Consumer<String> clipboard,
                               LongSupplier clock) {
-        List<Entry> entries = entries(profiles.get());
+        List<AuthProfile> people = profiles.get();
+        List<Entry> entries = entries(people);
         if (entries.isEmpty()) {
             Toast.show(anchor, NONE);
             return;
@@ -156,7 +154,7 @@ public final class CredentialCopyAction {
             Toast.show(anchor, copy(entry, clock.getAsLong(), clipboard));
         };
         ChooserPopup.show(anchor, TITLE, "Pick a user, then a value · type to search every user (e.g. alice pass)",
-                () -> options(entries, clock.getAsLong(), pick), 1000,
+                () -> options(people, clock.getAsLong(), pick), 1000,
                 openPath(entries, lastUser, lastAt, clock.getAsLong()), true);
     }
 

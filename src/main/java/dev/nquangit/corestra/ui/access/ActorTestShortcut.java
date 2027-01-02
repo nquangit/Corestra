@@ -100,10 +100,10 @@ public final class ActorTestShortcut {
         }
         JComboBox<String> owner = new JComboBox<>();
         owner.addItem("Choose who owns the request…");
-        owners.forEach(profile -> owner.addItem(profile.name()));
+        owners.forEach(profile -> owner.addItem(profile.label()));
         if (detectedOwner != null) owner.setSelectedIndex(owners.indexOf(detectedOwner) + 1);
         CheckList<AuthProfile> ticked = new CheckList<>(owners, owners,
-                profile -> profile.name() + (profile.role().isBlank() ? "" : "  (" + profile.role() + ")"), changed -> { });
+                profile -> profile.label() + (profile.role().isBlank() ? "" : "  (" + profile.role() + ")"), changed -> { });
         JPanel actors = new JPanel(new BorderLayout(0, 6));
         actors.add(ticked, BorderLayout.CENTER);
         // One Anonymous row for all providers: it follows the owner's provider until the user picks another.

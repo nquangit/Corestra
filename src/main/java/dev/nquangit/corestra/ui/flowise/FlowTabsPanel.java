@@ -1132,7 +1132,7 @@ public final class FlowTabsPanel extends JTabbedPane {
         private MatrixTargetPanel(AccessUiController accessController) {
             setLayout(new java.awt.GridLayout(0, 2, 6, 6));
             for (AuthProfile profile : AuthProfile.anonymousLast(accessController.activeAuthProfiles())) {
-                auth.addItem(new ComboItem(profile.id(), profile.name()));
+                auth.addItem(new ComboItem(profile.id(), profile.label()));
             }
             data.addItem(new ComboItem("", ""));
             for (DataProfile profile : accessController.dataProfiles()) {

@@ -106,7 +106,7 @@ class AuthProfileSaveStateTest {
             var url = java.util.Base64.getUrlEncoder().withoutPadding();
             String jwt = url.encodeToString("{\"alg\":\"HS256\"}".getBytes()) + "." + url.encodeToString(("{\"exp\":" + exp + "}").getBytes()) + ".s";
             AuthProfile created = controller().saveAuthProfile("", new AuthProfileFormModel("Alice", "user", AuthProfile.MANUAL_PROVIDER_ID, true,
-                    Map.of(), Map.of(), Map.of("Authorization", "Bearer " + jwt), Map.of(), 0L, 0L, TotpReuse.PROJECT_DEFAULT));
+                    Map.of(), Map.of(), Map.of("Authorization", "Bearer " + jwt), Map.of(), 0L, 0L, TotpReuse.PROJECT_DEFAULT, ""));
             assertEquals(exp * 1_000 - 30_000, created.state().expiresAtEpochMillis());
         } finally {
             dev.nquangit.corestra.http.transform.JwtExpiry.reset();
@@ -115,13 +115,13 @@ class AuthProfileSaveStateTest {
 
     private static AuthProfileFormModel withExpiry(Map<String, String> variables, long expiresAt) {
         return new AuthProfileFormModel("Alice", "user", AuthProfile.MANUAL_PROVIDER_ID, true, Map.of(), variables, Map.of(), Map.of(),
-                expiresAt, 42L, TotpReuse.PROJECT_DEFAULT);
+                expiresAt, 42L, TotpReuse.PROJECT_DEFAULT, "");
     }
 
     private static AuthProfileFormModel model(String name, Map<String, String> credentials, Map<String, String> variables,
                                               long lastUpdated) {
         return new AuthProfileFormModel(name, "user", "provider-1", true, credentials, variables, Map.of(), Map.of(),
-                0L, lastUpdated, TotpReuse.PROJECT_DEFAULT);
+                0L, lastUpdated, TotpReuse.PROJECT_DEFAULT, "");
     }
 
     private static AccessUiController controller() {
@@ -129,5 +129,30 @@ class AuthProfileSaveStateTest {
         return new AccessUiController(new InMemoryAccessRepository(), prefix -> prefix + "-" + ids.incrementAndGet(),
                 new AccessRequestTemplateRenderer(new TemplateRenderer(new VariableResolver(key -> Optional.empty()))),
                 new AccessScopedVariableStoreFactory());
+    }
+
+    @Test
+    void aGroupIsSetRenamedAndJoinedWithoutTouchingAnythingElse() {
+        AccessUiController controller = controller();
+        String maker = controller.saveAuthProfile("", model("maker", Map.of("password", "pw"), Map.of("token", "t"), 5L)).id();
+        String other = controller.saveAuthProfile("", model("checker", Map.of(), Map.of(), 5L)).id();
+        AuthProfile before = controller.authProfile(maker).orElseThrow();
+        controller.setAuthProfileGroup(List.of(maker), " ACME  Corp ");
+        controller.setAuthProfileGroup(List.of(other), "acme corp");
+        assertEquals(before.withGroup("ACME Corp"), controller.authProfile(maker).orElseThrow());
+        assertEquals(List.of("ACME Corp"), controller.authProfileGroups(), "one spelling");
+        controller.setAuthProfileGroup(List.of(other), "GLOBEX");
+        controller.renameAuthProfileGroup("globex", "Acme Corp");
+        assertEquals(List.of("ACME Corp"), controller.authProfileGroups(), "joined");
+        controller.renameAuthProfileGroup("ACME Corp", "ACME JSC");
+        assertEquals("ACME JSC", controller.authProfile(other).orElseThrow().group());
+        controller.setAuthProfileGroup(List.of(maker), "GLOBEX");
+        try {
+            javax.swing.SwingUtilities.invokeAndWait(() -> new AuthProfilesPanel(controller).applyGroup("", "New Co",
+                    List.of(controller.authProfile(maker).orElseThrow()), List.of(controller.authProfile(other).orElseThrow())));
+        } catch (Exception failure) { throw new AssertionError(failure); }
+        assertEquals(List.of("GLOBEX", "New Co"), controller.authProfileGroups(), "a new group takes nobody else out of theirs");
+        controller.setAuthProfileGroup(List.of(maker, other), "");
+        assertEquals(List.of(), controller.authProfileGroups());
     }
 }

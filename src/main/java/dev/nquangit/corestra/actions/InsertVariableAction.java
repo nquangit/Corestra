@@ -12,6 +12,7 @@ import dev.nquangit.corestra.session.SessionProfile;
 import dev.nquangit.corestra.session.SessionTargeting;
 import dev.nquangit.corestra.ui.component.ChooserPopup;
 import dev.nquangit.corestra.ui.component.Toast;
+import dev.nquangit.corestra.util.Groups;
 
 import javax.swing.text.JTextComponent;
 import java.awt.Component;
@@ -85,6 +86,17 @@ public final class InsertVariableAction {
         }
         return groups;
     }
+
+    /** Profile name → its group; a name that Auth Profiles of several groups have is in {@link #SHARED_NAME}, as no placeholder can tell them apart. */
+    private static Map<String, String> profileGroups() {
+        Map<String, String> groups = new java.util.HashMap<>();
+        for (ProfileValues.Profile profile : ProfileValues.all()) {
+            if (profile.namespaces().contains("credentials")) groups.merge(profile.name(), profile.group(), (a, b) -> a.equalsIgnoreCase(b) ? a : SHARED_NAME);
+        }
+        return groups;
+    }
+
+    static final String SHARED_NAME = "Same name in several groups";
 
     /** {@code auth.token} of {@code {{profile.alice.auth.token}}}: a long profile name would push the key out of view. */
     static String shortName(Variable profileVariable) {
@@ -256,10 +268,16 @@ public final class InsertVariableAction {
         if (!runtime.isEmpty()) {
             options.add(ChooserPopup.Option.folder(RUNTIME_GROUP + " (" + runtime.size() + ")", "uuid, timestamp, random…", runtime));
         }
-        List<ChooserPopup.Option> profiles = new ArrayList<>();
-        profileVariables(System.currentTimeMillis()).forEach((name, variables) -> profiles.add(ChooserPopup.Option.folder(
+        List<ChooserPopup.Option> named = new ArrayList<>();
+        profileVariables(System.currentTimeMillis()).forEach((name, variables) -> named.add(ChooserPopup.Option.folder(
                 name, variables.size() + " values", variables.stream().map(v -> new ChooserPopup.Option(shortName(v),
                         v.detail(), false, false, () -> onPick.accept(v))).toList())));
+        Map<String, String> groups = profileGroups();
+        List<ChooserPopup.Option> profiles = named;
+        if (Groups.used(named, row -> groups.getOrDefault(row.label(), ""))) {
+            profiles = Groups.ordered(named, row -> groups.getOrDefault(row.label(), "")).stream()
+                    .map(row -> row.inGroup(Groups.heading(groups.getOrDefault(row.label(), "")))).toList();
+        }
         if (!profiles.isEmpty()) {
             options.add(ChooserPopup.Option.folder(PROFILES_GROUP, "a named profile, whatever the session", profiles));
         }

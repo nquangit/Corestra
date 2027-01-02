@@ -33,6 +33,8 @@ public final class AuthProfile {
     private final TotpReuse totpReuse;
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
     private final boolean archived;
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
+    private final String group;
 
     /**
      * Creates an auth profile.
@@ -70,10 +72,16 @@ public final class AuthProfile {
      */
     public AuthProfile(String id, String name, String role, String providerId, Map<String, String> credentials,
                        AuthState state, boolean enabled, TotpReuse totpReuse) {
-        this(id, name, role, providerId, credentials, state, enabled, totpReuse, false);
+        this(id, name, role, providerId, credentials, state, enabled, totpReuse, false, "");
     }
 
-    /** Creates an auth profile that may be archived: set aside by the user, everything kept (absent = in use). */
+    /**
+     * Creates an auth profile with everything it stores.
+     *
+     * @param archived set aside by the user, everything kept (absent = in use)
+     * @param group the company or tenant the lists show this user under (absent = none); display only: it never decides a
+     *              session, an order or a verdict
+     */
     @JsonCreator
     public AuthProfile(
             @JsonProperty("id") String id,
@@ -84,7 +92,8 @@ public final class AuthProfile {
             @JsonProperty("state") AuthState state,
             @JsonProperty("enabled") boolean enabled,
             @JsonProperty("totpReuse") TotpReuse totpReuse,
-            @JsonProperty("archived") boolean archived) {
+            @JsonProperty("archived") boolean archived,
+            @JsonProperty("group") String group) {
         this.id = normalizeRequiredText(id, "id");
         this.name = normalizeRequiredText(name, "name");
         this.role = normalizeOptionalText(role);
@@ -94,6 +103,7 @@ public final class AuthProfile {
         this.enabled = enabled || anonymous(); // no on/off: it only acts on requests that name it or are bound to it
         this.totpReuse = totpReuse == null ? TotpReuse.PROJECT_DEFAULT : totpReuse;
         this.archived = archived;
+        this.group = anonymous() ? "" : groupName(group);
     }
 
     /**
@@ -216,12 +226,12 @@ public final class AuthProfile {
      * @return updated profile
      */
     public AuthProfile withTotpReuse(TotpReuse value) {
-        return new AuthProfile(id, name, role, providerId, credentials, state, enabled, value, archived);
+        return new AuthProfile(id, name, role, providerId, credentials, state, enabled, value, archived, group);
     }
 
     /** Returns a copy with another session state. */
     public AuthProfile withState(AuthState value) {
-        return new AuthProfile(id, name, role, providerId, credentials, value, enabled, totpReuse, archived);
+        return new AuthProfile(id, name, role, providerId, credentials, value, enabled, totpReuse, archived, group);
     }
 
     /** Whether the user archived this profile itself; it is also out of use while its Auth Provider is ({@link #archivedReason}). */
@@ -232,7 +242,48 @@ public final class AuthProfile {
     /** Returns a copy with the archived flag set or cleared; Enabled, credentials and state are kept. */
     public AuthProfile withArchived(boolean value) {
         return value == archived ? this
-                : new AuthProfile(id, name, role, providerId, credentials, state, enabled, totpReuse, value);
+                : new AuthProfile(id, name, role, providerId, credentials, state, enabled, totpReuse, value, group);
+    }
+
+    /** The company or tenant the lists show this user under, or "" for none. */
+    public String group() {
+        return group;
+    }
+
+    /** Returns a copy in another group ("" = none). */
+    public AuthProfile withGroup(String value) {
+        return new AuthProfile(id, name, role, providerId, credentials, state, enabled, totpReuse, archived, value);
+    }
+
+    /** Returns a copy with another name. */
+    public AuthProfile withName(String value) {
+        return new AuthProfile(id, value, role, providerId, credentials, state, enabled, totpReuse, archived, group);
+    }
+
+    /** Returns a copy with other credentials. */
+    public AuthProfile withCredentials(Map<String, String> value) {
+        return new AuthProfile(id, name, role, providerId, value, state, enabled, totpReuse, archived, group);
+    }
+
+    /** Returns a copy switched on or off. */
+    public AuthProfile withEnabled(boolean value) {
+        return new AuthProfile(id, name, role, providerId, credentials, state, value, totpReuse, archived, group);
+    }
+
+    /** What to call this user where no group heading stands above it: "maker · GLOBEX Ltd", or just the name without a group. */
+    public String label() {
+        return label(name, group);
+    }
+
+    /** {@code name} with its group, unless the name already says it. */
+    public static String label(String name, String group) {
+        return group == null || group.isBlank() || java.util.regex.Pattern.compile("(?iu)(?<![\\p{L}\\p{N}])" + java.util.regex.Pattern.quote(group)
+                + "(?![\\p{L}\\p{N}])").matcher(name).find() ? name : name + " · " + group;
+    }
+
+    /** A typed group name as it is stored: one line, single spaces. */
+    public static String groupName(String typed) {
+        return typed == null ? "" : typed.strip().replaceAll("\\s+", " ");
     }
 
     /**
@@ -262,6 +313,7 @@ public final class AuthProfile {
         }
         return enabled == that.enabled
                 && archived == that.archived
+                && Objects.equals(group, that.group)
                 && Objects.equals(id, that.id)
                 && Objects.equals(name, that.name)
                 && Objects.equals(role, that.role)
@@ -278,7 +330,7 @@ public final class AuthProfile {
      */
     @Override
     public int hashCode() {
-        return Objects.hash(id, name, role, providerId, credentials, state, enabled, totpReuse, archived);
+        return Objects.hash(id, name, role, providerId, credentials, state, enabled, totpReuse, archived, group);
     }
 
     /**
@@ -297,6 +349,7 @@ public final class AuthProfile {
                 ", state=" + state +
                 ", enabled=" + enabled +
                 ", totpReuse=" + totpReuse +
+                ", group='" + group + '\'' +
                 '}';
     }
 

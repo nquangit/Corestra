@@ -369,6 +369,7 @@ public final class CorestraBootstrap {
         SessionHandlerPanel sessionHandlerPanel = new SessionHandlerPanel(sessionManager, flowRepository::loadAll, settingsRepo);
         sessionHandlerPanel.setAuthProviderOpener(providerId -> dev.nquangit.corestra.ui.access.AuthProviderEditor
                 .open(sessionHandlerPanel, accessUiController, providerId));
+        sessionHandlerPanel.usePreferences(api.persistence().preferences()::getString, api.persistence().preferences()::setString);
         sessionHandlerPanel.setSchedulerSnapshot(sessionSchedulerService::snapshot);
         registry.registerCloseable(sessionHandlerPanel::logUnsavedOnUnload);
         // Authentication: Auth Profiles layout/folds remembered per user; Auth Profile <-> Session profile links.
@@ -393,7 +394,7 @@ public final class CorestraBootstrap {
         // Values typed in the drawer are another session, as in Session Handler > State.
         accessUiController.setAuthProfileEditedListener((before, after) -> {
             if (!before.state().equals(after.state())) sessionManager.linkedStateEdited(after.id());
-            if (sessionManager.renameLinkedProfile(after.id(), before.name(), after.name())) {
+            if (sessionManager.renameLinkedProfile(after.id(), before.name(), before.group(), after.name())) {
                 javax.swing.SwingUtilities.invokeLater(sessionHandlerPanel::refreshProfiles);
             }
         });
@@ -588,7 +589,7 @@ public final class CorestraBootstrap {
         DefaultWatchEngine watchEngine = new DefaultWatchEngine(watchProbeClient);
         // Multi-account watches: names from the Auth Profiles, sessions applied like a FIXED Manual Testing lane.
         java.util.function.Function<String, String> watchAccountNames = id -> accessRepository.authProfile(id)
-                .map(dev.nquangit.corestra.auth.AuthProfile::name).orElse(null);
+                .map(dev.nquangit.corestra.auth.AuthProfile::label).orElse(null);
         watchEngine.setActorNames(watchAccountNames);
         var watchAccounts = new dev.nquangit.corestra.integration.watch.WatchAccounts(sessionManager, injectionService, watchAccountNames);
         watchProbeClient.setAccountSession(watchAccounts);
@@ -599,7 +600,7 @@ public final class CorestraBootstrap {
         registry.registerCloseable(watchPanel);
         watchPanel.setIgnoredEverywhere(ignoredEverywhere);
         watchPanel.setAccounts(() -> dev.nquangit.corestra.auth.AuthProfile.anonymousLast(accessRepository.authProfiles()).stream()
-                .map(profile -> new WatchPanel.Account(profile.id(), profile.name(), accessUiController.archived(profile))).toList());
+                .map(profile -> new WatchPanel.Account(profile.id(), profile.label(), accessUiController.archived(profile))).toList());
         // Manual Testing is built earlier; its transport late-binds the Watch hook (off until the user enables it).
         var manualWatch = new dev.nquangit.corestra.manual.ManualWatchHook(watchRepository::load, watchEngine, extractionService);
         manualWatch.setProbeContexts(watchProbeContexts);
@@ -638,6 +639,7 @@ public final class CorestraBootstrap {
                     rootPanel.showTab("Session Handler");
                     sessionHandlerPanel.showSchedule(id);
                 }));
+        sessionsPanel.usePreferences(api.persistence().preferences()::getString, api.persistence().preferences()::setString);
         registry.registerCloseable(sessionsPanel);
         rootPanel.installSessions(sessionsPanel, api);
         var credentialsView = new dev.nquangit.corestra.ui.access.CredentialsView(
@@ -925,7 +927,7 @@ public final class CorestraBootstrap {
         contextMenu.setWebSocketActors((upgrade, anchor) -> javax.swing.SwingUtilities.invokeLater(() -> {
             var sockets = new dev.nquangit.corestra.websocket.ActorSockets(actorPreparer, webSocketConnector,
                     new dev.nquangit.corestra.websocket.ActorMessages(accessRepository, Clock.systemUTC()),
-                    id -> accessRepository.authProfile(id).map(dev.nquangit.corestra.auth.AuthProfile::name).orElse(null),
+                    id -> accessRepository.authProfile(id).map(dev.nquangit.corestra.auth.AuthProfile::label).orElse(null),
                     Clock.systemUTC());
             var service = upgrade.httpService();
             var request = dev.nquangit.corestra.shadow.ShadowRequest.parse(service.secure(), service.host(), service.port(),
@@ -938,7 +940,7 @@ public final class CorestraBootstrap {
         var shadowEngine = new dev.nquangit.corestra.shadow.ShadowEngine(shadowConfig, actorPreparer,
                 dev.nquangit.corestra.shadow.ShadowHttpHandler.sender(
                         new ActorIsolatedHttpClient(new MontoyaHttpClient(api, trafficOrigin))),
-                shadowStore, id -> accessRepository.authProfile(id).map(dev.nquangit.corestra.auth.AuthProfile::name).orElse(null),
+                shadowStore, id -> accessRepository.authProfile(id).map(dev.nquangit.corestra.auth.AuthProfile::label).orElse(null),
                 Clock.systemUTC(), Thread::sleep);
         shadowEngine.setAnswerRules(answerRules::rules);
         registry.registerCloseable(shadowEngine);

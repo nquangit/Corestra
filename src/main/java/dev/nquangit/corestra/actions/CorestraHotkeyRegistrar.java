@@ -207,7 +207,7 @@ public final class CorestraHotkeyRegistrar implements AutoCloseable {
         }
         if (empty(event, editor.get())) return;
         SessionSelectAction.choose(anchor(event), sessionProfiles.get(), profile -> authProfiles.get().stream()
-                .anyMatch(actor -> actor.anonymous() && actor.id().equals(profile.linkedAuthProfileId())), editor.get());
+                .anyMatch(actor -> actor.anonymous() && actor.id().equals(profile.linkedAuthProfileId())), SessionSelectAction.groups(authProfiles.get()), editor.get());
     }
 
     private void insertVariable(HotKeyEvent event) {

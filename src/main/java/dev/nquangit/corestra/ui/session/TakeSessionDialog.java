@@ -78,7 +78,7 @@ public final class TakeSessionDialog {
             AuthProvider provider = providers.apply(profile.providerId()).orElse(null);
             if (profile.anonymous() || (!profile.manualAuth() && (provider == null || !provider.enabled()))) continue;
             offered.add(profile);
-            names.add(profile.name() + (profile.enabled() ? "" : " (off)") + "  —  " + (provider == null ? "Manual" : provider.name()));
+            names.add(profile.label() + (profile.enabled() ? "" : " (off)") + "  —  " + (provider == null ? "Manual" : provider.name()));
         }
         List<String> labels = UniqueLabels.of(names);
         return java.util.stream.IntStream.range(0, labels.size()).mapToObj(i -> new Choice(offered.get(i).id(), labels.get(i))).toList();

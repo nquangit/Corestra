@@ -102,6 +102,12 @@ public final class ProfileRowRenderer extends JComponent implements ListCellRend
         return AuthProfilesPanel.authState(profile, (dev.nquangit.corestra.auth.AuthProvider) providers.get(profile.providerId()), now);
     }
 
+    /** Second line: the login name; under a group's heading also the provider, which no heading names there. */
+    private String secondLine(AuthProfile profile) {
+        if (profile.group().isEmpty()) return credentialSummary(profile);
+        return credentialSummary(profile) + " · " + ProfileRows.providerName(profile, providers) + (archived == null ? "" : " · " + profile.group());
+    }
+
     private static int positionInGroup(JList<?> list, int index) {
         int position = 0;
         for (int i = index - 1; i >= 0 && !(list.getModel().getElementAt(i) instanceof ProfileRows.Header); i--) position++;
@@ -281,7 +287,7 @@ public final class ProfileRowRenderer extends JComponent implements ListCellRend
         g.setFont(small);
         FontMetrics smallMetrics = g.getFontMetrics();
         g.setColor(UiPalette.muted());
-        String credential = credentialSummary(profile);
+        String credential = secondLine(profile);
         String shownCredential = ProviderCardRenderer.fit(credential, smallMetrics, Math.max(0, margin + w - pad - textX));
         g.drawString(shownCredential, textX, nameBaseline + smallMetrics.getHeight());
         hints.clipped(credential, shownCredential, textX, nameBaseline + smallMetrics.getHeight(), smallMetrics);
@@ -356,7 +362,7 @@ public final class ProfileRowRenderer extends JComponent implements ListCellRend
         FontMetrics smallMetrics = g.getFontMetrics();
         int secondBaseline = Math.min(getHeight() - Math.max(2, fh / 5),
                 firstBaseline + smallMetrics.getHeight());
-        String summary = credentialSummary(profile);
+        String summary = secondLine(profile);
         long updated = profile.state().lastUpdatedAtEpochMillis();
         String updatedText = updated > 0L ? "updated " + UPDATED.format(Instant.ofEpochMilli(updated)) : "";
         int updatedX = updatedText.isEmpty() ? right : Math.max(textX, right - smallMetrics.stringWidth(updatedText));

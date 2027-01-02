@@ -390,9 +390,11 @@ public final class CorestraContextMenuProvider implements ContextMenuItemsProvid
             return none;
         }
         JMenu menu = new JMenu(title);
+        var groupOf = SessionSelectAction.groups(authProfiles.get());
         for (SessionTargeting.Candidate candidate : candidates) {
             String detail = SessionSelectAction.detail(candidate);
-            JMenuItem item = new JMenuItem(SessionSelectAction.label(candidate) + "  \u2014  "
+            JMenuItem item = new JMenuItem(dev.nquangit.corestra.auth.AuthProfile.label(SessionSelectAction.label(candidate),
+                    groupOf.apply(candidate.profile())) + "  \u2014  "
                     + dev.nquangit.corestra.ui.component.ChooserPopup.clip(detail, 60)); // full text in the tooltip
             item.setEnabled(candidate.selectable());
             item.setToolTipText(Tooltips.text(detail));

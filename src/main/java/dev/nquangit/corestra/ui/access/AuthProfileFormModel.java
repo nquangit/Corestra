@@ -20,6 +20,7 @@ final class AuthProfileFormModel {
     private final long expiresAtEpochMillis;
     private final long lastUpdatedAtEpochMillis;
     private final TotpReuse totpReuse;
+    private final String group;
 
     AuthProfileFormModel(
             String name,
@@ -54,7 +55,7 @@ final class AuthProfileFormModel {
             long expiresAtEpochMillis,
             long lastUpdatedAtEpochMillis) {
         this(name, role, providerId, enabled, credentials, variables, headers, cookies,
-                expiresAtEpochMillis, lastUpdatedAtEpochMillis, TotpReuse.PROJECT_DEFAULT);
+                expiresAtEpochMillis, lastUpdatedAtEpochMillis, TotpReuse.PROJECT_DEFAULT, "");
     }
 
     AuthProfileFormModel(
@@ -68,7 +69,8 @@ final class AuthProfileFormModel {
             Map<String, String> cookies,
             long expiresAtEpochMillis,
             long lastUpdatedAtEpochMillis,
-            TotpReuse totpReuse) {
+            TotpReuse totpReuse,
+            String group) {
         this.name = normalizeRequiredText(name, "name");
         this.role = normalizeOptionalText(role);
         this.providerId = normalizeProviderId(providerId);
@@ -80,6 +82,7 @@ final class AuthProfileFormModel {
         this.expiresAtEpochMillis = Math.max(0L, expiresAtEpochMillis);
         this.lastUpdatedAtEpochMillis = Math.max(0L, lastUpdatedAtEpochMillis);
         this.totpReuse = totpReuse == null ? TotpReuse.PROJECT_DEFAULT : totpReuse;
+        this.group = AuthProfile.groupName(group);
     }
 
     static AuthProfileFormModel from(AuthProfile profile) {
@@ -95,12 +98,13 @@ final class AuthProfileFormModel {
                 profile.state().cookies(),
                 profile.state().expiresAtEpochMillis(),
                 profile.state().lastUpdatedAtEpochMillis(),
-                profile.totpReuse());
+                profile.totpReuse(),
+                profile.group());
     }
 
     AuthProfileFormModel withEnabled(boolean value) {
         return new AuthProfileFormModel(name, role, providerId, value, credentials, variables, headers, cookies,
-                expiresAtEpochMillis, lastUpdatedAtEpochMillis, totpReuse);
+                expiresAtEpochMillis, lastUpdatedAtEpochMillis, totpReuse, group);
     }
 
     AuthProfile toAuthProfile(String id) {
@@ -115,7 +119,9 @@ final class AuthProfileFormModel {
                         lastUpdatedAtEpochMillis == 0L && !(variables.isEmpty() && headers.isEmpty() && cookies.isEmpty())
                                 ? System.currentTimeMillis() : lastUpdatedAtEpochMillis),
                 enabled,
-                totpReuse);
+                totpReuse,
+                false,
+                group);
     }
 
     String name() {
@@ -160,6 +166,10 @@ final class AuthProfileFormModel {
 
     TotpReuse totpReuse() {
         return totpReuse;
+    }
+
+    String group() {
+        return group;
     }
 
     private static Map<String, String> copyMap(Map<String, String> values, String fieldName) {

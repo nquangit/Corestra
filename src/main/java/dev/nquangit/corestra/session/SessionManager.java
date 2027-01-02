@@ -307,7 +307,44 @@ public final class SessionManager {
         return !archivedReason(profile).isEmpty();
     }
 
-    /** An Auth Profile or Auth Provider was archived or restored: every view re-reads its linked profiles. */
+    /** The group (company) of the Auth Profile a Session profile is linked to, "" without one. Display only. */
+    public String groupOf(SessionProfile profile) {
+        return profile == null || !profile.usesLinkedAuthProfile() ? "" : groupOfAuthProfile(profile.linkedAuthProfileId());
+    }
+
+    private String groupOfAuthProfile(String authProfileId) {
+        return accessRepository == null ? "" : accessRepository.authProfile(authProfileId).map(AuthProfile::group).orElse("");
+    }
+
+    /** A Session profile's name for places without a group heading: "maker · GLOBEX Ltd". */
+    public String label(SessionProfile profile) {
+        return AuthProfile.label(profile.displayName(), groupOf(profile));
+    }
+
+    /**
+     * Moves everyone of a group right below its first one, in the order they have: this changes which profile is tried
+     * first for a request.
+     *
+     * @return whether anything moved
+     */
+    public boolean bringGroupTogether(String group) {
+        String first;
+        synchronized (repository) {
+            List<SessionProfile> profiles = repository.loadProfiles();
+            List<SessionProfile> members = profiles.stream().filter(p -> !p.isGeneral() && groupOf(p).equalsIgnoreCase(group)).toList();
+            if (group.isBlank() || members.size() < 2) return false;
+            List<SessionProfile> ordered = new ArrayList<>(profiles);
+            ordered.removeAll(members);
+            ordered.addAll(profiles.indexOf(members.get(0)), members); // nobody of the group stands above its first one
+            if (ordered.equals(profiles)) return false;
+            repository.saveProfiles(ordered);
+            first = members.get(0).id();
+        }
+        notifyProfileChanged(new SessionProfileChangeEvent(first, SessionProfileChangeType.PROFILE_SAVED));
+        return true;
+    }
+
+    /** An Auth Profile or Auth Provider was archived, restored or moved to another group: every view re-reads its linked profiles. */
     public void archiveChanged() {
         repository.loadProfiles().stream().filter(SessionProfile::usesLinkedAuthProfile).map(SessionProfile::id)
                 .forEach(this::notifyBinding);
@@ -550,8 +587,7 @@ public final class SessionManager {
                 return Optional.empty();
             }
             List<String> names = profiles.stream().map(SessionProfile::name).toList();
-            String name = authProfileName.strip();
-            for (int n = 2; names.contains(name); n++) name = authProfileName.strip() + " (" + n + ")";
+            String name = freeName(authProfileName.strip(), groupOfAuthProfile(authProfileId.strip()), names);
             created = repository.saveProfile(new SessionProfile(UUID.randomUUID().toString(), name, enabled, false,
                     SessionScope.custom(List.of(new SessionScopeCriterion(SessionCriterionType.HEADER, ACTOR_HEADER,
                             actorHeaderPattern(actorHeaderValue(name))))),
@@ -571,6 +607,20 @@ public final class SessionManager {
      * @return true when the Session profile changed
      */
     public boolean renameLinkedProfile(String authProfileId, String oldName, String newName) {
+        return renameLinkedProfile(authProfileId, oldName, "", newName);
+    }
+
+    /** {@code name}, else "name group", else "name (2)": what a generated Session profile is called when the name is taken. */
+    private static String freeName(String name, String group, List<String> taken) {
+        if (!taken.contains(name)) return name;
+        String base = group.isEmpty() ? name : name + " " + group;
+        String free = base;
+        for (int n = 2; taken.contains(free); n++) free = base + " (" + n + ")";
+        return free;
+    }
+
+    /** As above, for a profile that was in {@code oldGroup}: "maker GLOBEX Ltd" is a generated name too. */
+    public boolean renameLinkedProfile(String authProfileId, String oldName, String oldGroup, String newName) {
         String id = authProfileId == null ? "" : authProfileId.strip();
         String before = oldName == null ? "" : oldName.strip();
         String after = newName == null ? "" : newName.strip();
@@ -580,13 +630,17 @@ public final class SessionManager {
             List<SessionProfile> profiles = repository.loadProfiles();
             SessionProfile linked = profiles.stream().filter(p -> p.linkedAuthProfileId().equals(id)).findFirst().orElse(null);
             if (linked == null) return false;
-            boolean generatedName = linked.name().equals(before)
-                    || linked.name().matches(java.util.regex.Pattern.quote(before) + " \\(\\d+\\)");
+            String group = groupOfAuthProfile(id);
+            boolean generatedName = java.util.stream.Stream.of("", oldGroup, group)
+                    .map(of -> java.util.regex.Pattern.quote(of.isEmpty() ? before : before + " " + of))
+                    .anyMatch(generated -> linked.name().matches(generated + "( \\(\\d+\\))?"))
+                    // named after a group that was renamed since: its generated criterion still says the whole name
+                    || linked.name().startsWith(before + " ") && linked.scope().criteria().stream().anyMatch(c -> c.type() == SessionCriterionType.HEADER
+                    && c.selector().equalsIgnoreCase(ACTOR_HEADER) && c.pattern().equals(actorHeaderPattern(actorHeaderValue(linked.name()))));
             String name = linked.name();
             if (generatedName) {
                 List<String> taken = profiles.stream().filter(p -> !p.id().equals(linked.id())).map(SessionProfile::name).toList();
-                name = after;
-                for (int n = 2; taken.contains(name); n++) name = after + " (" + n + ")";
+                name = freeName(after, group, taken);
             }
             List<String> generatedPatterns = List.of(
                     actorHeaderPattern(actorHeaderValue(before)), actorHeaderPattern(actorHeaderValue(linked.name())));
@@ -2997,8 +3051,7 @@ public final class SessionManager {
         if (authManager != null) return authManager.updateState(profile.linkedAuthProfileId(), change).isPresent();
         AuthProfile actor = accessRepository.authProfile(profile.linkedAuthProfileId()).orElse(null);
         if (actor == null) return false; // no shared runtime (tests): nothing else writes the actor
-        accessRepository.saveAuthProfile(new AuthProfile(actor.id(), actor.name(), actor.role(), actor.providerId(),
-                actor.credentials(), change.apply(actor.state()), actor.enabled(), actor.totpReuse(), actor.archived()));
+        accessRepository.saveAuthProfile(actor.withState(change.apply(actor.state())));
         return true;
     }
 

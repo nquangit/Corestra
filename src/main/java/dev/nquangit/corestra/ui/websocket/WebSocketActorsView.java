@@ -77,7 +77,7 @@ public final class WebSocketActorsView extends JPanel {
         picker.add(new JLabel("Actors"));
         for (AuthProfile profile : AuthProfile.anonymousLast(profiles.get())) {
             if (!profile.enabled()) continue;
-            JCheckBox box = new JCheckBox(profile.name(), !profile.anonymous());
+            JCheckBox box = new JCheckBox(profile.label(), !profile.anonymous());
             actors.put(profile.id(), box);
             picker.add(box);
         }
