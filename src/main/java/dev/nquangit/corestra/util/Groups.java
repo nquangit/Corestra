@@ -22,6 +22,11 @@ public final class Groups {
                 .thenComparing(group, String.CASE_INSENSITIVE_ORDER)).toList();
     }
 
+    /** {@code label} ("maker · ACME Corp") as it stands below the heading of its {@code group}: "maker". */
+    public static String below(String label, String group) {
+        return group.isEmpty() ? label : label.replace(" · " + group, "");
+    }
+
     public static String heading(String group) {
         return group.isEmpty() ? NONE : group;
     }

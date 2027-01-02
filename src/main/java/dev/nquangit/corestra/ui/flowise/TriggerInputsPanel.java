@@ -112,7 +112,7 @@ final class TriggerInputsPanel extends JPanel {
             }
             if (access != null) {
                 dev.nquangit.corestra.auth.AuthProfile.anonymousLast(access.activeAuthProfiles(saved.authProfileId())).forEach(p -> auth.addItem(new Choice(p.id(), access.label(p) + (p.enabled() ? "" : " [disabled]"))));
-                access.dataProfiles().forEach(p -> data.addItem(new Choice(p.id(), p.name() + (p.enabled() ? "" : " [disabled]"))));
+                access.dataProfiles().forEach(p -> data.addItem(new Choice(p.id(), access.label(p) + (p.enabled() ? "" : " [disabled]"))));
             }
             select(auth, saved.authProfileId()); select(data, saved.dataProfileId());
             auth.setEnabled(step != null && access != null);

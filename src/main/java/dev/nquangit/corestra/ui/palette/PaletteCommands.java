@@ -81,7 +81,7 @@ public final class PaletteCommands {
                         if (panel != null) panel.showAuthProfile(profile.id());
                     }));
             for (DataProfile profile : access.dataProfiles()) out.add(new CommandRegistry.Command(GO_TO,
-                    "Authentication › " + profile.name(), "Data Profile", () -> {
+                    "Authentication › " + access.label(profile), "Data Profile", () -> {
                         root.showTab("Data Profiles");
                         AuthenticationPanel panel = CommandPalette.find(root, AuthenticationPanel.class);
                         if (panel != null) panel.showDataProfile(profile.id()); // through the panel: its filter may hide the row

@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.util.Groups;
 import dev.nquangit.corestra.auth.AuthProfile;
 import dev.nquangit.corestra.auth.AuthProvider;
 import dev.nquangit.corestra.auth.AuthState;
@@ -310,14 +311,15 @@ public final class AccessUiController {
         return repository.authProfiles();
     }
 
-    /** Auth Profiles a picker offers: without the archived ones (archived themselves or with their Auth Provider). */
+    /** Auth Profiles a picker offers, group by group: without the archived ones (archived themselves or with their Auth Provider). */
     public List<AuthProfile> activeAuthProfiles() {
-        return repository.authProfiles().stream().filter(profile -> !archived(profile)).toList();
+        return Groups.ordered(repository.authProfiles().stream().filter(profile -> !archived(profile)).toList(), AuthProfile::group);
     }
 
     /** {@link #activeAuthProfiles}, plus the archived {@code selectedId} a form already uses. */
     public List<AuthProfile> activeAuthProfiles(String selectedId) {
-        return repository.authProfiles().stream().filter(profile -> !archived(profile) || profile.id().equals(selectedId)).toList();
+        return Groups.ordered(repository.authProfiles().stream()
+                .filter(profile -> !archived(profile) || profile.id().equals(selectedId)).toList(), AuthProfile::group);
     }
 
     /** Whether the profile, or its Auth Provider, is archived. */
@@ -328,6 +330,16 @@ public final class AccessUiController {
     /** The profile's name with its group, and "(archived)" when it is out of use. */
     public String label(AuthProfile profile) {
         return profile.label() + (archived(profile) ? " (archived)" : "");
+    }
+
+    /** The group (company) of who owns the data, "" without an owner or group. */
+    public String group(DataProfile data) {
+        return authProfile(data.ownerAuthProfileId()).map(AuthProfile::group).orElse("");
+    }
+
+    /** The data profile's name with the group of its owner: two companies may both have "Accounts". */
+    public String label(DataProfile data) {
+        return AuthProfile.label(data.name(), group(data));
     }
 
     /** The groups (companies) the Auth Profiles are in, in alphabetical order. */

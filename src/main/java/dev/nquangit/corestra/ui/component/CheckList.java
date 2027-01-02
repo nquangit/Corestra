@@ -1,5 +1,7 @@
 package dev.nquangit.corestra.ui.component;
 
+import dev.nquangit.corestra.util.Groups;
+
 import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
 import javax.swing.DefaultListModel;
@@ -12,6 +14,7 @@ import javax.swing.KeyStroke;
 import javax.swing.ListSelectionModel;
 import java.awt.BorderLayout;
 import java.awt.Color;
+import java.awt.Font;
 import java.awt.event.ActionEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
@@ -24,22 +27,24 @@ import java.util.function.Function;
 
 /**
  * Pick several of many: a three-state "all" that acts on the rows shown and says so, a filter from 15 items, Space or a
- * click to tick, Ctrl+A for every row shown. Ticks on rows the filter hides are kept and counted.
+ * click to tick, Ctrl+A for every row shown. Ticks on rows the filter hides are kept and counted. With groups, a heading
+ * stands above each one; ticking it ticks the rows shown below it.
  */
 public final class CheckList<T> extends JPanel {
     private final List<T> items;
-    private final Function<T, String> label;
+    private final Function<T, String> label, group;
+    private final boolean grouped;
     private final Consumer<List<T>> changed;
     private final Set<T> ticked = new LinkedHashSet<>();
-    private final DefaultListModel<T> shown = new DefaultListModel<>();
-    private final JList<T> list = new JList<>(shown) {
+    private final DefaultListModel<Object> shown = new DefaultListModel<>();
+    private final JList<Object> list = new JList<>(shown) {
         @Override public boolean getScrollableTracksViewportWidth() { return true; } // a long name is cut, never scrolled to
 
         @Override public String getToolTipText(MouseEvent event) {
             int row = locationToIndex(event.getPoint());
             if (row < 0) return null;
-            String text = label.apply(shown.get(row));
-            return getFontMetrics(getFont()).stringWidth(text) + 40 > getWidth() ? Tooltips.text(text) : null;
+            String text = text(shown.get(row));
+            return getFontMetrics(getFont()).stringWidth(text) + 40 + indent(shown.get(row)) > getWidth() ? Tooltips.text(text) : null;
         }
     };
     private final JCheckBox all = new JCheckBox();
@@ -48,9 +53,19 @@ public final class CheckList<T> extends JPanel {
     };
     private FilterField filter;
 
+    /** A group's heading and its rows that the filter leaves. */
+    private record Heading<T>(String name, List<T> members) { }
+
     public CheckList(List<T> items, Collection<T> ticked, Function<T, String> label, Consumer<List<T>> changed) {
+        this(items, ticked, label, item -> "", changed);
+    }
+
+    /** With the {@code group} (company) of each item, "" = none: headings appear once an item has one. */
+    public CheckList(List<T> items, Collection<T> ticked, Function<T, String> label, Function<T, String> group, Consumer<List<T>> changed) {
         super(new BorderLayout());
-        this.items = List.copyOf(items);
+        this.items = Groups.ordered(items, group);
+        this.group = group;
+        grouped = Groups.used(items, group);
         this.label = label;
         this.changed = changed;
         this.ticked.addAll(ticked);
@@ -63,18 +78,20 @@ public final class CheckList<T> extends JPanel {
         head.add(all, BorderLayout.WEST);
         head.add(count, BorderLayout.EAST);
         JCheckBox cell = new JCheckBox();
-        cell.setBorder(BorderFactory.createEmptyBorder(0, 6, 0, 6));
         list.setCellRenderer((l, value, index, selected, focus) -> {
-            cell.setText(label.apply(value));
-            cell.setSelected(this.ticked.contains(value));
-            cell.setFont(l.getFont());
+            List<T> rows = itemsOf(value);
+            long on = rows.stream().filter(this.ticked::contains).count();
+            cell.setText(text(value));
+            cell.setSelected(on == rows.size());
+            cell.putClientProperty("JButton.selectedState", on > 0 && on < rows.size() ? "indeterminate" : null);
+            cell.setBorder(BorderFactory.createEmptyBorder(0, 6 + indent(value), 0, 6));
+            cell.setFont(value instanceof Heading ? l.getFont().deriveFont(Font.BOLD) : l.getFont());
             cell.setBackground(selected && l.isFocusOwner() ? UiPalette.selectionBackground() : l.getBackground());
             cell.setForeground(l.getForeground());
             return cell;
         });
         list.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
         list.setFixedCellHeight(Math.max(24, list.getFontMetrics(list.getFont()).getHeight() + 8));
-        list.setVisibleRowCount(Math.min(8, items.size()));
         list.addMouseListener(new MouseAdapter() {
             @Override public void mousePressed(MouseEvent e) {
                 int row = list.locationToIndex(e.getPoint());
@@ -91,6 +108,7 @@ public final class CheckList<T> extends JPanel {
         add(head, BorderLayout.NORTH);
         add(scroll, BorderLayout.CENTER);
         show("");
+        list.setVisibleRowCount(Math.min(8, shown.size()));
     }
 
     /** The ticked items, in list order. */
@@ -104,11 +122,34 @@ public final class CheckList<T> extends JPanel {
 
     private void show(String text) {
         shown.clear();
-        shown.addAll(items.stream().filter(item -> label.apply(item).toLowerCase(java.util.Locale.ROOT).contains(text)).toList());
+        List<Object> rows = new java.util.ArrayList<>();
+        Heading<T> heading = null;
+        for (T item : items) {
+            String name = grouped ? Groups.heading(group.apply(item)) : "";
+            if (!(label.apply(item) + "\n" + name).toLowerCase(java.util.Locale.ROOT).contains(text)) continue;
+            if (grouped && (heading == null || !heading.name().equalsIgnoreCase(name))) rows.add(heading = new Heading<>(name, new java.util.ArrayList<>()));
+            if (heading != null) heading.members().add(item);
+            rows.add(item);
+        }
+        shown.addAll(rows);
         refresh();
     }
 
-    private void toggle(List<T> rows) {
+    @SuppressWarnings("unchecked")
+    private List<T> itemsOf(Object row) {
+        return row instanceof Heading<?> heading ? (List<T>) heading.members() : List.of((T) row);
+    }
+
+    private String text(Object row) {
+        return row instanceof Heading<?> heading ? heading.name() : label.apply(itemsOf(row).getFirst());
+    }
+
+    private int indent(Object row) {
+        return grouped && !(row instanceof Heading) ? 16 : 0;
+    }
+
+    private void toggle(List<Object> picked) {
+        List<T> rows = picked.stream().flatMap(row -> itemsOf(row).stream()).distinct().toList();
         if (!rows.isEmpty()) tick(rows, !ticked.containsAll(rows));
     }
 
@@ -119,19 +160,20 @@ public final class CheckList<T> extends JPanel {
     }
 
     private List<T> shownItems() {
-        return java.util.Collections.list(shown.elements());
+        return java.util.Collections.list(shown.elements()).stream().filter(row -> !(row instanceof Heading)).flatMap(row -> itemsOf(row).stream()).toList();
     }
 
     private void refresh() {
-        long on = shownItems().stream().filter(ticked::contains).count();
+        List<T> rows = shownItems();
+        long on = rows.stream().filter(ticked::contains).count();
         int hidden = ticked.size() - (int) on;
-        boolean every = on == shown.size() && on > 0;
+        boolean every = on == rows.size() && on > 0;
         all.setSelected(every);
         all.putClientProperty("JButton.selectedState", on > 0 && !every ? "indeterminate" : null);
-        all.setText((every ? "Clear " : "Select ") + (shown.size() == items.size() ? "all " + items.size() : shown.size() + " shown"));
+        all.setText((every ? "Clear " : "Select ") + (rows.size() == items.size() ? "all " + items.size() : rows.size() + " shown"));
         all.setEnabled(!shown.isEmpty());
         count.setText(ticked.size() + " selected" + (hidden > 0 ? ", " + hidden + " hidden" : ""));
-        if (filter != null) filter.setCount(shown.size(), items.size());
+        if (filter != null) filter.setCount(rows.size(), items.size());
         list.repaint();
     }
 

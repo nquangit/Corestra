@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.watch;
 
+import dev.nquangit.corestra.util.Groups;
 import dev.nquangit.corestra.ui.component.Tooltips;
 import dev.nquangit.corestra.ui.component.UnsavedChanges;
 import dev.nquangit.corestra.ui.access.AccessTables;
@@ -103,10 +104,15 @@ public final class WatchPanel extends JPanel implements AutoCloseable, UnsavedCh
     private ToIntBiFunction<String, String[]> ask = (message, options) -> MessageDialogs.showOptionDialog(this, message, "Watch",
             JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, options, options[options.length - 1]);
 
-    /** An Auth Profile a watch can probe as. */
-    public record Account(String id, String name, boolean archived) {
+    /**
+     * An Auth Profile a watch can probe as.
+     *
+     * @param name  with the group ("maker · ACME Corp"): results and messages have no heading above them
+     * @param group the group (company), "" without one
+     */
+    public record Account(String id, String name, boolean archived, String group) {
         public Account(String id, String name) {
-            this(id, name, false);
+            this(id, name, false, "");
         }
     }
 
@@ -527,9 +533,23 @@ public final class WatchPanel extends JPanel implements AutoCloseable, UnsavedCh
             if (all.stream().noneMatch(a -> a.id().equals(id))) all.add(new Account(id, "(deleted profile)"));
         }
         if (all.isEmpty()) actorsPanel.add(new JLabel("No Auth Profiles yet (Authentication tab)."));
-        for (Account account : all) {
-            if (account.archived() && !actorDraft.contains(account.id())) continue;
-            JCheckBox box = new JCheckBox(account.name() + (account.archived() ? " (archived)" : ""), actorDraft.contains(account.id()));
+        all.removeIf(account -> account.archived() && !actorDraft.contains(account.id()));
+        boolean grouped = Groups.used(all, Account::group);
+        actorsPanel.setLayout(grouped ? new BoxLayout(actorsPanel, BoxLayout.Y_AXIS) : new WrapLayout(FlowLayout.LEFT, 6, 0));
+        JPanel row = actorsPanel;
+        String above = null;
+        List<JLabel> headings = new ArrayList<>();
+        for (Account account : Groups.ordered(all, Account::group)) {
+            if (grouped && !account.group().equalsIgnoreCase(above)) {
+                above = account.group();
+                headings.add(new JLabel(Groups.heading(above)));
+                row = new JPanel(new WrapLayout(FlowLayout.LEFT, 6, 0));
+                JPanel line = new JPanel(new BorderLayout(8, 0));
+                line.add(headings.getLast(), BorderLayout.WEST);
+                line.add(row, BorderLayout.CENTER);
+                actorsPanel.add(line);
+            }
+            JCheckBox box = new JCheckBox(Groups.below(account.name(), account.group()) + (account.archived() ? " (archived)" : ""), actorDraft.contains(account.id()));
             box.setEnabled(current != null && (box.isSelected() || actorDraft.size() < WatchDefinition.MAX_ACTORS));
             box.addActionListener(e -> {
                 List<String> next = new ArrayList<>(actorDraft);
@@ -538,8 +558,10 @@ public final class WatchPanel extends JPanel implements AutoCloseable, UnsavedCh
                 actorDraft = List.copyOf(next);
                 renderActors();
             });
-            actorsPanel.add(box);
+            row.add(box);
         }
+        int width = headings.stream().mapToInt(heading -> heading.getPreferredSize().width).max().orElse(0); // the boxes start in one column
+        headings.forEach(heading -> heading.setPreferredSize(new Dimension(width, heading.getPreferredSize().height)));
         actorsPanel.revalidate();
         actorsPanel.repaint();
     }

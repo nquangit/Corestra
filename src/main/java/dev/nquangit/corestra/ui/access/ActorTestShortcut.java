@@ -1,5 +1,6 @@
 package dev.nquangit.corestra.ui.access;
 
+import dev.nquangit.corestra.util.Groups;
 import dev.nquangit.corestra.access.matrix.AccessTestCase;
 import dev.nquangit.corestra.access.result.AccessTestResult;
 import dev.nquangit.corestra.auth.AuthProfile;
@@ -103,7 +104,7 @@ public final class ActorTestShortcut {
         owners.forEach(profile -> owner.addItem(profile.label()));
         if (detectedOwner != null) owner.setSelectedIndex(owners.indexOf(detectedOwner) + 1);
         CheckList<AuthProfile> ticked = new CheckList<>(owners, owners,
-                profile -> profile.label() + (profile.role().isBlank() ? "" : "  (" + profile.role() + ")"), changed -> { });
+                profile -> Groups.below(profile.label(), profile.group()) + (profile.role().isBlank() ? "" : "  (" + profile.role() + ")"), AuthProfile::group, changed -> { });
         JPanel actors = new JPanel(new BorderLayout(0, 6));
         actors.add(ticked, BorderLayout.CENTER);
         // One Anonymous row for all providers: it follows the owner's provider until the user picks another.

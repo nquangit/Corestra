@@ -2015,7 +2015,7 @@ public final class StepListPanel extends JPanel {
             }
             data.addItem(new ComboItem("", ""));
             for (DataProfile profile : controller.dataProfiles()) {
-                data.addItem(new ComboItem(profile.id(), profile.name()));
+                data.addItem(new ComboItem(profile.id(), controller.label(profile)));
             }
             expected.setSelectedItem(ExpectedResult.REVIEW);
             add(labelled("Target Auth", auth));

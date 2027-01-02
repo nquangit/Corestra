@@ -508,6 +508,20 @@ class ManualTestingPanelTest {
             panel.addActor(panel.addChoices().getLast(),false);
             assertEquals(List.of("alice","Anonymous - Shop"),panel.lanes(manual.activeFlow().id()).stream().map(ManualLane::name).toList());});
     }
+    @Test void theCompanyOfAnActorIsShownButNeverStored() throws Exception {
+        SwingUtilities.invokeAndWait(()->{copy();
+            for(var who:List.of(List.of("m1","maker","GLOBEX Ltd"),List.of("m2","maker","ACME Corp"),List.of("c2","checker","ACME Corp"),List.of("w","walk-in","")))
+                accessRepo.saveAuthProfile(new dev.nquangit.corestra.auth.AuthProfile(who.get(0),who.get(1),"","manual",Map.of("username","x"),null,true).withGroup(who.get(2)));
+            assertEquals(List.of("ACME Corp: maker","ACME Corp: checker","GLOBEX Ltd: maker","No group: walk-in","No group: Actor without Auth Profile"),
+                    panel.addOptions(panel.addChoices(),true).stream().map(o->(o.group()==null?"No group":o.group())+": "+o.label()).toList());
+            panel.addActor(accessRepo.authProfile("m1").orElseThrow(),true);panel.addActor(accessRepo.authProfile("m2").orElseThrow(),false);
+            assertEquals(List.of("maker","maker"),panel.lanes(manual.activeFlow().id()).stream().map(ManualLane::name).toList(),"two companies: no (copy)");
+            assertEquals(List.of("maker · GLOBEX Ltd","maker · ACME Corp"),responseLanes());
+            accessRepo.saveAuthProfile(accessRepo.authProfile("m2").orElseThrow().withGroup("Initech"));
+            selectLane(0);selectLane(1);
+            assertEquals(List.of("maker · GLOBEX Ltd","maker · Initech"),responseLanes(),"a new company name shows at once");});
+    }
+    private List<String> responseLanes(){JComboBox<?> combo=field("responseLane",JComboBox.class);return java.util.stream.IntStream.range(0,combo.getItemCount()).mapToObj(i->String.valueOf(combo.getItemAt(i))).toList();}
     @Test void aDisabledLinkedSessionIsEnabledOnRequestOrTheActorStripsTheCapturedIdentity() throws Exception {
         SwingUtilities.invokeAndWait(()->{copy();panel.addLane();
             accessRepo.saveAuthProfile(new dev.nquangit.corestra.auth.AuthProfile("a2","bob","","manual",Map.of("username","bob"),null,true));

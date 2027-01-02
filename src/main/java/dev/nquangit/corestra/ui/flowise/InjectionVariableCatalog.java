@@ -38,20 +38,20 @@ final class InjectionVariableCatalog {
                     continue;
                 }
                 profile.credentials().forEach((key, value) -> add(options,
-                        new VariableOption("credentials." + key, "Credentials", profile.name(), value, true)));
+                        new VariableOption("credentials." + key, "Credentials", profile.label(), value, true)));
                 AuthState.withoutCookieJar(profile.state().variables()).forEach((key, value) -> add(options,
-                        new VariableOption("auth." + key, "Auth state", profile.name(), value, true)));
+                        new VariableOption("auth." + key, "Auth state", profile.label(), value, true)));
                 profile.state().headers().forEach((key, value) -> add(options,
-                        new VariableOption("auth.header." + key, "Auth headers", profile.name(), value, true)));
+                        new VariableOption("auth.header." + key, "Auth headers", profile.label(), value, true)));
                 profile.state().cookies().forEach((key, value) -> add(options,
-                        new VariableOption("auth.cookie." + key, "Auth cookies", profile.name(), value, true)));
+                        new VariableOption("auth.cookie." + key, "Auth cookies", profile.label(), value, true)));
             }
             for (DataProfile profile : accessController.dataProfiles()) {
                 if (!profile.enabled()) {
                     continue;
                 }
                 profile.values().forEach((key, value) -> add(options,
-                        new VariableOption("data." + key, "Data", profile.name(), value,
+                        new VariableOption("data." + key, "Data", accessController.label(profile), value,
                                 REDACTION.isSensitiveKey(key))));
             }
         }

@@ -14,9 +14,9 @@ import java.util.stream.IntStream;
  *
  * @param heading the group heading, null while no profile has a group
  */
-record People(AuthProfile profile, String shown, String label, String heading) {
+public record People(AuthProfile profile, String shown, String label, String heading) {
     /** Group by group, who is in none last; in profile order without groups. */
-    static List<People> of(List<AuthProfile> profiles) {
+    public static List<People> of(List<AuthProfile> profiles) {
         boolean grouped = Groups.used(profiles, AuthProfile::group);
         List<AuthProfile> ordered = Groups.ordered(profiles, AuthProfile::group);
         List<String> labels = UniqueLabels.of(ordered.stream().map(AuthProfile::label).toList());
@@ -39,7 +39,7 @@ record People(AuthProfile profile, String shown, String label, String heading) {
     }
 
     /** {@code name} (role), marked when the profile is off. */
-    String row(String name) {
+    public String row(String name) {
         return name + (profile.role().isBlank() ? "" : " (" + profile.role() + ")") + (profile.enabled() ? "" : "  (off)");
     }
 }
