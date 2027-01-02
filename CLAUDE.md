@@ -380,6 +380,8 @@ Immutable, Jackson-annotated. Rebuild the whole chain on change:
   (binary parts keep every byte), `readable` before URL encoding. `StoredRequestTemplate.wireBody()` = a template's body to send or sign. SigV4 signs the
   same bytes. Known limit: a header, path or binary-upload value with only chars ≤ U+00FF ("ú") stays one byte. `ManualTestMessages` encodes as Burp does.
   `ValueTransformService.apply` decodes such text (value and arguments), so transforms see characters, and returns the same form.
+  Rules read a message as a person does (`RetryMessage` = auth, Global Retry and answer rules; `StepConditionEvaluator` = If/Then): decompressed by
+  `ContentDecoding.message` before line ends change, then `readable`; only `BODY_LENGTH` counts bytes.
   WebSocket text is the same: `MontoyaSocketConnector` sends `of` and hands on `readable`; `ActorSockets` logs readable text.
 - Debug response headers (`integration.ResponseDebugHeaders`, pref `corestra.debug.responseHeaders`, default off, Project >
   General): `CorestraSessionHttpHandler` notes profile/bind/rules per messageId and adds `X-Corestra-Session[-Bound|-Detail]`
@@ -550,6 +552,8 @@ Deterministic, explainable heuristics only — no LLM, never sends traffic, read
   `{{…}}` (`InjectionService.renderedPrompt`). "Session lost" defaults are 401 only (templates opt into 403,
   `AuthFailureRule.defaultSessionLost`, rule editor presets); `TargetSender.deadSession` ignores a 403 matched only by
   STATUS_CODE rules on DENY/READ_ONLY rows.
+- Choosing a Provider in the Auth Profile drawer adds an empty row per credential it reads (`AuthProviderFlowAnalyzer.credentialInputs`: key → TOTP; flows, flows they trigger, injection rules;
+  not what has a flow default or an extractor). Only rows the form added itself and that are still empty are taken back on the next change (`AuthProfileFormPanel.fillCredentials`).
 - Whoami (`auth.AuthWhoami` on `AuthProvider.whoami`, absent = none; request + success rules, no rule = 2xx): the Access
   pre-run actor check (`SingleAccessTestRunner.unusableActors`) sends it instead of the validate flow (relogin once);
   `SingleAccessTestRunner.whoami/checkWhoami` + drawer section Check > Whoami ("▶ Check now as", `AccessUiController.checkWhoami`,

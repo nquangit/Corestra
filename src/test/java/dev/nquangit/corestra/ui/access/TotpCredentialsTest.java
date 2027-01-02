@@ -134,6 +134,47 @@ class TotpCredentialsTest {
     }
 
     @Test
+    void choosingAProviderAddsWhatItReadsAndKeepsWhatWasTyped() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var options = List.of(AuthProviderOption.manual(), new AuthProviderOption("web", "Web"), new AuthProviderOption("app", "App"));
+            var form = new AuthProfilesPanel.AuthProfileFormPanel(options, new AuthProfileFormModel("Bob", "", AuthProfile.MANUAL_PROVIDER_ID, true,
+                    Map.of("note", "mine", "username", "bob"), Map.of(), Map.of(), Map.of(), 0L, 0L));
+            Map<String, Boolean> web = new java.util.LinkedHashMap<>(), app = new java.util.LinkedHashMap<>();
+            web.put("username", false); web.put("password", false); web.put("branch", false); web.put("otp", true);
+            app.put("username", false); app.put("password", false); app.put("pin", false);
+            int[] refreshed = {0};
+            form.fillCredentialsFrom(id -> id.equals("web") ? web : id.equals("app") ? app : Map.of(), () -> refreshed[0]++);
+            javax.swing.JComboBox<?> provider = findCombo(form.pages().getFirst(), "Web");
+
+            provider.setSelectedIndex(1);
+            assertEquals(Map.of("note", "mine", "username", "bob", "password", "", "branch", "", "otp", Totp.EMPTY_URI), form.toModel().credentials());
+            provider.setSelectedIndex(1);
+            assertEquals(1, refreshed[0], "the same provider again changes nothing");
+
+            JTable table = findTable(form.pages().get(1));
+            for (int row = 0; row < table.getRowCount(); row++) {
+                if (table.getValueAt(row, 0).equals("password")) table.setValueAt("secret", row, 1);
+            }
+            provider.setSelectedIndex(2);
+            assertEquals(Map.of("note", "mine", "username", "bob", "password", "secret", "pin", ""), form.toModel().credentials());
+            provider.setSelectedIndex(0);
+            assertEquals(Map.of("note", "mine", "username", "bob", "password", "secret"), form.toModel().credentials());
+        });
+    }
+
+    private static javax.swing.JComboBox<?> findCombo(Container root, String item) {
+        for (Component child : root.getComponents()) {
+            if (child instanceof javax.swing.JComboBox<?> combo) {
+                for (int i = 0; i < combo.getItemCount(); i++) if (String.valueOf(combo.getItemAt(i)).equals(item)) return combo;
+            } else if (child instanceof Container container) {
+                var found = findCombo(container, item);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    @Test
     void codeLabelShowsCodeAndCountdownOrAnErrorWithoutTheSecret() {
         // RFC 6238 SHA1 vector at T=59 s is 94287082; the 6-digit code is its last 6 digits.
         assertEquals("287082  (1s)", TotpCredentialsPanel.codeLabel(URI, 59_000L));

@@ -192,4 +192,33 @@ class StepConditionEvaluatorTest {
                 1_001L,
                 Map.of());
     }
+
+    /** Montoya hands a response over as one char per byte; the condition is typed as real characters. */
+    @Test
+    void accentedAndCompressedResponsesMatchTypedText() throws Exception {
+        String json = "{\"msg\":\"Sai mật khẩu\"}";
+        for (String raw : List.of("HTTP/1.1 200 OK\r\n\r\n" + wire(json), "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\n\r\n" + gzip(json))) {
+            StepExecutionRecord record = record("GET / HTTP/1.1\r\n\r\n", raw, 200);
+            ExecutionContext context = context(Map.of("seen", wire("Sai mật khẩu")));
+            for (StepConditionSource source : List.of(StepConditionSource.RESPONSE_BODY, StepConditionSource.RESPONSE_FULL_MESSAGE,
+                    StepConditionSource.RESPONSE_JSON_PATH)) {
+                assertTrue(evaluator.matches(condition(source, "msg", StepConditionOperator.CONTAINS, ConditionValueSource.STATIC, "Sai mật khẩu"),
+                        record, context, new ArrayList<>()), source.name());
+                assertTrue(evaluator.matches(condition(source, "msg", StepConditionOperator.CONTAINS, ConditionValueSource.VARIABLE, "seen"),
+                        record, context, new ArrayList<>()), source.name());
+            }
+            assertTrue(evaluator.matches(condition(StepConditionSource.VARIABLE, "seen", StepConditionOperator.EQUALS, ConditionValueSource.STATIC,
+                    "Sai mật khẩu"), record, context, new ArrayList<>()));
+        }
+    }
+
+    private static String wire(String text) {
+        return new String(text.getBytes(java.nio.charset.StandardCharsets.UTF_8), java.nio.charset.StandardCharsets.ISO_8859_1);
+    }
+
+    private static String gzip(String text) throws java.io.IOException {
+        var out = new java.io.ByteArrayOutputStream();
+        try (var zip = new java.util.zip.GZIPOutputStream(out)) { zip.write(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)); }
+        return out.toString(java.nio.charset.StandardCharsets.ISO_8859_1);
+    }
 }

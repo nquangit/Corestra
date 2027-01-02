@@ -265,4 +265,40 @@ class AuthProviderFlowAnalyzerTest {
         var fine = analyzer.analyze(provider("login", List.of(ALL_COOKIES)), List.of(flow("login", true, List.of(step(List.of(), List.of())))));
         assertFalse(fine.issues().stream().anyMatch(issue -> issue.title().contains("cookie") || issue.title().contains("Auth State")), fine.issues().toString());
     }
+
+    private static InjectRule template(String value, String... transforms) {
+        return new InjectRule("t", "Template", true, InjectRule.Target.REQUEST_HEADER, "X", InjectRule.ValueSourceType.TEMPLATE, "",
+                value, InjectRule.WriteStrategy.OVERWRITE, List.of(transforms));
+    }
+
+    private static FlowStep triggering(FlowStep step, String flowId) {
+        return step.withConditionActionRules(List.of(new dev.nquangit.corestra.flow.control.StepConditionActionRule("r", "Then", true,
+                dev.nquangit.corestra.flow.control.ConditionMatchPolicy.ALL, List.of(), List.of(new dev.nquangit.corestra.flow.control.StepAction(
+                        "a", "Run", true, dev.nquangit.corestra.flow.control.StepActionType.TRIGGER_FLOW, java.util.Map.of("flowId", flowId))))));
+    }
+
+    @Test
+    void credentialInputsAreWhatTheUserHasToBring() {
+        FlowStep first = step(List.of(extract("csrf", ExtractRule.ExtractorType.HEADER, "X", "csrf")),
+                List.of(variableInject("credentials.username"), template("{{credentials.password|sha256}}-{{runtime.uuid}}-{{pkce.challenge}}")));
+        FlowStep second = triggering(step(List.of(extract("token", ExtractRule.ExtractorType.HEADER, "X", "auth.token")),
+                List.of(variableInject("csrf"), variableInject("deviceId"), variableInject("env.base"), variableInject("credentials.clientId"),
+                        template("{{totp:credentials.otp}}"), template("{{profile.bob.credentials.username}}"))), "child");
+        second = new FlowStep("second", second.name(), true, "", second.requestTemplate(), second.extractRules(), second.injectRules(), List.of(),
+                FlowStep.StepErrorStrategy.FAIL_FLOW).withConditionActionRules(second.conditionActionRules());
+        FlowDefinition login = flow("login", true, List.of(first, second));
+        login = new FlowDefinition(login.id(), login.name(), "", true, login.steps(),
+                FlowRuleSet.empty().withDefaultVariables(java.util.Map.of("credentials.clientId", "web")), AggregationPlan.disabled(), FlowTriggerConfig.none());
+        FlowDefinition child = flow("child", true, List.of(triggering(step(List.of(),
+                List.of(variableInject("credentials.pin"), variableInject("credentials.clientId"), variableInject("auth.token"))), "login")));
+        AuthProvider provider = provider("login", List.of(new AuthInjectionRule("key", "Key", true, AuthInjectionLocation.HEADER, "X-Api-Key",
+                "{{credentials.apiKey}} {{auth.token}}", AuthInjectionMode.OVERRIDE), ALL_COOKIES,
+                new AuthInjectionRule("aws", "AWS", true, AuthInjectionLocation.AWS_SIGV4, "", "secretKey={{credentials.awsSecret}}", AuthInjectionMode.OVERRIDE)));
+
+        java.util.Map<String, Boolean> needed = AuthProviderFlowAnalyzer.credentialInputs(provider, List.of(login, child));
+
+        assertEquals(List.of("username", "password", "deviceId", "otp", "pin", "apiKey", "awsSecret"), List.copyOf(needed.keySet()));
+        assertEquals(List.of("otp"), needed.keySet().stream().filter(needed::get).toList());
+        assertEquals(java.util.Map.of(), AuthProviderFlowAnalyzer.credentialInputs(provider("deleted", List.of()), List.of(login)));
+    }
 }

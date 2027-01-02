@@ -504,6 +504,13 @@ public final class AccessUiController {
         return List.copyOf(flowSupplier.get());
     }
 
+    /** The credentials a user of an Auth Provider has to bring (key → TOTP secret or not); none for Manual or a deleted one. */
+    java.util.Map<String, Boolean> credentialInputs(String providerId) {
+        return repository.authProvider(providerId)
+                .map(provider -> dev.nquangit.corestra.auth.analysis.AuthProviderFlowAnalyzer.credentialInputs(provider, flows()))
+                .orElse(java.util.Map.of());
+    }
+
     /** Returns whether this controller can persist an explicit Flowise migration. */
     public boolean canUpdateFlows() {
         return flowUpdater != null;

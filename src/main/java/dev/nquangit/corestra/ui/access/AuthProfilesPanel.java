@@ -578,6 +578,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
         }
         handle[0] = drawer.open(list, spec, form.pages(), () -> form.totpCredentials.setLive(false));
         form.credentials.onMoved(handle[0]::refresh);
+        form.fillCredentialsFrom(controller::credentialInputs, handle[0]::refresh);
         form.totpCredentials.setLive(true); // ticks only while the TOTP page is on screen
         if (section != null) handle[0].select(section);
     }
@@ -895,6 +896,8 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
                 "Project default", "Wait for a fresh code", "Allow reuse"});
         /** Every cookie of the session as one text: carried through as it is, no value to edit here. */
         private final String cookieJar;
+        /** Credential rows this form added for the chosen provider, not the user. */
+        private final java.util.Set<String> addedKeys = new java.util.LinkedHashSet<>();
         private long expiresAtEpochMillis;
         private final long lastUpdatedAtEpochMillis;
         private final List<Drawer.Section> sections;
@@ -929,7 +932,7 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
             cookies = new KeyValueTablePanel(initial.cookies(), "auth.cookie.", jar.isEmpty() ? "No values yet." : "No cookies for such rules.");
             expiresAtEpochMillis = initial.expiresAtEpochMillis();
             lastUpdatedAtEpochMillis = initial.lastUpdatedAtEpochMillis();
-            provider.setToolTipText("The Auth Provider whose flows log this user in; Manual = values below only");
+            provider.setToolTipText("The Auth Provider whose flows log this user in; the credentials they read are added as empty rows. Manual = values below only");
 
             JComponent general = RecordDrawer.page(Section.stack(Section.of("General", null,
                     RecordDrawer.form("Name", name, "Role", role, "Group", group, "Provider", provider))), null);
@@ -953,6 +956,43 @@ final class AuthProfilesPanel extends JPanel implements AccessTabPanel {
                     new Drawer.Section("Headers", () -> count(headers.values().size()), headersPage),
                     new Drawer.Section("Cookies", () -> count(jar.size() + cookies.values().size()), cookiesPage));
             sections.forEach(section -> pages.add((JComponent) section.component()));
+        }
+
+        /** From now on a change of Provider adds an empty row for every credential it reads ({@code needs}: key → TOTP). */
+        void fillCredentialsFrom(java.util.function.Function<String, java.util.Map<String, Boolean>> needs, Runnable changed) {
+            String[] shown = {selectedProviderId()};
+            provider.addActionListener(event -> {
+                if (selectedProviderId().equals(shown[0])) return;
+                shown[0] = selectedProviderId();
+                String done = fillCredentials(needs.apply(shown[0]));
+                changed.run();
+                if (!done.isEmpty()) Toast.show(provider, done);
+            });
+        }
+
+        /**
+         * Adds what is missing and takes back the rows added for the provider chosen before that are still empty. What the
+         * user typed stays, also under a key both providers read.
+         *
+         * @return what was added, or "" for nothing
+         */
+        private String fillCredentials(java.util.Map<String, Boolean> needed) {
+            for (String key : List.copyOf(addedKeys)) {
+                if (needed.containsKey(key)) continue;
+                if (!credentials.removeBlank(key)) totpCredentials.removeBlank(key);
+                addedKeys.remove(key);
+            }
+            java.util.Set<String> present = new java.util.HashSet<>(credentials.values().keySet());
+            present.addAll(totpCredentials.keys());
+            List<String> added = new ArrayList<>();
+            needed.forEach((key, totp) -> {
+                if (!present.add(key)) return;
+                if (totp) totpCredentials.take(key, "");
+                else credentials.addBlank(key);
+                addedKeys.add(key);
+                added.add(totp ? key + " (TOTP)" : key);
+            });
+            return added.isEmpty() ? "" : "To fill in under Credentials" + (needed.containsValue(true) ? " and TOTP" : "") + ": " + String.join(", ", added);
         }
 
         private static String count(int n) {

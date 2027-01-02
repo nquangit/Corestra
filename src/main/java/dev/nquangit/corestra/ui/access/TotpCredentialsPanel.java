@@ -182,6 +182,25 @@ final class TotpCredentialsPanel extends JPanel {
         return values;
     }
 
+    /** Every key with a row, also one whose secret is missing or invalid. */
+    java.util.Set<String> keys() {
+        java.util.Set<String> keys = new java.util.LinkedHashSet<>();
+        for (int row = 0; row < tableModel.getRowCount(); row++) keys.add(text(row, KEY));
+        return keys;
+    }
+
+    /** Removes the row of {@code key} while it has no secret; returns whether one went. */
+    boolean removeBlank(String key) {
+        AccessTables.commit(table);
+        for (int row = 0; row < tableModel.getRowCount(); row++) {
+            if (text(row, KEY).equals(key) && text(row, SECRET).isBlank()) {
+                tableModel.removeRow(row);
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Takes a credential from the Credentials page, or returns the reason it must stay there. */
     String take(String key, String secret) {
         if (key.isBlank()) return "TOTP key is required";
