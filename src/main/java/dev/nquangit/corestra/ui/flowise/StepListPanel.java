@@ -1267,7 +1267,8 @@ public final class StepListPanel extends JPanel {
     /**
      * Names for the pills, longest first: an actor whose name another one has also shows its company ("maker GLOBEX Ltd"), cut
      * shorter from one entry to the next but never until two companies read the same: those that begin alike lose the words
-     * they share ("maker …ABC" for "Công ty TNHH ABC"). Then only the company, which is what differs. The last entry has no company.
+     * they share ("maker …ABC" for "Công ty TNHH ABC"). Then only the company, which is what differs; then the
+     * first letters of both ("ma ACM", "ch GLO": two makers and two checkers in a narrow column). The last entry has no company.
      */
     static List<List<String>> pillNames(List<String> names) {
         List<String> people = new ArrayList<>(), companies = new ArrayList<>();
@@ -1285,6 +1286,12 @@ public final class StepListPanel extends JPanel {
             if (labels.stream().distinct().count() < different) break;
             if (out.isEmpty() || !out.getLast().equals(labels)) out.add(labels);
         }
+        if (companies.stream().anyMatch(company -> !company.isEmpty())) for (int letters = 3; letters >= 1; letters--) {
+            List<String> labels = firstLetters(people, companies, letters);
+            if (labels.stream().distinct().count() < different) labels = firstLetters(people, ends, letters);
+            if (labels.stream().distinct().count() < different) break;
+            out.add(labels);
+        }
         if (out.isEmpty() || !out.getLast().equals(people)) out.add(List.copyOf(people));
         return out;
     }
@@ -1292,6 +1299,16 @@ public final class StepListPanel extends JPanel {
     private static List<String> withCompanies(List<String> people, List<String> companies, boolean person, int max) {
         return java.util.stream.IntStream.range(0, people.size())
                 .mapToObj(i -> companies.get(i).isEmpty() ? people.get(i) : (person ? people.get(i) + " " : "") + cut(companies.get(i), max)).toList();
+    }
+
+    private static List<String> firstLetters(List<String> people, List<String> companies, int letters) {
+        return java.util.stream.IntStream.range(0, people.size()).mapToObj(i -> companies.get(i).isEmpty() ? first(people.get(i), 3)
+                : first(people.get(i), letters) + " " + first(companies.get(i), letters + 1)).toList();
+    }
+
+    private static String first(String text, int letters) {
+        String whole = text.replace("…", "");
+        return whole.substring(0, Math.min(letters, whole.length())).strip();
     }
 
     /** "…ABC" and "…XYZ" for companies that all begin with the same words (blank ones stay blank). */
