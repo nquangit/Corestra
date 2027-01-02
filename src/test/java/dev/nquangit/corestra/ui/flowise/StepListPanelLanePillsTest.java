@@ -47,4 +47,24 @@ class StepListPanelLanePillsTest {
         pills.setSize(1000, pills.getPreferredSize().height); // wide: every actor has its own pill
         assertEquals(8, hovered(pills).size());
     }
+
+    @Test void actorsOfOneNameShowTheirCompanyAndOthersDoNot() {
+        var labels = StepListPanel.pillNames(List.of("maker · ACME Corp", "maker · GLOBEX Ltd", "checker · GLOBEX Ltd"));
+        assertEquals(List.of("maker ACME Corp", "maker GLOBEX Ltd", "checker"), labels.getFirst());
+        assertTrue(labels.contains(List.of("maker ACME…", "maker GLOB…", "checker")), labels.toString());
+        assertTrue(labels.contains(List.of("ACME Corp", "GLOBEX Ltd", "checker")), "too narrow for both: what differs stays");
+        assertEquals(List.of("maker", "maker", "checker"), labels.getLast());
+        assertEquals(List.of(List.of("maker", "checker")), StepListPanel.pillNames(List.of("maker · ACME Corp", "checker · GLOBEX Ltd")));
+        assertEquals(List.of("maker", "maker ACME Corp"), StepListPanel.pillNames(List.of("maker", "maker · ACME Corp")).getFirst());
+    }
+
+    @Test void aCompanyIsNeverCutUntilTwoReadTheSame() {
+        for (var names : List.of(List.of("maker · ACME Bank", "maker · ACME Corp"), List.of("maker · Công ty TNHH ABC", "maker · Công ty TNHH XYZ"),
+                List.of("maker · Northwind1", "maker · Northwind2"), List.of("maker · ACME", "maker")))
+            for (var labels : StepListPanel.pillNames(names))
+                assertTrue(labels.equals(List.of("maker", "maker")) || !labels.get(0).equals(labels.get(1)), labels.toString());
+        var alike = StepListPanel.pillNames(List.of("maker · Công ty TNHH ABC", "maker · Công ty TNHH XYZ"));
+        assertEquals(List.of("maker Công ty TNHH ABC", "maker Công ty TNHH XYZ"), alike.getFirst());
+        assertTrue(alike.contains(List.of("maker …ABC", "maker …XYZ")), alike.toString());
+    }
 }

@@ -1173,7 +1173,7 @@ public final class StepListPanel extends JPanel {
 
     /**
      * One pill per lane: lane-colour dot, actor name and the HTTP status, or ✗ / … / — without one. The focused (viewed)
-     * actor's pill is tinted and outlined thicker. Pills wrap onto a second line when there are more than 3 actors; when
+     * actor's pill is tinted and outlined thicker. Actors of one name also show their company, cut as far as needed. Pills wrap onto a second line when there are more than 3 actors; when
      * they still do not fit, names are dropped, then trailing pills fold into a "+N" pill. Tooltip = the pill under the mouse.
      */
     static JComponent lanePills(List<ManualRunProgress.Status> statuses, List<Color> colors, List<String> names, int focus, boolean dark, Font base) {
@@ -1182,25 +1182,27 @@ public final class StepListPanel extends JPanel {
         JComponent pills = new JComponent() {
             private static final int GAP = 4, VGAP = 2, DOT = 8, PAD = 5;
             String fullName(int i) { return i < names.size() ? names.get(i) : "Actor " + (i + 1); }
-            /** Without the company ("maker · GLOBEX Ltd"): cut at 10 letters nothing else would be left of it; the dot and the tooltip tell. */
-            String name(int i) { String n = fullName(i).split(" · ", 2)[0]; return n.length() > 10 ? n.substring(0, 9) + "…" : n; }
+            /** What the pills may say, longest first; the last one is without a company. */
+            final List<List<String>> labels = pillNames(java.util.stream.IntStream.range(0, statuses.size()).mapToObj(this::fullName).toList());
             int lineHeight(FontMetrics fm) { return fm.getHeight() + 2; }
-            int width(FontMetrics fm, int i, boolean named) {
-                return PAD + DOT + 3 + (named ? fm.stringWidth(name(i) + " ") : 0) + fm.stringWidth(pillText(statuses.get(i))) + PAD;
+            int width(FontMetrics fm, int i, List<String> shown) {
+                return PAD + DOT + 3 + (shown == null ? 0 : fm.stringWidth(shown.get(i) + " ")) + fm.stringWidth(pillText(statuses.get(i))) + PAD;
             }
             int plusWidth(FontMetrics fm, int hidden) { return PAD + fm.stringWidth("+" + hidden) + PAD; }
-            /** Pill boxes (null = folded into "+N"; the extra last entry is the "+N" box or null) and whether names fit. */
-            record Layout(List<Rectangle> boxes, boolean named) { }
+            /** Pill boxes (null = folded into "+N"; the extra last entry is the "+N" box or null) and the names that fit (null = none). */
+            record Layout(List<Rectangle> boxes, List<String> shown) { }
             Layout layout(FontMetrics fm) {
-                List<Rectangle> named = place(fm, true, 0);
-                if (named.getLast() == null) return new Layout(named, true);
-                List<Rectangle> compact = place(fm, false, 0);
-                return new Layout(compact.getLast() == null ? compact : place(fm, false, plusWidth(fm, statuses.size()) + GAP), false);
+                for (List<String> shown : labels) {
+                    List<Rectangle> named = place(fm, shown, 0);
+                    if (named.getLast() == null) return new Layout(named, shown);
+                }
+                List<Rectangle> compact = place(fm, null, 0);
+                return new Layout(compact.getLast() == null ? compact : place(fm, null, plusWidth(fm, statuses.size()) + GAP), null);
             }
-            List<Rectangle> place(FontMetrics fm, boolean named, int reserve) {
+            List<Rectangle> place(FontMetrics fm, List<String> shown, int reserve) {
                 List<Rectangle> out = new ArrayList<>(); int x = 0, line = 0, h = lineHeight(fm), hidden = 0;
                 for (int i = 0; i < statuses.size(); i++) {
-                    int w = width(fm, i, named), limit = getWidth() - (line == lines - 1 ? reserve : 0);
+                    int w = width(fm, i, shown), limit = getWidth() - (line == lines - 1 ? reserve : 0);
                     if (hidden == 0 && x > 0 && x + w > limit && line < lines - 1) { line++; x = 0; limit = getWidth() - (line == lines - 1 ? reserve : 0); }
                     if (hidden > 0 || x + w > limit) { hidden++; out.add(null); continue; }
                     out.add(new Rectangle(x, line * (h + VGAP), w, h)); x += w + GAP;
@@ -1210,7 +1212,7 @@ public final class StepListPanel extends JPanel {
             }
             @Override public Dimension getPreferredSize() {
                 FontMetrics fm = getFontMetrics(font); int widest = 0;
-                for (int i = 0; i < statuses.size(); i++) widest = Math.max(widest, width(fm, i, false));
+                for (int i = 0; i < statuses.size(); i++) widest = Math.max(widest, width(fm, i, null));
                 return new Dimension(widest, lines * lineHeight(fm) + (lines - 1) * VGAP);
             }
             @Override public String getToolTipText(MouseEvent e) {
@@ -1230,7 +1232,7 @@ public final class StepListPanel extends JPanel {
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
                 UiTheme.smoothText(g2);
                 g2.setFont(font); FontMetrics fm = g2.getFontMetrics();
-                var layout = layout(fm); var boxes = layout.boxes(); boolean named = layout.named();
+                var layout = layout(fm); var boxes = layout.boxes(); var shown = layout.shown();
                 Color ink = dark ? new Color(0xE1E8F0) : new Color(0x34435B);
                 for (int i = 0; i < statuses.size(); i++) {
                     Rectangle r = boxes.get(i); if (r == null) continue;
@@ -1242,7 +1244,7 @@ public final class StepListPanel extends JPanel {
                     g2.drawRoundRect(r.x, r.y, r.width - 1, r.height - 1, r.height, r.height);
                     g2.fillOval(r.x + PAD, r.y + (r.height - DOT) / 2, DOT, DOT);
                     int tx = r.x + PAD + DOT + 3, ty = r.y + (r.height - fm.getHeight()) / 2 + fm.getAscent();
-                    if (named) { g2.setColor(ink); g2.drawString(name(i) + " ", tx, ty); tx += fm.stringWidth(name(i) + " "); }
+                    if (shown != null) { g2.setColor(ink); g2.drawString(shown.get(i) + " ", tx, ty); tx += fm.stringWidth(shown.get(i) + " "); }
                     g2.setColor(pillColor(statuses.get(i), dark)); g2.drawString(pillText(statuses.get(i)), tx, ty);
                 }
                 Rectangle plus = boxes.getLast();
@@ -1261,6 +1263,52 @@ public final class StepListPanel extends JPanel {
         pills.setToolTipText(Tooltips.text(String.join(" | ", tips)));
         return pills;
     }
+
+    /**
+     * Names for the pills, longest first: an actor whose name another one has also shows its company ("maker GLOBEX Ltd"), cut
+     * shorter from one entry to the next but never until two companies read the same: those that begin alike lose the words
+     * they share ("maker …ABC" for "Công ty TNHH ABC"). Then only the company, which is what differs. The last entry has no company.
+     */
+    static List<List<String>> pillNames(List<String> names) {
+        List<String> people = new ArrayList<>(), companies = new ArrayList<>();
+        for (String name : names) {
+            String[] parts = name.split(" · ", 2);
+            people.add(cut(parts[0], 10)); companies.add(parts.length > 1 ? parts[1] : "");
+        }
+        for (int i = 0; i < people.size(); i++) if (java.util.Collections.frequency(people, people.get(i)) < 2) companies.set(i, ""); // its name says enough
+        List<String> ends = withoutSharedWords(companies);
+        long different = withCompanies(people, companies, true, Integer.MAX_VALUE).stream().distinct().count();
+        List<List<String>> out = new ArrayList<>();
+        for (boolean person : new boolean[]{true, false}) for (int max = 24; max >= 3; max--) {
+            List<String> labels = withCompanies(people, companies, person, max);
+            if (labels.stream().distinct().count() < different) labels = withCompanies(people, ends, person, max);
+            if (labels.stream().distinct().count() < different) break;
+            if (out.isEmpty() || !out.getLast().equals(labels)) out.add(labels);
+        }
+        if (out.isEmpty() || !out.getLast().equals(people)) out.add(List.copyOf(people));
+        return out;
+    }
+
+    private static List<String> withCompanies(List<String> people, List<String> companies, boolean person, int max) {
+        return java.util.stream.IntStream.range(0, people.size())
+                .mapToObj(i -> companies.get(i).isEmpty() ? people.get(i) : (person ? people.get(i) + " " : "") + cut(companies.get(i), max)).toList();
+    }
+
+    /** "…ABC" and "…XYZ" for companies that all begin with the same words (blank ones stay blank). */
+    private static List<String> withoutSharedWords(List<String> companies) {
+        List<String> given = companies.stream().filter(company -> !company.isEmpty()).distinct().toList();
+        if (given.size() < 2) return companies;
+        int shared = 0;
+        for (int space = given.getFirst().indexOf(' '); space >= 0; space = given.getFirst().indexOf(' ', space + 1)) {
+            String start = given.getFirst().substring(0, space + 1);
+            if (!given.stream().allMatch(company -> company.startsWith(start))) break;
+            shared = space + 1;
+        }
+        int from = shared;
+        return from == 0 ? companies : companies.stream().map(company -> company.isEmpty() ? "" : "…" + company.substring(from)).toList();
+    }
+
+    private static String cut(String text, int max) { return text.length() > max ? text.substring(0, max - 1).strip() + "…" : text; }
 
     static String pillText(ManualRunProgress.Status status) {
         if (status.statusCode() > 0 && status.state() != ManualRunProgress.State.RUNNING) return status.statusCode() + (status.state() == ManualRunProgress.State.CHECK ? " !" : "");
