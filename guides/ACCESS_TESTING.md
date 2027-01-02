@@ -414,6 +414,8 @@ Với Flow Target, request/response chính là step được chọn làm target.
 | MAKER_CHECKER | Các tình huống maker/checker; cấu hình nhãn Role đúng |
 | OBJECT_OWNERSHIP_VARIANTS | Các biến thể object ownership từ các dữ liệu đã chọn |
 
+Với MAKER_CHECKER, checker của công ty khác chỉ được nhận ra khi Data Profile của maker **và** một Data Profile của checker đều có `tenantId` khác nhau: dòng "Cross-tenant checker approval", mặc định DENY. Thiếu `tenantId`, cặp đó thành "Checker approval" bình thường. Khi hai người ở hai **Group** khác nhau mà thiếu `tenantId`, bước Preview hiện cảnh báo và nói cần điền ở đâu; các dòng đó tên "Other-group checker approval". Cảnh báo không tự đổi Expected. Nếu đã lưu các dòng đó rồi mới điền `tenantId`, xoá chúng trước khi generate lại, vì dòng trùng bị bỏ qua.
+
 Generator đề xuất bài test, không biết toàn bộ business policy. ADMIN không luôn được phép đọc mọi object; giữ Expected REVIEW nếu chưa xác minh.
 
 **Templates > chuột phải > Create Owner-vs-Others Matrix Rows** là shortcut cho template đang chọn. Generate Matrix dùng danh sách Templates; với flow nhiều bước dùng **Flow Targets > Create Matrix rows from flow…**, không mong generator tự chuyển Flow Target thành request đơn.
