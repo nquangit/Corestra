@@ -115,19 +115,24 @@ class SessionGroupsTest {
     /** The press folds two runs, so another row's switch comes under the pointer: release and click must not reach it. */
     @Test void aClickOnAHeadingNeverReachesTheRowThatMovesUnderThePointer() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
-            manager.saveProfile(manager.profiles().getLast().withEnabled(false));
+            access.saveAuthProfile(new AuthProfile("as", "signer", "", "p", Map.of(), AuthState.empty(), true).withGroup("ACME"));
+            manager.createLinkedProfile("as", "signer", true).orElseThrow();
+            manager.moveProfile(id("signer"), 2);
+            List<String> disabled = List.of("maker GLOBEX", "checker", "me");
+            manager.profiles().stream().filter(p -> disabled.contains(p.name())).forEach(p -> manager.saveProfile(p.withEnabled(false)));
             SessionHandlerPanel panel = new SessionHandlerPanel(manager, List::of, new ProjectSettingsRepository());
             JList<?> list = list(panel);
             list.setSize(300, 2000);
             panel.selectProfile(id("General"));
-            var cell = list.getCellBounds(5, 5);
-            for (int x = cell.x + 4; x < cell.width; x += 6) {
+            var cell = list.getCellBounds(6, 6);
+            assertInstanceOf(SessionGroups.Heading.class, list.getModel().getElementAt(6));
+            for (int x = cell.x + 4; x < cell.width; x += 6) for (int y = cell.y + 2; y < cell.y + cell.height; y += 4) {
                 for (int type : new int[]{MouseEvent.MOUSE_PRESSED, MouseEvent.MOUSE_RELEASED, MouseEvent.MOUSE_CLICKED}) {
                     list.dispatchEvent(new MouseEvent(list, type, 0, type == MouseEvent.MOUSE_PRESSED ? MouseEvent.BUTTON1_DOWN_MASK : 0,
-                            x, cell.y + cell.height / 2, 1, false, MouseEvent.BUTTON1));
+                            x, y, 1, false, MouseEvent.BUTTON1));
                 }
                 assertEquals("General", ((SessionProfile) list.getSelectedValue()).name());
-                assertFalse(manager.profiles().getLast().enabled(), "x = " + x);
+                assertEquals(3, manager.profiles().stream().filter(p -> disabled.contains(p.name()) && !p.enabled()).count(), "at " + x + ", " + y);
                 panel.usePreferences(key -> null, (key, value) -> { }); // every group open again
             }
         });
